@@ -7,12 +7,11 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#185](https://github.com/Danceiny/harness/issues/185) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `0491cb0` with #185, 2026-12-24 |
 
-**The board already puts harm above urgency, but only when somebody labels it, and nobody hears about it.**
-Tasks sort by severity class, then P0–P3, then deadline. Importance is assumed, no reason is recorded, the human's
-stated order has no place in the record, and a prompt never says that something more pressing is waiting.
-[PR #254](https://github.com/Danceiny/harness/pull/254) proposes the missing parts. It is open as a draft.
+**The board says what comes first and why, and the next prompt says what moved.** Harm under way goes first, then the
+order the human stated, then severity, quadrant and deadline. A claim without a reason is named on the board, and
+nothing stops the task for it. How often the first pick is the right one has not been measured.
 
 ## Requirement and scope
 
@@ -33,14 +32,14 @@ eats the day ([M3](M3-no-tunnel-vision.md)), and what may interrupt the human.
   first whatever the quadrant: in a scratch repository an `incident` P1 stood above a P0 with no class.
 - **Order.** `sort_key_in` compares class, quadrant, deadline, then age. Priorities are computed when read, so a
   deadline that comes near moves its task by itself. The queue offered at a stop uses the same order.
-- **The gap.** The message "production is losing orders now" was logged and had to be triaged. The prompt line named
-  only the task in hand, although a queued `incident` sat at the top of the board.
+- **Reasons, harm and the human's order.** `--why-urgent`, `--why-important` and `--harm` are kept in the task record, and
+  `harness task order` keeps the order with the message that stated it. The prompt names a task that moved up, once.
 - The priority playbook asks for four sentences: happening, possible, the human's last order, next step.
   Nothing checks them.
 
 ### Target
 
-Three facts join the task record: why it is urgent, why it is important, and whether harm is under way, possible or
+This is what the code does since #185, apart from the measures below. Three facts join the task record: why it is urgent, why it is important, and whether harm is under way, possible or
 neither. Harm under way needs its fact, as a severity class does. One comparison then decides the order:
 
 | Rank | Key | Where it comes from |
@@ -82,16 +81,12 @@ human's order holds back a task that became more pressing, the prompt says that 
 | Board and prompt line | [brief.rs](../../rust/src/brief.rs) | `board`, `prompt_line_for` |
 | Next task offered at a stop | [hooks.rs](../../rust/src/hooks.rs) | `next_in_queue` |
 | Message triage | [inbox.rs](../../rust/src/inbox.rs) | `triage_scoped`, `KINDS` |
+| The order, and what moved | [order.rs](../../rust/src/order.rs) | `sort`, `state`, `moved` |
 | The method | [priority.md](../../rust/data/playbooks/priority.md) | `harness board` |
 
 ### What is left
 
-1. Record the two reasons and the harm. Done when the board names every open task whose claim has no reason, and
-   an old record still loads.
-2. Store the human's order. Done when an agent can record it only with the message that states it.
-3. Announce moves. Done when each case below that expects a line gives exactly one, with a fixed clock.
-
-All three are in PR #254. On merge this page needs a new reading.
+1. Measure the first pick. Done when replayed boards have been compared with a reviewer's choice.
 
 ## Evaluation
 
@@ -120,7 +115,8 @@ All three are in PR #254. On merge this page needs a new reading.
 On 2026-12-24, at `0491cb0` on Linux: `cargo test --lib -- priority` (7 passed) and `-- severity` (9 passed). They
 include `a_higher_severity_class_sorts_before_a_higher_quadrant` and
 `a_deadline_makes_a_task_urgent_as_it_approaches`. The two behaviours above, the sort and the silent prompt, were
-also seen with the built binary in a throwaway home. The code of PR #254 was read, not run.
+also seen with the built binary in a throwaway home. With #185 the tests of `order.rs` and the
+`why` tests of the task commands passed as well.
 
 ### What this cannot show
 

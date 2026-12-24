@@ -7,12 +7,12 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#185](https://github.com/Danceiny/harness/issues/185), [#195](https://github.com/Danceiny/harness/issues/195), [#105](https://github.com/Danceiny/harness/issues/105) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `0491cb0` with #185, 2026-12-24 |
 
-**A check that passed is not run twice on the same tree, but how deep to check does not depend on the risk.** A typo
-and a payment change owe the same gate unless the project split it by hand. This page defines the **risk class**
-that [M1](M1-priority.md), [M8](M8-test-ladder.md) and [A9](A9-time-sense.md) refer to. Levels by path are proposed
-in [PR #254](https://github.com/Danceiny/harness/pull/254), an open draft; the cap in minutes has no code yet.
+**How deep a change is checked follows its risk, once the project declares levels.** A project that declares none is
+checked as before. This page defines the **risk class**
+that [M1](M1-priority.md), [M8](M8-test-ladder.md) and [A9](A9-time-sense.md) refer to. The levels are a baseline that the
+human can move for one task while it runs. The cap in minutes has no code yet.
 
 ## Requirement and scope
 
@@ -34,8 +34,11 @@ Out of scope: which test level proves what ([M8](M8-test-ladder.md)), and the wa
 - **Extra checks by path.** A `[[dod.item]]` with `when` is owed only by changes that touch those paths.
 - **Not loosened unseen.** Weakening the gate asks the human. When the scripts or tests under it were loosened, the task stays
   open until somebody other than the agent has looked.
-- **Advice only.** The priority playbook has a table of high, medium and low risk against the time left. No code
-  reads it. `harness retro` counts verification runs and failures, not their time.
+- **Levels.** `[risk.low]` and `[risk.high]` name paths and the least checks of each class, as described below. `harness retro`
+  shows the share of working time spent on checks.
+- **One task off the baseline.** `harness task depth light|full|deep|auto` follows what the human says about this task. An agent may
+  ask for more on its own; less needs the human's message, and a high path keeps its checks.
+- **Advice only.** The priority playbook has a table of risk against the time left. No code reads the time.
 
 ### Target
 
@@ -89,14 +92,13 @@ that went to checks, overlaps counted once.
 | Loosening needs a yes | [contract.rs](../../rust/src/contract.rs) | `weakenings`, `gate_parts` |
 | Tests and scripts watched | [loosened.rs](../../rust/src/loosened.rs) | `found`, `LEVELS` |
 | Duration of every run | [evidence.rs](../../rust/src/evidence.rs) | `duration_s`, `run_recorded_env` |
-| Counts of runs and failures | [retro.rs](../../rust/src/retro.rs) | `summarize` |
+| Classes, waivers and depth | [risk.rs](../../rust/src/risk.rs) | `judge`, `waive`, `set_depth` |
+| Counts of runs and failures, share of time | [retro.rs](../../rust/src/retro.rs) | `summarize` |
 
 ### What is left
 
-1. Classes by path with their least checks, and the human's waiver (#185, in PR #254). Done when the first five cases pass.
-2. The time share in the weekly review (#185, in PR #254). Done when overlapping runs are counted once.
-3. The cap in minutes, with the least checks protected (#195). Done when the last two cases pass with a fixed clock.
-4. Join equal checks already in flight and learn their cost (#105). Done when two checkouts of one tree run a check once.
+1. The cap in minutes, with the least checks protected (#195). Done when the last two cases pass with a fixed clock.
+2. Join equal checks already in flight and learn their cost (#105). Done when two checkouts of one tree run a check once.
 
 ## Evaluation
 
@@ -127,11 +129,12 @@ On 2026-12-24, at `0491cb0` on Linux: `the_gate_runs_only_the_parts_whose_files_
 `a_project_item_applies_only_when_matching_files_changed`, `a_failure_is_never_cached` and the 9 tests of `retro` passed.
 Reuse was also seen with the built binary, as described above. An earlier result gives the price of the full gate: on
 2026-12-21 this repository's `make verify` took a median of 9.92 minutes over six serial runs on one 14-core machine
-([RSI-006](../../experiments/rsi-006/measurement.md)). PR #254 was read, not run.
+([RSI-006](../../experiments/rsi-006/measurement.md)). With #185 the tests of `risk.rs` passed. They replay
+the first five cases, and the depth the human asks for.
 
 ### What this cannot show
 
-How often work is over- or under-verified today is unknown: no class is recorded, so there is no baseline. Paths are a
+How often work is over- or under-verified today is unknown: no project has declared levels for long, so there is no baseline. Paths are a
 proxy for risk. A one-line change in a harmless directory can still break production.
 
 ## Open questions

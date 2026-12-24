@@ -10,12 +10,35 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
-  refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
-  machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
-  with decision windows on synthetic streams: half the interruptions on the primary stream, but 10 of 10,000 further
-  synthetic days gain an omitted or overdue item, so per-item stays the default. Human minutes are modelled, not
-  measured.
+- **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
+  changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
+  of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
+  `harness task depth` moves one task off that baseline when the human says so. Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
+- **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
+  `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
+  order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next
+  prompt says so. **If you relied on it:** between equal tasks the one the human spoke about last now comes first,
+  instead of the oldest.
+- **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
+  report the end of one.
+
+### Fixed
+
+- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
+  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
+  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
+  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
+  accept such an edit with `harness init --accept`.
+- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
+  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
+  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
+  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
+  `engineer.toml`.
+
+## [0.2.8] - 2026-12-24
+
+### Added
+
 - **harness keeps itself on the latest release (#200).** Using it is enough: in the background, at most once an
   hour, a release is downloaded, checksum-verified, tried and swapped in, and nothing waits for it. The next session
   says in a few lines what changed. `harness self changes` has it all, `harness self rollback` goes back, and
@@ -64,6 +87,12 @@ All notable changes to this project are recorded here. The format follows
 - **Every requirement of the design brief has its own page.** Each of the 36 states its design, what enforces it and
   where, what is left and how it is evaluated ([design brief](docs/design-brief.md)). The brief was read against the
   code again: 10 requirements are built, 23 partial, 3 only advice. A test holds rows, pages and named code together.
+- **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
+  refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
+  machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
+  with decision windows on synthetic streams: half the interruptions on the primary stream, but 10 of 10,000 further
+  synthetic days gain an omitted or overdue item, so per-item stays the default. Human minutes are modelled, not
+  measured.
 
 ### Changed
 
@@ -94,16 +123,6 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
-- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
-  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
-  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
-  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
-  accept such an edit with `harness init --accept`.
-- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
-  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
-  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
-  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
-  `engineer.toml`.
 - **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
   signal when a lease named it. It is refused under every identity now, as is any process that runs the command
   itself. Stopping a leased process also stops what it started.
@@ -919,7 +938,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.7...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6
 [0.2.5]: https://github.com/Danceiny/harness/compare/v0.2.4...v0.2.5

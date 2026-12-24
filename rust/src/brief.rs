@@ -536,6 +536,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         if !task.severity.is_empty() {
             body.push(format!("  Severity: {}", tasks::severity_text(task)));
         }
+        if !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
+            body.push(format!("  Why: {}", tasks::why_text(task, Some(moment))));
+        }
         if !task.layer.is_empty() {
             body.push(format!(
                 "  Layer: {} {} — fix here, escalate higher if the root cause is above it.",
@@ -634,8 +637,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 && task.as_ref().is_none_or(|task| other.id != task.id)
         })
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    others.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment_now), &mut ladders));
+    crate::order::sort(&mut others, moment_now);
     if !others.is_empty() {
         let shown = others
             .iter()
@@ -892,8 +894,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 && task.as_ref().is_none_or(|task| other.id != task.id)
         })
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    others.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment_now), &mut ladders));
+    crate::order::sort(&mut others, moment_now);
     if !others.is_empty() {
         let shown = others
             .iter()
@@ -1404,10 +1405,15 @@ pub fn board(project: &Project) -> Result<String> {
         })
         .cloned()
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    open_tasks.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+    crate::order::sort(&mut open_tasks, moment);
     lines.push(String::new());
-    lines.push("OPEN (by priority)".to_string());
+    lines.push(match crate::order::stated() {
+        Some(stated) => format!(
+            "OPEN (harm under way first, then the human's order of {}, then by priority)",
+            util::parse_iso(&stated.at).map(util::local_stamp).unwrap_or_default()
+        ),
+        None => "OPEN (by priority)".to_string(),
+    });
     if open_tasks.is_empty() {
         lines.push("  nothing".to_string());
     } else {
@@ -1428,6 +1434,10 @@ pub fn board(project: &Project) -> Result<String> {
                 clock::due_phrase(&state),
                 extra
             ));
+            let why = tasks::why_text(task, Some(moment));
+            if !why.is_empty() {
+                lines.push(format!("    {why}"));
+            }
         }
     }
 
@@ -1542,7 +1552,6 @@ pub fn team_board(project: &Project) -> Result<String> {
         lines.push("No engineers on this machine yet: `harness setup` makes the first one.".to_string());
         return Ok(lines.join("\n"));
     }
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     for member in &team {
         let marker = if member.name == current { "*" } else { " " };
         let org = if member.org.is_empty() {
@@ -1564,7 +1573,7 @@ pub fn team_board(project: &Project) -> Result<String> {
             .iter()
             .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
             .collect();
-        open.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+        crate::order::sort(&mut open, moment);
         if open.is_empty() {
             lines.push("    no open tasks".to_string());
             continue;

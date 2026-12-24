@@ -18,12 +18,12 @@ Work the most important open item first. Rank harm that is already happening abo
    5. Gates, close receipts and paperwork. When the human says to set these aside, they yield.
    6. Everything else.
    A label is not this ranking. The smallest step that ships a fix for happening harm belongs to that harm.
-   Then set P0–P3. Urgent: a deadline inside the working window, or someone blocked or losing money now. Important: it advances the human's goal or protects production, money, data or trust. Set flags on `harness task new` (`--urgent` or `--not-urgent`, `--important` or `--not-important`). Also set `--severity incident|exposure|gate|hygiene` (`--severity-evidence "<fact>"` above `hygiene`): the ladder (default `incident > exposure > gate > hygiene`) outranks the quadrant; a gate blocking a higher class is met by a path satisfying both. If a quadrant changes, use `harness task edit` and record why with `harness checkpoint -m`.
+   Then set P0–P3. Urgent: a deadline inside the working window, or someone blocked or losing money now. Important: it advances the human's goal or protects production, money, data or trust. Set flags on `harness task new` (`--urgent` or `--not-urgent`, `--important` or `--not-important`). Also set `--severity incident|exposure|gate|hygiene` (`--severity-evidence "<fact>"` above `hygiene`): the ladder (default `incident > exposure > gate > hygiene`) outranks the quadrant; a gate blocking a higher class is met by a path satisfying both. Give the reason with `--why-urgent` and `--why-important`, and `--harm now` when damage is under way. If a quadrant changes, use `harness task edit`.
    Write four sentences: what is happening now; what is only possible; how the human last ranked it; what you do next. Record them with `harness checkpoint -m`.
 
 3. **Act.** P0: do it now. If the human asked, switch with `harness task focus <task> --from <M-id>`. If you found it yourself, leave focus and use `--task <id>`. Two P0s: take the harm that grows faster and say the order. P1: give it a `--due` and protect the next focus block. P2: `harness delegate --task <id> --role coder "<one bounded instruction>"` and review. P3: leave unscheduled and say so. Cancel with `harness task cancel <id> --why "<reason>"` only if it was your idea and never started, or on their word (`--from <M-id>`).
 
-4. **Human re-rank.** When the human states an order, that order is the work. Do it, say the order in one line, and name any remaining exposure in one sentence. Authorization stays separate: an irreversible act still waits on `harness auth request`; while you wait, do the part that is not blocked. A gate or a missing credential is a step to clear or to ask about, and the happening harm stays in hand.
+4. **Human re-rank.** When the human states an order, that order is the work. Record it with `harness task order <id> <id> --from <M-id>`, do it, say the order in one line, and name any remaining exposure in one sentence. Authorization stays separate: an irreversible act still waits on `harness auth request`; while you wait, do the part that is not blocked. A gate or a missing credential is a step to clear or to ask about, and the happening harm stays in hand.
 
 5. **Verification depth = risk × remaining time** (`harness clock`). Register 1–3 checks with `harness dod add "<item>" --check "<command>"`.
    - High (money, auth, schema, data, shared code): with 4h or less left, acceptance plus the main failure path; with more time, add the other failure paths and one real end-to-end path.
@@ -49,7 +49,6 @@ Work the most important open item first. Rank harm that is already happening abo
 - Ranking a potential exposure or a label above a production fault that is already happening.
 - Treating a gate or a missing credential as a full stop while the human's goal is still undone.
 - Re-arguing an order the human already set, or going silent after they re-rank.
-- Hours deep in one branch, blind to the board → two-minute whole-picture check.
 - Working the newest message → re-run `harness board` and justify the pick in one line.
 - Marking everything P0 → urgent needs a real deadline or someone blocked now.
 - Doing P2 chores on the flagship model → delegate and review.

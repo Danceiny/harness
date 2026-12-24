@@ -49,6 +49,7 @@ fn empty_terms() -> Map<String, Value> {
     terms.insert("rules".to_string(), Value::Object(Map::new()));
     terms.insert("core".to_string(), empty_core());
     terms.insert("parts".to_string(), Value::Array(Vec::new()));
+    terms.insert("risk".to_string(), serde_json::json!(config::RiskConfig::default()));
     terms
 }
 
@@ -164,6 +165,11 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     if !tools.is_empty() {
         terms.insert("tools".to_string(), Value::Object(tools));
     }
+    let risk = config::RiskConfig {
+        low: config.risk.low.neat(),
+        high: config.risk.high.neat(),
+    };
+    terms.insert("risk".to_string(), serde_json::json!(risk));
     sort_keys(Value::Object(terms))
 }
 
@@ -424,6 +430,27 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             told.join("; ")
         ));
     }
+    // Low-risk paths leave the gate out, so any new or rewritten set is asked about; high-risk ones
+    // add to it, so what is taken away is.
+    let (was, is) = (risk_of(old), risk_of(new));
+    if !old_verify.is_empty() && !is.low.run.is_empty() && is.low != was.low {
+        out.push(format!(
+            "a change to only {} is verified by `{}` instead of the gate",
+            is.low.path.join(", "),
+            is.low.run.join("`, `")
+        ));
+    }
+    for command in was.high.run.iter().filter(|command| !is.high.run.contains(command)) {
+        out.push(format!("high-risk check `{command}` removed"));
+    }
+    for path in was.high.path.iter().filter(|path| !path.starts_with('!') && !is.high.path.contains(path)) {
+        out.push(format!("high-risk path `{path}` removed"));
+    }
+    if !was.high.path.is_empty() {
+        for path in is.high.path.iter().filter(|path| path.starts_with('!') && !was.high.path.contains(path)) {
+            out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
+        }
+    }
     for name in new
         .get("disable")
         .and_then(Value::as_array)
@@ -538,6 +565,19 @@ pub fn operation_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>>
 
 fn parts_of(terms: &Value) -> Vec<Value> {
     terms.get("parts").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+fn risk_of(terms: &Value) -> config::RiskConfig {
+    terms
+        .get("risk")
+        .and_then(|risk| serde_json::from_value(risk.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// The low and high risk levels, as accepted.
+pub fn risk(project: &Project) -> (config::RiskLevel, config::RiskLevel) {
+    let risk = risk_of(&in_force(project));
+    (risk.low, risk.high)
 }
 
 /// The parts the gate `command` may be verified by, as accepted. Empty when another command is the
@@ -659,6 +699,25 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     if !tools.is_empty() {
         put(&mut terms, "tools", serde_json::json!(tools));
     }
+    let (was, is) = (risk_of(old), risk_of(new));
+    let mut high = was.high.clone();
+    if high.run.is_empty() {
+        high = is.high;
+    } else {
+        // A `!` the file adds takes something away, so it waits for the human with the rest.
+        for path in is.high.path.iter().filter(|path| !path.starts_with('!')) {
+            if !high.path.contains(path) {
+                high.path.push(path.clone());
+            }
+        }
+        for command in is.high.run {
+            if !high.run.contains(&command) {
+                high.run.push(command);
+            }
+        }
+    }
+    let low = if old_verify.is_empty() || is.low.run.is_empty() { is.low } else { was.low };
+    put(&mut terms, "risk", serde_json::json!(config::RiskConfig { low, high }));
     Value::Object(terms)
 }
 

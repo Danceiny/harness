@@ -3,8 +3,8 @@ archive
 archive check	--task -t
 archive publish	--force --strict --task -t
 ask	
-ask add	--by --for --task --who --why -t
-ask answer	--task -t
+ask add	--by --default --for --task --who --why -t
+ask answer	--from --task -t
 ask board	
 ask list	--json --task -t
 ask reply	
@@ -45,7 +45,7 @@ delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
 dod add	--check --task --when -t
-dod attest	--evidence --review --task -t
+dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
 dod review	--against --extract --file --task -t
@@ -149,6 +149,7 @@ sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
+task card	--task -t
 task detach	--session
 task due	--task -t
 task edit	--goal --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent -t

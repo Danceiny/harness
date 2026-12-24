@@ -10,17 +10,46 @@
 
 | 条目 | 何时要求 | 怎样算满足 |
 |---|---|---|
+| `scope` | `module`（P6）及以上 | 交接里的 `## Scope`：给谁用、怎样算有效、这次不做什么 |
+| `reproduced` | 标题表明在修缺陷，且改动了代码 | 同一条命令先失败、后通过，或交接里的 `## Reproduction` |
 | `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件时，任何层级都要求 | 交接里的 `## Rollback` |
-| `decided` | `system`（P7）及以上 | 交接里的 `## Decisions` |
+| `decided` | `system`（P7）及以上 | 有答复的疑问，或交接里的 `## Decisions` |
 | `observed` | `system`（P7）及以上 | 用 `harness task watch` 留下的任务 |
 | `agreed` | `cross_org`（P8）及以上 | 交接里的 `## Owner map` |
 | `adoption` | `platform`（P9） | 交接里的 `## Adoption` |
 | `timeline` | 事故 | 交接里的 `## Timeline` |
 | `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因的关联任务 |
 
-按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
+按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
 
 harness 只能看到这一节写了内容，判断不了方案是否可行。请在评审时读一遍，或者真的演练一次回滚，用 `harness prove` 记录。
+
+## 从提出疑问到签收
+
+不需要另外填写需求单。`harness task card` 用任务已有的记录拼出一页，最后列出还没人说清的内容。
+
+### 由别人拍板的疑问
+
+```sh
+harness ask add "Do discounted orders refund pro rata?" --who "Li Si" --default "pro rata, rounded down"
+harness ask answer Q-20260301-a1b2c3 "Yes, rounded down" --from M-4
+```
+
+答复之前，先按默认值往下做。如果任务关闭时仍没有答复，`harness done` 和报告会把它列为假设。有了答复后，报告会写明谁在什么时候、哪条消息里定了什么。
+
+### 签收
+
+`harness dod attest` 会检查给出的依据：
+
+- 消息说这一项没测或不对，就不能当作同意，哪怕其余部分是肯定的。如果否定的是别的事，用 `--quote` 写出确认这一项的原话。
+- P6 及以上，引用通过的运行时也要带 `--quote`，写出命令或输出里的原文，例如测试名。不相关的通过记录里找不到这样的文字。
+- 消息被归为 `change` 后，在它之前签收的条目全部重新打开。由命令判定的条目会重新执行。
+
+这里比较的是文字。有人没看就写“可以”，仍会通过；引用了正确的测试名，但断言写错了，也会通过。
+
+### 修缺陷
+
+修之前用 `harness prove` 运行能暴露缺陷的命令，修好后再运行同一条命令。如果已经改完，用 `git stash` 暂时撤掉改动，再运行一次。错别字、文案和格式类的修正不要求。harness 分不清失败是由缺陷引起的，还是你中途改坏的。
 
 ## 上线之后
 

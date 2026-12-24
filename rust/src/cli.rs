@@ -788,6 +788,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task card",
+            "The requirement on one page: scope, acceptance, decisions, open questions, what is missing.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
             "task show",
             "Show a task.",
             false,
@@ -1042,6 +1050,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "evidence",
                     "what was checked, naming a run that passed (E-…) or the human's message that confirms it (M-…)",
                 ),
+                opt("quote", "the words in the message, the command or its output that show this item"),
                 opt("review", "digest from dod review (or, for checks, from dod check), required for a reviewed item"),
                 task_opt(),
             ],
@@ -1997,6 +2006,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("needed_for", "what cannot move until it is done").with_long("for"),
                 opt("why", "why it cannot be done here"),
                 opt("by", "when it is needed, e.g. 3d, tomorrow").with_value_name("WHEN"),
+                opt("default", "for a question they decide: what is done until they answer"),
                 task_opt(),
             ],
             vec![text("what", "what must be done, in a sentence")],
@@ -2043,7 +2053,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "ask answer",
             "Record what was done or said in answer.",
             false,
-            vec![task_opt()],
+            vec![opt("from", "the human's message that carries it (M-n)").with_value_name("MESSAGE"), task_opt()],
             vec![text("id", ""), text("what", "what was done, or said")],
         );
         entry(

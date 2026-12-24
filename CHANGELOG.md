@@ -108,6 +108,13 @@ All notable changes to this project are recorded here. The format follows
   migrations or infrastructure; a recorded decision and a look after release from P7; the teams affected from P8; who
   moves and what retires at P9. `harness task watch` leaves the look after release as a task of its own.
   (→ [engineering basics](docs/fundamentals.md)). **If this is too much:** `[dod] disable`, item by item.
+- **From question to sign-off.** `harness ask add … --default` records a question somebody else decides and what is done
+  meanwhile; the report then says who decided it, or that it was assumed. `harness task card` shows the requirement on
+  one page. From P6 up a task says who it is for and what it leaves out. A task that fixes a defect shows one command
+  failing, then passing.
+- **Changed: `harness dod attest` reads what it is given.** A message that says the item is untested no longer signs it
+  off. From P6 up a run is cited with `--quote`, the words that show the item. When a later message changes the
+  requirement, what was attested before it opens again.
 - **Incidents.** `harness incident` opens one and asks the human to declare it. While it is declared, for at most four
   hours, steps approved beforehand with `harness auth grant --incident` run without asking. Red lines still ask.
 - **Production by hand now asks.** Changing rows, structure or sessions of a production database, and printing a

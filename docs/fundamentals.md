@@ -13,19 +13,56 @@ committed, pushed, handoff. The rest appears only where it applies.
 
 | Item | Asked | Met by |
 |---|---|---|
+| `scope` | from `module` (P6) up | `## Scope` in the handoff: who it is for, what shows it worked, what is left out |
+| `reproduced` | when the title says a defect is fixed and code changed | one command of the task that failed and later passed, or `## Reproduction` in the handoff |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files | `## Rollback` in the handoff |
-| `decided` | from `system` (P7) up | `## Decisions` in the handoff |
+| `decided` | from `system` (P7) up | an answered question, or `## Decisions` in the handoff |
 | `observed` | from `system` (P7) up | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
 | `adoption` | `platform` (P9) | `## Adoption` in the handoff |
 | `timeline` | on an incident | `## Timeline` in the handoff |
 | `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task that owns the cause |
 
-The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no rollback, look or adoption. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
+The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `rollback`, `observed` or `adoption`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
 ask for them. Set the layer with `harness task edit --layer system`. `harness dod list` shows what a task owes.
 
 harness sees that a section says something. It cannot tell whether the plan would work: read it in review, or
 try the rollback once and record it with `harness prove`.
+
+## From question to sign-off
+
+There is no requirement record to fill in. `harness task card` prints one page from what the task already holds, and
+ends with what nobody has said yet.
+
+### Questions somebody else decides
+
+```sh
+harness ask add "Do discounted orders refund pro rata?" --who "Li Si" --default "pro rata, rounded down"
+harness ask answer Q-20260301-a1b2c3 "Yes, rounded down" --from M-4
+```
+
+Work goes on with the default. If the task closes before an answer, `harness done` and the report list it as assumed.
+Once answered, the report says who decided what, when and in which message.
+
+### Signing off
+
+`harness dod attest` checks what it is given:
+
+- A message that says the item is untested or wrong is refused, even when the rest of it is a yes. If the "no" is about
+  something else, add `--quote` with the words that confirm this item.
+- From P6 up, a passing run also needs `--quote`: words from its command or output, such as the name of the test. An
+  unrelated green run has none.
+- When a message is triaged as `change`, every item attested before it opens again. Items decided by a command simply
+  run again.
+
+This compares words. A person who writes "fine" without looking still passes, and so does a quote that names the right
+test with the wrong assertion.
+
+### Fixing a defect
+
+Run the command that shows the defect with `harness prove` before the fix, and the same command after it. If the fix is
+already in, take it out with `git stash` and run the command once. Fixes of typos, wording and formatting are not
+asked. harness cannot tell a failure caused by the defect from one you caused along the way.
 
 ## After release
 

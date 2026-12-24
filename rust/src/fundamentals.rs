@@ -24,7 +24,21 @@ pub struct Fundamental {
     pub asks: &'static str,
 }
 
-pub const FUNDAMENTALS: [Fundamental; 7] = [
+pub const FUNDAMENTALS: [Fundamental; 9] = [
+    Fundamental {
+        id: "scope",
+        text: "Who it is for, what shows it worked and what is left out are written down",
+        from: "module",
+        section: crate::requirements::SCOPE,
+        asks: "who it is for, the number or observation that shows it worked, and what this does not do",
+    },
+    Fundamental {
+        id: "reproduced",
+        text: "The defect was seen failing before it was seen fixed",
+        from: "",
+        section: "## Reproduction",
+        asks: "why it could not be shown failing, and what was seen instead",
+    },
     Fundamental {
         id: "rollback",
         text: "How this is undone is written down",
@@ -98,6 +112,33 @@ pub fn is_incident(task: &Task) -> bool {
     task.severity == "incident"
 }
 
+/// The title says a defect is fixed, and not one of wording or layout.
+fn is_fix(task: &Task) -> bool {
+    static FIX: OnceLock<Regex> = OnceLock::new();
+    static SMALL: OnceLock<Regex> = OnceLock::new();
+    let fix = FIX.get_or_init(|| Regex::new(r"(?i)\b(?:fix(?:es|ed|ing)?|bugs?|bugfix|hotfix|regression|defect)\b|修复|修\s*bug|缺陷|故障").expect("fix titles"));
+    let small = SMALL.get_or_init(|| Regex::new(r"(?i)\b(?:typos?|wording|lint|format(?:ting)?|comments?|docs?|spelling|warnings?)\b|错别字|文案|注释|格式|排版").expect("small fix titles"));
+    fix.is_match(&task.title) && !small.is_match(&task.title)
+}
+
+/// A command of this task that failed and, later, passed.
+fn failed_then_passed(task: &Task) -> Option<String> {
+    let mut red = std::collections::BTreeSet::new();
+    for project in crate::claims::projects(task) {
+        for row in crate::evidence::entries(&project, 0, &task.id) {
+            let Some(command) = row.get("command").and_then(serde_json::Value::as_str) else { continue };
+            let passed = row.get("exit_code").and_then(serde_json::Value::as_i64) == Some(0);
+            if passed && red.contains(command) {
+                return Some(command.to_string());
+            }
+            if !passed {
+                red.insert(command.to_string());
+            }
+        }
+    }
+    None
+}
+
 /// Why this basic is asked of this task, or None when it is not.
 fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>) -> Option<String> {
     if matches!(known.id, "timeline" | "aftermath") {
@@ -107,9 +148,13 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>) -> O
     // Prose alone is decided on and agreed; it is not run, so there is nothing to roll back or watch.
     if let Some(paths) = changed {
         let runs = paths.iter().any(|path| !is_prose(path));
-        if paths.is_empty() || (!runs && matches!(known.id, "rollback" | "observed" | "adoption")) {
+        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollback" | "observed" | "adoption")) {
             return None;
         }
+    }
+    if known.id == "reproduced" {
+        let code = changed.as_ref().is_some_and(|paths| paths.iter().any(|path| !is_prose(path)));
+        return (code && is_fix(task)).then(|| "this fixes a defect".to_string());
     }
     if layer_rank(&task.layer)? >= layer_rank(known.from)? {
         return Some(format!("asked from {} up", layer_code(known.from)));
@@ -129,6 +174,18 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task]) -> V
         let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
         let related = |other: &&Task| other.related.contains(&task.id) && other.state != "cancelled";
         let (pass, detail) = match known.id {
+            "reproduced" if !written => match failed_then_passed(task) {
+                Some(command) => (true, format!("`{}` failed, then passed", crate::util::one_line(&command, 80))),
+                None => (false, format!(
+                    "{}: no command failed and then passed. Take the fix out (`git stash`), run the check with `harness prove -- <command>`, put it back and run it again; or add `{}` to the handoff — {}",
+                    why, known.section, known.asks
+                )),
+            },
+            // The answer to a question somebody else decides is the decision, with who made it.
+            "decided" if !written => match crate::requirements::decided(task) {
+                Some(ask) => (true, format!("answered in {}", ask)),
+                None => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
+            },
             "observed" => match others.iter().filter(related).find(|other| is_watch(other)) {
                 Some(watch) => (true, format!("watched by {}", watch.id)),
                 None => (false, format!("{}: {}", why, known.asks)),
@@ -177,6 +234,9 @@ pub fn by_layer(task: &Task) -> String {
         .filter(|known| layer_rank(known.from).is_some_and(|from| !known.from.is_empty() && rank >= from))
         .map(|known| known.id)
         .collect();
+    if is_fix(task) {
+        owed.push("reproduced");
+    }
     if is_incident(task) {
         owed.extend(["timeline", "aftermath"]);
     }
@@ -211,10 +271,10 @@ mod tests {
         for (layer, ids) in [
             ("", ""),
             ("task", ""),
-            ("module", "rollback"),
-            ("system", "rollback decided observed"),
-            ("cross_org", "rollback decided observed agreed"),
-            ("platform", "rollback decided observed agreed adoption"),
+            ("module", "scope rollback"),
+            ("system", "scope rollback decided observed"),
+            ("cross_org", "scope rollback decided observed agreed"),
+            ("platform", "scope rollback decided observed agreed adoption"),
         ] {
             task.layer = layer.to_string();
             let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
@@ -224,11 +284,33 @@ mod tests {
         assert!(owed(&task, &[]).is_empty(), "work that changed nothing");
         let ids = |paths: &[&str]| owed(&task, paths).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
         assert_eq!(ids(&["docs/design.md"]), ["decided", "agreed"], "prose is not rolled back or watched");
-        assert_eq!(ids(&["requirements.txt"]).len(), 5, "a dependency list is not prose");
+        assert_eq!(ids(&["requirements.txt"]).len(), 6, "a dependency list is not prose");
         task.layer = String::new();
         for (path, asked) in [("db/migrations/7_drop.sql", true), ("infra/main.tf", true), ("docs/migration.md", false), ("src/helm.rs", false)] {
             assert_eq!(!owed(&task, &[path]).is_empty(), asked, "{}", path);
         }
+    }
+
+    #[test]
+    fn a_defect_is_seen_failing_first() {
+        let home = Home::new("basics-fix-");
+        let repo = home.dir.path().join("repo");
+        crate::testutil::repository(&repo);
+        let new = |title: &str| tasks::create(&repo, Some(&repo), title, "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        let task = new("Fix the double refund");
+        let prove = |command: &str| tasks::prove(&crate::paths::Project::new(&repo), &crate::evidence::CommandSpec::Shell(command.into()), "", &task.id, None, &[]).unwrap();
+        assert_eq!(owed(&task, &["src/a.rs"]), [("reproduced".to_string(), "fail".to_string())]);
+        prove("test -f fixed");
+        std::fs::write(repo.join("fixed"), "").unwrap();
+        prove("test -d .");
+        assert_eq!(owed(&task, &["src/a.rs"])[0].1, "fail", "another command passing shows nothing");
+        prove("test -f fixed");
+        assert_eq!(owed(&task, &["src/a.rs"])[0].1, "pass");
+        for title in ["Fix a typo in the refund page", "Add refunds", "修复文案错别字"] {
+            assert!(owed(&new(title), &["src/a.rs"]).is_empty(), "{}", title);
+        }
+        assert_eq!(owed(&new("修复重复退款"), &["src/a.rs"]).len(), 1);
+        assert!(owed(&new("Fix the guide"), &["guide.md"]).is_empty());
     }
 
     #[test]
@@ -240,7 +322,8 @@ mod tests {
         task.layer = "system".into();
         tasks::save(&mut task).unwrap();
         let open = |task: &Task| owed(task, &["src/a.rs"]).into_iter().filter(|(_, status)| status == "fail").map(|(id, _)| id).collect::<Vec<_>>();
-        assert_eq!(open(&task), ["rollback", "decided", "observed"]);
+        assert_eq!(open(&task), ["scope", "rollback", "decided", "observed"]);
+        write(&task, "## Scope\nFor buyers; refunds settle within a day; no exchange orders.\n");
         write(&task, "## Rollback\nFlag `partial_refund` off; refunds already paid stay paid.\n");
         tasks::watch(&task, "refund complaints under 5 a day", "7d").unwrap();
         assert_eq!(open(&task), ["decided"], "the placeholder of a section is not an answer");

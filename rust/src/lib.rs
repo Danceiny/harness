@@ -61,6 +61,7 @@ pub mod record;
 pub mod expected;
 pub mod remote;
 pub mod report;
+pub mod requirements;
 pub mod retro;
 pub mod route;
 pub mod rsi;

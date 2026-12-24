@@ -1138,6 +1138,12 @@ pub fn cmd_task_output(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// The requirement on one page: what is wanted, what was decided, and what nobody has said yet.
+pub fn cmd_task_card(args: &Args) -> Result<i32> {
+    say(&crate::requirements::card(&task_for(args)?)?);
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
@@ -1862,11 +1868,12 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let by_hand = task
         .dod
         .iter()
-        .any(|item| item.id.eq_ignore_ascii_case(&id) && item.check.is_empty());
-    let evidence = if human || reviewed || !by_hand || given.trim().is_empty() {
+        .find(|item| item.id.eq_ignore_ascii_case(&id) && item.check.is_empty())
+        .map(|item| item.text.clone());
+    let evidence = if human || reviewed || by_hand.is_none() || given.trim().is_empty() {
         given.to_string()
     } else {
-        crate::claims::attestation(given, &task, &project)?
+        crate::claims::attestation(given, args.opt("quote"), by_hand.as_deref().unwrap_or(""), &task, &project)?
     };
     let item = tasks::attest_review(&mut task, &id, &evidence, args.opt("review"))?;
     say(&format!(
@@ -2094,6 +2101,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         } else if result.status == "skip" {
             say(&format!("  skipped: {} — {}", result.id, result.detail));
         }
+    }
+    for assumed in crate::requirements::assumptions(&task) {
+        say(&format!("  assumed: {}", assumed));
     }
     for gone in &task.removed {
         say(&format!(
@@ -2467,7 +2477,7 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
         }
     } else if kind == "change" && !linked.is_empty() {
         say(
-            "Update the task to match: `harness dod add` / `harness task due` / `harness checkpoint -m \"scope changed: ...\"`",
+            "Update the task to match: `harness dod add` / `harness task due` / `harness checkpoint -m \"scope changed: ...\"`. Items attested before this message are open again.",
         );
     }
     match scope {
@@ -2525,6 +2535,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task list" => cmd_task_list,
         "task output" => cmd_task_output,
         "task show" => cmd_task_show,
+        "task card" => cmd_task_card,
         "task focus" => cmd_task_focus,
         "task detach" => cmd_task_detach,
         "task pause" => cmd_task_pause,

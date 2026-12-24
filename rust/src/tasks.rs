@@ -4494,6 +4494,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
 
     let moment = util::now();
+    let mut changes: Option<Vec<crate::inbox::Message>> = None;
     for item in &task.dod {
         if item.status == "waived" {
             if waiver_expired(item, moment) {
@@ -4544,7 +4545,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 &format!("review pending or output changed; inspect with harness dod review {} --file <finished-file>", item.id), ""));
         } else if item.status == "attested" {
             let changed = crate::claims::altered(&item.evidence, task);
-            let (status, detail) = if changed.is_empty() {
+            let since = changes.get_or_insert_with(|| crate::requirements::changes(task));
+            let (status, detail) = if let Some(change) = crate::requirements::changed_since(&item.at, since) {
+                ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
+            } else if changed.is_empty() {
                 ("pass", format!("attested: {}", util::one_line(&item.evidence, 140)))
             } else {
                 ("fail", format!("attested, but it {}", changed.join("; ")))

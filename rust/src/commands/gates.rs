@@ -31,6 +31,7 @@ use crate::config::{self, Tool};
 use crate::evidence::{self, CommandSpec};
 use crate::rsi;
 use crate::hooks;
+use crate::inbox;
 use crate::integrations;
 use crate::journal;
 use crate::leases;
@@ -1712,6 +1713,7 @@ fn report_facts(
             })
             .collect(),
         change: None,
+        record: crate::requirements::record(task),
     };
     let base = tasks::change_base(&project.root, task);
     if !base.is_empty() {
@@ -3007,13 +3009,14 @@ pub fn cmd_ask_add(args: &Args) -> Result<i32> {
     } else {
         Some(args.opt("by"))
     };
-    let ask = asks::add(
+    let ask = asks::question(
         &task,
         &args.first(""),
         args.opt("who"),
         args.opt("needed_for"),
         args.opt("why"),
         by,
+        args.opt("default"),
     )?;
     say(&asks::render(&task, &ask));
     say(&format!(
@@ -3093,7 +3096,11 @@ pub fn cmd_ask_answer(args: &Args) -> Result<i32> {
     let task = task_ref(args)?.id;
     let id = args.first("");
     let what = args.positionals.get(1).cloned().unwrap_or_default();
-    let answered = asks::answer(&task, &id, &what)?;
+    let from = args.opt("from");
+    if !from.is_empty() {
+        inbox::get(&project()?, from)?;
+    }
+    let answered = asks::answer_from(&task, &id, &what, from)?;
     let what_was = answered
         .answer
         .as_ref()

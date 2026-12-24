@@ -439,8 +439,11 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Commands built at run time.** `$(echo npm publish)`, `eval "$cmd"` with a variable, a string assembled
   by a program: the gate reads what is written, not what it will evaluate to.
 - **Scripts.** `./release.sh`, `make publish` or `python deploy.py` run whatever the file says; the gate sees
-  the name, and asks only when the name or an argument says it deploys to production. Give such entry points a rule of their own (`command = '^make\s+publish\b'`), or register them as
-  project tools with a scenario.
+  the name, and asks only when the name or an argument says it deploys to production. For `make`, `npm run` and
+  shell scripts of the project (up to 512 KB, two levels deep) it does read what they would run, and only takes
+  note: `harness doctor` names the entry points that hold a command which asks on its own, `harness retro` counts
+  the ones that ran. Give such entry points a rule of their own (`command = '^make\s+ship\b'`), or register them
+  as project tools with a scenario.
 - **Anything that is not a command or a write the agent tool reports.** A program the agent wrote that calls
   an API directly is not seen.
 - **Files only the agent's honesty protects.** Task records in the engineer home can be edited by hand; a

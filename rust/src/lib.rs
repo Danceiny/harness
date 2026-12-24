@@ -63,6 +63,7 @@ pub mod rsi_compare;
 pub mod rsi_reverify;
 pub mod rsi_seeds;
 pub mod rules;
+pub mod scripts;
 pub mod shell;
 pub mod snapshot;
 pub mod task_recall;

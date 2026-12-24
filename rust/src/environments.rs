@@ -333,6 +333,10 @@ pub fn host_change(segment: &Segment, context: &Context) -> Option<Hit> {
 
 /// `terraform apply` and its kind: provisioned things are changed for everybody at once.
 pub fn infra_apply(segment: &Segment, context: &Context) -> Option<Hit> {
+    // The program first: a long line is thousands of commands, and hardly any is one of these.
+    if !matches!(segment.name(), "terraform" | "tofu" | "terragrunt" | "pulumi" | "cdk") {
+        return None;
+    }
     let parsed = Parsed::of(
         segment.args(),
         &["--stack", "-s", "-var-file", "--var-file", "-var", "--var", "--app", "-a", "--profile", "--cwd", "-C"],
@@ -397,6 +401,7 @@ const STAGE_VARIABLES: [&str; 8] = [
 ];
 
 fn deploys(name: &str) -> bool {
+    let name = name.rsplit('/').next().unwrap_or(name);
     let words = tokens(name);
     let has = |known: &[&str]| words.iter().any(|word| known.contains(&word.as_str()));
     has(&DEPLOYS) && !has(&TALKS_ABOUT)
@@ -432,7 +437,8 @@ fn entry_point(segment: &Segment) -> Option<(String, Vec<String>, bool)> {
             let inline = args[..at].iter().any(|word| word == "-c" || word == "-e");
             (!inline).then(|| (args[at].clone(), args[at + 1..].to_vec(), false))
         }
-        _ => Some((segment.program.clone(), args.to_vec(), false)),
+        _ if deploys(&segment.program) => Some((segment.program.clone(), args.to_vec(), false)),
+        _ => None,
     }
 }
 
@@ -558,6 +564,9 @@ pub fn protected_push(segment: &Segment, context: &Context) -> Option<Hit> {
 
 /// Merging a pull request. Which branch it goes to is on the server, and a hook does not ask there.
 pub fn pull_request_merge(segment: &Segment, context: &Context) -> Option<Hit> {
+    if !matches!(segment.name(), "gh" | "glab") {
+        return None;
+    }
     static ENDPOINT: OnceLock<Regex> = OnceLock::new();
     let endpoint = ENDPOINT.get_or_init(|| {
         Regex::new(r"^/?repos/([\w.-]+/[\w.-]+)/pulls/\d+/merge$").expect("merge endpoint pattern")

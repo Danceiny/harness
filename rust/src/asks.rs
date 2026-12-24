@@ -445,7 +445,14 @@ fn deliver_to_engineer(task_id: &str, ask: &Ask, to: &str) -> Result<()> {
     if from == to {
         bail!("this ask is already yours: an engineer cannot send it to themselves");
     }
-    let record = util::object(vec![
+    // Another organization's worker is not written to, as it is not read (`harness worker show`).
+    if let Some(reason) = crate::worker::cross_org_refusal(&target_home) {
+        return Err(HarnessError::refused(format!(
+            "{reason}; ask {} was not delivered to `{to}` and stays a draft",
+            ask.id
+        )));
+    }
+    let mut fields = vec![
         ("ev", Value::String("ask".to_string())),
         ("id", Value::String(ask.id.clone())),
         ("task", Value::String(task_id.to_string())),
@@ -461,14 +468,69 @@ fn deliver_to_engineer(task_id: &str, ask: &Ask, to: &str) -> Result<()> {
                 .unwrap_or(Value::Null),
         ),
         ("at", Value::String(util::iso(util::now()))),
-    ]);
-    util::append_jsonl(&peer_file(&target_home), &record)
+    ];
+    // The sender's organization travels with the ask, so the boundary holds even after the
+    // sender's home is gone from this machine.
+    if let Some(org) = crate::worker::current_org() {
+        fields.push(("org", Value::String(org)));
+    }
+    util::append_jsonl(&peer_file(&target_home), &util::object(fields))
+}
+
+/// Why this worker does not take one peer mailbox event, or `None` when it does: refused when this
+/// worker belongs to an organization and the sender belongs to another one — by the organization
+/// stamped on the event, or by the worker record in the sender's home on this machine. A sender
+/// with neither has no organization, so mail between engineers without worker records reads as
+/// before.
+fn peer_refusal(event: &Value) -> Option<String> {
+    let mine = crate::worker::current_org()?;
+    let from = event.get("from").and_then(Value::as_str).unwrap_or("").trim();
+    let stamped = event
+        .get("org")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|org| !org.is_empty())
+        .map(String::from);
+    let at_home = (!from.is_empty() && crate::machine::check_name(from).is_ok())
+        .then(|| crate::worker::org_of_home(&crate::machine::engineer_home(from)))
+        .flatten();
+    let theirs = [stamped, at_home]
+        .into_iter()
+        .flatten()
+        .find(|org| *org != mine)?;
+    Some(format!(
+        "cross-organization access refused: this worker belongs to organization `{mine}`, `{}` \
+         belongs to `{theirs}` — another organization's peer message is not read here",
+        if from.is_empty() { "the sender" } else { from }
+    ))
+}
+
+/// This engineer's peer mailbox as this worker may read it: the events of its own organization
+/// (or of senders without one), and how many events another organization sent, which are withheld.
+fn peer_events() -> (Vec<Value>, usize) {
+    let mut kept = Vec::new();
+    let mut withheld = 0;
+    for event in util::read_jsonl(&peer_file(&crate::paths::home())) {
+        if peer_refusal(&event).is_some() {
+            withheld += 1;
+        } else {
+            kept.push(event);
+        }
+    }
+    (kept, withheld)
+}
+
+/// How many messages in this engineer's peer mailbox came from another organization and are not
+/// shown (`harness brief` says the number, never the content).
+pub fn peer_withheld() -> usize {
+    peer_events().1
 }
 
 /// Peer asks delivered to this engineer's mailbox that nobody has answered yet, newest last.
 /// Read-only: another engineer's home is never written here.
+/// Messages from another organization are not among them ([`peer_withheld`] counts them).
 pub fn peer_pending() -> Vec<Ask> {
-    let events = util::read_jsonl(&peer_file(&crate::paths::home()));
+    let (events, _withheld) = peer_events();
     let mut asks: Vec<Ask> = Vec::new();
     for event in &events {
         match event.get("ev").and_then(Value::as_str) {
@@ -518,6 +580,17 @@ pub fn reply(ask_id: &str, what: &str) -> Result<String> {
             ask_id
         );
     }
+    // An ask from another organization is refused, not "not found": nothing goes back to it.
+    if let Some(reason) = util::read_jsonl(&peer_file(&crate::paths::home()))
+        .iter()
+        .filter(|event| {
+            event.get("ev").and_then(Value::as_str) == Some("ask")
+                && event.get("id").and_then(Value::as_str) == Some(ask_id)
+        })
+        .find_map(peer_refusal)
+    {
+        return Err(HarnessError::refused(format!("{reason}; no reply to {ask_id} was sent")));
+    }
     let pending = peer_pending();
     let ask = pending.iter().find(|ask| ask.id == ask_id).ok_or_else(|| {
         HarnessError::new(format!(
@@ -534,22 +607,30 @@ pub fn reply(ask_id: &str, what: &str) -> Result<String> {
     if !sender_home.join("engineer.toml").is_file() {
         bail!("the engineer who asked (`{}`) is no longer on this machine", from);
     }
+    if let Some(reason) = crate::worker::cross_org_refusal(&sender_home) {
+        return Err(HarnessError::refused(format!("{reason}; no reply to {ask_id} was sent")));
+    }
     let me = crate::machine::current()?;
-    let event = util::object(vec![
+    let mut fields = vec![
         ("ev", Value::String("reply".to_string())),
         ("id", Value::String(ask_id.to_string())),
         ("from", Value::String(me.clone())),
         ("what", Value::String(what)),
         ("at", Value::String(util::iso(util::now()))),
-    ]);
+    ];
+    if let Some(org) = crate::worker::current_org() {
+        fields.push(("org", Value::String(org)));
+    }
+    let event = util::object(fields);
     util::append_jsonl(&peer_file(&sender_home), &event)?;
     util::append_jsonl(&peer_file(&crate::paths::home()), &event)?;
     Ok(from)
 }
 
 /// The latest reply in this engineer's mailbox for one ask id, if any: `(from, what, at)`.
+/// A reply from another organization is not taken.
 pub fn peer_reply(ask_id: &str) -> Option<(String, String, String)> {
-    let events = util::read_jsonl(&peer_file(&crate::paths::home()));
+    let (events, _withheld) = peer_events();
     events
         .iter()
         .rev()
@@ -1266,6 +1347,77 @@ mod tests {
         );
         assert!(peer_reply(&ask.id).is_none());
         let _ = &mut world;
+    }
+
+    fn give_worker(home: &std::path::Path, org: &str) {
+        let record = crate::worker::create_in(home, org, "", "", "").unwrap();
+        crate::worker::save_in(home, &record).unwrap();
+    }
+
+    #[test]
+    fn another_organizations_peer_mail_is_refused_on_send_withheld_on_read_and_refused_on_reply() {
+        let mut world = world("asks-peer-org-", "2026-12-18T10:00:00Z");
+        let id = world.task.id.clone();
+        let grace = add_engineer("grace", "grace-sre");
+        let ivy = add_engineer("ivy", "ivy-rd");
+        world.home.set_more("HARNESS_ENGINEER", "");
+        let me = crate::machine::engineer_home(crate::machine::DEFAULT_NAME);
+        give_worker(&me, "harness-rd");
+        give_worker(&grace, "pinecone-desk");
+        give_worker(&ivy, "harness-rd");
+
+        // Sending to another organization's worker: refused (exit 4), nothing delivered, still a draft.
+        let ask = add(&id, "Read the refund table", "grace", "D1", "", None).unwrap();
+        let error = send(&id, &ask.id, "engineer", "grace", "").unwrap_err();
+        assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
+        assert!(error.message.contains("cross-organization access refused"), "{}", error.message);
+        assert!(util::read_jsonl(&peer_file(&grace)).is_empty(), "nothing reached grace's mailbox");
+        assert_eq!(get_status(&id, &ask.id), DRAFT);
+
+        // The same organization: delivered, stamped with the sender's organization.
+        let sent = send(&id, &ask.id, "engineer", "ivy", "").unwrap();
+        assert_eq!(sent.status, ASKED);
+        let delivered = util::read_jsonl(&peer_file(&ivy));
+        assert_eq!(delivered[0]["org"], "harness-rd", "{delivered:?}");
+
+        // Mail another organization left in this mailbox anyway (an older binary, a hand edit, a
+        // sender whose home is gone): withheld from the pending list and from replies, counted.
+        let mailbox = peer_file(&me);
+        let planted = |ev: &str, id: &str, from: &str, org: Option<&str>| {
+            let mut fields = vec![
+                ("ev", Value::String(ev.to_string())),
+                ("id", Value::String(id.to_string())),
+                ("task", Value::String("T-x".to_string())),
+                ("from", Value::String(from.to_string())),
+                ("what", Value::String(format!("secret from {from}"))),
+                ("at", Value::String("2026-12-18T10:00:00Z".to_string())),
+            ];
+            if let Some(org) = org {
+                fields.push(("org", Value::String(org.to_string())));
+            }
+            util::append_jsonl(&mailbox, &util::object(fields)).unwrap();
+        };
+        planted("ask", "Q-20261218-aaaaaa", "grace", None); // by the sender's home
+        planted("ask", "Q-20261218-bbbbbb", "gone", Some("pinecone-desk")); // by the stamp
+        planted("ask", "Q-20261218-cccccc", "ivy", Some("harness-rd")); // own organization
+        planted("reply", &ask.id, "grace", None); // a reply from another organization
+        let pending = peer_pending();
+        let ids: Vec<&str> = pending.iter().map(|ask| ask.id.as_str()).collect();
+        assert_eq!(ids, vec!["Q-20261218-cccccc"], "only this organization's mail is shown");
+        assert_eq!(peer_withheld(), 3);
+        assert!(peer_reply(&ask.id).is_none(), "another organization's reply is not taken");
+
+        // Replying to another organization's ask: refused (exit 4), nothing written to grace.
+        let error = reply("Q-20261218-aaaaaa", "here it is").unwrap_err();
+        assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
+        assert!(error.message.contains("cross-organization access refused"), "{}", error.message);
+        assert!(util::read_jsonl(&peer_file(&grace)).is_empty());
+        reply("Q-20261218-cccccc", "done").unwrap();
+
+        // Without a worker record there is no organization: mail reads as it did before.
+        std::fs::remove_file(crate::worker::path_in(&me)).unwrap();
+        assert_eq!(peer_withheld(), 0);
+        assert_eq!(peer_pending().len(), 2, "{:?}", peer_pending());
     }
 
     fn get_status(task_id: &str, ask_id: &str) -> String {

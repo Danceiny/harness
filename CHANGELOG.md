@@ -27,6 +27,22 @@ All notable changes to this project are recorded here. The format follows
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
 
+### Changed
+
+- **Another organization's peer mail stays out (#29, ORG-02).** A worker no longer sends an ask to, reads, replies to or
+  is briefed with the peer mail of a worker in another organization: `harness ask send --channel engineer` to one is
+  refused (exit 4, the ask stays a draft), mail another organization left in the mailbox is not listed, `harness brief`
+  says only how many were withheld, and `harness ask reply` to it is refused (exit 4). Engineers without a worker record
+  have no organization, and their mail reads as before (→ [worker record](docs/worker-record.md#three-guarantees)).
+- **`harness worker use` finds the session itself (#29).** When `HARNESS_SESSION` is empty, as in a command an agent runs
+  itself, the step records the session the agent's session-start hook noted for the agent process above the command.
+  When there is none, the step is recorded without a session and says so; it is never guessed
+  (→ [worker record](docs/worker-record.md#commands)).
+- **One delivery, booked in both places (#29).** `harness worker deliver` marks its delivery key effective in the
+  worker's round, which `harness economics reconcile` counts, and refuses when that round does not exist. A key is marked
+  once, whichever of `worker deliver` and `harness economics round --effective` came first
+  (→ [economics](docs/economics.md#round-budgets-reserve-settle-reconcile-a3-accounting)).
+
 ### Fixed
 
 - **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front

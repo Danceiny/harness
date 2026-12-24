@@ -1,0 +1,118 @@
+{
+  "as_of": "2026-12-23T20:53:28Z",
+  "bucket_id": 508,
+  "github_query_text": "glassmorphism in:name,description fork:false",
+  "issue": 142,
+  "property_name": "backdrop-filter",
+  "protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "schema": "harness.taste.history-manifest/v1",
+  "sources": [
+    {
+      "bytes": 98358,
+      "fetched_at": "2026-12-23T20:52:54Z",
+      "http_status": 200,
+      "id": "chrome-csspopularity",
+      "kind": "chrome_status_csspopularity",
+      "raw_path": "raw/chrome-csspopularity.json.txt",
+      "sha256": "90c5d33f95fd29ab502faf469ba3e75161d7db3dc35cb6b98b2fbfaa348016de",
+      "url": "https://chromestatus.com/data/csspopularity",
+      "version": {
+        "cache-control": "private, max-age=3600",
+        "date": "Wed, 23 Dec 2026 20:52:57 GMT",
+        "expires": "Wed, 23 Dec 2026 20:52:57 GMT"
+      }
+    },
+    {
+      "bytes": 375531,
+      "fetched_at": "2026-12-23T20:52:59Z",
+      "http_status": 200,
+      "id": "chrome-timeline-508",
+      "kind": "chrome_status_timeline",
+      "raw_path": "raw/chrome-timeline-508.json.txt",
+      "sha256": "7ded2e7c7da547d1f2bc5e2279bc1ff14ba2d1106eb13509e4167b307671a626",
+      "url": "https://chromestatus.com/data/timeline/csspopularity?bucket_id=508",
+      "version": {
+        "cache-control": "private, max-age=3600",
+        "date": "Wed, 23 Dec 2026 20:53:03 GMT",
+        "expires": "Wed, 23 Dec 2026 20:53:03 GMT"
+      }
+    },
+    {
+      "bytes": 57,
+      "fetched_at": "2026-12-23T20:53:11Z",
+      "http_status": 200,
+      "id": "github-search-2024-julnov",
+      "items_omitted": 1,
+      "kind": "github_search",
+      "query": {
+        "created": "2024-07-01..2024-11-30",
+        "per_page": 1,
+        "q": "glassmorphism in:name,description fork:false"
+      },
+      "raw_path": "raw/github-search-2024-julnov.json.txt",
+      "sha256": "eb34344c5d8ee38cade18a2293f765148da91824c73c3e1ab9983c50e17a4820",
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2024-07-01..2024-11-30&per_page=1",
+      "version": {
+        "cache-control": "no-cache",
+        "date": "Wed, 23 Dec 2026 20:53:12 GMT",
+        "x-ratelimit-limit": "10",
+        "x-ratelimit-remaining": "6",
+        "x-ratelimit-reset": "1798059244",
+        "x-ratelimit-resource": "search"
+      }
+    },
+    {
+      "bytes": 58,
+      "fetched_at": "2026-12-23T20:53:19Z",
+      "http_status": 200,
+      "id": "github-search-2025-julnov",
+      "items_omitted": 1,
+      "kind": "github_search",
+      "query": {
+        "created": "2025-07-01..2025-11-30",
+        "per_page": 1,
+        "q": "glassmorphism in:name,description fork:false"
+      },
+      "raw_path": "raw/github-search-2025-julnov.json.txt",
+      "sha256": "d03f4dc35fbf8581fd5773839281969ec11c73ed4f3b780ecb8f53b38fa811f9",
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2025-07-01..2025-11-30&per_page=1",
+      "version": {
+        "cache-control": "no-cache",
+        "date": "Wed, 23 Dec 2026 20:53:21 GMT",
+        "x-ratelimit-limit": "10",
+        "x-ratelimit-remaining": "4",
+        "x-ratelimit-reset": "1798059244",
+        "x-ratelimit-resource": "search"
+      }
+    },
+    {
+      "bytes": 58,
+      "fetched_at": "2026-12-23T20:53:28Z",
+      "http_status": 200,
+      "id": "github-search-2026-julnov",
+      "items_omitted": 1,
+      "kind": "github_search",
+      "query": {
+        "created": "2026-07-01..2026-11-30",
+        "per_page": 1,
+        "q": "glassmorphism in:name,description fork:false"
+      },
+      "raw_path": "raw/github-search-2026-julnov.json.txt",
+      "sha256": "5b3c583565b81af82551dc0eb0f41ccc742f72caeee7d35f604a6042cd58d0e4",
+      "url": "https://api.github.com/search/repositories?q=glassmorphism+in%3Aname%2Cdescription+fork%3Afalse+created%3A2026-07-01..2026-11-30&per_page=1",
+      "version": {
+        "cache-control": "no-cache",
+        "date": "Wed, 23 Dec 2026 20:53:31 GMT",
+        "x-ratelimit-limit": "10",
+        "x-ratelimit-remaining": "2",
+        "x-ratelimit-reset": "1798059244",
+        "x-ratelimit-resource": "search"
+      }
+    }
+  ],
+  "years": [
+    2024,
+    2025,
+    2026
+  ]
+}

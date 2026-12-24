@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """RSI-006 (issue #18): the full-gate parallel-verify matrix (M1-M4).
 
-The gate is the repository's own: `make verify` (= `cd rust && cargo test --workspace
---all-targets --no-fail-fast`). Each lane runs it in its own scratch clone - its own
-checkout, its own commit, its own cargo target directory - through `harness prove`, so
-every lane's evidence id carries that lane's head, branch, dirty flag and exit code. The
-evidence binding M4 is therefore checked, not assumed.
+The gate is the repository's own: `make verify` (until 2026-12-23 `cd rust && cargo test
+--workspace --all-targets --no-fail-fast`; since then `harness queue run -- make rust-test`,
+i.e. scripts/rust-test.sh - both outputs are parsed, see RUST_TEST_PART). Each lane runs it
+in its own scratch clone - its own checkout, its own commit, its own cargo target
+directory - through `harness prove`, so every lane's evidence id carries that lane's head,
+branch, dirty flag and exit code. The evidence binding M4 is therefore checked, not assumed.
 
 Every lane's gate is started through `gate_probe.py` (written under --base), which
 records the exact moment the gate starts, and - in `locked` mode - how long it waited
@@ -25,12 +26,16 @@ Modes (one JSON record per repeat in <base>/verify-matrix.jsonl):
                different verdicts at once, so a mixed-up result would show.
   interrupt    lane A is SIGKILLed (its whole process group) once it reaches the golden
                phase; lane B must finish with exit 0, and the seat root A left behind is
-               reclaimed by the next replay.
+               reclaimed by the next replay. Written for the cargo gate: it waits for
+               `Running tests/golden.rs`, which the rust-test.sh gate never prints, and
+               `harness queue run` starts `make rust-test` in a process group of its own,
+               which the kill does not reach (2026-12-24, not changed).
   locked       lane A and lane B both take /tmp/harness-verify.lock (as the machine's
                worker wrapper does); only one can run at a time, so B's wait is A's gate.
   lease        the existing lease mechanism: an expired path lease is reclaimed by
                `harness gc`.
-  summarize    read the records and write the metrics file (harness.sell.verify-metrics/v1).
+  summarize    read the records and write the metrics file (harness.sell.verify-metrics/v1),
+               by default to <base>/full-gate-metrics.json.
 
 Standard library only.
 """
@@ -397,12 +402,113 @@ class Sampler:
         }
 
 
+# The gate's output comes in two shapes.
+#
+# "cargo" (the gate until 2026-12-23, and every log recorded on 2026-12-21): `make verify`
+# was `cargo test --workspace --all-targets --no-fail-fast`, one test binary after another,
+# each opened by `Running <target> (<binary>)` and closed by `test result: ... finished in Xs`.
+#
+# "rust-test.sh" (since c9ca5a2 and 18efbb9, 2026-12-23; c09e704): `make verify` builds the
+# binary, then runs `harness queue run --label "make verify" -- make rust-test`, i.e.
+# scripts/rust-test.sh. That builds every test program into a scratch file (nothing about the
+# build reaches stdout), deals the unit tests out to `unit-<n>` shards and runs every part
+# side by side, printing one `ok      <part> (Ns)` or `FAILED  <part> (Ns)` line as each part
+# ends, then the logs of the failed parts under `==== <part> ====`, then
+# `unit tests: R of L; parts: P, F failed`.
+RUST_TEST_PART = re.compile(r"^(ok|FAILED)\s+(\S+) \((\d+)s\)\s*$")
+RUST_TEST_DUMP = re.compile(r"^==== \S+ ====\s*$")
+RUST_TEST_SUMMARY = re.compile(r"^unit tests: (\d+) of (\d+); parts: (\d+), (\d+) failed\s*$", re.M)
+
+
+def rust_test_parts(log_text):
+    """The `ok|FAILED <part> (Ns)` lines of a rust-test.sh run, in the order they came.
+
+    Only the lines before the first failed part's log count: that log is test output, and
+    nothing a test prints is taken for a part line.
+    """
+    parts = []
+    for line in log_text.splitlines():
+        if RUST_TEST_DUMP.match(line):
+            break
+        m = RUST_TEST_PART.match(line)
+        if m:
+            parts.append((m.group(2), m.group(1) == "ok", int(m.group(3))))
+    return parts
+
+
 def phase_seconds(log_text, timed_lines=None):
-    """How long each test binary of the gate took, and what it decided.
+    """How long each part of the gate took, and what it decided.
+
+    Both gate shapes (see RUST_TEST_PART above) are read; `gate_format` says which one a log
+    is. `timed_lines` (if given) is a list of (epoch, line) read live, used to place the
+    golden phase in time.
+    """
+    if rust_test_parts(log_text):
+        return rust_test_phase_seconds(log_text, timed_lines)
+    return cargo_phase_seconds(log_text, timed_lines)
+
+
+def rust_test_phase_seconds(log_text, timed_lines=None):
+    """The rust-test.sh gate: seconds per part, and per area.
+
+    The parts run side by side (as many at once as the machine has cores), so an area's
+    seconds are the sum of its parts' own wall seconds - process seconds, not a share of
+    the gate's wall clock - and the unit tests (`lib_tests`) are the sum of their shards.
+    The script measures a part in whole seconds. A part's golden window is placed by the
+    moment its line arrived minus its seconds.
+    """
+    parts = rust_test_parts(log_text)
+    named = {}
+    for name, ok, seconds in parts:
+        slot = named.setdefault(classify_part(name), {"seconds": 0.0, "parts": 0, "failed_parts": 0})
+        slot["seconds"] += seconds
+        slot["parts"] += 1
+        slot["failed_parts"] += 0 if ok else 1
+    summary = RUST_TEST_SUMMARY.search(log_text)
+    golden = re.findall(r"^golden (\S+): (\d+) pass, (\d+) fail of (\d+)", log_text, re.M)
+    golden_window = None
+    for at, line in timed_lines or []:
+        m = RUST_TEST_PART.match(line)
+        if m and m.group(2) == "golden":
+            golden_window = {"start_t": at - int(m.group(3)), "end_t": at}
+    return {
+        "gate_format": "rust-test.sh",
+        "gate_phase_seconds": {k: round(v["seconds"], 2) for k, v in sorted(named.items())},
+        "phase_detail": {k: {"seconds": round(v["seconds"], 2), "parts": v["parts"],
+                              "failed_parts": v["failed_parts"]} for k, v in sorted(named.items())},
+        "part_seconds": {name: seconds for name, _, seconds in parts},
+        "failed_parts": [name for name, ok, _ in parts if not ok],
+        "unit_tests": ({"ran": int(summary.group(1)), "listed": int(summary.group(2)),
+                        "parts": int(summary.group(3)), "failed_parts": int(summary.group(4))}
+                       if summary else None),
+        "golden_areas": {area: {"pass": int(p), "fail": int(f), "of": int(t)}
+                         for area, p, f, t in golden},
+        "failures": sorted(set(re.findall(r"^\s{4}(\S+)\n", log_text, re.M))),
+        "port_conflicts": len(re.findall(r"Address already in use|EADDRINUSE", log_text)),
+        "cargo_lock_waits": len(re.findall(r"Blocking waiting for file lock", log_text)),
+        "golden_window": golden_window,
+    }
+
+
+def classify_part(name):
+    """A rust-test.sh part -> the area names the measurement requirements use."""
+    if re.fullmatch(r"unit-\d+", name):
+        return "lib_tests"
+    return {
+        "golden": "golden_tests",
+        "docs": "docs_tests",
+        "org_packs": "org_packs_tests",
+        "rsi_seeds": "rsi_seeds_tests",
+        # The other workspace crates (harness-bridge) and the binary's own tests.
+        "rest": "rest_tests",
+    }.get(name, "other_tests")
+
+
+def cargo_phase_seconds(log_text, timed_lines=None):
+    """The cargo gate: how long each test binary took, and what it decided.
 
     cargo prints `Running <kind> <target> (<binary>)` before every test binary and
-    `test result: ok. N passed; ... finished in Xs` after it. `timed_lines` (if given)
-    is a list of (epoch, line) read live, used to place the golden phase in time.
+    `test result: ok. N passed; ... finished in Xs` after it.
     """
     phases, current = {}, None
     for line in log_text.splitlines():
@@ -441,6 +547,7 @@ def phase_seconds(log_text, timed_lines=None):
         if start is not None:
             golden_window = {"start_t": start, "end_t": end if end is not None else start}
     return {
+        "gate_format": "cargo",
         "gate_phase_seconds": {k: round(v["seconds"], 2) for k, v in sorted(named.items())},
         "phase_detail": {k: {"seconds": round(v["seconds"], 2), "passed": v["passed"],
                               "failed": v["failed"]} for k, v in sorted(named.items())},
@@ -472,17 +579,65 @@ def classify(target, binary):
     return "other_tests"
 
 
-def compile_seconds(log_text):
-    """cargo's own build time for this run: `Finished ... in Xs`."""
+def compile_seconds(log_text, timed_lines=None):
+    """The build time of this run's gate.
+
+    The cargo gate prints cargo's own `Finished `test` profile ... in Xs`. The rust-test.sh
+    gate prints no build line at all (`cargo build --quiet`, and the test build goes to a
+    scratch file), so it is estimated from when the lines arrived (`timed_lines`): from
+    make's `cd rust && cargo build` echo to its `harness queue run` echo (the binary), plus
+    from make's `sh scripts/rust-test.sh` echo to the start of the first part (the test
+    programs and the unit-test listing). The queue wait between the two is not build time.
+    Whole-second resolution, because the parts are timed in whole seconds; None without
+    line times.
+    """
     found = re.findall(r"^\s*Finished `test` profile .* in ([\d.]+)s", log_text, re.M)
-    return float(found[-1]) if found else None
+    if found:
+        return float(found[-1])
+    if not timed_lines or not rust_test_parts(log_text):
+        return None
+    build_t = queue_t = script_t = None
+    first_part_t = None
+    for at, line in timed_lines:
+        text = line.strip()
+        if build_t is None and text.startswith("cd rust && cargo build"):
+            build_t = at
+        elif queue_t is None and "harness queue run" in text:
+            queue_t = at
+        elif script_t is None and text == "sh scripts/rust-test.sh":
+            script_t = at
+        m = RUST_TEST_PART.match(line)
+        if m and script_t is not None:
+            started = at - int(m.group(3))
+            first_part_t = started if first_part_t is None else min(first_part_t, started)
+    if script_t is None or first_part_t is None:
+        return None
+    seconds = max(0.0, first_part_t - script_t)
+    if build_t is not None and queue_t is not None:
+        seconds += max(0.0, queue_t - build_t)
+    return round(seconds, 2)
+
+
+# `harness prove`'s receipt line. Until aa99375 (2026-12-23) it began with the id:
+#   E-20261221-9649e7 PASS 213.8s @4c53daedb0  sh -c 'cd rust && cargo test ...'
+# since then the check comes first and the id is in parentheses:
+#   rsi-006-con-r1-A — make verify (E-20261224-a7b994) FAIL(3) 2.0s @d8ab75cda2
+# Both are read: the recorded logs carry the first form, today's binary prints the second.
+RECEIPT = re.compile(
+    r"(?:\((E-\d{8}-[0-9a-f]{6})\)|(?<![\w(-])(E-\d{8}-[0-9a-f]{6})) (PASS|FAIL\((\d+)\)|TIMEOUT)")
 
 
 def receipt_of(text):
-    m = re.search(r"(E-\d{8}-[0-9a-f]{6}) (PASS|FAIL\((\d+)\)|TIMEOUT)", text or "")
-    if not m:
+    """(evidence id, verdict, failing exit code or None) of the last receipt in `text`.
+
+    The receipt is the last thing `harness prove` prints; the command's own output comes
+    before it, so the last match is the run's own.
+    """
+    found = list(RECEIPT.finditer(text or ""))
+    if not found:
         return "", "", None
-    return m.group(1), m.group(2), (int(m.group(3)) if m.group(3) else None)
+    m = found[-1]
+    return m.group(1) or m.group(2), m.group(3), (int(m.group(4)) if m.group(4) else None)
 
 
 def prove_lane(args, lane, dest, home, label, log_path):
@@ -570,8 +725,9 @@ def prove_lane(args, lane, dest, home, label, log_path):
         "started_at": started_at,
         "finished_at": finished_at,
         "gate_wall_s": wall,
-        "compile_seconds": compile_seconds(log_text),
+        "compile_seconds": compile_seconds(log_text, timed),
         "log": str(log_path),
+        "gate_format": phases["gate_format"],
         "phase_detail": phases["phase_detail"],
         "gate_phase_seconds": phases["gate_phase_seconds"],
         "golden_areas": phases["golden_areas"],
@@ -579,6 +735,7 @@ def prove_lane(args, lane, dest, home, label, log_path):
         "failures": phases["failures"][:10],
         "port_conflicts": phases["port_conflicts"],
         "cargo_lock_waits": phases["cargo_lock_waits"],
+        **{k: phases[k] for k in ("part_seconds", "failed_parts", "unit_tests") if k in phases},
     }
 
 
@@ -896,13 +1053,26 @@ LANE_KEYS = (
     "port_conflicts", "golden_window", "gate_exec_s", "gate_started_t")
 
 
+# Lane fields the rust-test.sh gate added; a record of the cargo gate has none of them, and
+# its compact form stays what it was.
+RUST_TEST_LANE_KEYS = ("gate_format", "part_seconds", "failed_parts", "unit_tests")
+
+
 def compact(record):
     out = {k: v for k, v in record.items() if k != "lanes"}
     if "lanes" in record:
-        out["lanes"] = [{k: lane.get(k) for k in LANE_KEYS} for lane in record["lanes"]]
+        out["lanes"] = [dict({k: lane.get(k) for k in LANE_KEYS},
+                             **{k: lane[k] for k in RUST_TEST_LANE_KEYS if k in lane})
+                        for lane in record["lanes"]]
     if "golden_overlap_seconds" in record:
         out["golden_overlap_seconds"] = record["golden_overlap_seconds"]
     return out
+
+
+GATE_TEXT = {
+    "cargo": "make verify (cargo test --workspace --all-targets --no-fail-fast)",
+    "rust-test.sh": "make verify (harness queue run -- make rust-test: scripts/rust-test.sh)",
+}
 
 
 def mode_summarize(args, base):
@@ -950,7 +1120,9 @@ def mode_summarize(args, base):
             "cores": os.cpu_count() or 0,
             "memory_gb": round(int(sh("sysctl", "-n", "hw.memsize").stdout.strip() or 0) / 1e9, 1),
         },
-        "gate": "make verify (cargo test --workspace --all-targets --no-fail-fast)",
+        "gate": "; ".join(GATE_TEXT[f] for f in sorted(
+            {lane.get("gate_format", "cargo") for r in main_runs for lane in r["lanes"]}
+        )) or GATE_TEXT["cargo"],
         "n": min(by_mode["serial"]["repeats"], by_mode["concurrent"]["repeats"]),
         "runs": [compact(r) for r in main_runs],
         "other_experiments": other,
@@ -997,12 +1169,19 @@ def mode_summarize(args, base):
             "misuse_observed": "see summary.misused_result_count_total and the crosstalk record",
             "lease_or_isolation": (
                 "private seat roots + pid sweep remove the golden conflict; lease+gc reclaims "
-                "an expired path lease. Still unguarded: shared engineer home writes "
-                "(dod-cache.json, dod-last.json, task.json, focus, journal)."),
+                "an expired path lease. The shared engineer-home writes found unguarded on "
+                "2026-12-21 are guarded on main since 2026-12-22: dod-cache.json and "
+                "dod-last.json per checkout under a lock (fd5200e), task.json merged under a "
+                "lock and focus per checkout under a lock (0f04650, 29c388c); journal appends "
+                "stay shared, one whole-line write each. harness verify and make verify take a "
+                "per-place gate slot (18efbb9)."),
             "human_minutes": "0 automated; no human intervention in any repeat",
         },
     }
-    out = Path(args.out)
+    # By default the metrics go beside the records, under --base. The committed copy,
+    # results/full-gate-metrics.json, carries hand-written `answers` and `notes` this script
+    # does not write: refresh it only on purpose, with --out pointing at it.
+    out = Path(args.out) if args.out else Path(base) / "full-gate-metrics.json"
     out.write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(metrics["summary"], ensure_ascii=False, indent=2))
     print(f"wrote {out}")
@@ -1035,7 +1214,8 @@ def main():
                    help="seconds between the golden phase starting and the kill")
     p.add_argument("--label-prefix", default="rsi-006")
     p.add_argument("--harness-bin", default="", help="the harness binary that records the evidence")
-    p.add_argument("--out", default="experiments/rsi-006/results/full-gate-metrics.json")
+    p.add_argument("--out", default="",
+                   help="summarize: where the metrics go; default <base>/full-gate-metrics.json")
     p.add_argument("--keep-worktrees", action="store_true",
                    help="leave the scratch worktrees in place after the condition")
     p.add_argument("--kill", action="store_true", help=argparse.SUPPRESS)

@@ -29,6 +29,9 @@ import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from verify_matrix import receipt_of  # noqa: E402  `harness prove`'s receipt, both forms
+
 REPO = Path(__file__).resolve().parents[2]
 LOCK = "/tmp/harness-golden-verify.lock"
 CARGO = os.environ.get("CARGO", "cargo")
@@ -131,7 +134,7 @@ def prove_golden(dest, env, label, extra_args=()):
     ]
     p = subprocess.run(cmd, cwd=dest, env=env, capture_output=True, text=True)
     out = p.stdout + p.stderr
-    receipt = re.search(r"(E-\d{8}-[0-9a-f]{6}) (PASS|FAIL\((\d+)\)|TIMEOUT)", out)
+    evidence, verdict, _ = receipt_of(out)
     summary = re.findall(r"test result: .*", out)
     return {
         "label": label,
@@ -139,8 +142,8 @@ def prove_golden(dest, env, label, extra_args=()):
         "end": round(now(), 2),
         "wall_s": round(now() - t0, 2),
         "exit": p.returncode,
-        "evidence": receipt.group(1) if receipt else "",
-        "verdict": receipt.group(2) if receipt else "",
+        "evidence": evidence,
+        "verdict": verdict,
         "summary": summary[-1] if summary else "",
         "head": git(dest, "rev-parse", "HEAD"),
         "log_tail": "\n".join(out.strip().splitlines()[-8:]),
@@ -386,9 +389,9 @@ def mode_evidence(args, base):
              f"echo {label}; exit {code}"],
             cwd=repo, env=env, capture_output=True, text=True,
         )
-        m = re.search(r"(E-\d{8}-[0-9a-f]{6}) (PASS|FAIL\((\d+)\))", p.stdout + p.stderr)
+        evidence, verdict, _ = receipt_of(p.stdout + p.stderr)
         return {"label": label, "start": round(t0, 2), "exit": p.returncode,
-                "evidence": m.group(1) if m else "", "verdict": m.group(2) if m else ""}
+                "evidence": evidence, "verdict": verdict}
     runs, wall = concurrently([
         lambda: prove("rsi-006-ev-ok", 0),
         lambda: prove("rsi-006-ev-fail", 3),

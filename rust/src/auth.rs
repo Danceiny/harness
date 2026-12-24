@@ -551,6 +551,14 @@ fn possible(expr: &Expr, text: &str, anchored: bool) -> bool {
     }
 }
 
+/// What a connector tool's input holds under a key; `data.receive_id` is `receive_id` inside `data`.
+fn input_at<'a>(input: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    input.get(key).or_else(|| {
+        let (outer, inner) = key.split_once('.')?;
+        input_at(input.get(outer)?.as_object()?, inner)
+    })
+}
+
 /// One tripwire, as a person wrote it.
 #[derive(Clone)]
 pub struct Rule {
@@ -742,7 +750,7 @@ impl Rule {
             if !self.target_input.is_empty() {
                 let mut to: Vec<String> = Vec::new();
                 for key in &self.target_input {
-                    match map.get(key) {
+                    match input_at(map, key) {
                         Some(value) if !is_nothing(value) => to.push(canonical(value)),
                         _ => {}
                     }
@@ -5490,6 +5498,76 @@ mod tests {
             let decision = decide_tool(&work, tool, Value::Null);
             assert_eq!(decision.action, ALLOW, "{}", tool);
         }
+    }
+
+    // The names are the ones these servers register: GitHub's and Slack's reference servers,
+    // @zereight/mcp-gitlab, @larksuiteoapi/lark-mcp, @twilio-alpha/mcp and resend-mcp.
+    #[test]
+    fn a_connector_is_asked_about_what_the_command_line_is_asked_about() {
+        let _home = Home::new("auth-connector-");
+        let (_dir, work) = work_dir("auth-connector-");
+        let mut wrong = Vec::new();
+        for (rule, tools) in [
+            ("shared-change.pull-request-merge", &[
+                "mcp__github__merge_pull_request", "mcp__plugin_github_github__merge_pull_request",
+                "mcp__codex_apps__github_merge_pull_request", "mcp__gitlab__merge_merge_request",
+                "mcp__gitlab__accept_merge_request", "mcp__bitbucket__mergePullRequest",
+                "mcp__github__enable_pr_auto_merge",
+            ][..]),
+            ("external-message.mcp", &[
+                "mcp__feishu__im_v1_message_create", "mcp__lark-mcp__im-v1-message-create",
+                "mcp__lark__imV1MessageCreate", "mcp__lark__im.v1.message.create",
+                "mcp__lark__im_v1_message_reply", "mcp__lark__im_v1_message_mergeForward",
+                "mcp__lark__im_v1_message_urgentSms", "mcp__twilio__TwilioApiV2010--CreateMessage",
+                "mcp__resend__send-email", "mcp__resend__send-inbox-draft", "mcp__gmail__send_draft",
+            ][..]),
+            ("", &[
+                "mcp__github__get_pull_request", "mcp__github__create_pull_request",
+                "mcp__github__update_pull_request_branch", "mcp__gitlab__get_merge_request",
+                "mcp__gitlab__create_merge_request", "mcp__gitlab__approve_merge_request",
+                "mcp__gitlab__list_merge_request_diffs", "mcp__gitlab__rebase_merge_request",
+                "mcp__feishu__im_v1_message_list", "mcp__feishu__im_v1_message_get",
+                "mcp__feishu__im_v1_message_readUsers", "mcp__feishu__im_v1_messageReaction_create",
+                "mcp__feishu__aily_v1_ailySessionAilyMessage_create", "mcp__feishu__docx_v1_document_create",
+                "mcp__feishu__mail_v1_mailgroupMember_create", "mcp__slack__create_channel",
+                "mcp__slack__search_messages", "mcp__resend__list-emails", "mcp__resend__publish-template",
+                "mcp__resend__create-inbox-draft", "mcp__slack__send_message_draft",
+            ][..]),
+        ] {
+            for tool in tools {
+                let decision = decide_tool(&work, tool, Value::Null);
+                let expected = if rule.is_empty() { ALLOW } else { ASK };
+                if (decision.action.as_str(), decision.rule.as_str()) != (expected, rule) {
+                    wrong.push(format!("{} gave {} {:?}", tool, decision.action, decision.rule));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_connector_is_remembered_by_what_it_reaches() {
+        let _home = Home::new("auth-connector-to-");
+        let (_dir, work) = work_dir("auth-connector-to-");
+        let scope = |tool: &str, input: Value| decide_tool(&work, tool, input).scope;
+        let merge = |repo: &str, number: i64| {
+            scope("mcp__github__merge_pull_request", json!({"owner": "acme", "repo": repo, "pull_number": number}))
+        };
+        assert_eq!(merge("shop", 1), merge("shop", 2));
+        assert_ne!(merge("shop", 1), merge("site", 1));
+        assert!(merge("shop", 1).starts_with("pull-request-merge:"), "{}", merge("shop", 1));
+        // Feishu's own server puts the recipient inside `data`.
+        let send = |to: &str, text: &str| {
+            scope("mcp__feishu__im_v1_message_create", json!({
+                "data": {"receive_id": to, "msg_type": "text", "content": text},
+                "params": {"receive_id_type": "chat_id"}
+            }))
+        };
+        assert_eq!(send("oc_a", "one"), send("oc_a", "two"));
+        assert_ne!(send("oc_a", "one"), send("oc_b", "one"));
+        // Nothing names the recipient: only this very message.
+        let blind = |text: &str| scope("mcp__feishu__im_v1_message_create", json!({"data": {"content": text}}));
+        assert_ne!(blind("one"), blind("two"));
     }
 
     #[test]

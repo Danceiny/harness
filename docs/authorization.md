@@ -294,7 +294,7 @@ A rule needs an `id` and one way of recognising the action:
 | `scenario`, `reason` | Where the question is filed and the sentence the human reads. |
 | `scope` | The label a request is filed under, and what a grant you write names. |
 | `standing` | What a grant made by counting covers: `"command"` (default), `"target"` or `"rule"` — see the table above. |
-| `target`, `target_input` | Where the recipient is written, for `standing = "target"`: regular expressions with one group, and the keys of a connector tool's input. |
+| `target`, `target_input` | Where the recipient is written, for `standing = "target"`: regular expressions with one group, and the keys of a connector tool's input (`data.receive_id` is `receive_id` inside `data`). |
 | `level` | `"red"` asks every time; without it the scenario decides. The stricter of the two holds. |
 | `decision` | `"ask"` (default), `"deny"`, or `"allow"` — an exemption, which takes the simple command it matches out of the reckoning and nothing else on the line. |
 
@@ -454,7 +454,11 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
   another terminal, or approve in the chat.
 - **Names that do not say what they are.** A production cluster called `eu-1` is not recognised until you list it
   under `[environments] production`.
-- **Which branch a pull request merges into.** That is on the server, so every `gh pr merge` counts as shared.
+- **Which branch a pull request merges into.** That is on the server, so every merge counts as shared, from the
+  command line or through a connector.
+- **What a connector tool is given.** Built-in rules read its name, and its input only to tell the recipient. SQL sent
+  to a database connector, a file pushed to `main` through GitHub's, or `kubectl_apply` with a production context
+  runs without a question. Write a rule with `tool` for the ones you use.
 
 For hostile inputs, combine harness with the agent tool's own sandbox and permission system, and with
 credentials scoped to what the work needs. See [SECURITY.md](../SECURITY.md).

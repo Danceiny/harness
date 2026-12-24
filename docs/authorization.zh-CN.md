@@ -232,7 +232,7 @@ command = 'hooks\.slack\.com/services/T000/B000/'
 | `scenario`, `reason` | 问题归到哪里，以及人读到的那句话。 |
 | `scope` | 请求归属的标签，也是你写的授权所命名的标签。 |
 | `standing` | 靠计数产生的授权覆盖什么：`"command"`（默认）、`"target"` 或 `"rule"`——见上表。 |
-| `target`, `target_input` | 对 `standing = "target"`，接收方写在哪里：带一个捕获组的正则表达式，以及连接器工具输入的键。 |
+| `target`, `target_input` | 对 `standing = "target"`，接收方写在哪里：带一个捕获组的正则表达式，以及连接器工具输入的键（`data.receive_id` 指 `data` 里的 `receive_id`）。 |
 | `level` | `"red"` 表示每次都问；不写则由场景决定。两者取更严的。 |
 | `decision` | `"ask"`（默认）、`"deny"` 或 `"allow"`——豁免，把匹配的简单命令从计算中移除，且不影响该行其他部分。 |
 
@@ -303,7 +303,8 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 - **只靠 Agent 诚实的文件。** 工程师主目录里的任务记录可以手工编辑；设置文件可以被闸门不认作命令的 shell 命令改动。日志和证据库事后会显示出来。
 - **识别 Agent 的 shell 是尽力而为。** 它依赖环境标记和进程祖先关系。集成终端是运行 hook 的进程的子进程的 IDE 会被当作 Agent：换一个终端，或在聊天里批准。
 - **名字看不出身份的环境。** 名为 `eu-1` 的生产集群，在你写进 `[environments] production` 之前不会被认出来。
-- **PR 会合并到哪个分支。** 这个信息在服务器上，所以每次 `gh pr merge` 都按共享改动处理。
+- **PR 会合并到哪个分支。** 这个信息在服务器上，所以每次合并都按共享改动处理，走命令行或连接器都一样。
+- **连接器工具收到的内容。** 内置规则只看工具名，输入只用来识别接收方。发给数据库连接器的 SQL、通过 GitHub 连接器推到 `main` 的文件、带生产 context 的 `kubectl_apply` 都会直接执行，不询问。用到哪个，就用 `tool` 为它写一条规则。
 
 面对敌意输入，把 harness 与 Agent 工具自己的沙箱和权限系统结合，并使用按工作需要限定的凭据。见 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md)。
 

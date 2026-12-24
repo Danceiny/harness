@@ -8,6 +8,7 @@
 
 ### Added
 
+- **LayerFS 分支验证过才能发布。** Agent 运行 `layerfs branch publish` 时，如果 Commit 没有通过的验证、契约被放宽或 main 已前进，会被拒绝，批准也不能绕过。命令必须写明 Commit 和验证时的 main；通过检查后会询问你，直到三次批准。`harness verify --workspace <sandbox>:<name> --publishable` 是给脚本用的同一检查，并给出命令。删除 LayerFS Store 或项目、用 `--force` 发布，每次都询问；`layerfs workspace exec` 里的命令按平常的规则读取。LayerFS 本身不强制这些（→ [发布前检查](docs/integrations.zh-CN.md#发布前检查)）。
 - **找到能验证断言的地方（Refs #189）。** `harness bootstrap --environments` 不运行任何东西，列出仓库的 Makefile 目标和 package
   脚本声明的测试级别、浏览器测试配置、Testcontainers、CI 流水线、compose 服务和 fixture 目录，并指出单元、集成、API、端到端里哪几级
   没有任何东西提到。新增的 `verifiable-environment` 手册讲做法：从断言倒推它在哪一级出错，先找再搭，证明检查打到了目标、也确实会失败，

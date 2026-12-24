@@ -32,10 +32,10 @@ a sandbox: see [Tuning it](#tuning-it).
 ## Tripwires
 
 Each scenario has **tripwires**: rules that recognise the action in a command, a file being written or a tool
-call. Thirty-three are built in; `harness auth policy` lists the ones in force here.
+call. Thirty-eight are built in; `harness auth policy` lists the ones in force here.
 
 A command line is not matched as a string. It is first read the way a shell would run it — split at `;`,
-`&&`, `||`, `|` and line breaks, looked into `bash -c '…'`, `$(…)`, `ssh host '…'`, `xargs` and
+`&&`, `||`, `|` and line breaks, looked into `bash -c '…'`, `$(…)`, `ssh host '…'`, `layerfs workspace exec`, `xargs` and
 `find -exec`, with `sudo`, `env`, `timeout`, `npx`, `uv run` and the like taken off the front — and every
 rule is tried on each **simple command** that results. So:
 
@@ -47,7 +47,7 @@ rule is tried on each **simple command** that results. So:
 | `git commit -m "docs: how to npm publish"` | allow | the words are an argument of `git commit`, not a command |
 | `npm publish --dry-run` | allow | the rule's `unless` |
 
-Fifteen tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
+Eighteen tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
 
 | Detector | What it decides |
 |---|---|
@@ -64,6 +64,7 @@ Fifteen tripwires are **detectors** — small programs rather than patterns — 
 | `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
 | `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
 | `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |
+| `layerfs-publish` | Which LayerFS project's main a publish changes. An unverified or outdated one is [refused first](integrations.md#check-before-a-publish). |
 
 ### Connector tools
 

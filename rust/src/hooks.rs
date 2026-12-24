@@ -1337,6 +1337,14 @@ fn lead_of(decision: &auth::Decision) -> String {
     }
 }
 
+/// The command line and path of a tool call; a LayerFS tool reads as its command.
+fn acted(tool: &str, tool_input: Option<&Value>) -> (String, String) {
+    match crate::connectors::layerfs(tool, tool_input) {
+        Some(command) => (command, String::new()),
+        None => auth::tool_fields(tool_input),
+    }
+}
+
 /// What a tool call weighs before anything is filed: the wires, and then — when none of them asks —
 /// what an edit of a core path changes (H7). One question at a time: a wire's own question comes
 /// first, and the edit is weighed again when it is run again after the answer.
@@ -1348,6 +1356,9 @@ fn weighed(
     tool_input: Option<&Value>,
     segments: &[Segment],
 ) -> auth::Decision {
+    if let Some(refused) = auth::unpublishable(run.project.as_ref(), segments) {
+        return refused;
+    }
     let preview = auth::inspect(
         run.project.as_ref(),
         tool,
@@ -1387,7 +1398,7 @@ fn core_path_edit(
 fn pre_tool(run: &mut Run) -> Result<()> {
     let tool = run.text("tool_name");
     let tool_input = run.payload.get("tool_input").cloned();
-    let (command, path) = auth::tool_fields(tool_input.as_ref());
+    let (command, path) = acted(&tool, tool_input.as_ref());
     if command.is_empty() && path.is_empty() && tool.is_empty() {
         return Ok(());
     }
@@ -2901,7 +2912,7 @@ fn extension_of(path: &str) -> String {
 fn permission_request(run: &mut Run) -> Result<()> {
     let tool = run.text("tool_name");
     let tool_input = run.payload.get("tool_input").cloned();
-    let (command, path) = auth::tool_fields(tool_input.as_ref());
+    let (command, path) = acted(&tool, tool_input.as_ref());
     let segments = auth::read(&command, &run.cwd);
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
         journal::log(
@@ -3009,7 +3020,7 @@ fn when_broken(run: &mut Run, error: &str) {
             "pre-tool" => {
                 let tool = run.text("tool_name");
                 let tool_input = run.payload.get("tool_input").cloned();
-                let (command, path) = auth::tool_fields(tool_input.as_ref());
+                let (command, path) = acted(&tool, tool_input.as_ref());
                 let decision = auth::failsafe(
                     &tool,
                     &command,
@@ -3717,6 +3728,58 @@ mod tests {
         assert_eq!(outcome.stdout, "");
         let project = Project::new(world.repo());
         assert!(inbox::messages(&project).is_empty());
+    }
+
+    #[test]
+    fn a_layerfs_publish_without_a_verified_commit_does_not_run_whoever_approves() {
+        let mut world = world();
+        let computer = crate::layerfs::fake::Computer::new();
+        world.home.set_more("PATH", &computer.path());
+        computer.mount_in_sandbox("shop/api", "b");
+        computer.say("sandbox-get", json!({"image": "sha256:one"}));
+        computer.say("file_.git_HEAD", json!({"text": "ref: x"}));
+        computer.gate("test -f dep");
+        computer.stand("c1", &[]);
+        let exact = "layerfs branch publish shop/api b --at c1 --expected m1";
+        let mut run = |input: Value| {
+            let outcome = world.hook_as("pre-tool", input, "codex", &[]);
+            format!("{}{}", outcome.stdout, outcome.stderr)
+        };
+        let bash = |command: &str| json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "t1"});
+
+        for command in [exact.to_string(), format!("{exact} --force"), format!("sudo bash -c '{exact}'")] {
+            let said = run(bash(&command));
+            assert!(said.contains("cannot be published"), "{command}: {said}");
+            assert!(said.contains("did not pass, or there is none"), "{said}");
+        }
+        let said = run(json!({"tool_name": "mcp__layerfs__branch_publish", "tool_use_id": "t1",
+            "tool_input": {"project": "shop/api", "branch": "b", "at": "c1", "expected": "m1"}}));
+        assert!(said.contains("cannot be published"), "{said}");
+        let said = run(bash(&format!("LAYERFS_ROOT=/elsewhere {exact}")));
+        assert!(said.contains("another LAYERFS_ROOT"), "{said}");
+        let said = run(bash(&format!("ssh build '{exact}'")));
+        assert!(said.contains("another computer"), "{said}");
+        assert_eq!(run(bash("layerfs branch publish --help")), "");
+        assert_eq!(run(bash("layerfs workspace exec box:b 'make test'")), "");
+
+        std::fs::write(computer.dir.path().join("there/dep"), "").unwrap();
+        assert_eq!(crate::tasks::verify_workspace("box:b", None, false).unwrap().0.status, "pass");
+        // Verified: what is left is the human's yes, for the Commit that was verified and nothing looser.
+        let said = run(bash("layerfs branch publish shop/api b"));
+        assert!(said.contains(exact), "{said}");
+        let said = run(bash(exact));
+        assert!(!said.contains("cannot be published"), "{said}");
+        assert!(said.contains("R-"), "it is asked about: {said}");
+        let said = run(bash("layerfs store remove shop"));
+        assert!(said.contains("whole history"), "{said}");
+        let said = run(json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
+            "tool_input": {"workspace": "box:b", "command": "git push --force", "cwd": "web"}}));
+        assert!(said.contains("R-"), "its branch cannot be seen from here: {said}");
+        assert_eq!(run(json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
+            "tool_input": {"workspace": "box:b", "command": "make test"}})), "");
+        let said = run(json!({"tool_name": "mcp__layerfs__project_delete", "tool_use_id": "t1",
+            "tool_input": {"project": "shop/api"}}));
+        assert!(said.contains("whole history"), "{said}");
     }
 
     #[test]

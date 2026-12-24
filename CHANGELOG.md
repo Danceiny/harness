@@ -10,6 +10,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
+  Commit has no passing verification, its contract was weakened or main moved, and no approval gets past that. It
+  has to name the Commit and the main it was verified against, and asks you until three approvals.
+  `harness verify --workspace <sandbox>:<name> --publishable` is the same check for scripts, and prints the command.
+  Deleting a LayerFS Store or project and publishing with `--force` ask every time, and commands inside
+  `layerfs workspace exec` are read by the usual rules. LayerFS does not enforce any of it
+  (→ [Check before a publish](docs/integrations.md#check-before-a-publish)).
 - **Finding where a claim can be checked (Refs #189).** `harness bootstrap --environments` lists, without running
   anything, the test levels a repository's Makefile targets and package scripts name, browser-test configurations,
   Testcontainers, CI pipelines, compose services and fixture directories, and says which of unit, integration, API and

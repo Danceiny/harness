@@ -23,6 +23,7 @@ use serde_json::Value;
 
 use crate::util::{self, Result};
 use crate::bail;
+use crate::shell::Segment;
 
 const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -357,11 +358,15 @@ pub struct Subject {
     pub root: String,
     /// Where its commands run: the Sandbox's image, or this computer.
     pub environment: String,
-    /// Holds the Commit's `.harness/project.toml`, for as long as this value lives.
+    tree: Tree,
+}
+
+/// A folder with a Commit's `.harness/project.toml`, which stands for the Commit while this value lives.
+struct Tree {
     dir: util::TempDir,
 }
 
-impl Drop for Subject {
+impl Drop for Tree {
     fn drop(&mut self) {
         let dir = util::realpath(self.dir.path());
         stand_ins().retain(|stand_in| stand_in.dir != dir);
@@ -370,7 +375,7 @@ impl Drop for Subject {
 
 impl Subject {
     pub fn dir(&self) -> PathBuf {
-        util::realpath(self.dir.path())
+        util::realpath(self.tree.dir.path())
     }
 
     /// What evidence about it says of where it ran.
@@ -453,15 +458,38 @@ pub fn subject(workspace: &str) -> Result<Subject> {
         };
         format!("{} {image}", text(&about, "platform").unwrap_or_default())
     };
-    // `None` when the Commit has no such file. Any other refusal is an error, and never reads as that.
-    let read = |path: &str| -> Result<Option<Value>> {
-        match answer(&["file", "read", &project, &branch, path, "--at", &commit])? {
-            Ok(file) => Ok(Some(file)),
-            Err(refusal) if text(&refusal, "error").as_deref() == Some("NotFound") => Ok(None),
-            Err(refusal) => bail!("`layerfs file read {project} {branch} {path}`: {}", said(&refusal)),
-        }
+    let tree = tree(identity, &commit)?;
+    Ok(Subject {
+        workspace: workspace.to_string(),
+        project,
+        branch,
+        commit,
+        root,
+        environment,
+        tree,
+    })
+}
+
+const CONTRACT: &str = "/.harness/project.toml";
+
+/// A file of a Commit: `None` when it has no such file. Any other refusal is an error, and never reads as that.
+fn contents(project: &str, branch: &str, path: &str, commit: &str) -> Result<Option<Value>> {
+    match answer(&["file", "read", project, branch, path, "--at", commit])? {
+        Ok(file) => Ok(Some(file)),
+        Err(refusal) if text(&refusal, "error").as_deref() == Some("NotFound") => Ok(None),
+        Err(refusal) => bail!("`layerfs file read {project} {branch} {path}`: {}", said(&refusal)),
+    }
+}
+
+/// The folder that stands for `commit` of the project and Branch `identity` names.
+fn tree(identity: Identity, commit: &str) -> Result<Tree> {
+    let Identity::Known {
+        project, branch, ..
+    } = &identity
+    else {
+        unreachable!("a Commit is read by its project's name");
     };
-    let contract = read("/.harness/project.toml")?.unwrap_or_default();
+    let contract = contents(project, branch, CONTRACT, commit)?.unwrap_or_default();
     let Some(terms) = contract.get("text").and_then(Value::as_str) else {
         bail!("{project} {branch} has no .harness/project.toml to read at Commit {commit}");
     };
@@ -472,21 +500,137 @@ pub fn subject(workspace: &str) -> Result<Subject> {
     std::fs::create_dir_all(dir.path().join(".harness"))?;
     std::fs::write(dir.path().join(".harness/project.toml"), terms)?;
     // A mount of the project is known by its git directory: this has to be the same place.
-    let inside = if read("/.git/HEAD")?.is_some() { ".git" } else { "" };
+    let git = contents(project, branch, "/.git/HEAD", commit)?;
+    let inside = if git.is_some() { ".git" } else { "" };
     stand_ins().push(StandIn {
         dir: util::realpath(dir.path()),
         identity,
         inside: inside.to_string(),
     });
-    Ok(Subject {
-        workspace: workspace.to_string(),
-        project,
-        branch,
+    Ok(Tree { dir })
+}
+
+/// Where the shell reader puts a command that runs inside a Workspace: a path in the Sandbox, not here.
+pub const WORKSPACES: &str = "/layerfs/workspaces";
+
+/// A `layerfs branch publish`, as a command line or a tool call says it.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Publish {
+    pub project: String,
+    pub branch: String,
+    pub at: String,
+    pub expected: String,
+    pub force: bool,
+}
+
+impl Publish {
+    /// `None` when `segment` publishes nothing.
+    pub fn of(segment: &Segment) -> Option<Self> {
+        let words = segment.args();
+        if segment.name() != "layerfs" || words.len() < 2 || words[0] != "branch" || words[1] != "publish" {
+            return None;
+        }
+        let mut found = Self::default();
+        let mut named = Vec::new();
+        let mut words = words[2..]
+            .iter()
+            .map(|word| crate::shell::expand(word, Some(&segment.variables)));
+        while let Some(word) = words.next() {
+            let (option, value) = match word.split_once('=') {
+                Some((option, value)) if option.starts_with("--") => (option.to_string(), Some(value.to_string())),
+                _ => (word.clone(), None),
+            };
+            match option.as_str() {
+                "-h" | "--help" => return None,
+                "--force" => found.force = true,
+                "--at" => found.at = value.or_else(|| words.next()).unwrap_or_default(),
+                "--expected" => found.expected = value.or_else(|| words.next()).unwrap_or_default(),
+                "--caller" | "--with" if value.is_none() => {
+                    words.next();
+                }
+                _ if option.starts_with('-') => {}
+                _ => named.push(word),
+            }
+        }
+        let mut named = named.into_iter();
+        found.project = named.next().unwrap_or_default();
+        found.branch = named.next().unwrap_or_default();
+        Some(found)
+    }
+
+    /// The command that publishes exactly this.
+    pub fn command(&self) -> String {
+        let quoted = |text: &str| crate::shell::quote(text);
+        format!(
+            "layerfs branch publish {} {} --at {} --expected {}{}",
+            quoted(&self.project),
+            quoted(&self.branch),
+            quoted(&self.at),
+            quoted(&self.expected),
+            if self.force { " --force" } else { "" }
+        )
+    }
+}
+
+/// Whether a command that names LayerFS runs against the same LayerFS harness asks.
+pub fn asks_the_same(segment: &Segment) -> bool {
+    segment.remote.is_empty()
+        && [&segment.env, &segment.variables].iter().all(|set| {
+            set.get("LAYERFS_ROOT")
+                .and_then(Value::as_str)
+                .is_none_or(|there| util::realpath(Path::new(there)) == root())
+        })
+}
+
+/// A Commit that may become main's next head, and where main is.
+pub struct Candidate {
+    pub commit: String,
+    pub root: String,
+    /// The Commit of main its Branch had taken in (none for main's own), and main's head now.
+    pub base: String,
+    pub main: String,
+    tree: Tree,
+}
+
+impl Candidate {
+    pub fn dir(&self) -> PathBuf {
+        util::realpath(self.tree.dir.path())
+    }
+}
+
+/// The Commit `at` of a Branch, or its head when `at` is empty. `None` when neither it nor main has a
+/// contract: the project never took harness up.
+pub fn candidate(project: &str, branch: &str, at: &str) -> Result<Option<Candidate>> {
+    let head = |branch: &str| -> Result<String> {
+        match text(&ask(&["branch", "get", project, branch])?, "commit") {
+            Some(commit) => Ok(commit),
+            None => bail!("`layerfs branch get {project} {branch}` named no Commit"),
+        }
+    };
+    let at = if at.is_empty() { head(branch)? } else { at.to_string() };
+    let about = ask(&["commit", "get", project, &at, "--branch", branch])?;
+    let (Some(commit), Some(root)) = (text(&about, "commit"), text(&about, "root")) else {
+        bail!("`layerfs commit get {project} {at}` named no Commit and root");
+    };
+    let identity = Identity::Known {
+        home: self::root().to_string_lossy().into_owned(),
+        project: project.to_string(),
+        branch: branch.to_string(),
+        workspace: String::new(),
+    };
+    let main = head("main")?;
+    if contents(project, branch, CONTRACT, &commit)?.is_none()
+        && contents(project, "main", CONTRACT, &main)?.is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some(Candidate {
+        tree: tree(identity, &commit)?,
+        main,
         commit,
         root,
-        environment,
-        dir,
-    })
+        base: text(&about, "base").unwrap_or_default(),
+    }))
 }
 
 /// The command line that runs `command` in the Workspace. `--progress` names the run, for [`stop`].
@@ -626,7 +770,8 @@ pub mod fake {
 case "$1 $2" in
   "workspace list") name=answer.json ;;
   "workspace exec") echo '{"exec":"exec-1"}' >&2; cd "$here/there" && exec sh -c "$4" ;;
-  "file read") name="file$(echo "$5" | tr / _)" ;;
+  "branch get") name=branch-get; [ "$4" = main ] && name=main ;;
+  "file read") name="file$(echo "$5" | tr / _)"; [ "$4" = main ] && name="main${name#file}" ;;
   *) name="$1-$2" ;;
 esac
 [ -e "$here/$name" ] && exec cat "$here/$name"
@@ -664,6 +809,11 @@ END
         pub fn stand(&self, commit: &str, changes: &[(&str, &str)]) {
             self.say("workspace-status", serde_json::json!({"commit": commit, "branch_head": commit}));
             self.say("branch-get", serde_json::json!({"commit": commit, "root": format!("root-{commit}")}));
+            self.say("main", serde_json::json!({"commit": "m1"}));
+            self.say(
+                "commit-get",
+                serde_json::json!({"commit": commit, "root": format!("root-{commit}"), "base": "m1"}),
+            );
             let items: Vec<Value> = changes
                 .iter()
                 .map(|(path, change)| serde_json::json!({"path": path, "change": change}))
@@ -747,6 +897,34 @@ mod tests {
         assert_eq!(at("/w/other/x"), None, "another program's FUSE mount");
         assert_eq!(at("/w/twice"), None, "mounted over");
         assert_eq!(at("/home"), None);
+    }
+
+    #[test]
+    fn a_publish_is_read_the_way_layerfs_reads_it() {
+        let read = |line: &str| {
+            crate::shell::parse(line, "/w", None)
+                .iter()
+                .find_map(Publish::of)
+        };
+        let exact = Publish {
+            project: "shop/web".into(),
+            branch: "work".into(),
+            at: "c1".into(),
+            expected: "m1".into(),
+            force: false,
+        };
+        for line in [
+            "layerfs branch publish shop/web work --at c1 --expected m1",
+            "/opt/layerfs branch publish --caller me --at=c1 shop/web --expected m1 work --json",
+            "C=c1; layerfs branch publish shop/web work --at $C --expected m1",
+            &exact.command(),
+        ] {
+            assert_eq!(read(line).as_ref(), Some(&exact), "{line}");
+        }
+        assert!(read("layerfs branch publish shop/web work --force").unwrap().force);
+        assert_eq!(read("layerfs branch publish --help"), None);
+        assert_eq!(read("layerfs branch merge shop/web work fix"), None);
+        assert_eq!(read("echo layerfs branch publish shop/web work"), None);
     }
 
     #[test]

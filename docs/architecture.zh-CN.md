@@ -157,6 +157,14 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 
 **代价。** 证据针对 Commit，所以要先提交再验证；Sandbox 里的 Agent 没有钩子。在本机挂载的 Workspace 里，每个新 Commit 都会让门禁多跑一次，因为不知道它改了哪些被忽略的文件。
 
+### LayerFS 发布不合格时直接拒绝，而不是询问
+
+**决定。** 没有通过的验证、契约被放宽或落后于 main 时，钩子拒绝 `layerfs branch publish`，不论批准过什么。harness 负责检查，LayerFS 负责发布：命令必须写明 Commit 和验证时的 main，LayerFS 按这个 main 把关。
+
+**为什么。** 批准表示愿意发布，不能让未验证的 Commit 变成已验证。写明两端，不用锁也能消除检查与发布之间的空档。
+
+**代价。** 发布前要运行七次左右 `layerfs` 命令，本地 Store 上约十分之一秒。只约束装有 harness 钩子的 Agent；要约束所有人，需要 LayerFS 自己检查。
+
 ### 手头任务属于一个检出
 
 **决定。** 焦点按检出存储——`tasks/focus-<checkout>`，以检出 git 目录的摘要为键（主检出 `.git` 和每个链接工作树 `.git/worktrees/<name>` 不同）——hook、简报和命令都从它们运行的检出解析手头任务。任务、证据、记忆和工程师主目录由所有检出共享；只有焦点是按检出的。旧的单一 `tasks/focus` 在检出没有自己的记录时仍会被读取，但只对它所属任务的那个检出生效。

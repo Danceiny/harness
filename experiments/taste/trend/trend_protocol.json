@@ -1,0 +1,383 @@
+{
+  "cell_semantics": {
+    "insufficient": "Coverage below declared expectation (e.g. days_present < days_expected) or fewer than two numeric series points -> status insufficient and value {\"unknown\": \"insufficient_coverage: ...\"}.",
+    "momentum": "Derived from stock and new series over the declared key window: same direction -> that status; mixed -> unknown (sources_conflict) with high uncertainty; single source -> that direction with raised uncertainty.",
+    "scalar_metrics": "For single-point scalar metrics (fatigue, recognition, templating, differentiation, exposure) a fresh numeric measurement has status 'flat' (a measured level, not a direction) and a level (low/medium/high) from the thresholds; a series gives the latest-step direction instead.",
+    "series_metrics": "For series metrics (stock, new) status is the latest-step direction: relative change from the previous numeric point to the last point inside the key window, compared with flat_band_pct (10.0%).",
+    "stale": "All admissible signals for a dimension are older than their TTL -> status stale, freshness.stale=true, value {\"unknown\": \"stale: ...\"}; stale inputs are not used in stage/fatigue_risk/growth_call."
+  },
+  "dimensions": [
+    {
+      "id": "stock",
+      "question": "How much of the observed surface already has the style/property?",
+      "zh": "存量"
+    },
+    {
+      "id": "new",
+      "question": "How many new matching artifacts were created in the window?",
+      "zh": "新增"
+    },
+    {
+      "id": "momentum",
+      "question": "Which direction and how fast is the series moving?",
+      "zh": "动量"
+    },
+    {
+      "id": "demand",
+      "question": "Is there evidence that people seek this style out?",
+      "zh": "需求"
+    },
+    {
+      "id": "recognition",
+      "question": "Is there independent professional or calibrated recognition?",
+      "zh": "认可"
+    },
+    {
+      "id": "exposure",
+      "question": "How often were people actually shown the style?",
+      "zh": "暴露"
+    },
+    {
+      "id": "fatigue",
+      "question": "Is there calibrated evidence of weariness?",
+      "zh": "疲劳"
+    },
+    {
+      "id": "templating",
+      "question": "How much of the style is identical template output?",
+      "zh": "模板化"
+    },
+    {
+      "id": "differentiation",
+      "question": "How distinguishable are works in this style from each other?",
+      "zh": "差异性"
+    }
+  ],
+  "evidence_kinds": {
+    "allowed": {
+      "context": [
+        "context"
+      ],
+      "demand": [
+        "demand"
+      ],
+      "differentiation": [
+        "differentiation",
+        "render"
+      ],
+      "exposure": [
+        "exposure"
+      ],
+      "fatigue": [
+        "fatigue"
+      ],
+      "momentum": [
+        "derived",
+        "usage",
+        "supply"
+      ],
+      "new": [
+        "supply",
+        "usage"
+      ],
+      "recognition": [
+        "recognition"
+      ],
+      "stock": [
+        "usage",
+        "presence"
+      ],
+      "templating": [
+        "templating",
+        "supply"
+      ]
+    },
+    "auxiliary_dimensions": [
+      "context"
+    ],
+    "context_note": "context signals (e.g. nostalgia mentions) are auxiliary: they can support the revival rule but never fill any of the nine dimension cells",
+    "refusals": {
+      "popularity_is_not_exposure": "dimension exposure may only read evidence_kind exposure; popularity/usage never populates exposure",
+      "supply_is_not_demand": "dimension demand may only read evidence_kind demand; supply signals (templates, repos, npm, WordPress, Product Hunt) never populate demand",
+      "usage_is_not_recognition": "dimension recognition may only read evidence_kind recognition; usage/share never populates recognition"
+    },
+    "rule": "A dimension only reads signals whose evidence_kind is allowed for it. Missing evidence is unknown; it is never filled from another dimension."
+  },
+  "extension_hooks": {
+    "T04": {
+      "absent_reason": "source_missing: T04 (supply: npm/WordPress/Product Hunt)",
+      "kind": "supply",
+      "never_populates": [
+        "demand"
+      ],
+      "populates": [
+        "new",
+        "templating",
+        "stock"
+      ]
+    },
+    "T05": {
+      "absent_reason": "source_missing: T05 (calibrated fatigue labels)",
+      "kind": "fatigue",
+      "populates": [
+        "fatigue"
+      ]
+    },
+    "T06": {
+      "absent_reason": "source_missing: T06 (render/differentiation)",
+      "kind": "render",
+      "populates": [
+        "differentiation"
+      ]
+    },
+    "T08": {
+      "absent_reason": "source_missing: T08 (exposure/preference)",
+      "kind": "exposure",
+      "populates": [
+        "exposure"
+      ]
+    },
+    "T09": {
+      "absent_reason": "source_missing: T09 (independent judge/recognition)",
+      "kind": "recognition",
+      "populates": [
+        "recognition"
+      ]
+    }
+  },
+  "fatigue_risk": {
+    "coexistence_rule": "popularity_stage and fatigue_risk are computed by independent rule tables from disjoint inputs; high popularity and high fatigue may coexist (e.g. mainstream + elevated).",
+    "inputs": [
+      "fatigue",
+      "templating",
+      "differentiation"
+    ],
+    "rules_in_order": [
+      {
+        "id": "R-FATIGUE-ELEVATED",
+        "note": "only calibrated fatigue measurement can produce elevated",
+        "then": "elevated",
+        "when": "a fresh, calibrated, generalizable-to-key fatigue signal has value >= 0.5 (fatigue_elevated_from)"
+      },
+      {
+        "id": "R-FATIGUE-LEADS-ONLY",
+        "note": "uncalibrated leads can never produce elevated or a calibrated fatigue verdict",
+        "then": "leads_only",
+        "when": "uncalibrated fatigue leads are fresh and generalizable_to_key is true (no calibrated fatigue measurement)"
+      },
+      {
+        "id": "R-FATIGUE-NONE-OBSERVED",
+        "then": "none_observed",
+        "when": "a fresh, calibrated, generalizable-to-key fatigue signal was measured and every value is < 0.5"
+      },
+      {
+        "id": "R-FATIGUE-UNKNOWN-NON-GENERALIZABLE",
+        "note": "public fatigue unknown (公众疲劳未知)",
+        "then": "unknown",
+        "when": "fatigue signals exist but are non-generalizable or non-exhaustive for the key audience (e.g. T05 HN non-exhaustive search for public_web)"
+      },
+      {
+        "id": "R-FATIGUE-UNKNOWN-MISSING",
+        "note": "templating/differentiation alone never produce a fatigue verdict",
+        "then": "unknown",
+        "when": "no fatigue signal exists"
+      }
+    ],
+    "values": [
+      "unknown",
+      "none_observed",
+      "leads_only",
+      "elevated"
+    ]
+  },
+  "freshness": {
+    "default_max_age_seconds": 604800,
+    "rule": "age_seconds = now - collected_at. A signal is stale when age_seconds exceeds its TTL: the signal's own freshness_ttl_seconds if declared, else ttl_overrides[metric], else the T01 source record cache_freshness.max_age_seconds if supplied on the signal, else default_max_age_seconds. Stale signals are not used for the current verdict: the cell status is stale, its value is {\"unknown\": \"stale: ...\"}, freshness.stale is true, and stage/fatigue_risk/growth_call fall back to unknown where stale inputs were required.",
+    "ttl_overrides": {
+      "css_share_november_median": 604800,
+      "github_new_repo_count_jul_nov": 604800,
+      "hn_comment_fatigue_leads": 604800,
+      "hn_template_sameness_leads": 604800
+    },
+    "why_overrides": "cache_freshness in a T01 source record is the HTTP cache directive for re-fetching (1h GitHub Search, 24h Chrome Status). A locked historical snapshot consumed by a trend judgment of a closed window has a declared observation-validity TTL of 7 days here; the stale counterexample moves now 30+ days past collection."
+  },
+  "frozen_at": "2026-12-24T00:00:00Z",
+  "growth_mmi": {
+    "direction_measured_over": "declared key window: first to last numeric point inside the window",
+    "metric_pair": [
+      "css_share_november_median",
+      "github_new_repo_count_jul_nov"
+    ],
+    "min_relative_change_pct": 10.0,
+    "require_both_sources": true,
+    "require_fresh": true,
+    "require_same_direction": true,
+    "rules": [
+      {
+        "id": "R-MMI-DUAL-SOURCE",
+        "then": "meaningful_growth",
+        "when": "both protocol sources fresh and numeric, both rising, each relative change over the declared window >= +10.0%"
+      },
+      {
+        "id": "R-MMI-FALLING-BOTH",
+        "then": "reported_not_trend (direction down: meaningful decline is not growth)",
+        "when": "both sources falling, each <= -10.0%"
+      },
+      {
+        "id": "R-MMI-DISAGREE",
+        "then": "reported_not_trend",
+        "when": "both sources present but directions differ, or one misses the 10% threshold"
+      },
+      {
+        "id": "R-MMI-SINGLE-SOURCE",
+        "then": "reported_not_trend",
+        "when": "only one of the two protocol sources is present and fresh"
+      },
+      {
+        "id": "R-MMI-MISSING",
+        "then": "unknown",
+        "when": "both sources missing or stale or unknown value"
+      }
+    ],
+    "values": [
+      "meaningful_growth",
+      "reported_not_trend",
+      "unknown"
+    ]
+  },
+  "id": "taste-rsi-t07-trend-protocol",
+  "issue": 147,
+  "judgment_schema": "harness.taste.trend/v1",
+  "key_fields": [
+    "style",
+    "audience",
+    "region",
+    "window"
+  ],
+  "key_window_format": "YYYY-YYYY",
+  "limits": [
+    "offline only: reads locked snapshots on disk; zero network calls; zero model calls",
+    "popularity/usage is environment information, never user preference, website share or rendered effect",
+    "supply is not demand: templates, repos, npm/WordPress counts and Product Hunt launches never fill demand",
+    "exposure is not popularity; recognition is not usage",
+    "uncalibrated fatigue leads (T05 calibrated=false) never produce a calibrated fatigue verdict; non-exhaustive HN search is not generalizable to the public",
+    "no lookahead: signals collected/evented/ending after now are refused"
+  ],
+  "lookahead": {
+    "error_code": "lookahead_refused",
+    "rule": "At instant T (now) only signals with collected_at <= T, event_at <= T and window.end <= T may be read; any signal (or series point) later than now is refused with the named error code lookahead_refused before any cell is computed."
+  },
+  "parent_protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+  "popularity_stage": {
+    "excludes": [
+      "fatigue",
+      "templating",
+      "differentiation",
+      "demand",
+      "exposure"
+    ],
+    "inputs": [
+      "stock",
+      "new",
+      "momentum",
+      "recognition"
+    ],
+    "rules_in_order": [
+      {
+        "id": "R-STAGE-UNKNOWN-EMPTY",
+        "then": "unknown",
+        "when": "no usable stock/new/momentum/recognition evidence"
+      },
+      {
+        "id": "R-STAGE-REVIVING",
+        "then": "reviving",
+        "when": "stock window had a trough (previous step <= -10%) then the latest step >= +10%, stock level is below its earlier peak (low/medium or latest < first), and a nostalgia context signal or rising new supply is present"
+      },
+      {
+        "id": "R-STAGE-CONFLICT",
+        "then": "unknown (sources_conflict_in_momentum; uncertainty high)",
+        "when": "stock and new latest steps disagree in direction (one rising, the other falling)"
+      },
+      {
+        "id": "R-STAGE-DECLINING",
+        "then": "declining",
+        "when": "latest stock step <= -10%"
+      },
+      {
+        "id": "R-STAGE-SATURATED",
+        "then": "saturated",
+        "when": "stock level high, latest stock step flat, and latest new step falling (<= -10%); templating is NOT a stage input and may coexist with mainstream"
+      },
+      {
+        "id": "R-STAGE-MAINSTREAM-CLASSIC",
+        "then": "mainstream with detail classic (old/stable is not declining by itself)",
+        "when": "stock level high, latest stock step flat, recognition high"
+      },
+      {
+        "id": "R-STAGE-MAINSTREAM",
+        "then": "mainstream",
+        "when": "stock level high and (recognition high or latest stock step flat)"
+      },
+      {
+        "id": "R-STAGE-GROWING",
+        "note": "technical expansion: supply/usage rising; does not claim public preference",
+        "then": "growing",
+        "when": "latest momentum rising >= +10% (stock or explicit momentum) and (stock level high or (stock rising and new rising))"
+      },
+      {
+        "id": "R-STAGE-EMERGING",
+        "then": "emerging",
+        "when": "stock level low/medium and latest stock step rising >= +10% (not revival, not growing)"
+      },
+      {
+        "id": "R-STAGE-UNKNOWN",
+        "then": "unknown",
+        "when": "otherwise (e.g. stock missing, single flat low-stock point, no direction)"
+      }
+    ],
+    "values": [
+      "unknown",
+      "emerging",
+      "growing",
+      "mainstream",
+      "saturated",
+      "declining",
+      "reviving"
+    ]
+  },
+  "replay_schema": "harness.taste.trend.replay/v1",
+  "roadmap": 140,
+  "sample_schema": "harness.taste.trend.sample/v1",
+  "schema": "harness.taste.trend.protocol/v1",
+  "statuses": [
+    "rising",
+    "flat",
+    "falling",
+    "unknown",
+    "insufficient",
+    "stale"
+  ],
+  "thresholds": {
+    "differentiation_low_below": 0.3,
+    "fatigue_elevated_from": 0.5,
+    "flat_band_pct": 10.0,
+    "min_series_points_for_direction": 2,
+    "recognition_high_from": 0.75,
+    "revival_trough_step_pct": -10.0,
+    "stock_level_percent": {
+      "high_from": 20.0,
+      "low_below": 5.0,
+      "medium_from": 5.0
+    },
+    "templating_high_from": 0.5,
+    "threshold_basis": "flat_band_pct reuses the frozen T01 MMI secondary_trend threshold (10.0% relative change); the remaining bands are pre-declared heuristics for this explainable table, not calibrated estimates"
+  },
+  "trace_schema": "harness.taste.trend.trace/v1",
+  "trend_protocol_sha256": "e911a04958e466ba4f328918838edda9e09d54afcc746b6693e2d016ce7f62d0",
+  "unknown_state": {
+    "representation": {
+      "unknown": "reason"
+    },
+    "rule": "Missing input is {\"unknown\": \"reason\"} and status unknown/insufficient/stale; never 0; never inferred from another dimension; empty sample -> unknown."
+  }
+}

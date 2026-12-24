@@ -592,3 +592,134 @@ fn the_taste_fatigue_replay_runs_end_to_end() {
         "{stdout}"
     );
 }
+
+// --- Taste RSI T07 (#147): evidence- and freshness-bound trend judgments ----------------------
+// Runs `experiments/taste/trend/tests/test_trend.py` and `experiments/taste/trend/replay.sh` with
+// `PYTHONDONTWRITEBYTECODE=1`; asserts the summary line, the assertable last line and the required
+// test names. Standard library Python only; offline (no network, no model calls, reads the locked
+// T02/T05 snapshots on disk); skipped with a message when no python3 is on PATH.
+
+#[test]
+fn the_taste_trend_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T07 trend tests");
+        return;
+    };
+    let script = root().join("experiments/taste/trend/tests/test_trend.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/trend/tests/test_trend.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste trend tests:"))
+        .unwrap_or_else(|| panic!("no trend summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste trend tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T07 trend test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 43,
+        "expected at least 43 Taste T07 trend tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_glassmorphism_replay_is_technical_expansion_with_public_fatigue_unknown",
+        "test_glassmorphism_replay_uses_the_locked_t02_baseline_and_deltas",
+        "test_glassmorphism_replay_never_reads_non_exhaustive_hn_counts_as_growth",
+        "test_liquid_glass_is_separate_and_never_merged",
+        "test_mainstream_and_elevated_fatigue_coexist_as_two_independent_outputs",
+        "test_uncalibrated_leads_never_give_elevated_or_a_calibrated_verdict",
+        "test_templating_and_differentiation_alone_never_produce_a_fatigue_verdict",
+        "test_counterexample_high_frequency_classic",
+        "test_counterexample_over_adoption_allows_high_prevalence_and_fatigue_together",
+        "test_counterexample_revival_is_not_decline",
+        "test_counterexample_source_conflict_blocks_meaningful_growth",
+        "test_counterexample_stale_is_not_a_current_verdict",
+        "test_counterexample_single_source_is_reported_not_trend",
+        "test_counterexample_missing_demand_not_filled_by_supply",
+        "test_counterexample_empty_sample_is_unknown_never_zero",
+        "test_counterexample_lookahead_is_refused_with_named_error",
+        "test_mmi_both_sources_same_direction_and_each_at_least_10_percent",
+        "test_mmi_below_10_percent_on_one_source_is_reported_not_trend",
+        "test_adding_t04_supply_does_not_populate_demand",
+        "test_supply_signal_cannot_be_placed_in_demand_dimension",
+        "test_trace_chain_key_to_cell_to_source_to_record_to_raw_window_for_every_cell",
+        "test_protocol_is_frozen_and_hashed",
+        "test_editing_the_protocol_changes_its_hash_and_check_fails",
+        "test_replay_makes_no_network_calls",
+        "test_modules_import_no_network_or_model_client",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_trend_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T07 trend replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/trend/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/trend/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-trend-ok "),
+        "the trend replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=43/43"), "unexpected test count: {last}");
+    assert!(last.contains("cases=10"), "unexpected case count: {last}");
+    assert!(
+        last.contains("glassmorphism_stage=growing"),
+        "unexpected glassmorphism stage: {last}"
+    );
+    assert!(last.contains("fatigue=unknown"), "unexpected fatigue: {last}");
+    assert!(
+        last.contains("growth=meaningful_growth"),
+        "unexpected growth call: {last}"
+    );
+    assert!(last.contains("digest="), "missing digest: {last}");
+    for marker in [
+        "ok - glassmorphism stage=growing(technical_expansion) fatigue=unknown growth=meaningful_growth",
+        "ok - chrome=2024:22.23,2025:28.61,2026:38.48 github=2024:371,2025:2010,2026:4709",
+        "ok - deltas chrome=2024->2025:+28.7%,2025->2026:+34.5% github=2024->2025:+441.8%,2025->2026:+134.3%",
+        "ok - liquid-glass separate style stage=unknown fatigue=unknown",
+        "ok - sample high_frequency_classic stage=mainstream fatigue=none_observed growth=reported_not_trend",
+        "ok - sample over_adoption stage=mainstream fatigue=leads_only growth=meaningful_growth",
+        "ok - sample revival stage=reviving fatigue=none_observed growth=reported_not_trend",
+        "ok - sample source_conflict stage=unknown fatigue=unknown growth=reported_not_trend",
+        "ok - sample stale stage=unknown fatigue=unknown growth=unknown",
+        "ok - sample single_source stage=growing fatigue=unknown growth=reported_not_trend",
+        "ok - sample missing_demand stage=unknown fatigue=unknown growth=unknown",
+        "ok - sample empty_sample stage=unknown fatigue=unknown growth=unknown",
+        "ok - sample lookahead refused with lookahead_refused",
+    ] {
+        assert!(stdout.contains(marker), "missing {marker:?} in:\n{stdout}");
+    }
+}

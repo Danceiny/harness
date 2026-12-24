@@ -1,0 +1,196 @@
+{
+  "description": "Observations collected 2026-11-01 (53 days before now 2026-12-24, beyond the 7-day freshness TTL): the verdict is stale/unknown, not current.",
+  "expected": {
+    "cells": {
+      "momentum": "unknown",
+      "new": "stale",
+      "stock": "stale"
+    },
+    "fatigue_risk": "unknown",
+    "growth_call": "unknown",
+    "popularity_stage": "unknown",
+    "stale_flags": {
+      "new": true,
+      "stock": true
+    },
+    "value_unknown_reason_contains": "stale"
+  },
+  "id": "stale",
+  "key": {
+    "audience": "public_web",
+    "region": "global",
+    "style": "stale-style",
+    "window": "2024-2026"
+  },
+  "note": "freshness.stale = true; value is {unknown: stale: ...}, never a current verdict",
+  "now": "2026-12-24T12:00:00Z",
+  "schema": "harness.taste.trend.sample/v1",
+  "signals": [
+    {
+      "collected_at": "2026-11-01T00:00:00Z",
+      "counter_evidence": [
+        "Chrome share of page loads is not user preference, not website share, not rendered effect"
+      ],
+      "coverage": {
+        "days_expected": 90,
+        "days_present": 90
+      },
+      "dimension": "stock",
+      "evidence_kind": "usage",
+      "evidence_refs": [
+        "chrome-nov-median-2024",
+        "chrome-nov-median-2025",
+        "chrome-nov-median-2026"
+      ],
+      "id": "chrome-nov-median",
+      "metric": "css_share_november_median",
+      "notes": "synthetic counterexample signal (not a measurement)",
+      "region": "global",
+      "series": [
+        {
+          "collected_at": "2026-11-01T00:00:00Z",
+          "record_id": "chrome-nov-median-2024",
+          "record_path": "records/nov-2024.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source_id": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 22.0,
+          "window": {
+            "end": "2024-11-30T23:59:59Z",
+            "start": "2024-11-01T00:00:00Z"
+          },
+          "year": 2024
+        },
+        {
+          "collected_at": "2026-11-01T00:00:00Z",
+          "record_id": "chrome-nov-median-2025",
+          "record_path": "records/nov-2025.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source_id": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 28.0,
+          "window": {
+            "end": "2025-11-30T23:59:59Z",
+            "start": "2025-11-01T00:00:00Z"
+          },
+          "year": 2025
+        },
+        {
+          "collected_at": "2026-11-01T00:00:00Z",
+          "record_id": "chrome-nov-median-2026",
+          "record_path": "records/nov-2026.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source_id": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 38.0,
+          "window": {
+            "end": "2026-11-30T23:59:59Z",
+            "start": "2026-11-01T00:00:00Z"
+          },
+          "year": 2026
+        }
+      ],
+      "snapshot_path": "experiments/taste/trend/samples/synthetic",
+      "source": "chrome-status-timeline-508",
+      "source_version": "v-synthetic",
+      "uncertainty": {
+        "level": "low",
+        "reason": "30/30 November days present each year"
+      },
+      "unit": "percent",
+      "unit_scale": "percent",
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-11-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      }
+    },
+    {
+      "collected_at": "2026-11-01T00:00:00Z",
+      "counter_evidence": [
+        "GitHub repo count is creation-time supply, not adoption, not demand, not quality"
+      ],
+      "coverage": {
+        "unknown": "github_search_total_count_only_no_per_day_coverage"
+      },
+      "dimension": "new",
+      "evidence_kind": "supply",
+      "evidence_refs": [
+        "github-new-repos-2024",
+        "github-new-repos-2025",
+        "github-new-repos-2026"
+      ],
+      "id": "github-new-repos",
+      "metric": "github_new_repo_count_jul_nov",
+      "notes": "synthetic counterexample signal (not a measurement)",
+      "region": "global",
+      "series": [
+        {
+          "collected_at": "2026-11-01T00:00:00Z",
+          "record_id": "github-new-repos-2024",
+          "record_path": "records/julnov-2024.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source_id": "github-search",
+          "source_version": "v-synthetic",
+          "value": 371,
+          "window": {
+            "end": "2024-11-30T23:59:59Z",
+            "start": "2024-07-01T00:00:00Z"
+          },
+          "year": 2024
+        },
+        {
+          "collected_at": "2026-11-01T00:00:00Z",
+          "record_id": "github-new-repos-2025",
+          "record_path": "records/julnov-2025.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source_id": "github-search",
+          "source_version": "v-synthetic",
+          "value": 2010,
+          "window": {
+            "end": "2025-11-30T23:59:59Z",
+            "start": "2025-07-01T00:00:00Z"
+          },
+          "year": 2025
+        },
+        {
+          "collected_at": "2026-11-01T00:00:00Z",
+          "record_id": "github-new-repos-2026",
+          "record_path": "records/julnov-2026.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source_id": "github-search",
+          "source_version": "v-synthetic",
+          "value": 4709,
+          "window": {
+            "end": "2026-11-30T23:59:59Z",
+            "start": "2026-07-01T00:00:00Z"
+          },
+          "year": 2026
+        }
+      ],
+      "snapshot_path": "experiments/taste/trend/samples/synthetic",
+      "source": "github-search",
+      "source_version": "v-synthetic",
+      "uncertainty": {
+        "level": "medium",
+        "reason": "incomplete_results=false; name/description matched at collection time"
+      },
+      "unit": "count",
+      "unit_scale": "count",
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-07-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      }
+    }
+  ],
+  "zh": "过期"
+}

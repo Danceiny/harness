@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.taste.trend/v1",
+  "title": "Taste RSI T07 trend judgment",
+  "description": "Explainable trend judgment for key {style, audience, region, window}: nine dimension cells (stock, new, momentum, demand, recognition, exposure, fatigue, templating, differentiation), two separate outputs popularity_stage and fatigue_risk, and growth_call. Missing input is {\"unknown\": \"reason\"}, never 0; supply never fills demand, popularity never fills exposure, usage never fills recognition.",
+  "type": "object",
+  "required": ["schema", "key", "assessed_at", "protocol", "dimensions", "popularity_stage", "fatigue_risk", "growth_call", "judgment_digest"],
+  "properties": {
+    "schema": {"const": "harness.taste.trend/v1"},
+    "key": {
+      "type": "object",
+      "required": ["style", "audience", "region", "window"],
+      "properties": {
+        "style": {"type": "string", "minLength": 1},
+        "audience": {"type": "string", "minLength": 1},
+        "region": {"type": "string", "minLength": 1},
+        "window": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{4}$"}
+      }
+    },
+    "assessed_at": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"},
+    "protocol": {
+      "type": "object",
+      "required": ["id", "trend_protocol_sha256", "parent_protocol_sha256"]
+    },
+    "dimensions": {
+      "type": "object",
+      "required": ["stock", "new", "momentum", "demand", "recognition", "exposure", "fatigue", "templating", "differentiation"],
+      "additionalProperties": false,
+      "properties": {
+        "stock": {"$ref": "#/$defs/cell"},
+        "new": {"$ref": "#/$defs/cell"},
+        "momentum": {"$ref": "#/$defs/cell"},
+        "demand": {"$ref": "#/$defs/cell"},
+        "recognition": {"$ref": "#/$defs/cell"},
+        "exposure": {"$ref": "#/$defs/cell"},
+        "fatigue": {"$ref": "#/$defs/cell"},
+        "templating": {"$ref": "#/$defs/cell"},
+        "differentiation": {"$ref": "#/$defs/cell"}
+      }
+    },
+    "popularity_stage": {
+      "type": "object",
+      "required": ["value", "label_zh", "detail", "rule", "inputs", "reason", "uncertainty", "counter_evidence", "evidence_refs"],
+      "properties": {
+        "value": {"enum": ["unknown", "emerging", "growing", "mainstream", "saturated", "declining", "reviving"]},
+        "inputs": {"type": "array", "items": {"enum": ["stock", "new", "momentum", "recognition"]}, "uniqueItems": true},
+        "rule": {"type": "string", "minLength": 1}
+      }
+    },
+    "fatigue_risk": {
+      "type": "object",
+      "required": ["value", "label_zh", "rule", "inputs", "reason", "calibrated_verdict"],
+      "properties": {
+        "value": {"enum": ["unknown", "none_observed", "leads_only", "elevated"]},
+        "inputs": {"type": "array", "items": {"enum": ["fatigue", "templating", "differentiation"]}, "uniqueItems": true},
+        "calibrated_verdict": {"type": "boolean"},
+        "rule": {"type": "string", "minLength": 1}
+      }
+    },
+    "growth_call": {
+      "type": "object",
+      "required": ["value", "label_zh", "rule", "metric_pair", "min_relative_change_pct", "reason", "uncertainty", "counter_evidence", "evidence_refs"],
+      "properties": {
+        "value": {"enum": ["meaningful_growth", "reported_not_trend", "unknown"]},
+        "metric_pair": {"type": "array", "items": {"type": "string"}, "minItems": 2},
+        "min_relative_change_pct": {"type": "number"}
+      }
+    },
+    "judgment_digest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "$defs": {
+    "unknown": {
+      "type": "object",
+      "required": ["unknown"],
+      "additionalProperties": false,
+      "properties": {"unknown": {"type": "string", "minLength": 1}}
+    },
+    "cell": {
+      "type": "object",
+      "required": ["dimension", "zh", "status", "value", "unit", "source", "source_version", "window", "coverage", "freshness", "uncertainty", "counter_evidence", "evidence_refs", "records"],
+      "properties": {
+        "dimension": {"enum": ["stock", "new", "momentum", "demand", "recognition", "exposure", "fatigue", "templating", "differentiation"]},
+        "zh": {"type": "string"},
+        "status": {"enum": ["rising", "flat", "falling", "unknown", "insufficient", "stale"]},
+        "value": {"oneOf": [{"type": "number"}, {"$ref": "#/$defs/unknown"}, {"type": "object"}]},
+        "unit": {"type": ["string", "null"]},
+        "source": {"type": ["string", "null"]},
+        "source_version": {"type": ["string", "null"]},
+        "window": {"type": "object"},
+        "coverage": {"type": "object"},
+        "freshness": {
+          "type": "object",
+          "required": ["stale"],
+          "properties": {"collected_at": {"type": ["string", "null"]}, "age_seconds": {"type": ["number", "null"]}, "stale": {"type": "boolean"}, "ttl_seconds": {"type": ["number", "null"]}}
+        },
+        "uncertainty": {"type": "object", "required": ["level", "reason"], "properties": {"level": {"enum": ["low", "medium", "high"]}, "reason": {"type": "string"}}},
+        "counter_evidence": {"type": "array", "items": {"type": "string"}},
+        "evidence_refs": {"type": "array", "items": {"type": "string"}},
+        "records": {"type": "array", "items": {"type": "object", "required": ["record_id", "snapshot_path", "raw_window", "source", "source_version"]}}
+      }
+    }
+  }
+}

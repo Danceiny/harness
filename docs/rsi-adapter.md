@@ -125,10 +125,19 @@ merges. `--baseline` applies the same economics fitness door as v0.
 ```sh
 harness rsi sample /tmp/rsi-sample                 # generate a self-contained sample candidate
 harness rsi check /tmp/rsi-sample                  # validate the binding, scope and round
-harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (no write to main)
+cd /tmp/rsi-sample/repo                            # adopt runs inside a repository...
+harness task new "Review the sample RSI candidate" # ...with a focused task to hang the ask on
+harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (exit 2; no write to main)
 harness rsi pr /tmp/rsi-sample --out pr.md         # reviewable PR draft (text only; never pushes)
 harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a detached scratch worktree
 ```
+
+Give the sample an absolute path. `adopt` files its ask on the focused task, so it needs the
+working directory inside a repository and a task in hand: without them it exits `1` (`not inside a
+repository`, or `needs a focused task to hang the owner-decision ask on`). The sample's own
+`repo/` serves for the demonstration. `task new` and `adopt` write the task and the ask to the
+engineer's home; set `HARNESS_HOME` to a scratch directory to keep the demonstration out of your
+own.
 
 `harness rsi sample <dir>` writes a repository on `main` with a round descriptor at the base
 commit, a linked detached worktree holding the candidate commit, and `manifest.json` binding both
@@ -319,8 +328,11 @@ A market-feedback round can also feed the queue: the SELL-07 feedback loop
 a candidate for #25; no demand evidence → pause expansion), and when the real-delivery-failure branch
 is taken and Builder accepts the engineering suggestion, it emits a candidate
 (`harness.sell.feedback.candidate/v1`) whose `evolve_entry` has the shape of an `evolve queue` entry
-(`source_kind = repeated-failure`, budget unknown where the records cannot estimate it) so RSI can
-fold it into `harness evolve queue --json` or score it with `--manual`. The loop is offline only:
+(`source_kind = repeated-failure`, budget unknown where the records cannot estimate it). It is a file
+with the same shape as `harness::evolve::queue::Entry` (`rust/tests/sell07.rs` deserializes it), not
+an entry of the live queue: `harness evolve queue` has no import path, and `harness evolve queue
+--manual` and `harness evolve reject` refuse an id that is not in the live queue. Its id
+(`Q-sell07-…`) also differs from the live queue's `Q-<8 hex>`. The loop is offline only:
 its dry run uses synthetic data, keeps the market-validation TODO open and never treats a trial as a
 purchase; no Rust core command changed.
 
@@ -329,11 +341,14 @@ A customer trial window can enter the queue the same way: the SELL-08 trial-wind
 audience, channel and trial action, records the window start/end with its timezone, prep and
 re-verify minutes, what a missed window costs and the smallest reversible alternative, and keeps
 first qualified delivery, reuse and payment apart (an unknown amount is `unknown`, never 0). The
-same opportunity is enqueued once as an `evolve queue` entry (`source_kind = trial-window`, unknown
-estimates, null score); a window closing before the next review re-evaluates now and schedules the
+same opportunity is enqueued once in the sample's own queue file, as an entry with the same shape
+as `harness::evolve::queue::Entry` (`source_kind = trial-window`, unknown estimates, null score); it
+is not admitted to the live queue either. A window closing before the next review re-evaluates now and schedules the
 reversible trial (or hands it to the owner), while a window with room and a verifiable upstream
-change defers the full build. Its `experiments/sell-08/samples/timing.json` replays the same facts
-through `harness evolve queue --timing`. Synthetic data only: no publishing, customer contact,
+change defers the full build, with the deferral emitted as an RSI-014 record
+(`harness.rsi014.deferral/v1`; its money budget stays unknown, so RSI-014 names those fields). Its
+`experiments/sell-08/samples/timing.json` replays the same facts through `harness evolve queue
+--timing`. Synthetic data only: no publishing, customer contact,
 telemetry or purchase is claimed.
 
 ## When to start (RSI-013)

@@ -1,0 +1,14 @@
+{
+  "name": "npm-downloads--memelabui__ui",
+  "package": "@memelabui/ui",
+  "payload": {
+    "downloads": 211,
+    "end": "2026-12-23",
+    "package": "@memelabui/ui",
+    "start": "2026-12-17"
+  },
+  "schema": "harness.taste.supply.raw/v1",
+  "source_id": "npm-downloads",
+  "term": null,
+  "url": "https://api.npmjs.org/downloads/point/last-week/@memelabui/ui"
+}

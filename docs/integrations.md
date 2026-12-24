@@ -338,11 +338,40 @@ Branch, whatever path it is mounted at. There is nothing to install: harness ask
 when the directory is a LayerFS mount. `layerfs` has to be on the `PATH` and see the same `LAYERFS_ROOT` as
 the mount; when it does not, the contract waits for your approval instead of being trusted.
 
-**What was run.** LayerFS 2.0.0 built from source, on Linux: two Branches of one project mounted at once, one
-moved to another path, a third mounted at the path it left, and a mount whose records could not be read.
-**Not run:** macOS (the code there is untested), and harness inside a LayerFS Sandbox, where this computer's
-records are out of reach and every Workspace is expected to ask. Evidence is still bound to the git tree, not to a LayerFS
-Commit, and LayerFS's own destructive commands have no tripwires.
+### Verify a Commit, on this computer or in a Sandbox
+
+harness stays on this computer. Nothing of it is installed in a Sandbox, and a Sandbox never sees its records
+or approvals. It speaks of a Workspace by its handle, and the same command works for both kinds:
+
+```sh
+harness verify --workspace host:a       # mounted on this computer
+harness verify --workspace box:b        # mounted in the Sandbox `box`
+```
+
+The project's `[gates] verify`, read at the Branch's head Commit and held to the accepted contract, runs through
+`layerfs workspace exec`. The evidence records the project, Branch, Commit, root, contract digest and
+environment: the Sandbox's image, or this computer.
+
+- **Commit first.** A run needs a Workspace that holds the head Commit and no uncommitted change.
+- **A pass is reused** for the same tree, command, contract and environment. The root names every file, those
+  git ignores too, so a broken `node_modules` that was committed is another tree and runs again. When there are
+  uncommitted changes, the answer is still about the Commit, and says they are not in it.
+- **The whole command runs.** `[[gates.part]]` is not used here.
+- `--task` files the evidence under a task. It does not tick the task's `verify` item, which is checked where
+  the task's files are mounted on this computer.
+
+Inside a Workspace mounted on this computer, plain `harness verify`, `harness dod check` and the stop hook also
+see the files git ignores: a changed one runs the gate again, and so does a new LayerFS Commit. What the gate
+itself writes does not. Someone else's write to an ignored file while the gate runs cannot be told from the
+gate's own.
+
+**What was run.** LayerFS 2.0.0 built from source, on Linux, with `host` mounts and a Sandbox of the namespaces
+backend: the same steps in both (pass, reuse, break an ignored dependency, commit it, repair it, weaken the
+contract), and in the Sandbox a gate that times out, which is stopped while the agent's own command goes on.
+For identity: two Branches of one project mounted at once, one moved to another path, a third mounted at the
+path it left, and a mount whose records could not be read. **Not run:** macOS (the code there is untested),
+other Sandbox backends, PostgreSQL stores and more than one machine. An agent inside a Sandbox has no harness
+hooks: no tripwires, and no stop gate. LayerFS's own destructive commands have no tripwires either.
 
 ## Orca and CC Switch — `coexist`
 

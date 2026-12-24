@@ -505,6 +505,7 @@ pub struct EngineerConfig {
     pub archive: ArchiveConfig,
     pub retention: Retention,
     pub auth: AuthConfig,
+    pub environments: Environments,
     pub stop: StopConfig,
     pub memory: MemoryConfig,
     pub loopx: LoopxConfig,
@@ -586,6 +587,7 @@ impl Default for EngineerConfig {
             archive: ArchiveConfig::default(),
             retention: Retention::default(),
             auth: AuthConfig::default(),
+            environments: Environments::default(),
             stop: StopConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty
@@ -757,6 +759,22 @@ impl Default for Tool {
             rest: Map::new(),
         }
     }
+}
+
+/// Names of clusters, namespaces and hosts, beyond the ones that say `prod` themselves.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Environments {
+    pub production: Vec<String>,
+    /// Never production, whatever the name says.
+    pub local: Vec<String>,
+}
+
+/// A project can say that a name is production; only the engineer can say that one is not.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectEnvironments {
+    pub production: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -962,6 +980,7 @@ pub struct ProjectConfig {
     pub dod: DodConfig,
     pub tools: BTreeMap<String, Tool>,
     pub auth: ProjectAuth,
+    pub environments: ProjectEnvironments,
     pub state: StateConfig,
     pub sync: SyncConfig,
     pub core: CoreConfig,
@@ -988,6 +1007,7 @@ impl Default for ProjectConfig {
             dod: DodConfig::default(),
             tools: BTreeMap::new(),
             auth: ProjectAuth::default(),
+            environments: ProjectEnvironments::default(),
             state: StateConfig::default(),
             sync: SyncConfig::default(),
             core: CoreConfig::default(),

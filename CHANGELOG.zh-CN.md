@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- **凭据、权限和共享环境的改动会先问你。** 新增两类场景。`access` 是红线：云端角色和密钥，仓库的密钥、成员和分支保护，生产集群的密钥和角色。`shared-change` 包括写入生产集群或主机、`terraform apply` 一类命令、指向生产的部署脚本、推送镜像、合并 PR，以及直接推送受保护分支；对同一目标批准三次后自动放行，PR 编号或镜像标签不同也算同一目标。推送到其他所有者的仓库现在是 `publish` 红线，在远程数据库上删列或执行没有过滤条件的 `UPDATE` 归入 `data-loss`。**如果觉得问得太多：** 用 `disable = ["shared-change.image-push"]` 关掉单条规则。
+- **用 `[environments]` 写明哪些是生产环境。** harness 只读取名字（`--context`、命名空间、主机、当前 kubeconfig 的 context）。名字里没有 `prod` 的可以补上，有 `prod` 但不是生产的可以排除。无法判断是哪个集群的命令照常执行，由 `harness retro` 统计条数。
+
+### Changed
+
+- **红线先说明再问你，批准时要写出目标名。** Agent 先提交 `harness auth plan <id> --impact … --rollback …`（或 `--no-rollback "<原因>"`）。通知里把 harness 自己读到的内容（例如强推会丢掉的提交）和 Agent 的说法分开。你答复 `approve <id> <目标名>`；写错或没写都不算批准，Codex 卡片和对话框里也一样。同意只管一次，30 分钟内有效，要推送的提交变了就失效。**如果你依赖旧行为：** 用 `harness auth approve <id>` 答复红线的脚本或聊天桥，现在要一并传入目标名。
+
 ## [0.2.7] - 2026-12-23
 
 ### Added
@@ -24,7 +33,6 @@
 ### Changed
 
 - **红线每次都问。** `money`、`data-loss`、`exposure` 和 `publish` 不再变成长期授权：批准三次、用 `always` 或 `harness auth grant` 都不行，在工具自带的提示里点一下也不够。**如果你依赖旧行为：** `disable`、`decision = "allow"` 和 `mode = "allow"` 不再能关掉它们；用 `[[reclassify]]` 把一个确切目标移出红线，移出后仍然会问。旧的红线授权会保留但不生效，`harness doctor` 会点名。你自己的规则也可以设成红线：`level = "red"`。
-- **红线先说明再问你，批准时要写出目标名。** Agent 先提交 `harness auth plan <id> --impact … --rollback …`（或 `--no-rollback "<原因>"`）。通知里把 harness 自己读到的内容（例如强推会丢掉的提交）和 Agent 的说法分开。你答复 `approve <id> <目标名>`；写错或没写都不算批准，Codex 卡片和对话框里也一样。同意只管一次，30 分钟内有效，要推送的提交变了就失效。**如果你依赖旧行为：** 用 `harness auth approve <id>` 答复红线的脚本或聊天桥，现在要一并传入目标名。
 - **一次强推或删除多个受保护分支时，全部列出。** 此前只显示第一个。
 - **公开口径与当前接线一致。** 能力矩阵不再把 OpenCode 或 GitHub Copilot 的停止列写成尚未接线：两者仍是 `experimental`，在 agent-hooks 或 agentseam 位于 PATH 时走借用适配器。Grok Build 与 CodeBuddy 按公开契约写入 hook。集成全景导语与同页表格一致。Claude Code 的 `disableAllHooks` 为 true 时，`harness doctor` 仍发出警告，并且不再同时把 Claude Code 报成已接入或 OK。README 与命令参考写明 doctor 会报告该键。集成级别未改。
 - **ECO-01 补上当前级别说明。** 2026-12-22 的 ECO-01 实测页保留每一个实测单元格，包括把 ZCode 记为当天的 `enforced`。ECO-01 README、两份能力矩阵与设计纲要现在各有一句带日期的当前说明：当前代码与文档把 ZCode 称为 `documented`，因为没有重跑真实 ZCode 会话，且先前卸载把 `hooks.enabled` 留在 true；`harness doctor` 在能读到 Claude Code 的 `disableAllHooks` 设置时报告它；当前代码与文档把 Grok Build、Antigravity 和 CodeBuddy 称为 `experimental`，这三行仍是 2026-12-22 的实测记录；当前代码按公开契约把 Grok Build 与 CodeBuddy 接成 `experimental`；Antigravity 的原生 `hooks.json` 未接线，当 agent-hooks 在 PATH 上时使用借用适配器，级别仍是 `experimental`；OpenCode 与 GitHub Copilot 为 `experimental`，它们的 Stop 并不是简单接上，当前代码安装共享 skill，并且只在 agent-hooks 或 agentseam 位于 PATH 上时使用借用适配器。原先写 doctor 不检查 `disableAllHooks` 的句子，以及保持 ZCode `enforced` 的计划，都标成 2026-12-22 的发现或计划。这 19 个工具的支持并不相同。设计纲要里的级别计数与 `integrations.rs` 一致：二十五个工具，一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。没有把任何工具升到 `enforced`。这次改动没有跑现场模型会话。

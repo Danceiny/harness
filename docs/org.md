@@ -60,7 +60,7 @@ The split is the product — governed by **Context, not Control** ([Operating Pr
 
 - **clear goals and strategy:** what to build, what not to build (non-goals), what is urgent, and the bar that matters;
 - **context and autonomy boundaries:** give seats full business context and trade-off rules (`harness template context-brief`) rather than step-by-step micromanagement;
-- **irreversible acts:** money, external messages, data loss, exposure, publish, owner-decision (`harness auth policy`);
+- **irreversible acts:** money, external messages, data loss, exposure, publish, access, shared-change, owner-decision (`harness auth policy`);
 - **taste, global trade-offs, and institutional health:** resolve cross-team conflicts, raise the bar, and prune dead gates (`harness retro --hygiene`).
 
 **Seats on tokens keep** work that can be specified, checked and handed off:

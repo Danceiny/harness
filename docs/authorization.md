@@ -8,7 +8,8 @@ draws the line with a single question:
 > **Can this be undone?**
 
 If it can — edit a file, create a branch, run a test, restart a dev server, deploy to a sandbox — the agent
-acts. Nothing is asked, nothing is recorded as a request.
+acts. Nothing is asked, nothing is recorded as a request. The exception is what other people are using
+meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
 
 If it cannot, the action belongs to a **scenario** and needs the human's yes.
 
@@ -21,6 +22,8 @@ If it cannot, the action belongs to a **scenario** and needs the human's yes.
 | `data-loss` | Data or history is destroyed | Force-pushing a protected branch, `DROP` on a remote database, `terraform destroy` |
 | `exposure` | Private data or credentials are exposed | Making a repository or bucket public, uploading a key file |
 | `publish` | Something is published and cannot be recalled | Publishing a package, cutting a public release |
+| `access` | Credentials or permissions change | Cloud roles and secrets, a repository's secrets, members or branch protection |
+| `shared-change` | Something other people use is changed | A write to a production cluster or host, `terraform apply`, merging a pull request, pushing to `main` |
 | `owner-decision` | The decision belongs to the owner | A new business rule, a pricing change — whatever you name |
 
 You can add scenarios of your own, forbid one outright, or switch one off on a machine that only ever touches
@@ -29,7 +32,7 @@ a sandbox: see [Tuning it](#tuning-it).
 ## Tripwires
 
 Each scenario has **tripwires**: rules that recognise the action in a command, a file being written or a tool
-call. Twenty-two are built in; `harness auth policy` lists the ones in force here.
+call. Thirty-three are built in; `harness auth policy` lists the ones in force here.
 
 A command line is not matched as a string. It is first read the way a shell would run it — split at `;`,
 `&&`, `||`, `|` and line breaks, looked into `bash -c '…'`, `$(…)`, `ssh host '…'`, `xargs` and
@@ -44,22 +47,42 @@ rule is tried on each **simple command** that results. So:
 | `git commit -m "docs: how to npm publish"` | allow | the words are an argument of `git commit`, not a command |
 | `npm publish --dry-run` | allow | the rule's `unless` |
 
-Seven tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
+Fifteen tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
 
 | Detector | What it decides |
 |---|---|
 | `git-force-push`, `git-delete-branch` | Which branches a push rewrites or deletes — refspecs, `+branch`, `--mirror`, the upstream of a bare `git push` — and whether one of them is protected (`[auth] protected_branches`, and always the remote's default branch). Force-pushing your own topic branch does not ask. |
 | `rm-root` | Whether a recursive delete reaches the root, a system directory or the home directory once the paths are resolved. |
-| `sql-destructive`, `redis-flush` | Whether a `DROP`, `TRUNCATE`, unfiltered `DELETE` or `FLUSHALL` goes to a server that is not this machine — the statement may be an argument, piped in, or in a file fed with `<`. Against `localhost` it is undoable work. |
+| `sql-destructive`, `redis-flush` | Whether a `DROP`, `TRUNCATE`, unfiltered `DELETE` or `UPDATE`, a dropped column or `FLUSHALL` goes to a server that is not this machine — the statement may be an argument, piped in, or in a file fed with `<`. Against `localhost` it is undoable work. |
 | `secret-upload` | Whether a key or credentials file is being sent to another machine. |
 | `live-payment-key` | Whether a live payment key is handed to a program, on the command line or in its environment. |
+| `cluster-change`, `cluster-access` | Whether a `kubectl` or `helm` write reaches [production](#which-environment), and whether it is about secrets or roles. Reads and `--dry-run` do not ask. |
+| `host-change` | Whether a restart, stop or delete runs over `ssh` on a production host. |
+| `infra-apply` | What `terraform`, `tofu`, `terragrunt`, `pulumi` or `cdk` applies: the directory and the workspace or stack. |
+| `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
+| `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
+| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |
 
-Tripwires judge by effect, not by the name of an environment, and they catch the mechanical cases only. For
-everything else the agent is told to ask first:
+Tripwires catch the mechanical cases only. For everything else the agent is told to ask first:
 
 ```sh
 harness auth request owner-decision --what "Change the refund window from 14 to 30 days" --scope refund-policy
 ```
+
+### Which environment
+
+A change to a shared environment asks only in production. harness reads the names a command gives, and never
+connects to anything:
+
+1. what the line says: `--context`, `--namespace`, `--kubeconfig`, the host `ssh` goes to, a manifest called `prod.yaml`;
+2. without a `--context`, the `current-context` of the kubeconfig in use.
+
+A name is production when one of its words is `prod`, `production` or `prd`, or the last is `live`, unless
+another word takes that back (`pre-prod`, `prod-test`). `product-dev` is not production. Neither is a cluster
+on this machine: `kind-*`, `k3d-*`, `minikube`, `docker-desktop`. Name what this misses, and what it gets wrong,
+under [`[environments]`](configuration.md#engineertoml).
+
+When the cluster cannot be told, the command runs, and `harness retro` says how many did and which was last.
 
 ## What happens when a tripwire fires
 
@@ -151,7 +174,7 @@ Being asked the same question every day teaches people to click yes without read
 | The rule says | A standing grant covers | Built in for |
 |---|---|---|
 | nothing (`standing = "command"`) | exactly this command, run from this directory | what you declare: `owner-decision` |
-| `standing = "target"` | any message to the same recipient | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point |
+| `standing = "target"` | any message to the same recipient; any `shared-change` of the same kind to the same target | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point. For `shared-change`: this repository's merges, this image whatever its tag, `kubectl apply` to this namespace |
 | `standing = "rule"` | anything the rule catches | nothing: it is yours to choose, per rule |
 
 Three approved mails to `ops@example.com` stop asking for that address; a mail to
@@ -175,7 +198,7 @@ The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `
 
 ### Red lines
 
-Four scenarios are **red lines**: `money`, `data-loss`, `exposure` and `publish`. Counting is not for them:
+Five scenarios are **red lines**: `money`, `data-loss`, `exposure`, `publish` and `access`. Counting is not for them:
 
 - they ask every time. No number of approvals, no `always` and no `harness auth grant` makes one standing;
 - the agent explains before you are asked. The request waits as `needs-plan` until `harness auth plan <id>`
@@ -416,7 +439,7 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Commands built at run time.** `$(echo npm publish)`, `eval "$cmd"` with a variable, a string assembled
   by a program: the gate reads what is written, not what it will evaluate to.
 - **Scripts.** `./release.sh`, `make publish` or `python deploy.py` run whatever the file says; the gate sees
-  the name. Give such entry points a rule of their own (`command = '^make\s+publish\b'`), or register them as
+  the name, and asks only when the name or an argument says it deploys to production. Give such entry points a rule of their own (`command = '^make\s+publish\b'`), or register them as
   project tools with a scenario.
 - **Anything that is not a command or a write the agent tool reports.** A program the agent wrote that calls
   an API directly is not seen.
@@ -426,8 +449,9 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Recognising an agent's shell is best effort.** It rests on environment markers and process ancestry. An
   IDE whose integrated terminal is a child of the process that runs the hooks is treated as the agent: use
   another terminal, or approve in the chat.
-- **`docker push` is not a tripwire.** A tag can be moved back and an image deleted; add a rule if your
-  registry is not like that.
+- **Names that do not say what they are.** A production cluster called `eu-1` is not recognised until you list it
+  under `[environments] production`.
+- **Which branch a pull request merges into.** That is on the server, so every `gh pr merge` counts as shared.
 
 For hostile inputs, combine harness with the agent tool's own sandbox and permission system, and with
 credentials scoped to what the work needs. See [SECURITY.md](../SECURITY.md).

@@ -279,6 +279,20 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
         }
     }
 
+    let unread = of("auth.unclassified");
+    if !unread.is_empty() {
+        lines.push(format!(
+            "Let through unread: {} command(s), because the environment could not be told; last: {}",
+            unread.len(),
+            word_or(unread[unread.len() - 1], "what", "?")
+        ));
+        suggestions.push(
+            "Name the cluster on the line (`--context`), or list what is production under \
+             `[environments]` in engineer.toml."
+                .to_string(),
+        );
+    }
+
     let delegated: Vec<&Value> = of("delegate").into_iter().chain(of("drive.pass")).collect();
     if !delegated.is_empty() {
         let mut tiers = Counter::default();
@@ -626,6 +640,11 @@ mod tests {
             vec![("message_kind", json!("decision"))],
         );
         journal::log("dod.waive", None, vec![]);
+        journal::log(
+            "auth.unclassified",
+            None,
+            vec![("what", json!("which cluster this reaches: kubectl apply -f x.yaml"))],
+        );
         let lines = summarize(7, None).unwrap();
         for expected in [
             "Stop gate: 1 refusal(s) — most often open: proof ×2, summary ×1; 1 stall(s)",
@@ -633,6 +652,7 @@ mod tests {
             "Authorization: 1 request(s) (push-force ×1) — 1 approved, 2 denied, 1 automatic (standing grants), 1 refused by policy; 1 standing grant(s) created",
             "Delegation: 2 run(s) — flash ×1, flagship ×1; flash share 50%; 11m in all",
             "Human messages triaged: 1 — decision ×1",
+            "Let through unread: 1 command(s), because the environment could not be told; last: which cluster this reaches: kubectl apply -f x.yaml",
             "Waivers: 1 Definition-of-Done item(s) waived",
         ] {
             assert!(lines.contains(&expected.to_string()), "{:?}\nmissing: {}", lines, expected);

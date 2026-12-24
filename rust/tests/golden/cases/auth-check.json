@@ -1679,7 +1679,7 @@
       ]
     },
     {
-      "id": "auth-check/docker-push-allowed",
+      "id": "auth-check/docker-push-asks",
       "steps": [
         {
           "argv": [

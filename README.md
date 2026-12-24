@@ -241,10 +241,10 @@ line between what 0.2 enforces today and what is still under research or constru
   `harness prove`, `harness dod check`). Passed commands are cached against an unchanged working tree;
   evidence is retained for at least 90 days. → [docs/concepts.md](docs/concepts.md)
 - **Reversibility-based authorization.** One question: *can this be undone?* Undoable actions run
-  silently. Irreversible actions map to six scenarios (`money`, `external-message`, `data-loss`,
-  `exposure`, `publish`, `owner-decision`) and wait for human approval. Agent process trees cannot
+  silently. Irreversible actions, and changes to what other people use, map to eight scenarios (`money`,
+  `external-message`, `data-loss`, `exposure`, `publish`, `access`, `shared-change`, `owner-decision`) and wait for human approval. Agent process trees cannot
   approve their own requests. Three consecutive approvals for the same scoped action in the same
-  project become a revocable standing grant; money, data loss, exposure and publishing ask every time. → [docs/authorization.md](docs/authorization.md)
+  project become a revocable standing grant; money, data loss, exposure, publishing and access ask every time. → [docs/authorization.md](docs/authorization.md)
 - **Clock & portable handoff.** Deadlines pick a time mode (`blitz`, `sprint`, `standard`, `deep`)
   that guides parallelism, check depth, and approval wait budgets. `harness checkpoint` writes state,
   decisions, and next steps into `HANDOFF.md`, so work moves across sessions, models, tools, and

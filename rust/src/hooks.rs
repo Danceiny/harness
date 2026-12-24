@@ -1274,9 +1274,10 @@ fn native_ask(reason: &str, scenario: &str, scope: &str, lead: &str) -> Value {
 }
 
 /// How a question of the gate opens: an irreversible action says so; an edit of a core path is
-/// reversible and is asked about for another reason, which its own reason states.
+/// reversible and is asked about for another reason, which its own reason states, and so is a change
+/// to what other people use.
 fn lead_of(decision: &auth::Decision) -> String {
-    if decision.rule == core::RULE {
+    if decision.rule == core::RULE || decision.scenario == auth::SHARED_CHANGE {
         String::new()
     } else {
         "this cannot be undone — ".to_string()
@@ -5604,6 +5605,21 @@ mod tests {
                 "new_string": "\tc := client.New(ctx)\n\treturn c.price()"
             }, "tool_use_id": "t2"})
         }
+    }
+
+    #[test]
+    fn a_change_others_are_on_is_not_called_irreversible() {
+        let mut world = world();
+        let outcome = world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 12 --squash -R acme/shop"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("Not run: Something other people use is changed"), "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("pull-request-merge:acme/shop"), "{}", outcome.stderr);
+        assert!(!outcome.stderr.contains("cannot be undone"), "{}", outcome.stderr);
     }
 
     #[test]

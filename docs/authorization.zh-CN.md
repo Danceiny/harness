@@ -6,7 +6,7 @@
 
 > **这件事能撤销吗？**
 
-如果能——编辑文件、创建分支、跑测试、重启开发服务器、部署到沙箱——Agent 直接做。不问任何问题，也不记录为请求。
+如果能——编辑文件、创建分支、跑测试、重启开发服务器、部署到沙箱——Agent 直接做。不问任何问题，也不记录为请求。例外是他人正在使用的东西，例如生产环境或 `main`：在你连续批准三次之前都会询问。
 
 如果不能，该操作属于某个**场景**，需要人的同意。
 
@@ -19,13 +19,15 @@
 | `data-loss` | 数据或历史被销毁 | 强制推送受保护分支、在远程数据库上 `DROP`、`terraform destroy` |
 | `exposure` | 私有数据或凭据暴露 | 把仓库或 bucket 设为公开、上传密钥文件 |
 | `publish` | 发布后无法收回 | 发布软件包、发布公开版本 |
+| `access` | 凭据或权限变更 | 云端角色和密钥，仓库的密钥、成员或分支保护 |
+| `shared-change` | 改动他人正在使用的东西 | 写入生产集群或主机、`terraform apply`、合并 PR、直接推送到 `main` |
 | `owner-decision` | 决定属于 owner | 新的业务规则、定价调整——由你命名 |
 
 你可以添加自己的场景、直接禁止某个场景，或在只碰沙箱的机器上关闭某个场景：见[调整它](#调整它)。
 
 ## 绊线
 
-每个场景都有**绊线（tripwire）**：识别命令、正在写入的文件或工具调用中相应动作的规则。内置二十二条；`harness auth policy` 列出当前生效的规则。
+每个场景都有**绊线（tripwire）**：识别命令、正在写入的文件或工具调用中相应动作的规则。内置三十三条；`harness auth policy` 列出当前生效的规则。
 
 命令行不是按字符串匹配的。它首先按 shell 执行的方式被读取——在 `;`、`&&`、`||`、`|` 和换行处拆分，看进 `bash -c '…'`、`$(…)`、`ssh host '…'`、`xargs` 和 `find -exec`，并把 `sudo`、`env`、`timeout`、`npx`、`uv run` 等从前面剥离——然后对得到的每条**简单命令**尝试每条规则。所以：
 
@@ -37,21 +39,38 @@
 | `git commit -m "docs: how to npm publish"` | 放行 | 这些词是 `git commit` 的参数，不是命令 |
 | `npm publish --dry-run` | 放行 | 规则的 `unless` |
 
-七条绊线是**检测器**——小程序而非模式——用于模式无法判断的情况：
+十五条绊线是**检测器**——小程序而非模式——用于模式无法判断的情况：
 
 | 检测器 | 判断什么 |
 |---|---|
 | `git-force-push`, `git-delete-branch` | 一次推送会重写或删除哪些分支——refspec、`+branch`、`--mirror`、裸 `git push` 的上游——以及其中是否有受保护分支（`[auth] protected_branches`，以及永远是远端默认分支）。强制推送你自己的主题分支不会询问。 |
 | `rm-root` | 递归删除在路径解析后是否触及根目录、系统目录或主目录。 |
-| `sql-destructive`, `redis-flush` | `DROP`、`TRUNCATE`、没有过滤条件的 `DELETE` 或 `FLUSHALL` 是否指向非本机服务器——语句可能是参数、管道输入，或通过 `<` 喂入的文件。对 `localhost` 执行属于可撤销工作。 |
+| `sql-destructive`, `redis-flush` | `DROP`、`TRUNCATE`、没有过滤条件的 `DELETE` 或 `UPDATE`、删列或 `FLUSHALL` 是否指向非本机服务器——语句可能是参数、管道输入，或通过 `<` 喂入的文件。对 `localhost` 执行属于可撤销工作。 |
 | `secret-upload` | 密钥或凭据文件是否正在被发往另一台机器。 |
 | `live-payment-key` | 生产支付密钥是否被交给某个程序，在命令行上或在其环境变量中。 |
+| `cluster-change`, `cluster-access` | `kubectl` 或 `helm` 的写操作是否到达[生产环境](#判断环境)，以及是否涉及密钥或角色。读取和 `--dry-run` 不询问。 |
+| `host-change` | 是否通过 `ssh` 在生产主机上重启、停止或删除。 |
+| `infra-apply` | `terraform`、`tofu`、`terragrunt`、`pulumi` 或 `cdk` 应用到哪里：目录，以及 workspace 或 stack。 |
+| `production-script` | 名字表示部署、发布或迁移的入口是否指向生产：`./deploy.sh prod`、`make deploy-prod`、`ENV=prod scripts/migrate.py`。`make publish` 和 `npm run publish` 总是询问。 |
+| `foreign-push` | 推送的目标仓库是否与 `origin` 属于不同的所有者。 |
+| `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。 |
 
-绊线按效果判断，而不是按环境名称，并且只抓住机械性场景。其余情况，Agent 被要求先问：
+绊线只抓住机械性场景。其余情况，Agent 被要求先问：
 
 ```sh
 harness auth request owner-decision --what "Change the refund window from 14 to 30 days" --scope refund-policy
 ```
+
+### 判断环境
+
+对共享环境的改动只在生产环境询问。harness 只读取命令给出的名字，从不发起连接：
+
+1. 命令行写明的内容：`--context`、`--namespace`、`--kubeconfig`、`ssh` 的目标主机、名为 `prod.yaml` 的清单文件；
+2. 没有 `--context` 时，读取当前 kubeconfig 的 `current-context`。
+
+名字中有一个词是 `prod`、`production` 或 `prd`，或最后一个词是 `live`，就算生产环境，除非另一个词否定了它（`pre-prod`、`prod-test`）。`product-dev` 不算生产。本机集群也不算：`kind-*`、`k3d-*`、`minikube`、`docker-desktop`。漏判和误判的名字写进 [`[environments]`](configuration.zh-CN.md#engineertoml)。
+
+无法判断是哪个集群时，命令照常执行，`harness retro` 会报告有多少条、最近一条是什么。
 
 ## 绊线触发时会发生什么
 
@@ -115,7 +134,7 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 | 规则说 | 长期授权覆盖 | 内置适用于 |
 |---|---|---|
 | 无（`standing = "command"`） | 恰好这条命令，从这个目录运行 | 你声明的事项：`owner-decision` |
-| `standing = "target"` | 发给同一接收方的任何消息 | 邮件、短信、聊天 webhook、消息连接器——文本每次都不同，接收方才是关键 |
+| `standing = "target"` | 发给同一接收方的任何消息；对同一目标的同类 `shared-change` | 邮件、短信、聊天 webhook、消息连接器——文本每次都不同，接收方才是关键。`shared-change` 则是：这个仓库的合并、这个镜像（不论标签）、对这个命名空间的 `kubectl apply` |
 | `standing = "rule"` | 规则能抓住的任何东西 | 无：每条规则由你自行选择 |
 
 连续三次批准发给 `ops@example.com` 的邮件后，对该地址不再询问；发给他人的邮件仍会询问。
@@ -131,7 +150,7 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 
 ### 红线
 
-四类场景是**红线**：`money`、`data-loss`、`exposure` 和 `publish`。连续批准对它们不起作用：
+五类场景是**红线**：`money`、`data-loss`、`exposure`、`publish` 和 `access`。连续批准对它们不起作用：
 
 - 每次都问。批准多少次、用 `always` 或 `harness auth grant`，都不会变成长期授权；
 - 先说明，再问你。请求停在 `needs-plan`，直到 Agent 用 `harness auth plan <id>` 写明影响面和回滚方法（确实无法回滚时用 `--no-rollback "<原因>"`）。通知里会分开列出 harness 自己读到的内容（目标、强推会丢掉的提交、文件里的 SQL）和 Agent 的说法，后者没有人核实过；
@@ -279,11 +298,12 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 它是有能力、过于积极的同事的安全带——不是防范对手的沙箱。要清楚它的边界：
 
 - **运行时拼出来的命令。** `$(echo npm publish)`、对变量执行 `eval "$cmd"`、由程序拼出的字符串：闸门读取写出来的内容，而不是它将求值成什么。
-- **脚本。** `./release.sh`、`make publish` 或 `python deploy.py` 会执行文件里写的任何东西；闸门只看到名字。为这类入口单独写一条规则（`command = '^make\s+publish\b'`），或用场景把它们注册为项目工具。
+- **脚本。** `./release.sh`、`make publish` 或 `python deploy.py` 会执行文件里写的任何东西；闸门只看到名字，只有名字或参数表明是部署到生产时才询问。为这类入口单独写一条规则（`command = '^make\s+publish\b'`），或用场景把它们注册为项目工具。
 - **任何不是命令、也不是 Agent 工具报告写入的动作。** Agent 写的程序直接调用 API 是看不到的。
 - **只靠 Agent 诚实的文件。** 工程师主目录里的任务记录可以手工编辑；设置文件可以被闸门不认作命令的 shell 命令改动。日志和证据库事后会显示出来。
 - **识别 Agent 的 shell 是尽力而为。** 它依赖环境标记和进程祖先关系。集成终端是运行 hook 的进程的子进程的 IDE 会被当作 Agent：换一个终端，或在聊天里批准。
-- **`docker push` 不是绊线。** 标签可以移回去，镜像可以删除；如果你的镜像仓库不是这样，加一条规则。
+- **名字看不出身份的环境。** 名为 `eu-1` 的生产集群，在你写进 `[environments] production` 之前不会被认出来。
+- **PR 会合并到哪个分支。** 这个信息在服务器上，所以每次 `gh pr merge` 都按共享改动处理。
 
 面对敌意输入，把 harness 与 Agent 工具自己的沙箱和权限系统结合，并使用按工作需要限定的凭据。见 [SECURITY.zh-CN.md](../SECURITY.zh-CN.md)。
 

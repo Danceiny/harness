@@ -28,6 +28,7 @@
   `harness tools` 列出全部条目。
 - `harness x <name>` 执行条目，把输出存为证据，并返回它的退出码。声明了 `scenario`，就先提交申请等人批准；没有声明，就按普通规则检查命令文本。
 - 两个文件声明了同名条目时，`run` 和 `about` 用仓库的，两边的 `scenario` 都保留。要求不同就一次全部提出，全部批准之前不会用掉任何一个批准。
+- 仓库条目要求的审批，是工程师已接受契约的一部分。去掉或更改它，或者删掉条目，都要先问人；得到答复之前，已接受的审批继续有效。
 - 审批要求只约束 `harness x`。pre-tool hook 不认识这份目录。
 - `harness tools` 会标出哪些条目需要审批，但不显示条目来自哪个文件。
 - 条目里多写的字段会被接受，但不起作用。`scenario` 写错时，执行才报错，读取时不报。
@@ -75,6 +76,7 @@ rollback = "rollback-api"   # 另一个条目的名称
 | 列出、合并、执行 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`、`cmd_x`、`tools_of`、`engineer_tools` |
 | 条目 | [config.rs](../../rust/src/config.rs) | `pub struct Tool`、`scenario`、`scope` |
 | 申请和通用闸门 | [auth.rs](../../rust/src/auth.rs) | `file_request`、`file_unspent`、`gate` |
+| 已接受的审批 | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`、`weakenings` |
 | 方法 | [environment.md](../../rust/data/playbooks/environment.md) | `harness tools` |
 
 ### 剩余工作
@@ -101,6 +103,7 @@ rollback = "rollback-api"   # 另一个条目的名称
 | 两级都声明了 `rotate`，`scenario` 不同 | 两项都要询问（现在已如此） |
 | 直接敲 `./rotate.sh`，条目声明为 `data-loss` | 询问（现在直接执行） |
 | 声明有效时执行 `harness x rotate` | 等待方案和批准（现在已如此） |
+| 仓库去掉自己条目的 `scenario` | 仍然询问，直到人接受这处改动（现在已如此） |
 | 发布条目没有 `rollback` | 列出时给出警告 |
 | 反例：读日志的条目，没有 `scenario` | 立即执行并留下记录 |
 
@@ -113,6 +116,8 @@ rollback = "rollback-api"   # 另一个条目的名称
 
 同一天稍后，在让审批要求累加的改动上，又有三个单元测试在 Linux 上通过：`a_repository_entry_cannot_lift_the_approval_the_engineer_asked_for`、
 `a_repository_entry_can_add_an_approval`、`different_requirements_are_each_asked_and_none_is_spent_early`。
+在保留已接受审批的改动上，又有两个通过：`a_repository_cannot_drop_its_own_approval_without_the_human` 和
+`an_operation_that_stops_asking_is_a_weakening_and_keeps_asking`。
 
 ### 说明不了什么
 

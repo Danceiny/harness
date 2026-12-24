@@ -796,6 +796,30 @@ impl Default for Tool {
     }
 }
 
+/// A yes an operation needs before it runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Approval {
+    pub scenario: String,
+    /// The operation's name when the file gives none.
+    pub scope: String,
+}
+
+impl Approval {
+    pub fn new(name: &str, scenario: &str, scope: &str) -> Option<Approval> {
+        (!scenario.is_empty()).then(|| Approval {
+            scenario: scenario.to_string(),
+            scope: if scope.is_empty() { name } else { scope }.to_string(),
+        })
+    }
+}
+
+impl Tool {
+    /// The approval this entry asks for, when it asks for one.
+    pub fn approval(&self, name: &str) -> Option<Approval> {
+        Approval::new(name, &self.scenario, &self.scope)
+    }
+}
+
 /// Names of clusters, namespaces and hosts, beyond the ones that say `prod` themselves.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

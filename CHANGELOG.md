@@ -32,6 +32,19 @@ All notable changes to this project are recorded here. The format follows
 - **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
   report the end of one.
 
+### Fixed
+
+- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
+  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
+  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
+  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
+  accept such an edit with `harness init --accept`.
+- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
+  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
+  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
+  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
+  `engineer.toml`.
+
 ## [0.2.8] - 2026-12-24
 
 ### Added
@@ -120,11 +133,6 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
-- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
-  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
-  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
-  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
-  `engineer.toml`.
 - **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
   signal when a lease named it. It is refused under every identity now, as is any process that runs the command
   itself. Stopping a leased process also stops what it started.

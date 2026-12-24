@@ -16,7 +16,7 @@ sh experiments/sell-05/try.sh
 
 Expected: the last line is `sell05-try-ok`.
 
-With the private-seat fix (harness 0.2.0, first commit `4c53dae`, merged in `d5cb9de`), two concurrent golden replays finish in 214.09 s wall clock against a 193.37 s serial control, with 0.0 minutes of seat or lock wait, 0 reruns and 0 mixed results [C1] [C2]. Before the fix (`b3858d1`), both replays shared fixed seats under `/tmp/harness-golden/<case>`: one replay read the other's file and both seats vanished [C4].
+With the private-seat fix (released in harness 0.2.1; first commit `4c53dae`, merged in `d5cb9de`), two concurrent golden replays finish in 214.09 s wall clock against a 193.37 s serial control, with 0.0 minutes of seat or lock wait, 0 reruns and 0 mixed results [C1] [C2]. Before the fix (`b3858d1`), both replays shared fixed seats under `/tmp/harness-golden/<case>`: one replay read the other's file and both seats vanished [C4].
 
 What the fix does not change: the gate's own runtime. In one passive observation (harness 0.2.0 at `5bd0270`), a full `make verify` took 1447.92 s (24 min 08 s): 1267.42 s unit tests and 154.95 s golden replay; a third lane waited 689 s (11 min 29 s) on an external lock [C3]. Seat isolation removes corruption and waiting for seats, not the gate's own runtime [C6].
 
@@ -26,7 +26,7 @@ What the fix does not change: the gate's own runtime. In one passive observation
 
 ---
 
-Claim bindings — every number above is bound to a version or commit and an evidence id (harness 0.2.0 throughout; the fix is not in the `v0.2.0` tag `b48e1bb`, it is in the unreleased tree from `4c53dae`, merged in `d5cb9de`):
+Claim bindings — every number above is bound to a version or commit and an evidence id (measured on the harness 0.2.0 development tree; the fix — first commit `4c53dae`, merged in `d5cb9de` — shipped in release 0.2.1, see `CHANGELOG.md`):
 
 - [C1] measured, `4c53dae` (merged `d5cb9de`), `E-20261221-9649e7` (exit 0, 17 passed, 213.75 s) vs `E-20261221-ae4c2a` (serial control, exit 0, 17 passed, 195.92 s) and `E-20261221-dc5480` (deliberately failing lane, exit 101, 16 passed / 1 failed); n=1 per condition, one 14-core aarch64 macOS machine, golden corpus only (17 cases), wall 214.09 s concurrent vs 193.37 s serial; source `experiments/rsi-006/results/metrics.json`.
 - [C2] measured, same run, `E-20261221-9649e7` / `E-20261221-dc5480` / `E-20261221-ae4c2a`; wait 0.0 min, reruns 0, mixed results 0 (`experiments/rsi-006/results/metrics.json` answers).

@@ -5,11 +5,16 @@
 共享的固定 golden 席位使并发回放有结构性串用风险），但**外部证据为零**，卡片状态标为**待验证（单一来源）**，
 判定为**继续小步验证、不扩张**：下一笔投入是 #18 的受控测量 + ≥3 个独立外部来源，而不是先写功能。
 
+**v2（2026-12-24）**：#18 已交付受控测量（[experiments/rsi-006/results/full-gate-metrics.json](../rsi-006/results/full-gate-metrics.json)）：
+私有席位下并发每次合格交付等待均值 0.001 分钟（串行对照 5.061，n=6），重跑 0，误用结果 0（17 条 lane 证据），人工分钟 0
+（脚本驱动，不是团队的人工时间）。按 v2 规则判定**停止为 v1 的问题定义（共享固定席位）投入**；剩余等待来自门禁时长与外部机器锁，
+记为改题候选（外部来源仍为零，不是判定）。见 [problem-card.md §11 v2 判定](problem-card.md#v2-判定2026-12-24)。
+
 ## 目录
 
 | 文件 | 内容 |
 |---|---|
-| [problem-card.md](problem-card.md) | 客户问题卡正文（来源、使用者、预算决策者、触发场景、替代做法、损失、反证、未知项、团队规模对比、地区/语言、继续/改题/停止规则） |
+| [problem-card.md](problem-card.md) | 客户问题卡正文（来源、使用者、预算决策者、触发场景、替代做法、损失、反证、未知项、团队规模对比、地区/语言、继续/改题/停止规则；v2 判定见 §11） |
 | [problem-card.json](problem-card.json) | 同一张卡的机器可读版本（`harness.sell.problem-card/v1`） |
 | [measurement-requirements.md](measurement-requirements.md) | 给 #18（RSI-006）的测量要求：每次合格交付的等待分钟、重跑次数、人工分钟、误用验证结果次数 |
 | [evidence-log.md](evidence-log.md) | 证据日志：本仓来源、本机被动观测、公开 issue 佐证与反例、检索命令与工具限制 |
@@ -21,7 +26,7 @@
 | [results/evidence/E-20261221-2b0acd.meta.json](results/evidence/E-20261221-2b0acd.meta.json) | main 验证证据元数据副本（原记录在 engineer 证据库） |
 | [results/evidence/E-20261221-c7112a.meta.json](results/evidence/E-20261221-c7112a.meta.json) | 本 PR 分支经锁 `make verify` 证据元数据副本（exit 0，950 lib + 18 docs + 15 golden + 8 bridge） |
 | [results/verify-pr-branch-summary.txt](results/verify-pr-branch-summary.txt) | 本 PR 分支 `make verify` 的测试结果摘要行 |
-| [scripts/watch_seats.sh](scripts/watch_seats.sh) | 只读采样脚本：golden 席位占用与机器锁状态 |
+| [scripts/watch_seats.sh](scripts/watch_seats.sh) | 只读采样脚本：golden 席位占用（d5cb9de 之前的 `/tmp/harness-golden/<case>` 与之后的 `${TMPDIR:-/tmp}/harness-golden-<pid>-<seq>/<case>`）与机器锁状态 |
 | [scripts/check_card.py](scripts/check_card.py) | 最小校验脚本：必填字段、四个指标、继续/改题/停止规则、单一来源标注、无本机绝对路径 |
 
 ## 一句话问题
@@ -47,7 +52,12 @@
 - **改题**：痛点主要是证据归属/协调；或根因是环境初始化/门禁太慢；或多数是机器资源不足（如 #114784）；或受众主要是单人开发者；或上游 workbench 已解决。
 - **停止**：最小隔离已使等待/串用可忽略；或约定公开触达后无团队给出具体频率/时长或愿试用；或无预算决策者/明确不愿付费。
 
-**当前判定**：继续小步验证、不扩张（本仓已观测到真实等待与结构性风险；外部证据为零；#18 未出结果）。
+**v1 判定（2026-12-21）**：继续小步验证、不扩张（本仓已观测到真实等待与结构性风险；外部证据为零；#18 未出结果）。
+
+**当前判定（v2，2026-12-24）**：#18 的结果同时点亮了 v1 的"继续"第 1 条与"停止"第 1 条（两条测同一件事、方向相反）。
+v2 用一条按剩余损失二选一的规则取代这两条：私有席位（0.2.1 已发布）之上，并发等待均值 ≥ 1 分钟或误用 ≥ 1 才算"继续"，
+否则"停止"。实测 0.001 分钟、误用 0 → **停止为共享席位问题投入**；门禁时长（9.68–11.63 分钟）与外部锁等待
+（342.93 s / 949.99 s，n=1）是剩下的等待，指向"改题"（门禁太慢），但外部来源为零，只是候选。其余 v1 规则不变。
 
 ## 已知局限
 

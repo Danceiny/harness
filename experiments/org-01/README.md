@@ -75,6 +75,18 @@ The full side-by-side is `results/draft-diff.md` (machine-readable `results/draf
 written by `diff_drafts.py`. Open questions per draft are in `drafts/<company>/open-questions.md`
 (and `seats.json`).
 
+**Against the current config (added 2026-12-24, main ec499cd).** The `harness-rd` proposal is a whole
+`.harness/project.toml` for this repository, so applying it as written replaces the file. Its
+`site.project.toml` was compared only with the other draft, never with the file it would replace.
+`diff_drafts.py <draft> --against .harness/project.toml` lists what applying it adds, changes and
+drops. The result is `results/harness-rd.config-diff.md` (and `.json`): it adds `[packs]`,
+`[domains]`, `[stacks]` and `dod.item[allowed-paths]`, changes nothing, and drops `[project]`,
+`gates.timeout_minutes`, `gates.part[code]`, `gates.part[docs]`, `dod.item[plugin-manifest]` and
+`dod.item[installer]`. Every dropped entry but the two gate parts was already in the file when the
+draft was written (16c0f9d). A reviewer has to carry the drop rows over by hand before approving.
+`org_packs` fails when the recorded diff no longer matches the draft and the current file.
+`pinecone-desk` has no repository yet, so it has no current config to compare.
+
 ### Conflicts the drafts surfaced (examples)
 
 - **Both**: the budget does not add up. `harness-rd`: 90 (existing) + 40 (new seat) + 60 (tokens) =
@@ -107,10 +119,11 @@ written by `diff_drafts.py`. Open questions per draft are in `drafts/<company>/o
   orphan directories, proposed site pin has `rev = "draft"` and binds only listed ids of the right
   kind, `[[dod.item]]` entries have `id` and `text`/`run`, `approval.json` is draft / not approved /
   not in force, `README.md` exists.
-- `cargo test --test org_packs` (5 tests, `rust/tests/org_packs.rs`): the same MECE rules, the
-  shared protocol shape of the two inputs, the differences between the drafts, the open questions
-  each input calls for, and that neither draft is in force and this repo's own
-  `.harness/project.toml` does not pin a draft.
+- `cargo test --test org_packs` (5 tests at the PR, 6 since 2026-12-24, `rust/tests/org_packs.rs`):
+  the same MECE rules, the shared protocol shape of the two inputs, the differences between the
+  drafts, the open questions each input calls for, that neither draft is in force and this repo's
+  own `.harness/project.toml` does not pin a draft, and that `results/harness-rd.config-diff.json`
+  still matches the draft and the current `.harness/project.toml`.
 - Loading the proposed `site.project.toml` files with the real binary in a scratch home/repo:
   - `harness-rd`: `make verify` gate OK; the `allowed-paths` project DoD item runs its `run`
     command and FAILs on a stray path, PASSes when only allowed paths changed.
@@ -144,6 +157,9 @@ diff -rq /tmp/org01-raw-check experiments/org-01/results/harness-rd.raw
 # the comparison table
 python3 experiments/org-01/diff_drafts.py experiments/org-01/drafts/harness-rd experiments/org-01/drafts/pinecone-desk
 
+# what applying the harness-rd proposal would add, change and drop in this repository's config
+python3 experiments/org-01/diff_drafts.py experiments/org-01/drafts/harness-rd --against .harness/project.toml
+
 # sample task (calls the model again; text and timing differ)
 python3 experiments/org-01/sample-task/run.py --budget-usd 3.00 --timeout-s 420
 python3 experiments/org-01/sample-task/assert_out.py
@@ -161,9 +177,9 @@ python3 experiments/org-01/generate.py --input experiments/org-01/inputs/harness
 | `inputs/` | The two company inputs |
 | `generate.py` | Headless generation + materialization (`--from-response` replays offline) |
 | `validate_pack.py` | MECE validator for a draft directory |
-| `diff_drafts.py` | Side-by-side comparison of two drafts |
+| `diff_drafts.py` | Side-by-side comparison of two drafts; `--against` compares one draft's proposed config with the current `.harness/project.toml` |
 | `drafts/harness-rd/`, `drafts/pinecone-desk/` | The two reviewed drafts (manifest, bodies, bindings, `site.project.toml`, `approval.json`, `seats.json`, `open-questions.md`, `README.md`) |
-| `results/` | Raw model envelopes, raw drafts, `review-edits.md`, `draft-diff.md/json` |
+| `results/` | Raw model envelopes, raw drafts, `review-edits.md`, `draft-diff.md/json`, `harness-rd.config-diff.md/json` |
 | `sample-task/` | Task brief, runner, stream, summary, deliverable, assertions, report |
 
 ## 8. What remains open
@@ -172,6 +188,10 @@ python3 experiments/org-01/generate.py --input experiments/org-01/inputs/harness
   unanswered (they are questions for the leader, by design).
 - No org pack git remote exists; the proposed `site.project.toml` pins `rev = "draft"` and a
   placeholder remote.
+- "Not in force" rests on where the files sit, not on the binary (re-checked 2026-12-24, main
+  ec499cd): a repository given the proposal as its `.harness/project.toml` loads it, `harness doctor`
+  reports no failure and no warning about the `rev = "draft"` pin, and `allowed-paths` is at once a
+  Definition-of-Done item of every task there (`harness dod check --no-run`, scratch home and repo).
 - The `pinecone-desk` `site.project.toml` names scripts (`scripts/verify-helpdesk.sh`,
   `scripts/dod/*.sh`) that the company repo does not have yet — expected, since the input says the
   company has no git repository.

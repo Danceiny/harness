@@ -71,6 +71,13 @@ record, plus the original failure:
 | version | rule `1`; pack rev `2026.12.20` superseded by candidate `2026.12.21-candidate` |
 | revoke | restore `.harness/project.toml` and `scripts/publish.sh`, delete `scripts/review-check.sh`, `harness lesson rm L-1`, `harness memory rm release-second-review-correction`, discard the candidate; the owner approves the contract loosening with `approve R-…` in chat |
 
+**Re-verified 2026-12-24 (main ec499cd, harness 0.2.8).** The revoke row names the memory entry of
+the recorded run. A fresh run no longer creates `release-second-review-correction`. Since #163,
+memory keeps only a path pointer, `project-guidance-scripts-review-check-sh`, saved after the Git
+evidence. The revoke removes it with `harness memory rm project-guidance-scripts-review-check-sh`.
+So A's private store holds the marker once (inbox), not twice. The recorded 0.2.0 report in
+`results/` keeps the old values.
+
 **Visibility.** Evidence ids, trajectories (journal, sessions, handoff), the memory/recall store
 and the raw correction text stay in A's engineer home. Only the inbox holds the raw text. The record, the regression test,
 the pack candidate, its PR draft and the EKB snapshots carry references and hashes only (the

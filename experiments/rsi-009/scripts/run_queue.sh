@@ -3,6 +3,10 @@
 #
 #   sh experiments/rsi-009/scripts/run_queue.sh [output-dir]
 #
+# Without an output directory the outputs go to a fresh scratch directory, whose path is printed:
+# a replay never rewrites the committed artifacts. Pass `experiments/rsi-009/results` to re-record
+# them on purpose (that is how the committed ones were produced).
+#
 # The sample is a sanitized copy of one engineer's records (tasks, journal, inbox, evidence index)
 # taken on 2026-12-21. It never touches the real ~/.harness: the script copies the sample into a
 # temporary home, points each task's root at this repository (so the upstream-pin check and the
@@ -10,7 +14,7 @@
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$here/../.." && pwd)
-out=${1:-"$here/results"}
+out=${1:-$(mktemp -d "${TMPDIR:-/tmp}/rsi-009-out-XXXXXX")}
 bin=${HARNESS_BIN:-"$repo/target/debug/harness"}
 if [ ! -x "$bin" ]; then
   (cd "$repo/rust" && cargo build --locked --bin harness --offline >/dev/null)

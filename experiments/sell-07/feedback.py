@@ -190,7 +190,41 @@ def check_freeze(freeze_path, rules_path, dry_run_path=""):
         result["dry_run_started_at"] = dry_run.get("started_at")
         started = parse_ts(dry_run.get("started_at"))
         result["frozen_before_dry_run"] = bool(frozen_at is not None and started is not None and frozen_at < started)
+        version, source = _trial_harness_version(dry_run, dry_run_path)
+        frozen_version = (freeze.get("fixed_design") or {}).get("harness_version")
+        result["trial_harness_version"] = version
+        result["trial_harness_version_source"] = source
+        # The trial runs whatever build is checked out; the freeze fixed one version. A different
+        # (or unrecorded) version is a recorded deviation, not a refusal of the dry run: the frozen
+        # thresholds and rules still apply, but the trial did not exercise the frozen build.
+        deviations = []
+        if version == "unknown":
+            deviations.append("harness_version: the trial's version was not recorded; it cannot be compared with the frozen %s"
+                              % frozen_version)
+        elif version != frozen_version:
+            deviations.append("harness_version: the trial built %s, the freeze fixed %s" % (version, frozen_version))
+        result["deviations"] = deviations
     return result, freeze, rules
+
+
+def _trial_harness_version(dry_run, dry_run_path):
+    """(version, source) of the build the dry run's trial exercised: `trial_action.harness_version`,
+    else the `version=` try.sh printed in the trial.log beside the dry run (dry runs recorded before
+    the field), else ("unknown", "not recorded")."""
+    trial = dry_run.get("trial_action") or {}
+    if trial.get("harness_version") and trial["harness_version"] != "unknown":
+        return trial["harness_version"], trial.get("harness_version_source") or "dry-run.json"
+    log = os.path.join(os.path.dirname(os.path.abspath(dry_run_path)), "trial.log")
+    try:
+        with open(log, "r", encoding="utf-8") as handle:
+            for line in handle:
+                if line.startswith("commit="):
+                    for token in line.split():
+                        if token.startswith("version=") and token[len("version="):]:
+                            return token[len("version="):], "trial.log"
+    except OSError:
+        pass
+    return "unknown", "not recorded"
 
 
 def _require(condition, message):

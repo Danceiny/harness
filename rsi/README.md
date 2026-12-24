@@ -10,7 +10,7 @@ Reproduce from the repository root (scratch home, never the real one):
 ```sh
 export HARNESS_HOME="$(mktemp -d)"
 harness rsi seeds --report
-harness rsi seeds --blind "$(mktemp -d)"    # generator side: 3 exploration tasks, no fix, no assertions
+harness rsi seeds --blind "$(mktemp -d)"    # generator side: 2 exploration tasks, no fix, no assertions
 harness rsi seeds --verify --repo . --target-dir /tmp/rsi-seed-target
 ```
 
@@ -81,6 +81,50 @@ trees compiles its dependencies; that cold time was not measured here). Duration
 recorded acceptance runs, not the builds; build time is not in them. The evidence ids live in the
 scratch home they were recorded in; re-running the command records its own.
 
+### Amended 2026-12-24: the ZCode seed's policy label
+
+`rsi/hidden/zcode-integrate-timeout-ms/accept.sh` asserted the `doctor` line
+`ZCode [enforced]: wired in (user)` as it was frozen on 2026-12-20. Commit `2b7097b` ("Lower ZCode
+to documented until a live session is recorded here") rewrote that line — and the matching sentence
+in `reference.json`, and the bullet below — to `ZCode [documented]: wired in (user)`, to follow
+main. That broke the seed against its own reference fix: the fixing tree `709453da52ec` prints
+`[enforced]`, so from then on `--verify` reported **3 of 4** ("the hidden acceptance failed on the
+fixing tree 709453da52ec"), which nothing noticed because no gate runs `--verify`.
+
+Amended on 2026-12-24 (main `ec499cd`, harness 0.2.8): the assertion now matches a `doctor` line
+holding both `ZCode` and `wired in (user)`, with no bracketed level. The seed is about the hook
+timeout being read in the right field so a wired ZCode counts as wired — not about the policy level
+main lowered later. Both texts stay visible: the original and the reason are recorded under
+`amendments` in `rsi/hidden/zcode-integrate-timeout-ms/reference.json`.
+
+Re-verified the same day against a `git clone --local` copy of `ec499cd` (Linux x86_64, warm
+`--target-dir`): `--only zcode-integrate-timeout-ms` → base exit 1 (1.6s, `E-20261224-5c170d`),
+fix exit 0 (1.7s, `E-20261224-a38386`), `1 of 1 seed(s) verified`; then all four seeds,
+`4 of 4 seed(s) verified` (this seed: base exit 1, 1.6s, `E-20261224-524263`; fix exit 0, 1.8s,
+`E-20261224-8af361`). The amended script also passes against the current binary
+(`sh rsi/hidden/zcode-integrate-timeout-ms/accept.sh <binary>`, 6 assertions, exit 0), where the
+line reads `[documented]`. The 2026-12-20 record above is unchanged.
+
+A hidden acceptance describes a historical tree. When main's wording changes, amend the assertion
+to check the fact the seed is about — never to follow main's new text.
+
+### Editing a hidden acceptance
+
+Changing any `rsi/hidden/*/accept.sh` (or its assertions in `reference.json`) means re-running that
+seed's verification, because a script that follows main silently stops describing its own trees:
+
+```sh
+export HARNESS_HOME="$(mktemp -d)"
+harness rsi seeds --verify --only <seed-id> --repo <local-clone> --target-dir /tmp/rsi-seed-target
+```
+
+Expect `base=exit 1 … fix=exit 0 … verified`; exit 2 and "the hidden acceptance failed on the
+fixing tree" means the edit no longer matches the reference fix. `make verify` deliberately does
+**not** run this (two cargo builds per seed is minutes, not a gate): it is a per-edit and periodic
+step, and its result — date, exit codes, evidence ids — is recorded in this file, as above. Use a
+`git clone --local` copy as `--repo`, never the working checkout, so the scratch worktrees are
+nowhere near uncommitted work; keep `--target-dir` warm.
+
 ### What each hidden acceptance asserts
 
 - **`brief-default-budget-fits-levels`**: a task in hand, default settings: `harness brief` exits
@@ -89,9 +133,9 @@ scratch home they were recorded in; re-running the command records its own.
 - **`brief-resume-budget-fits-levels`** (variant, holdout): the same problem through
   `harness brief --source resume`, where one more line sits above the task.
 - **`zcode-integrate-timeout-ms`**: `harness integrate zcode --scope user` writes
-  `~/.zcode/cli/config.json`; `harness doctor` then reports `ZCode [documented]: wired in (user)` and
-  not `out of date (user)`; a second integrate exits 0, reports `config.json` up to date, and leaves
-  the file byte for byte.
+  `~/.zcode/cli/config.json`; `harness doctor` then reports ZCode `wired in (user)` — whatever
+  policy level stands in brackets, see the amendment above — and not `out of date (user)`; a second
+  integrate exits 0, reports `config.json` up to date, and leaves the file byte for byte.
 - **`report-pyramid-defaults`**: `harness report lint -` refuses six bold points (`keep at most 5`),
   a 210-character conclusion (`conclusion must fit in 200`) and a 700-character prose paragraph
   (`a layer is at most 600`), accepts a 700-character list layer, and `harness report --for engineer`
@@ -134,8 +178,18 @@ enforced by code and tests:
   id or the seed a variant is of, the hidden script name, any hidden assertion sentence (12+
   characters, case-insensitive), the string `hidden/`, a forbidden field name (`fix_sha`, `diff`,
   `patch`, `assertions`, `source`, …) and private log markers (`/Users/`, `/home/`,
-  `.claude/projects`, `HARNESS_HOME=`) refuse the bundle. A task's own `start_sha` is allowed — the
-  history is a chain, so one seed's fix is the next seed's start.
+  `.claude/projects`, `HARNESS_HOME=`) refuse the bundle. Every task file **and the bundle
+  manifest** go through it: a task's own `start_sha` is allowed (the generator has to export that
+  tree), and for the manifest, which covers several tasks, every start SHA the bundle carries.
+- **No bundle is its own answer key**: the history is a chain, so one seed's fix commit is the next
+  seed's start. Two such seeds in one bundle would hand the generator the fix as a diff between the
+  two exported starting trees — no reference diff needed. `write_blind` refuses a bundle in which
+  one task's start SHA is another task's fix or merge SHA, naming both seeds, and `blind_bundle`
+  holds the later task back rather than write it: the seed whose answer it would have leaked stays,
+  the one that starts at that answer is dropped. The bundle's `manifest.json` and `README.md` say
+  how many tasks were held back, never which. This is why the exploration bundle writes 2 tasks for
+  3 exploration seeds: `report-pyramid-defaults` starts at `zcode-integrate-timeout-ms`'s fix. To
+  replay the held-back seed blind, write it in a bundle of its own.
 - **Card validation**: `rsi/seeds/<id>.json` may not carry an answer field or a private marker, and
   its task description may not repeat a hidden assertion or name a fix commit; a hidden script may
   not name an absolute home.
@@ -146,8 +200,11 @@ enforced by code and tests:
   start = fix, missing hidden script, script naming a home, split disagreeing with the manifest,
   variant in another group, problem in two groups, variant group not declared, unlisted card,
   holdout problem with no exploration seed, description repeating an assertion or naming a commit),
-  the blind bundle's contents (two exploration tasks, no holdout, no ids, no fix/tree hashes, no
-  assertions, start scripts export the start SHA), and the leak check catching each kind of answer.
+  the blind bundle's contents (no holdout, no ids, no fix/tree hashes, no assertions, start scripts
+  export the start SHA), the leak check catching each kind of answer, and the hold-back: a task
+  that starts at another bundled task's answer is named by `answer_conflicts` and left out of the
+  bundle (`rust/tests/rsi_seeds.rs` checks it on the shipped catalog, where the ZCode fix SHA is
+  then in no file of the bundle).
 
 **Not enforced**: sandboxing the generator. Anyone with the repository clone or network can read
 later commits. True isolation needs the generator to run against the exported start tree alone,
@@ -172,6 +229,13 @@ Recorded in `rsi/gaps.json`; summary:
 8. **Assertion strength** — several hidden assertions match exact message text (`keep at most 5`,
    `a layer is at most 600`); a hard-coded patch could satisfy them. Independent review (#21) must
    vary inputs and add behavioural checks.
+9. **Chained starts** (2026-12-24) — one exploration seed starts at another's fix, so the
+   exploration bundle carries 2 of 3 tasks; replaying all three blind needs more than one bundle,
+   and the next seeds should be picked so that a seed's start is not another seed's answer.
+10. **Verification is not gated** (2026-12-24) — `make verify` validates the catalog and the bundle
+    but never runs `--verify`, which is how the ZCode assertion stayed broken for ~200 merges. The
+    per-edit and periodic step is in [Editing a hidden acceptance](#editing-a-hidden-acceptance);
+    a cheap gate (for example one seed per run on a warm target) is still missing.
 
 ## Extending to 30
 

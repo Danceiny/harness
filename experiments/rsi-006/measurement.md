@@ -30,6 +30,24 @@ HEAD，含 #55 的席位隔离）。串行与并发各 3 次重复（n=3，6 条
   「如果按机器约定走 `/tmp/harness-verify.lock` 会等多久」。
 - 所有 `HARNESS_HOME` 都是 `/tmp/rsi-006-full/home-*` 下的临时目录，不碰真实 `~/.harness`。
 
+> **2026-12-24 复核（main `ec499cd`，harness 0.2.8）**：上面是 2026-12-21 的做法，本文所有数字都是那时在
+> cargo 门禁上测的，没有重测。之后有两处输出变了，脚本按原样已经量不出结果，同日已修：
+>
+> - `harness prove` 的回执从 `E-… PASS …` 改成了 `<label> — <command> (E-…) PASS …`（`aa99375`，2026-12-23）。
+>   旧正则取不到证据 id，每条 lane 的 `evidence_id` 为空，于是 `qualified=false`、M4 的绑定核对被跳过、
+>   `summarize` 里合格交付为 0。现在 `receipt_of()`（`run.py` 也用它）两种格式都认，取最后一个回执。
+> - `make verify` 不再是一条 `cargo test`：它先 `cargo build --quiet`，再经 `harness queue run -- make rust-test`
+>   跑 `scripts/rust-test.sh`（`c9ca5a2`、`18efbb9`，2026-12-23）。新输出没有 `Running <target>` 和 `Finished`
+>   行，只有各部分结束时的 `ok      <part> (Ns)` / `FAILED  <part> (Ns)` 和 `unit tests: R of L; parts: P, F failed`。
+>   解析器现在两种都读（`gate_format` 标明是哪种）：新格式按部分记秒数（`part_seconds`），`unit-<n>` 分片合计为
+>   `lib_tests`；各部分按核数并行，所以领域秒数是各部分自身墙钟之和（进程秒），不是门禁墙钟里的占比，
+>   不能和本文的「lib ≈64% / golden ≈35%」直接比；golden 窗口 = 该行到达时刻减去它的秒数；编译秒数由行到达时刻估算
+>   （`cargo build` 回显到 `harness queue run` 回显，加上 `sh scripts/rust-test.sh` 回显到第一个部分开始），
+>   精度 1 s，不含排队。回归测试：`python3 experiments/rsi-006/test_parsers.py`（旧格式样本取自已入库的 cargo 门禁日志，
+>   新格式样本是 `ec499cd` 上真实的 `make verify` 输出）。
+> - 仍不适用于新门禁：`interrupt` 模式等的是 `Running tests/golden.rs` 这一行（新输出没有），而且
+>   `harness queue run` 把 `make rust-test` 放进了自己的进程组，按进程组 SIGKILL 杀不到它；重测前需要先改。
+
 ## 结果（原始记录：`results/full-gate-results.jsonl`；指标：`results/full-gate-metrics.json`）
 
 ### 并发 ×3（两条 lane 同时启动，不取锁）
@@ -130,6 +148,15 @@ HEAD，含 #55 的席位隔离）。串行与并发各 3 次重复（n=3，6 条
    共享工程师 home 的 `dod-cache.json` / `dod-last.json` / `task.json` / `focus` 仍无锁写入
    （#9 的第 2–5 步）；另 cargo 的 package cache 锁在并发冷编译时有 2–3 次短暂
    `Blocking waiting for file lock`（`cargo_lock_waits`，数秒级，不影响结果）。
+
+   > **2026-12-24 复核（main `ec499cd`，harness 0.2.8）**：上面「仍缺」的两项在 main 上都已落地，原文保留。
+   > `harness verify` 与 `make verify` 自带每个 place 的门禁槽（默认 2 个，`rust/src/place_slots.rs`，
+   > `harness queue run` / `harness queue status`；`18efbb9`，2026-12-23，#113）。`dod-cache.json` / `dod-last.json`
+   > 改为每个 checkout 一份并在锁内读改写（`fd5200e`），`task.json` 在 `util::locked` 内合并、`focus` 每个 checkout
+   > 一个文件并加锁（`0f04650`、`29c388c`）；`journal/*.jsonl` 仍共用、不加锁，但每条是一次整行追加，有并发回归测试。
+   > 代码位置和回归测试见 [README.md](README.md)「仍须同步的信息与后续瓶颈」一节的同日复核。cargo package cache
+   > 锁的等待没有复核。
+
 5. **人工分钟里多少必须有人在**：这批测量里每条交付的 M3 都是 0——调度、排队、证据绑定核对、
    重跑决策全部由脚本完成。原本必须人在的两件事——手工串行调度、核对证据属于哪条 lane——
    已被脚本/`harness prove` 的 head 绑定替代；仍必须有人在的是「看到失败后决定是否接受/重跑」
@@ -147,9 +174,18 @@ python3 experiments/rsi-006/verify_matrix.py locked    --repeats 1 --base /tmp/r
 python3 experiments/rsi-006/verify_matrix.py interrupt --base /tmp/rsi-006-full
 python3 experiments/rsi-006/verify_matrix.py lease     --base /tmp/rsi-006-full
 python3 experiments/rsi-006/verify_matrix.py summarize --base /tmp/rsi-006-full \
-    --out experiments/rsi-006/results/full-gate-metrics.json
+    --out /tmp/rsi-006-full/full-gate-metrics.json
 ```
 
 `--rev` 默认取当时 `origin/main`；本次固定在 `8eee4dc238421834e76f0a4fea3ad1964c5751e7`。
 每次重复打印一条 JSON 并追加到 `<base>/verify-matrix.jsonl`（入库为
 `results/full-gate-results.jsonl`）。
+
+> **2026-12-24 改动**：最后一行原来写的是 `--out experiments/rsi-006/results/full-gate-metrics.json`，
+> 照做会直接覆盖入库文件，而入库文件的 `answers`（其中 `answers.m1_wait_minutes` 被 `experiments/sell-08/` 引用）
+> 和 `notes` 是生成后手写的，`summarize` 不会写出它们。现在复现写到临时目录；不给 `--out` 时默认也是
+> `<base>/full-gate-metrics.json`。要有意刷新入库副本时：先写到临时目录，与 `results/full-gate-metrics.json`
+> 比较；确认要换后再用 `--out experiments/rsi-006/results/full-gate-metrics.json` 重写，把 `answers` 和 `notes`
+> 按新数字重新写回（`git diff` 能看出脚本删掉了什么），并在本文记下日期和原因。用入库记录核对时，把
+> `results/full-gate-results.jsonl` 复制成 `<base>/verify-matrix.jsonl` 再跑 `summarize`，除 `machine`、`answers`、
+> `notes` 外应与入库文件一致（`test_parsers.py` 里有这项检查）。

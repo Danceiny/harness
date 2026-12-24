@@ -64,6 +64,8 @@ fn the_sell07_feedback_tests_hold() {
         "ok - test_freeze_check_holds_and_binds_hashes",
         "ok - test_freeze_check_catches_tampering",
         "ok - test_freeze_before_dry_run_is_enforced",
+        "ok - test_harness_version_mismatch_is_a_recorded_deviation",
+        "ok - test_dry_run_defaults_to_scratch_and_records_the_trial_version",
         "ok - test_dry_run_decision_and_candidate",
         "ok - test_dry_run_remeasure_keep",
         "ok - test_rule_understanding_gap_changes_the_message",
@@ -121,6 +123,11 @@ fn the_sell07_dry_run_replays_offline() {
         "next-round summary missing:\n{stdout}"
     );
     assert!(stdout.contains("sell07-dry-run-ok"), "no ok line:\n{stdout}");
+    // The recorded trial built the frozen 0.2.0 (results/trial.log): no recorded deviation.
+    assert!(
+        stdout.contains("harness_version=0.2.0 deviations=0"),
+        "trial version / deviations missing:\n{stdout}"
+    );
 }
 
 #[test]

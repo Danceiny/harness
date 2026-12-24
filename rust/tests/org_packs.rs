@@ -7,7 +7,9 @@
 //! `bindings/` lives only under custom domains and holds 5–9 Markdown files, no directory is an
 //! orphan, the proposed site pin binds only listed ids, and `approval.json` says the draft is not
 //! in force. The two drafts must differ in seats, acceptance and escalation, and each must list
-//! the open questions its input's conflicts call for.
+//! the open questions its input's conflicts call for. The `harness-rd` proposal would replace this
+//! repository's `.harness/project.toml`: its recorded config diff must still say what that adds,
+//! changes and drops.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -530,4 +532,122 @@ fn the_drafts_are_not_in_force_and_the_protocol_is_documented() {
     // This repository's own pin must not have changed: the drafts are not in force here.
     let own = toml_at(&Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join(".harness/project.toml"));
     assert!(own.get("packs").is_none(), "the repository's own project.toml must not pin a draft pack");
+}
+
+/// An array of tables that each carry a string `id` (`[[dod.item]]`, `[[gates.part]]`).
+fn keyed_by_id(value: &toml::Value) -> bool {
+    value.as_array().is_some_and(|items| {
+        !items.is_empty()
+            && items
+                .iter()
+                .all(|item| item.is_table() && item.get("id").and_then(|id| id.as_str()).is_some())
+    })
+}
+
+fn by_id(value: &toml::Value) -> BTreeMap<String, toml::Value> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| Some((item.get("id")?.as_str()?.to_string(), item.clone())))
+        .collect()
+}
+
+/// What replacing `current` with `proposed` adds, changes and drops, at the highest path where
+/// they differ — the same walk as `diff_drafts.py --against`.
+fn config_changes(
+    current: &toml::Value,
+    proposed: &toml::Value,
+    path: &str,
+    out: &mut Vec<(&'static str, String)>,
+) {
+    let at = |key: &str| {
+        if path.is_empty() {
+            key.to_string()
+        } else {
+            format!("{path}.{key}")
+        }
+    };
+    let none = toml::Value::Array(Vec::new());
+    if let (Some(cur), Some(new)) = (current.as_table(), proposed.as_table()) {
+        let keys: BTreeSet<&String> = cur.keys().chain(new.keys()).collect();
+        for key in keys {
+            match (cur.get(key.as_str()), new.get(key.as_str())) {
+                (None, Some(p)) if keyed_by_id(p) => config_changes(&none, p, &at(key), out),
+                (None, Some(_)) => out.push(("add", at(key))),
+                (Some(c), None) if keyed_by_id(c) => config_changes(c, &none, &at(key), out),
+                (Some(_), None) => out.push(("drop", at(key))),
+                (Some(c), Some(p)) => config_changes(c, p, &at(key), out),
+                (None, None) => {}
+            }
+        }
+        return;
+    }
+    let empty = |v: &toml::Value| v.as_array().is_some_and(|items| items.is_empty());
+    let listed = |v: &toml::Value| keyed_by_id(v) || empty(v);
+    if listed(current) && listed(proposed) && (keyed_by_id(current) || keyed_by_id(proposed)) {
+        let (cur, new) = (by_id(current), by_id(proposed));
+        let ids: BTreeSet<&String> = cur.keys().chain(new.keys()).collect();
+        for id in ids {
+            let at = format!("{path}[{id}]");
+            match (cur.get(id), new.get(id)) {
+                (None, Some(_)) => out.push(("add", at)),
+                (Some(_), None) => out.push(("drop", at)),
+                (Some(c), Some(p)) => config_changes(c, p, &at, out),
+                (None, None) => {}
+            }
+        }
+    } else if current != proposed {
+        out.push(("change", path.to_string()));
+    }
+}
+
+#[test]
+fn the_harness_rd_proposal_says_what_applying_it_would_drop() {
+    // The proposal is a whole `.harness/project.toml` for this repository. Applied as written it
+    // replaces the file, so a reviewer must see what would be lost, not only what is new.
+    let checkout = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let proposed = toml_at(&experiments().join("drafts/harness-rd/site.project.toml"));
+    let current = toml_at(&checkout.join(".harness/project.toml"));
+    let mut changes = Vec::new();
+    config_changes(&current, &proposed, "", &mut changes);
+    let recorded = json_at(&experiments().join("results/harness-rd.config-diff.json"));
+    let markdown = read(&experiments().join("results/harness-rd.config-diff.md"));
+    assert_eq!(recorded["current"], ".harness/project.toml");
+    assert_eq!(
+        recorded["proposed"],
+        "experiments/org-01/drafts/harness-rd/site.project.toml"
+    );
+    let regenerate =
+        "python3 experiments/org-01/diff_drafts.py experiments/org-01/drafts/harness-rd \
+         --against .harness/project.toml \
+         --out-md experiments/org-01/results/harness-rd.config-diff.md \
+         --out-json experiments/org-01/results/harness-rd.config-diff.json";
+    for kind in ["add", "change", "drop"] {
+        let computed: Vec<String> = changes
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, path)| path.clone())
+            .collect();
+        let listed: Vec<String> = recorded[kind]
+            .as_array()
+            .unwrap_or_else(|| panic!("harness-rd.config-diff.json has no `{kind}` list"))
+            .iter()
+            .map(|path| path.as_str().unwrap_or("").to_string())
+            .collect();
+        assert_eq!(
+            listed, computed,
+            "results/harness-rd.config-diff.json `{kind}` no longer matches the draft and \
+             .harness/project.toml; from the checkout root run: {regenerate}"
+        );
+        for path in &computed {
+            assert!(
+                markdown.contains(&format!("| `{path}` |")),
+                "results/harness-rd.config-diff.md does not list `{path}`; run: {regenerate}"
+            );
+        }
+    }
 }

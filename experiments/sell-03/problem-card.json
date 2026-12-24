@@ -1,12 +1,14 @@
 {
   "schema": "harness.sell.problem-card/v1",
   "id": "opp-20261221-parallel-verify-wait",
-  "version": 1,
+  "version": 2,
   "issue": "Danceiny/harness#34",
   "roadmap": "Danceiny/harness#14",
-  "updated_at": "2026-12-21",
+  "updated_at": "2026-12-24",
+  "version_note": "v1 2026-12-21; v2 2026-12-24 (main ec499cd, harness 0.2.8) adds the #18 measurements and a v2 verdict, supersedes decision_rules.continue[0] and decision_rules.stop[0] (they overlapped), and dates the trigger_scenario[1] seat quote; every v1 value is kept",
   "status": "to_verify_single_source",
-  "decision": "continue_small_validation_no_expansion",
+  "decision": "stop_v1_problem_definition; reframe_is_a_candidate_not_a_decision; no_feature_work",
+  "decision_v1": "continue_small_validation_no_expansion",
   "owner": "Seller worker (branch rsi/34-problem-card)",
   "budget": "1 worker session; public or authorized data only; no customer contact, no publishing, no telemetry",
   "source": [
@@ -48,6 +50,7 @@
     "The only mitigation is an opt-in flock wrapper outside the repository (/tmp/harness-verify-locked.sh); harness verify does not take that lock.",
     "A human must remember the wrapper, judge whether results were cross-contaminated, and decide whether to rerun."
   ],
+  "trigger_scenario_note": "2026-12-24: item 2 quotes rust/tests/golden/README.md as it was before d5cb9de (RSI-006, #18). Since d5cb9de every replay seats its cases under a process-private root $TMPDIR/harness-golden-<pid>-<seq>/<case> ('Each replay runs in seats of its own'); the fix shipped in 0.2.1 (CHANGELOG.md). The scenario describes the gate as observed for v1.",
   "current_alternatives": [
     {"name": "manual serialization", "cost": "second lane waits 11-24 minutes per delivery or returns later", "evidence": "results/observation.json"},
     {"name": "machine-wide flock wrapper outside the repo", "cost": "opt-in, not versioned, bypassed by harness verify, produces no evidence id", "evidence": "results/observation.json; /tmp/harness-verify-locked.sh"},
@@ -68,7 +71,30 @@
     "rerun_count": {"value": null, "note": "not measured in this observation; both lanes passed first try"},
     "human_minutes": {"value": null, "note": "not measured in this observation"},
     "misused_verification_results": {"value": 0, "observed": true, "structural_risk": "fixed seats + lock-bypassing harness verify + shared evidence store", "note": "0 observed in this window; risk is structural, not disproved"},
-    "money": "not asserted; formula only: waiting_minutes x blocked_people_or_agents x cost_per_minute"
+    "money": "not asserted; formula only: waiting_minutes x blocked_people_or_agents x cost_per_minute",
+    "measured_by_18": {
+      "added_at": "2026-12-24",
+      "source": "experiments/rsi-006/results/full-gate-metrics.json",
+      "evidence_metas": "experiments/rsi-006/results/evidence-full/",
+      "schema": "harness.sell.verify-metrics/v1",
+      "gate": "make verify",
+      "commit": "8eee4dc (contains d5cb9de process-private seats; version 0.2.0)",
+      "machine": "macOS arm64, 10 cores (machine.cores in the JSON; the #18 comment says 14), 34.4 GB",
+      "n": "3 repeats x 2 lanes = 6 qualified deliveries per mode",
+      "wait_minutes_per_qualified_delivery": {"concurrent_private_seats_mean": 0.001, "concurrent_median": 0.001, "serial_mean": 5.061, "serial_median": 4.893, "serial_range": [0.001, 10.30], "external_lock_mode_minutes": [5.717, 15.835], "external_lock_wait_s": [342.93, 949.99], "external_lock_n": 1},
+      "rerun_count": {"serial": 0, "concurrent": 0},
+      "human_minutes": {"serial": 0.0, "concurrent": 0.0, "note": "human_events: []; the run was scripted end to end, so this is not a team's human time"},
+      "misused_verification_results": {"serial": 0, "concurrent": 0, "lane_evidences_checked": 17},
+      "gate_minutes": {"serial_range": [9.68, 10.30], "concurrent_range": [10.66, 11.63]},
+      "interrupt": {"survivor_exit": 0, "kill_to_survivor_done_s": 242.02, "evidence_id": "E-20261221-8d4417"},
+      "evidence_ids": {
+        "concurrent": ["E-20261221-42d328", "E-20261221-7e4cdc", "E-20261221-722ca5", "E-20261221-b5bd0c", "E-20261221-89f5bc", "E-20261221-e14970"],
+        "serial": ["E-20261221-de3623", "E-20261221-d240a2", "E-20261221-c2d9a1", "E-20261221-e0af8b", "E-20261221-a064b9", "E-20261221-c74fdb"],
+        "crosstalk": ["E-20261221-a325d6", "E-20261221-993e9e"],
+        "locked": ["E-20261221-fa2358", "E-20261221-3c099b"],
+        "interrupt_survivor": ["E-20261221-8d4417"]
+      }
+    }
   },
   "counter_evidence": [
     {"id": "C1", "claim": "Golden phases did not overlap in the observed window; CPU overlap slowed lib tests by <2%; no corruption observed", "weakens": "actual loss already happening", "ref": "results/seatwatch.log"},
@@ -130,7 +156,15 @@
       "No budget decider can be identified, or interviewees say they would not pay or switch",
       "Most teams already solved it with CI/containers and do not consider it a problem"
     ],
-    "current_verdict": "continue_small_validation_no_expansion: real in-repo observation, zero external evidence, #18 pending"
+    "v2_supersedes": {
+      "at": "2026-12-24",
+      "why": "Applied to #18's outcome, v1 continue[0] (isolation lowers waiting, no mixing, interrupted lane leaves the other able to finish) and v1 stop[0] (minimal isolation makes waiting and mixing negligible) both fire: they test the same thing in opposite directions. v2 replaces those two rules with one test on the loss that remains, so exactly one of them can hold. The other rules are unchanged.",
+      "continue[0]": "On top of the minimal isolation already shipped (process-private seats, 0.2.1), the controlled run still shows waiting or mixing caused by coordination (not gate length, not machine resources): concurrent wait mean >= 1 minute, or misused results >= 1",
+      "stop[0]": "On top of the same minimal isolation, concurrent wait mean < 1 minute and misused results = 0: the shared-seat problem is solved by a free, shipped fix; invest no more in it",
+      "threshold_note": "1 minute is about 10% of one warm full gate (about 10 minutes)"
+    },
+    "current_verdict": "v2 2026-12-24: stop the v1 problem definition (shared fixed seats making parallel verification wait or mix). v2 stop[0] holds and v2 continue[0] does not: concurrent wait mean 0.001 min (n=6, serial control 5.061), misused results 0 over 17 lane evidences, and the isolation shipped in 0.2.1. The remaining wait is gate length (9.68-11.63 min) and the external machine lock (342.93 s / 949.99 s, n=1), which points at change_question[1] (slow gates -> fast per-lane verification), as #18 itself reads it; that rule needs external sources and there are none, so reframing is a candidate, not a decision. Status stays single-source; no feature work.",
+    "verdict_v1": "2026-12-21: continue_small_validation_no_expansion: real in-repo observation, zero external evidence, #18 pending"
   },
   "measurement_requirements_ref": "measurement-requirements.md",
   "evidence_log_ref": "evidence-log.md"

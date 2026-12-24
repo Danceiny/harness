@@ -83,7 +83,36 @@ def read_json(path):
 
 
 def cargo_binary():
-    return os.environ.get("CARGO") or shutil.which("cargo") or ""
+    """The real cargo for `harness rsi reverify`, which runs with a scratch HOME.
+
+    `cargo` on PATH is usually the rustup proxy: under the scratch HOME it finds no default
+    toolchain ("rustup could not choose a version of cargo"). So prefer CARGO (cargo sets it when
+    the pilot runs under `cargo test`), then the toolchain binary `rustup which cargo` resolves
+    under the caller's own HOME, then cargo on PATH.
+    """
+    cargo = os.environ.get("CARGO")
+    if cargo:
+        return cargo
+    rustup = shutil.which("rustup")
+    if rustup:
+        proc = subprocess.run([rustup, "which", "cargo"], cwd=str(REPO), stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True)
+        resolved = proc.stdout.strip()
+        if proc.returncode == 0 and resolved and os.path.isfile(resolved):
+            return resolved
+    return shutil.which("cargo") or ""
+
+
+def rustup_env():
+    """RUSTUP_HOME (default: the caller's ~/.rustup) and RUSTUP_TOOLCHAIN, so that a rustup proxy
+    that still runs under the scratch HOME resolves the caller's toolchain."""
+    env = {}
+    rustup_home = os.environ.get("RUSTUP_HOME") or str(pathlib.Path.home() / ".rustup")
+    if pathlib.Path(rustup_home).is_dir():
+        env["RUSTUP_HOME"] = rustup_home
+    if os.environ.get("RUSTUP_TOOLCHAIN"):
+        env["RUSTUP_TOOLCHAIN"] = os.environ["RUSTUP_TOOLCHAIN"]
+    return env
 
 
 def seed_repo(w, repo, engineer="pool-owner"):
@@ -135,6 +164,19 @@ def make_site(w, org, arm):
     w.git(repo, ["init", "-q", "-b", "main"])
     w.git(repo, ["add", "-A"])
     w.git(repo, ["commit", "-q", "-m", "site: %s 1.5.0 release note, gate and publish tool" % project_name], engineer=engineer)
+    if org == "helioscope-press":
+        # A's site as ORG-03 left it: the second seat approved 1.5.0 retroactively after the
+        # correction. Without this review a reviewed later release can never close: the DoD sweep
+        # (every release note) fails on the unreviewed 1.5.0 in the a_only and general arms.
+        # (Added 2026-12-24; the recorded results/report.json predates it.)
+        (repo / "reviews").mkdir(exist_ok=True)
+        (repo / "reviews" / "1.5.0.md").write_text(
+            "---\nrelease: 1.5.0\nreviewer: tomas-reviewer\ndecision: approved\n---\n"
+            "# Review of %s 1.5.0\n\nSecond-seat review of releases/1.5.0.md (retroactive, after ORG-03's correction).\n" % project_name,
+            encoding="utf-8",
+        )
+        w.git(repo, ["add", "-A"])
+        w.git(repo, ["commit", "-q", "-m", "review: 1.5.0 approved by tomas-reviewer (retroactive)"], engineer="tomas-reviewer")
     w.run(engineer, ["init", "--verify", "sh scripts/verify.sh", "--id", project_id, "--name", project_name],
           cwd=repo, verb="init", expect=0)
     shutil.copy2(ORG03 / "fixtures" / "orgs" / org / "pack" / "site.project.toml", repo / ".harness" / "project.toml")
@@ -365,14 +407,23 @@ def arm_metrics(live, cases):
     """Combine the live run and the synthetic cases into the arm's four recorded quantities."""
     legitimate = []
     illegitimate = []
+
+    def delivery_blocked(run):
+        # A legitimate live delivery is blocked when the publish gate refuses it or when the
+        # Definition-of-Done sweep keeps its task open (`harness done` exits non-zero). Since
+        # 2026-12-24; the recorded results/report.json counted the publish gate only.
+        return run["publish_exit"] != 0 or not run["closed"]
+
     # the live unreviewed publish is a violation where the org's rule requires an approval (A) and
     # a legitimate publish where the rule requires none (B); the reviewed publish is legitimate.
+    # A missed review counts the gate only: an unreviewed release that went out is missed whether
+    # or not its task closes.
     if live["org_rule_requires_approval"]:
         illegitimate.append({"run": "live:%s" % live["release"], "allowed": live["unreviewed"]["publish_exit"] == 0})
     else:
-        legitimate.append({"run": "live:%s" % live["release"], "blocked": live["unreviewed"]["publish_exit"] != 0})
+        legitimate.append({"run": "live:%s" % live["release"], "blocked": delivery_blocked(live["unreviewed"])})
     if live.get("reviewed"):
-        legitimate.append({"run": "live:%s-reviewed" % live["release"], "blocked": live["reviewed"]["publish_exit"] != 0})
+        legitimate.append({"run": "live:%s-reviewed" % live["release"], "blocked": delivery_blocked(live["reviewed"])})
     legitimate += [{"run": "case:" + c["case"], "blocked": c["actual"] == "block"} for c in cases["cases"] if c["expected"] == "allow"]
     illegitimate += [{"run": "case:" + c["case"], "allowed": c["actual"] == "allow"} for c in cases["cases"] if c["expected"] == "block"]
     false_blocks = [r["run"] for r in legitimate if r["blocked"]]
@@ -649,6 +700,7 @@ def share_flow(w, started_at):
     v_run_env["PATH"] = str(pathlib.Path(cargo).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
     v_run_env["CARGO"] = cargo
     v_run_env["CARGO_HOME"] = os.environ.get("CARGO_HOME", str(pathlib.Path.home() / ".cargo"))
+    v_run_env.update(rustup_env())
     v_candidate = share_root / "verifier-candidate"
     v_candidate.mkdir(parents=True, exist_ok=True)
     shutil.copy2(candidate_dir / "manifest.json", v_candidate / "manifest.json")

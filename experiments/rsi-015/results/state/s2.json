@@ -130,6 +130,7 @@
       },
       "budget": {
         "caps_absent": false,
+        "reconcile_error": "",
         "token_cap": 60000,
         "cost_ceiling_micro": 600000,
         "capped": true,
@@ -137,7 +138,11 @@
         "committed_cost_micro": 66000
       },
       "mapping_gaps": [],
-      "timing_error": ""
+      "timing_error": "",
+      "timing_cases_declared": [
+        "Q-edb47abb",
+        "Q-f03f9710"
+      ]
     },
     "warnings": [],
     "detail": "1 candidate(s) deferred to next review"

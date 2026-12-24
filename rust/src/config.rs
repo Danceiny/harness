@@ -522,7 +522,7 @@ pub struct BriefConfig {
 impl Default for BriefConfig {
     fn default() -> Self {
         Self {
-            max_chars: 2000,
+            max_chars: crate::brief::DEFAULT_MAX_CHARS as i64,
             mode: "default".to_string(),
         }
     }

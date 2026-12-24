@@ -82,8 +82,8 @@ All notable changes to this project are recorded here. The format follows
 ### Fixed
 
 - **A killed `harness verify` no longer keeps its gate slot (Refs #103).** The gate inherited the read end of its own
-  output pipe, so once harness was killed it could block on a full pipe and hold the slot. It now ends at its next
-  output. A gate that is still running keeps its slot.
+  output pipe, so once harness was killed it could block on a full pipe and hold the slot forever. Its writes
+  now fail instead of blocking, so it can finish and free the slot. A gate that is still running keeps it.
 - **A Codex decision card needs a real choice (Refs #108).** The inline form has a required field, and an accept
   without it decides nothing: a client set to ask nobody can send one by itself. A Codex shell is also recognised by
   `CODEX_THREAD_ID`, and the gate reads human-only commands passed as an argument list. **If you installed the

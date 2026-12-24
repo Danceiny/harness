@@ -310,13 +310,18 @@ fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<St
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|error| HarnessError::new(format!("cannot run tar: {error}")))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        util::feed(&mut stdin, &archive.stdout)
-            .map_err(|error| HarnessError::new(format!("cannot feed tar: {error}")))?;
-    }
+    // Feed tar from another thread while this one drains its stderr. tar may warn about every entry
+    // (GNU tar does when the commit is dated after the clock): fed from this thread, a full stderr
+    // pipe stops tar reading while the feed waits for tar, and neither moves again.
+    let bytes = archive.stdout;
+    let feeder = child
+        .stdin
+        .take()
+        .map(|mut stdin| std::thread::spawn(move || util::feed(&mut stdin, &bytes)));
     let output = child
         .wait_with_output()
         .map_err(|error| HarnessError::new(format!("tar failed: {error}")))?;
+    let fed = feeder.map(|handle| handle.join());
     if !output.status.success() {
         let _ = leases::release(&lease.id, None);
         bail!(
@@ -324,6 +329,17 @@ fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<St
             directory.display(),
             util::one_line(&String::from_utf8_lossy(&output.stderr), 200)
         );
+    }
+    match fed {
+        Some(Ok(Err(error))) => {
+            let _ = leases::release(&lease.id, None);
+            bail!("cannot feed tar: {error}");
+        }
+        Some(Err(_)) => {
+            let _ = leases::release(&lease.id, None);
+            bail!("cannot feed tar: the feeding thread panicked");
+        }
+        _ => {}
     }
     // Archive entries carry the commit's mtimes; cargo compares them and would keep an older
     // binary built from another tree.
@@ -1872,6 +1888,51 @@ mod tests {
         let (holds, _s, _t, _e) =
             run_check(&bad, &bin, tmp.path(), tmp.path(), "w2", None, tmp.path()).unwrap();
         assert!(!holds);
+    }
+
+    #[test]
+    fn a_tree_whose_commit_is_dated_after_the_clock_is_exported_without_hanging() {
+        // GNU tar warns once per entry when the archive's mtimes are in the future. Fed from the
+        // thread that reads tar's stderr, a few thousand warnings filled the pipe and both waited.
+        let _home = Home::new("rsi-rv-future-");
+        let tmp = TempDir::new("rsi-rv-future-").unwrap();
+        let repo = tmp.path().join("repo");
+        fs::create_dir_all(repo.join("many")).unwrap();
+        for index in 0..2500 {
+            fs::write(repo.join("many").join(format!("file-with-a-long-name-{index:05}.txt")), "x\n").unwrap();
+        }
+        let git = |args: &[&str]| {
+            let status = Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_AUTHOR_NAME", "test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+                .env("GIT_COMMITTER_NAME", "test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+                .env("GIT_AUTHOR_DATE", "2099-01-01T00:00:00+00:00")
+                .env("GIT_COMMITTER_DATE", "2099-01-01T00:00:00+00:00")
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        };
+        git(&["init", "-q", "-b", "main"]);
+        git(&["add", "-A"]);
+        git(&["commit", "-q", "-m", "dated after the clock"]);
+        let target = tmp.path().join("tree");
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let (from, into) = (repo.clone(), target.clone());
+        std::thread::spawn(move || {
+            let _ = sender.send(export_tree(&from, "HEAD", &into, "future").map(|_| ()));
+        });
+        let exported = receiver
+            .recv_timeout(std::time::Duration::from_secs(120))
+            .expect("export_tree did not finish within two minutes");
+        exported.unwrap();
+        assert!(target.join("many/file-with-a-long-name-02499.txt").is_file());
     }
 
     #[test]

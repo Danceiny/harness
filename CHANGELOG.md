@@ -62,6 +62,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **`harness rsi reverify` no longer hangs on a commit dated after the clock (#32).** It fed `tar` the base and
+  candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
+  dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now
+  runs on its own thread. Found by RSI-012 round 2, whose scratch commits are dated ahead of the machine clock.
 - **A blind seed bundle no longer hands out an answer as a diff (#16).** `harness rsi seeds --blind` bundled a task
   whose starting commit is another bundled task's fix, so diffing the two starting trees gave that fix away. It now
   holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the

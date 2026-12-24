@@ -65,6 +65,8 @@ public final class Watch extends JobService {
     }
 
     private void look() throws Link.Problem, JSONException {
+        // Android may run the job the moment it is scheduled, which is in pairing, before the page has read the board.
+        if (MainActivity.shown) return;
         Kept kept = new Kept(this);
         Link.Computer computer = kept.computer();
         if (computer == null) return;

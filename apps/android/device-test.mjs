@@ -59,6 +59,13 @@ const has = selector => `!!document.querySelector('${selector}')`
 const said = `document.getElementById('said').textContent`
 
 shell('svc power stayon true')
+// A device that has just started shows its lock screen, and the app would be behind it.
+const behind = () => /isKeyguardShowing=true|mKeyguardShowing=true|KeyguardShowing=true/.test(shell('dumpsys activity activities') + shell('dumpsys window'))
+await until('the lock screen is gone', () => {
+  shell('input keyevent KEYCODE_WAKEUP')
+  shell('wm dismiss-keyguard')
+  return !behind()
+})
 shell('locksettings set-pin 1234')
 shell(`pm grant ${APP} android.permission.POST_NOTIFICATIONS`)
 shell(`am start -W -n ${APP}/.MainActivity`)
@@ -75,6 +82,7 @@ picture('wrong-code')
 await on(type('pair-code', 'good-good-good-good') + press('pair'))
 await until('the board', () => on(has('.row')))
 picture('board')
+assert.equal(behind(), false, 'the app is on the screen')
 
 const look = () => shell(`cmd jobscheduler run -f ${APP} 1`)
 const notified = () => new RegExp(`NotificationRecord.*${APP}`).test(shell('dumpsys notification --noredact'))

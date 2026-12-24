@@ -42,6 +42,9 @@ public final class MainActivity extends Activity {
             Map.of("html", "text/html", "js", "text/javascript", "css", "text/css", "json", "application/json");
     private static final int SCAN = 1;
 
+    /** On the screen: the page shows what waits, so {@link Watch} has nothing to tell. False behind a lock screen. */
+    static volatile boolean shown;
+
     private final ExecutorService work = Executors.newFixedThreadPool(4);
     private WebView view;
     private Kept kept;
@@ -74,6 +77,18 @@ public final class MainActivity extends Activity {
         });
         setContentView(frame);
         view.loadUrl("https://" + HOST + "/phone.html");
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        shown = true;
+    }
+
+    @Override
+    protected void onStop() {
+        shown = false;
+        super.onStop();
     }
 
     @Override

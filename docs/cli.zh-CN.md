@@ -229,8 +229,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness estimate` | 只给你自己看：你给的日期和实际结果的对比，以及延期是不是在到期前说的；`--days`，默认 90 → [工程基本功](fundamentals.zh-CN.md#守得住的日期) |
 | `harness takeover` | 接手一个系统、目录或文件：怎么运行、从哪里读、有哪些记录、可以问谁，以及没有找到什么；`--days` 设定统计改动的天数（默认 365） → [工程基本功](fundamentals.zh-CN.md#接手一个系统) |
 | `harness record` | 工程师的关闭记录，只读：按项目，把当前周期与上一个等长周期对比（`--period`，默认 `7d`）——已关闭任务（分母）、每个已关闭任务的纠正、停止闸门拒绝、无支撑断言和决定、保留检查的命中、授权使用情况；少于 3 个已关闭任务时不可比较；跨模型更换时按模型分别报告；`--project`、`--json` → [关闭记录](record.zh-CN.md) |
-| `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform\|company>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
-| `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep） |
+| `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform\|company>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取。`clock_ok` 拿可达墙钟时间和 `deadline − created` 比；已关闭任务按关闭时刻评判（→ [计时口径](economics.zh-CN.md#计时口径预算看截止时间不看剩余时间271)） |
+| `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep）；两份分数计时口径不同时也不可比并拒绝 |
 | `harness economics round` | 启动有上限的实验轮（`--id` 配 `--tokens`、`--cost`，可选 `--pricing`），或 `--uncapped` 仅用于回放；显示某一轮；`--effective <run:candidate\|mainline:run>` 标记计入的交付；`--list`；`--json` |
 | `harness economics reserve` | 在派发模型调用前，针对轮次上限和会话的 50/10/40 份额预留 token 与成本上界。超预算、无价格、已预留、用量未知或仅回放时退出 2 并打印 `REFUSED (reason)`；`--no-write` 只检查不写入 |
 | `harness economics settle` | 用实际用量结算已预留的调用（`--event` JSON/文件/stdin，或 `--input`/`--output`/`--cache-read`/`--cache-write`/`--actual-cost`）。重试和重复的 `--event-id` 合并为一次计费，取较大值；`--usage-unknown` 记录未知用量，绝不当成零 |

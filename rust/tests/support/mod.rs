@@ -315,6 +315,15 @@ pub mod decided {
             "FAIL $1: <it does not parse> — fix $1 (`harness auth policy` shows what is in force)",
         );
 
+        // A small or nearly full runner can legitimately warn. Match the complete
+        // capacity line and the precise remedy, keeping all other warnings visible.
+        let size = r"(?:<GB>|\d+\.\d+ (?:KB|MB|GB)|\d+ B)";
+        let disk = format!(r"disk free: {size} of {size} \(capacity-only warning at {size}\)");
+        out = every(
+            &out,
+            &format!(r"(?m)^  (?:OK   {disk}|WARN {disk} — low: inspect disk usage and idle build caches)$"),
+            "  <disk capacity status>",
+        );
         // What doctor counts at the end follows from the lines above.
         out = every(
             &out,

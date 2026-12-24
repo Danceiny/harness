@@ -27,6 +27,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     match name {
         "resource run" => Some(cmd_run(args)),
         "resource status" => Some(cmd_status(args)),
+        "resource archive" => Some(cmd_archive(args)),
+        "resource reclaim" => Some(cmd_reclaim(args)),
         "resource disk" => Some(cmd_disk(args)),
         _ => None,
     }
@@ -1150,11 +1152,7 @@ fn queue_snapshot(root: &Path, cfg: &Config) -> Result<(Vec<Value>, Value)> {
     let known = holders.len();
     let mut live = Map::new();
     for (key, entry) in holders.iter() {
-        let Some(id) = key
-            .parse::<usize>()
-            .ok()
-            .filter(|id| *id < 64)
-        else {
+        let Some(id) = key.parse::<usize>().ok().filter(|id| *id < 64) else {
             continue;
         };
         let slot = root.join(id.to_string());
@@ -1473,6 +1471,164 @@ fn report(disk: Option<&Args>) -> Result<i32> {
         .to_string(),
     );
     Ok(0)
+}
+
+fn cmd_archive(args: &Args) -> Result<i32> {
+    let project = super::project()?;
+    let rows = crate::transcript_archive::migrate(
+        &project,
+        args.flag("apply"),
+        args.flag("restore"),
+    )?;
+    say(&json!({"entries":rows}).to_string());
+    Ok(0)
+}
+
+// Explicit legacy import boundary. Do not infer ownership from disk usage.
+// Only discard recognized rustc session files, never an entire target tree.
+fn cmd_reclaim(args: &Args) -> Result<i32> {
+    let root = super::project()?.root.canonicalize()?;
+    let paths = args.list("path");
+    if paths.is_empty()
+        || paths
+            .iter()
+            .any(|s| !matches!(s.as_str(), "target" | "rust/target"))
+    {
+        return Err(HarnessError::new(
+            "select --path target or --path rust/target in this checkout",
+        ));
+    }
+    let mut entries = Vec::new();
+    for path in paths {
+        let target = root.join(&path);
+        if target.canonicalize().ok().as_ref() != Some(&target)
+            || !target
+                .join(".rustc_info.json")
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file())
+            || ![root.join("Cargo.toml"), root.join("rust/Cargo.toml")]
+                .iter()
+                .any(|p| p.symlink_metadata().is_ok_and(|m| m.is_file()))
+        {
+            return Err(HarnessError::new(
+                "expected a local Cargo target and manifest",
+            ));
+        }
+        let tracked = Command::new("git")
+            .current_dir(&root)
+            .args(["ls-files", "--", &path])
+            .output()?;
+        if !tracked.status.success() || !tracked.stdout.is_empty() {
+            return Err(HarnessError::new(
+                "refusing tracked outputs or unknown git state",
+            ));
+        }
+        for profile in ["debug", "release"] {
+            let base = target.join(profile);
+            let inc = base.join("incremental");
+            if inc.canonicalize().ok().as_ref() != Some(&inc) {
+                continue;
+            }
+            collect_sessions(&base, &inc, args.flag("apply"), &mut entries)?;
+        }
+    }
+    say(&json!({"entries":entries}).to_string());
+    Ok(0)
+}
+
+fn existing_lock(p: &Path) -> Result<Option<File>> {
+    let f = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(p)?;
+    if !f.metadata()?.is_file() || !try_lock(&f)? {
+        return Ok(None);
+    }
+    Ok(Some(f))
+}
+
+fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let mut locks = Vec::new();
+    for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
+        let p = base.join(name);
+        if name != ".cargo-lock" && !p.try_exists()? {
+            continue;
+        }
+        let Some(lock) = existing_lock(&p)? else {
+            rows.push(json!({"path":inc,"action":"busy"}));
+            return Ok(());
+        };
+        locks.push(lock);
+    }
+    let crate_name = regex::Regex::new(r"^[A-Za-z0-9_]+-[a-z0-9]{13}$").unwrap();
+    let session = regex::Regex::new(r"^(s-[a-z0-9]{10}-[a-z0-9]{7})-[a-z0-9]{25}$").unwrap();
+    let output = regex::Regex::new(
+        r"^(dep-graph\.bin|query-cache\.bin|work-products\.bin|metadata\.rmeta|[a-z0-9]{25}\.o)$",
+    )
+    .unwrap();
+    let device = base.metadata()?.dev();
+    if inc.metadata()?.dev() != device {
+        return Err(HarnessError::new("incremental directory crosses a mount"));
+    }
+    for krate in fs::read_dir(inc)? {
+        let krate = krate?;
+        if !krate.file_type()?.is_dir()
+            || !crate_name.is_match(&krate.file_name().to_string_lossy())
+            || krate.metadata()?.dev() != device
+        {
+            continue;
+        }
+        'sessions: for item in fs::read_dir(krate.path())? {
+            let item = item?;
+            if !item.file_type()?.is_dir() || item.metadata()?.dev() != device {
+                continue;
+            }
+            let name = item.file_name();
+            let Some(parts) = name.to_str().and_then(|s| session.captures(s)) else {
+                continue;
+            };
+            let path = item.path();
+            let lock = krate.path().join(format!("{}.lock", &parts[1]));
+            if !lock.symlink_metadata().is_ok_and(|m| m.is_file()) {
+                continue;
+            }
+            let Some(_session) = existing_lock(&lock)? else {
+                rows.push(json!({"path":path,"action":"busy"}));
+                continue;
+            };
+            let mut files = Vec::new();
+            let mut bytes = 0;
+            for file in fs::read_dir(&path)? {
+                let file = file?;
+                let meta = file.metadata()?;
+                if !meta.is_file()
+                    || meta.dev() != device
+                    || !output.is_match(&file.file_name().to_string_lossy())
+                {
+                    rows.push(json!({"path":path,"action":"unknown_contents"}));
+                    continue 'sessions;
+                }
+                bytes += meta.len();
+                files.push((file.path(), meta.ino()));
+            }
+            if !files.iter().any(|(f, _)| f.ends_with("dep-graph.bin")) {
+                continue;
+            }
+            if apply {
+                for (file, ino) in files {
+                    let meta = file.symlink_metadata()?;
+                    if !meta.is_file() || meta.dev() != device || meta.ino() != ino {
+                        return Err(HarnessError::new("changed incremental session"));
+                    }
+                    fs::remove_file(file)?;
+                }
+                fs::remove_dir(&path)?;
+            }
+            rows.push(json!({"path":path,"logical_bytes":bytes,"action":if apply {"removed"}else{"preview"}}));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

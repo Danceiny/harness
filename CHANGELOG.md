@@ -10,6 +10,24 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
+  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
+  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
+  (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
+  nothing.
+- **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
+  Commit has no passing verification, its contract was weakened or main moved, and no approval gets past that. It
+  has to name the Commit and the main it was verified against, and asks you until three approvals.
+  `harness verify --workspace <sandbox>:<name> --publishable` is the same check for scripts, and prints the command.
+  Deleting a LayerFS Store or project and publishing with `--force` ask every time, and commands inside
+  `layerfs workspace exec` are read by the usual rules. LayerFS does not enforce any of it
+  (→ [Check before a publish](docs/integrations.md#check-before-a-publish)).
+- **Finding where a claim can be checked (Refs #189).** `harness bootstrap --environments` lists, without running
+  anything, the test levels a repository's Makefile targets and package scripts name, browser-test configurations,
+  Testcontainers, CI pipelines, compose services and fixture directories, and says which of unit, integration, API and
+  end to end nothing names. The new `verifiable-environment` playbook is the method: from the claim to the level where it
+  fails, find before building, prove the check reached its target and could fail, and ask early when that level is
+  someone else's.
 - **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
   money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
   an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new

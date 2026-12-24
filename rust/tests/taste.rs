@@ -1182,3 +1182,288 @@ fn the_taste_render_replay_runs_end_to_end() {
         assert!(stdout.contains(marker), "missing {marker:?} in:\n{stdout}");
     }
 }
+
+// --- Taste RSI T11 (#151): trend-informed creation brief and equal-budget blind comparison ------
+// Runs `experiments/taste/creation/tests/test_creation.py` and `experiments/taste/creation/replay.sh`
+// with `PYTHONDONTWRITEBYTECODE=1`; asserts the summary line, the assertable last line and the
+// required test names. Standard library Python only; offline (no network, no model calls, no wall
+// clock, never the real ~/.harness); all tasks, creators, critics and judges are synthetic/simulated;
+// skipped with a message when no python3 is on PATH.
+
+#[test]
+fn the_taste_creation_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T11 creation tests");
+        return;
+    };
+    let script = root().join("experiments/taste/creation/tests/test_creation.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/creation/tests/test_creation.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste creation tests:"))
+        .unwrap_or_else(|| panic!("no creation summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste creation tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T11 creation test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 73,
+        "expected at least 73 Taste T11 creation tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_domain_playbook_loads_with_audience_lifetime_frequency_and_rules",
+        "test_missing_playbook_falls_back_to_generic_with_a_reason_or_refuses",
+        "test_important_task_gets_three_variants_continue_elevate_explore",
+        "test_routine_task_gets_single_continue_variant",
+        "test_default_preserves_and_elevates_the_existing_preference",
+        "test_explicit_requirements_appear_verbatim_in_the_brief",
+        "test_popularity_cannot_override_user_requirement",
+        "test_trend_mode_on_a_no_glass_task_never_renders_glass",
+        "test_brand_launch_drops_explore_and_stays_within_brand_rules",
+        "test_conflicting_constraints_produce_no_variants_and_a_refused_output",
+        "test_unauthorized_task_takes_the_no_profile_path_without_reading_the_store",
+        "test_unauthorized_profile_forced_to_no_profile_even_in_trend_mode",
+        "test_no_profile_brief_is_never_shaped_by_trends",
+        "test_trend_context_is_environment_only_with_caveats",
+        "test_unknown_fatigue_is_never_stated_as_fact",
+        "test_leads_only_fatigue_is_labelled_uncalibrated_and_not_a_verdict",
+        "test_stale_trend_judgment_is_said_so_and_injects_no_cells",
+        "test_unknown_trend_judgment_is_said_so_and_injects_no_cells",
+        "test_lookahead_trend_judgment_is_refused",
+        "test_plain_mode_has_no_trend_context_at_all",
+        "test_creator_is_deterministic_and_simulated",
+        "test_plain_and_trend_briefs_yield_different_outputs_where_the_brief_differs",
+        "test_creator_never_violates_an_explicit_requirement",
+        "test_blind_view_hides_arm_and_group_keys",
+        "test_swapping_the_seed_swaps_left_right_order",
+        "test_order_is_recorded_per_item_and_choice_maps_back_to_the_arm",
+        "test_tie_and_abstain_are_counted_separately_and_never_as_wins",
+        "test_judge_is_never_shown_arm_or_trend_context",
+        "test_win_rate_and_mmi_rule",
+        "test_comparison_reports_all_required_metrics_per_arm",
+        "test_constraint_adherence_is_one_for_both_arms",
+        "test_improvement_rate_and_keep_original_on_harmful_modification",
+        "test_keep_original_rule_never_auto_replaces",
+        "test_diversity_reports_distinct_choices_surfaces_and_explore_count",
+        "test_cost_is_equal_budget_simulated_and_labelled",
+        "test_failures_stay_in_the_denominator_and_in_cost",
+        "test_over_budget_task_is_a_failure_counted_in_denominator_and_cost",
+        "test_single_arm_failure_is_a_walkover_counted_as_a_win_for_the_other_arm",
+        "test_real_evidence_can_reach_enable_injection_only_with_owner_decision",
+        "test_no_gain_closes_injection",
+        "test_brand_regression_closes_injection_even_when_win_rate_improved",
+        "test_synthetic_only_never_enables",
+        "test_small_sample_never_enables",
+        "test_unqualified_or_self_anchored_judge_never_enables",
+        "test_unknown_metric_is_unknown_insufficient",
+        "test_actual_simulated_run_decides_keep_plain_no_injection",
+        "test_two_runs_are_identical",
+        "test_seed_changes_the_order_and_the_result",
+        "test_protocol_is_frozen_and_hashed",
+        "test_editing_the_protocol_changes_its_hash_and_check_fails",
+        "test_input_manifest_hashes_match",
+        "test_judgment_digests_match_the_t07_frozen_samples",
+        "test_replay_makes_no_network_calls",
+        "test_modules_import_no_network_or_model_client",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_creation_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T11 creation replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/creation/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/creation/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-creation-ok "),
+        "the creation replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=73/73"), "unexpected test count: {last}");
+    assert!(last.contains("tasks=9"), "unexpected task count: {last}");
+    assert!(
+        last.contains("plain_win_rate=0.6667"),
+        "unexpected plain win rate: {last}"
+    );
+    assert!(
+        last.contains("trend_win_rate=0.0000"),
+        "unexpected trend win rate: {last}"
+    );
+    assert!(
+        last.contains("mmi=no_meaningful_gain"),
+        "unexpected MMI outcome: {last}"
+    );
+    assert!(
+        last.contains("decision=keep_plain_no_injection"),
+        "unexpected decision: {last}"
+    );
+    assert!(last.contains("judge_blind=true"), "judge blind check: {last}");
+    for marker in [
+        "ok - no-glass task drops explore in trend mode; trend_context injected as environment only fatigue=unknown",
+        "ok - decision=keep_plain_no_injection reasons=D-NO-GAIN",
+        "ok - result_digest=",
+    ] {
+        assert!(stdout.contains(marker), "missing {marker:?} in:\n{stdout}");
+    }
+}
+
+// --- Taste RSI T12 (#152): due-date backtest of trend predictions and source value -----------
+// Runs `experiments/taste/backtest/tests/test_backtest.py` and `experiments/taste/backtest/replay.sh`
+// with `PYTHONDONTWRITEBYTECODE=1`; asserts the summary lines, the assertable last line and the
+// required test names. Standard library Python only; offline (no network, no model calls, reads the
+// locked ledger and snapshots on disk); skipped with a message when no python3 is on PATH.
+
+#[test]
+fn the_taste_backtest_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T12 backtest tests");
+        return;
+    };
+    let script = root().join("experiments/taste/backtest/tests/test_backtest.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/backtest/tests/test_backtest.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste backtest tests:"))
+        .unwrap_or_else(|| panic!("no backtest summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste backtest tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T12 backtest test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 48,
+        "expected at least 48 Taste T12 backtest tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_protocol_is_frozen_and_hashed",
+        "test_locked_ledger_sha256_matches_and_is_frozen",
+        "test_editing_a_prediction_in_place_changes_hash_and_backtest_refuses",
+        "test_amend_creates_new_version_keeps_original_and_backtest_scores_original",
+        "test_amend_refuses_frozen_identity_field_and_in_place_out",
+        "test_lookahead_refused_when_input_collected_after_issued_at",
+        "test_lookahead_refused_when_input_evented_after_issued_at",
+        "test_lookahead_refused_when_outcome_only_available_after_due_at",
+        "test_outcome_is_read_at_due_at_and_never_from_a_later_publication",
+        "test_baselines_constant_and_trend_extrapolation_hand_checked",
+        "test_brier_and_log_loss_hand_computed",
+        "test_usefulness_requires_beating_both_baselines_by_margin",
+        "test_calibration_ece_and_decomposition_on_tiny_fixture",
+        "test_coverage_counts_due_labeled_expired_not_due",
+        "test_simulated_blind_label_is_never_validated",
+        "test_observed_measurement_is_real_but_never_validated",
+        "test_leave_one_source_out_marginal_value_and_low_value",
+        "test_per_source_cost_from_fixture_ledger",
+        "test_locked_cost_table_has_per_source_bytes_and_zero_tokens_cost_human",
+        "test_two_runs_are_identical_and_hash_seed_independent",
+        "test_no_network_or_model_client_imports",
+        "test_backtest_makes_no_network_calls",
+        "test_locked_sources_marginal_value_and_low_value",
+        "test_locked_decision_is_insufficient_evidence_and_nothing_is_validated",
+        "test_supply_leads_differentiation_prediction_present_with_due_and_falsification",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_backtest_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T12 backtest replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/backtest/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/backtest/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-backtest-ok "),
+        "the backtest replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=48/48"), "unexpected test count: {last}");
+    assert!(last.contains("predictions=10"), "unexpected prediction count: {last}");
+    assert!(last.contains("due=7"), "unexpected due count: {last}");
+    assert!(last.contains("labeled=4"), "unexpected labeled count: {last}");
+    assert!(last.contains("unknown=3"), "unexpected unknown count: {last}");
+    assert!(last.contains("not_due=3"), "unexpected not_due count: {last}");
+    assert!(last.contains("brier=0.1381"), "unexpected brier: {last}");
+    assert!(
+        last.contains("decision=insufficient_evidence"),
+        "unexpected decision: {last}"
+    );
+    assert!(last.contains("digest="), "missing digest: {last}");
+    for marker in [
+        "ok - brier prediction=0.138125 constant=0.0(n=4) trend_extrapolation=1.0(n=2) paired_n=2",
+        "ok - calibration ece=0.3375 mce=0.6000 brier=0.138125 small_n=True",
+        "ok - coverage due=7 labeled_real=4 independent_blind=0 observed_measurement=4 simulated_only=1 expired_no_label=1 not_due=3 usable=0.5714",
+        "ok - low_value_sources=chrome-csspopularity,chrome-status-timeline-508",
+        "ok - decision=insufficient_evidence declared_valid=false simulated_only=1",
+        "ok - supply_leads_differentiation due=2027-06-30T23:59:59Z falsification=present status=not_due",
+        "ok - lookahead refused with lookahead_refused",
+        "ok - outcome after due_at refused with lookahead_refused",
+        "ok - amend creates v2 keeping original; backtest scores original",
+    ] {
+        assert!(stdout.contains(marker), "missing {marker:?} in:\n{stdout}");
+    }
+}

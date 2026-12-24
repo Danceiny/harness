@@ -15,6 +15,7 @@
 | [授权](authorization.zh-CN.md) · [English](authorization.md) | 想了解什么会问、什么不问、长期授权如何呈现，以及如何调整策略 |
 | [集成](integrations.zh-CN.md) · [English](integrations.md) | 使用某个 Agent 工具，想确切知道 harness 在那里的行为以及验证了什么 |
 | [生态能力矩阵](ecosystem-capability-matrix.zh-CN.md) · [English](ecosystem-capability-matrix.md) | CC Switch 的 19 个工具：发现、调用、停止、证据、卸载，以及实际跑了什么 |
+| [桌面 app](desktop.zh-CN.md) · [English](desktop.md) | 想在一个窗口里看到什么在等你决定、什么真的做完了——预览版，需从源码构建 |
 | [配置](configuration.zh-CN.md) · [English](configuration.md) | 正在编辑 `engineer.toml`、`project.toml` 或通知渠道 |
 | [命令参考](cli.zh-CN.md) · [English](cli.md) | 需要一条命令、一个退出码或一个配方 |
 | [工程方法](methodology.zh-CN.md) · [English](methodology.md) | 想了解手册，以及方法如何变成检查 |

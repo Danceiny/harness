@@ -106,7 +106,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted. The gate takes a place slot |
+| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` with it also asks whether that Commit [may be published](integrations.md#check-before-a-publish). The gate takes a place slot |
 | `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
@@ -328,6 +328,7 @@ A panel or an app reads harness through these, never through the files:
 | `harness auth list --json` · `harness auth show <id> --json` | `harness.auth.requests/v1` · `harness.auth.request/v1` |
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
+| `harness handoff --json` | `harness.handoff/v1`: the text as last written, not brought up to date first |
 
 They run no check and write nothing, in the repository or in the engineer home. `harness dod check` is not
 one of them: even with `--no-run` it journals, and it files the follow-up of an expired waiver. New fields may

@@ -27,9 +27,9 @@
 
 ## 绊线
 
-每个场景都有**绊线（tripwire）**：识别命令、正在写入的文件或工具调用中相应动作的规则。内置三十三条；`harness auth policy` 列出当前生效的规则。
+每个场景都有**绊线（tripwire）**：识别命令、正在写入的文件或工具调用中相应动作的规则。内置三十八条；`harness auth policy` 列出当前生效的规则。
 
-命令行不是按字符串匹配的。它首先按 shell 执行的方式被读取——在 `;`、`&&`、`||`、`|` 和换行处拆分，看进 `bash -c '…'`、`$(…)`、`ssh host '…'`、`xargs` 和 `find -exec`，并把 `sudo`、`env`、`timeout`、`npx`、`uv run` 等从前面剥离——然后对得到的每条**简单命令**尝试每条规则。所以：
+命令行不是按字符串匹配的。它首先按 shell 执行的方式被读取——在 `;`、`&&`、`||`、`|` 和换行处拆分，看进 `bash -c '…'`、`$(…)`、`ssh host '…'`、`layerfs workspace exec`、`xargs` 和 `find -exec`，并把 `sudo`、`env`、`timeout`、`npx`、`uv run` 等从前面剥离——然后对得到的每条**简单命令**尝试每条规则。所以：
 
 | 命令行 | 判定 | 原因 |
 |---|---|---|
@@ -39,7 +39,7 @@
 | `git commit -m "docs: how to npm publish"` | 放行 | 这些词是 `git commit` 的参数，不是命令 |
 | `npm publish --dry-run` | 放行 | 规则的 `unless` |
 
-十五条绊线是**检测器**——小程序而非模式——用于模式无法判断的情况：
+十八条绊线是**检测器**——小程序而非模式——用于模式无法判断的情况：
 
 | 检测器 | 判断什么 |
 |---|---|
@@ -56,6 +56,7 @@
 | `production-script` | 名字表示部署、发布或迁移的入口是否指向生产：`./deploy.sh prod`、`make deploy-prod`、`ENV=prod scripts/migrate.py`。`make publish` 和 `npm run publish` 总是询问。 |
 | `foreign-push` | 推送的目标仓库是否与 `origin` 属于不同的所有者。 |
 | `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。 |
+| `layerfs-publish` | 一次发布会改动哪个 LayerFS 项目的 main。未验证或已过期的发布会[先被拒绝](integrations.zh-CN.md#发布前检查)。 |
 
 ### 连接器工具
 

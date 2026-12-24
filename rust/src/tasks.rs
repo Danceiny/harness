@@ -3604,7 +3604,7 @@ impl<'a> Evaluation<'a> {
         command: &str,
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
-        let whole = util::digest(&format!("{}\0{}", command, self.content), 24);
+        let whole = self.command_key(command);
         let known = !self.content.is_empty() && self.cache.contains_key(&whole);
         if !self.run || (known && !self.whole) {
             return self.command(project, item_id, text, source, command, timeout_minutes);
@@ -3673,6 +3673,14 @@ impl<'a> Evaluation<'a> {
         Ok(result(item_id, text, source, "pass", &detail, &evidence))
     }
 
+    fn command_key(&self, command: &str) -> String {
+        if self.content.is_empty() {
+            String::new()
+        } else {
+            util::digest(&format!("{}\0{}", command, self.content), 24)
+        }
+    }
+
     fn remember(&mut self, key: &str, evidence: &str, item_id: &str) {
         let receipt = json!({"at": util::iso(util::now()), "evidence": evidence, "item": item_id});
         self.cache.insert(key.to_string(), receipt.clone());
@@ -3688,11 +3696,7 @@ impl<'a> Evaluation<'a> {
         command: &str,
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
-        let key = if self.content.is_empty() {
-            String::new()
-        } else {
-            util::digest(&format!("{}\0{}", command, self.content), 24)
-        };
+        let key = self.command_key(command);
         if !key.is_empty() {
             if let Some(hit) = self.cache.get(&key) {
                 return Ok(ItemResult {
@@ -4562,6 +4566,64 @@ fn session_non_empty(session: &str) -> Option<&str> {
     } else {
         Some(session)
     }
+}
+
+/// Prove always executes. Only the exact project gate may also satisfy verify and done.
+/// Never infer a gate from a label, a nested shell command or a historical log.
+pub fn prove(
+    project: &Project,
+    spec: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+) -> Result<evidence::Evidence> {
+    let root = &project.root;
+    let command = gate_for(root).unwrap_or_default();
+    if command.is_empty() || evidence::shown_command(spec) != command {
+        return evidence::run_recorded(
+            project, spec, label, task_id, timeout, artifacts, true, None,
+        );
+    }
+    let slot = crate::place_slots::admit(root, &command, task_id)?;
+    let task = Task::default();
+    let mut ev = Evaluation::new(root, &task, true)?;
+    let head = util::git_head(root);
+    let minutes = project.config()?.gates.timeout_minutes;
+    let limit = minutes as f64 * 60.0;
+    let deadline = if limit > 0.0 {
+        Some(timeout.filter(|t| *t > 0.0).unwrap_or(limit).min(limit))
+    } else {
+        timeout
+    };
+    let meta = evidence::run_recorded_env(
+        project,
+        spec,
+        label,
+        task_id,
+        deadline,
+        artifacts,
+        true,
+        None,
+        &slot.child_env(),
+    )?;
+    if !ev.content.is_empty() && !head.is_empty() {
+        let parts = contract::gate_parts(project, &command);
+        let mut keys = ev.part_keys(root, &command, &parts).unwrap_or_default();
+        keys.push(ev.command_key(&command));
+        if meta.exit_code != 0 || meta.timed_out {
+            ev.disproved.extend(keys);
+        } else if meta.head == head
+            && Evaluation::new(root, &task, false)?.content == ev.content
+            && gate_for(root)? == command
+        {
+            for key in keys {
+                ev.remember(&key, &meta.id, "verify");
+            }
+        }
+        ev.finish(root)?;
+    }
+    Ok(meta)
 }
 
 /// Run the verification gate, recorded as evidence and remembered for this tree. `whole` runs the whole
@@ -7395,6 +7457,84 @@ mod tests {
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
         std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
         assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+    }
+
+    #[test]
+    fn prove_exact_argv_supplies_verify_and_done_but_a_wrapper_does_not() {
+        let (_home, root) = sandbox("prove-argv-");
+        let project = Project::new(&root);
+        let task = new_task(&root, "Verify the changed app", NewTask::default());
+        std::fs::write(root.join("app.txt"), "modified").unwrap();
+        commit(&root);
+        let receipt = || {
+            evaluate(&root, &task, false)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.id == "verify")
+                .unwrap()
+        };
+        let wrapped = CommandSpec::Shell("test -f app.txt || true".into());
+        prove(&project, &wrapped, "verify", "", None, &[]).unwrap();
+        assert_ne!(receipt().status, "pass");
+        let exact = CommandSpec::Args(lines(&["test", "-f", "app.txt"]));
+        let proof = prove(&project, &exact, "full", "", None, &[]).unwrap();
+        assert_eq!(proof.exit_code, 0);
+        assert_eq!(receipt().evidence, proof.id);
+        assert_eq!(run_verify(&root, None, false).unwrap().evidence, proof.id);
+        std::fs::remove_file(root.join("app.txt")).unwrap();
+        assert_ne!(receipt().status, "pass");
+    }
+
+    #[test]
+    fn prove_whole_seeds_parts_and_a_failed_repeat_invalidates_them() {
+        let (_home, root, log) = sandbox_of_parts("prove-parts-");
+        let project = Project::new(&root);
+        let config = root.join(".harness/project.toml");
+        let contents = std::fs::read_to_string(&config).unwrap();
+        std::fs::write(
+            &config,
+            contents.replace(
+                "echo whole",
+                "if test -f ../stall; then sleep 5; fi; echo whole",
+            ),
+        )
+        .unwrap();
+        commit(&root);
+        let command = CommandSpec::Shell(gate_for(&root).unwrap());
+        let run = || prove(&project, &command, "", "", None, &[]).unwrap();
+        let first = run();
+        assert_eq!(run_verify(&root, None, false).unwrap().evidence, first.id);
+        std::fs::write(root.join("docs/a.md"), "b").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        let stall = root.parent().unwrap().join("stall");
+        std::fs::write(&stall, "").unwrap();
+        let timeout = prove(&project, &command, "", "", Some(0.1), &[]).unwrap();
+        std::fs::remove_file(stall).unwrap();
+        assert!(timeout.timed_out);
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+    }
+
+    #[test]
+    fn prove_does_not_certify_a_tree_changed_during_execution() {
+        let (_home, root) = sandbox("prove-mutation-");
+        let command = "echo changed > app.txt";
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            format!("[project]\nid = \"demo\"\n[gates]\nverify = \"{command}\"\n"),
+        )
+        .unwrap();
+        commit(&root);
+        let proof = prove(
+            &Project::new(&root),
+            &CommandSpec::Shell(command.into()),
+            "",
+            "",
+            None,
+            &[],
+        )
+        .unwrap();
+        assert_eq!(proof.exit_code, 0);
+        assert_ne!(run_verify(&root, None, false).unwrap().evidence, proof.id);
     }
 
     #[test]

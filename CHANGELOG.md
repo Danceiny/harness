@@ -323,6 +323,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **The clock indicator of `harness economics score` compares against the deadline, not the time left (#271).** The
+  budget is now `deadline − created`, fixed when the task is created; the old rule chose a mode from the time left and
+  compared it with time since creation, so a three-day task in its last half hour scored `clock=FAIL` while on time.
+  A closed task is judged at its close moment — wall span, ask waiting, decisions and the recorded DoD verdict all read
+  that moment — so its score no longer moves. A Score carries `clock_rule` (`deadline`, or `remaining-mode` for older
+  scores) and `harness economics diff` refuses to compare two different rules or mix them in a keep gate; re-score old
+  baselines first (→ [clock rule](docs/economics.md#clock-rule-the-budget-is-the-deadline-not-the-time-left-271)).
 - **A worker record says where its evidence lives, so a move does not read as a loss (#29, ORG-02).** Each evidence id in
   the record now carries the evidence store it was found in (`evidence_store`: the machine's own name, the engineer home's
   name and a digest of the store's path), written only when harness looked in that store itself. `harness worker check`

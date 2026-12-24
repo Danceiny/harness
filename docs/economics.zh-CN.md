@@ -52,7 +52,7 @@ harness 不是省 token 的口号。它维护四本成本账，按**谁付钱**�
 
 ```text
 R = 1[DoD_reachable passed with evidence]
-    × 1[wall_clock_reachable ≤ mode budget]
+    × 1[wall_clock_reachable ≤ deadline budget]
     × 1[human_decision_msgs ≤ budget]
     × 1[every_external_need has a sent ask]
   − λ_s · normalised(session tax)
@@ -89,20 +89,31 @@ harness economics diff --before before.json --after after.json
 
 | 指标 | 何时通过 |
 |---|---|
-| `dod_ok` | `evaluate(..., run=false)` 没有失败项 |
-| `clock_ok` | 可达墙钟时间 ≤ 模式预算（blitz 1h、sprint 4h、standard 24h；deep/open 无上限） |
+| `dod_ok` | `evaluate(..., run=false)` 没有失败项；已关闭任务沿用关闭时记录的结论 |
+| `clock_ok` | 可达墙钟时间 ≤ 截止预算（`deadline − created`）；没有截止时间则无上限 |
 | `attention_ok` | 该任务上 `kind=decision` 的收件箱消息 ≤ **5** |
 | `asks_hygiene_ok` | `asks::gate_problems` 为空（没有过期草稿；被阻塞的任务有已发出的请示） |
 
-**层级记分板（`--layer`）。** 任务是行；责任层（P5–P10，`task.layer`）是上面奖励一节称为 `R_layer` 的评估单位。`harness economics score --layer system` 读取本机所有工程师在该层的每个任务——只读，不运行任何命令——并以整层为单位持有同样的四个指标：每个任务都 `done` 且没有失败的关闭项时 `dod_ok` 通过；每个任务的可达墙钟时间都在其模式预算内时 `clock_ok` 通过；每个任务都在其决策预算内时 `attention_ok` 通过；没有任务有陈旧草稿或无人被问及的阻塞时 `asks_hygiene_ok` 通过。还没有任务的层不通过。会话税与维护税在这里也未计量。
+**层级记分板（`--layer`）。** 任务是行；责任层（P5–P10，`task.layer`）是上面奖励一节称为 `R_layer` 的评估单位。`harness economics score --layer system` 读取本机所有工程师在该层的每个任务——只读，不运行任何命令——并以整层为单位持有同样的四个指标：每个任务都 `done` 且没有失败的关闭项时 `dod_ok` 通过；每个任务的可达墙钟时间都在其截止预算内时 `clock_ok` 通过；每个任务都在其决策预算内时 `attention_ok` 通过；没有任务有陈旧草稿或无人被问及的阻塞时 `asks_hygiene_ok` 通过。还没有任务的层不通过。会话税与维护税在这里也未计量。
 
-可达墙钟时间（协作不重复计算）：
+#### 计时口径：预算看截止时间，不看剩余时间（#271）
 
 ```text
-wall_total      = now_or_closed − created
-ask_open_sum    = union of sent-ask open spans (`asks::waiting`)
+budget          = deadline − created        (no deadline: uncapped)
+judged_at       = closed | result.at | updated | created, for a closed task; else now
+wall_total      = judged_at − created
+ask_open_sum    = union of sent-ask open spans, clipped at judged_at (`asks::waiting`)
 wall_reachable  = max(0, wall_total − ask_open_sum)
+clock_ok        = budget is neither or wall_reachable ≤ budget
 ```
+
+**选了哪种口径，为什么。** 两种做法都行：按创建时的模式选预算，或直接与截止时间比较。评分直接与截止时间比较：预算是 `deadline − created`，任务创建时就固定。旧口径按**剩余时间**选模式，再拿**创建以来的时长**和该模式的小时数（blitz 1h、sprint 4h、standard 24h）比；三天的任务进入最后半小时会落到 blitz，却拿 71 小时的已用时长去比，于是明明按时也得到 `clock=FAIL`。按创建时的模式选预算能修掉这个例子，但 `deep`（超过一天）会没有上限（长任务永远抓不到超时），没有截止时间的任务也没有上限。截止时间才是任务被实际给予的时间，是否按时到达是任务开着时不会改变的事实。
+
+**已关闭任务冻结在关闭时刻。** 已关闭任务（状态 `done` 或 `cancelled`，或记录带 `closed`）按 `closed` 评判——旧记录没有 `closed` 时依次退回 `result.at`、`updated`，最后退回 `created`。评分的每一部分都读这个时刻：墙钟区间到此为止，已发送请示的开放区间在此裁剪（之后才答复或撤回的请示不会拉长它），收件箱回放到该时刻（决定和催促只算当时已说且已归类的；之后再归类不会改变它），`dod_ok` 读关闭时记录的结论。以后再给已关闭任务打分，返回同一个分数。
+
+**怎么读一份 Score。** `Wall` 带 `clock_rule`（现在是 `deadline`；旧分数是 `remaining-mode`）、`budget_seconds`（`deadline − created`，无上限时为 null）、`judged_at` 和 `closed`。`mode` 仍会打印作参考（评判时刻的时间模式），但不再决定预算。
+
+**可比性与 `economics diff`。** 这次改动之前写的分数用的是 `remaining-mode`，没有 `clock_rule` 字段，读入时按 `remaining-mode` 处理。旧分数只和同为旧口径的分数可比，新分数只和新分数可比。`diff` 拒绝混用两种口径：`before` 与 `after` 口径不同时，`comparable` 为 false、`allow_keep` 为 false，理由里写明两种口径——用当前二进制把两边重新打分再 diff。`evolve keep --baseline` / `rsi adopt --baseline` 走同一道闸门，同样拒绝。对旧基线，delta 一行仍打印旧的 `remaining-mode` 标签，不会悄悄升级。
 
 今天的账本行：人类注意力（消息 / 决定 / 催促）、协作（草稿/已问/已回答 + 等待秒数）。**会话税**按轮次由[轮次预算账本](#轮次预算预留结算对账a3-记账)计量，而不是由 `economics score` 计量；评分的会话税一行仍打印 `not metered (A3)`，维护税打印 `not metered (ratchet)`——不要编造数字。会话简报为聚焦任务带一行经济学信息。
 
@@ -121,7 +132,7 @@ keep:      harness evolve keep <id> … [--baseline before.json]
 | 闸门 | 何时 | 规则 |
 |---|---|---|
 | 任务卫生 | 每次带任务的 `evolve keep` / `rsi adopt` | 如果该任务的 `asks_hygiene_ok` 或 `attention_ok` 失败则拒绝——请示陈旧或人超出决策预算时，不要增长手册/检查 |
-| ΔScore | `evolve keep --baseline` / `rsi adopt --baseline` | 任一奖励指标从 true→false 则拒绝（`reward_regressed`） |
+| ΔScore | `evolve keep --baseline` / `rsi adopt --baseline` | 任一奖励指标从 true→false 则拒绝（`reward_regressed`）；两份分数口径不同（`comparable: false`）同样拒绝 |
 | 测量 | evolve 已有 | 保留前必须 replay/settle 验证（不变） |
 | Owner 决策 | evolve keep + RSI playbook/tool/config | 仍由人批准；RSI 从不自动写这些目标 |
 

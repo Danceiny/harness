@@ -32,9 +32,10 @@ The least checks belong to the risk class in [M2](M2-verification-depth.md#targe
 - When that wait ends, the command returns with the request still pending. Nobody is told, and no later hook looks at its age.
 - `presence` says whether the human wrote in the last 15 minutes, in the last 2 hours, or neither. It decides whether
   the agent tool may show its own permission prompt. It does not change the wait.
-- `mode_wall_budget` holds a second table, 1, 4 and 24 hours of work, for the score of `harness economics score`. It reads
-  the mode from the time left but compares it with the time since the task was created. A task of three days scored
-  `clock=FAIL` in its last half hour, although it was still on time.
+- The score of `harness economics score` now compares reachable wall clock with `deadline − created` — the time the
+  task was given — instead of picking a budget from the time left (#271). A closed task is judged at its close moment,
+  so its score no longer moves; a three-day task in its last half hour scores as on time. See
+  [economics](../economics.md#clock-rule-the-budget-is-the-deadline-not-the-time-left-271).
 
 ### Target
 
@@ -84,13 +85,13 @@ One table, in one place, read by every part that needs a limit. A project may ch
 | The wait in a refusal | [hooks.rs](../../rust/src/hooks.rs) | `refuse_until_answered`, `native_prompt_ok` |
 | Waiting for an answer | [auth.rs](../../rust/src/auth.rs) | `wait`, `withdraw` |
 | Time in every prompt | [brief.rs](../../rust/src/brief.rs) | `prompt_line_for`, `announce_mode` |
-| A second table of hours | [economics.rs](../../rust/src/economics.rs) | `mode_wall_budget`, `clock_ok` |
+| The score's clock rule | [economics.rs](../../rust/src/economics.rs) | `deadline_budget`, `clock_verdict`, `clock_ok` |
 | The method | [time-sense.md](../../rust/data/playbooks/time-sense.md) | `harness clock` |
 
 ### What is left
 
 1. One table with the project's changes, used by the clock, the hooks and the score. Done when the number in each text comes
-   from it, and a task that closed on time scores as on time.
+   from it. A task that closed on time now scores as on time (#271); the table itself is still to come.
 2. The end of a wait, with presence. Done when cases 2 to 4 pass with a fixed clock.
 3. The limit on further checks, after the risk class of M2 (#185).
 
@@ -121,6 +122,13 @@ One table, in one place, read by every part that needs a limit. A project may ch
 On 2026-12-24, at `0491cb0` on Linux: the 27 tests of `clock`, the 25 of `economics` and
 `how_long_to_wait_depends_on_the_clock` passed. With the built binary and a pinned clock, a task moved from sprint to blitz,
 and the wait from 15 to 0 minutes. The wrong score was seen the same way.
+
+On 2026-12-25, for #271, with a fixed clock: `economics` has 30 tests, including a three-day task
+scored in its last half hour as on time, a task past its deadline as failing the clock, a task with
+no deadline as uncapped, and a closed task re-scored a week later with the same score. With the
+built binary in a throwaway home, a three-day task in its last half hour printed `clock=ok` with
+`budget 3d (deadline - created)`, a closed task's score did not move a week later, and
+`harness economics diff` refused to compare a `remaining-mode` baseline with a `deadline` score.
 
 ### What this cannot show
 

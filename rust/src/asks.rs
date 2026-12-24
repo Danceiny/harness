@@ -189,8 +189,10 @@ pub fn load_in(dir: &std::path::Path) -> Result<Vec<Ask>> {
     Ok(asks)
 }
 
-/// How long a task directory has waited on sent asks: the same union of open spans as
-/// [`waiting`], read from a given directory.
+/// How long a task directory has waited on sent asks as of `moment`: the same union of open
+/// spans as [`waiting`], read from a given directory. A span still open at `moment` is clipped
+/// there, and an answer or withdrawal later than `moment` does not extend it — so a closed
+/// task judged at its close time reads the waiting it had then.
 pub fn waiting_in(dir: &std::path::Path, moment: Option<util::Moment>) -> chrono::TimeDelta {
     let moment = moment.unwrap_or_else(util::now);
     let Ok(asks) = load_in(dir) else {
@@ -206,7 +208,8 @@ pub fn waiting_in(dir: &std::path::Path, moment: Option<util::Moment>) -> chrono
                 _ => continue,
             },
             _ => continue,
-        };
+        }
+        .min(moment);
         let Some(sent) = &ask.sent else {
             continue;
         };
@@ -230,6 +233,41 @@ pub fn waiting_in(dir: &std::path::Path, moment: Option<util::Moment>) -> chrono
     waited
 }
 
+/// The ask's status at `moment`, from its own timestamps: a sent, answered or withdrawn ask is
+/// read as it stood then, so a closed task scored at its close moment does not move when an ask
+/// is sent, answered or withdrawn afterwards. An ask written after `moment` has no status yet.
+pub fn status_at(ask: &Ask, moment: util::Moment) -> Option<&'static str> {
+    if let Ok(created) = util::parse_iso(&ask.created) {
+        if created > moment {
+            return None;
+        }
+    }
+    let at_or_before = |text: Option<&str>| {
+        text.and_then(|text| util::parse_iso(text).ok())
+            .is_some_and(|when| when <= moment)
+    };
+    if at_or_before(ask.answer.as_ref().map(|answer| answer.at.as_str())) {
+        return Some(ANSWERED);
+    }
+    if at_or_before(ask.rest.get("withdrawn_at").and_then(Value::as_str)) {
+        return Some(WITHDRAWN);
+    }
+    if let Some(sent) = ask
+        .sent
+        .as_ref()
+        .and_then(|sent| util::parse_iso(&sent.at).ok())
+    {
+        return Some(if sent <= moment { ASKED } else { DRAFT });
+    }
+    match ask.status.as_str() {
+        DRAFT => Some(DRAFT),
+        ASKED => Some(ASKED),
+        ANSWERED => Some(ANSWERED),
+        WITHDRAWN => Some(WITHDRAWN),
+        _ => None,
+    }
+}
+
 /// What the stop gate would refuse on for one task directory, read-only: the same rules as
 /// [`gate_problems`], on asks read from a given directory.
 pub fn gate_problems_in(dir: &std::path::Path, task: &Task, moment: Option<util::Moment>) -> Vec<String> {
@@ -239,14 +277,14 @@ pub fn gate_problems_in(dir: &std::path::Path, task: &Task, moment: Option<util:
         return problems;
     };
     if let Some(blocked) = &task.blocked {
-        if !asks.iter().any(|ask| ask.status == ASKED) {
+        if !asks.iter().any(|ask| status_at(ask, moment) == Some(ASKED)) {
             problems.push(format!(
                 "blocked on “{}” but nobody has been asked",
                 util::one_line(&blocked.need, 120)
             ));
         }
     }
-    for ask in asks.iter().filter(|ask| ask.status == DRAFT) {
+    for ask in asks.iter().filter(|ask| status_at(ask, moment) == Some(DRAFT)) {
         if let Ok(written) = util::parse_iso(&ask.created) {
             if moment - written > draft_grace() {
                 problems.push(format!(
@@ -787,7 +825,8 @@ pub fn waiting(task_id: &str, moment: Option<util::Moment>) -> Result<chrono::Ti
                 _ => continue,
             },
             _ => continue,
-        };
+        }
+        .min(moment);
         let Some(sent) = &ask.sent else {
             continue;
         };
@@ -873,7 +912,7 @@ pub fn gate_problems(task: &Task, moment: Option<util::Moment>) -> Vec<String> {
         return problems; // an unreadable record is reported by the task's own gate, not twice
     };
     if let Some(blocked) = &task.blocked {
-        if !asks.iter().any(|ask| ask.status == ASKED) {
+        if !asks.iter().any(|ask| status_at(ask, moment) == Some(ASKED)) {
             problems.push(format!(
                 "blocked on “{}” but nobody has been asked: `harness ask add \"{}\" --who \"<who can do it>\"` and send it (`harness ask send <id> --channel …`)",
                 util::one_line(&blocked.need, 120),
@@ -881,7 +920,7 @@ pub fn gate_problems(task: &Task, moment: Option<util::Moment>) -> Vec<String> {
             ));
         }
     }
-    for ask in asks.iter().filter(|ask| ask.status == DRAFT) {
+    for ask in asks.iter().filter(|ask| status_at(ask, moment) == Some(DRAFT)) {
         if let Ok(written) = util::parse_iso(&ask.created) {
             if moment - written > draft_grace() {
                 problems.push(format!(
@@ -1067,6 +1106,33 @@ mod tests {
             line(id, None).unwrap(),
             "Asks: none waiting on others (2 answered)"
         );
+    }
+
+    #[test]
+    fn waiting_and_status_read_as_of_a_past_moment() {
+        let mut world = world("asks-asof-", "2026-12-18T10:00:00Z");
+        let id = &world.task.id;
+        let ask = add(id, "Grant the publish permission", "the release owner", "merge", "", None)
+            .unwrap();
+        send(id, &ask.id, "other", "ticket-9", "").unwrap();
+        // As of 11:00 the ask is still open: one hour waited, status Asked.
+        let eleven = util::parse_iso("2026-12-18T11:00:00Z").unwrap();
+        assert_eq!(waiting(id, Some(eleven)).unwrap().num_minutes(), 60);
+        let open_ask = &load(id).unwrap()[0];
+        assert_eq!(status_at(open_ask, eleven), Some(ASKED));
+        // Answered at 12:00: as of 11:00 it was still waiting, and as of 12:00 it is answered.
+        at(&mut world.home, "2026-12-18T12:00:00Z");
+        answer(id, &ask.id, "granted").unwrap();
+        let answered_ask = &load(id).unwrap()[0];
+        assert_eq!(status_at(answered_ask, eleven), Some(ASKED));
+        assert_eq!(waiting(id, Some(eleven)).unwrap().num_minutes(), 60);
+        let twelve = util::parse_iso("2026-12-18T12:00:00Z").unwrap();
+        assert_eq!(status_at(answered_ask, twelve), Some(ANSWERED));
+        assert_eq!(waiting(id, Some(twelve)).unwrap().num_minutes(), 120);
+        // Before the ask existed there is no status and no waiting to count.
+        let before = util::parse_iso("2026-12-18T09:00:00Z").unwrap();
+        assert_eq!(status_at(answered_ask, before), None);
+        assert_eq!(waiting(id, Some(before)).unwrap().num_minutes(), 0);
     }
 
     #[test]

@@ -6162,6 +6162,108 @@ mod command_tests {
         );
         assert!(!plain.out.contains("Economics layer"), "{}", plain.out);
     }
+
+    #[test]
+    fn economics_clock_uses_the_deadline_budget_and_diff_refuses_mixed_rules() {
+        let mut sandbox = Sandbox::new("gates-econ-clock-");
+        // A task created three days before its deadline (#271).
+        sandbox.at("2026-12-15T10:00:00Z");
+        let task = tasks::create(
+            &sandbox.repo,
+            None,
+            "Long haul",
+            "",
+            "2026-12-18T10:00:00Z",
+            None,
+            true,
+            &["x"],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        // In its last half hour: the old rule read the mode (blitz, 1h) and failed the three-day task.
+        sandbox.at("2026-12-18T09:30:00Z");
+        let scored = sandbox.run(
+            "economics score",
+            &["economics", "score", "--task", &task.id, "--json"],
+            &[],
+        );
+        let value: Value = serde_json::from_str(scored.out.trim())
+            .unwrap_or_else(|error| panic!("{error}: {}", scored.out));
+        assert_eq!(value["wall"]["clock_rule"], "deadline");
+        assert_eq!(value["wall"]["budget_seconds"], 3 * 24 * 3600);
+        assert_eq!(value["wall"]["mode"], "blitz");
+        assert_eq!(value["wall"]["judged_at"], "2026-12-18T09:30:00Z");
+        assert_eq!(value["wall"]["closed"], false);
+        assert_eq!(value["indicators"]["clock_ok"], true);
+        let plain = sandbox.run(
+            "economics score",
+            &["economics", "score", "--task", &task.id],
+            &[],
+        );
+        assert!(
+            plain
+                .out
+                .contains("budget 3d (deadline - created); mode blitz; judged at 2026-12-18T09:30:00Z"),
+            "{}",
+            plain.out
+        );
+
+        // A baseline written under the old rule has no `clock_rule` and carries `mode_budget_seconds`.
+        let mut legacy = value.clone();
+        let wall = legacy["wall"].as_object_mut().unwrap();
+        for key in ["clock_rule", "budget_seconds", "judged_at", "closed"] {
+            wall.remove(key);
+        }
+        wall.insert("mode_budget_seconds".to_string(), json!(3600));
+        let before = sandbox.tree.path().join("legacy-score.json");
+        let after = sandbox.tree.path().join("deadline-score.json");
+        fs::write(&before, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
+        fs::write(&after, serde_json::to_string_pretty(&value).unwrap()).unwrap();
+        let mixed = sandbox.run(
+            "economics diff",
+            &[
+                "economics",
+                "diff",
+                "--before",
+                before.to_str().unwrap(),
+                "--after",
+                after.to_str().unwrap(),
+                "--json",
+            ],
+            &[],
+        );
+        let delta: Value = serde_json::from_str(mixed.out.trim())
+            .unwrap_or_else(|error| panic!("{error}: {}", mixed.out));
+        assert_eq!(delta["comparable"], false);
+        assert_eq!(delta["allow_keep"], false);
+        assert_eq!(delta["before_clock_rule"], "remaining-mode");
+        assert_eq!(delta["after_clock_rule"], "deadline");
+        assert!(
+            delta["refuse_reason"]
+                .as_str()
+                .unwrap_or("")
+                .contains("different clock rules"),
+            "{delta}"
+        );
+        assert_eq!(mixed.code, EXIT_NOT_DONE);
+        let text = sandbox.run(
+            "economics diff",
+            &[
+                "economics",
+                "diff",
+                "--before",
+                before.to_str().unwrap(),
+                "--after",
+                after.to_str().unwrap(),
+            ],
+            &[],
+        );
+        assert!(text.out.contains("not comparable"), "{}", text.out);
+        assert!(text.out.contains("KEEP REFUSED"), "{}", text.out);
+        assert_eq!(text.code, EXIT_NOT_DONE);
+    }
     #[test]
     fn verify_in_a_sibling_worktree_does_not_take_the_main_checkouts_task() {
         let mut sandbox = Sandbox::new("gates-verify-checkout-");

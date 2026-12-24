@@ -68,7 +68,7 @@ Informally:
 
 ```text
 R = 1[DoD_reachable passed with evidence]
-    × 1[wall_clock_reachable ≤ mode budget]
+    × 1[wall_clock_reachable ≤ deadline budget]
     × 1[human_decision_msgs ≤ budget]
     × 1[every_external_need has a sent ask]
   − λ_s · normalised(session tax)
@@ -110,8 +110,8 @@ Four **reward indicators** (exit 0 only when all pass; otherwise exit 2, same ba
 
 | Indicator | Pass when |
 |---|---|
-| `dod_ok` | `evaluate(..., run=false)` has no failing items |
-| `clock_ok` | reachable wall clock ≤ mode budget (blitz 1h, sprint 4h, standard 24h; deep/open uncapped) |
+| `dod_ok` | `evaluate(..., run=false)` has no failing items; a closed task keeps the verdict it closed with |
+| `clock_ok` | reachable wall clock ≤ deadline budget (`deadline − created`), or uncapped when no deadline is set |
 | `attention_ok` | inbox messages with `kind=decision` on this task ≤ **5** |
 | `asks_hygiene_ok` | `asks::gate_problems` is empty (no stale draft; a blocked task has a sent ask) |
 
@@ -119,18 +119,53 @@ Four **reward indicators** (exit 0 only when all pass; otherwise exit 2, same ba
 the evaluation unit the reward section above calls `R_layer`. `harness economics score --layer system`
 reads every task at that layer from the engineers on this machine — read-only, no command run — and
 holds the same four indicators for the layer as a whole: `dod_ok` when every task is `done` with no
-failing closing item, `clock_ok` when every task's reachable wall clock is inside its mode budget,
+failing closing item, `clock_ok` when every task's reachable wall clock is inside its deadline budget,
 `attention_ok` when each task is inside its decision budget, `asks_hygiene_ok` when no task has a
 stale draft or a block nobody was asked about. A layer with no task yet does not pass. Session and
 maintenance tax stay unmetered here too.
 
-Reachable wall clock (coordination not double-counted):
+#### Clock rule: the budget is the deadline, not the time left (#271)
 
 ```text
-wall_total      = now_or_closed − created
-ask_open_sum    = union of sent-ask open spans (`asks::waiting`)
+budget          = deadline − created        (no deadline: uncapped)
+judged_at       = closed | result.at | updated | created, for a closed task; else now
+wall_total      = judged_at − created
+ask_open_sum    = union of sent-ask open spans, clipped at judged_at (`asks::waiting`)
 wall_reachable  = max(0, wall_total − ask_open_sum)
+clock_ok        = budget is neither or wall_reachable ≤ budget
 ```
+
+**Which rule, and why.** Two readings were possible: pick a budget from the time mode at creation, or
+compare directly with the deadline. The score uses the deadline: the budget is `deadline − created`,
+fixed when the task is created. The old rule picked a mode from the *time left* and compared the
+*time since creation* with that mode's hours (blitz 1h, sprint 4h, standard 24h); a three-day task in
+its last half hour fell into blitz and was compared with 71 hours elapsed, so it scored `clock=FAIL`
+while still on time. A budget from the creation-time mode would have fixed that case but left `deep`
+uncapped (more than a day: a long task could never fail the clock) and has no cap for a task without
+a deadline. The deadline is the time the task was actually given, so reaching it on time or not is a
+fact that does not change while the task stays open.
+
+**Closed tasks freeze at their close moment.** A closed task (state `done` or `cancelled`, or a
+record carrying `closed`) is judged at `closed` — falling back to `result.at`, then `updated`, then
+`created`, for records written before `closed` existed. Every part of the score reads that moment: the wall span
+ends there, sent-ask spans are clipped there (an ask answered or withdrawn later does not extend
+them), the inbox is replayed up to that moment (decisions and nudges count only when said and triaged
+by then; a re-triage afterwards does not change them), and `dod_ok` is the verdict recorded at close.
+Re-scoring a closed task later returns the same score.
+
+**Reading a Score.** `Wall` carries `clock_rule` (`deadline`; older scores have
+`remaining-mode`), `budget_seconds` (`deadline − created`, null when uncapped), `judged_at` and
+`closed`. `mode` is still printed for reference (the probe line the time mode gives at the judged
+moment), but it no longer picks the budget.
+
+**Comparability and `economics diff`.** Scores written before this change used `remaining-mode` and
+carry no `clock_rule` field; they load as `remaining-mode`. Old scores are only comparable with other
+old scores under the old rule, and new scores with new scores. `diff` refuses to mix the two: when
+`before` and `after` were scored under different rules, `comparable` is false, `allow_keep` is false
+and the reason names both rules — re-score both sides with the current binary and diff again.
+`evolve keep --baseline` / `rsi adopt --baseline` use the same gate and inherit that refusal. For
+old baselines, the delta line still prints the old `remaining-mode` label; there is no silent
+upgrade.
 
 Ledger lines today: human attention (messages / decisions / nudges), coordination (draft/asked/answered
 + waiting seconds). **Session tax** is metered per round by the [round budget ledger](#round-budgets-reserve-settle-reconcile-a3-accounting),
@@ -154,7 +189,7 @@ keep:      harness evolve keep <id> … [--baseline before.json]
 | Gate | When | Rule |
 |---|---|---|
 | Task hygiene | every `evolve keep` / `rsi adopt` with a task | Refuse if `asks_hygiene_ok` or `attention_ok` fails on that task — do not grow playbooks/checks while asks are stale or the human is over the decision budget |
-| ΔScore | `evolve keep --baseline` / `rsi adopt --baseline` | Refuse if any reward indicator went true→false (`reward_regressed`) |
+| ΔScore | `evolve keep --baseline` / `rsi adopt --baseline` | Refuse if any reward indicator went true→false (`reward_regressed`), or if the two scores were taken under different clock rules (`comparable: false`) |
 | Measurement | already in evolve | Replay/settle must verify before keep (unchanged) |
 | Owner decision | evolve keep + RSI playbook/tool/config | Human still approves; RSI never auto-writes those targets |
 

@@ -102,11 +102,23 @@ fn said_here(dir: &str, project: &Project) -> bool {
 /// The log is replayed, not read: a triage event changes the message it names, and a torn line
 /// (a crash mid-append) costs only itself.
 fn replay(path: &Path) -> Vec<Message> {
+    replay_until(path, None)
+}
+
+/// [`replay`], stopping at `until`: an event dated after it is not applied, so a message reads
+/// as it stood at that moment — a triage made after a task closed does not change its record.
+fn replay_until(path: &Path, until: Option<util::Moment>) -> Vec<Message> {
     let mut messages: Vec<Message> = Vec::new();
     // Where each id sits: a log grows for as long as the engineer lives, and a search per line would
     // make reading it quadratic.
     let mut position_of: HashMap<String, usize> = HashMap::new();
     for event in util::read_jsonl(path) {
+        if let Some(until) = until {
+            let when = event.get("at").and_then(Value::as_str).unwrap_or("");
+            if !when.is_empty() && util::parse_iso(when).is_ok_and(|at| at > until) {
+                continue;
+            }
+        }
         let Some(ident) = event.get("id").and_then(Value::as_str) else {
             continue;
         };
@@ -381,6 +393,22 @@ pub fn messages(project: &Project) -> Vec<Message> {
 /// home.
 pub fn for_task_in(home: &Path, task_id: &str) -> Vec<Message> {
     replay(&home.join("inbox").join("inbox.jsonl"))
+        .into_iter()
+        .filter(|message| message.task == task_id)
+        .collect()
+}
+
+/// The messages of one project as they stood at `moment`.
+pub fn messages_as_of(project: &Project, moment: util::Moment) -> Vec<Message> {
+    replay_until(&inbox_path(), Some(moment))
+        .into_iter()
+        .filter(|message| said_here(&message.dir, project))
+        .collect()
+}
+
+/// [`for_task_in`] as it stood at `moment`.
+pub fn for_task_in_as_of(home: &Path, task_id: &str, moment: util::Moment) -> Vec<Message> {
+    replay_until(&home.join("inbox").join("inbox.jsonl"), Some(moment))
         .into_iter()
         .filter(|message| message.task == task_id)
         .collect()

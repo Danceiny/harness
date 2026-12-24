@@ -30,8 +30,7 @@ harness 会写进提示文字；后台通道有数量上限（[A8](A8-front-desk
   也会把数字填进建议的 `harness auth wait … --timeout`。
 - 等待结束时，命令返回，请求仍是待批准。没有人收到通知，之后的 hook 也不看它等了多久。
 - `presence` 判断人是 15 分钟内说过话、2 小时内说过话，还是更久。它决定能不能用 Agent 工具自带的权限弹窗，不影响等待时长。
-- `mode_wall_budget` 另有一张表（1、4、24 小时工作时间），供 `harness economics score` 打分。它按剩余时间取模式，却拿任务创建以来的时长去比。
-  一个三天的任务在最后半小时明明没有超期，也得到 `clock=FAIL`。
+- `harness economics score` 的计时项改为拿可达墙钟时间和 `deadline − created`——任务被给予的时长——比较，不再按剩余时间选预算（#271）。已关闭任务按关闭时刻评判，分数不再随时间变化；三天的任务在最后半小时打分也是按时。见[经济学](../economics.zh-CN.md#计时口径预算看截止时间不看剩余时间271)。
 
 ### 目标方案
 
@@ -78,12 +77,12 @@ harness 会写进提示文字；后台通道有数量上限（[A8](A8-front-desk
 | 拦下命令时给出等待时长 | [hooks.rs](../../rust/src/hooks.rs) | `refuse_until_answered`、`native_prompt_ok` |
 | 等待答复 | [auth.rs](../../rust/src/auth.rs) | `wait`、`withdraw` |
 | 每次提示里的时间 | [brief.rs](../../rust/src/brief.rs) | `prompt_line_for`、`announce_mode` |
-| 另一张小时表 | [economics.rs](../../rust/src/economics.rs) | `mode_wall_budget`、`clock_ok` |
+| 评分的计时口径 | [economics.rs](../../rust/src/economics.rs) | `deadline_budget`、`clock_verdict`、`clock_ok` |
 | 做法 | [time-sense.md](../../rust/data/playbooks/time-sense.md) | `harness clock` |
 
 ### 剩余工作
 
-1. 合并成一张表，项目可修改，时钟、hook 和打分共用。完成标准：各处文字里的数字都取自它，按时关闭的任务打分也是按时。
+1. 合并成一张表，项目可修改，时钟、hook 和打分共用。完成标准：各处文字里的数字都取自它。按时关闭的任务现在打分也是按时（#271）；这张表本身还没做。
 2. 处理等待结束，并考虑人在不在。完成标准：用例 2 到 4 在固定时钟下通过。
 3. 限制额外检查的用时，在 M2 的风险等级（#185）之后做。
 
@@ -114,6 +113,11 @@ harness 会写进提示文字；后台通道有数量上限（[A8](A8-front-desk
 2026-12-24 在 Linux 上，基于 `0491cb0`：`clock` 的 27 个测试、`economics` 的 25 个测试和
 `how_long_to_wait_depends_on_the_clock` 通过。用编译好的二进制和固定时钟，看到任务从 sprint 变为 blitz，等待时长从 15 分钟变为 0。
 打分错误也是这样看到的。
+
+2026-12-25，为 #271，用固定时钟：`economics` 有 30 个测试，包括三天任务在最后一小时打分为按时、超期任务计时失败、
+没有截止时间的任务无上限、已关闭任务一周后重打分分数不变。用编译好的二进制在临时 home 里，三天的任务在最后半小时打印
+`clock=ok` 和 `budget 3d (deadline - created)`，已关闭任务的分数一周后不变，`harness economics diff` 拒绝比较
+`remaining-mode` 基线和 `deadline` 分数。
 
 ### 说明不了什么
 

@@ -25,6 +25,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front
+  session's hooks that report lanes, ran `git status` in each lane's worktree, and git then briefly locks that
+  worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was
+  lost, and the lane ran the agent once more on the same task: a second paid run. harness no longer takes that
+  lock for any git command it only reads with. Agents' own commits in your checkout can no longer fail on it either.
 - **A blind seed bundle no longer hands out an answer as a diff (#16).** `harness rsi seeds --blind` bundled a task
   whose starting commit is another bundled task's fix, so diffing the two starting trees gave that fix away. It now
   holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the

@@ -1288,16 +1288,7 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     } else {
         CommandSpec::Args(command.clone())
     };
-    let meta = evidence::run_recorded(
-        &project,
-        &spec,
-        args.opt("label"),
-        &task_id,
-        timeout,
-        &artifact_refs,
-        true,
-        None,
-    )?;
+    let meta = tasks::prove(&project, &spec, args.opt("label"), &task_id, timeout, &artifact_refs)?;
     say("");
     say(&evidence::receipt(&meta));
     Ok(if (0..=255).contains(&meta.exit_code) {

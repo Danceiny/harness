@@ -317,7 +317,7 @@ pub fn run_recorded_env(
     Ok(meta)
 }
 
-fn shown_command(command: &CommandSpec) -> String {
+pub(crate) fn shown_command(command: &CommandSpec) -> String {
     match command {
         CommandSpec::Shell(line) => line.clone(),
         CommandSpec::Args(parts) => parts

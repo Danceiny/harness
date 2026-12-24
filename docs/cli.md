@@ -106,6 +106,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
 
+When the command exactly matches the project gate, `harness prove` runs it with the project time limit or a shorter requested timeout. A pass on an unchanged checkout supplies the evidence for `harness verify` and `harness done`. Run the gate directly. A wrapper that also runs other commands keeps its own evidence only.
+
 ## Authorize
 
 | Command | Who | What it does |

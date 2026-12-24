@@ -559,11 +559,19 @@ fn working_directories() -> Vec<(u32, PathBuf)> {
     out
 }
 
+/// A process, other than this one, whose working directory is in `path`.
+pub(crate) fn stood_in(path: &Path) -> Option<String> {
+    let path = util::realpath(path);
+    let me = std::process::id();
+    let found = working_directories().into_iter().find(|(pid, at)| *pid != me && at.starts_with(&path));
+    found.map(|(pid, _)| format!("process {pid} works there"))
+}
+
 /// A process, or an open task, whose work is in this worktree.
 fn lived_in(path: &Path) -> Result<Option<String>> {
     let path = util::realpath(path);
-    if let Some((pid, _)) = working_directories().into_iter().find(|(_, at)| at.starts_with(&path)) {
-        return Ok(Some(format!("process {pid} works there")));
+    if let Some(who) = stood_in(&path) {
+        return Ok(Some(who));
     }
     Ok(tasks::all_tasks()?
         .into_iter()

@@ -43,6 +43,7 @@ pub mod hooks;
 pub mod inbox;
 pub mod integrations;
 pub mod journal;
+pub mod lanes;
 pub mod layerfs;
 pub mod leases;
 pub mod levels;

@@ -563,6 +563,34 @@ agent on the task in hand, checks the Definition of Done when the agent stops, a
 open items until the task is done, blocked, or the iteration and time budgets are spent — then it marks the
 task `stalled` and notifies the human.
 
+### Lanes: several tasks in the background
+
+One session can keep talking to you while other tasks are worked on:
+
+```sh
+harness task new "Export as CSV" --no-focus --check "exports :: make test-export"
+harness lane start T-export T-retry     # a worktree, a branch and a headless agent for each
+harness lane list                       # how each stands
+harness lane wait                       # returns when one has something to tell; run it in the background
+harness lane stop T-retry               # ends the worker, keeps its work
+```
+
+- **Apart.** Each lane has a worktree on its own branch, in `<repository>-lanes/` beside the checkout, and its own
+  agent sessions and handoff. It starts from the last commit: what is not committed here is not in it.
+- **Limited.** The task's time mode sets how many work at once: 2 without a deadline, 4 beyond a day, otherwise 3
+  (`[lanes] most` in the [configuration](configuration.md#engineertoml) fixes the number). Elevated machine
+  pressure takes one away, critical pressure starts none. The rest queue, and `harness lane list` says why.
+- **Reported from the record.** The next prompt or session start in the checkout says once what became of each lane:
+  done, not done, blocked, interrupted, or a question that waits. *Done* means that the task was closed and its
+  Definition of Done passed again on the final tree; a worker's word changes nothing.
+- **Continued.** A lane whose process died is shown as interrupted. `harness lane start` goes on in the same worktree,
+  from the handoff.
+- **Merged by you or the front session.** harness merges nothing. It names files that more than one lane changed.
+  The worktree of a finished lane is given back and its branch stays; one with uncommitted work is kept.
+
+When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
+([integrations](integrations.md#orca-and-cc-switch--coexist)).
+
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.
 

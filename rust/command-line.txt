@@ -97,6 +97,12 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+lane	
+lane list	--all --json -a
+lane run	
+lane start	--max-iterations --role --time-limit -r
+lane stop	--all -a
+lane wait	--timeout
 lease	
 lease add	--cleanup --env --note --task --ttl -t
 lease list	--all -a

@@ -163,7 +163,7 @@ fn is_executable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn which(program: &str) -> Option<PathBuf> {
+pub(crate) fn which(program: &str) -> Option<PathBuf> {
     if program.contains('/') {
         let path = PathBuf::from(program);
         return is_executable(&path).then_some(path);
@@ -228,7 +228,7 @@ pub fn runner_argv(agent: &str, model: &str, prompt: &str) -> Result<Vec<String>
 // --- prompts -------------------------------------------------------------------------------------------
 
 /// The times of a task, exactly as the record carries them.
-fn times_of(task: &Task) -> clock::Times<'_> {
+pub(crate) fn times_of(task: &Task) -> clock::Times<'_> {
     clock::Times {
         started: task.started.as_deref(),
         created: Some(task.created.as_str()),
@@ -348,6 +348,15 @@ pub fn continue_prompt(
                     .to_string(),
             );
         }
+    }
+    if let Some(lane) = crate::lanes::of(&task.id)? {
+        lines.push(String::new());
+        lines.push(format!(
+            "This checkout is yours alone, on branch {}. Commit your work there before `harness done`: what is not \
+             committed is not handed over. Do not push, merge, switch branches or take up another task; the \
+             session that started you merges.",
+            lane.branch
+        ));
     }
     lines.extend([
         String::new(),

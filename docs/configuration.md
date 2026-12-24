@@ -171,6 +171,11 @@ auto_reclaim = true          # give back processes, containers and worktrees onc
 disk_percent = 90            # say so once when a disk harness works on is this full; 0 never does
 load_per_core = 2.0          # the same for the five-minute load per core
 
+# --- lanes: tasks worked on in the background --------------------------------------------------
+[lanes]
+most = 0                     # how many work at once on this machine; 0 goes by the time mode of the task
+orca = true                  # let Orca make the worktree and show the lane, when the front session runs in Orca
+
 # --- updates -----------------------------------------------------------------------------------
 [update]
 auto = true                  # false on any engineer of this machine stops it for the one binary they share

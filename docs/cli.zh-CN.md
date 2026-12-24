@@ -145,6 +145,10 @@ harness [-C <dir>] <command> [<args>]
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
+| `harness lane start` | 在后台做任务，每个任务一个工作树；超出上限的排队 |
+| `harness lane list` | 按任务记录和检查结果列出每条通道的状态；`--all` 列出所有检出，`--json` |
+| `harness lane wait` | 有通道需要汇报时返回 |
+| `harness lane stop` | 结束通道，保留它的工作 |
 | `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿 |
 
 ## 记忆

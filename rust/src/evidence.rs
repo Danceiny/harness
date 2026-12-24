@@ -650,10 +650,16 @@ fn pump(
     stream: bool,
 ) -> io::Result<(i32, bool)> {
     let mut timed_out = false;
-    let read = pump_loop(child, read_fd, log, deadline, stream, &mut timed_out);
+    let mut redactor = crate::secrets::Redactor::inherited();
+    let read = pump_loop(child, read_fd, log, deadline, stream, &mut timed_out, &mut redactor);
+    let rest = redactor.finish();
     // `finally`: give the child ten seconds, then take the whole group down.
     let code = collect(child);
     read?;
+    log.write_all(&rest)?;
+    if stream {
+        echo(&rest);
+    }
     if timed_out {
         log.write_all(b"\nharness: timed out; the process group was terminated\n")?;
         return Ok((124, true));
@@ -668,6 +674,7 @@ fn pump_loop(
     deadline: Option<Instant>,
     stream: bool,
     timed_out: &mut bool,
+    redactor: &mut crate::secrets::Redactor,
 ) -> io::Result<()> {
     let mut buffer = [0u8; 65536];
     set_nonblocking(read_fd);
@@ -700,10 +707,10 @@ fn pump_loop(
             // SAFETY: read_fd is an open pipe the poll said was readable; it is set non-blocking.
             let got = unsafe { libc::read(read_fd, buffer.as_mut_ptr().cast(), buffer.len()) };
             if got > 0 {
-                let chunk = &buffer[..got as usize];
-                log.write_all(chunk)?;
+                let chunk = redactor.push(&buffer[..got as usize]);
+                log.write_all(&chunk)?;
                 if stream {
-                    echo(chunk);
+                    echo(&chunk);
                 }
             } else if got == 0 {
                 return Ok(()); // end of the pipe: the command is done writing
@@ -716,7 +723,7 @@ fn pump_loop(
             }
         } else if child.try_wait().map(|gone| gone.is_some()).unwrap_or(true) {
             // The command ended; anything a stray grandchild still holds open is not worth waiting for.
-            let rest = drain(read_fd);
+            let rest = redactor.push(&drain(read_fd));
             if !rest.is_empty() {
                 log.write_all(&rest)?;
                 if stream {

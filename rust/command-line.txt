@@ -85,6 +85,7 @@ formal
 formal check	
 formal init	
 gc	--all --auto --dry-run --release-all --task -a -t
+growth	--days --gaps --layer --out
 handoff	--check --json --path --task -t
 hook	--agent
 inbox	
@@ -153,6 +154,11 @@ rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
+secret	
+secret check	
+secret list	--json
+secret revoke	
+secret run	--commands --for --from --task --use -t
 self	--short
 setup	--as --bio --focus --force --id --language --name --role
 sync	--no-push --task -t

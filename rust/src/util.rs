@@ -846,7 +846,7 @@ fn drain(mut stream: Option<impl Read>) -> Vec<u8> {
     bytes
 }
 
-fn exit_code(status: &std::process::ExitStatus) -> i32 {
+pub(crate) fn exit_code(status: &std::process::ExitStatus) -> i32 {
     match (status.code(), signal_of(status)) {
         (Some(code), _) => code,
         (None, Some(signal)) => -signal,

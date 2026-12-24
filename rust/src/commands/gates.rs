@@ -189,7 +189,7 @@ fn source_root() -> PathBuf {
 }
 
 /// `HARNESS_SESSION`, as the Python read it for every request it filed.
-fn session() -> String {
+pub(crate) fn session() -> String {
     std::env::var("HARNESS_SESSION").unwrap_or_default()
 }
 
@@ -581,7 +581,7 @@ fn plan_help(request: &Value) {
     say(&format!("  {}", crate::hooks::plan_command(&text_of(request, "id"))));
 }
 
-fn approval_help(request: &Value) {
+pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
     }
@@ -1971,6 +1971,21 @@ pub fn cmd_lesson_rm(args: &Args) -> Result<i32> {
 }
 
 // --- retro ---------------------------------------------------------------------------------------
+
+pub fn cmd_growth(args: &Args) -> Result<i32> {
+    let days = args.number("days").unwrap_or(180.0) as i64;
+    let page = if args.flag("gaps") || !args.opt("layer").is_empty() {
+        crate::growth::gaps(days, args.opt("layer"))?
+    } else {
+        crate::growth::draft(days)?
+    };
+    if args.opt("out").is_empty() {
+        say(&page);
+    } else {
+        say(&format!("Written to {}, readable by you alone.", crate::growth::write(args.opt("out"), &page)?.display()));
+    }
+    Ok(EXIT_OK)
+}
 
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
@@ -3384,6 +3399,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "x" => cmd_x,
         "report" => cmd_report,
         "retro" => cmd_retro,
+        "growth" => cmd_growth,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

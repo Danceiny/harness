@@ -35,7 +35,7 @@ fn shared(one: &[String], other: &[String]) -> Option<String> {
     one.iter().find(|path| fundamentals::is_product_code(path) && known.contains(path)).cloned()
 }
 
-fn is_work(task: &Task) -> bool {
+pub fn is_work(task: &Task) -> bool {
     ![WATCH, DEBT, IMPROVE].iter().any(|start| task.title.starts_with(start)) && task.state != "cancelled"
 }
 
@@ -76,7 +76,7 @@ pub fn origins(task: &Task, others: &[Task]) -> Vec<String> {
 }
 
 /// Repairs made after a task closed that belong to it, or touch the same code.
-fn repairs(task: &Task, others: &[Task]) -> Vec<String> {
+pub fn repairs(task: &Task, others: &[Task]) -> Vec<String> {
     let Some(closed) = task.closed.as_deref().and_then(moment) else { return Vec::new() };
     let files = files_of(task);
     let mut found: Vec<(&Task, String)> = others

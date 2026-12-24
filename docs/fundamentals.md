@@ -193,6 +193,30 @@ closed before this version did not record their files, so only a stated relation
 `harness task improve` leaves a task with an owner and a date. An overdue one shows on the board and in the look back.
 An incident needs one, or another dated task that owns the cause.
 
+## What you did, for you alone
+
+```sh
+harness growth                       # a draft from the last 180 days
+harness growth --gaps --layer P7     # what the record does not show yet
+harness growth --out ~/half-year.md
+```
+
+`harness growth` turns the record into a draft for a review or a promotion. For each piece of work it gives the
+problem, who decided what, what was done, what came of it, repairs since and lessons. Every line ends with the task,
+question, run or lesson that holds it. What nobody recorded is listed as not recorded: a missing result stays
+missing. Everyday work is only counted. An evidence log deleted by age is marked, so set `[retention] evidence_days`
+before you need it.
+
+`--gaps` holds the record against a layer, by default the one above what you own. It names each kind of experience
+that is on record, with the latest tasks, and each that is not. It gives no score and no percentage. Not on record can
+mean done and not written down.
+
+- It reads your own tasks in your own home. There is no option for somebody else's, and nothing sends it anywhere.
+  Whoever can read your files can still read the record.
+- `--out` writes a file only you can read, and refuses a place inside a git repository.
+- The record cannot tell your work from an agent's or a colleague's. Say yourself what was yours, and read the draft
+  for names and figures that may not leave the team.
+
 ## During an incident
 
 ```sh

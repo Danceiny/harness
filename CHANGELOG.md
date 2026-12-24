@@ -52,6 +52,9 @@ All notable changes to this project are recorded here. The format follows
   reused only for the same tree, files git ignores included. Nothing is installed in the Sandbox
   (→ [Verify a Commit](docs/integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox)). In a Workspace
   mounted on this computer, plain `harness verify` now also runs again when an ignored file changed.
+- **Every requirement of the design brief has its own page.** Each of the 36 states its design, what enforces it and
+  where, what is left and how it is evaluated ([design brief](docs/design-brief.md)). The brief was read against the
+  code again: 10 requirements are built, 23 partial, 3 only advice. A test holds rows, pages and named code together.
 
 ### Changed
 

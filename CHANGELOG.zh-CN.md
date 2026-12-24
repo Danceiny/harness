@@ -16,6 +16,8 @@
 - **被改过的证据不再算通过（#181）。** 每次运行的日志、元数据和产物都会计算摘要，并串成链。文件有变化时，`harness evidence show` 指出是哪个并以 2 退出，`harness dod check` 和 `harness done` 重新运行该检查，引用这次运行的确认或完成声明会被拒绝。旧记录显示为未校验，照常可用。没能保存的产物会列出原因，不再悄悄消失。能写证据目录的人仍可以重建整条链；要能看出这种情况，需要把封印贴到别处（→ [架构](docs/architecture.zh-CN.md#证据用链式摘要封存)）。
 - **工作跟随 LayerFS 分支，不跟随挂载路径。** 在本机挂载的 LayerFS Workspace 里，批准和已接受的契约覆盖整个 LayerFS 项目；分支换到别处挂载，手头任务仍跟着它。harness 识别不了的 Workspace，契约要等你批准。已在 Linux 上用 LayerFS 2.0.0 实际跑过；macOS 未测试（→ [LayerFS](docs/integrations.zh-CN.md#layerfs--工作区身份)）。
 - **验证一个 LayerFS Commit，本机或 Sandbox 都可以。** `harness verify --workspace <sandbox>:<name>` 在那个 Workspace 里运行项目门禁，记录 Commit、root、契约摘要和运行环境。只有文件树完全相同（包括 git 忽略的文件）才复用通过的结果。Sandbox 里不需要安装任何东西（→ [验证一个 Commit](docs/integrations.zh-CN.md#验证一个-commit本机或-sandbox)）。在本机挂载的 Workspace 里，普通的 `harness verify` 现在也会在被忽略的文件变化后重新运行。
+- **设计纲要的每条需求都有自己的文档。** 36 条需求各自写明设计、由哪段代码强制、还剩什么、怎么评测（[设计纲要](docs/design-brief.zh-CN.md)）。
+  纲要已对照代码重新核对：已建成 10 条，部分建成 23 条，只有建议 3 条。由测试保证纲要、文档和点名的代码一致。
 
 ### Changed
 

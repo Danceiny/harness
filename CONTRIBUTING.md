@@ -49,6 +49,10 @@ command line (`rust/command-line.txt`, written from the grammar by `cargo test -
 --ignored`) with those options, that links between documents resolve, and that shipped text contains no
 machine-specific paths. If you rename a command, the test tells you where it is mentioned.
 
+Each requirement of the [design brief](docs/design-brief.md) has a page in `docs/requirements/`, in both languages. A change
+that moves a requirement updates its row, the counts and its page in the same pull request. The test holds the
+three together, wants an issue on every row that is not built, and checks that the code a page names exists.
+
 ## Making a change
 
 - Open an issue first for anything that changes behaviour people rely on.

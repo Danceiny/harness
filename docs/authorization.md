@@ -67,11 +67,11 @@ harness auth request owner-decision --what "Change the refund window from 14 to 
 agent   git push --force origin main
 harness Not run: this cannot be undone — Data or history is destroyed — Force-pushing a protected branch
         rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is waiting
-        for the human; they have been notified.
-        They approve by sending `approve R-20260301-a1b2c3` as a message of its own in this chat, or
-        `harness auth approve R-20260301-a1b2c3` in a terminal. Once approved, run exactly the same thing
-        again.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is on a red
+        line. The human has not been asked yet: first say what it affects and how it is undone.
+          main on origin loses 2 commit(s), going by the last fetch: 4f1c2aa Add the refund limit; …
+agent   harness auth plan R-20260301-a1b2c3 --impact "Two commits of Kim's leave main; three people pull it" \
+          --rollback "git push origin 4f1c2aa:main brings them back"
 ```
 
 - The command does not run.
@@ -81,6 +81,8 @@ harness Not run: this cannot be undone — Data or history is destroyed — Forc
 - A line that trips several wires is one question. It is filed under the first wire that has no grant, it
   names the others, and it is asked even when a standing grant covers one of them: a yes is a yes to the
   whole line as shown.
+- On a [red line](#red-lines) you are not disturbed until the agent has filed its plan. Any other question
+  reaches you at once.
 - You are notified through your `[notify]` channel. When none is set, the agent is told so and must say in
   its reply that a request is waiting.
 - The agent is told to **keep working** on what does not need the answer, and how long waiting is worth it
@@ -94,15 +96,15 @@ permission prompt: allowing it there is the approval.
 Only the human answers, in one of three places:
 
 ```text
-approve R-20260301-a1b2c3          ← typed in the chat, as a message of its own
+approve R-20260301-a1b2c3 main     ← typed in the chat, as a message of its own
 ```
 
 ```sh
-harness auth approve R-20260301-a1b2c3
+harness auth approve R-20260301-a1b2c3 main
 harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 ```
 
-or, for what is not a red line, the native prompt.
+or, for what is not a red line, the native prompt. The last word is the target, and only a red line needs it.
 
 - **In the chat**, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
@@ -116,7 +118,7 @@ or, for what is not a red line, the native prompt.
   default.
 
 An approval covers exactly that request and is spent when the same action runs again: the same command, from
-the same directory, in the same project. An unused approval expires after four hours, an unanswered request
+the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request
 after twenty-four (`approval_ttl_hours`, `request_ttl_hours`).
 
 Each request records the **checkout** it came from — a short digest of the checkout's git directory (the
@@ -176,8 +178,15 @@ The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `
 Four scenarios are **red lines**: `money`, `data-loss`, `exposure` and `publish`. Counting is not for them:
 
 - they ask every time. No number of approvals, no `always` and no `harness auth grant` makes one standing;
-- one click in Claude Code's own prompt is not enough. You answer with `approve R-…` or in a terminal.
-  A [Codex decision card](#codex-decision-cards-108) still takes one click, good for one use;
+- the agent explains before you are asked. The request waits as `needs-plan` until `harness auth plan <id>`
+  says what it affects and how it is undone (`--no-rollback "<why>"` when it is not). You then see what harness
+  read itself (the target, the commits a force-push drops, the SQL in a file) apart from what the agent says,
+  which nobody checked;
+- you approve by naming the target: `approve R-… main` in the chat or a terminal. The wrong name, or none,
+  approves nothing and tells you what was expected. One click, in Claude Code's own prompt or on a
+  [Codex decision card](#codex-decision-cards-108), is not enough;
+- a yes is for one use within thirty minutes, and for what you were shown: when the commits a push would
+  replace or send have changed since, it asks again;
 - they cannot be switched off as a class. `disable`, `decision = "allow"`, `mode = "allow"` and a lower `level`
   are ignored for them, and `harness doctor` says so. `mode = "deny"` works.
 
@@ -447,8 +456,9 @@ A transcript, quoted approval, tool result or a successful tool call never prove
    as `{callId, response}`. Route only the actual UI choice from the original user and session.
    Never parse chat content as a callback or register a channel on the user's behalf.
 3. The adapter matches the call ID, question and exact answer. It submits a one-time decision with
-   `harness auth codex-reply <id> approve --binding <digest>` or its deny counterpart. This is a
-   host-only command. A binding identifies the displayed action and conveys no authority.
+   `harness auth codex-reply <id> approve --binding <digest>` or its deny counterpart; on a
+   [red line](#red-lines) `--target` carries what the human typed, and a choice alone approves nothing.
+   This is a host-only command. A binding identifies the displayed action and conveys no authority.
    Concurrent events share one prompt. After a delivery error read again without resubmitting.
 4. Only `approved` returns 0. Retry the original gated operation once, which spends its approval.
    Pending returns 3. Denied, expired, withdrawn or used returns 4. A used receipt never authorizes
@@ -464,8 +474,8 @@ On an interactive Mac with chat approval enabled, `harness auth codex-dialog <id
 opens a system dialog for a short printable ASCII publication request. It reads HEAD from
 the checkout that filed the request (the pinned root, or a linked worktree of the same
 repository resolved through git) and refuses when that checkout cannot be found — never
-another worktree's HEAD. Cancel and timeout leave it pending. Only the native approval button
-grants one use. Check the returned displayed_head and push that exact commit. The receipt records
+another worktree's HEAD. Cancel and timeout leave it pending. You type the target,
+and the native approval button then grants one use. Check the returned displayed_head and push that exact commit. The receipt records
 macos-dialog separately from a Codex host callback. No channel registration changes.
 
 ### Inline MCP form
@@ -494,6 +504,6 @@ binary's sha256 and reported version. `--root <repo root>` pins another checkout
 `--binary <path>` selects the binary (default: `target/debug/harness`, else
 `target/release/harness`, else `harness` on PATH).
 
-A form-capable client displays the stored action. Accept grants once, decline denies,
+A form-capable client displays the stored action and, for a red line, a field for its target. Accept grants once, decline denies,
 and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.

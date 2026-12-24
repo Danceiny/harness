@@ -373,7 +373,7 @@ fn untriaged_line(project: &Project) -> Option<String> {
 /// Approval IDs belong with the task even when it already exceeds the soft budget.
 /// If the list alone outgrows the budget, keep the first ID and flag every omission.
 fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> {
-    let pending = auth::pending(Some(project))?;
+    let pending = auth::unanswered(Some(project))?;
     if pending.is_empty() {
         return Ok(None);
     }
@@ -384,6 +384,11 @@ fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> 
             let id = r["id"].as_str().unwrap_or_default();
             let scenario = r["scenario"].as_str().unwrap_or_default();
             let what = util::one_line(r["what"].as_str().unwrap_or_default(), 72);
+            let scenario = if r["state"] == auth::NEEDS_PLAN {
+                format!("{scenario}, needs your `harness auth plan`")
+            } else {
+                scenario.to_string()
+            };
             if what.is_empty() {
                 format!("{scenario} ({id})")
             } else {
@@ -1151,7 +1156,7 @@ pub fn must_have_problems(project: &Project, task: Option<&Task>, text: &str) ->
             }
         }
     }
-    for request in auth::pending(Some(project))? {
+    for request in auth::unanswered(Some(project))? {
         let id = request.get("id").and_then(Value::as_str).unwrap_or("");
         if !id.is_empty() && !text.contains(id) {
             missing.push(format!("authorization (pending approval {id})"));
@@ -1431,13 +1436,13 @@ pub fn board(project: &Project) -> Result<String> {
             .unwrap_or(moment);
         let asked = util::human_delta(moment.signed_duration_since(created));
         waiting.push(format!(
-            "  {} ({}) {}/{} (asked {} ago) — approve: `harness auth approve {}`",
+            "  {} ({}) {}/{} (asked {} ago) — approve: `harness auth {}`",
             util::one_line(request["what"].as_str().unwrap_or("Unknown action"), 70),
             request["id"].as_str().unwrap_or_default(),
             request["scenario"].as_str().unwrap_or_default(),
             request["scope"].as_str().unwrap_or_default(),
             asked,
-            request.get("id").and_then(Value::as_str).unwrap_or("")
+            auth::answer_for(&request)
         ));
     }
     for message in inbox::untriaged(project, None) {
@@ -2363,7 +2368,10 @@ mod tests {
             default.contains("Waiting: approvals pending: Publish the release notes (R-"),
             "{default}"
         );
-        assert!(default.contains("[publish]"), "{default}");
+        assert!(
+            default.contains("[publish, needs your `harness auth plan`]"),
+            "{default}"
+        );
         assert!(must_have_problems(&project, task, &default)
             .unwrap()
             .is_empty());
@@ -2387,7 +2395,7 @@ mod tests {
         for i in 1..=5 {
             request_approval(&project, &format!("release-{i}"));
         }
-        let pending = auth::pending(Some(&project)).unwrap();
+        let pending = auth::unanswered(Some(&project)).unwrap();
         assert_eq!(pending.len(), 6);
         inbox::add(&project, "Please check the release", "S1", "prompt").unwrap();
         for source in ["startup", "resume", "compact"] {
@@ -2411,7 +2419,7 @@ mod tests {
         for request in &pending {
             assert!(!clear.contains(request["id"].as_str().unwrap()), "{clear}");
         }
-        assert_eq!(auth::pending(Some(&other)).unwrap().len(), 1);
+        assert_eq!(auth::unanswered(Some(&other)).unwrap().len(), 1);
     }
 
     #[test]

@@ -161,7 +161,7 @@ Two things to know:
 - Codex reviews hooks before it runs them: open Codex, run `/hooks`, and trust the harness entries — again
   after each `harness integrate codex`, because trust is tied to the file's content.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
-  answer with `approve <id>` in the chat or `harness auth approve <id>`.
+  answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
 
 **Verified:** the hook dialect with the Codex event shapes, in the test suite. **Not verified:** a live Codex
 session end to end. Treat it as built to the published contract until you have seen it work on your machine;

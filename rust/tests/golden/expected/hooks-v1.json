@@ -328,11 +328,11 @@
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         }
       ],
       "after": {
-        "$ROOT/engineer/auth.json": "{\n  \"requests\": {\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"git push --force origin main\",\n      \"command\": \"git push --force origin main\",\n      \"fingerprint\": \"d20c97f7d0825f2f\",\n      \"rule\": \"data-loss.git-force-push-protected\",\n      \"reason\": \"Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\",\n      \"level\": \"red\",\n      \"origin\": \"tripwire\",\n      \"state\": \"pending\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"\",\n      \"via\": \"\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"t1\",\n      \"notified\": false\n    }\n  },\n  \"streaks\": {},\n  \"grants\": [],\n  \"agents\": []\n}\n"
+        "$ROOT/engineer/auth.json": "{\n  \"requests\": {\n    \"<ID:R>\": {\n      \"id\": \"<ID:R>\",\n      \"scenario\": \"data-loss\",\n      \"scope\": \"protected-branch:main#<FP>\",\n      \"project\": \"demo@<PLACE>\",\n      \"checkout\": \"<CHECKOUT>\",\n      \"task\": \"\",\n      \"what\": \"git push --force origin main\",\n      \"command\": \"git push --force origin main\",\n      \"fingerprint\": \"b50c949c85c4d326\",\n      \"rule\": \"data-loss.git-force-push-protected\",\n      \"reason\": \"Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\",\n      \"level\": \"red\",\n      \"origin\": \"tripwire\",\n      \"state\": \"needs-plan\",\n      \"created\": \"2026-12-18T10:00:00Z\",\n      \"decided\": \"\",\n      \"via\": \"\",\n      \"once\": false,\n      \"session\": \"S1\",\n      \"tool_use_id\": \"t1\",\n      \"notified\": false,\n      \"facts\": [\n        \"main on origin: no commit is lost, going by the last fetch\"\n      ]\n    }\n  },\n  \"streaks\": {},\n  \"grants\": [],\n  \"agents\": []\n}\n"
       }
     },
     "hooks-v1/pre-tool-same-action-one-request": {
@@ -340,20 +340,26 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
+          "exit": 3,
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "err": ""
+        },
+        {
+          "step": 4,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R> main` as a message of its own in this chat, or `harness auth approve <ID:R> main` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         }
       ],
       "after": {}
@@ -409,7 +415,7 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
@@ -422,7 +428,7 @@
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         }
       ],
       "after": {}
@@ -432,7 +438,7 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
@@ -445,7 +451,7 @@
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         }
       ],
       "after": {}
@@ -516,23 +522,35 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
-          "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>: you may now do it (once) \u2014 run the same thing again.\n",
+          "exit": 3,
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": ""
         },
         {
           "step": 4,
+          "exit": 0,
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] request <ID:R> is on a red line: approve it by naming what it is about, `approve <ID:R> main` \u2014 nothing changed.\n[harness] Waiting for the human's approval: <ID:R> (data-loss: git push --force origin main).\n",
+          "err": ""
+        },
+        {
+          "step": 5,
+          "exit": 0,
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>: you may now do it (once, within 30 minutes) \u2014 run the same thing again.\n",
+          "err": ""
+        },
+        {
+          "step": 6,
           "exit": 0,
           "out": "",
           "err": ""
@@ -568,26 +586,32 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
+          "exit": 3,
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "err": ""
+        },
+        {
+          "step": 4,
           "exit": 0,
           "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human denied <ID:R>: do not do it; take another route.\n",
           "err": ""
         },
         {
-          "step": 4,
+          "step": 5,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         }
       ],
       "after": {}
@@ -597,23 +621,29 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
+          "exit": 3,
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "err": ""
+        },
+        {
+          "step": 4,
           "exit": 0,
           "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] A line in that message looks like an authorization answer, but an answer counts only as a message of its own. Nothing changed: ask the human to send `approve <request id>` (or `deny ...`) alone.\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`\n[harness] Waiting for the human's approval: <ID:R> (data-loss: git push --force origin main).\n",
           "err": ""
         },
         {
-          "step": 4,
+          "step": 5,
           "exit": 0,
           "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] A line in that message looks like an authorization answer, but an answer counts only as a message of its own. Nothing changed: ask the human to send `approve <request id>` (or `deny ...`) alone.\n[harness] This message is M-2; still untriaged from before: M-1. Say what each is before you finish: `harness inbox triage M-1 M-2 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-2 --due <when> --dod \"<acceptance>\"`\n[harness] Waiting for the human's approval: <ID:R> (data-loss: git push --force origin main).\n",
           "err": ""
@@ -626,17 +656,23 @@
         {
           "step": 0,
           "exit": 0,
-          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in .harness/tasks and are committed with the code, so any agent or machine can continue\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
           "err": ""
         },
         {
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
+          "exit": 3,
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "err": ""
+        },
+        {
+          "step": 4,
           "exit": 0,
           "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] Chat approval is switched off for this engineer: the human answers with `harness auth approve <id>` in their own terminal.\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-1 --due <when> --dod \"<acceptance>\"`\n[harness] Waiting for the human's approval: <ID:R> (data-loss: git push --force origin main).\n",
           "err": ""
@@ -1151,7 +1187,7 @@
           "step": 3,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         }
       ],
       "after": {}
@@ -1168,10 +1204,16 @@
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is on a red line. The human has not been asked yet: first say what it affects and how it is undone.\n  main on origin: no commit is lost, going by the last fetch\n  harness auth plan <ID:R> --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")\nLook before you write it: the human reads your words next to what harness read itself.\nIf a route that can be undone gets the task done, take it instead: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
+          "exit": 3,
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "err": ""
+        },
+        {
+          "step": 4,
           "exit": 0,
           "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] request <ID:R> is on a red line: it is approved one at a time and never becomes standing. Approve it without `always` \u2014 nothing changed.\n[harness] Waiting for the human's approval: <ID:R> (data-loss: git push --force origin main).\n",
           "err": ""

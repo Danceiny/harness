@@ -1016,24 +1016,32 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
         }
         None => {
             let here = auth::project_key(run.project.as_ref());
-            for (request_id, approve, mode) in &decisions {
-                let outcome = auth::decide(
+            for answer in &decisions {
+                let (request_id, approve) = (&answer.id, answer.yes);
+                let outcome = auth::decide_checked(
                     request_id,
-                    *approve,
+                    approve,
                     "chat",
-                    mode == "once",
+                    answer.mode == "once",
                     "",
-                    mode == "always",
+                    answer.mode == "always",
                     &here,
+                    &answer.named,
+                    None,
                 );
                 match outcome {
                     Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
                     Ok(outcome) => {
-                        if *approve {
+                        if approve {
                             let mut note = format!(
-                                "The human approved {}: you may now do it (once) — run the \
+                                "The human approved {}: you may now do it (once{}) — run the \
                                  same thing again.",
-                                request_id
+                                request_id,
+                                if auth::red(&outcome.request) {
+                                    ", within 30 minutes"
+                                } else {
+                                    ""
+                                }
                             );
                             if let Some(grant_id) =
                                 outcome.grant.get("id").and_then(Value::as_str)
@@ -1372,6 +1380,14 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     refuse_until_answered(run, &decision, task.as_ref())
 }
 
+/// How an agent files the plan of a red line.
+pub fn plan_command(ident: &str) -> String {
+    format!(
+        "harness auth plan {} --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")",
+        ident
+    )
+}
+
 /// The call does not run now: say which request waits, who was told, and what to do meanwhile.
 fn refuse_until_answered(
     run: &mut Run,
@@ -1383,6 +1399,35 @@ fn refuse_until_answered(
     ));
     let request = &decision.request;
     let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    if request.get("state").and_then(Value::as_str) == Some(auth::NEEDS_PLAN) {
+        let mut lines = vec![
+            format!(
+                "{} Not run: {}{}.",
+                MARK,
+                lead_of(decision),
+                decision.reason.trim_end_matches(['.', ' '])
+            ),
+            format!(
+                "Request {} (scenario {}, scope {}) is on a red line. The human has not been asked yet: \
+                 first say what it affects and how it is undone.",
+                ident, decision.scenario, decision.scope
+            ),
+        ];
+        lines.extend(decision.facts.iter().map(|fact| format!("  {}", fact)));
+        lines.extend([
+            format!("  {}", plan_command(ident)),
+            "Look before you write it: the human reads your words next to what harness read itself."
+                .to_string(),
+            format!(
+                "If a route that can be undone gets the task done, take it instead: \
+                 `harness auth withdraw {} --why \"<what you did instead>\"`.",
+                ident
+            ),
+            "Do not rephrase the command to get around this.".to_string(),
+        ]);
+        run.refuse(&lines.join("\n"));
+        return Ok(());
+    }
     let told = if truthy(request.get("notified")) {
         "they have been notified".to_string()
     } else {
@@ -1412,10 +1457,11 @@ fn refuse_until_answered(
                 ident, decision.scenario, decision.scope, told
             ),
             format!(
-                "They approve by sending `approve {}` as a message of its own in this chat, or \
-             `harness auth approve {}` in a terminal. Once approved, run exactly the same thing \
+                "They approve by sending `{}` as a message of its own in this chat, or \
+             `harness auth {}` in a terminal. Once approved, run exactly the same thing \
              again.",
-                ident, ident
+                auth::answer_for(request),
+                auth::answer_for(request)
             ),
             format!(
                 "Meanwhile continue with work that does not need it. {}",
@@ -2604,7 +2650,7 @@ fn pre_compact(run: &mut Run) -> Result<()> {
             waiting.join(", ")
         ));
     }
-    let asked: Vec<String> = auth::pending(Some(project))?
+    let asked: Vec<String> = auth::unanswered(Some(project))?
         .into_iter()
         .filter_map(|request| request.get("id").and_then(Value::as_str).map(String::from))
         .collect();
@@ -3055,12 +3101,19 @@ mod tests {
     }
 
     fn request_id() -> String {
-        auth::pending(None)
+        auth::unanswered(None)
             .expect("the ledger reads")
             .first()
             .and_then(|request| request.get("id").and_then(Value::as_str))
             .unwrap_or("")
             .to_string()
+    }
+
+    /// The same, once the agent has said what it affects: now it is in front of the human.
+    fn planned_id() -> String {
+        let ident = request_id();
+        auth::plan_if_needed(&ident);
+        ident
     }
 
     // --- staying out of the way --------------------------------------------------------------------------
@@ -3479,8 +3532,8 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
-        world.hook("prompt", json!({"prompt": format!("approve {}", request)}));
+        let request = planned_id();
+        world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
         let project = Project::new(world.repo());
         let message = inbox::messages(&project).last().cloned().expect("logged");
         assert_eq!(message.kind, "decision");
@@ -3501,7 +3554,7 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
+        let request = planned_id();
         let said = world.hook(
             "prompt",
             json!({"prompt": format!("approve {}\nand after that also rename the service", request)}),
@@ -3526,7 +3579,7 @@ mod tests {
             "codex",
             &[],
         );
-        let request = request_id();
+        let request = planned_id();
         for sentence in [
             format!("do not approve {}", request),
             format!("should I approve {}?", request),
@@ -3534,6 +3587,7 @@ mod tests {
             format!("I will not say yes {}", request),
             format!("the agent wrote: approve {}", request),
             format!("> approve {}", request),
+            format!("approve {} main only if the tests pass", request),
             format!("approve {} and also the next one", request),
         ] {
             world.hook("prompt", json!({"prompt": sentence}));
@@ -4859,19 +4913,23 @@ mod tests {
     #[test]
     fn a_tool_without_native_prompts_gets_a_refusal_it_can_act_on() {
         let mut world = world();
-        let outcome = world.hook_as(
-            "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
-            "codex",
-            &[],
-        );
-        assert_eq!(outcome.code, 2);
+        let push = json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"});
+        let first = world.hook_as("pre-tool", push.clone(), "codex", &[]);
         let request = request_id();
+        let plan = format!("harness auth plan {} --impact", request);
+        let approve = format!("approve {} main", request);
+        // A red line is explained before anybody is asked, and then approved by naming its target.
+        let second = {
+            auth::plan_if_needed(&request);
+            world.hook_as("pre-tool", push, "codex", &[])
+        };
+        for (outcome, step) in [(&first, &plan), (&second, &approve)] {
+        assert_eq!(outcome.code, 2);
         for expected in [
             "Not run",
             "cannot be undone",
             &request,
-            &format!("approve {}", request),
+            step,
             "data-loss",
             "Do not rephrase the command",
         ] {
@@ -4882,6 +4940,8 @@ mod tests {
                 outcome.stderr
             );
         }
+        }
+        assert!(!first.stderr.contains(&approve), "{}", first.stderr);
     }
 
     #[test]
@@ -4890,7 +4950,7 @@ mod tests {
         world.make_task("Hotfix", "30m", &[], &[]);
         let blitz = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s hi boss@example.com"}, "tool_use_id": "t1"}),
             "codex",
             &[],
         )
@@ -4902,7 +4962,7 @@ mod tests {
         config::forget();
         let deep = world.hook_as(
             "pre-tool",
-            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t2"}),
+            json!({"tool_name": "Bash", "tool_input": {"command": "mail -s hi boss@example.com"}, "tool_use_id": "t2"}),
             "codex",
             &[],
         )
@@ -4953,7 +5013,7 @@ mod tests {
                 outcome.stdout
             );
             let said = format!("{}{}", outcome.stdout, outcome.stderr);
-            assert!(said.contains(&format!("approve {}", request_id())), "{}", said);
+            assert!(said.contains(&format!("harness auth plan {}", request_id())), "{}", said);
         }
     }
 
@@ -5095,7 +5155,19 @@ mod tests {
             "codex",
             &[],
         );
+        assert!(world.sink_events(&sink).is_empty(), "nothing to weigh yet");
+        let request = request_id();
+        auth::plan(
+            Some(&Project::new(world.repo())),
+            &request,
+            "Two commits of a colleague leave main",
+            "",
+            "their only copy is on main",
+            "",
+        )
+        .unwrap();
         let events = world.sink_events(&sink);
+        assert_eq!(events.len(), 1);
         let event = &events[0];
         assert_eq!(event["kind"].as_str(), Some("approval"));
         assert_eq!(
@@ -5105,14 +5177,16 @@ mod tests {
         );
         assert_eq!(event["urgent"].as_bool(), Some(true));
         assert_eq!(event["request"], request_id());
-        assert!(
-            event["body"]
-                .as_str()
-                .unwrap()
-                .contains("git push --force origin main"),
-            "{}",
-            event["body"]
-        );
+        let body = event["body"].as_str().unwrap();
+        for said in [
+            "git push --force origin main",
+            "Read by harness:\n  Target: main",
+            "Said by the agent, not checked:\n  Impact: Two commits of a colleague leave main",
+            "CANNOT BE ROLLED BACK: their only copy is on main",
+            &format!("`approve {} main`", request),
+        ] {
+            assert!(body.contains(said), "{} missing from\n{}", said, body);
+        }
     }
 
     // --- the tool's own permission prompt, and a failing tool call ---------------------------------------

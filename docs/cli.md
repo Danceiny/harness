@@ -113,11 +113,12 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness auth check` | anyone | Would this action need approval? Changes nothing. One argument is read as a command line (`'cd pkg && npm publish'`); several are the words of one command |
 | `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
 | `harness auth wait` | agent | Block until a request is answered |
+| `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
-| `harness auth approve` | human | Approve a request; `--once` keeps it out of the count, `--always` makes it a standing grant now |
+| `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |

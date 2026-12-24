@@ -50,6 +50,13 @@ pub struct Hit {
     /// What makes two runs different actions beyond the command text (the contents of a fed file, say).
     #[serde(default)]
     pub basis: String,
+    /// What the action would do right now (the commits a push replaces): a yes is for this and nothing
+    /// newer. Kept out of the scope, which has to stay the same for approvals to be counted.
+    #[serde(default)]
+    pub content: String,
+    /// What was read about it, for the human: never the agent's account.
+    #[serde(default)]
+    pub facts: Vec<String>,
 }
 
 impl Hit {
@@ -57,6 +64,8 @@ impl Hit {
         Self {
             target: target.into(),
             basis: basis.into(),
+            content: String::new(),
+            facts: Vec::new(),
         }
     }
 }
@@ -307,6 +316,9 @@ struct Pushed {
     forced: bool,
     removed: bool,
     directory: String,
+    /// What is pushed there, and to which remote.
+    source: String,
+    remote: String,
 }
 
 /// What a ``git push`` does to branches; `*` stands for every branch.
@@ -369,6 +381,10 @@ fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
         context.git(&directory, &["symbolic-ref", "--short", "-q", "HEAD"])
     };
 
+    let remote = positional
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "origin".to_string());
     let mut found: Vec<Pushed> = Vec::new();
     if specs.is_empty() {
         found.push(Pushed {
@@ -380,6 +396,8 @@ fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
             forced: force,
             removed: delete,
             directory: directory.clone(),
+            source: "HEAD".to_string(),
+            remote: remote.clone(),
         });
     }
     let mut skip = false;
@@ -415,10 +433,55 @@ fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
                 forced,
                 removed,
                 directory: directory.clone(),
+                source: source.to_string(),
+                remote: remote.clone(),
             });
         }
     }
     found
+}
+
+/// What a push would do to one protected branch now: (the commits it is bound to, what to tell the human).
+/// Read from this checkout alone; a hook does not go to the network.
+fn rewritten(push: &Pushed, context: &Context) -> (String, String) {
+    let git = |args: &[&str]| context.git(&push.directory, args);
+    if push.name == "*" {
+        let refs = git(&["for-each-ref", "refs/heads", "--format=%(objectname) %(refname)"]);
+        return (util::digest(&refs, 16), String::new());
+    }
+    if push.name == "?" {
+        return (String::new(), String::new());
+    }
+    let tracked = format!("refs/remotes/{}/{}", push.remote, push.name);
+    let place = format!("{} on {}", push.name, push.remote);
+    let old = git(&["rev-parse", "-q", "--verify", &tracked]);
+    let new = if push.removed {
+        String::new()
+    } else {
+        git(&["rev-parse", "-q", "--verify", &format!("{}^{{commit}}", push.source)])
+    };
+    let content = format!("{}:{}:{}", place, old, new);
+    if old.is_empty() {
+        return (content, format!("{place}: its commits are not known in this checkout"));
+    }
+    let list = |range: &str| {
+        util::one_line(
+            &git(&["log", "--format=%h %s;", "-5", range]),
+            300,
+        )
+    };
+    let facts = if push.removed {
+        format!("{place} is deleted; when last fetched it was at {}", list(&old).split(';').next().unwrap_or(""))
+    } else if new.is_empty() {
+        format!("{place}: what would replace it cannot be read")
+    } else {
+        let lost = format!("{new}..{old}");
+        match git(&["rev-list", "--count", &lost]).as_str() {
+            "0" => format!("{place}: no commit is lost, going by the last fetch"),
+            count => format!("{place} loses {count} commit(s), going by the last fetch: {}", list(&lost).trim_end_matches(';')),
+        }
+    };
+    (content, facts)
 }
 
 /// One hit that names everything it reaches: what is said about one target must not cover another.
@@ -434,6 +497,7 @@ fn hit_on(targets: Vec<String>) -> Option<Hit> {
 
 fn push_hit(segment: &Segment, context: &Context, want_delete: bool) -> Option<Hit> {
     let mut targets = Vec::new();
+    let (mut contents, mut facts) = (Vec::new(), Vec::new());
     for candidate in pushed(segment, context) {
         if candidate.removed != want_delete || !(candidate.forced || candidate.removed) {
             continue;
@@ -453,9 +517,18 @@ fn push_hit(segment: &Segment, context: &Context, want_delete: bool) -> Option<H
                 name => name,
             };
             targets.push(target.to_string());
+            if !directory.is_empty() {
+                let (content, fact) = rewritten(&candidate, context);
+                contents.push(content);
+                facts.push(fact);
+            }
         }
     }
-    hit_on(targets)
+    let mut hit = hit_on(targets)?;
+    hit.content = contents.join("\0");
+    facts.retain(|fact| !fact.is_empty());
+    hit.facts = facts;
+    Some(hit)
 }
 
 /// A force-push that rewrites a protected branch.
@@ -838,7 +911,12 @@ pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
         || (name == "mysqladmin" && segment.args().iter().any(|word| word == "drop"))
         || destroys().is_match(&text)
     {
-        return Some(Hit::new(target, basis));
+        // The command shows its own SQL; what comes from a file it does not.
+        let sent = (!basis.is_empty())
+            .then(|| format!("the file sent to it says: {}", util::one_line(&basis.replace('\0', " "), 300)));
+        let mut hit = Hit::new(target, basis);
+        hit.facts.extend(sent);
+        return Some(hit);
     }
     None
 }

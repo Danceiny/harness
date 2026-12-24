@@ -44,8 +44,8 @@ harness auth request <scenario> --what "<what happens, to what>" [--scope <targe
 
 Scenarios: `external-message`, `owner-decision`, red lines `money`, `data-loss`, `exposure`, `publish`
 (`harness auth policy` lists them with tripwires). Exit 0 go, 3 wait (work on unblocked items or take the
-reversible route), 4 denied. The human answers in chat (`approve R-…`) or terminal. Three straight
-approvals of one thing make a standing grant; red lines always ask.
+reversible route), 4 denied. A red line first needs `harness auth plan <id> --impact … --rollback …`,
+then the human is asked. Three approvals of others make a grant.
 Never run `harness auth approve` or edit policy; once approved, re-run that exact command.
 
 ## The human's messages

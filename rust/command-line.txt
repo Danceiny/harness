@@ -15,11 +15,12 @@ auth approve	--always --note --once
 auth check	--json --path --tool
 auth codex	
 auth codex-dialog	
-auth codex-reply	--binding
+auth codex-reply	--binding --target
 auth deny	--note
 auth grant	--all-projects --expires --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
+auth plan	--evidence --impact --no-rollback --rollback
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t
 auth revoke	

@@ -1197,7 +1197,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth codex-reply",
             "Registered Codex host only: record a bound, one-time human choice.",
             false,
-            vec![required("binding", "the binding from the displayed card")],
+            vec![
+                required("binding", "the binding from the displayed card"),
+                opt("target", "the target the human typed; a red line needs it"),
+            ],
             vec![text("id", ""), text("choice", "").with_choices(&["approve", "deny"])],
         );
         entry(
@@ -1206,6 +1209,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Show a request. Exit 0 approved, 3 waiting, 4 denied or gone.",
             false,
             vec![flag("json", "")],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "auth plan",
+            "Say what a red line affects and how it is undone; only then is the human asked.",
+            false,
+            vec![
+                required("impact", "who and what changes, and how much"),
+                opt("rollback", "the steps that undo it"),
+                opt("no_rollback", "why it cannot be undone, when it cannot"),
+                opt("evidence", "a recorded check that supports this"),
+            ],
             vec![text("id", "")],
         );
         entry(
@@ -1245,7 +1261,10 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("always", "and from now on: a standing grant for exactly this"),
                 opt("note", ""),
             ],
-            vec![text("id", "")],
+            vec![
+                text("id", ""),
+                text_opt("target", "what it is about: a red line is approved by typing it"),
+            ],
         );
         entry(
             &mut all,

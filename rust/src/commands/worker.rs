@@ -826,7 +826,7 @@ mod tests {
         let (code, out, err) = probe("claude", "S-claude", "npm publish");
         assert_eq!(code, 2, "{out}\n{err}");
         assert!(
-            out.contains("waiting for the human") || err.contains("waiting for the human"),
+            out.contains("on a red line") || err.contains("on a red line"),
             "{out}\n{err}"
         );
         let (code, _, _) = probe("claude", "S-claude", &human_only);
@@ -854,7 +854,7 @@ mod tests {
         let (code, out, err) = probe("codex", "S-codex", "npm publish");
         assert_eq!(code, 2, "after the switch the same command still asks: {out}\n{err}");
         assert!(
-            out.contains("waiting for the human") || err.contains("waiting for the human"),
+            out.contains("on a red line") || err.contains("on a red line"),
             "{out}\n{err}"
         );
         let (code, _, _) = probe("codex", "S-codex", &human_only);

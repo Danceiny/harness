@@ -24,6 +24,8 @@ export function codexApprovalHost({ binary, cwd, present }) {
 
 // present must be a host-owned UI primitive. It renders plain text, no default
 // selection, and returns the exact selected button object or null on dismissal.
+// For a red line it also gets the target to be typed: it then returns
+// {button, typed}, with the human's own characters, and harness compares them.
 // A transcript string, free text or a model-generated object cannot select it.
 export function approvalFlow(call, present) {
   const inflight = new Map();
@@ -39,16 +41,24 @@ export function approvalFlow(call, present) {
     if (card.next !== 'host_choice' || card.state !== 'pending') return card;
     const approve = Object.freeze({ label: 'Approve once' });
     const deny = Object.freeze({ label: 'Deny' });
-    const selected = await present({
+    const target = card.action.level === 'red' ? card.action.target : undefined;
+    const answered = await present({
       text: JSON.stringify(card.action, null, 2),
       buttons: Object.freeze([approve, deny]),
+      ...(target === undefined ? {} : { target }),
     });
+    const selected = target === undefined || answered === deny ? answered : answered?.button;
     if (selected !== approve && selected !== deny) return { ...card, next: 'dismissed' };
+    const typed = selected === approve && target !== undefined ? answered.typed : undefined;
+    if (selected === approve && target !== undefined && (typeof typed !== 'string' || !typed.trim())) {
+      return { ...card, next: 'dismissed' };
+    }
     const answer = selected === approve ? 'approve' : 'deny';
     // A timeout can happen after a durable decision. Only re-read in that case.
     let error;
     try {
-      await call(['codex-reply', id, answer, '--binding', card.binding]);
+      await call(['codex-reply', id, answer, '--binding', card.binding,
+        ...(typed === undefined ? [] : [`--target=${typed.trim()}`])]);
     } catch (err) {
       error = err;
     }
@@ -75,16 +85,25 @@ export function approvalFlow(call, present) {
 // Bind a Codex structured selection to the original host call. The desktop
 // integration must supply the trusted UI event, never XML from a prompt.
 export function codexPresenter(ask) {
-  return async ({text,buttons}) => {
-    const question = 'Decide once for this exact operation?\n' + text;
+  return async ({text,buttons,target}) => {
+    // One option cannot stand for a red line: the human types the target as a free answer.
+    const [approve, deny] = buttons;
+    const question = (target === undefined
+      ? 'Decide once for this exact operation?\n'
+      : `A red line. To approve it once, answer with its target: ${target}\n`) + text;
     const {callId, response} = await ask({
-      questions: [{title:question,options:buttons.map(b => b.label)}],
+      questions: [{title:question,
+        options:(target === undefined ? buttons : [deny]).map(b => b.label)}],
     });
     if (typeof callId !== 'string' || !callId || !Array.isArray(response) ||
         response.length !== 1) return null;
     const item = response[0];
     if (item?.questionItemId !== JSON.stringify(['request_user_input_async', callId, 0]) ||
         item.question !== question) return null;
+    if (target !== undefined) {
+      if (item.answer === deny.label) return deny;
+      return item.answer === target ? {button: approve, typed: item.answer} : null;
+    }
     return buttons.find(b => b.label === item.answer) ?? null;
   };
 }

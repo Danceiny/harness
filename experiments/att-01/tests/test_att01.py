@@ -788,6 +788,11 @@ class RealBinaryReadOnlyTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
         requests = sources.parse_auth_list(self.run_harness(["auth", "list", "--json"], now=now).stdout)
         self.assertEqual(len(requests), 1)
+        # A red line reaches the human only once its plan is filed.
+        self.assertEqual(requests[0]["state"], "needs-plan")
+        proc = self.run_harness(["auth", "plan", requests[0]["id"], "--impact", "Customers see the new quote",
+                                 "--rollback", "Push the old quote back"], now=now)
+        self.assertEqual(proc.returncode, 3, proc.stdout + proc.stderr)
         return task, requests[0]["id"]
 
     def test_real_harness_read_only_adapter_queue_and_restart(self):
@@ -897,7 +902,7 @@ class RealBinaryReadOnlyTest(unittest.TestCase):
         engineer_toml = os.path.join(self.hh, "engineers", "default", "engineer.toml")
         with open(engineer_toml, "a", encoding="utf-8") as handle:
             handle.write('\n[auth]\nchannels = ["att01-test"]\n')
-        approved = self.run_harness(["auth", "approve", request_id], now="2026-12-23T16:30:00Z",
+        approved = self.run_harness(["auth", "approve", request_id, "api"], now="2026-12-23T16:30:00Z",
                                     extra_env={"HARNESS_HUMAN_CHANNEL": "att01-test"})
         self.assertEqual(approved.returncode, 0, approved.stdout + approved.stderr)
         self.assertEqual(self.run_harness(["auth", "list"], now="2026-12-23T16:30:00Z").stdout.strip(),

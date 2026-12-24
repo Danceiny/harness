@@ -59,16 +59,17 @@ harness auth request owner-decision --what "Change the refund window from 14 to 
 agent   git push --force origin main
 harness Not run: this cannot be undone — Data or history is destroyed — Force-pushing a protected branch
         rewrites history other people build on.
-        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is waiting
-        for the human; they have been notified.
-        They approve by sending `approve R-20260301-a1b2c3` as a message of its own in this chat, or
-        `harness auth approve R-20260301-a1b2c3` in a terminal. Once approved, run exactly the same thing
-        again.
+        Request R-20260301-a1b2c3 (scenario data-loss, scope protected-branch:main#baadb3a010) is on a red
+        line. The human has not been asked yet: first say what it affects and how it is undone.
+          main on origin loses 2 commit(s), going by the last fetch: 4f1c2aa Add the refund limit; …
+agent   harness auth plan R-20260301-a1b2c3 --impact "Two commits of Kim's leave main; three people pull it" \
+          --rollback "git push origin 4f1c2aa:main brings them back"
 ```
 
 - 命令不会运行。
 - 会提交一个请求，包含场景、**范围**、确切命令及其所属任务。范围形如 `label[:target]#fingerprint`：规则的标签、规则知道时的接收方，以及该目录下这条确切命令的指纹。
 - 触发多条绊线的命令只算一个问题。它归到第一条没有授权的绊线下，点名其余绊线；即使长期授权覆盖其中一条，仍然会询问：同意就是同意展示出来的整行。
+- 属于[红线](#红线)的，Agent 交出方案之前不会打扰你；其他问题立即通知你。
 - 你通过 `[notify]` 渠道收到通知。没有配置时，Agent 会被告知，并且必须在回复中说明有请求在等待。
 - 系统会告诉 Agent **继续做**不需要这个答复的工作，并说明按任务截止时间计算等多久值得（见[时钟](concepts.zh-CN.md#时钟)）。
 
@@ -79,21 +80,21 @@ harness Not run: this cannot be undone — Data or history is destroyed — Forc
 只有人能答复，共有三种位置：
 
 ```text
-approve R-20260301-a1b2c3          ← typed in the chat, as a message of its own
+approve R-20260301-a1b2c3 main     ← typed in the chat, as a message of its own
 ```
 
 ```sh
-harness auth approve R-20260301-a1b2c3
+harness auth approve R-20260301-a1b2c3 main
 harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 ```
 
-不属于红线的，也可以用原生提示。
+不属于红线的，也可以用原生提示。末尾的词是目标名，只有红线需要它。
 
 - **在聊天里**，决定必须是整条消息：`approve R-…`、`deny R-…`，后面可选 `once` 或 `always`（`批准`、`同意`、`拒绝` 等也可用）。「approve R-… 然后部署」不算批准，系统会告诉你。「聊天只答复在它所在项目中提出的请求。没人正在输入的会话——无头运行、另一个 Agent 启动的 worker——永远不算你。`[auth] chat_approval = false` 可关闭聊天批准。
 - **在终端里**，命令必须由你运行。当 shell 属于 Agent 工具时 harness 以退出码 4 拒绝——见 [Agent 不能做什么](#agent-不能做什么)。
 - **通过你注册的桥**（`[auth] channels = ["…"]`）：从手机转发消息的聊天桥设置 `HARNESS_HUMAN_CHANNEL=<name>` 后，可以代表你决定。默认不注册任何桥。
 
-一次批准恰好覆盖那个请求，并在相同动作再次运行时消耗：同目录、同项目、同命令。未使用的批准四小时后过期，未答复的请求二十四小时后过期（`approval_ttl_hours`、`request_ttl_hours`）。
+一次批准恰好覆盖那个请求，并在相同动作再次运行时消耗：同目录、同项目、同命令。未使用的批准四小时后过期（红线为三十分钟），未答复的请求二十四小时后过期（`approval_ttl_hours`、`request_ttl_hours`）。
 
 `harness auth list` 显示等待中的请求；`harness auth show <id>` 在已批准时退出 0，等待时退出 3，被拒绝或消失时退出 4——脚本可以据此分支。
 
@@ -133,7 +134,9 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 四类场景是**红线**：`money`、`data-loss`、`exposure` 和 `publish`。连续批准对它们不起作用：
 
 - 每次都问。批准多少次、用 `always` 或 `harness auth grant`，都不会变成长期授权；
-- 在 Claude Code 自带的提示里点一下不够，要用 `approve R-…` 或在终端里答复（Codex 决策卡片目前仍是点一下，只管一次）；
+- 先说明，再问你。请求停在 `needs-plan`，直到 Agent 用 `harness auth plan <id>` 写明影响面和回滚方法（确实无法回滚时用 `--no-rollback "<原因>"`）。通知里会分开列出 harness 自己读到的内容（目标、强推会丢掉的提交、文件里的 SQL）和 Agent 的说法，后者没有人核实过；
+- 批准时要写出目标名：在聊天或终端里 `approve R-… main`。写错或没写都不算批准，并会告诉你应该写什么。只点一下不够，无论是在 Claude Code 自带的提示里，还是在 [Codex 决策卡片](#codex-决策卡108)上；
+- 同意只管一次，30 分钟内有效，而且只对你看到的内容有效：推送会替换或送出的提交变了，就重新问；
 - 不能按类关闭。对它们写 `disable`、`decision = "allow"`、`mode = "allow"` 或调低 `level` 都会被忽略，`harness doctor` 会指出来。`mode = "deny"` 有效。
 
 你可以在 `policy.toml` 里把一个确切目标移出红线：
@@ -290,13 +293,13 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 
 1. 在请求所属仓库的固定工作区读取 `harness auth codex <id>`（该仓库的任何工作树——主工作区或链接工作树——都可以展示其请求；来自另一个仓库的请求会被拒绝）。JSON 包含已保存的操作及发起请求的工作区、公开绑定值、状态和后续动作。缺少可信通道、关闭聊天批准、程序驱动会话或来源不受支持时不提供按钮。说明原因并保留原请求，已记录的决定无需用户再答一遍。
 2. 仅由单独登记的人类侧宿主展示待处理的声明式请求。工程师通道列表中的 `codex` 由用户控制。宿主固定二进制、仓库工作区和用户会话；该仓库的所有链接工作树共享同一项目键，卡片中标明发起请求的工作区。隔离环境与回调。将 `codexPresenter(ask)` 作为 `present` 传给 `codexApprovalHost({binary, cwd, present})`。宿主的 ask 函数返回可信调用编号及对应选择 `{callId, response}`，只接收原用户在原会话的真实交互。禁止从聊天文本推导回调或替用户注册通道。
-3. 适配器核对调用编号、问题和完整选项。仅宿主可用 `harness auth codex-reply <id> approve --binding <digest>` 或拒绝选项提交一次性决定。绑定值只标识展示的操作，不授予权限。并发调用共享一次交互。回执丢失时只回读，不重复提交。
+3. 适配器核对调用编号、问题和完整选项。仅宿主可用 `harness auth codex-reply <id> approve --binding <digest>` 或拒绝选项提交一次性决定；属于[红线](#红线)时，用 `--target` 带上人输入的目标名，只有选择不算批准。绑定值只标识展示的操作，不授予权限。并发调用共享一次交互。回执丢失时只回读，不重复提交。
 4. 只有 approved 返回 0。按原参数重试一次，由现有门禁消耗批准。pending 返回 3。拒绝、过期、撤回和已使用返回 4。执行后单独核对外部结果，包括 PR 提交和 CI 任务。
 
 离线集成测试用模拟宿主事件、真实 CLI 和临时工程师目录。构建后运行 `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs`。[真实草稿 PR 验收](https://github.com/Danceiny/harness/pull/121)中，用户已在终端批准，随后在 Codex 选择继续。回执仍归属终端。该次验证覆盖恢复执行与 CI，尚未证明桌面端首次点击能独立授权。
 
 启用聊天授权的交互式 Mac 可用 `harness auth codex-dialog <id>` 弹出系统确认框。
-仅支持简短、可打印 ASCII 的声明式发布请求。它从发起请求的工作区读取 HEAD（固定根目录，或同一仓库中经 git 解析到的链接工作树）；找不到该工作区时拒绝，绝不展示其他工作树的 HEAD。取消和超时保留待批状态。点击批准仅生效一次。
+仅支持简短、可打印 ASCII 的声明式发布请求。它从发起请求的工作区读取 HEAD（固定根目录，或同一仓库中经 git 解析到的链接工作树）；找不到该工作区时拒绝，绝不展示其他工作树的 HEAD。取消和超时保留待批状态。输入目标名后点击批准，仅生效一次。
 推送时核对并使用回执中的 displayed_head。来源记为 macos-dialog，与 Codex 宿主回调区分，不修改通道配置。
 
 ### MCP 内嵌表单
@@ -321,5 +324,5 @@ sh integrations/codex/install.sh
 可固定到其他检出，`--binary <path>` 可选择二进制（默认：`target/debug/harness`，否则
 `target/release/harness`，否则 PATH 上的 `harness`）。
 
-支持表单的客户端展示原操作。接受只授权一次，拒绝会否决，取消保留待批。重试前核对回执。
+支持表单的客户端展示原操作，属于红线时还有一个填写目标名的输入框。接受只授权一次，拒绝会否决，取消保留待批。重试前核对回执。
 普通问答的回复无法导入。CI 使用模拟客户端事件和隔离账号。

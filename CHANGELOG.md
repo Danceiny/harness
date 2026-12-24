@@ -8,43 +8,6 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-### Added
-
-- **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
-  money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
-  an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
-  `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
-  **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
-- **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
-  one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
-  earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.
-  P7 and up write down how a change goes out (`rollout`). **If you have an incident open:** the task that owns its
-  cause now needs a deadline.
-- **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
-  changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
-  of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
-  `harness task depth` moves one task off that baseline when the human says so. Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
-- **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
-  `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
-  order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next
-  prompt says so. **If you relied on it:** between equal tasks the one the human spoke about last now comes first,
-  instead of the oldest.
-- **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
-  report the end of one.
-
-### Fixed
-
-- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
-  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
-  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
-  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
-  accept such an edit with `harness init --accept`.
-- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
-  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
-  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
-  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
-  `engineer.toml`.
-
 ## [0.2.8] - 2026-12-24
 
 ### Added
@@ -97,6 +60,27 @@ All notable changes to this project are recorded here. The format follows
 - **Every requirement of the design brief has its own page.** Each of the 36 states its design, what enforces it and
   where, what is left and how it is evaluated ([design brief](docs/design-brief.md)). The brief was read against the
   code again: 10 requirements are built, 23 partial, 3 only advice. A test holds rows, pages and named code together.
+- **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
+  money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
+  an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
+  `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
+  **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
+- **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
+  one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
+  earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.
+  P7 and up write down how a change goes out (`rollout`). **If you have an incident open:** the task that owns its
+  cause now needs a deadline.
+- **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
+  changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
+  of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
+  `harness task depth` moves one task off that baseline when the human says so. Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
+- **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
+  `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
+  order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next
+  prompt says so. **If you relied on it:** between equal tasks the one the human spoke about last now comes first,
+  instead of the oldest.
+- **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
+  report the end of one.
 - **Experiments: verification across a handoff, and batched reminders (Refs #128, #156).** `experiments/idv/handoff.py`
   refuses altered packages and judges only what the receiving end observes again. Both ends are Python processes on one
   machine; a handoff between two real agent tools is still unverified. `experiments/att-02` compares per-item reminders
@@ -133,6 +117,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **A repository can no longer drop its own operation's approval unasked.** The accepted contract did not cover
+  `[tools.<name>]`, so deleting the `scenario` line from `project.toml` was enough for `harness x` to run the
+  operation without a question. Dropping or changing an approval, or removing the operation, is now a weakening of
+  the contract: you are asked, and the accepted approval stays in force until you agree. **If you relied on it:**
+  accept such an edit with `harness init --accept`.
+- **A repository can no longer lift an approval you asked for.** When `engineer.toml` and a repository's
+  `project.toml` both declared an operation of the same name, the repository's entry replaced yours whole, `scenario`
+  included, so `harness x` could run without asking what you had marked as needing your yes. The repository's `run`
+  still wins; the approvals of both files now add up. **If you relied on it:** remove the `scenario` from your own
+  `engineer.toml`.
 - **Process 1 is never signalled (#182).** Run as root, `harness gc` and `harness lease release` sent it a stop
   signal when a lease named it. It is refused under every identity now, as is any process that runs the command
   itself. Stopping a leased process also stops what it started.

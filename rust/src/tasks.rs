@@ -5505,6 +5505,35 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // What a core path depends on is the human's decision (H7): present only while a dependency
+    // line the task added or removed has no approval, standing grant or triaged human word behind
+    // it. A repository that declares no `[core]` rule sees no new item.
+    if !disabled.iter().any(|id| id == crate::core::ITEM) {
+        match crate::core::unapproved(task) {
+            Ok(owed) if !owed.is_empty() => results.push(result(
+                crate::core::ITEM,
+                crate::core::TEXT,
+                "generic",
+                "fail",
+                &crate::core::detail(&owed, task),
+                "",
+            )),
+            Ok(_) => {}
+            Err(error) => results.push(result(
+                crate::core::ITEM,
+                crate::core::TEXT,
+                "generic",
+                "fail",
+                &format!(
+                    "the record of approvals cannot be read ({}), so whether each core dependency \
+                     line is covered cannot be told — the human repairs it",
+                    util::one_line(&error.message, 200)
+                ),
+                "",
+            )),
+        }
+    }
+
     // Who owns what this change touches (M4). A project that declares no owners is asked nothing;
     // one that declares them under `[[owners.area]]` demands an owner map in the handoff when the
     // change crosses two owners or more — the system mirrors the organization, so a change that
@@ -5962,6 +5991,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .chain(std::iter::once(crate::hypotheses::ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
+        .chain(std::iter::once(crate::core::ITEM.to_string()))
         .chain(std::iter::once(crate::risk::ITEM.to_string()))
         .chain(std::iter::once(crate::testbed::ledger::ITEM.to_string()))
         .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))

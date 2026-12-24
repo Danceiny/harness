@@ -420,6 +420,26 @@ pub fn run(project: Option<&Project>) -> Report {
                         format!("`harness auth revoke {}` removes it", field("id")),
                     );
                 }
+                for grant in grants.iter().filter(|grant| auth::legacy_core_grant(grant)) {
+                    let field =
+                        |name: &str| grant.get(name).and_then(Value::as_str).unwrap_or_default();
+                    report.add(
+                        WARN,
+                        format!(
+                            "standing grant {} ({}/{}) was made by counting before core-path grants \
+                             named a file and line: kept on record, no longer honoured",
+                            field("id"),
+                            field("scenario"),
+                            field("scope")
+                        ),
+                        format!(
+                            "approve each dependency line again, write a wide grant yourself \
+                             (`harness auth grant owner-decision --scope core-path`), or \
+                             `harness auth revoke {}` removes it",
+                            field("id")
+                        ),
+                    );
+                }
                 let everywhere: Vec<String> = grants
                     .iter()
                     .filter(|grant| {

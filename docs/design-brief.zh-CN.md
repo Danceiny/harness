@@ -33,13 +33,14 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | 板块 | 需求数 | 已建成 | 部分 | 建议 | 待建 | 目标版本 |
 |---|---|---|---|---|---|---|
 | 1. 工程方法 | 16 | 0 | 15 | 1 | 0 | 0.4 |
-| 2. Harness 与授权 | 8 | 3 | 5 | 0 | 0 | 0.3 |
+| 2. Harness 与授权 | 8 | 4 | 4 | 0 | 0 | 0.3 |
 | 3. 如何表达 | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. 模型需要的补充 | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **总计** | **37** | **11** | **25** | **1** | **0** | |
+| **总计** | **37** | **12** | **24** | **1** | **0** | |
 
-**2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行。** 三行下调为「部分」：长期记忆（M12）、核心路径依赖（H7）和交接（A5），
-现有检查都没有做到需求要求的程度。四行从「建议」上调为「部分」：归属对照表（M4）、架构检查（M5）、评审（M9）和技术债（M10）。
+**2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行；H7 于 2026-12-25 随 #266 再次核对。** 三行下调为「部分」：
+长期记忆（M12）、核心路径依赖（H7）和交接（A5），现有检查都没有做到需求要求的程度；#266 补上缺口后，H7 重新标为「已建成」。
+四行从「建议」上调为「部分」：归属对照表（M4）、架构检查（M5）、评审（M9）和技术债（M10）。
 现在由测试保证计数、每行状态和对应文档三者一致。
 
 已建成的都是过程控制：什么不可撤销、什么算完成、尽早请示别人、改动已提交并推送，以及最后一条消息的形态和证据。
@@ -93,7 +94,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [H4](requirements/H4-reversible-allowed.zh-CN.md) | 可撤销操作被允许 | **已建成**——没有规则认出的操作直接执行，不询问。默认也不记录，项目可以开启审计，按任务和原因查看。改动别人正在用的东西和已声明的核心路径，虽能撤销仍会询问，这是有意的 | 在真实使用中看审计：哪些程序总是 `unmatched` | [#183](https://github.com/Danceiny/harness/issues/183) | — |
 | [H5](requirements/H5-irreversible-by-scenario.zh-CN.md) | 不可撤销操作：按场景、被记住、可由人调整 | **已建成**——8 个场景、33 条规则、15 个检测器，按 shell 实际执行方式读命令行。其中 5 个场景是红线，每次都问。人用 `policy.toml` 调整。没有规则认识的操作会直接执行 | 检查连接器工具收到的内容；按领域提供规则包；支持封网期；在 Codex、ZCode 真实会话中验证闸门 | [#250](https://github.com/Danceiny/harness/issues/250)、[#233](https://github.com/Danceiny/harness/issues/233)、[#238](https://github.com/Danceiny/harness/issues/238)、[#196](https://github.com/Danceiny/harness/issues/196) | — |
 | [H6](requirements/H6-three-in-a-row.zh-CN.md) | 同一个请示连续批准三次后自动放行 | **已建成**——连续三次同意成为长期授权，按场景、范围和项目累计，消息和共享改动按目标算。红线永远不会自动放行。拒绝即清零，授权可列出、可撤销 | 确认语写明授权覆盖的目标；封网期暂停授权但不清除 | [#238](https://github.com/Danceiny/harness/issues/238)、[#266](https://github.com/Danceiny/harness/issues/266) | — |
-| [H7](requirements/H7-core-path-dependencies.zh-CN.md) | 核心请求路径依赖什么是人的决定 | **部分**——声明 `[core]` 后，用编辑工具增删依赖行要等人同意。但 shell 写入的行只在停止时拦一次，挡不住 `harness done`；连续批准三次，就覆盖整个项目 | 增加完成标准项，每一行都有人同意才能关闭；授权细到文件和行；编辑和停止认可同样的批准 | [#266](https://github.com/Danceiny/harness/issues/266) | 0.3 |
+| [H7](requirements/H7-core-path-dependencies.zh-CN.md) | 核心请求路径依赖什么是人的决定 | **已建成**——声明 `[core]` 后，用编辑工具增删依赖行要等人同意。shell 写入的行通过 `core-deps` 项挡住每次停止和 `harness done`，授权写明文件和行（`core-path:<文件>#<摘要>`），编辑和停止认可同样的批准、授权和已归类消息。没有 `[core]` 的仓库不会被问 | —（随 [#266](https://github.com/Danceiny/harness/issues/266) 关闭） | [#266](https://github.com/Danceiny/harness/issues/266) | 0.3 |
 | [H8](requirements/H8-verifiable-environments.zh-CN.md) | OTA 与 IM 的验证环境 | **部分**——项目检查项能按十一个维度写约束，由命令或说协议第 1 版的提供方读出；不符就不运行，运行期间值变了就作废，矩阵每格跑一次，能观测窗口，未撤销的副作用挡住任务关闭。检查项能把一组资源全认领或全不占、准备和执行操作，运行后全部撤销；任务开始时先解析各检查项的要求；提供方可为组织一次性登记。k8s 泳道桥接器把任务改过的服务绑定到任务提交，对没有节点的真实 API Server 达到 L3；compose 桥接器在 docker 快照上达到 L3。还没接过有节点的集群、docker 守护进程、配置中心、设备农场或供应商沙箱 | 十一个维度；带约束、可绑定任务提交的规格；提供方是说带版本 JSON 协议的可执行文件（discover、identify、health、claim、unclaim、prepare、act、observe、compensate）；先隔离、再乐观校验，不在本机加锁；指纹封印进记录；一致性级别 L0–L4 | [#316](https://github.com/Danceiny/harness/issues/316)、[#236](https://github.com/Danceiny/harness/issues/236) | 0.5 |
 
 ## 3. 如何表达

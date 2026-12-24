@@ -11,7 +11,8 @@
 
 **同一个问题连续批准三次，就成为长期授权，以后不再问。红线除外。** 自 [#206](https://github.com/Danceiny/harness/pull/206) 起，
 花钱、销毁数据、公开隐私、发布和改权限每次都问。对共享改动和对外消息，「同一个问题」指同一个目标，所以本仓库的下一个 PR 也算在内。
-而确认语仍写着「正是这一件」（exactly this），说窄了。
+确认语、提示和 `harness auth grants` 写明覆盖的目标：合并写「合并到 acme/shop 的所有 PR」；核心路径编辑写那个文件的这一行
+（`core-path:<文件>#<摘要>`）。
 
 ## 需求与范围
 
@@ -28,7 +29,7 @@
 | `external-message` | 同一个收件人，内容不限 |
 | `shared-change` | 对同一目标的同类改动：合并到本仓库、同一个镜像（不论标签）、对同一命名空间执行 `kubectl apply` |
 | Agent 主动申报的 `owner-decision` | 措辞完全相同的请求 |
-| 核心路径的编辑 | 项目里以后所有的依赖改动（见 [H7](H7-core-path-dependencies.zh-CN.md)） |
+| 核心路径的编辑 | 只覆盖该文件的这一行依赖（`core-path:<文件>#<摘要>`）；见 [H7](H7-core-path-dependencies.zh-CN.md) |
 | 人自己写的规则 | 在该目录下执行的这条命令，除非规则里设了 `standing` |
 | 红线，或放松契约 | 什么都不覆盖，永远不会变成长期授权 |
 
@@ -41,7 +42,7 @@
 
 以下几点必须一直成立：
 
-- 授权不能比人点头时看到的那句话更宽。确认语要写出覆盖的目标，现在没有写。
+- 授权不能比人点头时看到的那句话更宽。确认语写明覆盖的目标（`auth.rs` 里的 `reach`、`scope_reach`）。
 - 红线没有任何途径变成长期授权：累计不行，`always` 不行，手写不行，旧记录也不行。
 - 封网期只暂停授权，不清除授权（#238）。
 
@@ -76,9 +77,8 @@
 
 ### 剩余工作
 
-1. 确认语、提示和 `harness auth grants` 写出覆盖的目标，不再说「正是这一件」（[#266](https://github.com/Danceiny/harness/issues/266)，与核心路径授权一起改）。
-   完成标准：合并 PR 时显示「合并到本仓库的所有 PR」。
-2. 封网期暂停授权（#238）。完成标准：窗口内授权不生效，结束后自动恢复，不用重新累计。
+1. 封网期暂停授权（#238）。完成标准：窗口内授权不生效，结束后自动恢复，不用重新累计。（写明覆盖目标——第 1 项，
+   [#266](https://github.com/Danceiny/harness/issues/266)——已完成：`auth::reach` 和 `auth::scope_reach` 让确认语、提示和 `harness auth grants` 写明覆盖什么。）
 
 ## 评测
 
@@ -100,7 +100,7 @@
 | 同意、同意、拒绝、同意 | 继续询问，计数为一。现已成立 |
 | `npm publish` 批准过三次 | 第四次仍询问。现已成立 |
 | 对红线回复 `always` | 被拒绝，问题仍待答复。现已成立 |
-| 连续三次同意合并 | 确认语写出仓库名。现在写的是 exactly this |
+| 连续三次同意合并 | 确认语写出仓库名。现已成立 |
 
 ### 已经跑过什么
 
@@ -109,6 +109,10 @@
 `a_shared_change_is_remembered_by_what_it_reaches`、`a_red_line_asks_every_time_however_often_it_is_approved` 和
 `no_standing_grant_can_be_written_for_a_red_line`。用构建好的二进制实测：`gh pr merge` 1、2、3 号先被拦下，经聊天 hook 批准后执行；
 4 号直接执行，没有询问。确认语是「exactly this no longer asks」，而 `harness auth grants` 列出的范围是 `pull-request-merge:this-repository`。
+
+2026-12-25，基于 [#266](https://github.com/Danceiny/harness/issues/266) 的分支：确认语、提示和 `harness auth grants` 写明覆盖的目标
+（`auth::reach`、`auth::scope_reach`）；`commands::gates` 的测试 `the_confirmation_and_the_list_say_what_a_grant_covers` 通过，
+golden 语料按新文案重新录制。
 
 ### 说明不了什么
 

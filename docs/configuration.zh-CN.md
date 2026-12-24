@@ -423,7 +423,7 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `scenario` 不只约束 `harness x`，也约束命令本身：Agent 自己输入 `make migrate-prod`，会遇到同样的询问。与 `dry_run` 完全一致的命令直接放行。命令按声明的开头识别，选项换了顺序就认不出，只剩内置规则检查。一个 `run` 里写了几条命令时，直接输入也认不出，`harness tools` 会指出，应改成脚本。从 `project.toml` 去掉 `scenario` 会先问你。组织的文件在它自己的仓库里改：Agent 不能改正在使用的这一份；这一份读不了时，沿用上次读到的内容。
 
-`[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意即成为长期授权。shell 写入的内容在 Agent 尝试停止时判定：在每一行这样的内容被已批准的 `harness auth request owner-decision "<file>: <the line>" --scope core-path` 覆盖，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）覆盖之前，任务无法关闭。什么都没声明的仓库什么都不会被问。
+`[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意只为这一行生成长期授权，范围是 `core-path:<文件>#<摘要>`，所以三个不同的行不会累加成覆盖整个项目的授权。shell 写入的行在每次停止和 `harness done` 时判定，认可的范围与编辑时相同：批准、长期授权，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）。只要还有依赖行没有被覆盖，完成标准里就有 `core-deps` 项，任务无法关闭。要回答某一行，用 `harness auth request owner-decision "<文件>: <行>" --scope core-path:<文件>`；也可以自己写更宽的授权：`harness auth grant owner-decision --scope core-path`（所有核心路径）或 `--scope core-path:<文件>`（一个文件）。旧版本靠计数得到的、范围写 `core-path@<项目>` 的项目级授权保留记录但不再生效，`harness doctor` 会点名。什么都没声明的仓库什么都不会被问。
 
 改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
 

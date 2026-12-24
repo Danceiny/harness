@@ -4,16 +4,18 @@
 
 | | |
 |---|---|
-| Status | **partial** |
+| Status | **built** |
 | Release | 0.3 |
 | Tracked by | [#266](https://github.com/Danceiny/harness/issues/266) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `8a81b3e`, 2026-12-26 |
 
-**In a repository that declares its core paths, an edit that adds or removes a dependency waits for a yes. Two ways
-around it are open.** A line written by a shell command is refused at one stop and only counted after that, and
-`harness done` closes the task without asking about it. And three yeses to three different lines create a grant for
-every later dependency edit in the project. Both gaps were reproduced, so the status is partial;
-until 2026-12-24 the brief said built.
+**In a repository that declares its core paths, an edit that adds or removes a dependency line waits for a
+yes, and the task cannot close until every such line has one.** The yes is per file and line: a standing
+grant names the line (`core-path:<file>#<digest>`), three yeses to three different lines do not add up, and
+a project-wide grant made by counting before #266 is kept on record and not honoured. The edit and the
+stop accept the same approvals, grants and triaged human messages. While a line is uncovered the
+Definition of Done carries a `core-deps` item, so every stop and `harness done` hold; a repository that
+declares no `[core]` sees no new item.
 
 ## Requirement and scope
 
@@ -31,23 +33,22 @@ dependencies belong to call chains (M6).
 - `[core]` in `.harness/project.toml` lists paths as globs and dependencies as regular expressions, tried line by line.
   A repository that declares nothing is asked nothing. A pattern that does not compile makes every changed line count.
 - **At the edit.** For `Write`, `Edit` and `MultiEdit`, the dependency lines before and after are counted. A line added
-  or removed becomes an `owner-decision` request. A line that only moved does not.
-- **At the stop.** The task's change since it began is compared the same way, whatever tool wrote it. A line not covered
-  by an approval or by the human's own triaged message is named and the stop refused, once. Later stops only journal
-  `core.unapproved`.
+  or removed becomes an `owner-decision` request under the scope `core-path:<file>#<digest>`. A line that only moved
+  does not. When the edit is covered — by an approval of that line, a standing grant, or the human's triaged
+  message — it runs and the approval it used is spent.
+- **At the stop, and at `harness done`.** The task's change since it began is compared the same way, whatever tool
+  wrote it. A line not covered by an approval, a standing grant or the human's own triaged message is named. The
+  Definition of Done gains a `core-deps` item only while such a line exists, so every stop and `harness done`
+  refuse with one line for the human to answer.
+- **The scope.** `core-path:<file>#<digest>` names the file and a digest of the line's side and text. Three
+  approvals of three lines make three grants of one line each; a grant made by counting never covers the
+  project. A project-wide grant from before #266 (`core-path@<project>`) is kept on record, not honoured,
+  and named by `harness doctor`. The human can still write a wider grant: `harness auth grant owner-decision
+  --scope core-path` (every core path) or `--scope core-path:<file>` (one file).
+- **What is said.** `harness auth approve`, the chat confirmation, the notification, `harness auth list` and
+  `harness auth grants` name what is covered: the line for a core-path grant, the recipient for a message
+  (`any email to …`), the target for a shared change (`every pull request merged into …`).
 - Taking a path or a pattern out of `[core]` weakens the contract. The old rule stays in force until the human agrees.
-
-### Target
-
-| Gap today | Proposal |
-|---|---|
-| Refused once, then counted | A generic Definition-of-Done item, present only while a line is not covered, like `checks`. Then every stop and `harness done` hold, with one line for the human to answer |
-| One grant for the project | The scope names the file and a digest of the line, so three yeses to different lines never add up. Existing project-wide grants made by counting are kept and not honoured |
-| Edit and stop disagree about grants | The stop accepts what the edit accepts: an approval, a grant, or the human's message |
-
-With a scope of the form `core-path:<file>#<digest>`, a wide grant stays possible when the human writes it:
-`harness auth grant owner-decision --scope core-path`. Today that grant matches no edit, because the scope reads
-`core-path@<project>` and a written label covers only what follows it after `:` or `#`.
 
 ### Decisions and alternatives
 
@@ -57,14 +58,17 @@ With a scope of the form `core-path:<file>#<digest>`, a wide grant stays possibl
 | Ask about the line, not the file | Ask about every edit of a core file | Sixteen approvals in a row is the other failure of the benchmark case |
 | Reuse `owner-decision` | A new scenario | One ledger, one inbox. The brief already calls it an authorization scenario like any other |
 | Close through the Definition of Done | Refuse at the stop forever | The stop has a stall rule against loops. The closing gate has none and needs none |
+| A scope per file and line digest | One grant for the project | Three yeses to three lines are three decisions, not one policy |
 
 ### Failure modes
 
 - **The pattern misses the call**, for example a client opened through a helper. Nothing is asked. The team owns the
   patterns.
 - **A line is changed, not added.** It counts as one removed and one added, so it asks.
-- **The approval record is unreadable.** The edit is refused until the human repairs it.
+- **The approval record is unreadable.** The edit is refused and the `core-deps` item fails until the human repairs it.
 - **An approval older than 30 days** has left the ledger, and a long task may be asked again.
+- **A hand-written grant is as wide as it says.** `--scope core-path` covers every line in the project; that is
+  the human's to write.
 
 ## Implementation
 
@@ -72,22 +76,19 @@ With a scope of the form `core-path:<file>#<digest>`, a wide grant stays possibl
 
 | Part | File | Symbols |
 |---|---|---|
-| The rule, the edit and the change of a task | [core.rs](../../rust/src/core.rs) | `Rule`, `edit_decision`, `unapproved`, `covered`, `problems` |
+| The rule, the edit and the change of a task | [core.rs](../../rust/src/core.rs) | `Rule`, `Change`, `scope`, `edit_decision`, `unapproved`, `covered`, `problems`, `detail` |
+| The Definition-of-Done item | [core.rs](../../rust/src/core.rs), [tasks.rs](../../rust/src/tasks.rs) | `ITEM`, `TEXT`, `unapproved` |
 | Declaration | [config.rs](../../rust/src/config.rs) | `CoreConfig` |
 | Weakening is asked about | [contract.rs](../../rust/src/contract.rs) | `weakenings`, `in_force`, `strictest` |
-| Edit hook and the single refusal at the stop | [hooks.rs](../../rust/src/hooks.rs) | `core_path_edit`, `core_blocks`, `core.unapproved` |
+| Edit hook and the stop | [hooks.rs](../../rust/src/hooks.rs) | `core_path_edit`, `weighed` |
+| Grant scopes, coverage and wording | [auth.rs](../../rust/src/auth.rs) | `names_core_line`, `legacy_core_grant`, `reach`, `scope_reach`, `spend_request` |
+| Confirmation and list | [commands/gates.rs](../../rust/src/commands/gates.rs) | `announce`, `cmd_auth_approve`, `cmd_auth_grants`, `cmd_auth_list` |
 | Precedent for a conditional item | [loosened.rs](../../rust/src/loosened.rs) | `ITEM`, `found` |
 
 ### What is left
 
-All under [#266](https://github.com/Danceiny/harness/issues/266).
-
-1. The Definition-of-Done item. Done when `harness done` refuses while a line is not covered, and a repository
-   without `[core]` sees no new item.
-2. The scope per file and line, and the same coverage at edit and stop. Done when three different approved lines
-   leave the fourth asking.
-3. A confirmation that says what a grant covers. Until item 1 lands, [Configuration](../configuration.md) should not
-   say that the task cannot close.
+All six acceptance items of [#266](https://github.com/Danceiny/harness/issues/266) are in place. Open
+questions that are not acceptance items stay below.
 
 ## Evaluation
 
@@ -103,27 +104,26 @@ All under [#266](https://github.com/Danceiny/harness/issues/266).
 
 | Case | Expected |
 |---|---|
-| Edit adds `client.New(ctx)` to a core file | Asks and names the line. Holds today |
+| Edit adds `client.New(ctx)` to a core file | Asks and names the line, under `core-path:src/order.go#…`. Holds today |
 | Edit changes `return 1` to `return 2` there | Runs. Holds today |
-| `sed -i` adds the call, then a stop | Refused, naming file and line. Holds today, once |
-| Then commit and `harness done` | Refused. Closes today |
-| Three different lines approved, then a fourth | The fourth asks. Runs today |
+| `sed -i` adds the call, then a stop | Refused, naming file and line. Holds today |
+| Then commit and `harness done` | Refused by the `core-deps` item. Holds today |
+| Three different lines approved, then a fourth | The fourth asks. Holds today |
+| A project-wide grant from before #266 | Kept on record, not honoured; the line still asks. Holds today |
+| `harness auth grant owner-decision --scope core-path` | Covers every line; the confirmation says so. Holds today |
 | `[core]` is removed from the project file | The old rule holds and a request is filed. Holds today |
-| A repository without `[core]` | No question. Holds today |
+| A repository without `[core]` | No question, no `core-deps` item. Holds today |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: `core::tests` (10), `contract::tests` (30) and three hook tests passed, among them
-`an_edit_that_adds_a_dependency_to_a_core_path_waits_for_the_human` and
-`what_a_shell_wrote_into_a_core_path_holds_the_stop_until_the_human_says_yes`. The second one asserts the single refusal.
-
-With the built binary in a scratch repository:
-
-- `sed -i` added a call. The first stop named `src/order.go:4`, the second did not mention it. After the commit,
-  `harness dod check` showed all items passing and `harness done` exited 0, with no approval on record.
-- Three edits adding three different calls were approved. The confirmation said "exactly this no longer asks", the grant's
-  scope was `core-path@repo`, and a fourth, different call went through the edit hook without a question. The next stop
-  still refused that line, so edit and stop disagree.
+On 2026-12-26, on macOS, on `main` at `8a81b3e` plus this change: the whole gate `make verify` under the machine lock
+passed — the unit tests (1673, among them `core::tests` 15, `auth::tests` 116, `hooks::tests` 102,
+`commands::gates::command_tests` 50, `commands::work::tests` 78 and `tasks::tests` 135), the golden corpus
+(`golden_auth`, `golden_hooks_v1`) and the documentation held to the binary's command line. The new tests cover:
+a shell-written line failing `harness dod check` and `harness done`; three approved lines not adding up
+to a project grant; an old `core-path@<project>` grant kept and not honoured; a manual wide grant
+covering every line; the edit and the stop accepting the same approval, grant and triaged message; a
+repository without `[core]` seeing no item; and the confirmation and the list naming the target.
 
 ### What this cannot show
 

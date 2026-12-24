@@ -200,6 +200,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A dependency line of a core path cannot close a task without your yes (#266).** With `[core]` declared, a line
+  added or removed by a shell or an edit tool holds every stop and `harness done` through a new `core-deps`
+  Definition-of-Done item, until an approval, a standing grant or your triaged message covers it. A grant names the
+  file and the line (`core-path:<file>#<digest>`), so three yeses to three lines no longer add up to a grant for the
+  project. A project-wide grant made by counting before this change is kept on record and not honoured; `harness
+  doctor` names it. `harness auth grant owner-decision --scope core-path` (or `--scope core-path:<file>`) still
+  writes a wide grant by hand. `harness auth approve`, the chat confirmation, `harness auth list` and `harness auth
+  grants` now say what is covered — the line, the recipient, or the shared-change target — instead of "exactly
+  this". A repository without `[core]` is asked nothing and sees no new item
+  (→ [configuration](docs/configuration.md)).
 - **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
   right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
   outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier

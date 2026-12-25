@@ -11,6 +11,17 @@ All notable changes to this project are recorded here. The format follows
 ### Added
 
 - **Experiments: attributing false accepts and false rejects to verifier rule versions (Refs #157).** `experiments/ver-01/` is an offline standard-library experiment with an attribution model: independent verdicts (adapted read-only from `experiments/idv/`), user corrections and production feedback are linked to the original acceptance item, verifier rule version and evidence, deduped by item + version + content digest, and classified as `false_accept`, `false_reject`, `missing_evidence`, `requirement_change` or `unknown`. Only the first two count as verifier errors: missing evidence and requirement changes enter the error-rate denominator but not its numerator, and `unknown`/unattributed stay out of both. Per rule version it reports error rate with explicit numerator and denominator, false-accept/false-reject rates, re-verification agreement, cost and human escalation rate; zero denominators and unrecorded fields are `null` with the unknown IDs listed, never zero. One self-contained reproduction case per kind replays to the same class and rule, and the committed decision basis is kept. A deterministic synthetic stream of 20 fixed seeds covers all four kinds and duplicates: on default seed 1, 25 raw feedback dedupe to 17 (6 verifier errors, 8 non-errors, 3 unknown); the read-only IDV adapter has 0 feedback, so its error rate is `null` and agreement is 12/12. Everything is synthetic, not a measurement of real rule versions. Tests: `experiments/ver-01/tests/test_ver01.py` (68) and `rust/tests/ver_01.rs`; replay: `sh experiments/ver-01/replay.sh`.
+- **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
+  CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
+  `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
+  `integrations/chatgpt/test_mcp.py` with a temporary `HOME` and `HARNESS_HOME`; `codex-plugin` installs
+  `@openai/codex@0.177.4` and runs `integrations/chatgpt/test_install.py` in a throwaway home. The supported
+  MCP SDK range is `>=1.21.1,<2` (`integrations/chatgpt/mcp_compat.py`); `test_mcp.py` checks it before
+  importing the SDK and prints the installed version, the range and the install command on anything else,
+  exiting 2. `test_mcp_version.py` and `rust/tests/mcp_compat.rs` cover the range, the message and the pin.
+  The enterprise-stack and integrations pages (English and Chinese) now say what the read server exposes
+  and what it cannot do; verified versions and manual steps are in `integrations/chatgpt/TESTING.md`.
+  (→ [integrations](docs/integrations.md#local-mcp-servers-a4))
 - **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
   organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
   rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.

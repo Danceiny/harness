@@ -28,3 +28,6 @@ Tool results are shared with the calling AI client and may contain private proje
 Only select a project you are authorized to share. The adapter has no network service or telemetry.
 It does not expose shell commands, arbitrary paths, approvals or task closure.
 Use the CLI to change task focus or manage authorization. One selected checkout per OS user.
+
+The test suite uses the MCP SDK, supported in the range >=1.21.1,<2 (CI pins 1.30.0); see
+[TESTING.md](TESTING.md) for the verified versions, limits and manual checks.

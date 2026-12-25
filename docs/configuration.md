@@ -494,6 +494,42 @@ repositories the task changed, an abbreviated commit of seven or more digits cou
 changes are never deployed, so they never match. Every write is a JSON Patch whose first operation tests the
 object's `resourceVersion`: the API server is the arbiter, and of two writers on any machines one gets `conflict`.
 
+### The compose bridge
+
+The laptop counterpart of the k8s lane bridge. An instance is a docker compose project, as
+`docker compose ls --all` lists it; the task that owns it is the label `harness.dev/task=<task id>` on its services
+(a project name is lower case, a task id is not, so the name cannot carry it). A service's repository is the label
+`harness.dev/repo` (else the service's name), its commit the label `harness.dev/commit` (else its image tag):
+
+```toml
+# .harness/providers/compose.toml
+name = "compose"
+command = "harness testbed serve compose"
+dimensions = ["code", "route", "config"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "the owner of this machine"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`route.lane` is the project's name, with `(task <id>)` when a task owns it. `code.<repo>` reads `not running (exited)`
+for a service whose containers are not running, never the commit it ran last. `config.<service>.<VAR>` is the
+environment value the container runs with, read only when the key is named exactly: an environment holds secrets,
+and `config.*` reads none. A fact's version is each container's id and start time, which only recreating or
+restarting it changes. `prepare` sets `code.<repo>` (the image tag or the label) or `config.<service>.<VAR>` by
+writing an override file and running `docker compose up -d --no-deps <service>`; its undo effect carries what to
+restore, and an undo over a value that moved since is refused as `conflict`. Docker has no compare-and-set, so every
+write takes the project's lock (a directory made with `mkdir`), reads the versions inside it, then writes: of two
+sessions on the laptop, one gets `conflict`, and a `docker compose up` run by hand in between is not seen. Claims are
+a file beside the override, with a fencing token that only grows. All of it lives in `.harness-compose/<project>/`
+under `--project-dir`, else under the compose project's own directory: add `.harness-compose/` to `.gitignore`. A
+daemon that does not answer is `unavailable`; a socket this user may not open is `needs_human`, from the owner of
+this machine. `--docker` names the program, and `--snapshot <file>` reads and writes a JSON file shaped like
+`docker compose ls` and `docker inspect` instead of docker, for trying a spec.
+
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it

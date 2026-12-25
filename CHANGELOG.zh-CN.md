@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- **compose 桥接器（Refs #316）。** `harness testbed serve compose` 是 k8s 泳道桥接器在笔记本上的对应物：一个实例就是一个 docker compose 项目，归属任务记在其服务的标签 `harness.dev/task` 上。它从标签 `harness.dev/commit` 或镜像标签读 `code.<repo>`，停掉的服务读作 `not running`，`config.<service>.<VAR>` 只按完整键名读，版本号都是容器 id 加启动时间。`prepare` 写一个 override 文件并运行 `docker compose up -d --no-deps`，撤销副作用任何进程都能补偿；写入和认领（带防护令牌）都先拿 `.harness-compose/` 下的锁目录，笔记本上两个会话同时写，总有一个拿到 `conflict`。守护进程不应答是 `unavailable`，用户打不开套接字是 `needs_human`。只对 docker 快照文件（`--snapshot`）跑过，在那里达到 L3；没有接过 docker 守护进程。
+
 - **任务包默认不带原始日志，导出前检查敏感内容（#235）。** `harness task export` 现在先列出将带走的每个文件及大小。原始 `output.log` 默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数；导入不带日志的任务包时，记录写为「原文未附带」、不算已核对（`harness evidence show` 显示 `raw output not carried`）。写入前，导出会读取任务记录、交接、请示，以及将带走的每条证据记录（其 `meta.json` 与日志，含解码后的 base64 片段），检查常见敏感内容——中国大陆手机号、18 位身份证号、PEM 私钥、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JWT）与高熵 token——命中即拒绝（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。人在自己的终端可用 `--allow-sensitive S-…` 按编号逐项放行，放行记入任务包；Agent 会话不能做这个决定。没有新字段的旧任务包仍能导入并通过校验（→ [检查能找到与找不到什么](docs/cli.zh-CN.md#配方)）。**如果你依赖旧行为：** 默认导出不再携带 `output.log`，要像以前一样带上请加 `--with-logs`。
 
 - **桥接器编写指南，附一个达到 L3 的模板（Refs #316）。** [docs/bridge-guide.zh-CN.md](docs/bridge-guide.zh-CN.md) 带企业团队走完全程：把系统映射到模型、如实读取、不加锁的写入、带防护令牌的认领、任何进程都能执行的撤销、用对拒绝错误码，直到发布清单并在 CI 里验收桥接器。模板 `examples/testbed-config-centre` 是一个用 POSIX sh 写的配置中心桥接器，只通过五个待替换的函数访问系统；有测试对它运行一致性测试套件。

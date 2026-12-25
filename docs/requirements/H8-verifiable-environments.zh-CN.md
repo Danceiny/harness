@@ -297,6 +297,7 @@ run = "sh e2e/book_with_addon.sh"
 | 改检查项要求的被测对象或读法，算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | 找出仓库里已有的环境 | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`render_environments` |
 | k8s 泳道桥接器：泳道是命名空间，服务是 Deployment，写入是先测 `resourceVersion` 的 JSON Patch，另有集群快照 | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`、`Kube`、`Kubectl`、`Snapshot` |
+| compose 桥接器：实例是 compose 项目，事实以容器 id 和启动时间为版本号，写入是锁目录下的 override 文件，认领是带防护令牌的文件，另有 docker 快照 | [compose.rs](../../rust/crates/harness-bridge/src/compose.rs) | `serve`、`Compose`、`DockerCli`、`Snapshot` |
 | 作为提供方运行的内置桥接器；带参数的清单命令 | [commands/testbed.rs](../../rust/src/commands/testbed.rs)、[testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`、`program_of` |
 | 一个已有的、对接外部可执行文件的桥 | [loopx.rs](../../rust/src/bridge/loopx.rs) | `executable`、`version`、`status_pull` |
 
@@ -306,8 +307,9 @@ run = "sh e2e/book_with_addon.sh"
    `command_on`。完成标准：`command_on` 删除，所有现有测试和 golden 用例不改一字照样通过。
 2. **本地 compose 桥接器，以及 k8s 泳道桥接器接真实集群。** k8s 泳道桥接器已经有了（`harness testbed serve k8s-lane`）：
    `bound = "task"` 绑定工作区里任务改过的每个仓库；泳道跑的是别的提交，或者某个服务泳道没部署、落到了基线，
-   运行都会被拦下；不属于本任务的泳道过不了 `isolate`。它只对集群快照文件跑过。完成标准：对真实泳道达到 L3，
-   compose 桥接器在笔记本上做到同样的事。
+   运行都会被拦下；不属于本任务的泳道过不了 `isolate`。它只对集群快照文件跑过。compose 桥接器也有了
+   （`harness testbed serve compose`），在 docker 快照上达到 L3。完成标准：k8s 泳道桥接器对真实泳道达到 L3，
+   compose 桥接器在笔记本上对真实 docker 守护进程做到同样的事。
 3. **参与方。** 一组资源要么全认领、要么全不认领：三台设备只认领到两台时，两台都退回。今天
    `harness testbed claim` 一次只认领一个资源。
 4. **由检查项驱动补偿。** `act` 和 `compensate` 已经是需要授权的命令，未撤销的副作用会挡住任务关闭；但检查项
@@ -362,8 +364,13 @@ run = "sh e2e/book_with_addon.sh"
 - 通过真实二进制和 k8s 泳道桥接器、在集群快照上：任务泳道跑的是任务的提交时，绑定任务的检查通过；任务再提交一次后
   不运行；泳道属于别的任务时失败；桥接器达到 L3，并把快照恢复原样。它自己的测试还证明：在已经变了的
   `resourceVersion` 上写入会被当作冲突拒绝；同一资源只有一次认领成功，令牌只增不减；覆盖别人改动的撤销会被拒绝。
+- 通过真实二进制和 compose 桥接器、在 docker 快照上：任务的 compose 项目跑的是任务的提交时，绑定任务的检查通过；
+  任务再提交一次后不运行；项目属于别的任务时失败；桥接器达到 L3，并把快照恢复原样；守护进程不应答时会报出来。它自己的
+  测试还证明：停掉的服务读作没在运行；在已经变了的容器版本上写入会被当作冲突拒绝；八个并发认领恰好一个成功，令牌只增
+  不减；补偿是幂等的，换一个进程也能做；覆盖别人改动的撤销会被拒绝；协议 2 被拒绝。
 
-还没有接过任何真实集群、配置中心、供应商沙箱、设备农场或推送通道：桥接器会调用 `kubectl`，但这里没有运行过。
+还没有接过任何真实集群、配置中心、供应商沙箱、设备农场或推送通道：桥接器会调用 `kubectl`，但这里没有运行过。也没有
+接过 docker 守护进程：compose 桥接器会调用 `docker`，但这里没有运行过。
 
 ### 说明不了什么
 

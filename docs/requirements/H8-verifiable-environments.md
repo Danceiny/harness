@@ -317,6 +317,7 @@ A provider states the level its conformance run reached, not the level it claims
 | Changing what an item must run on, or how it is read, is a weakening | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | Finding environments the repository holds | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`, `render_environments` |
 | The k8s lane bridge: lanes as namespaces, services as Deployments, writes as JSON Patches that test `resourceVersion`, a cluster snapshot | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`, `Kube`, `Kubectl`, `Snapshot` |
+| The compose bridge: instances as compose projects, facts versioned by container id and start time, writes as override files under a lock directory, claims in a file with fencing tokens, a docker snapshot | [compose.rs](../../rust/crates/harness-bridge/src/compose.rs) | `serve`, `Compose`, `DockerCli`, `Snapshot` |
 | A built-in bridge run as a provider; a manifest command with arguments | [commands/testbed.rs](../../rust/src/commands/testbed.rs), [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`, `program_of` |
 | An existing bridge to an outside executable | [loopx.rs](../../rust/src/bridge/loopx.rs) | `executable`, `version`, `status_pull` |
 
@@ -328,8 +329,9 @@ A provider states the level its conformance run reached, not the level it claims
 2. **The local compose bridge, and the k8s lane bridge on a real cluster.** The k8s lane bridge exists
    (`harness testbed serve k8s-lane`): `bound = "task"` binds every repository of the workspace the task changed,
    a lane at another commit, or a service the lane leaves to the baseline, stops the run, and a lane that is not
-   the task's fails `isolate`. It has been run against a cluster snapshot file only. Done when it reaches L3 against
-   a real lane, and the compose bridge does the same for a laptop.
+   the task's fails `isolate`. It has been run against a cluster snapshot file only. The compose bridge exists too
+   (`harness testbed serve compose`) and reaches L3 on a docker snapshot. Done when the k8s lane bridge reaches L3
+   against a real lane, and the compose bridge against a real docker daemon on a laptop.
 3. **Parties.** Claiming a set of resources all or nothing: claiming two of three devices unclaims both. Today
    `harness testbed claim` claims one resource at a time.
 4. **Compensation driven by the item.** `act` and `compensate` exist as commands under authorization, and an open
@@ -389,9 +391,16 @@ fake provider in `rust/tests/fixtures/testbed`, it shows that:
   task; the bridge reaches L3 and leaves the snapshot as it found it. Its own tests show a write at a moved
   `resourceVersion` refused as a conflict, one claim winning with a token that only grows, and an undo over
   someone else's change refused.
+- through the real binary and the compose bridge, on a docker snapshot: a check bound to the task passes when the
+  task's compose project runs its commit, is not run once the task commits again, and fails on a project owned by
+  another task; the bridge reaches L3 and leaves the snapshot as it found it, and a daemon that does not answer is
+  reported. Its own tests show a stopped service read as not running, a write at a moved container version refused
+  as a conflict, exactly one of eight concurrent claims winning with a token that only grows, compensate idempotent
+  and done from another process, an undo over someone else's change refused, and protocol 2 refused.
 
 No real cluster, config centre, supplier sandbox, device farm or push channel has been connected: `kubectl` is
-called by the bridge but was not run here.
+called by the bridge but was not run here. No docker daemon was reached either: the compose bridge calls `docker`,
+which was not run here.
 
 ### What this cannot show
 

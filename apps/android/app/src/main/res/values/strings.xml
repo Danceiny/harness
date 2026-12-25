@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app">Harness</string>
+    <string name="confirm">Approve</string>
+    <string name="no_lock">Set a screen lock on this phone first. An approval asks for it.</string>
+    <string name="not_confirmed">Not approved: the screen lock was not passed.</string>
+    <string name="scan">Point the camera at the code on your computer</string>
+    <string name="not_ours">That is not a pairing code of Harness.</string>
+    <string name="channel">Waiting for you</string>
+    <plurals name="waiting">
+        <item quantity="one">%d request is waiting for you</item>
+        <item quantity="other">%d requests are waiting for you</item>
+    </plurals>
+</resources>

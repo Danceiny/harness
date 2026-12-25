@@ -2974,10 +2974,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "self",
-            "Where harness is installed; what the last update changed; update it, or go back.",
+            "Where harness is installed; what the last update changed; update it, or go back; how a release did here, and your word on it for machines that wait.",
             false,
-            vec![flag("short", "with `changes`: the few lines an update announces")],
-            vec![text("action", "").with_choices(&["path", "update", "changes", "rollback", "refresh"])],
+            vec![
+                flag("short", "with `changes`: the few lines an update announces"),
+                flag("withdraw", "with `vouch`: take your word on a release back"),
+                opt("said", "with `vouch`: the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("action", "").with_choices(&["path", "update", "changes", "rollback", "refresh", "trial", "vouch"])],
         );
 
         all

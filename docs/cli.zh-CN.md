@@ -111,6 +111,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 最近运行（`--json`） |
+| `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
@@ -139,7 +140,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |
 | `harness auth revoke` | 人 | 撤销长期授权 |
-| `harness auth channel` | 人 | 允许你的某个程序转达你的答复：[桌面 app](desktop.zh-CN.md) 用 `harness auth channel desktop`。`--remove` 取消。只能在你自己的终端运行 |
+| `harness auth channel` | 人 | 允许你的某个程序转达你的答复：[桌面 app](desktop.zh-CN.md) 用 `harness auth channel desktop`，[Android app](android.zh-CN.md) 用 `harness auth channel phone`。`--remove` 取消。只能在你自己的终端运行 |
 | `harness secret run` | Agent | 运行一条命令，凭据放进它的环境变量，并从输出里换掉：`--use <名字> -- <命令>`。先问你；`--for`、`--commands`、`--from M-n` 说明同意管多远 → [按名字使用凭据](authorization.zh-CN.md#按名字使用凭据) |
 | `harness secret list` | 任何人 | 已登记的凭据、现在允许什么、最近一次使用；`--json`。从不显示真值 |
 | `harness secret check` | 人 | 凭据能否读到。不显示真值 |

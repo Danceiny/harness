@@ -19,6 +19,10 @@ All notable changes to this project are recorded here. The format follows
   exploration seed, so a verifier's rotation can swap the hidden seed; a holdout **variant** still needs an
   exploration seed for its problem. `harness rsi seeds --report` states the sample size in problems and how many
   held-out problems are independent of exploration (→ [replay seeds](rsi/README.md)).
+- **An Android app, as a preview built from source.** `apps/android` shows on your phone what the desktop app shows, and
+  approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
+  Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in
+  an emulator only, not on a phone (→ [Android app](docs/android.md)).
 - **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
   and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
   it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
@@ -31,6 +35,7 @@ All notable changes to this project are recorded here. The format follows
   hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
   on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
   before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
+- **Experiments: adaptive admission re-measured after the P1-2 merge (Refs #138).** `experiments/host-138/` re-runs direct, fixed and adaptive on the current build with the 4-agent, 2-package, 12-round balanced benchmark and a single-worker control: Mac (14 CPUs, Node 26; adaptive 0.394 s vs fixed 0.471 s, direct 0.233 s, 9/12 wins), and two quiet 4-CPU Linux VPS hosts (Node 22; adaptive 0.707/0.922 s vs fixed 1.155/1.669 s and direct 2.799/3.771 s, 12/12 wins each), with launch, admission, Node CPU, peak RSS and identical output sha256 recorded. An explicit `HARNESS_RESOURCE_SLOTS`/`HARNESS_RESOURCE_JOBS` ceiling caps the adaptive plan, and pressure stacks on top of it; a new integration test holds both.
 - **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
@@ -65,6 +70,17 @@ All notable changes to this project are recorded here. The format follows
 - **Pass a lesson on.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
   them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
   mistake came back there, and `harness lesson withdraw` takes it back (→ [concepts](docs/concepts.md#passing-a-lesson-on)).
+- **Boundaries are declared with help and cannot be dropped quietly (#186).** `harness bootstrap --boundaries` drafts who
+  owns what from your CODEOWNERS file, and a check for the architecture tool you already use. A project check with
+  `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before
+  it counts. **If you use `[[owners.area]]`:** every cell of the owner map must now be filled, and removing or changing an
+  area asks you first (→ [configuration](docs/configuration.md)).
+- **A change on a request path shows its call chain (#187).** Code changed under a `[core]` path needs a hop table in the
+  handoff. The Definition of Done names the hop with an empty cell, the calls that do not fit in the time limit, and the
+  layers that retry on top of each other; a hop that no run shows is marked inferred. `harness chain` draws the table as
+  a graph, and `harness chain --from <file.py>:<function>` drafts it from Python code. **If your project declares
+  `[core]`:** this applies from the next task; `[dod] disable = ["chain"]` turns it off
+  (→ [configuration](docs/configuration.md)).
 
 ### Changed
 

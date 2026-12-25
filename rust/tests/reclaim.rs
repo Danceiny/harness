@@ -85,6 +85,15 @@ fn given_back(dir: &Path) -> bool {
     false
 }
 
+/// The process that gives things back works in the background and may still be writing down what it did.
+fn clear(dir: &Path) {
+    let until = Instant::now() + Duration::from_secs(20);
+    while let Err(error) = std::fs::remove_dir_all(dir) {
+        assert!(Instant::now() < until, "{}: {error}", dir.display());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn what_a_session_started_is_given_back_when_it_ends() {
     let dir = world("end");
@@ -92,7 +101,7 @@ fn what_a_session_started_is_given_back_when_it_ends() {
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(said.contains("Registered: process") && said.contains("registered by a hook (sleep)"), "{said}");
     assert!(given_back(&dir), "{said}");
-    std::fs::remove_dir_all(dir).unwrap();
+    clear(&dir);
 }
 
 #[test]
@@ -102,7 +111,7 @@ fn what_a_crashed_session_started_is_given_back_at_the_next_hook() {
     assert!(running(&dir) && dir.join("side").is_dir(), "nothing told harness that the session is over");
     agent(&dir, &hook("session-start", "S2", ""));
     assert!(given_back(&dir));
-    std::fs::remove_dir_all(dir).unwrap();
+    clear(&dir);
 }
 
 #[test]
@@ -113,5 +122,5 @@ fn the_switch_in_the_configuration_leaves_everything_to_the_human() {
     assert!(running(&dir) && dir.join("side").is_dir());
     let out = agent(&dir, "\"$HARNESS\" gc");
     assert!(given_back(&dir), "{}", String::from_utf8_lossy(&out.stdout));
-    std::fs::remove_dir_all(dir).unwrap();
+    clear(&dir);
 }

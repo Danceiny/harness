@@ -56,7 +56,7 @@ pub fn board() -> Result<Value> {
     Ok(json!({
         "schema": BOARD,
         "at": util::iso(moment),
-        "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role},
+        "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role, "home": crate::paths::home()},
         "channels": config.auth.channels,
         "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
         "asks": waiting,

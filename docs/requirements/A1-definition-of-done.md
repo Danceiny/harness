@@ -30,7 +30,7 @@ Out of scope: which test level a change needs (M8), the depth of verification (M
 | Source | Items | Who changes them |
 |---|---|---|
 | Generic | `acceptance`, `inbox`, `approvals`, `handoff`, `verify`, `committed`, `pushed`, `leases` | The human, per project under `[dod] disable`; never for one task |
-| Generic, only when it applies | `checks` (the change loosened its verification), `owners` (it crosses two owners), `escalation` (the cause lies a layer above) | The same |
+| Generic, only when it applies | `checks` (the change loosened its verification), `owners` (it crosses two owners), `chain` (it changes code on a declared request path), `escalation` (the cause lies a layer above) | The same |
 | Project | `[[dod.item]]` with a command, optionally limited to paths | Tightening applies at once, weakening waits for the human |
 | Task | `D1`, `D2`, … from `harness task new --dod` or `harness dod add` | The agent, on the record: a removal or waiver needs a reason and is listed at the close |
 

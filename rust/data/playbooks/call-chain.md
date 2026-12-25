@@ -23,7 +23,7 @@ Trace one real request from its entry point through every hop to storage and bac
 7. **Check retry layering.** Retries at several layers multiply (three layers × three tries = 27 calls to the deepest hop). Retry at one layer only, and only idempotent operations or calls that carry an idempotency key. Produces: retry map.
 8. **Bound quantities at 10× and 100×.** For every loop and fan-out, write calls per request as a function of N (items, pages, tenants, partners). Flag per-row queries in loops (N+1), unbounded fan-out, unpaginated reads, full scans (read the query plan) and unbounded in-memory collections. Scale the cost: 50 rows × 1 query × 5 ms = 250 ms today, 25 s at 100×. Produces: table `quantity | today | 10× | 100× | limit`.
 9. **Prove the risky hop**: for each fix, add a test that injects a timeout or error at that hop and asserts the classified behavior (see `harness playbook testing`); run it with `harness prove -- <test command>`. Produces: evidence id.
-10. **Record** the hop table, mismatches and fixes with pointers (trace ids, code locations) via `harness checkpoint -m`. Produces: checkpoint entry.
+10. **Record** the hop table under `## Call chain` in the handoff: `Entry: <the request>, limit 3 s`, then `| hop | from → to | group | strength | timeout | retries | on failure | basis |`, one row per call that leaves the process. `basis` is the run that shows the hop, or the file it was read in. `harness chain` draws the table and does steps 6 and 7 on it; `harness chain --from <file.py>:<function>` drafts it from Python. Produces: a table with nothing wrong.
 
 ## Checks
 - Did I trace a real request rather than only read the happy-path code?

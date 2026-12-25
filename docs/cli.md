@@ -115,6 +115,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs (`--json`) |
+| `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
@@ -143,7 +144,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |
-| `harness auth channel` | human | Let a program of yours pass on your answers: `harness auth channel desktop` for the [desktop app](desktop.md). `--remove` ends it. Only in your own terminal |
+| `harness auth channel` | human | Let a program of yours pass on your answers: `harness auth channel desktop` for the [desktop app](desktop.md), `harness auth channel phone` for the [Android app](android.md). `--remove` ends it. Only in your own terminal |
 | `harness secret run` | agent | Run a command with a credential in its environment and out of its output: `--use <name> -- <command>`. Asks first; `--for`, `--commands` and `--from M-n` say how far the yes goes → [credentials](authorization.md#credentials-by-name) |
 | `harness secret list` | anyone | The registered credentials, what is allowed now and the last use; `--json`. Never a value |
 | `harness secret check` | human | Whether a credential can be read. Prints no value |

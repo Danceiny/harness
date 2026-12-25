@@ -130,6 +130,19 @@ pub fn cmd_formal_check(args: &Args) -> Result<i32> {
     Ok(result.exit_code)
 }
 
+pub fn cmd_chain(args: &Args) -> Result<i32> {
+    if !args.opt("from").is_empty() {
+        say(&crate::chain::draft(&project()?.root, args.opt("from"))?);
+        return Ok(EXIT_OK);
+    }
+    let task = resolve_task(args)?;
+    let Some((drawn, right)) = crate::chain::render(&task) else {
+        crate::bail!("the handoff of {} has no `{}`. What to write: `harness playbook call-chain`", task.id, crate::chain::HEADING);
+    };
+    say(&drawn);
+    Ok(if right { EXIT_OK } else { crate::commands::EXIT_NOT_DONE })
+}
+
 pub fn cmd_interrogate(args: &Args) -> Result<i32> {
     let project = project()?;
     let task = resolve_task(args)?;
@@ -202,6 +215,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "comments apply" => cmd_comments_apply,
         "formal init" => cmd_formal_init,
         "formal check" => cmd_formal_check,
+        "chain" => cmd_chain,
         "interrogate" => cmd_interrogate,
         "correct" => cmd_correct,
         _ => return None,

@@ -933,6 +933,160 @@ fn an_adaptive_job_still_queues_under_pressure_and_keeps_its_priority() {
 }
 
 #[test]
+fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
+    let (tmp, fixture) = scratch("resource-adaptive-ceilings-");
+    let home = tmp.path();
+    let base = |slots: &str, jobs: &str| {
+        let mut c = sized(home, slots);
+        c.env("HARNESS_RESOURCE_JOBS", jobs)
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .env("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0")
+            .env("HARNESS_RESOURCE_PRESSURE_SAMPLES", "1")
+            .env("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0");
+        c
+    };
+    let run = |slots: &str, jobs: &str, extra: &[&str]| -> String {
+        let out = base(slots, jobs)
+            .args(["run", "--adaptive"])
+            .args(extra)
+            .args([
+                "--",
+                "sh",
+                "-c",
+                r#"echo "$HARNESS_RESOURCE_ACTIVE_LIMIT $HARNESS_RESOURCE_JOBS""#,
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    // HARNESS_RESOURCE_SLOTS and HARNESS_RESOURCE_JOBS are ceilings in adaptive mode, never extended.
+    assert_eq!(run("1", "1", &[]), "1 1");
+    let two = run("2", "2", &[]);
+    let mut parts = two.split(' ');
+    assert!(parts.next().unwrap().parse::<usize>().unwrap() <= 2);
+    assert!(parts.next().unwrap().parse::<usize>().unwrap() <= 2);
+    assert_eq!(run("8", "1", &[]).split(' ').nth(1).unwrap(), "1");
+    // One slot admits one adaptive holder: a second waits until the first releases it.
+    let mut holder = base("1", "2")
+        .args([
+            "run",
+            "--adaptive",
+            "--",
+            "sh",
+            "-c",
+            "touch held; for n in $(seq 1 300); do test -f release && exit 0; sleep 0.05; done; exit 99",
+        ])
+        .spawn()
+        .unwrap();
+    until("adaptive holder", 20, || home.join("held").exists());
+    let mut second = base("1", "2")
+        .args(["run", "--adaptive", "--", "sh", "-c", "touch second"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(350));
+    assert!(
+        second.try_wait().unwrap().is_none(),
+        "a second adaptive job passed a one-slot ceiling"
+    );
+    fs::write(home.join("release"), "").unwrap();
+    assert!(holder.wait().unwrap().success());
+    until("second ran", 20, || second.try_wait().unwrap().is_some());
+    assert!(second.wait().unwrap().success());
+    assert!(home.join("second").exists());
+    // Two slots admit at most two concurrent adaptive holders; the rest wait for a release.
+    for name in ["held", "release"] {
+        fs::remove_file(home.join(name)).unwrap();
+    }
+    let mut fan = Vec::new();
+    for index in 0..4 {
+        fan.push(
+            base("2", "2")
+                .args([
+                    "run",
+                    "--adaptive",
+                    "--",
+                    "sh",
+                    "-c",
+                    &format!(
+                        "touch ran{index}; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done; exit 99"
+                    ),
+                ])
+                .spawn()
+                .unwrap(),
+        );
+    }
+    until("an adaptive job admitted within two slots", 30, || {
+        (0..4).any(|index| home.join(format!("ran{index}")).exists())
+    });
+    // Give the other three a chance to be admitted too; none may pass the ceiling.
+    std::thread::sleep(Duration::from_millis(400));
+    let ran: Vec<usize> = (0..4)
+        .filter(|index| home.join(format!("ran{index}")).exists())
+        .collect();
+    assert!(
+        !ran.is_empty() && ran.len() <= 2,
+        "adaptive ran {ran:?}; expected at most two under an explicit ceiling of 2 slots"
+    );
+    fs::write(home.join("release"), "").unwrap();
+    for mut child in fan {
+        until("fan child", 20, || child.try_wait().unwrap().is_some());
+        assert!(child.wait().unwrap().success());
+    }
+    // Pressure stacks on top of the ceiling: elevated pressure holds a heavy adaptive job behind
+    // a holder on a two-slot ceiling until pressure recovers, and a waiting job is bounded.
+    write_pressure(&fixture, "elevated");
+    let mut pressure_holder = base("2", "2")
+        .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "600000")
+        .args([
+            "run",
+            "--adaptive",
+            "--",
+            "sh",
+            "-c",
+            "touch pheld; for n in $(seq 1 300); do test -f prelease && exit 0; sleep 0.05; done; exit 99",
+        ])
+        .spawn()
+        .unwrap();
+    until("pressure holder", 20, || home.join("pheld").exists());
+    let mut waiting = base("2", "2")
+        .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "600000")
+        .args(["run", "--adaptive", "--", "sh", "-c", "touch psecond"])
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(
+        waiting.try_wait().unwrap().is_none(),
+        "an adaptive job passed elevated pressure on a two-slot ceiling"
+    );
+    write_pressure(&fixture, "ok");
+    until("pressure waiter ran", 20, || {
+        waiting.try_wait().unwrap().is_some()
+    });
+    assert!(waiting.wait().unwrap().success());
+    assert!(home.join("psecond").exists());
+    // Fixed mode is unchanged: without either variable it is 2 slots x 2 workers.
+    let mut fixed = cli(home);
+    fixed
+        .env_remove("HARNESS_RESOURCE_SLOTS")
+        .env_remove("HARNESS_RESOURCE_JOBS");
+    let out = fixed
+        .args([
+            "run",
+            "--",
+            "sh",
+            "-c",
+            r#"echo "$HARNESS_RESOURCE_ACTIVE_LIMIT $HARNESS_RESOURCE_JOBS""#,
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "2 2");
+    fs::write(home.join("prelease"), "").unwrap();
+    assert!(pressure_holder.wait().unwrap().success());
+}
+
+#[test]
 fn reclaim_only_recognized_idle_sessions_in_the_selected_checkout() {
     use std::os::unix::io::AsRawFd;
     let tmp = TempDir::new("reclaim-").unwrap();

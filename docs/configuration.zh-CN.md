@@ -446,6 +446,23 @@ compensate = "shared-change"
 `(baseline staging)`；发布没完成时标上 `(rolling out: …)`。`bound = "task"` 只绑定任务改过的仓库，七位及以上的
 缩写提交也算同一个提交；未提交的改动永远不会被部署，所以永远对不上。每次写入都是一个 JSON Patch，第一步先测
 对象的 `resourceVersion`：由 API Server 裁决，不管两个写入方在哪台机器上，总有一方拿到 `conflict`。
+任务 id 比标签值允许的长度（63 个字符）还长时（派生任务的 id 就会这样），标签记它的摘要，完整 id 写在注解
+`harness.dev/task` 里。`code.<repo>` 的 `prepare` 和 `compensate` 会等发布完成，最多等提供方 `timeout_s` 的一半。
+
+想在没有集群的情况下对真实 API Server 试一试：[k8s-real.sh](../rust/tests/fixtures/testbed/k8s-real.sh) 把
+etcd、`kube-apiserver`、`kube-controller-manager` 和 `kubectl` 下载到一个目录，在本机启动，写入一个基线和两条
+泳道，并在该目录里生成 kubeconfig 和清单：
+
+```sh
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s       # 打印 kubeconfig 和清单的路径
+cp /tmp/k8s/lane.toml .harness/providers/lane.toml
+KUBECONFIG=/tmp/k8s/kubeconfig harness testbed conform lane
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s stop
+```
+
+这里没有 kubelet，没有任何 Pod 会运行，所以其中的 Deployment 都是 `replicas: 0`，由 controller manager 完成发布。
+在有节点的集群上，`conform` 会把第一条泳道的第一个服务设成 `conformance-target`：请把这个服务的提交写在 Pod 模板的
+`harness.dev/commit` 里，这样发布只是用已有的镜像重启；写在镜像标签里，就会去要一个不存在的镜像，一直停在 `rolling out`。
 
 ### 契约是接受，不只是阅读
 

@@ -166,8 +166,9 @@ harness testbed identify config-centre --instance lane-a --key config.owner
 - **`scenario`** 按写操作逐个设置。对测试实例通常是 `shared-change`；凡是会触达真实供应商或真实用户的操作，用 `money`
   或 `external-message`。
 - **`timeout_s`：** harness 会杀掉太慢的桥接器，所以写入在系统里必须是原子的。
-- **放在哪里：** 提交到使用它的仓库的 `.harness/providers/`，或放进每个工程师的 `providers/`。组织包还不能分发提供方，
-  这一项在 [H8](requirements/H8-verifiable-environments.zh-CN.md) 的待办里。
+- **放在哪里：** 为整个组织登记一次，放进 `engineer.toml` 里 `[org] providers` 指定的目录（默认是组织运维目录旁边的
+  `providers/`）。仓库仍可以把自己的提交到 `.harness/providers/`，工程师也可以放在自己 home 的 `providers/` 里。离得最近的
+  文件决定桥接器怎么运行，但组织规定的场景压过它：仓库不能把 `act = "money"` 降下来。
 
 然后检查项就可以引用它：
 
@@ -184,6 +185,12 @@ provider = "config-centre"
 
 `harness dod check` 在运行检查前读取这两个事实，运行后再读一遍。在别的命名空间上跑的检查，或者运行期间超时值变了的
 检查，都不算通过。
+
+检查项也可以直接用桥接器的写操作：`claim = ["device-1", "device-2"]` 把它们全部认领或一个都不占，
+`prepare = { "config.timeout_ms" = "30" }` 在运行前设置值，`act = { … }` 在环境检查通过后执行一次真实操作。Harness 先按
+每个操作的场景请示授权，运行之后无论通过与否，都把一切撤销、退回。撤销不了的留在任务的台账上，挡住任务关闭。
+`harness task new` 在任务一开始就读出每个检查项的要求，对拿到的每个 `needs_human` 起草请示，所以缺账号这类事第一分钟
+就会问出来。
 
 ## 第 10 步：在 CI 里验收
 

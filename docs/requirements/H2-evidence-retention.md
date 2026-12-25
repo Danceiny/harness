@@ -95,7 +95,7 @@ carries the original chain lines and its own digest of what was sent, and says w
 | Floor | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | Attestations and claims that cite a run | [claims.rs](../../rust/src/claims.rs) | `altered`, `problems` |
 | What a run was made on | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test` |
-| Items that require it | [tasks.rs](../../rust/src/tasks.rs), [claims.rs](../../rust/src/claims.rs) | `dod_add_on`, `wanted_text`, `not_about`, `command_on` |
+| Items that require it | [tasks.rs](../../rust/src/tasks.rs), [claims.rs](../../rust/src/claims.rs) | `dod_add_on`, `wanted_text`, `not_about`, `command_env` |
 | Changing it is asked about | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | Sensitive content before a bundle leaves | [sensitive.rs](../../rust/src/sensitive.rs) | `Finding`, `scan_text`, `scan_value` |
 | A bundle record without its raw log | [evidence.rs](../../rust/src/evidence.rs) | `LogOmitted`, `write_in` |

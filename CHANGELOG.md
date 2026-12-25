@@ -8,7 +8,19 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-### Added
+- **A check acts on its environment, and undoes what it did (Refs #316).** A project item takes `claim = [...]`, claimed all or none (two of three devices claimed gives both back), `prepare = { key = value }` and `act = { ... }`, all through its provider. Every operation is authorized at once, without asking at the keyboard, and a yes is spent only when all have one; everything is undone and given back after the run, whether it passed, failed or never started, and what cannot be stays on the task's ledger and holds the task. `harness testbed claim` and `unclaim` take several resources, all or none. Changing `claim`, `prepare` or `act` is a weakening of the contract.
+
+- **Resolve first (Refs #316).** `harness task new` reads what each project check needs of its environment before any work, and drafts an ask for every `needs_human` a provider answers, so a missing account is asked about in the first minute; `harness testbed resolve` reads it again. A provider's `needs_human`, a refusal by the protocol, used to be reported as a failure to read instead of drafting the ask: it now drafts it.
+
+- **Providers registered once for the organization (Refs #316).** `[org] providers` in `engineer.toml` names a directory of manifests, by default `providers/` beside the organization's operations; a repository's or an engineer's manifest of the same name says how the provider runs, but the organization's scenarios hold over it, and `harness testbed list` says which. `on` and `read` take the same path as a spec: `command_on` is gone, and an equality that fails says how the value was read, for both.
+
+- **The k8s lane bridge reaches L3 against a real API server (Refs #316).** `harness testbed conform` ran it through `kubectl` against kube-apiserver and kube-controller-manager v1.38.0 on etcd v3.7.5, with no nodes ([k8s-real.sh](rust/tests/fixtures/testbed/k8s-real.sh) sets it up); a claim on a resource like `device/1` and a task id over 63 characters, both refused by that server, now work, and `prepare` and `compensate` wait for the rollout within the deadline.
+
+- **The compose bridge (Refs #316).** `harness testbed serve compose` is the laptop counterpart of the k8s lane bridge: an instance is a docker compose project, owned by the task in the label `harness.dev/task` on its services. It reads `code.<repo>` from the label `harness.dev/commit` or the image tag, a stopped service as `not running`, and `config.<service>.<VAR>` only by its exact key, each versioned by container id and start time. `prepare` writes an override file and runs `docker compose up -d --no-deps`, with an undo effect any process can compensate; writes and claims (with fencing tokens) take a lock directory under `.harness-compose/`, so of two sessions on the laptop one gets `conflict`. A daemon that does not answer is `unavailable`, a socket the user may not open `needs_human`. Run against a docker snapshot file (`--snapshot`) only: it reaches L3 there; no docker daemon has been reached.
+
+- **A changelog entry's continuation lines are no longer dropped when a branch's entry is replayed onto main's list.** Resolving twelve branches through the same `[Unreleased]` conflict took each branch's own entries by their first line, so the one entry written across several lines (#235's) landed on main as its opening clause alone. The twelve lines are restored; the mistake was a check whose subject was an entry's first line rather than the entry.
+
+- **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
 
 - **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
   and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
@@ -20,6 +32,18 @@ All notable changes to this project are recorded here. The format follows
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
+  every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
+  evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
+  bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
+  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
+  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
+  mainland China mobile number, an 18-digit resident ID, a PEM private key,
+  keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
+  — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
+  allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session
+  cannot make it. Older bundles without the new fields still import and verify (→ [what the check finds and does
+  not](docs/cli.md#recipes)). **If you relied on it:** a default export no longer carries `output.log`; pass
+  `--with-logs` to carry it as before.
 
 - **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.
 - **The testbed provider protocol, written down (Refs #316).** [docs/testbed-protocol.md](docs/testbed-protocol.md) is the contract a company writes its own bridges against: transport, manifest, every field, the operations, facts and versions, concurrency without locks, a closed list of error codes, security and versioning. The JSON Schemas are compiled in (`harness testbed schema request|response|manifest`) and a test holds them to the code. Requests now carry `id` and `actor`, refusals a `code`, manifests a `protocol`. Harness refuses a response that breaks the rules, and the conformance kit's L1 now checks that an unknown operation and protocol 2 are refused as `unsupported` and an unknown field is ignored.

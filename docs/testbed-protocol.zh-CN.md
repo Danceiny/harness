@@ -201,7 +201,9 @@ Harness 忽略不认识的字段。
 3. 先写 `identify`，用 `harness testbed conform` 达到 L1。
 4. 在记录系统里加上条件写入和认领，达到 L2。
 5. 加上 `prepare` 和 `compensate`，副作用 id 自包含，达到 L3。
-6. 写清单，写明负责人和每个写操作的场景。提交到仓库，或分发到工程师的主目录。
+6. 写清单，写明负责人和每个写操作的场景。为组织登记一次（`[org] providers`），或提交到仓库。
 
-有两个参考桥接器。一个是[模拟提供方](../rust/tests/fixtures/testbed/fake-provider.sh)，约 150 行 POSIX sh，达到 L4；
-另一个是 [k8s 泳道桥接器](../rust/crates/harness-bridge/src/k8s_lane.rs)，在集群快照上达到 L3（见[配置](configuration.zh-CN.md)）。
+有四个参考桥接器。[模拟提供方](../rust/tests/fixtures/testbed/fake-provider.sh)约 150 行 POSIX sh，达到 L4；
+[配置中心模板](../examples/testbed-config-centre/config-centre.sh)在它的替身上达到 L3；
+[k8s 泳道桥接器](../rust/crates/harness-bridge/src/k8s_lane.rs)通过 `kubectl` 对一个没有节点的真实 API Server 达到 L3；
+[compose 桥接器](../rust/crates/harness-bridge/src/compose.rs)在 docker 快照上达到 L3（见[配置](configuration.zh-CN.md)）。

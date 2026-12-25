@@ -131,7 +131,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness testbed identify` | 提供方读出的实例取值，带版本号（`--key`、`--instance`） |
 | `harness testbed conform` | 对提供方跑一致性测试，输出它达到的级别（L0 到 L4） |
 | `harness testbed ledger` | 任务还占着哪些认领、还有哪些副作用没撤销；两者都清空才能关闭 |
-| `harness testbed claim` | 在资源自己的系统里认领单用资源，拿到防护令牌（先请示） |
+| `harness testbed resolve` | 现在就读出每个项目检查项对环境的要求：已就绪的、缺口、为只有人能给的东西起草的请示。`harness task new` 也会做 |
+| `harness testbed claim` | 在资源自己的系统里认领单用资源，各自拿到防护令牌，要么全部认领要么一个不占（先请示） |
 | `harness testbed unclaim` | 退回认领 |
 | `harness testbed act` | 通过提供方驱动业务场景（先请示）；它报告的每个副作用都会挡住任务关闭 |
 | `harness testbed compensate` | 通过提供方撤销一个副作用（先请示） |

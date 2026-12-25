@@ -565,6 +565,10 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         {
             out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
         }
+        // A party that is no longer claimed shares what was isolated; another action does something else.
+        if ["claim", "prepare", "act"].iter().any(|key| item.get(*key) != now.get(*key)) {
+            out.push(format!("project check `{}` changed what it claims, prepares or does in its environment", ident));
+        }
         // Another name for the same check is how a unit test would pass for an integration test.
         if item.get("level") != now.get("level") {
             let level = |item: &Value| item.get("level").and_then(Value::as_str).unwrap_or("none").to_string();
@@ -1937,6 +1941,21 @@ mod tests {
             );
         }
         assert_eq!(weakenings(&old, &old), Vec::<String>::new());
+        let party = serde_json::json!({"verify": "make test", "items": {"im": {"id": "im", "run": "make im",
+            "claim": ["phone", "tablet"], "act": {"send": "hi"}}}});
+        for changed in [
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone"], "act": {"send": "hi"}}),
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "all"}}),
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "hi"},
+                               "prepare": {"config.push": "real"}}),
+        ] {
+            let new = serde_json::json!({"verify": "make test", "items": {"im": changed}});
+            assert_eq!(
+                weakenings(&party, &new),
+                vec!["project check `im` changed what it claims, prepares or does in its environment".to_string()],
+                "{changed}"
+            );
+        }
     }
 
     #[test]

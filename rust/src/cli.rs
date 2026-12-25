@@ -2435,18 +2435,18 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "testbed claim",
-            "Claim a single-use resource in its own system, for the task (asks first).",
+            "Claim single-use resources in their own system, for the task, all or none (asks first).",
             false,
-            vec![append("key", "KEY", "a spec key this claim satisfies (repeatable)"), task_opt()],
-            vec![text("provider", ""), text("resource", "")],
+            vec![append("key", "KEY", "a spec key these claims satisfy (repeatable)"), task_opt()],
+            vec![text("provider", ""), words_required("resource", "")],
         );
         entry(
             &mut all,
             "testbed unclaim",
-            "Give a claimed resource back.",
+            "Give claimed resources back.",
             false,
             vec![task_opt()],
-            vec![text("provider", ""), text("resource", "")],
+            vec![text("provider", ""), words_required("resource", "")],
         );
         entry(
             &mut all,
@@ -2466,6 +2466,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "testbed resolve",
+            "Read what each project check needs of its environment, now: ready, gaps, asks drafted.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
             "testbed schema",
             "Print a JSON Schema of the provider protocol: request, response or manifest.",
             false,
@@ -2475,13 +2483,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "testbed serve",
-            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane).",
+            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane, compose).",
             false,
             vec![
-                opt("baseline", "the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
-                opt("context", "the kubectl context").with_value_name("NAME"),
-                opt("kubectl", "the kubectl program (default kubectl)").with_value_name("PROGRAM"),
-                opt("cluster", "read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+                opt("baseline", "k8s-lane: the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
+                opt("context", "k8s-lane: the kubectl context").with_value_name("NAME"),
+                opt("kubectl", "k8s-lane: the kubectl program (default kubectl)").with_value_name("PROGRAM"),
+                opt("cluster", "k8s-lane: read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+                opt("docker", "compose: the docker program (default docker)").with_value_name("PROGRAM"),
+                opt("project-dir", "compose: where .harness-compose/ (overrides, claims) goes (default: each compose project's directory)")
+                    .with_value_name("DIR"),
+                opt("snapshot", "compose: read and write a docker snapshot file instead of docker").with_value_name("FILE"),
             ],
             vec![text("bridge", "")],
         );
@@ -3514,7 +3526,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
-  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
+  testbed      list · discover · identify · resolve · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals

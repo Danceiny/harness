@@ -181,6 +181,13 @@ secret revoke
 secret run	--commands --for --from --task --use -t
 self	--from --short --withdraw
 setup	--as --bio --focus --force --id --language --name --role
+skill	
+skill accept	--from
+skill list	
+skill share	--from --task --to -t
+skill shared	
+skill show	
+skill withdraw	
 sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task --tried --why-human -t

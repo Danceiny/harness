@@ -2362,6 +2362,18 @@ pub fn sort_key_cached(
 
 // --- lifecycle -------------------------------------------------------------------------------------------
 
+/// The closed task that shows something was used before it is passed on.
+pub fn closed_with(task: &str, what: &str) -> Result<Task> {
+    if task.is_empty() {
+        bail!("name a closed task it was used on: `--task T-…`. {what} nobody has used yet is not ready to pass on");
+    }
+    let used = resolve(task)?;
+    if used.state != "done" {
+        bail!("{} is {}: name a task that was closed with it", used.id, used.state);
+    }
+    Ok(used)
+}
+
 pub fn me() -> Result<String> {
     Ok(config::load_engineer()?.engineer.id)
 }

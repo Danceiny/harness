@@ -94,6 +94,10 @@ All notable changes to this project are recorded here. The format follows
   human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
   `harness self vouch` lets the others have it, and taking it back tells them
   (→ [updates](docs/updates.md#one-machine-first)).
+- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
+  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
+  for; `harness skill accept` installs exactly that, and a change waits for a new yes
+  (→ [concepts](docs/concepts.md#on-another-machine)).
 
 ### Changed
 

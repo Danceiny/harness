@@ -165,6 +165,10 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     if !tools.is_empty() {
         terms.insert("tools".to_string(), Value::Object(tools));
     }
+    // Left out when none is declared, for the same reason.
+    if !config.owners.areas.is_empty() {
+        terms.insert("owners".to_string(), serde_json::json!(config.owners.areas));
+    }
     let risk = config::RiskConfig {
         low: config.risk.low.neat(),
         high: config.risk.high.neat(),
@@ -492,10 +496,18 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             ));
             continue;
         };
-        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about.
+        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about,
+        // what it must run on and how that is read included.
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
-        if !same_option(was, is) {
+        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
+            out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
+        // The samples are what shows that a rule catches anything.
+        let proof = ["path", "bad", "good"].iter().all(|key| item.get(key) == now.get(key) || item.get(key).is_none());
+        if same_option(was, is) && !proof {
+            out.push(format!("the path or the samples of project check `{ident}` changed"));
+        } else if !same_option(was, is) {
             out.push(format!(
                 "project check `{}` changed (`{}` -> `{}`)",
                 ident,
@@ -521,6 +533,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         };
         if now != rule {
             out.push(format!("project tripwire `{}` changed", ident));
+        }
+    }
+    // Whether two globs are narrower or wider cannot be told either.
+    for area in owners_of(old) {
+        if !owners_of(new).contains(&area) {
+            out.push(format!("owner area of `{}` ({}) removed or changed", area.owner, area.path.join(", ")));
         }
     }
     // What a core path may depend on is the human's decision: a path or a pattern taken away
@@ -567,6 +585,16 @@ fn approvals_of(terms: &Value) -> BTreeMap<String, Vec<Approval>> {
 /// when it was accepted, until the human lets that go.
 pub fn operation_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>> {
     approvals_of(&in_force(project))
+}
+
+fn owners_of(terms: &Value) -> Vec<config::OwnerArea> {
+    let areas = terms.get("owners").cloned().unwrap_or_default();
+    serde_json::from_value(areas).unwrap_or_default()
+}
+
+/// Who owns what, as the human accepted it.
+pub fn owners(terms: &Value) -> config::OwnersConfig {
+    config::OwnersConfig { areas: owners_of(terms) }
 }
 
 fn parts_of(terms: &Value) -> Vec<Value> {
@@ -714,6 +742,15 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     if !tools.is_empty() {
         put(&mut terms, "tools", serde_json::json!(tools));
+    }
+    let mut areas = owners_of(old);
+    for area in owners_of(new) {
+        if !areas.contains(&area) {
+            areas.push(area);
+        }
+    }
+    if !areas.is_empty() {
+        put(&mut terms, "owners", serde_json::json!(areas));
     }
     let (was, is) = (risk_of(old), risk_of(new));
     let mut high = was.high.clone();
@@ -1233,6 +1270,34 @@ mod tests {
     }
 
     #[test]
+    fn owner_areas_and_the_samples_of_a_rule_are_part_of_the_contract() {
+        let _home = Home::new("contract-owners-");
+        let (_dir, repo) = repo_dir("contract-owners-");
+        let project = project_with(&repo, "true");
+        let bare = std::fs::read_to_string(project.config_path()).unwrap();
+        let write = |areas: &[(&str, &str)], bad: &str| {
+            let areas: String =
+                areas.iter().map(|(owner, path)| format!("[[owners.area]]\nowner = \"{owner}\"\npath = \"{path}\"\n")).collect();
+            let rule = format!("[[dod.item]]\nid = \"r\"\nrun = \"x {{path}}\"\npath = \"src\"\nbad = \"{bad}\"\ngood = \"g\"\n");
+            std::fs::write(project.config_path(), format!("{bare}\n{areas}{rule}")).unwrap();
+            Project::new(&repo)
+        };
+        let both = [("payments", "payments/**"), ("platform", "infra/**")];
+        review(&project, "", "").unwrap();
+        // Adding is nobody's question.
+        assert_eq!(state_of(&review(&write(&both[..1], "b"), "", "").unwrap()), "ok");
+        assert_eq!(state_of(&review(&write(&both, "b"), "", "").unwrap()), "ok");
+        let (moved, gone) = ([both[0], ("platform", "ops/**")], &both[..1]);
+        for (areas, bad, told) in [(&moved[..], "b", "platform"), (gone, "b", "platform"), (&both[..], "c", "samples of project check `r` changed")] {
+            let now = write(areas, bad);
+            assert!(dispute(&now).join(";").contains(told), "{:?}", dispute(&now));
+            let kept = owners(&in_force(&now)).areas;
+            assert!(kept.iter().any(|area| area.path == ["infra/**"]), "the accepted area still holds");
+        }
+        assert_eq!(state_of(&review(&write(gone, "b"), "", "").unwrap()), "pending");
+    }
+
+    #[test]
     fn three_approved_changes_do_not_make_weakening_automatic() {
         let _home = Home::new("contract-three-");
         let (_dir, repo) = repo_dir("contract-three-");
@@ -1708,6 +1773,27 @@ mod tests {
                 "project tripwire `ssh` removed".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn what_a_project_check_must_run_on_is_held_like_its_command() {
+        let old = serde_json::json!({
+            "verify": "make test",
+            "items": {"hil": {"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"}}},
+        });
+        for changed in [
+            serde_json::json!({"id": "hil", "run": "make hil"}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+        ] {
+            let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
+            assert_eq!(
+                weakenings(&old, &new),
+                vec!["project check `hil` changed what it must run on, or how that is read".to_string()],
+                "{changed}"
+            );
+        }
+        assert_eq!(weakenings(&old, &old), Vec::<String>::new());
     }
 
     #[test]

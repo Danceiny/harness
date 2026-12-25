@@ -421,6 +421,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "engineer record",
+            "What each engineer on this machine has done, by area and layer, from closed tasks: who could take the next piece of work. No score.",
+            false,
+            vec![
+                opt("area", "a project, or an area from its [[owners.area]]").with_value_name("AREA"),
+                opt("layer", "only work at this layer or above (P5 to P9)").with_value_name("LAYER"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "engineer remove",
             "Take an engineer and everything of theirs off this machine.",
             false,
@@ -555,6 +566,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 flag("write", "write .harness/tools.toml and the step scripts"),
+                flag("boundaries", "draft who owns what from CODEOWNERS, and a check for the architecture tool in use"),
                 flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
             ],
             vec![],
@@ -1096,6 +1108,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
+                append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),
                 task_opt(),
             ],
             vec![text("text", "")],
@@ -1487,7 +1500,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("whole", "run the whole command, whatever passed before"),
                 opt("workspace", "a mounted LayerFS workspace, on this computer or in a Sandbox: verify its Branch's head Commit there")
                     .with_value_name("SANDBOX:NAME"),
-                flag("publishable", "with --workspace: pass only when that Commit may be published to main now, and say the command"),
+                flag("publishable", "pass only when what was verified may be published to main now, and say the command"),
                 task_opt(),
             ],
             vec![],
@@ -1501,6 +1514,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("label", ""),
                 float("timeout", "MINUTES", ""),
                 append("artifact", "PATH", "a file to keep with the run (repeatable)"),
+                append("on", "KEY=VALUE", "what the run is about beyond the commit, as you state it (repeatable)"),
+                append("on_read", "KEY=COMMAND", "what the run is about, read from the first line a command prints just before (repeatable)").with_long("on-read"),
                 task_opt(),
             ],
             vec![tail("command", "-- <command> [args]")],
@@ -1767,6 +1782,34 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("text", ""),
                 append("when", "GLOB", ""),
             ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson share",
+            "Pass a lesson on to other engineers on this machine, with the run that shows it works; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("run", "the run that shows the rule works").with_value_name("E-…"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson shared",
+            "The lessons you passed on: who holds them, and whether the mistake came back there.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lesson withdraw",
+            "Take a lesson you passed on back from everybody who got it.",
+            false,
+            vec![],
             vec![text("id", "")],
         );
         entry(
@@ -2712,6 +2755,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "chain",
+            "Draw the call chain in the handoff and check its times and retries.",
+            false,
+            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
             "interrogate",
             "Read-only review: every claim cites a failing run.",
             false,
@@ -3154,6 +3205,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  chain        the call chain in the handoff: draw it, check its times and retries
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools

@@ -760,6 +760,12 @@ pub struct ProjectItem {
     /// Limits the item to changes that touch matching paths; empty is every task.
     #[serde(rename = "when")]
     pub when: Vec<String>,
+    /// What the run must be about, `hw` → `B` (#236). The check is not started on anything else.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub on: BTreeMap<String, String>,
+    /// For each key of `on`, the command that prints what the run is about now.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub read: BTreeMap<String, String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -771,6 +777,8 @@ impl Default for ProjectItem {
             text: String::new(),
             run: String::new(),
             when: Vec::new(),
+            on: BTreeMap::new(),
+            read: BTreeMap::new(),
             rest: Map::new(),
         }
     }
@@ -1428,21 +1436,7 @@ fn login_name() -> String {
 }
 
 fn hostname() -> String {
-    let mut buffer = [0u8; 256];
-    // SAFETY: the buffer is writable for its whole length, and gethostname terminates what it writes.
-    let code = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if code != 0 {
-        return String::new();
-    }
-    let end = buffer
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..end])
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .to_string()
+    crate::machine::host_name()
 }
 
 /// `<repo>/.harness/project.toml` of one project, with every default filled in.

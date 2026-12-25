@@ -6,7 +6,7 @@
 use crate::bail;
 use crate::config;
 use crate::paths;
-use crate::tasks::{layer_code, layer_rank};
+use crate::tasks::layer_code;
 use crate::util::{self, Result};
 
 pub struct Position {
@@ -149,15 +149,10 @@ pub fn choose(id: &str) -> Result<Option<&'static Position>> {
     Ok(chosen)
 }
 
-/// Whether `layer` is above what this engineer owns.
-pub fn above(layer: &str) -> bool {
-    let owns = owns();
-    !owns.is_empty() && layer_rank(layer) > layer_rank(&owns)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tasks::layer_rank;
     use crate::testutil::Home;
 
     #[test]
@@ -186,10 +181,9 @@ mod tests {
         choose("Founder").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), text.replace("[engineer]\n", "[engineer]\nworks_as = \"founder\"\n"));
         assert_eq!(current().unwrap().id, "founder");
-        assert!(above("system") && !above("module"));
         assert!(choose("ceo").is_err());
         choose("none").unwrap();
-        assert!(current().is_none() && !above("platform"));
+        assert!(current().is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap().matches("works_as").count(), 2);
     }
 }

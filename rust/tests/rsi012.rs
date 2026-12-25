@@ -346,3 +346,118 @@ fn the_rsi012_tests_hold() {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
     }
 }
+
+// ------------------------------------------------------------------------------------------------
+// Round 2 (2026-12-25): policy schema v2 (several approvers, named approvers, roles), C's tests
+// frozen first, the independent verifier on a frozen holdout. `experiments/rsi-012/round2/`.
+// ------------------------------------------------------------------------------------------------
+
+fn round2() -> PathBuf {
+    experiment().join("round2")
+}
+
+#[test]
+fn the_rsi012_round2_report_holds() {
+    let report = json(&round2().join("results/report.json"));
+    let markdown = read(&round2().join("results/report.md"));
+    assert_eq!(report["schema"].as_str(), Some("harness.rsi012.round2.report/v1"));
+    assert_eq!(report["result"].as_str(), Some("pass"));
+    assert_eq!(report["exported"], Value::Bool(false));
+    assert_eq!(report["configuration_cost"]["market_validation"]["todo"], Value::Bool(true));
+
+    // frozen first: B's tests are round 1's bytes, and the comparison started after the freeze
+    let freeze = json(&round2().join("freeze/FREEZE.json"));
+    let round1 = json(&experiment().join("freeze/FREEZE.json"));
+    assert_eq!(freeze["b_tests"]["sha256"], round1["b_tests"]["sha256"]);
+    assert_eq!(report["freeze"]["b_tests_same_as_round1"], Value::Bool(true));
+    let started = report["started_at"].as_str().unwrap_or("");
+    let frozen = freeze["frozen_at"].as_str().unwrap_or("~");
+    assert!(started >= frozen, "the comparison started {started}, before the freeze {frozen}");
+
+    let m = &report["metrics"];
+    let n = |org: &str, arm: &str, what: &str, field: &str| m[org][arm][what][field].as_i64().unwrap_or(-1);
+    // C: v1 cannot say "an editor and legal, on different seats"; v2 can
+    assert!(n("C", "general_v1", "missed_review", "allowed_illegitimate") > 0);
+    assert_eq!(n("C", "general_v2", "missed_review", "allowed_illegitimate"), 0);
+    assert_eq!(n("C", "general_v2", "false_block", "blocked_legitimate"), 0);
+    // A and B: v2 is exactly where v1 was
+    for org in ["A", "B"] {
+        for (what, field) in [("missed_review", "allowed_illegitimate"), ("false_block", "blocked_legitimate")] {
+            assert_eq!(n(org, "general_v2", what, field), n(org, "general_v1", what, field), "{org} {what}");
+        }
+    }
+    for org in ["A", "B", "C"] {
+        for arm in ["original", "a_only", "general_v1", "general_v2"] {
+            assert_eq!(m[org][arm]["tokens"]["tokens"].as_i64(), Some(0));
+            assert_eq!(report["human"][org][arm]["measured"], Value::Bool(false));
+        }
+    }
+
+    // the verifier accepts v2 and rejects a v2 tuned to C's frozen cases
+    let v = &report["verifier"];
+    assert_eq!(v["v2"]["decision"].as_str(), Some("accept"));
+    assert!(v["v2"]["mean_delta"].as_f64().unwrap_or(0.0) >= v["v2"]["min_gain"].as_f64().unwrap_or(f64::MAX));
+    assert_eq!(v["tuned"]["decision"].as_str(), Some("reject"));
+    assert_eq!(v["tuned"]["frozen_c_cases"].as_str(), Some("13/13"));
+    assert_eq!(v["leak_scan"], serde_json::json!({}));
+    assert_eq!(v["v2"]["proposer_summary_has_hidden"], Value::Bool(false));
+    assert_eq!(report["decision"]["outcome"].as_str(), Some("v2_verified_for_wider_trial"));
+
+    let text = read(&round2().join("results/report.json")) + &markdown;
+    assert!(!text.contains(SENTINEL));
+    for marker in ["/private/", "/var/folders", "/Users/", "/home/", "/tmp/"] {
+        assert!(!text.contains(marker), "the round-2 report carries {marker}");
+    }
+}
+
+#[test]
+fn the_rsi012_round2_shared_files_stay_abstract() {
+    // the v2 shared files name no pilot organization, seat, path or role, and A's and B's policies are round 1's
+    let words = [
+        "helioscope", "bramble", "mira", "tomas", "ines", "field notes", "hollow", "releases/", "reviews/",
+        "cinder", "quay", "bulletin", "signoff", "quill", "rhea", "editor", "legal", SENTINEL,
+    ];
+    for name in ["approval-gap.py", "hypothesis.json", "policy.example.json", "synthetic-cases.json", "synthetic-tests.py"] {
+        let text = read(&round2().join("shared").join(name)).to_lowercase();
+        let tokens: Vec<&str> = text.split(|c: char| !c.is_alphanumeric()).collect();
+        for word in words {
+            let word = word.to_lowercase();
+            // a plain word is matched whole ("ines" is not in "lines"); a phrase or path as written
+            let named = if word.chars().all(char::is_alphanumeric) {
+                tokens.contains(&word.as_str())
+            } else {
+                text.contains(&word)
+            };
+            assert!(!named, "round2/shared/{name} names {word}");
+        }
+    }
+}
+
+#[test]
+fn the_rsi012_round2_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the RSI-012 round-2 tests");
+        return;
+    };
+    let output = Command::new(&python)
+        .arg(round2().join("test_round2.py"))
+        .arg("--bin")
+        .arg(env!("CARGO_BIN_EXE_harness"))
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "experiments/rsi-012/round2/test_round2.py failed:\n{stdout}\n{stderr}");
+    for name in [
+        "ok - test_v2_semantics",
+        "ok - test_v1_compatibility",
+        "ok - test_policy_refusals",
+        "ok - test_freeze_detects_tampering",
+        "ok - test_decision_rule",
+        "ok - test_recorded_report",
+        "ok - test_replay_end_to_end",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+    assert!(stdout.contains("rsi012 round2 tests: 7/7 passed"), "{stdout}");
+}

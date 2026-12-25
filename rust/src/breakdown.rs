@@ -3,12 +3,9 @@
 //! A part is a fork that says which item of its parent it carries (`--carries`). A need is another task
 //! that has to be done first. Nothing here is asked of a task nobody split.
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 
 use crate::asks;
 use crate::bail;
-use crate::fundamentals;
-use crate::position;
 use crate::tasks::{self, layer_code, layer_rank, Task};
 use crate::util::{self, Result};
 
@@ -214,7 +211,6 @@ pub fn plan(task: &Task) -> Result<String> {
     } else {
         section(&mut lines, "Nobody carries", uncarried(task, &parts));
     }
-    lines.extend(suggestion(task).map(|line| format!("\n{line}")));
     Ok(lines.join("\n"))
 }
 
@@ -235,52 +231,6 @@ pub fn all_risks() -> Result<String> {
     section(&mut lines, "Who has to answer", answers);
     lines.push(format!("\n{fine} other open task(s): nothing to say about them."));
     Ok(lines.join("\n"))
-}
-
-/// The layer the change itself points to, and why. None when it says nothing.
-fn seen(task: &Task, files: &[String], owners: &crate::config::OwnersConfig, repositories: &[String], others: &[Task]) -> Option<(&'static str, String)> {
-    let touched: BTreeSet<&str> = files.iter().flat_map(|path| tasks::owners_of(owners, path)).collect();
-    if touched.len() > 1 {
-        return Some(("cross_org", format!("it changes what {} own", touched.into_iter().collect::<Vec<_>>().join(" and "))));
-    }
-    if let Some(why) = fundamentals::contract_in(files) {
-        return Some(("system", why));
-    }
-    let inside = |repo: &String, path: &String| path.starts_with(&format!("{repo}/"));
-    let changed = repositories.iter().filter(|repo| match repo.as_str() {
-        "" => files.iter().any(|path| !repositories.iter().any(|other| !other.is_empty() && inside(other, path))),
-        repo => files.iter().any(|path| path.starts_with(&format!("{repo}/"))),
-    }).count();
-    if changed > 1 {
-        return Some(("system", format!("it changes {changed} repositories")));
-    }
-    let parts = parts(task, others).len();
-    if parts > 1 {
-        return Some(("system", format!("it is split into {parts} parts")));
-    }
-    fundamentals::structure_in(files).map(|why| ("module", why))
-}
-
-/// One line that proposes a layer, when nobody stated one and the change points above a single task.
-pub fn suggestion(task: &Task) -> Option<String> {
-    if !task.layer.is_empty() || !is_open(task) {
-        return None;
-    }
-    let root = PathBuf::from(&task.root);
-    let files = tasks::changed_files(&root, task).ok().flatten().unwrap_or_default();
-    let owners = crate::paths::Project::new(&root).config().ok()?.owners.clone();
-    let repositories: Vec<String> = tasks::baselines(&root).into_iter().map(|one| one.path).collect();
-    let (layer, why) = seen(task, &files, &owners, &repositories, &tasks::all_tasks().ok()?)?;
-    let above = if position::above(layer) {
-        format!(" That is above what you own ({}): bring in who does.", layer_code(&position::owns()))
-    } else {
-        String::new()
-    };
-    let added = fundamentals::added_at(layer);
-    Some(format!(
-        "This looks like {} (`{layer}`): {why}.{above} If the human agrees: `harness task edit --layer {layer} -t {}` (it then also asks: {added}).",
-        layer_code(layer), task.id
-    ))
 }
 
 /// Refuse to take a stated layer down without the human: it would drop what that layer asks for.
@@ -358,30 +308,12 @@ mod tests {
     }
 
     #[test]
-    fn a_layer_is_proposed_by_what_changed_and_only_the_human_takes_one_down() {
+    fn only_the_human_takes_a_layer_down() {
         let home = Home::new("breakdown-layer-");
         let repo = home.dir.path().join("repo");
         crate::testutil::repository(&repo);
         let task = new(&repo, "t", "", &["x"]);
-        let owners: crate::config::OwnersConfig = serde_json::from_value(serde_json::json!({
-            "area": [{"path": ["pay/**"], "owner": "payments"}, {"path": ["web/**"], "owner": "web"}]
-        })).unwrap();
-        let at = |files: &[&str], repositories: &[&str]| {
-            let own = |list: &[&str]| list.iter().map(|one| one.to_string()).collect::<Vec<_>>();
-            seen(&task, &own(files), &owners, &own(repositories), &[]).map_or("", |(layer, _)| layer)
-        };
-        assert_eq!(at(&["pay/a.go", "web/b.ts"], &[""]), "cross_org");
-        assert_eq!(at(&["api/openapi.yaml"], &[""]), "system");
-        assert_eq!(at(&["one/a.go", "two/b.go"], &["", "one", "two"]), "system");
-        assert_eq!(at(&["db/migrations/1.sql"], &[""]), "module");
-        for quiet in [&["pay/a.go", "pay/b.go"][..], &["web/button.tsx"], &["README.md"], &[]] {
-            assert_eq!(at(quiet, &["", "one"]), "", "{:?}", quiet);
-        }
-        std::fs::create_dir_all(repo.join("db/migrations")).unwrap();
-        std::fs::write(repo.join("db/migrations/1.sql"), "x").unwrap();
-        assert!(suggestion(&task).unwrap().starts_with("This looks like P6"));
         let stated = Task { layer: "system".into(), ..task.clone() };
-        assert!(suggestion(&stated).is_none(), "somebody said what it is");
         assert!(may_lower(&stated, "task", "").is_err() && may_lower(&stated, "", "").is_err());
         assert!(may_lower(&stated, "task", "M-1").is_ok() && may_lower(&stated, "platform", "").is_ok() && may_lower(&task, "task", "").is_ok());
     }

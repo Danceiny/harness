@@ -1,0 +1,19 @@
+# Two architecture rules, for `.harness/project.toml`. Each is run on its two samples before it is run on the code.
+
+[[dod.item]]
+id = "layer-domain"
+text = "The domain layer does not import infrastructure"
+run = "sh examples/architecture/forbid.sh '^(from|import) shop\\.infrastructure' {path}"
+path = "shop/domain"
+bad = "examples/architecture/layer/bad"
+good = "examples/architecture/layer/good"
+when = ["shop/domain/**"]
+
+[[dod.item]]
+id = "tables-billing"
+text = "Only billing writes the billing tables"
+run = "sh examples/architecture/forbid.sh '(INSERT INTO|UPDATE|DELETE FROM) billing_' {path}"
+path = "shop/orders"
+bad = "examples/architecture/tables/bad"
+good = "examples/architecture/tables/good"
+when = ["shop/orders/**"]

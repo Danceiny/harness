@@ -30,12 +30,13 @@ harness [-C <dir>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness setup` | 创建本机工程师：身份、策略、记忆。再次运行保留已有内容；`--force`（*人的*）重写身份 |
+| `harness engineer record` | 本机每位工程师在各领域、各层级做成过什么，来自已关闭的任务；用 `--area` 和 `--layer` 问谁做过这样的事 → [关闭记录](record.zh-CN.md#谁做过这样的事) |
 | `harness engineer as` | 这位工程师的角色；由*人*选择（Agent 要加 `--from M-n`） → [工程基本功](fundamentals.zh-CN.md#选择角色) |
 | `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
-| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
+| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
 | `harness self path` | harness 安装在哪里 |
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
@@ -105,16 +106,19 @@ harness [-C <dir>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；再加 `--publishable`，还检查它[能否发布](integrations.zh-CN.md#发布前检查)。门禁占用一个位置槽位 |
+| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位 |
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 最近运行（`--json`） |
+| `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
 | `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
 | `harness x` | 运行已登记的操作：经过授权、有记录 |
+
+`harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 
 当命令与项目验证命令完全一致时，`harness prove` 遵守项目超时限制，也可以指定更短的时间。在同一工作区上验证通过且内容未变时，`harness verify` 和 `harness done` 会复用该证据。请直接运行验证命令。包含其他操作的包装脚本只保留自身的执行记录。
 
@@ -136,7 +140,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |
 | `harness auth revoke` | 人 | 撤销长期授权 |
-| `harness auth channel` | 人 | 允许你的某个程序转达你的答复：[桌面 app](desktop.zh-CN.md) 用 `harness auth channel desktop`。`--remove` 取消。只能在你自己的终端运行 |
+| `harness auth channel` | 人 | 允许你的某个程序转达你的答复：[桌面 app](desktop.zh-CN.md) 用 `harness auth channel desktop`，[Android app](android.zh-CN.md) 用 `harness auth channel phone`。`--remove` 取消。只能在你自己的终端运行 |
 | `harness secret run` | Agent | 运行一条命令，凭据放进它的环境变量，并从输出里换掉：`--use <名字> -- <命令>`。先问你；`--for`、`--commands`、`--from M-n` 说明同意管多远 → [按名字使用凭据](authorization.zh-CN.md#按名字使用凭据) |
 | `harness secret list` | 任何人 | 已登记的凭据、现在允许什么、最近一次使用；`--json`。从不显示真值 |
 | `harness secret check` | 人 | 凭据能否读到。不显示真值 |
@@ -172,6 +176,9 @@ harness [-C <dir>] <command> [<args>]
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
+| `harness lesson share` | 把教训传给本机其他工程师：`--to` 写给谁，`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把教训传给别人](concepts.zh-CN.md#把教训传给别人) |
+| `harness lesson shared` | 你传出的教训在谁手里，那边有没有再犯 |
+| `harness lesson withdraw` | 把传出的教训从所有接收方收回 |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |

@@ -1,0 +1,1847 @@
+{
+ "schema": "harness.host138.results/v1",
+ "id": "linux-vps-2026-12-24",
+ "captured_at": "2026-12-24T15:10:37Z",
+ "host": {
+  "name": "s4 (vps-jyfh)",
+  "os": "Ubuntu 24.04 LTS, Linux 6.8.0-142-generic",
+  "arch": "x86_64",
+  "cpu": "Intel Xeon E3-12xx v2 (Ivy Bridge)",
+  "logical_cpus": 4,
+  "memory_kib_total": 8131776,
+  "node": "v22.22.2",
+  "python": "3.12.3",
+  "git": "2.43.0"
+ },
+ "binary": {
+  "path": "/tmp/host138-harness",
+  "sha256": "4cab1d3872dbe56e0a392256f7aacc6fbd6cd7f54bdfb3c86d460c5b4cd91c1c",
+  "version": "harness 0.2.8",
+  "built_from_commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+  "built_on": "Linux uat host, temporary toolchain under /tmp, source copied from the same checkout",
+  "cargo": "1.101.0",
+  "rustc": "1.101.0"
+ },
+ "bench": {
+  "command": "python3 -B /tmp/host138-bench/resource-bench.py /tmp/host138-harness --agents 4 --packages 2 --rounds 12 --compare-adaptive",
+  "args": {
+   "agents": 4,
+   "packages": 2,
+   "rounds": 12,
+   "slots": 2,
+   "workers": 2,
+   "baseline_workers": 8,
+   "incremental": false
+  },
+  "rows": [
+   {
+    "limited": false,
+    "seconds": 3.1828476120717824,
+    "peak_builds": 4,
+    "node_cpu_s": 12.040524,
+    "median_node_peak_kib": 140030.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     98,
+     95,
+     94,
+     93
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 1,
+    "position": 1,
+    "load1": 3.28076171875
+   },
+   {
+    "limited": true,
+    "seconds": 1.1750518549233675,
+    "peak_builds": 2,
+    "node_cpu_s": 3.787692,
+    "median_node_peak_kib": 78390.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     114,
+     110,
+     646,
+     690
+    ],
+    "admission_ms": [
+     3,
+     1,
+     556,
+     598
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 1,
+    "position": 2,
+    "load1": 3.28076171875
+   },
+   {
+    "limited": true,
+    "seconds": 0.6451622289605439,
+    "peak_builds": 4,
+    "node_cpu_s": 1.834197,
+    "median_node_peak_kib": 60342.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     286,
+     251,
+     197,
+     136
+    ],
+    "admission_ms": [
+     122,
+     55,
+     53,
+     3
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 1,
+    "position": 3,
+    "load1": 3.28076171875
+   },
+   {
+    "limited": true,
+    "seconds": 1.027901218738407,
+    "peak_builds": 2,
+    "node_cpu_s": 3.315867,
+    "median_node_peak_kib": 78534.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     598,
+     102,
+     92,
+     593
+    ],
+    "admission_ms": [
+     511,
+     3,
+     0,
+     503
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 2,
+    "position": 1,
+    "load1": 3.33837890625
+   },
+   {
+    "limited": true,
+    "seconds": 0.42048253770917654,
+    "peak_builds": 4,
+    "node_cpu_s": 1.314681,
+    "median_node_peak_kib": 60352.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     89,
+     132,
+     122,
+     74
+    ],
+    "admission_ms": [
+     3,
+     51,
+     53,
+     2
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 2,
+    "position": 2,
+    "load1": 3.33837890625
+   },
+   {
+    "limited": false,
+    "seconds": 2.590777705889195,
+    "peak_builds": 4,
+    "node_cpu_s": 9.800054,
+    "median_node_peak_kib": 139508.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     161,
+     58,
+     57,
+     59
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 2,
+    "position": 3,
+    "load1": 3.33837890625
+   },
+   {
+    "limited": true,
+    "seconds": 0.44485527696087956,
+    "peak_builds": 4,
+    "node_cpu_s": 1.250674,
+    "median_node_peak_kib": 60412.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     178,
+     119,
+     99,
+     96
+    ],
+    "admission_ms": [
+     52,
+     1,
+     3,
+     2
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 3,
+    "position": 1,
+    "load1": 3.33837890625
+   },
+   {
+    "limited": false,
+    "seconds": 2.8412128081545234,
+    "peak_builds": 4,
+    "node_cpu_s": 10.544683,
+    "median_node_peak_kib": 139338.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     66,
+     68,
+     76,
+     65
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 3,
+    "position": 2,
+    "load1": 5.7138671875
+   },
+   {
+    "limited": true,
+    "seconds": 1.5097851301543415,
+    "peak_builds": 2,
+    "node_cpu_s": 4.139011,
+    "median_node_peak_kib": 77750.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     754,
+     111,
+     133,
+     788
+    ],
+    "admission_ms": [
+     638,
+     4,
+     1,
+     674
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 3,
+    "position": 3,
+    "load1": 5.7138671875
+   },
+   {
+    "limited": true,
+    "seconds": 0.5929233422502875,
+    "peak_builds": 4,
+    "node_cpu_s": 1.760119,
+    "median_node_peak_kib": 60402.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     211,
+     108,
+     201,
+     96
+    ],
+    "admission_ms": [
+     103,
+     4,
+     52,
+     9
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 4,
+    "position": 1,
+    "load1": 5.7138671875
+   },
+   {
+    "limited": true,
+    "seconds": 1.0684898202307522,
+    "peak_builds": 2,
+    "node_cpu_s": 3.249577,
+    "median_node_peak_kib": 78216.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     611,
+     97,
+     615,
+     134
+    ],
+    "admission_ms": [
+     514,
+     3,
+     525,
+     51
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 4,
+    "position": 2,
+    "load1": 5.416015625
+   },
+   {
+    "limited": false,
+    "seconds": 2.6495085628703237,
+    "peak_builds": 4,
+    "node_cpu_s": 9.289375,
+    "median_node_peak_kib": 141632.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     77,
+     63,
+     67,
+     62
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 4,
+    "position": 3,
+    "load1": 5.416015625
+   },
+   {
+    "limited": false,
+    "seconds": 2.4069176339544356,
+    "peak_builds": 4,
+    "node_cpu_s": 8.758817,
+    "median_node_peak_kib": 140804.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     61,
+     60,
+     61,
+     68
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 5,
+    "position": 1,
+    "load1": 7.78515625
+   },
+   {
+    "limited": true,
+    "seconds": 0.48626267025247216,
+    "peak_builds": 4,
+    "node_cpu_s": 1.29402,
+    "median_node_peak_kib": 60400.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     130,
+     128,
+     192,
+     89
+    ],
+    "admission_ms": [
+     52,
+     52,
+     104,
+     3
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 5,
+    "position": 2,
+    "load1": 7.78515625
+   },
+   {
+    "limited": true,
+    "seconds": 1.0702589419670403,
+    "peak_builds": 2,
+    "node_cpu_s": 3.343349,
+    "median_node_peak_kib": 78234.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     80,
+     601,
+     83,
+     643
+    ],
+    "admission_ms": [
+     2,
+     530,
+     0,
+     556
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 5,
+    "position": 3,
+    "load1": 7.78515625
+   },
+   {
+    "limited": true,
+    "seconds": 1.1509801321662962,
+    "peak_builds": 2,
+    "node_cpu_s": 3.323256,
+    "median_node_peak_kib": 78164.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     673,
+     131,
+     699,
+     70
+    ],
+    "admission_ms": [
+     583,
+     51,
+     618,
+     2
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 6,
+    "position": 1,
+    "load1": 7.78515625
+   },
+   {
+    "limited": false,
+    "seconds": 2.3363479510881007,
+    "peak_builds": 4,
+    "node_cpu_s": 8.99821,
+    "median_node_peak_kib": 143068.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     125,
+     113,
+     59,
+     98
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 6,
+    "position": 2,
+    "load1": 9.244140625
+   },
+   {
+    "limited": true,
+    "seconds": 0.7686148551292717,
+    "peak_builds": 2,
+    "node_cpu_s": 1.397062,
+    "median_node_peak_kib": 60398.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     73,
+     464,
+     468,
+     77
+    ],
+    "admission_ms": [
+     3,
+     385,
+     399,
+     2
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "adaptive",
+    "round": 6,
+    "position": 3,
+    "load1": 9.244140625
+   },
+   {
+    "limited": false,
+    "seconds": 2.9425091659650207,
+    "peak_builds": 4,
+    "node_cpu_s": 11.158594,
+    "median_node_peak_kib": 141934.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     58,
+     56,
+     63,
+     59
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 7,
+    "position": 1,
+    "load1": 9.244140625
+   },
+   {
+    "limited": true,
+    "seconds": 1.1384982098825276,
+    "peak_builds": 2,
+    "node_cpu_s": 3.620619,
+    "median_node_peak_kib": 78360.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     664,
+     93,
+     688,
+     84
+    ],
+    "admission_ms": [
+     585,
+     3,
+     596,
+     1
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 7,
+    "position": 2,
+    "load1": 8.58349609375
+   },
+   {
+    "limited": true,
+    "seconds": 0.8314321087673306,
+    "peak_builds": 2,
+    "node_cpu_s": 1.506324,
+    "median_node_peak_kib": 60398.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     480,
+     76,
+     477,
+     78
+    ],
+    "admission_ms": [
+     388,
+     3,
+     392,
+     1
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "adaptive",
+    "round": 7,
+    "position": 3,
+    "load1": 8.58349609375
+   },
+   {
+    "limited": true,
+    "seconds": 1.9827473848126829,
+    "peak_builds": 1,
+    "node_cpu_s": 3.37968,
+    "median_node_peak_kib": 78314.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     122,
+     1116,
+     597,
+     1597
+    ],
+    "admission_ms": [
+     4,
+     1043,
+     515,
+     1512
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 8,
+    "position": 1,
+    "load1": 8.58349609375
+   },
+   {
+    "limited": true,
+    "seconds": 0.8311466500163078,
+    "peak_builds": 2,
+    "node_cpu_s": 1.422697,
+    "median_node_peak_kib": 60394.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     139,
+     452,
+     81,
+     538
+    ],
+    "admission_ms": [
+     52,
+     373,
+     3,
+     422
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "adaptive",
+    "round": 8,
+    "position": 2,
+    "load1": 7.97607421875
+   },
+   {
+    "limited": false,
+    "seconds": 2.756061512976885,
+    "peak_builds": 4,
+    "node_cpu_s": 10.634247,
+    "median_node_peak_kib": 142572.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     68,
+     64,
+     83,
+     62
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 8,
+    "position": 3,
+    "load1": 7.97607421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.5582266990095377,
+    "peak_builds": 4,
+    "node_cpu_s": 1.707261,
+    "median_node_peak_kib": 60410.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     142,
+     89,
+     141,
+     151
+    ],
+    "admission_ms": [
+     52,
+     5,
+     54,
+     52
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 9,
+    "position": 1,
+    "load1": 7.97607421875
+   },
+   {
+    "limited": false,
+    "seconds": 2.996525561902672,
+    "peak_builds": 4,
+    "node_cpu_s": 11.390687,
+    "median_node_peak_kib": 140520.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     255,
+     118,
+     70,
+     75
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 9,
+    "position": 2,
+    "load1": 8.77880859375
+   },
+   {
+    "limited": true,
+    "seconds": 1.2465215041302145,
+    "peak_builds": 2,
+    "node_cpu_s": 3.717343,
+    "median_node_peak_kib": 78458.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     704,
+     723,
+     159,
+     102
+    ],
+    "admission_ms": [
+     616,
+     630,
+     51,
+     3
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 9,
+    "position": 3,
+    "load1": 8.77880859375
+   },
+   {
+    "limited": true,
+    "seconds": 0.8984074830077589,
+    "peak_builds": 2,
+    "node_cpu_s": 1.639423,
+    "median_node_peak_kib": 60334.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     88,
+     84,
+     553,
+     585
+    ],
+    "admission_ms": [
+     3,
+     2,
+     453,
+     483
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "adaptive",
+    "round": 10,
+    "position": 1,
+    "load1": 8.77880859375
+   },
+   {
+    "limited": true,
+    "seconds": 1.1552620683796704,
+    "peak_builds": 2,
+    "node_cpu_s": 3.653144,
+    "median_node_peak_kib": 78552.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     131,
+     666,
+     698,
+     88
+    ],
+    "admission_ms": [
+     51,
+     568,
+     604,
+     3
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 10,
+    "position": 2,
+    "load1": 8.39599609375
+   },
+   {
+    "limited": false,
+    "seconds": 3.086372320074588,
+    "peak_builds": 4,
+    "node_cpu_s": 11.676037,
+    "median_node_peak_kib": 142816.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     77,
+     74,
+     72,
+     79
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 10,
+    "position": 3,
+    "load1": 8.39599609375
+   },
+   {
+    "limited": false,
+    "seconds": 3.0285517033189535,
+    "peak_builds": 4,
+    "node_cpu_s": 11.261669,
+    "median_node_peak_kib": 143148.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     85,
+     147,
+     71,
+     74
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 11,
+    "position": 1,
+    "load1": 9.56591796875
+   },
+   {
+    "limited": true,
+    "seconds": 0.8850346668623388,
+    "peak_builds": 2,
+    "node_cpu_s": 1.552429,
+    "median_node_peak_kib": 60398.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     548,
+     136,
+     562,
+     94
+    ],
+    "admission_ms": [
+     460,
+     52,
+     478,
+     4
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "adaptive",
+    "round": 11,
+    "position": 2,
+    "load1": 9.56591796875
+   },
+   {
+    "limited": true,
+    "seconds": 1.9175765779800713,
+    "peak_builds": 2,
+    "node_cpu_s": 3.814336,
+    "median_node_peak_kib": 78418.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     102,
+     711,
+     1447,
+     1277
+    ],
+    "admission_ms": [
+     8,
+     597,
+     1292,
+     1174
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 11,
+    "position": 3,
+    "load1": 9.56591796875
+   },
+   {
+    "limited": true,
+    "seconds": 1.1545738927088678,
+    "peak_builds": 2,
+    "node_cpu_s": 3.657644,
+    "median_node_peak_kib": 77990.0,
+    "workers_per_build": 2,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     608,
+     82,
+     129,
+     652
+    ],
+    "admission_ms": [
+     528,
+     2,
+     51,
+     574
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "fixed",
+    "round": 12,
+    "position": 1,
+    "load1": 8.9599609375
+   },
+   {
+    "limited": false,
+    "seconds": 2.6842860002070665,
+    "peak_builds": 4,
+    "node_cpu_s": 10.390238,
+    "median_node_peak_kib": 140576.0,
+    "workers_per_build": 8,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     72,
+     80,
+     78,
+     69
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 12,
+    "position": 2,
+    "load1": 8.9599609375
+   },
+   {
+    "limited": true,
+    "seconds": 0.8929522973485291,
+    "peak_builds": 2,
+    "node_cpu_s": 1.622509,
+    "median_node_peak_kib": 60270.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     514,
+     95,
+     94,
+     528
+    ],
+    "admission_ms": [
+     423,
+     4,
+     2,
+     435
+    ],
+    "slot_limits": [
+     2,
+     2,
+     2,
+     2
+    ],
+    "mode": "adaptive",
+    "round": 12,
+    "position": 3,
+    "load1": 8.9599609375
+   }
+  ],
+  "summary": {
+   "baseline_workers": 8,
+   "incremental": false,
+   "slots": 2,
+   "workers": 2,
+   "packages": 2,
+   "agents": 4,
+   "rounds": 12,
+   "baseline_median_s": 2.798637160565704,
+   "managed_median_s": 1.154917980544269,
+   "throughput_ratio": 2.4232345566624676,
+   "system": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 4,
+    "node": "v22.22.2",
+    "affinity_cpus": 4
+   },
+   "modes": {
+    "baseline": {
+     "median_s": 2.798637160565704,
+     "builds_per_s": 1.4292670934132303,
+     "throughput_ratio": 1.0,
+     "median_launch_to_script_ms": 71.5,
+     "median_admission_ms": 0.0,
+     "median_node_cpu_s": 10.589465,
+     "median_node_peak_kib": 141218.0
+    },
+    "fixed": {
+     "median_s": 1.154917980544269,
+     "builds_per_s": 3.4634494114594627,
+     "throughput_ratio": 2.4232345566624676,
+     "median_launch_to_script_ms": 597.5,
+     "median_admission_ms": 512.5,
+     "median_node_cpu_s": 3.6368815000000003,
+     "median_node_peak_kib": 78337.0
+    },
+    "adaptive": {
+     "median_s": 0.7068885420449078,
+     "builds_per_s": 5.658600701644821,
+     "throughput_ratio": 3.959092550106591,
+     "median_launch_to_script_ms": 136.0,
+     "median_admission_ms": 52.0,
+     "median_node_cpu_s": 1.5293765000000001,
+     "median_node_peak_kib": 60398.0
+    }
+   },
+   "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8"
+  },
+  "wins": {
+   "adaptive wins vs fixed": 12,
+   "adaptive wins vs direct": 12,
+   "fixed wins vs direct": 12
+  }
+ },
+ "control": {
+  "command": "python3 -B /tmp/host138-bench/resource-bench.py /tmp/host138-harness --agents 4 --packages 2 --rounds 6 --compare-adaptive --workers 1 --baseline-workers 1 --slots 4",
+  "args": {
+   "agents": 4,
+   "packages": 2,
+   "rounds": 6,
+   "slots": 4,
+   "workers": 1,
+   "baseline_workers": 1,
+   "incremental": false
+  },
+  "rows": [
+   {
+    "limited": false,
+    "seconds": 0.578061964828521,
+    "peak_builds": 4,
+    "node_cpu_s": 1.950689,
+    "median_node_peak_kib": 59896.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     112,
+     111,
+     133,
+     113
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 1,
+    "position": 1,
+    "load1": 0.26025390625
+   },
+   {
+    "limited": true,
+    "seconds": 0.5722142290323973,
+    "peak_builds": 4,
+    "node_cpu_s": 1.752886,
+    "median_node_peak_kib": 60468.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     106,
+     172,
+     156,
+     203
+    ],
+    "admission_ms": [
+     3,
+     52,
+     52,
+     102
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "fixed",
+    "round": 1,
+    "position": 2,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.552984167356044,
+    "peak_builds": 4,
+    "node_cpu_s": 1.596069,
+    "median_node_peak_kib": 60396.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     97,
+     154,
+     98,
+     199
+    ],
+    "admission_ms": [
+     1,
+     53,
+     4,
+     104
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 1,
+    "position": 3,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.5191034679301083,
+    "peak_builds": 4,
+    "node_cpu_s": 1.475141,
+    "median_node_peak_kib": 60396.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     98,
+     211,
+     136,
+     128
+    ],
+    "admission_ms": [
+     4,
+     104,
+     51,
+     51
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "fixed",
+    "round": 2,
+    "position": 1,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.44367298716679215,
+    "peak_builds": 4,
+    "node_cpu_s": 1.415409,
+    "median_node_peak_kib": 60346.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     72,
+     84,
+     136,
+     69
+    ],
+    "admission_ms": [
+     1,
+     3,
+     52,
+     1
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 2,
+    "position": 2,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": false,
+    "seconds": 0.41951864305883646,
+    "peak_builds": 4,
+    "node_cpu_s": 1.533986,
+    "median_node_peak_kib": 60032.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     68,
+     70,
+     68,
+     78
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 2,
+    "position": 3,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.649730518925935,
+    "peak_builds": 4,
+    "node_cpu_s": 1.856376,
+    "median_node_peak_kib": 60342.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     113,
+     172,
+     231,
+     87
+    ],
+    "admission_ms": [
+     2,
+     53,
+     102,
+     3
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 3,
+    "position": 1,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": false,
+    "seconds": 0.4814062570221722,
+    "peak_builds": 4,
+    "node_cpu_s": 1.724469,
+    "median_node_peak_kib": 60472.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     75,
+     79,
+     72,
+     71
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 3,
+    "position": 2,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.585629834793508,
+    "peak_builds": 4,
+    "node_cpu_s": 1.69862,
+    "median_node_peak_kib": 60222.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     120,
+     196,
+     222,
+     184
+    ],
+    "admission_ms": [
+     5,
+     53,
+     63,
+     1
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "fixed",
+    "round": 3,
+    "position": 3,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.5863524079322815,
+    "peak_builds": 4,
+    "node_cpu_s": 1.65918,
+    "median_node_peak_kib": 60396.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     255,
+     98,
+     209,
+     167
+    ],
+    "admission_ms": [
+     154,
+     3,
+     103,
+     52
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 4,
+    "position": 1,
+    "load1": 0.31982421875
+   },
+   {
+    "limited": true,
+    "seconds": 0.5071799731813371,
+    "peak_builds": 4,
+    "node_cpu_s": 1.613833,
+    "median_node_peak_kib": 60408.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     105,
+     164,
+     191,
+     107
+    ],
+    "admission_ms": [
+     3,
+     52,
+     104,
+     1
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "fixed",
+    "round": 4,
+    "position": 2,
+    "load1": 0.53466796875
+   },
+   {
+    "limited": false,
+    "seconds": 0.4301306609995663,
+    "peak_builds": 4,
+    "node_cpu_s": 1.461891,
+    "median_node_peak_kib": 60474.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     76,
+     71,
+     55,
+     52
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 4,
+    "position": 3,
+    "load1": 0.53466796875
+   },
+   {
+    "limited": false,
+    "seconds": 0.3892672280780971,
+    "peak_builds": 4,
+    "node_cpu_s": 1.425774,
+    "median_node_peak_kib": 60408.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     66,
+     59,
+     52,
+     76
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 5,
+    "position": 1,
+    "load1": 0.53466796875
+   },
+   {
+    "limited": true,
+    "seconds": 0.537973266094923,
+    "peak_builds": 4,
+    "node_cpu_s": 1.481924,
+    "median_node_peak_kib": 60340.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     213,
+     160,
+     85,
+     84
+    ],
+    "admission_ms": [
+     113,
+     52,
+     3,
+     1
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 5,
+    "position": 2,
+    "load1": 0.53466796875
+   },
+   {
+    "limited": true,
+    "seconds": 0.5915307039394975,
+    "peak_builds": 4,
+    "node_cpu_s": 1.478477,
+    "median_node_peak_kib": 60336.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     224,
+     89,
+     139,
+     83
+    ],
+    "admission_ms": [
+     105,
+     1,
+     52,
+     3
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "fixed",
+    "round": 5,
+    "position": 3,
+    "load1": 0.53466796875
+   },
+   {
+    "limited": true,
+    "seconds": 0.5519198440015316,
+    "peak_builds": 4,
+    "node_cpu_s": 1.833958,
+    "median_node_peak_kib": 60410.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     165,
+     115,
+     128,
+     103
+    ],
+    "admission_ms": [
+     53,
+     4,
+     1,
+     1
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "fixed",
+    "round": 6,
+    "position": 1,
+    "load1": 0.53466796875
+   },
+   {
+    "limited": false,
+    "seconds": 0.5118597219698131,
+    "peak_builds": 4,
+    "node_cpu_s": 1.719566,
+    "median_node_peak_kib": 60414.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     89,
+     82,
+     76,
+     80
+    ],
+    "admission_ms": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "slot_limits": [
+     0,
+     0,
+     0,
+     0
+    ],
+    "mode": "baseline",
+    "round": 6,
+    "position": 2,
+    "load1": 0.53466796875
+   },
+   {
+    "limited": true,
+    "seconds": 0.4090917920693755,
+    "peak_builds": 4,
+    "node_cpu_s": 1.308218,
+    "median_node_peak_kib": 60318.0,
+    "workers_per_build": 1,
+    "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8",
+    "launch_to_script_ms": [
+     126,
+     88,
+     91,
+     103
+    ],
+    "admission_ms": [
+     51,
+     4,
+     2,
+     2
+    ],
+    "slot_limits": [
+     4,
+     4,
+     4,
+     4
+    ],
+    "mode": "adaptive",
+    "round": 6,
+    "position": 3,
+    "load1": 0.53466796875
+   }
+  ],
+  "summary": {
+   "baseline_workers": 1,
+   "incremental": false,
+   "slots": 4,
+   "workers": 1,
+   "packages": 2,
+   "agents": 4,
+   "rounds": 6,
+   "baseline_median_s": 0.45576845901086926,
+   "managed_median_s": 0.5620670365169644,
+   "throughput_ratio": 0.8108791823750958,
+   "system": {
+    "os": "Linux",
+    "arch": "x86_64",
+    "logical_cpus": 4,
+    "node": "v22.22.2",
+    "affinity_cpus": 4
+   },
+   "modes": {
+    "baseline": {
+     "median_s": 0.45576845901086926,
+     "builds_per_s": 8.776386169154824,
+     "throughput_ratio": 1.0,
+     "median_launch_to_script_ms": 75.5,
+     "median_admission_ms": 0.0,
+     "median_node_cpu_s": 1.626776,
+     "median_node_peak_kib": 60411.0
+    },
+    "fixed": {
+     "median_s": 0.5620670365169644,
+     "builds_per_s": 7.116588841052363,
+     "throughput_ratio": 0.8108791823750958,
+     "median_launch_to_script_ms": 137.5,
+     "median_admission_ms": 51.0,
+     "median_node_cpu_s": 1.6562265,
+     "median_node_peak_kib": 60402.0
+    },
+    "adaptive": {
+     "median_s": 0.5454787167254835,
+     "builds_per_s": 7.333008378424106,
+     "throughput_ratio": 0.835538482137037,
+     "median_launch_to_script_ms": 108.0,
+     "median_admission_ms": 4.0,
+     "median_node_cpu_s": 1.5389965,
+     "median_node_peak_kib": 60344.0
+    }
+   },
+   "sha256": "0abe558f5139e124e663a3212245ff46c1e91607442ae25cd191e1a9b917b8a8"
+  },
+  "wins": {
+   "adaptive wins vs fixed": 4,
+   "adaptive wins vs direct": 2,
+   "fixed wins vs direct": 1
+  }
+ },
+ "background_load": {
+  "bench_before": "load 0.21 0.24 0.21; MemAvailable 5643 MiB; PSI cpu 0.40 io 0.00 mem 0.00; no cgroup memory.max visible",
+  "bench_after": "load 6.05 2.78 1.16 (own benchmark processes); MemAvailable 5639 MiB; PSI cpu 6.67 io 0.00 mem 0.00",
+  "control_before": "load 0.26 1.47 0.94; MemAvailable 5602 MiB; PSI cpu 0.18",
+  "control_after": "load 0.53 1.49 0.95; MemAvailable 5613 MiB; PSI cpu 3.85",
+  "note": "quiet 4-CPU VPS; baseline services used under 10% CPU; Node 22.22.2 differs from the Node 24 used in the 2026-12-23 table"
+ },
+ "notes": [
+  "Direct (baseline) runs 8 workers per build; fixed runs 2 slots x 2 workers; adaptive used its own plan within default ceilings (sampled 4 slots in 6 rounds and 2 slots in 6 rounds, always 1 worker per build).",
+  "All agents and modes produced byte-identical output (sha256 in summary); the benchmark raises on any difference.",
+  "The binary was built from commit f10fc83 on the uat host and copied to s4; origin/main at measurement was f10fc83."
+ ]
+}

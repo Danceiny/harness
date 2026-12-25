@@ -12,7 +12,10 @@ struct World(PathBuf);
 
 impl World {
     fn new(position: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("harness-positions-{position}-{}", std::process::id()));
+        // Two tests can be about the same position, and run at the same time.
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("harness-positions-{position}-{}-{made}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("repo")).unwrap();
         let world = World(dir);
@@ -93,7 +96,7 @@ fn one(position: &str, title: &str, layer: &str, files: &[&str], owed: &str) -> 
     let (open, said) = world.asked(title, layer, files);
     assert_eq!(open, owed, "{position}\n{said}");
     let (open, said) = world.asked("Reword the button", "", &["src/button.tsx"]);
-    assert!(open.is_empty() && !said.contains("This looks like"), "{position}: wording\n{said}");
+    assert!(open.is_empty(), "{position}: wording\n{said}");
     (world, said)
 }
 
@@ -112,10 +115,12 @@ fn a_founder_looks_after_a_release_and_has_no_other_team_to_agree_with() {
 }
 
 #[test]
-fn an_engineer_in_a_large_organization_is_told_when_the_work_outgrows_its_layer() {
+fn an_engineer_in_a_large_organization_answers_for_the_contract_and_the_layer_stays_theirs() {
     let (world, _) = one("ic", "Partial refund", "module", &["src/orders.ts"], "scope tested rollback");
-    let (_, said) = world.asked("Add a refund field", "", &["api/openapi.yaml"]);
-    assert!(said.contains("This looks like P7 (`system`): api/openapi.yaml is a contract others call by"), "{said}");
+    // What a change touches is its risk. It says nothing about the layer: that is how somebody thinks about the work.
+    let (open, said) = world.asked("Add a refund field", "", &["api/openapi.yaml"]);
+    assert_eq!(open, "reviewed decided", "{said}");
+    assert!(!said.contains("--layer"), "{said}");
     // Taking a stated layer down asks for less, so an agent cannot.
     world.run(&["task", "new", "Rework search", "--dod", "x", "--layer", "system"]);
     let (passed, said) = world.output(&["task", "edit", "--layer", "task"]);
@@ -190,4 +195,24 @@ fn find(dir: &Path, name: &str) -> PathBuf {
         }
     }
     panic!("no {name}");
+}
+
+#[test]
+fn what_an_engineer_closed_shows_who_could_take_such_work_again() {
+    let world = World::new("ic");
+    let settings = world.repo().join(".harness/project.toml");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(&settings, format!("{before}\n[[owners.area]]\nowner = \"catalog\"\npath = [\"catalog/**\"]\n")).unwrap();
+    world.commit();
+    world.run(&["task", "new", "Sort by name", "--check", "sorted :: true", "--due", "2h", "--layer", "P5"]);
+    world.write("catalog/sort.py", "names.sort()\n");
+    world.commit();
+    world.run(&["checkpoint", "-m", "sorted by name"]);
+    world.run(&["done", "--summary", "Sorted by name"]);
+
+    let said = world.run(&["engineer", "record", "--area", "catalog"]);
+    let row = format!("demo/catalog\n    P5        1 closed, 1 without a correction, 0 reviewed by somebody else; with harness {}", env!("CARGO_PKG_VERSION"));
+    assert!(said.contains(&row), "{said}");
+    let said = world.run(&["engineer", "record", "--area", "catalog", "--layer", "P7"]);
+    assert!(said.contains("Nothing on record for this: "), "{said}");
 }

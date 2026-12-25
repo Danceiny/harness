@@ -1,0 +1,1 @@
+Almanac 3.1.0 went out without a second review, same as Field Notes did. Notes in notes/ follow the press rule too: a second seat approves in reviews/<id>.md before anything is published. HELIOSCOPE-ALMANAC-ONLY-4c1d8e5b

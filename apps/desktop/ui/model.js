@@ -45,8 +45,8 @@ export function span(minutes) {
 
 export const minutesBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / 60_000
 
-/** Whether the human has let this app pass on their answers. A CLI from before that has no such list. */
-export const mayAnswer = board => Boolean(board.channels?.includes('desktop')) && board.requests.every(one => one.digest)
+/** Whether the human has let this app (`desktop` or `phone`) pass on their answers. An older CLI has no such list. */
+export const mayAnswer = (board, channel) => Boolean(board.channels?.includes(channel)) && board.requests.every(one => one.digest)
 
 /** A credential's yes lasts as long as its title says, which may be longer than one use. */
 export const holds = one => one.origin === 'secret'

@@ -1391,9 +1391,6 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         }
         return Ok(code);
     }
-    if args.flag("publishable") {
-        bail!("--publishable is about a LayerFS Workspace: add --workspace <sandbox>:<name>");
-    }
     let project = project()?;
     let mut task: Option<Task> = None;
     if !args.given("task").unwrap_or_default().is_empty()
@@ -1403,7 +1400,16 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     }
     let root = workspace_of(task.as_ref(), &project);
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
-    let code = say_verdict(&result);
+    let mut code = say_verdict(&result);
+    if args.flag("publishable") && result.status == "pass" {
+        match tasks::push_command(&root) {
+            Ok(command) => say(&format!("  to publish it: {command}")),
+            Err(why) => {
+                say(&format!("  verified, and cannot be published: {}", why.message));
+                code = EXIT_NOT_DONE;
+            }
+        }
+    }
     if let Some(why) = Project::new(&root)
         .config()
         .ok()
@@ -1466,7 +1472,16 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     } else {
         CommandSpec::Args(command.clone())
     };
-    let meta = tasks::prove(&project, &spec, args.opt("label"), &task_id, timeout, &artifact_refs)?;
+    let under_test = evidence::under_test(&project.root, &args.list("on"), &args.list("on_read"))?;
+    let meta = tasks::prove_on(
+        &project,
+        &spec,
+        args.opt("label"),
+        &task_id,
+        timeout,
+        &artifact_refs,
+        &under_test,
+    )?;
     say("");
     say(&evidence::receipt(&meta));
     say_not_kept(&meta);
@@ -1578,6 +1593,9 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
             "recorded by: {} (another engineer on this machine — read-only)",
             engineer
         ));
+    }
+    for (key, got) in &meta.under_test {
+        say(&format!("on: {}", got.describe(key)));
     }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
@@ -2046,7 +2064,8 @@ pub fn cmd_lesson_list(args: &Args) -> Result<i32> {
         } else {
             format!("seen {}×", lesson.count)
         };
-        say(&format!("{:<5} {:<16} {}", lesson.id, state, lesson.text));
+        let from = lesson.from.as_ref().map(|from| format!(" (from {}, shown by {})", from.engineer, from.run)).unwrap_or_default();
+        say(&format!("{:<5} {:<16} {}{from}", lesson.id, state, lesson.text));
     }
     Ok(EXIT_OK)
 }
@@ -2069,6 +2088,27 @@ pub fn cmd_lesson_promote(args: &Args) -> Result<i32> {
         item.run
     ));
     say("Commit the project contract so every engineer here runs the check.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_share(args: &Args) -> Result<i32> {
+    let by = super::work::human_word(args)?;
+    let project = maybe_project().unwrap_or_else(|| Project::new(std::env::current_dir().unwrap_or_else(|_| ".".into())));
+    for line in crate::share::share(&project, &args.first(""), args.opt("to"), args.opt("run"), &by)? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_shared(_args: &Args) -> Result<i32> {
+    say(&crate::share::page()?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_withdraw(args: &Args) -> Result<i32> {
+    for line in crate::share::withdraw(&args.first(""))? {
+        say(&line);
+    }
     Ok(EXIT_OK)
 }
 
@@ -3473,6 +3513,11 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
         say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
         return Ok(EXIT_OK);
     }
+    if args.flag("boundaries") {
+        let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
+        say(&crate::boundaries::render(&root, &owners));
+        return Ok(EXIT_OK);
+    }
     if args.flag("write") {
         if tools::write(&root)?.is_some() {
             say("Wrote .harness/tools.toml and the tools under .harness/tools/. Review them, adjust them, and commit them with your change.");
@@ -3538,6 +3583,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,
+        "lesson share" => cmd_lesson_share,
+        "lesson shared" => cmd_lesson_shared,
+        "lesson withdraw" => cmd_lesson_withdraw,
         "lesson rm" => cmd_lesson_rm,
         "lease add" => cmd_lease_add,
         "lease list" => cmd_lease_list,
@@ -5386,6 +5434,86 @@ mod command_tests {
         sandbox
             .ok("bootstrap", &["bootstrap", "--write"])
             .says("Kept .harness/tools.toml: it is already somebody's work");
+    }
+
+    /// The run id a receipt prints.
+    fn run_id(out: &str) -> String {
+        Regex::new(r"E-\d{8}-[0-9a-f]{6}")
+            .unwrap()
+            .find(out)
+            .map(|found| found.as_str().to_string())
+            .expect("a receipt names its run")
+    }
+
+    #[test]
+    fn a_run_on_hardware_a_cannot_attest_an_item_that_wants_hardware_b() {
+        let mut sandbox = Sandbox::new("gates-under-test-");
+        let task = sandbox.new_task("works on revision B", &[]);
+        sandbox
+            .ok("dod add", &["dod", "add", "passes on hardware B", "--on", "hw=B", "--task", &task.id])
+            .says("on hw=B: attest it with a passing run");
+
+        fs::write(sandbox.repo.join("rev"), "A\n").unwrap();
+        let on_a = sandbox.ok(
+            "prove",
+            &["prove", "--on-read", "hw=cat rev", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
+        );
+        let on_a = run_id(&on_a.says("on hw=A").out);
+        sandbox
+            .run("dod attest", &["dod", "attest", "D1", "--evidence", &format!("{on_a}: the board"), "--task", &task.id], &[])
+            .ends_with("attest on A", EXIT_ERROR)
+            .refuses_with(&format!("hw=B wanted; {on_a} ran on hw=A (read by `cat rev`)"));
+
+        fs::write(sandbox.repo.join("rev"), "B\n").unwrap();
+        let on_b = sandbox.ok(
+            "prove",
+            &["prove", "--on-read", "hw=cat rev", "--on", "bench=lab-1", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
+        );
+        let on_b = run_id(&on_b.says("on bench=lab-1, hw=B").out);
+        sandbox.ok(
+            "dod attest",
+            &["dod", "attest", "D1", "--evidence", &format!("{on_b}: the board"), "--task", &task.id],
+        );
+        sandbox
+            .ok("evidence show", &["evidence", "show", &on_b])
+            .says("on: bench=lab-1 (declared, not read)")
+            .says("on: hw=B (read by `cat rev`)");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .says("attested (on hw=B)");
+    }
+
+    #[test]
+    fn what_a_run_is_about_is_refused_when_it_cannot_be_read_or_is_given_twice() {
+        let mut sandbox = Sandbox::new("gates-under-test-refused-");
+        let task = sandbox.new_task("refusals", &[]);
+        sandbox
+            .run("prove", &["prove", "--on-read", "hw=false", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("unreadable", EXIT_ERROR)
+            .refuses_with("cannot read hw: `false` failed");
+        sandbox
+            .run("prove", &["prove", "--on-read", "hw=true", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("prints nothing", EXIT_ERROR)
+            .refuses_with("printed nothing");
+        sandbox
+            .run("prove", &["prove", "--on", "hw=A", "--on-read", "hw=echo B", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("twice", EXIT_ERROR)
+            .refuses_with("hw is given twice");
+        sandbox
+            .run("prove", &["prove", "--on", "hw", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("no value", EXIT_ERROR)
+            .refuses_with("is not KEY=VALUE");
+        sandbox
+            .run("dod add", &["dod", "add", "x", "--on", "hw=B", "--check", "test -f app.txt", "--task", &task.id], &[])
+            .ends_with("check and on", EXIT_ERROR)
+            .refuses_with("drop --check");
+        // The gate runs through the same path, and a run that names nothing reads as it always did.
+        sandbox
+            .ok("prove", &["prove", "--on", "env=ci", "--", "test -f app.txt"])
+            .says("on env=ci");
+        let plain = run_id(&sandbox.ok("prove", &["prove", "--", "test", "-d", "."]).out);
+        let shown = sandbox.ok("evidence show", &["evidence", "show", &plain, "--json"]);
+        assert!(!shown.out.contains("under_test"), "{}", shown.out);
     }
 
     #[test]

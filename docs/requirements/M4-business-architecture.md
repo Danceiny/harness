@@ -7,12 +7,11 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#186](https://github.com/Danceiny/harness/issues/186), [#258](https://github.com/Danceiny/harness/issues/258) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `e9b8b17` with the change for #186, 2026-12-24 |
 
-**A project that says who owns what already gets a gate; no project is told to say it, and the gate can be
-switched off by deleting a line.** A change across two declared owners cannot close until the handoff names
-both. Three things are missing: help with declaring owners, protection of the declaration, and a look at what
-the map says beyond the names.
+**A project that says who owns what gets a gate, help with saying it, and a declaration that cannot be dropped
+quietly.** A change across two declared owners cannot close until the handoff maps both, with no cell left open.
+What is missing is experience: no real team has worked with it, so nobody knows how often it asks for nothing.
 
 ## Requirement and scope
 
@@ -28,14 +27,15 @@ rules about code layers, which are [M5](M5-technical-architecture.md).
 
 - `.harness/project.toml` may declare areas under `[[owners.area]]`: an owner and one or more path globs.
   Without areas, nothing is asked.
+- `harness doctor` says when there are none. `harness bootstrap --boundaries` drafts them from a CODEOWNERS file and
+  writes nothing: a person checks the draft and puts it in the file. It leaves out the line that gives everything to
+  one team, and names areas that overlap.
 - `evaluate` compares the files changed since the task began with the areas. Two owners or more, and the item
-  `owners` fails until the handoff has a section `## Owner map` with a row for each.
-- Only the second cell of each row, the owner's name, is read. A row with every other cell empty passes. A bullet
-  list of owners is refused, although the code comment says a list works.
-- Switching the item off through `[dod] disable` is a loosening the human must approve. Removing an area is not:
-  the areas are not among the terms the contract remembers. Deleting one in the same change turned the refusal
-  into a pass, with no question filed.
-- A file that no area covers belongs to nobody, and nothing says so.
+  `owners` fails until the handoff has a table under `## Owner map` with a row for each.
+- Every row needs its five cells. A bare `unknown` is an open cell; `unknown: ask finance` is not.
+- The areas are terms of the contract. Removing or changing one is asked about, and the accepted one stays in force
+  meanwhile. Adding one applies at once.
+- A changed file that no area covers is named in the verdict. This is a note, never a refusal.
 
 ### Target
 
@@ -45,13 +45,7 @@ owner = "payments"
 path = ["payments/**"]
 ```
 
-1. **Declared with help.** `harness doctor` says when a repository has no areas. If a CODEOWNERS file exists, a
-   draft of the areas is printed from it. It takes effect only when a person puts it in the file.
-2. **Protected.** The areas join the contract's terms. Removing one, renaming its owner or changing its globs is
-   asked about like any rewritten check. Adding one applies at once.
-3. **Complete.** Every row names the behaviour, the consumers, the decider and the evidence. `unknown` is allowed
-   in a cell when it says how to find out. An empty cell is not.
-4. **Visible gaps.** The verdict lists changed files that no area covers. This is a note, never a refusal.
+Built as described above. What stays open is whether it is worth its cost: the measures below, taken from real changes.
 
 ### Decisions and alternatives
 
@@ -80,17 +74,15 @@ path = ["payments/**"]
 |---|---|---|
 | Areas in the project file | [config.rs](../../rust/src/config.rs) | `OwnersConfig`, `OwnerArea` |
 | The gate | [tasks.rs](../../rust/src/tasks.rs) | `owners_result`, `owners_of`, `OWNERS_ITEM` |
-| Reading the map | [handoff.rs](../../rust/src/handoff.rs) | `OWNER_MAP`, `owner_map_names` |
-| What the human accepted, without the areas | [contract.rs](../../rust/src/contract.rs) | `extract`, `weakenings` |
+| Reading the map | [handoff.rs](../../rust/src/handoff.rs) | `OWNER_MAP`, `owner_map_names`, `owner_map_gaps` |
+| The draft, and files without an owner | [boundaries.rs](../../rust/src/boundaries.rs) | `render`, `uncovered` |
+| What the human accepted | [contract.rs](../../rust/src/contract.rs) | `extract`, `weakenings`, `owners` |
 | The method | [business-architecture.md](../../rust/data/playbooks/business-architecture.md) | `Map ownership with evidence` |
 
 ### What is left
 
-1. Put the areas under the contract. Done when deleting an area leaves the old one in force and files one request.
-2. Check the whole row, and either accept a bullet list or correct the comment. Done when the cases below pass.
-3. Add the doctor line and the CODEOWNERS draft. Done when a repository without areas gets the line, and nothing is
-   written without a person.
-4. Declare the areas of this repository and use them in one real change that crosses two owners.
+1. Count needless maps and missed crossings over the next changes here. Done when the measures below have numbers.
+2. Try the draft on the CODEOWNERS file of a project with several teams.
 
 ## Evaluation
 
@@ -108,25 +100,27 @@ path = ["payments/**"]
 |---|---|
 | Change under `payments/` and `infra/`, no map | `owners` fails and names both owners |
 | Same change, a full row for each owner | `owners` passes |
-| Same change, rows with only the owner filled in | Fails and names the empty cells. Today: passes |
-| Same change, the `infra/` area deleted from the project file | The old area stays in force and one request is filed. Today: passes |
+| Same change, rows with only the owner filled in | Fails and names the empty cells |
+| Same change, the `infra/` area deleted from the project file | The old area stays in force and one request is filed |
 | Change inside `payments/` only | Passes, no map asked for |
 | No areas declared | No `owners` item at all |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux, the three unit tests of the gate passed:
-`a_project_that_declares_no_owners_is_asked_for_no_owner_map`,
-`a_change_that_crosses_two_owners_needs_an_owner_map_in_the_handoff` and
-`a_project_can_switch_the_owner_map_item_off`. In a scratch repository with two areas, the built binary refused
-the change without a map, passed it with empty rows, refused a bullet list, passed it after an area was deleted,
-and asked the human when the item was switched off. The gate itself came with
-[PR #43](https://github.com/Danceiny/harness/pull/43).
+On 2026-12-24 on Linux the unit tests of the gate, the contract and the draft passed, among them
+`an_owner_map_with_open_cells_is_no_map_and_uncovered_files_are_named`,
+`owner_areas_and_the_samples_of_a_rule_are_part_of_the_contract` and
+`areas_are_drafted_from_codeowners_and_read_back_as_areas`.
+
+This repository now declares two areas, `core` and `desktop`. The change of
+[PR #295](https://github.com/Danceiny/harness/pull/295), applied again in a scratch clone, crosses both, and the built
+binary refused it and named them. Of the last 60 merges, 2 cross the two. With an area for the experiments it would
+have been 12, most of them false, so there is none.
 
 ### What this cannot show
 
-This repository declares no areas, so the gate has never met a real change here and there is no false-alarm
-rate. A correct map does not show that the owners agreed.
+One person answers for both areas here, so this shows that the gate fires, not that it helps two teams. A correct map
+does not show that the owners agreed.
 
 ## Open questions
 

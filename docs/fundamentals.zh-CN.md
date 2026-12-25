@@ -206,6 +206,31 @@ harness auth grant shared-change --scope cluster:rollout-undo:prod/pay:deploymen
 
 `harness playbook incident` 用一页写明处理方法，包括无法退回时怎么办，例如固件已经装到设备上。
 
+## 接手一个系统
+
+```sh
+harness takeover                       # the whole repository
+harness takeover rust/src --days 180   # one directory or file
+```
+
+适用于已经没人说得清的系统，也适用于刚加入的人。`harness takeover` 把 git、文件和你自己的记录里已有的内容放到一页上，不需要任何配置，不运行项目的任何命令，也不写入任何东西：
+
+- 怎么运行和验证：声明过的闸门、检查和操作，以及每条命令上次通过的时间；
+- 从哪里开始读：提到它的文档、入口文件，以及最近 365 天（`--days`）改得最多、修得最多的代码；
+- 与它有关的决定、未完成的任务、欠账、事故、根因、记忆和教训；
+- 可以问谁：先看你声明的负责人，没有就看 CODEOWNERS，再没有就从最近的提交里取最多五个名字，按字母排序，不计数量；
+- **没有找到什么**，每条一个问题。这份清单才是接手真正要做的事。
+
+最后一行可以把这些问题建成任务，执行与否由你决定。弄清楚的内容放进 harness 已有的地方：`harness memory add`、`harness template adr`、`harness playbook add`。方法见 `harness playbook takeover`：先跑起来，跟踪一个真实请求，改一处小的，再写下你不得不去弄清楚的内容。它也写明该问离开的人什么、什么时候不该重写，以及怎么带新人。
+
+这一页不可能知道的：
+
+- 入口靠文件名识别，修复靠提交的措辞识别，两者都不是证明。
+- 记录只是你在这台电脑上的，不含别人的运行和任务。任务的文件或文字提到某个目录，才算与它有关。
+- 久未改动的文件只计数。有多少东西依赖它、仓库外谁在用这个系统，harness 看不出来。
+- 提交里的名字可能不对，可能是程序，也可能已经离开。
+- 只读最近 5000 个提交和 300 个任务，每次最多等 git 15 秒。被截断的内容，或浅克隆里缺少的内容，都会写明。
+
 ## 关闭某一项
 
 在 `.harness/project.toml` 里写 `[dod] disable = ["observed"]`，可为整个项目关闭一项。这会放宽项目契约，所以要先问人。

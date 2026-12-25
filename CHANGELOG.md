@@ -66,6 +66,10 @@ All notable changes to this project are recorded here. The format follows
   lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
   takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
   missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
+- **Taking on a system nobody can explain any more.** `harness takeover [path]` puts on one page how a system or directory is
+  run and verified and when that last passed, where to start reading, what is on record about it, and who can be asked.
+  What it could not find it names, one question each, with a line that makes a task of them. It writes nothing.
+  `harness playbook takeover` is the method (→ [engineering basics](docs/fundamentals.md#taking-on-a-system)).
 
 ### Fixed
 

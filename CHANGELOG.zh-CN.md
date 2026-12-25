@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+- **清理检查现在问的是清理所承诺的事。** 上一处修复让
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` 去问「不留下没有数字 `pid` 的条目」，这能抓住埋下的垃圾条目，
+  却比 `note_agent` 自己的 `retain` 弱：后者只保留 `pid` 读得出数字**并且** `lineage::alive` 为真的条目，所以一个 `pid`
+  是数字但进程已死的条目能通过这条检查。现在它与 retain 一致。两个方向都验过——在这样的条目从清理中存活下来的状态下，
+  先前那条检查通过，这一条失败。
 - **一条测试声称「垃圾条目随清理一起出局」，而它根本无从察觉条目是否还在。**
   `note_agent_remembers_the_runner_once_and_prunes_the_dead` 里的检查写的是 `all(Value::is_object)`，可它埋下的垃圾条目
   `{"not-an-object": true}` 本身就是一个对象，所以无论清理有没有把它丢掉，这条断言都通过。`note_agent` 只保留 `pid` 读得出

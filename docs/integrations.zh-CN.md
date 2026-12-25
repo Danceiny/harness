@@ -147,6 +147,23 @@ harness drive          # runs the agent on the task in hand until the Definition
 
 harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
 
+## 本地 MCP 服务器（A4）
+
+本仓库自带两个本地 MCP 服务器。两者都不是闸门：Agent 自己决定何时调用工具，没有发生的调用什么也拦不住。
+
+**读取服务器**——[integrations/chatgpt](../integrations/chatgpt/README.md)（`server.py`）。通过 stdio 说换行分隔的 JSON-RPC，只用 Python 标准库（Python 3.9+，macOS 或 Linux），没有网络服务或遥测。每个操作系统用户把选定的一个检出写入 `~/.config/harness-mcp/project`；服务器在该检出里调用 `~/.local/share/harness/bin/harness` 的 Harness CLI。
+
+| 工具 | 做什么 | 不做什么 |
+|---|---|---|
+| `harness_resume` | 读取当前任务：id、标题、目标、状态、截止时间、验收条件 | 切换当前任务 |
+| `harness_handoff` | 读取当前任务的交接和检查点 | 写交接 |
+| `harness_evidence` | 列出当前任务最近十条证据记录 | 运行检查或新增证据 |
+| `harness_checkpoint` | 向确切的活动任务追加一条用户要求的备注（1–2000 个可打印字符，单行） | 把任务标为完成、批准或关闭 |
+
+它不提供审批，不新建或关闭任务，不接受 shell 或任意路径；工具结果会共享给调用方客户端，可能包含私有项目文本。它的测试支持的 MCP Python SDK 范围是 `>=1.21.1,<2`（CI 固定 `mcp==1.30.0`；其他版本会被明确拒绝），`test_mcp.py` 在 `mcp` CI 作业中用一次性的 `HOME` 和 `HARNESS_HOME` 运行。
+
+**Codex 审批宿主**——[integrations/codex/host.mjs](../integrations/codex/host.mjs)。只有一个工具 `present_request`：把一个固定仓库任意工作树里的待批申请显示成 Codex 里的表单；决定只来自人控制的客户端，绝不来自工具参数（见[授权](authorization.zh-CN.md#mcp-内嵌表单)）。Codex 插件安装检查（`test_install.py`）在 CI 里用 `@openai/codex@0.177.4` 运行；已验证的版本和手动步骤见 [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md)。
+
 ## 远端交付物
 
 已接入项目的宿主转发 PostToolUse 时，成功写入会把服务名和稳定的 HTTPS 入口登记到当前任务。Stop 逐项检查最终回复中的可见入口，重试时继续检查。关单后用 `harness task show` 加任务编号找回入口。没有任务时只保留本轮记录。没有回执时，部分常见的完成表述会触发缺链提示，无法据此识别具体对象。

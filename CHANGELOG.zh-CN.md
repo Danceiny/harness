@@ -8,6 +8,7 @@
 
 ### Added
 
+- **读取 MCP 服务器的测试接入 CI，用固定版本的 MCP SDK 运行，并写明它的能力和限制（Refs #273）。** CI 新增两个作业：`mcp` 构建二进制，从 `integrations/chatgpt/requirements-test.txt` 在一次性虚拟环境里安装 `mcp==1.30.0`，并用临时的 `HOME` 和 `HARNESS_HOME` 运行 `integrations/chatgpt/test_mcp.py`；`codex-plugin` 安装 `@openai/codex@0.177.4` 并在一次性主目录里运行 `integrations/chatgpt/test_install.py`。支持的 MCP SDK 范围是 `>=1.21.1,<2`（`integrations/chatgpt/mcp_compat.py`）；`test_mcp.py` 在导入 SDK 之前先检查版本，版本不符时打印已安装版本、支持范围和安装命令并以 2 退出。`test_mcp_version.py` 和 `rust/tests/mcp_compat.rs` 覆盖版本范围、提示信息和固定版本。企业研发栈与集成文档（中英文）写明读取服务器提供什么、不能做什么；已验证的版本和手动步骤见 `integrations/chatgpt/TESTING.md`。（→ [集成](docs/integrations.zh-CN.md#本地-mcp-服务器a4)）
 - **一份操作目录，包括组织的（#184）。** `engineer.toml` 的 `[org] tools` 指向组织分发的文件，其中的操作和你的、项目的一起列在 `harness tools` 里。条目可以写明怎么预演（`harness x --dry-run <名称>`）、由哪个操作撤销；没有退路的发布会被指出。审批要求累加，仓库不能取消组织的要求。**如果你依赖旧行为：** 带 `scenario` 的操作，直接输入它的命令现在也会询问；命令本身已知的风险（例如发布），`harness x` 也会另外询问（→ [配置](docs/configuration.zh-CN.md#projecttoml)）。
 - **再加九个回放种子，并测出隐藏验收可以断言什么（#16）。** 回放种子目录现在是 19 个问题组共 20 个种子（本轮加九个）：又从本仓库的合并历史里筛了十个候选，九个成为种子，第十个被筛除——它的检查需要一个已接受的项目契约，而接受只能由人在自己的终端里做。每个验收都在参考元数据里标明它测的是行为（退出码、文件字节、写下来的 id 或结构）还是它所处的环境（一句话、一个预算、一个路径）：八个测行为，一个同时测机器。"测环境的验收更容易坏"这个说法，用五个种子的"仅凭措辞"孪生脚本做了对照检验，在与 `main` 的这个距离上并不成立（→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)）。
 - **Worker 记录会说交付物来自哪个工作区，并带上它所指名证据的印章（Refs #29）。** 两处各把原本混为一谈的状态拆开：交付物记下

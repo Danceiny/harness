@@ -8,6 +8,22 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A check that costs nothing is now something the RSI-015 policy can name.** Both gates in front of a pilot
+  required a strictly positive token count, so a round whose next useful action was free — replaying a frozen
+  corpus, recomputing a shipped report — had no legal shape: `budget_check` refused it as `pilot_invalid`, and
+  the scheduling then filed the whole decision under `missing_evidence`, which is a free verification recorded
+  as unverified. Two live decisions hit it and both reported it rather than working around it
+  (`experiments/rsi-015/cases/rsi-002-round-2/`, `.../rsi-005-three-rounds/`). Both pilot caps at `0` is now the
+  registered shape for a check that spends nothing: `zero_spend_pilot`, nothing reserved, no step of the plan run
+  under it, and the ledger not read at all, because every gate below that point is a gate on spending. Zero means
+  the same on both axes, so `0` tokens with `500` micro-USD is refused — nobody reads a spending allowance out of
+  a free check. `plan.reserve_tokens >= 1` is unchanged, and the issue was wrong that it blocked these cases:
+  both declare a real reserve (13,000,000 and 14,000,000 tokens) for the round the free check precedes, so
+  `pilot.max_tokens >= 1` was the only gate that ever fired. `experiments/rsi-005/loop.py` already reserved
+  nothing under a zero cap — nothing fits inside 0 — but filed it as `cap_would_be_exceeded`, which reads as a
+  pilot that ran out of room rather than one that never asked for any; it now stops as `zero_spend_pilot`. The
+  three records that called this a gap in the policy carry dated amendments, and a test asserts those amendments
+  are there, because a pointer that lives in an issue is checked by nothing (Closes #365).
 - **An acceptance item can name who signs it off, and an agent cannot sign in their place.**
   `harness dod add "<item>" --signer "<who>"` records the person or role whose word closes it. In an agent
   session `harness dod attest` on such an item is refused with exit 4, naming whom to ask — and so are the two

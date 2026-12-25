@@ -1,0 +1,43 @@
+# How P8 sees the forks on the way. Written from that height; see src/judge/mod.rs for the fields.
+
+[[case]]
+id = "p8-worth"
+fork = "worth"
+ask = "PLACEHOLDER P8: What does the person who asked get from it, and what happens if it waits a month?"
+look = "the message or issue it came from"
+good = "PLACEHOLDER"
+
+[[case]]
+id = "p8-budget"
+fork = "budget"
+ask = "PLACEHOLDER P8: How long may it take before you stop and say so?"
+look = "`harness estimate`"
+good = "PLACEHOLDER"
+
+[[case]]
+id = "p8-who"
+fork = "who"
+ask = "PLACEHOLDER P8: Can you undo it yourself; if not, who says yes?"
+look = "`harness auth check -- <command>`"
+good = "PLACEHOLDER"
+
+[[case]]
+id = "p8-option"
+fork = "option"
+ask = "PLACEHOLDER P8: Which way is the simplest that meets what was asked, and what would make it fail?"
+look = "the code that already does something like it"
+good = "PLACEHOLDER"
+
+[[case]]
+id = "p8-test"
+fork = "test"
+ask = "PLACEHOLDER P8: Which test fails if this is wrong, and have you seen it fail?"
+look = "`harness playbook testing`"
+good = "PLACEHOLDER"
+
+[[case]]
+id = "p8-turn"
+fork = "turn"
+ask = "PLACEHOLDER P8: What did you learn since you started that you would have wanted to know then?"
+look = "`harness clock`"
+good = "PLACEHOLDER"

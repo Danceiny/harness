@@ -1,0 +1,222 @@
+//! The everyday calls, seen from the height the work is thought from: `harness judge`.
+//!
+//! A call is made at a fork on the way: is it worth doing, what may it cost, which option, how to test it, who
+//! decides, go on or turn. At each fork every layer has its own question. This page picks the one or two that fit
+//! the work in hand and stops there: it gives no verdict, and it derives no layer.
+//!
+//! One file per layer holds the cases (`data/judgement/p5.toml` … `p10.toml`), so that each can be read, and
+//! written, by somebody who thinks from there.
+use std::sync::OnceLock;
+
+use serde::Deserialize;
+
+use crate::bail;
+use crate::tasks::{self, layer_code, layer_rank, Task, LAYERS};
+use crate::util::Result;
+
+/// The forks, in the order they are met, with what each is about.
+pub const FORKS: [(&str, &str); 6] = [
+    ("worth", "Is it worth doing, and from which height?"),
+    ("budget", "What may it cost, in time, money and people's attention?"),
+    ("who", "Who decides, and who has to know?"),
+    ("option", "Which way, and what carries that choice?"),
+    ("test", "Where is it likely to be wrong, and what would show it?"),
+    ("turn", "Go on, take another way, or stop?"),
+];
+
+/// The forks met before the work starts.
+pub const START: [&str; 3] = ["worth", "budget", "who"];
+
+/// One question a layer asks at a fork, in a situation it knows.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Case {
+    pub id: String,
+    pub fork: String,
+    /// Words of the work that call for this case, English and Chinese. Empty: it fits any work.
+    #[serde(default)]
+    pub when: Vec<String>,
+    /// The question, one sentence.
+    pub ask: String,
+    /// Where the facts for it are: a harness command or a place to look.
+    pub look: String,
+    /// What a good answer looks like, with a figure or a rule of thumb where there is one.
+    pub good: String,
+    /// When the call is not this layer's to make, and whose it is.
+    #[serde(default)]
+    pub up: String,
+}
+
+#[derive(Deserialize)]
+struct File {
+    case: Vec<Case>,
+}
+
+const FILES: [&str; LAYERS.len()] = [
+    include_str!("../../data/judgement/p5.toml"),
+    include_str!("../../data/judgement/p6.toml"),
+    include_str!("../../data/judgement/p7.toml"),
+    include_str!("../../data/judgement/p8.toml"),
+    include_str!("../../data/judgement/p9.toml"),
+    include_str!("../../data/judgement/p10.toml"),
+];
+
+/// The cases of a layer; an empty layer is P5.
+pub fn cases(layer: &str) -> &'static [Case] {
+    static ALL: OnceLock<Vec<Vec<Case>>> = OnceLock::new();
+    let all = ALL.get_or_init(|| FILES.iter().map(|text| toml::from_str::<File>(text).expect("the shipped cases parse").case).collect());
+    &all[layer_rank(layer).unwrap_or(0)]
+}
+
+/// Whether a text speaks of `word`: a whole word in English (its plural too), any place in Chinese.
+fn speaks_of(text: &str, word: &str) -> bool {
+    let word = word.to_lowercase();
+    text.match_indices(&word).any(|(at, _)| {
+        let ascii = word.is_ascii();
+        let before = text[..at].chars().next_back();
+        let rest = &text[at + word.len()..];
+        let rest = rest.strip_prefix("es").filter(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric())).or_else(|| rest.strip_prefix('s')).unwrap_or(rest);
+        !ascii || !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !rest.starts_with(|c: char| c.is_ascii_alphanumeric())
+    })
+}
+
+/// The case of a layer at a fork that fits the text best: the one more of whose words it has, else the one for any work.
+pub fn pick(layer: &str, fork: &str, text: &str) -> Option<&'static Case> {
+    let text = text.to_lowercase();
+    let met = |case: &Case| case.when.iter().filter(|word| speaks_of(&text, word)).count();
+    let here = || cases(layer).iter().filter(|case| case.fork == fork);
+    let mut best: Option<(&Case, usize)> = None;
+    for case in here() {
+        let words = met(case);
+        if words > best.map_or(0, |(_, most)| most) {
+            best = Some((case, words));
+        }
+    }
+    best.map(|(case, _)| case).or_else(|| here().find(|case| case.when.is_empty()))
+}
+
+/// What the work is about, for choosing the case.
+fn about(task: Option<&Task>) -> String {
+    task.map(|task| format!("{} {}", task.title, task.goal)).unwrap_or_default()
+}
+
+/// The page: the forks asked for, or those met before the work starts, from one layer.
+pub fn page(task: Option<&Task>, fork: &str, layer: &str) -> Result<String> {
+    if !fork.is_empty() && !FORKS.iter().any(|(known, _)| *known == fork) {
+        bail!("no fork `{fork}`: {}", FORKS.map(|(known, what)| format!("{known} ({what})")).join(" · "));
+    }
+    let given = tasks::normalize_layer(layer)?;
+    let height = if given.is_empty() { task.map(|task| task.layer.clone()).filter(|layer| !layer.is_empty()).unwrap_or_else(|| "task".to_string()) } else { given };
+    let forks: Vec<&str> = if fork.is_empty() { START.to_vec() } else { vec![fork] };
+    let mut lines = vec![match task {
+        Some(task) => format!("# {} — seen from {}", crate::util::one_line(&task.title, 120), layer_code(&height)),
+        None => format!("# Seen from {}", layer_code(&height)),
+    }];
+    lines.push("Answer each in a line, with the fact it rests on, and say what you would do. The human changes what they see otherwise.".to_string());
+    for name in forks {
+        let Some(case) = pick(&height, name, &about(task)) else { continue };
+        let title = FORKS.iter().find(|(known, _)| *known == name).map_or("", |(_, what)| what);
+        lines.push(format!("\n## {title}\n{}\n- Look: {}\n- Good: {}", case.ask, case.look, case.good));
+        if !case.up.is_empty() {
+            lines.push(format!("- Not yours to decide: {}", case.up));
+        }
+    }
+    let later: Vec<&str> = FORKS.iter().map(|(name, _)| *name).filter(|name| !START.contains(name)).collect();
+    if fork.is_empty() {
+        lines.push(format!("\nOn the way: `harness judge {}`. From another height: `--layer P8`.", later.join("`, `harness judge ")));
+    }
+    Ok(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// What every layer's file has to keep to, whoever writes it.
+    #[test]
+    fn every_layer_has_a_question_at_every_fork_and_says_it_briefly() {
+        let mut ids = BTreeSet::new();
+        for layer in LAYERS {
+            let cases = cases(layer);
+            let code = layer_code(layer).to_lowercase();
+            assert!(cases.len() <= 24, "{layer}: {} cases, a page nobody can keep right", cases.len());
+            for (fork, _) in FORKS {
+                assert_eq!(cases.iter().filter(|case| case.fork == fork && case.when.is_empty()).count(), 1, "{layer}: one case at `{fork}` for any work");
+            }
+            for case in cases {
+                assert!(FORKS.iter().any(|(fork, _)| *fork == case.fork), "{}: no fork {}", case.id, case.fork);
+                assert!(case.id.starts_with(&format!("{code}-")) && ids.insert(case.id.clone()), "{}: ids are `{code}-…`, each once", case.id);
+                for (what, text, limit) in [("ask", &case.ask, 200), ("look", &case.look, 220), ("good", &case.good, 260), ("up", &case.up, 200)] {
+                    let size = text.chars().count();
+                    assert!(size <= limit && !text.contains('\n') && (what == "up" || size > 0), "{}: {what} has {size} of {limit}", case.id);
+                }
+                assert!(case.ask.contains('?'), "{}: `ask` asks", case.id);
+            }
+            let asked: BTreeSet<&String> = cases.iter().map(|case| &case.ask).collect();
+            assert_eq!(asked.len(), cases.len(), "{layer}: the same question twice");
+        }
+    }
+
+    /// A question that two layers share says nothing about the height.
+    #[test]
+    fn no_two_layers_ask_the_same() {
+        let mut asked = BTreeSet::new();
+        for layer in LAYERS {
+            for case in cases(layer) {
+                assert!(asked.insert(&case.ask), "{}: another layer asks this too", case.id);
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_is_met_whole_in_english_and_anywhere_in_chinese() {
+        for (text, word, met) in [
+            ("fix the flaky test", "flaky", true), ("two caches", "cache", true), ("add indexes", "index", true), ("the cached page", "cache", false),
+            ("detest", "test", false), ("把队列拆开", "队列", true), ("把订单拆开", "队列", false), ("", "x", false),
+        ] {
+            assert_eq!(speaks_of(text, word), met, "{text} / {word}");
+        }
+    }
+
+    /// Work as people title it, by layer: `<case id> <tab> <title>`, or `- <fork> <tab> <title>` where nothing special
+    /// is asked at that fork.
+    #[test]
+    fn work_as_people_title_it_meets_the_question_meant_for_it() {
+        let scenes = [
+            include_str!("../../tests/judgement/p5.tsv"),
+            include_str!("../../tests/judgement/p6.tsv"),
+            include_str!("../../tests/judgement/p7.tsv"),
+            include_str!("../../tests/judgement/p8.tsv"),
+            include_str!("../../tests/judgement/p9.tsv"),
+            include_str!("../../tests/judgement/p10.tsv"),
+        ];
+        let mut wrong = Vec::new();
+        for (layer, text) in LAYERS.iter().zip(scenes) {
+            let mut reached: BTreeSet<(&str, bool)> = BTreeSet::new();
+            for line in text.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
+                let (wanted, title) = line.split_once('\t').unwrap_or_else(|| panic!("{layer}: no tab in `{line}`"));
+                let (fork, known) = match wanted.strip_prefix("- ") {
+                    Some(fork) => (fork, None),
+                    None => {
+                        let case = cases(layer).iter().find(|case| case.id == wanted).unwrap_or_else(|| panic!("{layer}: no case {wanted}"));
+                        reached.insert((&case.id, title.is_ascii()));
+                        (case.fork.as_str(), Some(wanted))
+                    }
+                };
+                let got = pick(layer, fork, title).unwrap();
+                if known.map_or(!got.when.is_empty(), |known| got.id != known) {
+                    wrong.push(format!("{layer} {fork}: \u{201c}{title}\u{201d} meets {}, not {wanted}", got.id));
+                }
+            }
+            for case in cases(layer).iter().filter(|case| !case.when.is_empty()) {
+                for english in [true, false] {
+                    if !reached.contains(&(case.id.as_str(), english)) {
+                        wrong.push(format!("{}: no scene in {} reaches it", case.id, if english { "English" } else { "Chinese" }));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}

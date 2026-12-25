@@ -3021,6 +3021,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![opt("task", "a task here instead: its record, and how to sign").with_short('t').with_value_name("ID")],
             vec![text_opt("change", "a branch, or <base>..<tip> (default: what is checked out, against the main branch)")],
         );
+        entry(
+            &mut all,
+            "judge",
+            "The question to answer at a fork of the work, seen from its layer or from another.",
+            false,
+            vec![opt("layer", "see it from here instead: P5 to P10"), task_opt()],
+            vec![text_opt("fork", "worth, budget, who, option, test or turn (default: the first three)")],
+        );
         entry(&mut all, "bet", "What was chosen, what was expected of it, and what came of it.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3528,6 +3536,7 @@ Work
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
   ask          what the task needs from someone else: add · send · answer · list · board
+  judge        what to ask yourself at a fork, seen from your layer: worth · budget · who · option · test · turn
   bet          what was chosen and expected, and what came of it: add · settle · list
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve

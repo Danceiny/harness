@@ -118,6 +118,7 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+judge	--layer --task -t
 lane	
 lane drop	
 lane limit	--from

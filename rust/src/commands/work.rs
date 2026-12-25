@@ -2099,6 +2099,12 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_judge(args: &Args) -> Result<i32> {
+    let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
+    say(&crate::judge::page(task.as_ref(), &args.first(""), args.opt("layer"))?);
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_bet(args: &Args) -> Result<i32> {
     use crate::bets;
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
@@ -2877,6 +2883,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
         "review" => cmd_review,
+        "judge" => cmd_judge,
         "bet list" | "bet add" | "bet settle" => cmd_bet,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,

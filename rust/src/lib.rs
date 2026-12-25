@@ -51,6 +51,7 @@ pub mod integrations;
 pub mod journal;
 pub mod lanes;
 pub mod layerfs;
+mod judge;
 pub mod leases;
 pub mod levels;
 mod bets;

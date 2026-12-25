@@ -2902,6 +2902,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![],
         );
+        entry(
+            &mut all,
+            "takeover",
+            "Taking on a system or a directory: how it runs, where to read, what is on record, whom to ask, and what could not be found.",
+            false,
+            vec![int("days", "365", "how far back the changes and repairs are counted")],
+            vec![text_opt("path", "a directory or file of this repository (default: all of it)")],
+        );
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3419,6 +3427,7 @@ Remember
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
+  takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened
   record       the engineer's closure record: current vs previous period, per project

@@ -5813,7 +5813,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
 // --- what "verified" means -------------------------------------------------------------------------------
 
 /// The verification command somebody wrote down: the engineer's own note for the place, else the project's.
-fn stated_gate(root: &Path) -> Option<String> {
+pub(crate) fn stated_gate(root: &Path) -> Option<String> {
     let note = paths::home()
         .join("repos")
         .join(format!("{}.toml", paths::place(root)));

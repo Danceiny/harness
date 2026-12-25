@@ -343,6 +343,38 @@ What it cannot tell:
   never started are not counted, nor are runs with uncommitted changes, because their content is not known to be the same.
 - The record is this engineer's on this machine: a colleague's rehearsal does not show. Runs older than
   `[retention] evidence_days` may be gone, so keep them longer than the longest `every`.
+## Taking on a system
+
+```sh
+harness takeover                       # the whole repository
+harness takeover rust/src --days 180   # one directory or file
+```
+
+For a system nobody can explain any more, and for whoever is new to one. `harness takeover` puts on one page what git,
+the files and your own record already say, needs nothing configured, runs nothing of the project's and writes nothing:
+
+- how it is run and verified: the declared gate, checks and operations, and when each command last passed;
+- where to start reading: documents that name it, entry points, and the code changed most and repaired most in the last
+  365 days (`--days`);
+- decisions, open tasks, debts, incidents, root causes, memories and lessons that touch it;
+- who can be asked: the owners you declared, else those in CODEOWNERS, else up to five names from the latest commits, in
+  the order of the alphabet and without a count;
+- **what could not be found**, one question each. That list is the work of a takeover.
+
+It ends with a line that makes a task of these questions, for you to run or not. What you find out goes where harness keeps
+things already: `harness memory add`, `harness template adr`, `harness playbook add`. `harness playbook takeover` is the
+method: run it first, follow one real request, change something small, write down what you had to find out. It also says
+what to ask whoever leaves, when not to rewrite, and how to bring somebody in.
+
+What the page cannot know:
+
+- An entry point is known by its file name, a repair by the words of the commit. Neither is proof.
+- The record is yours, on this computer. Runs and tasks of others are not in it. A task touches a directory when its files
+  or its text name it.
+- An old file is only counted. Whether much depends on it, and who uses the system from outside, harness cannot tell.
+- A name in a commit can be wrong, a program's, or of somebody who left.
+- It reads the latest 5000 commits and 300 tasks, and gives git 15 seconds for each answer. What was cut, or is missing in a
+  shallow clone, is named.
 
 ## Switching one off
 

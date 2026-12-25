@@ -169,6 +169,11 @@ pub fn cmd_upkeep(_args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_takeover(args: &Args) -> Result<i32> {
+    say(&crate::takeover::draw(&args.first(""), args.number("days").unwrap_or(365.0) as i64)?);
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_hypothesis(args: &Args) -> Result<i32> {
     use crate::hypotheses as ledger;
     let task = crate::tasks::resolve(args.opt("task"))?;
@@ -258,6 +263,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "chain" => cmd_chain,
         "timeline" => cmd_timeline,
         "upkeep" => cmd_upkeep,
+        "takeover" => cmd_takeover,
         "hypothesis list" | "hypothesis add" | "hypothesis confirm" | "hypothesis refute" => cmd_hypothesis,
         "interrogate" => cmd_interrogate,
         "correct" => cmd_correct,

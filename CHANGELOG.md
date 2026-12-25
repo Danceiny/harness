@@ -76,6 +76,10 @@ All notable changes to this project are recorded here. The format follows
   command, or a date such as a certificate's. Each line has its fact and the command that would make it a task; nothing is run or
   filed, and only a passing run ends a rehearsal's turn. The brief says it in one line, at most once a month for the same thing.
   Changing or removing a declared item asks the human (→ [upkeep](docs/fundamentals.md#upkeep)).
+- **Taking on a system nobody can explain any more.** `harness takeover [path]` puts on one page how a system or directory is
+  run and verified and when that last passed, where to start reading, what is on record about it, and who can be asked.
+  What it could not find it names, one question each, with a line that makes a task of them. It writes nothing.
+  `harness playbook takeover` is the method (→ [engineering basics](docs/fundamentals.md#taking-on-a-system)).
 
 ### Fixed
 

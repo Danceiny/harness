@@ -424,12 +424,12 @@ pub fn truncate(text: &str, limit: usize) -> String {
 
 pub const DEFAULT_LINE: usize = 200;
 
-/// Whitespace collapsed, then truncated.
+/// Whitespace collapsed, then truncated. Much of what goes through here was written by somebody else, so what a
+/// terminal would obey (escape codes, a change of reading direction) counts as whitespace too.
 pub fn one_line(text: &str, limit: usize) -> String {
-    truncate(
-        &text.split_whitespace().collect::<Vec<_>>().join(" "),
-        limit,
-    )
+    let obeyed = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || obeyed(c)).filter(|word| !word.is_empty()).collect();
+    truncate(&words.join(" "), limit)
 }
 
 /// Display units: a CJK character counts two, so a budget means the same in any language.
@@ -1244,6 +1244,7 @@ mod tests {
         assert_eq!(truncate("abc", 4), "abc");
         assert_eq!(truncate("ab c ", 4), "ab…");
         assert_eq!(one_line("  a\n b  ", DEFAULT_LINE), "a b");
+        assert_eq!(one_line("a\u{1b}[31mb\u{202e}c\u{7}", DEFAULT_LINE), "a [31mb c", "nothing a terminal obeys");
         assert!(new_id("E").unwrap().starts_with("E-"));
         assert_eq!(display_width("ab支付"), 6);
     }

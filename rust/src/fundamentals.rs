@@ -357,11 +357,16 @@ pub fn is_incident(task: &Task) -> bool {
 
 /// The title says a defect is fixed, and not one of wording or layout.
 pub fn is_fix(task: &Task) -> bool {
+    says_fix(&task.title)
+}
+
+/// The same of any title: a task's, a commit's.
+pub(crate) fn says_fix(title: &str) -> bool {
     static FIX: OnceLock<Regex> = OnceLock::new();
     static SMALL: OnceLock<Regex> = OnceLock::new();
     let fix = FIX.get_or_init(|| Regex::new(r"(?i)\b(?:fix(?:es|ed|ing)?|bugs?|bugfix|hotfix|regression|defect)\b|修复|修\s*bug|缺陷|故障").expect("fix titles"));
     let small = SMALL.get_or_init(|| Regex::new(r"(?i)\b(?:typos?|wording|lint|format(?:ting)?|comments?|docs?|spelling|warnings?)\b|错别字|文案|注释|格式|排版").expect("small fix titles"));
-    fix.is_match(&task.title) && !small.is_match(&task.title)
+    fix.is_match(title) && !small.is_match(title)
 }
 
 /// A command of this task that failed and, later, passed.

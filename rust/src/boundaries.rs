@@ -116,6 +116,28 @@ fn draft(root: &Path) -> Option<Draft> {
     Some(draft)
 }
 
+/// Whom the ownership file names for these files: its path, the names, and how many of the files were held
+/// against it. The last line that fits a file decides.
+pub fn reviewers(root: &Path, files: &[String]) -> Option<(String, Vec<String>, usize)> {
+    let source = ownership_file(root)?;
+    let text = fs::read_to_string(root.join(&source)).ok()?;
+    let mut lines: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+    for line in text.lines().map(|line| line.split(" #").next().unwrap_or("").trim()) {
+        if line.is_empty() || line.starts_with(['#', '[']) || line.starts_with("^[") {
+            continue;
+        }
+        let mut words = line.split_whitespace();
+        let pattern = words.next().unwrap_or("");
+        let globs = if matches!(pattern, "/" | "/**") { vec!["**".to_string()] } else { globs_of(pattern) };
+        lines.push((globs, words.map(owner_name).filter(|name| !name.is_empty()).collect()));
+    }
+    let of = |file: &String| lines.iter().rfind(|(globs, _)| globs.iter().any(|glob| util::glob_match(file, glob)));
+    // A long file and a large repository together would take minutes.
+    let read = files.len().min(10_000_000 / lines.len().max(1));
+    let names: std::collections::BTreeSet<&String> = files[..read].iter().filter_map(of).flat_map(|(_, names)| names).collect();
+    Some((source, names.into_iter().cloned().collect(), read))
+}
+
 /// Of these changed files, the ones no area covers.
 pub fn uncovered<'a>(owners: &OwnersConfig, changed: &'a [String]) -> Vec<&'a str> {
     changed

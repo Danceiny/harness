@@ -7,6 +7,9 @@
 ## [Unreleased]
 
 - **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
+- **测试 playbook 现在讲了怎么读一个偶发失败的测试。** 第 6 步本来就要求并发测试跑十次、一次失败即为缺陷，却没讲结果长什么样。
+  一个比率是竞态，而每次都失败——或只在你自己的启动器下失败——那是测量工具本身：一个脱离的启动器，或者几个并行副本写检出里同一个
+  固定路径，清理它们比找到一个真竞态还费时。来自一整天的压力扫描，其中三个脏结果出自测量工具，两个出自产品。
 - **沉默的 upkeep 简报现在会说出它当时掌握的东西。** 在负载下跑 100 次，
   `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` 失败了 16 次，而失败信息只有
   `a line` 一句；`upkeep::brief_line` 有不止一条路可以什么都不说，却不会说出走的是哪一条：那次查看只给 git

@@ -14,6 +14,11 @@ All notable changes to this project are recorded here. The format follows
   the bridge's arguments to commands LoopX has. The documentation now states a limit: the agent holding the claim can
   replace the todo's validation command and close it, so `harness dod check` is the answer that counts
   (→ [integrations](docs/integrations.md#loopx--bridge)).
+- **The testing playbook says how to read a test that only fails sometimes.** Step 6 already said to run
+  concurrency tests ten times and treat one failure as a bug; it did not say what the result looks like. A rate is
+  a race, but every time — or only under your own launcher — is the measuring harness, and a detached launcher or
+  parallel copies writing one fixed path in the checkout cost more to clear than a real race costs to find. Found
+  across a day of load sweeps in which three dirty results were the harness and two were the product.
 - **A silent upkeep brief now says what it had to go on.**
   `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` failed 16 times in 100 runs under
   load saying only `a line`, and `upkeep::brief_line` has more than one way to say nothing without saying which:

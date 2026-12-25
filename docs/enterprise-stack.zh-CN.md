@@ -11,7 +11,7 @@
 | 步骤 | 规则 |
 |------|------|
 | 1. **声明** | 名称、范围、授权 `scenario`、超时——TOML 或组织 pack manifest |
-| 2. **调用** | `harness x <op>` · `[notify] command` · `[archive] command` · `harness hook` · MCP（0.5） |
+| 2. **调用** | `harness x <op>` · `[notify] command` · `[archive] command` · `harness hook` · MCP 读取服务器 |
 | 3. **记录** | `prove` / `verify` / 日志；任务上带证据 id |
 | 4. **授权** | 不可撤销操作匹配 `[[auth.rule]]` 或绊线——声明优于猜测命令行 |
 | 5. **演化** | 可重复的修复 → 通过 `evolve keep` 进入 site 工具或组织 pack |
@@ -74,6 +74,13 @@ RSI 宿主可以提交候选；采用仍然走 `rsi adopt` + economics（[rsi-ad
 
 没有 hook 的工具通过 **MCP** 或子进程 CLI 配套工具（仪表盘、项目看板）调用 harness。同一套门禁：简报、授权、完成标准——不是第二个停止闸门（[集成](integrations.zh-CN.md)）。
 
+目前有两个本地 MCP 服务器，自 0.2 起都在 `main` 上：
+
+- **读取服务器**（[integrations/chatgpt](../integrations/chatgpt/README.md)，`server.py`）：提供四个工具——`harness_resume`（当前任务与验收条件）、`harness_handoff`（交接与检查点）、`harness_evidence`（最近十条证据记录）和 `harness_checkpoint`（向确切的活动任务追加一条用户要求的备注，绝不把任务标为完成）。它不提供审批，不新建任务也不切换焦点，不能关闭任务，不接受 shell 或任意路径。每个操作系统用户选定一个检出（`~/.config/harness-mcp/project`）。只走本地 stdio，无网络、无遥测，只用 Python 3.9+ 标准库；它调用默认位置（`~/.local/share/harness/bin/harness`）的 Harness CLI。
+- **Codex 审批宿主**（[integrations/codex/host.mjs](../integrations/codex/host.mjs)）：在 Codex 里把一条待批的审批申请显示成表单，只服务一个仓库；它自己不能批准（见[授权](authorization.zh-CN.md#mcp-内嵌表单)）。
+
+两个服务器都不是闸门：Agent 自己决定何时调用工具，所以 MCP 调用永远不算拒绝。读取服务器的测试使用 MCP Python SDK，支持范围 `>=1.21.1,<2`（CI 在 `integrations/chatgpt/requirements-test.txt` 固定 `mcp==1.30.0`；其他版本会被明确拒绝）。Codex 插件安装检查在 CI 里用 `@openai/codex@0.177.4` 运行。已验证的版本、限制和手动步骤见 [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md)。
+
 ## 接入检查清单（组织）
 
 | 步骤 | 动作 |
@@ -90,7 +97,7 @@ RSI 宿主可以提交候选；采用仍然走 `rsi adopt` + economics（[rsi-ad
 
 | 领域 | 0.2 | 0.5 |
 |------|-----|-----|
-| Agent | integrate + hook | + MCP 服务器 |
+| Agent | integrate + hook + MCP 读取服务器 | 逐个工具实测闸门 |
 | 运维 | 每个项目 `[tools]` | 组织目录联邦 |
 | 知识 | 模板、内嵌手册 | pack sync、归档适配器 |
 | 规划 | 任务、loopx | issue/goal 同步运维（声明的） |

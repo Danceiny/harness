@@ -10,6 +10,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
+  CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
+  `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
+  `integrations/chatgpt/test_mcp.py` with a temporary `HOME` and `HARNESS_HOME`; `codex-plugin` installs
+  `@openai/codex@0.177.4` and runs `integrations/chatgpt/test_install.py` in a throwaway home. The supported
+  MCP SDK range is `>=1.21.1,<2` (`integrations/chatgpt/mcp_compat.py`); `test_mcp.py` checks it before
+  importing the SDK and prints the installed version, the range and the install command on anything else,
+  exiting 2. `test_mcp_version.py` and `rust/tests/mcp_compat.rs` cover the range, the message and the pin.
+  The enterprise-stack and integrations pages (English and Chinese) now say what the read server exposes
+  and what it cannot do; verified versions and manual steps are in `integrations/chatgpt/TESTING.md`.
+  (→ [integrations](docs/integrations.md#local-mcp-servers-a4))
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
   catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is

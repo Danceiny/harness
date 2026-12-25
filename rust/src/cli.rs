@@ -1961,6 +1961,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "estimate",
+            "For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date.",
+            false,
+            vec![int("days", "90", "how far back")],
+            vec![],
+        );
+        entry(
+            &mut all,
             "record",
             "The engineer's closure record, read-only: per project, the current period against the previous equal-length one — closed tasks (exposure), corrections, stop-gate blocks, unsupported claims, decisions, kept-check hits and authorization usage; not comparable under 3 closed tasks; per model across a model change; no composite score.",
             false,
@@ -3403,6 +3411,7 @@ Remember
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
   growth       for you alone: a draft of what you did, and what the record does not show
+  estimate     for you alone: how the dates you gave compare with what happened
   record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean

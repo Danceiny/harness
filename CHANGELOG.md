@@ -66,6 +66,11 @@ All notable changes to this project are recorded here. The format follows
   lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
   takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
   missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
+- **Whether your dates hold, for you alone.** `harness estimate` compares the first date you gave each finished task with
+  when it closed: a median and the middle half, the tasks furthest off with what is on record about them, and whether a
+  slip was put on record before the date passed. With fewer than 5 it shows no typical value. A new date gets one line
+  when your last plans clearly ran over; it changes nothing. `harness playbook estimating` is the method
+  (→ [engineering basics](docs/fundamentals.md#dates-that-hold)).
 
 ### Fixed
 

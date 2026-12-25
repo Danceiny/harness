@@ -23,6 +23,7 @@
 - **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 - **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
 - **高风险改动只有单元测试不算完成（#189）。** 给检查项写上测试级别 `level`，给 `[risk.high]` 写上最低级别：新增查询却只有单元测试，任务就不能完成，并会指出缺 `integration`。要跳过，须由你写明理由豁免。`harness init` 把脚本里找到的级别起草成注释，并列出缺失的。没写级别的项目，检查方式不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
+- **你给的日期守不守得住，只给你自己看。** `harness estimate` 把每个已完成任务的第一个日期和关闭时间对比：中位数和中间一半的范围、差得最远的任务及其记录、延期是不是在到期前就有记录。不足 5 个任务时不给典型值。之前的计划明显超时，新定日期时会多一行提示，但不改任何东西。方法见 `harness playbook estimating`（→ [工程基本功](docs/fundamentals.zh-CN.md#守得住的日期)）。
 
 ### Fixed
 

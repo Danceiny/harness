@@ -75,6 +75,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `inbox` | 人的消息及其归类 |
 | `boundaries` | 起草归属区域和架构检查；让规则先在样例上运行 |
 | `chain`、`chain_python` | 检查交接里的调用链：缺格、时间、重试；画成依赖图，并从 Python 代码起草 |
+| `estimate` | 每个已完成任务的第一个日期与关闭时间的对比，只给工程师本人看 |
 | `timeline`、`hypotheses` | 把提交、运行、事件和导入的文件放到同一个时钟下；可能原因的台账，以及对根因的检查 |
 | `brief` | 会话简报与每条消息上的时间行 |
 | `snapshot` | 面板或 app 读取的、带版本的只读 JSON |

@@ -255,6 +255,44 @@ harness auth grant shared-change --scope cluster:rollout-undo:prod/pay:deploymen
 `harness playbook incident` is the method on one page, including what to do when a step cannot be taken back, such as
 firmware already on devices.
 
+## Dates that hold
+
+```sh
+harness estimate                     # your dates of the last 90 days
+harness estimate --days 180
+```
+
+Is your plan usually right, and do you say so before the date when it is not? `harness estimate` reads the finished
+tasks you gave a date, in every project: the habit is yours, and one project alone rarely has enough of them. It shows
+how long they took against the plan, as a median and the middle half, so that one runaway task does not carry the
+result. It names the tasks furthest off, with what is on record: waiting on others, pauses, changes in what was asked,
+failed runs. With fewer than 5 it shows no typical value.
+
+- The plan is the first date you gave. A later date does not improve the numbers.
+- What happened is the time on the calendar from giving the date to closing the task. Time worked is not recorded per
+  task, so nights, waits and pauses are in it.
+- Left out and counted apart: tasks with no date or only that of the task they came from, dates given when more than
+  half the work was over, parts of a task that is counted whole, incidents, looks after a release, debts, improvements,
+  cancelled tasks, and times that do not add up. Open tasks past their first date are counted apart too; the numbers
+  look better without them.
+- For the tasks that ended late, it says in how many the date was changed before it passed. A slip told only in the chat
+  is not on record, and the page says so.
+
+When you give a task its first date (`harness task new --due`, `harness task fork --due`, `harness task due`), one line may follow:
+
+```text
+Your last 9 plans took about 1.8 times as long (1.3 to 2.6): `harness estimate`
+```
+
+It comes only after 8 plans or more, when at least three in four ran over by a fifth or more. It changes no date and
+stops nothing. Dates that turn out too generous draw no line.
+
+The page is for you alone, like `harness growth`: it reads your own tasks in your own home, names nobody else, compares
+no people and sends nothing. Whoever can read your files can still read it. Tasks differ, so the numbers say what
+happened, not why. The record cannot tell a date you chose from one you were given, nor your work from an agent's.
+`harness playbook estimating` is the method: a range instead of one number, a promise apart from an estimate, and how to
+say that a date is at risk.
+
 ## Switching one off
 
 `[dod] disable = ["observed"]` in `.harness/project.toml` switches an item off for the project. The human is asked,

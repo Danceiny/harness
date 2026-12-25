@@ -36,6 +36,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `definition-of-done` | Creating a task; ending a turn; saying "done" | Done is a list decided by checks, not a feeling; passing checks is the floor, not the ceiling |
 | `token-efficiency` | Planning large work; choosing a model; delegating | Flagship thinks, flash does; a handoff any model can pick up — the session-tax playbook; see [Economics](economics.md) |
 | `super-agent` | Being the human's one conversation | Model every message, keep many tasks, switch without dropping one |
+| `estimating` | Asked for a date; a date is at risk or has to be refused | A range from what the last ones took; a promise is something else; say a slip the day you know it |
 | `time-sense` | Every turn; any deadline | One hour and one day are different jobs: parallelism, depth, waiting |
 
 ## Templates

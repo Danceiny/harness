@@ -2257,6 +2257,7 @@ fn spawn_lineage(
                 "kind",
                 Value::String(child.lineage_kind.clone().unwrap_or_default()),
             ),
+            ("deadline", child.deadline.clone().map_or(Value::Null, Value::String)),
         ],
     );
     Ok(child)

@@ -72,6 +72,7 @@ engineer default
 engineer list	
 engineer record	--area --layer
 engineer remove	--yes
+estimate	--days
 evidence	
 evidence list	--json --limit --task -t
 evidence show	--json --log

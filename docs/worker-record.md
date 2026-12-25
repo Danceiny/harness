@@ -17,9 +17,9 @@ nothing in it is authoritative for anything the kernel already keeps elsewhere.
 |---|---|---|
 | Owner, organization | `worker.json` | `id`, `org`, `owner`, `engineer` — never changed by a tool switch |
 | Budget balance | The round ledger (`rounds/<id>/`, `harness economics reconcile`) | `round` — the id only; `worker show` reads the balance from the ledger |
-| Deliverables | `worker.json` + the files on disk | `deliverables`: path, SHA-256, size, evidence, **delivery key**, revisions |
+| Deliverables | `worker.json` + the files on disk | `deliverables`: path, SHA-256, size, evidence, the **store** that evidence was in, **delivery key**, revisions |
 | Open items | The task records (`tasks/<id>/task.json`, `asks.json`, `HANDOFF.md`) | nothing — `worker show` reads them from the same home |
-| History and evidence | `worker.json` `executions` + the evidence store | per step: `seq`, `at`, `tool`, `version`, `model`, `task`, `session`, `evidence`, `authority`, `what` |
+| History and evidence | `worker.json` `executions` + the evidence store | per step: `seq`, `at`, `tool`, `version`, `model`, `task`, `session`, `evidence`, `evidence_store`, `authority`, `what` |
 | Authority (permissions) | `engineer.toml`, `policy.toml` — the human's | a digest per execution (`authority`), checked by `worker check`; never edited by `worker` |
 
 Why it points instead of copying: a second copy of a budget or a DoD is a second truth. The
@@ -44,11 +44,13 @@ Only six keys are required; the rest are optional and left out when empty.
 Optional: `round` (the ledger round), `current` (the latest tool and version), `deliverables`,
 `migrated_from` (the old Engineer data a migrated record came from). Unknown keys are kept.
 
-An execution is `{seq, at, tool, version, model?, task?, session?, evidence?, authority, what?}`.
-`version` is required to be a real version: a step recorded without `--version` stores `"unknown"`
-and `harness worker check` reports it. A deliverable is `{id, at, path, root?, sha256, bytes,
-task?, evidence?, delivery, note?, versions[]}`; each entry of `versions` is one revision
-`{revision, at, sha256, bytes, evidence?, execution, note?}`.
+An execution is `{seq, at, tool, version, model?, task?, session?, evidence?, evidence_store?,
+authority, what?}`. `version` is required to be a real version: a step recorded without `--version`
+stores `"unknown"` and `harness worker check` reports it. A deliverable is `{id, at, path, root?,
+sha256, bytes, task?, evidence?, evidence_store?, delivery, note?, versions[]}`; each entry of
+`versions` is one revision `{revision, at, sha256, bytes, evidence?, evidence_store?, execution,
+note?}`. `evidence_store` says which evidence store the id beside it was found in — see
+[Continuing on another machine](#continuing-on-another-machine).
 
 ## Commands
 
@@ -86,7 +88,58 @@ harness worker migrate --org harness-rd                 # old Engineer data → 
 - `worker check` validates the schema, ids, the execution sequence and versions, the authority
   digest, the deliverables on disk (SHA-256), the evidence ids in this home's store, and the
   round's budget (`over_budget` is a problem). A missing round or a missing deliverable is a
-  problem, never a guessed value.
+  problem, never a guessed value. It also says where the proof of every deliverable and execution
+  stands — proved here, proved elsewhere or not proved — see [Continuing on another
+  machine](#continuing-on-another-machine).
+
+## Continuing on another machine
+
+A worker can be continued somewhere else — another machine, a container, a second workbench. What
+moves is the engineer home: `worker.json`, the task records, the round ledger. What often does not
+move is the evidence store, which is large and stays where the runs were recorded. So every evidence
+id in the record is written beside **the store it was found in**:
+
+| Field | Where | What it is |
+|---|---|---|
+| `evidence_store` | each execution, each deliverable, each revision | `<machine>:<engineer home>:<digest>` — the machine's own name, the engineer home's name, and the first 8 hex of the SHA-256 of the store's path |
+
+It is written only when harness looked in that store itself and the id was there; an id that nothing
+could resolve is recorded with no store at all, and `harness worker use` and `harness worker deliver`
+say so when it happens. Two homes on one machine are two stores (the digest differs), and no home
+path is written into the record.
+
+**What it cannot prove.** A machine says its own name, and a copy of a record keeps the name of the
+machine the record was written on. The store id says *where to look* — never that anything is there,
+never who put it there, and never that it is unchanged. It is a pointer, not a receipt. What can be
+checked is elsewhere: the deliverable's own `sha256` (which `harness worker check` compares with the
+file on disk) and the evidence store's seal chain — and both only on a machine that can read them.
+
+`harness worker check` reports one of three states for every deliverable, and for every execution
+that names evidence. It prints every line, so nothing reads as proved by saying nothing:
+
+| State | When | A problem? |
+|---|---|---|
+| `proved_here` | the evidence id resolves in this machine's store | no |
+| `proved_elsewhere` | it does not, and the record names another store — the line says which one | no: this machine cannot read that store, and nothing about the record is wrong |
+| `not_proved` | no evidence was recorded at all; or it was recorded in **this** store and is not there now; or the record names no store, so it cannot be told from evidence that was never kept | the first, no (as before); the other two, yes |
+
+Exit codes are what `worker check` always used: 0 when the record is sound, 2 with the problems
+listed. Proof that is elsewhere is not a failure of the record, so a gate that needs the proof
+**here** reads `proof[].state` from `harness worker check --json` (which also carries this machine's
+own `store`), not the exit code.
+
+What is on disk beats what the record claims. Evidence carried over afterwards — with
+`harness task export` and `harness task import`, or a copy of the store — reads as proved here,
+whichever store the record names. And a step recorded on the second machine names that machine's store, so one
+record can hold proof in two places and say which is which.
+
+```sh
+# machine one, where the runs were recorded
+harness worker check --json              # proof[].state → "proved_here"
+# machine two, with the home copied over and the evidence store left behind
+harness worker check                     # "0 proved here, 2 proved elsewhere, 1 not proved"
+harness worker show                      # owner, budget from the ledger that came along, deliverables, open items
+```
 
 ## Three guarantees
 

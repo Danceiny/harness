@@ -157,6 +157,18 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
     if step.version == worker::UNKNOWN_VERSION {
         say("  version not given: recorded as \"unknown\" — pass --version so this step is traceable");
     }
+    match (outcome.evidence_here, step.evidence.as_str()) {
+        (Some(true), id) => say(&format!(
+            "  evidence {id} is in this machine's store ({}) — recorded with the step, so a check \
+             elsewhere can say where the proof is",
+            step.evidence_store
+        )),
+        (Some(false), id) => say(&format!(
+            "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
+             later check cannot tell it from evidence that was never kept (`harness evidence list`)"
+        )),
+        (None, _) => {}
+    }
     match (&outcome.previous_authority, outcome.authority_changed) {
         (Some(before), false) => say(&format!(
             "  authority unchanged ({before}) — engineer.toml and policy.toml are not touched by a tool switch"
@@ -208,6 +220,7 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
     let root = workspace_root(args, &task);
     let outcome = worker::deliver(
         &mut record,
+        &home,
         &root,
         Path::new(&file),
         &task,
@@ -247,6 +260,17 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
             item.bytes,
             item.delivery
         ));
+    }
+    match (outcome.evidence_here, item.evidence.as_str()) {
+        (Some(true), id) => say(&format!(
+            "  evidence {id} is in this machine's store ({}) — the record says where the proof is",
+            item.evidence_store
+        )),
+        (Some(false), id) => say(&format!(
+            "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
+             later check cannot tell it from evidence that was never kept"
+        )),
+        (None, _) => {}
     }
     say(&effective_line(&round, &item.delivery)?);
     Ok(EXIT_OK)
@@ -462,21 +486,12 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
     };
     let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut problems = worker::check_in(&home, &record, &root);
-    for step in &record.executions {
-        if !step.evidence.is_empty() && crate::evidence::locate_in_home(&home, &step.evidence).is_none() {
-            problems.push(format!(
-                "execution {} names evidence {} — not found in this home's evidence store",
-                step.seq, step.evidence
-            ));
-        }
-    }
-    for item in &record.deliverables {
-        if !item.evidence.is_empty() && crate::evidence::locate_in_home(&home, &item.evidence).is_none() {
-            problems.push(format!(
-                "deliverable {} names evidence {} — not found in this home's evidence store",
-                item.id, item.evidence
-            ));
-        }
+    // Where the proof of each deliverable and execution stands on this machine: proved here,
+    // proved elsewhere, or not proved. Evidence that is elsewhere is not a problem — this machine
+    // cannot read that store — but it is never silent either: every line is printed.
+    let proofs = worker::proofs_in(&home, &record);
+    for proof in proofs.iter().filter(|proof| proof.problem) {
+        problems.push(format!("{} {} — {}", proof.kind, proof.of, proof.detail));
     }
     if args.flag("json") {
         let payload = util::object(vec![
@@ -487,9 +502,16 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
             ),
             ("worker", Value::String(record.id.clone())),
             ("org", Value::String(record.org.clone())),
+            ("store", Value::String(crate::evidence::store_id(&home))),
+            (
+                "proof",
+                serde_json::to_value(&proofs).map_err(|error| HarnessError::new(error.to_string()))?,
+            ),
         ]);
         say(&auth::python_json(&payload, false, false, Some(2)));
-    } else if problems.is_empty() {
+        return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+    }
+    if problems.is_empty() {
         say(&format!(
             "OK — worker {} (org {}): {} execution(s), {} deliverable(s), authority unchanged since execution {}",
             record.id,
@@ -502,9 +524,38 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
         for problem in &problems {
             say(&format!("- {problem}"));
         }
-        return Ok(EXIT_NOT_DONE);
     }
+    say_proof(&home, &proofs);
     Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+/// Say where the proof of each deliverable and execution stands, counted by state and then one
+/// line each. Nothing may read as proved by saying nothing: a deliverable with no evidence is a
+/// line of its own.
+fn say_proof(home: &Path, proofs: &[worker::Proof]) {
+    if proofs.is_empty() {
+        return;
+    }
+    let count = |state: &str| proofs.iter().filter(|proof| proof.state == state).count();
+    say(&format!(
+        "Proof (store {}): {} proved here, {} proved elsewhere, {} not proved",
+        crate::evidence::store_id(home),
+        count(worker::PROVED_HERE),
+        count(worker::PROVED_ELSEWHERE),
+        count(worker::NOT_PROVED)
+    ));
+    for proof in proofs {
+        let what = if proof.path.is_empty() {
+            format!("{} {}", proof.kind, proof.of)
+        } else {
+            format!("{} {} ({})", proof.kind, proof.of, proof.path)
+        };
+        say(&format!(
+            "  {what} — {}: {}",
+            proof.state.replace('_', " "),
+            proof.detail
+        ));
+    }
 }
 
 pub fn cmd_worker_migrate(args: &Args) -> Result<i32> {
@@ -857,6 +908,99 @@ mod tests {
         let (code, out, err) = cli(&["worker", "deliver", &faq, "--delivery", "mainline:desk-run-2", "--root", &root_text]);
         assert_eq!(code, 0, "{out}\n{err}");
         assert!(out.contains("not marked effective: this worker names no round"), "{out}");
+    }
+
+    /// One evidence record in this home's store, as `harness prove` keeps it.
+    fn keep_evidence(home: &Path, id: &str) {
+        let dir = home.join("evidence/demo/2026-12-21").join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("meta.json"),
+            format!("{{\"id\":\"{id}\",\"label\":\"gate\",\"exit_code\":0}}"),
+        )
+        .unwrap();
+        fs::write(dir.join("output.log"), "ok\n").unwrap();
+    }
+
+    #[test]
+    fn worker_check_tells_proof_here_from_proof_elsewhere_from_no_proof_at_all() {
+        let home = scratch_home("cmd-worker-proof-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        fs::write(root.join("notes.md"), "no gate was run\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        keep_evidence(&home.engineer(), "E-20261221-aaaaaa");
+        let mine = crate::evidence::store_id(&home.engineer());
+
+        // Recorded where the evidence is: the step and the deliverable both name this store.
+        let (code, out, err) = cli(&[
+            "worker", "use", "claude", "--version", "2.1.353", "--evidence", "E-20261221-aaaaaa",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("evidence E-20261221-aaaaaa is in this machine's store"), "{out}");
+        let proved = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &proved, "--delivery", "mainline:run-1", "--evidence",
+            "E-20261221-aaaaaa", "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("evidence E-20261221-aaaaaa is in this machine's store"), "{out}");
+        let unproved = root.join("notes.md").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&["worker", "deliver", &unproved, "--delivery", "mainline:run-1", "--root", &root_text]);
+        assert_eq!(code, 0, "{out}\n{err}");
+
+        // Here: one deliverable proved here, one with no evidence at all — and the one with none
+        // is said out loud, never left to read as proved.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("Proof (store {mine}): 2 proved here, 0 proved elsewhere, 1 not proved")), "{out}");
+        assert!(out.contains("deliverable D1 (retry.py) — proved here"), "{out}");
+        assert!(out.contains("deliverable D2 (notes.md) — not proved: no evidence recorded"), "{out}");
+        assert!(out.contains("execution 1 — proved here"), "{out}");
+
+        // The same record continued on a second machine: the store it names is not this one, and
+        // the evidence is not here. Proved elsewhere — exit 0, and it says which store.
+        let elsewhere = "desk-2:default:0123abcd";
+        let mut record = worker::load().unwrap().unwrap();
+        record.deliverables[0].evidence_store = elsewhere.to_string();
+        record.executions[0].evidence_store = elsewhere.to_string();
+        worker::save_in(&home.engineer(), &record).unwrap();
+        fs::remove_dir_all(home.engineer().join("evidence/demo/2026-12-21/E-20261221-aaaaaa")).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("0 proved here, 2 proved elsewhere, 1 not proved"), "{out}");
+        assert!(out.contains(&format!("proved elsewhere: evidence E-20261221-aaaaaa was recorded in store {elsewhere}")), "{out}");
+        assert!(!out.contains("not found"), "an unreachable store is not a missing record: {out}");
+
+        // --json carries the three states, so a gate can require proof here without reading prose.
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["store"], mine);
+        let proof = value["proof"].as_array().unwrap();
+        assert_eq!(proof.len(), 3, "{out}");
+        assert_eq!(proof[0]["of"], "D1");
+        assert_eq!(proof[0]["state"], "proved_elsewhere");
+        assert_eq!(proof[0]["store"], elsewhere);
+        assert_eq!(proof[1]["of"], "D2");
+        assert_eq!(proof[1]["state"], "not_proved");
+        assert_eq!(proof[2]["kind"], "execution");
+        assert_eq!(proof[2]["state"], "proved_elsewhere");
+
+        // Evidence that this very store recorded and no longer holds is a problem, as before: it
+        // is the one case where nothing says where else to look.
+        let mut record = worker::load().unwrap().unwrap();
+        record.deliverables[0].evidence_store = mine.clone();
+        record.executions[0].evidence_store = mine.clone();
+        worker::save_in(&home.engineer(), &record).unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{out}");
+        assert!(out.contains("deliverable D1 — evidence E-20261221-aaaaaa was recorded in this machine's own store"), "{out}");
+        assert!(out.contains("0 proved here, 0 proved elsewhere, 3 not proved"), "{out}");
     }
 
     #[test]

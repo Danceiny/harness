@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+- **沉默的 upkeep 简报现在会说出它当时掌握的东西。** 在负载下跑 100 次，
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` 失败了 16 次，而失败信息只有
+  `a line` 一句；`upkeep::brief_line` 有不止一条路可以什么都不说，却不会说出走的是哪一条：那次查看只给 git
+  300 毫秒，超时就保持沉默，而状态写入失败同样会让这一行消失——这是有意为之，且不留痕迹
+  （`line.filter(|_| looked.is_ok())`）。断言本身没有放宽：简报仍必须在那一刻、第一次询问时就点出这个锁文件。
+  变的是失败时会打印出它为这个检出保存的状态，以及有耐心的 `harness upkeep` 在同一时刻看到了什么，这能区分
+  「查看了却什么也没找到」和「状态根本写不进去」。那 16 次失败**没有**得到解释：对原始测试在同样负载下跑 100 次，
+  记录 `brief_line` 返回的每一个 `None`，没有记录到任何一次超时；随后在新容器里该测试 100 次全过（Refs #371）。
+- **taste 回放写明了它的结果目录为什么是就地覆盖、从不清空。** `experiments/taste/judge/replay.sh`
+  重新生成到一个固定路径，而 `the_taste_judge_tests_hold` 正从同一个测试程序的另一个线程读它。`arena.write_json`
+  在重写过程中保持每个文件完整（mkstemp 加 rename），其后一步又让两次生成的内容完全一致，所以那个读者分辨不出
+  自己读到的是哪一次。为了整洁在那里加一个 `rm -rf`，会把一次无害的重叠变成 `make verify` 在负载下的偶发失败。
+  仅注释。
 - **清理检查现在问的是清理所承诺的事。** 上一处修复让
   `note_agent_remembers_the_runner_once_and_prunes_the_dead` 去问「不留下没有数字 `pid` 的条目」，这能抓住埋下的垃圾条目，
   却比 `note_agent` 自己的 `retain` 弱：后者只保留 `pid` 读得出数字**并且** `lineage::alive` 为真的条目，所以一个 `pid`

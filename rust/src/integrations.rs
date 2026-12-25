@@ -37,7 +37,7 @@ pub const BLOCK_BEGIN: &str = "<!-- harness:begin -->";
 pub const BLOCK_END: &str = "<!-- harness:end -->";
 pub const EXCLUDE_BEGIN: &str = "# harness:begin";
 pub const EXCLUDE_END: &str = "# harness:end";
-const SKILL: &str = "harness";
+pub(crate) const SKILL: &str = "harness";
 
 /// The levels a tool's wiring can be at, in the order `--list` shows them.
 pub const LEVELS: [(&str, &str); 7] = [
@@ -3196,6 +3196,26 @@ pub fn wiring(_item: &ToolDef, states: &[ActionState]) -> BTreeMap<String, Strin
         }
     }
     out
+}
+
+/// The directories the agent tools load this user's skills from; `wired`, those of the tools harness is wired to.
+pub fn skill_directories(wired: bool) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for item in TOOLS.iter().filter(|item| item.scopes.contains(&"user")) {
+        let actions = actions(item.name, "user", None);
+        let there = |action: &Action| action.state().is_ok_and(|state| matches!(state.as_str(), "ok" | "outdated"));
+        if wired && !actions.iter().any(there) && !(item.name == "claude" && claude_plugin_installed()) {
+            continue;
+        }
+        for action in &actions {
+            if let Action::Skill(skill) = action {
+                if !found.contains(&skill.directory) {
+                    found.push(skill.directory.clone());
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Bring what an earlier version wrote for this user up to this one's, and return what could not be.

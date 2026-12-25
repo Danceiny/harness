@@ -17,6 +17,12 @@ All notable changes to this project are recorded here. The format follows
   offered as covering a tree it had not run on — 11 of 13 merged trees held 3–44 commits no gate had seen.
   A measurement, not an experiment: the serial arm was never run, and every comparison with it is labelled an
   estimate (→ [parallel delivery](experiments/parallel-delivery/README.md)).
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
   catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is

@@ -185,11 +185,13 @@ after = ""                   # "@ada": wait until that engineer's human vouches 
 max_iterations = 6
 time_limit = "2h"
 
-# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
-# [tools.vpn-up]
-# run = "sudo wg-quick up office"
-# about = "Bring the office VPN up"
-# scenario = "infra"           # 0.5: maps to auth.policy scenario
+# --- operations: yours, and where the organization's are ----------------------------------------
+[org]
+tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+
+[tools.vpn-up]
+run = "sudo wg-quick up office"
+about = "Bring the office VPN up"
 ```
 
 层级是 token 效率的杠杆。一个层级可以是任何 Agent CLI 加任何模型：让 `flash` 指向本地模型、更便宜的厂商，或完全不同的 Agent 工具。`harness route` 显示当前生效的映射，`harness doctor` 在某个层级的 runner 不在 `PATH` 上时给出警告。
@@ -275,6 +277,14 @@ read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # 每个值怎么
 [tools.deploy-staging]
 run = "make deploy-staging"
 about = "Deploy the current commit to staging"
+kind = "release"             # logs | monitoring | release | rollback
+args = "[SERVICE=<name>]"    # what it takes, in words
+dry_run = "make deploy-staging DRY_RUN=1"   # `harness x --dry-run deploy-staging`: changes nothing, asks nothing
+rollback = "undo-staging"    # the operation that undoes it; a release without one is listed with a warning
+
+[tools.undo-staging]
+run = "make undo-staging"
+kind = "rollback"
 
 [tools.prod-migrate]
 run = "make migrate-prod"
@@ -339,6 +349,10 @@ rev = ""                     # tag or commit on the org-packs repo
 `when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对任务开始时——已提交或未提交——不同的所有内容，或相对分支离开默认分支的位置，取回溯更远的那个。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样。没有 `when` 时，条目适用于每个任务。
 
 `[tools]` 是团队为运维操作拿到一个可发现入口的方式——部署、迁移、日志查询、测试账号——而不是一页 shell 片段 wiki。每次运行都记录为证据，不可撤销的操作照常走授权。
+
+同样的表可以写在三个文件里：组织的（由 `engineer.toml` 的 `[org] tools` 指明）、工程师的、项目的。执行什么，以最近的文件为准，项目优先。`scenario` 则累加：近的文件只能多要求，不能少要求。`harness tools` 显示条目来自哪里、遮住了谁。
+
+`scenario` 不只约束 `harness x`，也约束命令本身：Agent 自己输入 `make migrate-prod`，会遇到同样的询问。与 `dry_run` 完全一致的命令直接放行。命令按声明的开头识别，选项换了顺序就认不出，只剩内置规则检查。一个 `run` 里写了几条命令时，直接输入也认不出，`harness tools` 会指出，应改成脚本。从 `project.toml` 去掉 `scenario` 会先问你。组织的文件在它自己的仓库里改：Agent 不能改正在使用的这一份；这一份读不了时，沿用上次读到的内容。
 
 `[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意即成为长期授权。shell 写入的内容在 Agent 尝试停止时判定：在每一行这样的内容被已批准的 `harness auth request owner-decision "<file>: <the line>" --scope core-path` 覆盖，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）覆盖之前，任务无法关闭。什么都没声明的仓库什么都不会被问。
 

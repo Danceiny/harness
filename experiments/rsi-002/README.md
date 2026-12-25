@@ -137,6 +137,14 @@ python3 experiments/rsi-002/sanitize_report.py /tmp/rsi-002-run/report.json expe
   **8.84 USD（每臂 3 次）/ 14.73 USD（每臂 5 次）**。分句 a 不需要 A/A 估计，
   `harness rsi compare --plan <plan> --bins <dir> --out <dir> --only degraded` 两臂各 2 次约 **5.49 USD**。
 
+- **交付日（负责人 2026-12-25 回答：今天）下的最晚开工点：`2026-12-25T22:10:26Z`**
+  （按工作日 17:00Z 读则 `15:10:27Z`）= 交付日 − 实施 52.28 min（**实测**墙钟）− 独立复验 52.28 min
+  （**假设**：本仓没有独立重跑 `rsi compare` 的实测时长）− 回退 5 min（**假设**）。**还没过期**：
+  真实时钟下两种读法分别余约 13.6 h / 6.6 h。**决定因此仍是「先试」，只是被定了日期**——同一个案例
+  拿到那个时刻去问，真实二进制答 `now`（现在做），理由 `latest start reached`。
+  **交付日并没有让「等」变得可判**：拿掉 `pilot`、补上完整 `wait` 后真实二进制答 `owner_review`
+  （`unknown costs or conflicting units`），因为「等能省下什么」仍然未知。分句 b 与交付日无关，仍然是死的。
+
 决定、证据、证伪条件与策略判不了的部分：
 [`experiments/rsi-015/cases/rsi-002-round-2/README.md`](../rsi-015/cases/rsi-002-round-2/README.md)。
 **预留与花钱仍由负责人决定**：这次调度的结果是 `authorization_required`，一笔都没预留。

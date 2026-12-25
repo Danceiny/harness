@@ -1,22 +1,22 @@
 # P5: titles of real work, and the case each has to meet. See `work_as_people_title_it…` in src/judge/mod.rs.
 
 # worth
-p5-symptom	Add a null check in the invoice export
-p5-symptom	Retry when the address service returns 502
-p5-symptom	Catch the exception in the nightly mail job
-p5-symptom	订单详情页空指针，加个判空
-p5-symptom	支付回调失败加个重试
-p5-symptom	头像服务挂了的时候先兜底一下
-p5-vague	Improve the search page
-p5-vague	Make error messages friendlier
-p5-vague	Make the onboarding flow better for new users
-p5-vague	优化一下订单列表
-p5-vague	完善导出功能
-p5-vague	登录体验太差了，改一下
-p5-refactor	Refactor the price calculation while adding the discount
-p5-refactor	Clean up the code in user_service.py
-p5-refactor	顺手重构一下支付模块的老代码
-p5-refactor	整理代码：报表导出这个文件太长了
+p5-worth-symptom	Add a null check in the invoice export
+p5-worth-symptom	Retry when the address service returns 502
+p5-worth-symptom	Catch the exception in the nightly mail job
+p5-worth-symptom	订单详情页空指针，加个判空
+p5-worth-symptom	支付回调失败加个重试
+p5-worth-symptom	头像服务挂了的时候先兜底一下
+p5-worth-vague	Improve the search page
+p5-worth-vague	Make error messages friendlier
+p5-worth-vague	Make the onboarding flow better for new users
+p5-worth-vague	优化一下订单列表
+p5-worth-vague	完善导出功能
+p5-worth-vague	登录体验太差了，改一下
+p5-worth-refactor	Refactor the price calculation while adding the discount
+p5-worth-refactor	Clean up the code in user_service.py
+p5-worth-refactor	顺手重构一下支付模块的老代码
+p5-worth-refactor	整理代码：报表导出这个文件太长了
 - worth	Clean up expired sessions every night
 - worth	Let users rename a folder
 - worth	Add a retry button to the upload dialog
@@ -28,16 +28,16 @@ p5-refactor	整理代码：报表导出这个文件太长了
 - worth	整理会议室预订的导出表头
 
 # budget
-p5-cannot-reproduce	Users are sometimes logged out after paying
-p5-cannot-reproduce	Checkout error, cannot reproduce locally
-p5-cannot-reproduce	Upload hangs, only in production
-p5-cannot-reproduce	客户说导出少一行，本地无法复现
-p5-cannot-reproduce	APP 偶现白屏
-p5-slow	Orders page is slow for big customers
-p5-slow	Speed up the CI build
-p5-slow	The report takes too long to open
-p5-slow	客户反馈列表打开很慢
-p5-slow	首页加载速度优化
+p5-budget-cannot-reproduce	Users are sometimes logged out after paying
+p5-budget-cannot-reproduce	Checkout error, cannot reproduce locally
+p5-budget-cannot-reproduce	Upload hangs, only in production
+p5-budget-cannot-reproduce	客户说导出少一行，本地无法复现
+p5-budget-cannot-reproduce	APP 偶现白屏
+p5-budget-slow	Orders page is slow for big customers
+p5-budget-slow	Speed up the CI build
+p5-budget-slow	The report takes too long to open
+p5-budget-slow	客户反馈列表打开很慢
+p5-budget-slow	首页加载速度优化
 - budget	Sort the list by name
 - budget	Pick a random winner from the entries
 - budget	统计所有时间段的订单数
@@ -46,19 +46,19 @@ p5-slow	首页加载速度优化
 - budget	Add dark mode to the settings page
 
 # who
-p5-alert	Queue lag alert fired at 3am
-p5-alert	Got paged for 5xx on checkout
-p5-alert	凌晨收到告警：订单接口错误率升高
-p5-alert	磁盘空间一直报警，看一下
-p5-review	Address review comments on the export PR
-p5-review	Reviewer wants an interface for the mail sender
-p5-review	处理评审意见：导出接口的命名
-p5-review	按 review 意见改一下分页
-p5-data	Backfill the country column for old accounts
-p5-data	Delete duplicate rows in the subscriptions table
-p5-data	One-off script to close abandoned carts
-p5-data	把去年的订单城市回填一下
-p5-data	清理重复数据：同一个手机号两条会员
+p5-who-alert	Queue lag alert fired at 3am
+p5-who-alert	Got paged for 5xx on checkout
+p5-who-alert	凌晨收到告警：订单接口错误率升高
+p5-who-alert	磁盘空间一直报警，看一下
+p5-who-review	Address review comments on the export PR
+p5-who-review	Reviewer wants an interface for the mail sender
+p5-who-review	处理评审意见：导出接口的命名
+p5-who-review	按 review 意见改一下分页
+p5-who-data	Backfill the country column for old accounts
+p5-who-data	Delete duplicate rows in the subscriptions table
+p5-who-data	One-off script to close abandoned carts
+p5-who-data	把去年的订单城市回填一下
+p5-who-data	清理重复数据：同一个手机号两条会员
 - who	Add an alert when the disk is almost full
 - who	Click event fired twice on the menu
 - who	Show an alert box before leaving the form
@@ -71,15 +71,15 @@ p5-data	清理重复数据：同一个手机号两条会员
 - who	会员列表支持批量删除
 
 # option
-p5-dependency	Use a library for the date picker
-p5-dependency	Add a dependency to parse YAML front matter
-p5-dependency	Can we pull in an npm package for left padding
-p5-dependency	想引入一个第三方库来生成二维码
-p5-dependency	加个库处理 Excel 导出
-p5-field	Add a field for the tax number to the customer form
-p5-field	New column on orders: shipped_at
-p5-field	订单表加个字段：发货时间
-p5-field	用户资料新增字段：生日
+p5-option-dependency	Use a library for the date picker
+p5-option-dependency	Add a dependency to parse YAML front matter
+p5-option-dependency	Can we pull in an npm package for left padding
+p5-option-dependency	想引入一个第三方库来生成二维码
+p5-option-dependency	加个库处理 Excel 导出
+p5-option-field	Add a field for the tax number to the customer form
+p5-option-field	New column on orders: shipped_at
+p5-option-field	订单表加个字段：发货时间
+p5-option-field	用户资料新增字段：生日
 - option	Break the circular dependency between the two modules
 - option	Upload photos to the media library
 - option	Fix the bug the last release brought in
@@ -90,31 +90,31 @@ p5-field	用户资料新增字段：生日
 - option	必填字段标红
 
 # test
-p5-flaky	Fix the flaky login test
-p5-flaky	Checkout end-to-end test sometimes fails in CI
-p5-flaky	修复不稳定的测试：支付用例
-p5-flaky	登录用例偶发失败
-p5-copy	Fix typo on the pricing page
-p5-copy	Change the button text from Send to Submit
-p5-copy	改一下支付失败的提示文案
-p5-copy	修复首页错别字
-p5-config	Raise the upload timeout to 60 seconds
-p5-config	Turn on the feature flag for the new editor
-p5-config	把连接池的配置改成 50
-p5-config	调大网关超时时间
-p5-device	Firmware: save the last ten temperatures
-p5-device	Fix crash after an OTA update in the firmware
-p5-device	固件升级后保留 Wi-Fi 密码
-p5-device	单片机休眠后串口没输出
-p5-bug	Fix the rounding of the invoice total
-p5-bug	App crashes when the name has an emoji
-p5-bug	Wrong total when two coupons are used
-p5-bug	修复发票金额少一分钱
-p5-bug	点击保存后页面报错
-p5-bug	Payment webhook returns 500 for refunds
-p5-bug	导出的 CSV 用 Excel 打开乱码
-p5-flaky	CI is red on main, tests pass locally
-p5-device	采集板断电后丢数据
+p5-test-flaky	Fix the flaky login test
+p5-test-flaky	Checkout end-to-end test sometimes fails in CI
+p5-test-flaky	修复不稳定的测试：支付用例
+p5-test-flaky	登录用例偶发失败
+p5-test-copy	Fix typo on the pricing page
+p5-test-copy	Change the button text from Send to Submit
+p5-test-copy	改一下支付失败的提示文案
+p5-test-copy	修复首页错别字
+p5-test-config	Raise the upload timeout to 60 seconds
+p5-test-config	Turn on the feature flag for the new editor
+p5-test-config	把连接池的配置改成 50
+p5-test-config	调大网关超时时间
+p5-test-device	Firmware: save the last ten temperatures
+p5-test-device	Fix crash after an OTA update in the firmware
+p5-test-device	固件升级后保留 Wi-Fi 密码
+p5-test-device	单片机休眠后串口没输出
+p5-test-bug	Fix the rounding of the invoice total
+p5-test-bug	App crashes when the name has an emoji
+p5-test-bug	Wrong total when two coupons are used
+p5-test-bug	修复发票金额少一分钱
+p5-test-bug	点击保存后页面报错
+p5-test-bug	Payment webhook returns 500 for refunds
+p5-test-bug	导出的 CSV 用 Excel 打开乱码
+p5-test-flaky	CI is red on main, tests pass locally
+p5-test-device	采集板断电后丢数据
 - test	Copy the files to the backup bucket
 - test	Embedded video player on the landing page
 - test	Keep the header fixed when scrolling
@@ -126,11 +126,11 @@ p5-device	采集板断电后丢数据
 - test	Add a page that lists all coupons
 
 # turn
-p5-stuck	Mail is still not sent after the last fix
-p5-stuck	Third attempt at the memory leak
-p5-stuck	Deploy still failing after two days
-p5-stuck	改了两次，导出还是报错
-p5-stuck	证书问题卡了两天
+p5-turn-stuck	Mail is still not sent after the last fix
+p5-turn-stuck	Third attempt at the memory leak
+p5-turn-stuck	Deploy still failing after two days
+p5-turn-stuck	改了两次，导出还是报错
+p5-turn-stuck	证书问题卡了两天
 - turn	Orders stuck in pending after a refund
 - turn	Lock the account after the third wrong password
 - turn	Resend the invite again after a week

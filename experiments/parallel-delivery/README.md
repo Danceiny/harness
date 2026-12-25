@@ -372,8 +372,11 @@ is a benefit of having run this way. The open macOS race of §3.6 is still open.
   source builds: **26 of 26 ok, exit 0.** (`git push` lines in its output go to a bare repository inside the
   test's own sandbox, `$D/remote.git`.)
 - **`make verify` after the second merge of main**, on tree `a214a88` (commit `b32f99b`): **exit 0, 1,459 of
-  1,459 unit tests across 63 parts, 0 failed.** Four runs of the whole gate for one report, three of them
-  caused only by main moving — which is §1's "share that was not the task", paid here.
+  1,459 unit tests across 63 parts, 0 failed.**
+- **`make verify` after the third merge of main**, on tree `5f56806` (commit `2f371b5`): **exit 0, 1,459 of
+  1,459 unit tests across 63 parts, 0 failed.** That is **five runs of the whole gate for one report, four of
+  them caused only by main moving** — §1's "share that was not the task", paid here, measured here, and the
+  reason this branch stopped merging after the third.
 - **Not verified here:** the macOS leg, which this container cannot run; the installer leg the owner reports
   running by hand on main (26 of 26), which appears nowhere in git or the API and is recorded on report only
   — the 26 of 26 above is this container's own run on this branch's merged tree, not that one; and every

@@ -989,6 +989,58 @@ mod tests {
         assert!(levels[2].notes.last().is_some_and(|note| note.contains("not refused with a conflict")), "{:?}", levels[2].notes);
     }
 
+    /// The bridge guide's template, copied where its stand-in config centre can keep its state.
+    fn config_centre(dir: &Path) -> Manifest {
+        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/testbed-config-centre");
+        for name in ["config-centre.sh", "config-centre.toml"] {
+            std::fs::copy(example.join(name), dir.join(name)).expect("copy the example");
+        }
+        Manifest::load(&dir.join("config-centre.toml")).expect("the example's manifest loads")
+    }
+
+    #[test]
+    fn the_bridge_guide_s_config_centre_template_reaches_l3_and_leaves_nothing_behind() {
+        let dir = scratch();
+        let manifest = config_centre(dir.path());
+        let levels = conform(&manifest);
+        let notes: Vec<String> = levels.iter().flat_map(|level| level.notes.clone()).collect();
+        assert_eq!(
+            reached(&levels),
+            vec![("L0", true), ("L1", true), ("L2", true), ("L3", true), ("L4", false)],
+            "{notes:#?}"
+        );
+        assert!(levels[4].notes[0].starts_with("not attempted"), "it does not offer act");
+        let read = call(&manifest, Op::Identify, Request { instance: "lane-a".into(), ..Request::default() }).unwrap();
+        assert_eq!(read.facts["config.owner"].value, "nobody", "the kit put back what it changed");
+        let undo_left = std::fs::read_dir(dir.path().join("state/lane-a"))
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| entry.file_name().to_string_lossy().starts_with("harness.undo."));
+        assert!(!undo_left, "a compensated effect leaves no undo record");
+    }
+
+    #[test]
+    fn the_config_centre_template_gives_a_task_its_own_namespace_and_says_who_owns_it() {
+        let dir = scratch();
+        let manifest = config_centre(dir.path());
+        let none = call(&manifest, Op::Identify, Request { task: "T-7".into(), ..Request::default() }).unwrap();
+        assert!(none.facts["config.owner"].value.starts_with("none") && !none.facts["config.owner"].value.contains("T-7"));
+        let given = call(
+            &manifest,
+            Op::Prepare,
+            Request { instance: "lane-b".into(), params: json!({"key": "config.owner", "value": "T-7"}), ..Request::default() },
+        )
+        .unwrap();
+        assert_eq!(given.effects[0].kind, "undo");
+        let mine = call(&manifest, Op::Identify, Request { task: "T-7".into(), ..Request::default() }).unwrap();
+        assert_eq!(mine.instances, ["lane-b"]);
+        assert_eq!(mine.facts["config.owner"].value, "T-7");
+        let first = call(&manifest, Op::Claim, Request { instance: "lane-b".into(), task: "T-7".into(), params: json!({"resource": "device-1"}), ..Request::default() }).unwrap();
+        let second = call(&manifest, Op::Claim, Request { instance: "lane-b".into(), params: json!({"resource": "device-1"}), ..Request::default() }).unwrap();
+        assert_eq!(first.claim.unwrap().token, "1");
+        assert_eq!(second.code.as_deref(), Some("held"));
+    }
+
     #[test]
     fn a_provider_that_guesses_at_an_operation_it_does_not_know_fails_l1() {
         let dir = scratch();

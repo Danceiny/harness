@@ -216,6 +216,9 @@ it does not speak.
 
 ## Writing a bridge
 
+[The bridge guide](bridge-guide.md) walks through these steps on a config centre, from a template that
+reaches L3.
+
 1. Choose the instance: what a task gets of its own, and how its owner is recorded in the system.
 2. List the facts by dimension. For each, find where the running value can be read and what its version is.
 3. Write `identify` first, and reach L1 with `harness testbed conform`.

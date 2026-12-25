@@ -3935,7 +3935,7 @@ mod command_tests {
             config::forget();
             // Adopting the repository, the way `harness init --verify "test -f app.txt" --id demo` did.
             fs::create_dir_all(repo.join(".harness")).unwrap();
-            let contract = config::project_toml("demo", "Demo", "test -f app.txt", "");
+            let contract = config::project_toml("demo", "Demo", "test -f app.txt", "", "");
             fs::write(repo.join(".harness/project.toml"), contract).unwrap();
             testutil::git(&repo, &["git", "add", "-A"]);
             testutil::git(
@@ -4057,7 +4057,7 @@ mod command_tests {
             fs::create_dir_all(other.join(".harness")).unwrap();
             fs::write(
                 other.join(".harness/project.toml"),
-                config::project_toml("demo", "Demo", "test -f app.txt", ""),
+                config::project_toml("demo", "Demo", "test -f app.txt", "", ""),
             )
             .unwrap();
             testutil::git(&other, &["git", "add", "-A"]);

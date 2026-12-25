@@ -51,6 +51,10 @@ All notable changes to this project are recorded here. The format follows
   your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A high-risk change is not done on unit tests alone (#189).** Give your checks a test `level` and `[risk.high]` the
+  lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
+  takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
+  missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
 
 ### Fixed
 

@@ -236,6 +236,7 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+level = "integration"        # and a passing `[[dod.item]]` at this test level or above: unit, integration, api, e2e
 
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
@@ -256,6 +257,7 @@ megabytes = 5
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
+level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
@@ -409,7 +411,8 @@ ladder in force, the session brief prints it with the gate-conflict rule, and `h
 first. → [Priority ladder and severity](concepts.md#task)
 
 `[risk.low]` and `[risk.high]` take a `path` (globs from the repository's root, `!` in front leaves files out
-again) and a `run` (commands), one or a list each. A level missing either is not declared.
+again) and a `run` (commands), one or a list each. A level missing either is not declared. `[risk.high]` can take a
+`level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
 
 ### The contract is accepted, not just read

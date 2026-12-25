@@ -158,6 +158,12 @@ that declares no level is verified as before.
 - **The levels are a baseline; one task can leave it while it runs.** When you say "just the quick checks" or "test this
   one thoroughly", the agent records it: `harness task depth light|full|deep --from M-n`, and `auto` goes back. An agent may
   ask for more on its own. Less takes your message, and even then a high-risk file keeps its checks.
+- **Ask for a test level where unit tests prove too little.** Give a `[[dod.item]]` a `level` (`unit`, `integration`, `api`,
+  `e2e`) and `[risk.high]` the lowest one, `level = "integration"`. A new query in a high-risk path that only unit tests
+  cover then stays open, and the `risk` item names the missing level. A pass counts on the tree it was made on. The label
+  is a claim: harness does not see whether the test uses a real database. Changing the label of an accepted check asks you.
+  `harness init` drafts the levels it finds in the names of your scripts, as comments; `harness bootstrap --environments`
+  prints the same drafts for a repository that is set up already.
 - Only the human waives the high-risk checks: `harness dod waive risk --why "<why>"` in their own terminal, or by an
   agent that names their message (`M-…`) in `--why`. The waiver is on the record, and ends when the change
   touches another high-risk file.

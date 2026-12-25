@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "integrate-symlink-tracked",
+  "start_sha": "31c7a6b59e6ec700827ba73ba60bafe5234b06df",
+  "task": {
+    "title": "`integrate` rewrites a tracked document through a symlink",
+    "description": "A repository can keep its agent guidance in one tracked document and point `AGENTS.md` at it with a symlink, both files committed. A project-scope integration follows the symlink and writes the contract block into that tracked document: the project's own committed text is rewritten, the worktree is dirtied and the repository's own gates can break. Writing into a symlink whose target is tracked by git should be refused instead, naming the file it leaves alone, in the dry run as well as in the real run; a regular tracked file is where the contract normally lives and must still be written, and a symlink to a file git does not track must still be written."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the repository under test is a scratch `git init` checkout adopted with `harness init`."
+  }
+}

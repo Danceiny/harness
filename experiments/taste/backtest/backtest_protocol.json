@@ -1,0 +1,202 @@
+{
+  "backtest_protocol_sha256": "f13840c7e8c2f86a968c48d12796b1867d9fcc3487a5bd7ea0685e94652fd060",
+  "calibration": {
+    "bins": "10 fixed equal-width bins: [0.0,0.1), [0.1,0.2), ..., [0.9,1.0] (1.0 falls in the last bin)",
+    "bins_count": 10,
+    "brier_decomposition": {
+      "identity": "reliability + within_bin_spread - resolution + uncertainty = brier",
+      "reliability": "sum_b (n_b / N) * (mean_p_b - mean_y_b)^2",
+      "resolution": "sum_b (n_b / N) * (mean_y_b - base_rate)^2",
+      "uncertainty": "base_rate * (1 - base_rate)",
+      "within_bin_spread": "sum_b (n_b / N) * mean_{i in b}(p_i - mean_p_b)^2"
+    },
+    "ece": "sum_b (n_b / N) * |mean_p_b - mean_y_b|",
+    "mce": "max_b |mean_p_b - mean_y_b|",
+    "small_n_note": "N < 20 is descriptive only, not a calibration claim"
+  },
+  "coverage": {
+    "counts": [
+      "total",
+      "due",
+      "labeled_real",
+      "labeled_real_independent_blind",
+      "labeled_real_observed_measurement",
+      "simulated_only",
+      "expired_no_label",
+      "unknown_no_label",
+      "not_due",
+      "scored",
+      "outcome_known_at_issue",
+      "reference_unavailable"
+    ],
+    "unknown_no_label": "due predictions without a real label: expired_no_label + simulated_only + outcome_known_at_issue + due reference_unavailable; excluded from every score",
+    "usable_label_coverage": "labeled_real / due (null when due == 0)"
+  },
+  "decision_rules": [
+    {
+      "decision": "insufficient_evidence",
+      "declared_valid": false,
+      "id": "D-INSUFFICIENT-NO-INDEPENDENT-BLIND",
+      "note": "无独立结果时不宣布预测有效; observed_measurement is a real observation, not a blind aesthetic judgment",
+      "when": "no scored due prediction has a real independent_blind label (only observed_measurement / simulated_blind / none)"
+    },
+    {
+      "decision": "keep_trend_method",
+      "declared_valid": true,
+      "id": "D-KEEP",
+      "when": "at least one real independent_blind prediction is validated (useful) AND the trend method beats both baselines by the margin on real independent_blind scored predictions"
+    },
+    {
+      "decision": "drop_trend_method",
+      "declared_valid": false,
+      "id": "D-DROP",
+      "when": "real independent_blind scored predictions exist but none is validated or the trend method does not beat both baselines by the margin"
+    }
+  ],
+  "decision_values": [
+    "keep_trend_method",
+    "drop_trend_method",
+    "insufficient_evidence"
+  ],
+  "direction_rule": {
+    "constant": "predicted value = last reference value; predicted direction = flat",
+    "flat_band_basis": "flat_band_pct = 2.0 is a pre-declared stability band: tight for a same-day re-measurement of a closed window, a real move for the year-over-year Chrome/GitHub series; not calibrated",
+    "flat_band_pct": 2.0,
+    "realized": "pct >= flat_band_pct -> up; pct <= -flat_band_pct -> down; otherwise flat",
+    "relative_change_pct_formula": "(outcome - reference) / reference * 100",
+    "trend_extrapolation": "over baseline_series ordered by (event_at, collected_at, id): last_step_pct = (last - previous) / previous * 100; predicted value = last * (1 + last_step_pct / 100); predicted direction from last_step_pct with the same flat band; requires >= 2 numeric points, else {\"unknown\": \"fewer_than_two_points_at_issued_at\"}"
+  },
+  "directions": [
+    "up",
+    "down",
+    "flat"
+  ],
+  "frozen_at": "2026-12-24T15:00:00Z",
+  "hash_rule": "sha256 hex over canonical JSON: sorted keys, separators (',', ':'), UTF-8, ensure_ascii false; a document's own sha256 field is removed before hashing",
+  "id": "taste-rsi-t12-backtest-protocol",
+  "instant_format": "RFC 3339 instant with offset (e.g. 2026-12-24T12:00:00Z); compared as UTC instants",
+  "issue": 152,
+  "labels": {
+    "kinds": [
+      "independent_blind",
+      "observed_measurement",
+      "simulated_blind",
+      "none"
+    ],
+    "observed_measurement_binding": "an observed_measurement label names outcome_observation_id; the selected outcome observation must equal it",
+    "real_kinds": [
+      "independent_blind",
+      "observed_measurement"
+    ],
+    "rules": {
+      "independent_blind": "real independent blind judgment (T09 qualified judge on held-out pairs or T11 anonymous blind comparison) with real_human=true, simulated=false, synthetic=false; the ONLY kind that can make a prediction validated",
+      "none": "explicit unknown; status expired_no_label; not counted correct or wrong",
+      "observed_measurement": "real observed measurement (Chrome Status, GitHub Search, repeated measurement) with simulated=false, synthetic=false; real, but NOT a blind aesthetic judgment: it scores a measurement prediction and never makes it validated",
+      "simulated_blind": "simulated/stub blind judgment with simulated=true, real_human=false, synthetic=true; reported separately as simulated_only; never validated, never refuted, never in real Brier or calibration; the decision cannot rest on it"
+    },
+    "validation_kinds": [
+      "independent_blind"
+    ]
+  },
+  "ledger": {
+    "amend_rule": "amend writes a NEW document (ledger_version + 1, amended_at, amendments appended and ledger_sha256 recomputed) and never modifies the input file. Each amendment records amendment_id, prediction_id, amended_at, reason, changes {field: {from, to}}, the original prediction and the amended_prediction. The frozen predictions array is unchanged; the backtest always scores it and lists every amendment under amendments_ignored. Amending in place (--out == --ledger) is refused with amend_in_place_refused.",
+    "amendment_never_scored": true,
+    "frozen": true,
+    "frozen_identity_fields": [
+      "id",
+      "issued_at",
+      "due_at",
+      "method",
+      "sources"
+    ],
+    "rule": "predictions.json is frozen: ledger_sha256 covers every field of the document except ledger_sha256 itself. Any in-place edit changes the hash; run_backtest refuses with ledger_hash_mismatch before scoring and the original frozen text stands.",
+    "sha256_field": "ledger_sha256"
+  },
+  "limits": [
+    "offline only: reads locked snapshots and ledgers on disk; zero network calls; zero model calls; no wall clock (now is always passed in)",
+    "no real independent blind judgment labels exist yet (T09 judge, T05 holdout human labels and T10 rehearsal are simulated); predictions are not declared valid",
+    "Chrome Status and GitHub measurements are real observations, not blind aesthetic judgments; they score measurement predictions only",
+    "only 4 real observed_measurement labels are due and scored at now=2026-12-24T15:00:00Z (3 constant, 1 trend_extrapolation): calibration and Brier are descriptive (small_n=true), not a claim; the constant baseline is perfect on them (0.0 Brier), so the forecasting predictions are not useful",
+    "T04 supply counts are on main (npm-search 1444, wordpress-themes 43 verified / 10 template copies) but the supply-leads-differentiation prediction is due 2027-06-30 and has no label yet",
+    "resources listed in a prediction's `sources` include metrics further out (2027, t09-judge): leave-one-source-out reports zero_marginal_value for them today with used_only_by_not_due, and low_value only when the known cost is positive (t09-judge cost is unknown, so not flagged)",
+    "flat_band_pct=2.0 and min_brier_improvement=0.05 are pre-declared heuristics, not calibrated"
+  ],
+  "refusals": {
+    "amend_in_place_refused": "amend --out equals --ledger",
+    "amendment_invalid": "amend target prediction missing, reason empty, or a change would alter a frozen identity field (id, issued_at, due_at, method, sources)",
+    "duplicate_label": "more than one label record for the same prediction",
+    "independent_label_not_real": "label_kind independent_blind without real_human == true and simulated == false and synthetic == false",
+    "label_outcome_mismatch": "label names an outcome_observation_id different from the event-time selected outcome, or observed_direction different from the realized direction",
+    "ledger_hash_mismatch": "ledger_sha256 does not match the document (in-place edit / post-hoc change)",
+    "lookahead_refused": "future information: input collected/evented after issued_at, or outcome evidence only available after due_at",
+    "observed_measurement_not_real": "label_kind observed_measurement with simulated != false or synthetic != false",
+    "prediction_issued_after_now": "prediction.issued_at > now",
+    "simulated_label_not_marked": "label_kind simulated_blind without simulated == true and real_human == false and synthetic == true",
+    "unknown_observation_ref": "input_refs names an observation id not present in observations"
+  },
+  "roadmap": 140,
+  "schema": "harness.taste.backtest.protocol/v1",
+  "schemas": {
+    "calibration": "harness.taste.backtest.calibration/v1",
+    "labels": "harness.taste.backtest.labels/v1",
+    "observations": "harness.taste.backtest.observations/v1",
+    "predictions": "harness.taste.backtest.predictions/v1",
+    "result": "harness.taste.backtest.result/v1",
+    "source_costs": "harness.taste.backtest.source-costs/v1",
+    "sources": "harness.taste.backtest.sources/v1"
+  },
+  "scoring": {
+    "aggregate": "arithmetic mean over the scored real-labeled due predictions",
+    "baseline_probability": "a deterministic baseline direction gives P_base(E) = 1.0 when baseline_direction == prediction.direction else 0.0",
+    "brier": "(p - y)^2",
+    "event": "E = (realized direction == prediction.direction); y = 1 when E else 0",
+    "log_loss": "-(y * ln(pc) + (1 - y) * ln(1 - pc)) with pc = min(max(p, log_loss_clip), 1 - log_loss_clip)",
+    "log_loss_clip": 0.01,
+    "prediction_probability": "p = prediction.probability, a calibrated claim in [0, 1] for E"
+  },
+  "sources_and_cost": {
+    "cost": "per source: requests and ledger bytes summed from T03/T04 ledger.jsonl rows whose source == id (tokens, cost_usd, human_minutes are 0 for base collection); locked_manifest_bytes from the T02/T04/T05 manifests shown separately; total_bytes = ledger_bytes when the source has ledger rows in the bound ledgers, else manifest_bytes (no double counting); a source with no ledger row and no manifest entry has unknown cost ({\"unknown\": ...}), never 0",
+    "cost_unknown": "zero_marginal_value but unknown cost -> low_value false with low_value_reason cost_unknown",
+    "leave_one_source_out": "for each source id named by any prediction: drop observations whose source == id and labels whose source == id, rerun run_backtest (lenient: a prediction whose input_refs lose an observation records input_refs_missing instead of refusing), and compare the real-labeled due set, Brier, expired_no_label, outcome changes and reference losses",
+    "low_value": "zero_marginal_value AND positive known cost (total_bytes > 0 or requests > 0)",
+    "zero_marginal_value": "measured on real-labeled due scored predictions only: no real-labeled due prediction is lost or gained, no scored outcome changes, no real-labeled due prediction loses its reference, and the Brier of the remaining real-labeled scored set is unchanged. simulated_only_lost and expired_no_label_delta are reported separately and do not count as real marginal value"
+  },
+  "statuses": {
+    "order": "not_due if due_at > now (the reference/baselines are still computed for information, but nothing is scored); else reference_unavailable if no observation of the metric is admissible at issued_at; else outcome_known_at_issue if every outcome available at due_at was already admissible at issued_at; else lookahead_refused if matching observations exist but none is available at due_at; else expired_no_label if there is no matching outcome observation or no label or label_kind none; else simulated_only if the label is simulated_blind (unknown, never validated); else scored (observed_measurement or independent_blind)",
+    "values": [
+      "not_due",
+      "reference_unavailable",
+      "outcome_known_at_issue",
+      "lookahead_refused",
+      "simulated_only",
+      "expired_no_label",
+      "scored"
+    ]
+  },
+  "time_rules": {
+    "baseline_series_at_issue": "all observations of prediction.metric admissible at issued_at, ordered by (event_at, collected_at, id)",
+    "expired_no_label": "due prediction with no matching outcome observation, or no label, or a label_kind none -> unknown; not counted correct or wrong",
+    "input_admissible_at_T": "event_at <= T AND collected_at <= T (a future event or a record not yet collected cannot be read)",
+    "issued_after_now": "a prediction with issued_at > now is refused with prediction_issued_after_now",
+    "label_after_now": "a label with labeled_at > now is ignored (not yet known)",
+    "lookahead_refused": [
+      "any observation id listed in prediction.input_refs with event_at > issued_at or collected_at > issued_at -> lookahead_refused",
+      "for a due prediction: observations matching metric+period exist in the file, but none has event_at <= due_at AND collected_at <= due_at -> lookahead_refused (a value published after due_at cannot be the outcome)"
+    ],
+    "outcome_known_at_issue": "matching observations exist and are available at due_at, but every one of them was already admissible at issued_at -> status outcome_known_at_issue (not a prospective prediction; not scored)",
+    "outcome_selection": "observations matching prediction.metric AND prediction.period; among those with event_at <= due_at AND collected_at <= due_at AND NOT admissible at issued_at, pick the latest by (event_at, collected_at, id) — the most recent measurement available at due_at",
+    "reference_at_issue": "latest observation of prediction.metric admissible at issued_at, ordered by (event_at, collected_at, id)"
+  },
+  "unknown_state": {
+    "not_due": "not scored",
+    "rule": "Missing or unavailable evidence is {\"unknown\": \"reason\"}; never 0; not counted as correct or wrong.",
+    "simulated_only": "reported separately; never validated",
+    "unlabeled_due": "expired_no_label -> unknown; not counted correct or wrong"
+  },
+  "usefulness_rule": {
+    "method_level": "mean prediction Brier over scored real independent_blind predictions with method == trend <= min(mean constant Brier, mean trend_extrapolation Brier) - min_brier_improvement",
+    "min_brier_improvement": 0.05,
+    "note": "a prediction that ties or loses to either naive baseline is not useful",
+    "per_prediction": "useful iff BOTH baselines are computable and prediction_brier <= baseline_brier - min_brier_improvement for constant AND for trend_extrapolation"
+  }
+}

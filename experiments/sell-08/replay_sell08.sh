@@ -1,6 +1,6 @@
 #!/bin/sh
 # SELL-08 offline trial-window replay (issue #89): regenerate the synthetic sample in a scratch
-# directory, check it is byte-identical to the committed sample, run the 20 engine tests, run the
+# directory, check it is byte-identical to the committed sample, run the engine tests, run the
 # batch decisions over every sample (five requests, three closed windows), check the idempotent
 # queue holds one entry, and — when a built harness binary is given or found — replay
 # samples/timing.json through `harness evolve queue --timing` (RSI-013, issue #86).
@@ -9,12 +9,17 @@
 # harness CLI runs in a scratch HOME/HARNESS_HOME of its own; nothing touches the real ~/.harness.
 #
 # Usage:
-#   sh experiments/sell-08/replay_sell08.sh [--out DIR] [--results DIR] [--bin PATH]
+#   sh experiments/sell-08/replay_sell08.sh [--out DIR] [--results DIR] [--bin PATH] [--upstream fixture|real]
 #
-# --out      scratch directory (default: a mktemp directory); the committed sample is never modified
-# --results  where results are written (default: experiments/sell-08/results)
-# --bin      harness binary for the timing replay (default: <repo>/target/debug/harness if built
-#            with `evolve queue --timing`; otherwise the timing step is reported as skipped)
+# --out       scratch directory (default: a mktemp directory); the committed sample is never modified
+# --results   where results are written (default: <out>/results). Pass
+#             `--results experiments/sell-08/results --upstream real` to refresh the committed copy.
+# --bin       harness binary for the timing replay (default: <repo>/target/debug/harness if built
+#             with `evolve queue --timing`; otherwise the timing step is reported as skipped)
+# --upstream  fixture (default): check the upstream-change rule against a fixture repository built
+#             offline in a temporary directory (git only; this checkout's .git is never touched).
+#             real: check the declared commit against this checkout's history; in a shallow clone
+#             that fetches the commit (and, if needed, the history) from the checkout's origin.
 #
 # Exit 0 when every step passes and the expected decisions hold; 1 otherwise.
 set -eu
@@ -22,19 +27,26 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 OUT=""
-RESULTS="$HERE/results"
+RESULTS=""
 BIN=""
+UPSTREAM="fixture"
 while [ $# -gt 0 ]; do
   case "$1" in
     --out) OUT="$2"; shift 2 ;;
     --results) RESULTS="$2"; shift 2 ;;
     --bin) BIN="$2"; shift 2 ;;
+    --upstream) UPSTREAM="$2"; shift 2 ;;
     *) echo "replay_sell08: unknown argument $1" >&2; exit 2 ;;
   esac
 done
+case "$UPSTREAM" in
+  fixture|real) ;;
+  *) echo "replay_sell08: --upstream must be fixture or real, got $UPSTREAM" >&2; exit 2 ;;
+esac
 if [ -z "$OUT" ]; then OUT="$(mktemp -d "${TMPDIR:-/tmp}/sell08-replay.XXXXXX")"; fi
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd -P)"
+if [ -z "$RESULTS" ]; then RESULTS="$OUT/results"; fi
 case "$RESULTS" in
   /*) ;;
   *) RESULTS="$(pwd -P)/$RESULTS" ;;
@@ -56,8 +68,9 @@ for name in schedule.json timing.json \
 done
 echo "step=sample_regenerated identical=yes files=10"
 
-# 2. The engine tests (20 cases: contract, unknown money, same-need pair, counterexamples,
-#    timezone/boundaries, enqueue dedupe, close missed/on_time/unknown).
+# 2. The engine tests (contract, unknown money, same-need pair, counterexamples, timezone and
+#    boundaries, enqueue dedupe, close missed/on_time/unknown, the RSI-014 deferral record); the
+#    upstream rule is checked against an offline fixture there, whatever --upstream says.
 if [ -n "$BIN" ]; then
   SELL08_BIN="$BIN" python3 "$HERE/test_sell08.py" > "$OUT/tests.log" 2>&1 || {
     cat "$OUT/tests.log" >&2
@@ -81,7 +94,7 @@ if [ -z "$BIN" ] && [ -x "$REPO/target/debug/harness" ]; then
     BIN="$REPO/target/debug/harness"
   fi
 fi
-BATCH_ARGS="--samples $HERE/samples --results $RESULTS"
+BATCH_ARGS="--samples $HERE/samples --results $RESULTS --upstream $UPSTREAM"
 if [ -n "$BIN" ]; then
   if "$BIN" evolve queue --help 2>/dev/null | grep -q -- '--timing'; then
     BATCH_ARGS="$BATCH_ARGS --bin $BIN"
@@ -97,9 +110,9 @@ python3 "$HERE/trial_window.py" batch $BATCH_ARGS > "$OUT/batch.log"
 echo "step=batch $(cat "$OUT/batch.log")"
 
 # 5. Assert the replay summary and print the assertable last line.
-python3 - "$RESULTS" "$TIMING" <<'PY'
+python3 - "$RESULTS" "$TIMING" "$UPSTREAM" <<'PY'
 import json, os, sys
-results, timing_state = sys.argv[1], sys.argv[2]
+results, timing_state, upstream = sys.argv[1], sys.argv[2], sys.argv[3]
 overview = json.load(open(os.path.join(results, "overview.json"), encoding="utf-8"))
 problems = []
 if overview.get("ok") is not True:
@@ -147,7 +160,7 @@ else:
 if problems:
     print("sell08-replay-failed problems=%s" % "; ".join(problems))
     sys.exit(1)
-print("sell08-replay-ok as_of=%s decisions=slack:%s,urgent:%s,message:%s,no-demand:%s,builder:%s queue=%s entries=%d outcomes=missed:%s/on_time:%s/unknown:%s wait_minutes_if_missed=%d %s" % (
+print("sell08-replay-ok as_of=%s decisions=slack:%s,urgent:%s,message:%s,no-demand:%s,builder:%s queue=%s entries=%d outcomes=missed:%s/on_time:%s/unknown:%s wait_minutes_if_missed=%d %s upstream=%s" % (
     overview["as_of"],
     d["same-need-slack"], d["same-need-urgent"], d["counter-message"], d["counter-no-demand"], d["counter-builder"],
     overview["queue"]["id"], overview["queue"]["entry_count"],
@@ -156,5 +169,6 @@ print("sell08-replay-ok as_of=%s decisions=slack:%s,urgent:%s,message:%s,no-dema
     o["same-need-slack-unknown"]["decision_after"],
     missed["expected_wait_loss_minutes_if_missed"],
     timing_summary,
+    upstream,
 ))
 PY

@@ -30,6 +30,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `long-term` | Tempted by a shortcut; the same correction twice; work that outlives a session | Maintain rather than support; a short-term fix is a declared exception with an expiry; learn once |
 | `authorization` | Before anything that might not be undoable | Undoable: act. Not undoable: ask, by scenario |
 | `environment` | Running operations; verifying; creating anything that stays behind | One entry point for operations; keep the evidence; give back what you took |
+| `verifiable-environment` | Deciding where a claim can be checked; setting up a test environment; the real check seems out of reach | Start from the claim: the cheapest place where it visibly fails, proof the check reached what you changed, and an early ask when that place is someone else's |
 | `expression` | Writing anything a person will read | Conclusion first, candid (no hedging, bad news up front), short, key points marked — for that reader |
 | `leadership` | Setting goals/strategy, delegating across seats, aligning P7–P9 (`2-2`–`3-2`) work, escalating or running retros | Context not control, high bar (`interrogate`), global optimality, candid escalation (`--recommend`), Day-1 hygiene |
 | `definition-of-done` | Creating a task; ending a turn; saying "done" | Done is a list decided by checks, not a feeling; passing checks is the floor, not the ceiling |

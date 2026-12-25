@@ -35,7 +35,9 @@ Out of scope: choosing the provider behind a model alias (another tool does that
 - `harness economics score` prints "Session tax: not metered (A3)".
 - Two pieces of accounting exist for experiments only: a ledger with budgets per round, and a reader for one agent
   tool's structured output. Neither is connected to ordinary tasks.
-- The session-end hook keeps the main session's transcript. Nothing reads its token counts.
+- The session-end hook keeps the main session's transcript. Its token counts are read only for a Claude Code session
+  bound to an experiment round (`HARNESS_ROUND`, [economics](../economics.md#metering-an-agent-session-into-a-round));
+  a bound Codex session is read the same way, from its `PostModelRequest` hook, a subagent's calls with it.
 
 ### Target
 

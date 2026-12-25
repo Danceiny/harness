@@ -1,0 +1,896 @@
+{
+  "assessed_at": "2026-12-24T12:00:00Z",
+  "context_signals": [],
+  "dimensions": {
+    "demand": {
+      "counter_evidence": [
+        "supply signals present (github_new_repo_count_jul_nov) but supply is not demand: demand stays unknown"
+      ],
+      "coverage": {
+        "unknown": "no_admissible_signal"
+      },
+      "dimension": "demand",
+      "evidence_refs": [],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": null,
+        "collected_at": null,
+        "stale": false,
+        "ttl_seconds": null
+      },
+      "records": [],
+      "source": null,
+      "source_version": null,
+      "sources": [],
+      "status": "unknown",
+      "uncertainty": {
+        "level": "medium",
+        "reason": "no demand evidence; source_missing: T04/T06/T08 (supply, render and exposure are not demand)"
+      },
+      "unit": null,
+      "value": {
+        "unknown": "no demand evidence; source_missing: T04/T06/T08 (supply, render and exposure are not demand)"
+      },
+      "window": {
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "需求"
+    },
+    "differentiation": {
+      "counter_evidence": [],
+      "coverage": {
+        "complete": true,
+        "days_expected": 30,
+        "days_present": 30
+      },
+      "details": {
+        "calibrated": true,
+        "level": "low",
+        "mode": "scalar"
+      },
+      "dimension": "differentiation",
+      "evidence_refs": [
+        "S-differentiation-index"
+      ],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": 54420.0,
+        "collected_at": "2026-12-23T20:53:00Z",
+        "stale": false,
+        "ttl_seconds": 604800.0
+      },
+      "level": "low",
+      "records": [],
+      "source": "synthetic-differentiation",
+      "source_version": "v-synthetic",
+      "sources": [
+        "synthetic-differentiation"
+      ],
+      "status": "flat",
+      "uncertainty": {
+        "level": "low",
+        "reason": "scalar measurement (level, not a direction); low pairwise visual differentiation 0.15 (synthetic)"
+      },
+      "unit": "ratio",
+      "value": 0.15,
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-01-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "差异性"
+    },
+    "exposure": {
+      "counter_evidence": [],
+      "coverage": {
+        "unknown": "no_admissible_signal"
+      },
+      "dimension": "exposure",
+      "evidence_refs": [],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": null,
+        "collected_at": null,
+        "stale": false,
+        "ttl_seconds": null
+      },
+      "records": [],
+      "source": null,
+      "source_version": null,
+      "sources": [],
+      "status": "unknown",
+      "uncertainty": {
+        "level": "medium",
+        "reason": "no exposure measurement; source_missing: T08 exposure/preference"
+      },
+      "unit": null,
+      "value": {
+        "unknown": "no exposure measurement; source_missing: T08 exposure/preference"
+      },
+      "window": {
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "暴露"
+    },
+    "fatigue": {
+      "counter_evidence": [],
+      "coverage": {
+        "complete": true,
+        "days_expected": 30,
+        "days_present": 30
+      },
+      "details": {
+        "calibrated": false,
+        "mode": "leads",
+        "output_kind": "线索"
+      },
+      "dimension": "fatigue",
+      "evidence_refs": [
+        "S-fatigue-leads"
+      ],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": 54420.0,
+        "collected_at": "2026-12-23T20:53:00Z",
+        "stale": false,
+        "ttl_seconds": 604800.0
+      },
+      "records": [],
+      "source": "synthetic-fatigue",
+      "source_version": "v-synthetic",
+      "sources": [
+        "synthetic-fatigue"
+      ],
+      "status": "flat",
+      "uncertainty": {
+        "level": "medium",
+        "reason": "uncalibrated leads only (calibrated=false); cannot produce a calibrated fatigue verdict; uncalibrated fatigue leads from generalizable sample (synthetic)"
+      },
+      "unit": "ratio",
+      "value": {
+        "calibrated": false,
+        "kind": "线索",
+        "leads": 1,
+        "leads_detail": [
+          {
+            "calibrated": false,
+            "id": "fatigue-leads",
+            "metric": "hn_fatigue_leads",
+            "value": 0.6
+          }
+        ]
+      },
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-01-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "疲劳"
+    },
+    "momentum": {
+      "counter_evidence": [
+        "Chrome share of page loads is not user preference, not website share, not rendered effect",
+        "GitHub repo count is creation-time supply, not adoption, not demand, not quality"
+      ],
+      "coverage": {
+        "complete": true,
+        "days_expected": 90,
+        "days_present": 90
+      },
+      "dimension": "momentum",
+      "evidence_refs": [
+        "chrome-nov-median-2024",
+        "chrome-nov-median-2025",
+        "chrome-nov-median-2026",
+        "github-new-repos-2024",
+        "github-new-repos-2025",
+        "github-new-repos-2026"
+      ],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": 54420.0,
+        "collected_at": "2026-12-23T20:53:00Z",
+        "stale": false,
+        "ttl_seconds": 604800.0
+      },
+      "records": [
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2024-11-30T23:59:59Z",
+            "start": "2024-11-01T00:00:00Z"
+          },
+          "record_id": "chrome-nov-median-2024",
+          "record_path": "records/nov-2024.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 35.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2025-11-30T23:59:59Z",
+            "start": "2025-11-01T00:00:00Z"
+          },
+          "record_id": "chrome-nov-median-2025",
+          "record_path": "records/nov-2025.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 45.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2026-11-30T23:59:59Z",
+            "start": "2026-11-01T00:00:00Z"
+          },
+          "record_id": "chrome-nov-median-2026",
+          "record_path": "records/nov-2026.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 55.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2024-11-30T23:59:59Z",
+            "start": "2024-07-01T00:00:00Z"
+          },
+          "record_id": "github-new-repos-2024",
+          "record_path": "records/julnov-2024.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "github-search",
+          "source_version": "v-synthetic",
+          "value": 1000.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2025-11-30T23:59:59Z",
+            "start": "2025-07-01T00:00:00Z"
+          },
+          "record_id": "github-new-repos-2025",
+          "record_path": "records/julnov-2025.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "github-search",
+          "source_version": "v-synthetic",
+          "value": 2000.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2026-11-30T23:59:59Z",
+            "start": "2026-07-01T00:00:00Z"
+          },
+          "record_id": "github-new-repos-2026",
+          "record_path": "records/julnov-2026.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "github-search",
+          "source_version": "v-synthetic",
+          "value": 3200.0
+        }
+      ],
+      "source": "chrome-status-timeline-508 + github-search",
+      "source_version": "v-synthetic",
+      "sources": [
+        "chrome-status-timeline-508",
+        "github-search"
+      ],
+      "status": "rising",
+      "uncertainty": {
+        "level": "medium",
+        "reason": "stock and new series agree: rising"
+      },
+      "unit": "direction",
+      "value": {
+        "directions": {
+          "new": "rising",
+          "stock": "rising"
+        },
+        "relative_change_pct_window": {
+          "new": 220.0,
+          "stock": 57.142857
+        }
+      },
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-07-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "动量"
+    },
+    "new": {
+      "counter_evidence": [
+        "GitHub repo count is creation-time supply, not adoption, not demand, not quality"
+      ],
+      "coverage": {
+        "unknown": "github_search_total_count_only_no_per_day_coverage"
+      },
+      "details": {
+        "points_years": [
+          2024,
+          2025,
+          2026
+        ],
+        "steps_pct": [
+          100.0,
+          60.0
+        ]
+      },
+      "dimension": "new",
+      "evidence_refs": [
+        "github-new-repos-2024",
+        "github-new-repos-2025",
+        "github-new-repos-2026"
+      ],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": 54420.0,
+        "collected_at": "2026-12-23T20:53:00Z",
+        "stale": false,
+        "ttl_seconds": 604800.0
+      },
+      "records": [
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2024-11-30T23:59:59Z",
+            "start": "2024-07-01T00:00:00Z"
+          },
+          "record_id": "github-new-repos-2024",
+          "record_path": "records/julnov-2024.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "github-search",
+          "source_version": "v-synthetic",
+          "value": 1000.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2025-11-30T23:59:59Z",
+            "start": "2025-07-01T00:00:00Z"
+          },
+          "record_id": "github-new-repos-2025",
+          "record_path": "records/julnov-2025.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "github-search",
+          "source_version": "v-synthetic",
+          "value": 2000.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2026-11-30T23:59:59Z",
+            "start": "2026-07-01T00:00:00Z"
+          },
+          "record_id": "github-new-repos-2026",
+          "record_path": "records/julnov-2026.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "github-search",
+          "source_version": "v-synthetic",
+          "value": 3200.0
+        }
+      ],
+      "source": "github-search",
+      "source_version": "v-synthetic",
+      "sources": [
+        "github-search"
+      ],
+      "status": "rising",
+      "uncertainty": {
+        "level": "medium",
+        "reason": "new latest step 60.00% vs flat band +-10.0%; incomplete_results=false; name/description matched at collection time"
+      },
+      "unit": "count",
+      "value": {
+        "first": 1000.0,
+        "latest": 3200.0,
+        "points": [
+          {
+            "value": 1000.0,
+            "year": 2024
+          },
+          {
+            "value": 2000.0,
+            "year": 2025
+          },
+          {
+            "value": 3200.0,
+            "year": 2026
+          }
+        ],
+        "previous": 2000.0,
+        "relative_change_pct_latest_step": 60.0,
+        "relative_change_pct_window": 220.0
+      },
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-07-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "新增"
+    },
+    "recognition": {
+      "counter_evidence": [],
+      "coverage": {
+        "complete": true,
+        "days_expected": 30,
+        "days_present": 30
+      },
+      "details": {
+        "calibrated": true,
+        "level": "high",
+        "mode": "scalar"
+      },
+      "dimension": "recognition",
+      "evidence_refs": [
+        "S-judge-recognition"
+      ],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": 54420.0,
+        "collected_at": "2026-12-23T20:53:00Z",
+        "stale": false,
+        "ttl_seconds": 604800.0
+      },
+      "level": "high",
+      "records": [],
+      "source": "synthetic-recognition",
+      "source_version": "v-synthetic",
+      "sources": [
+        "synthetic-recognition"
+      ],
+      "status": "flat",
+      "uncertainty": {
+        "level": "low",
+        "reason": "scalar measurement (level, not a direction); calibrated judge agreement 0.80 (synthetic)"
+      },
+      "unit": "ratio",
+      "value": 0.8,
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-01-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "认可"
+    },
+    "stock": {
+      "counter_evidence": [
+        "Chrome share of page loads is not user preference, not website share, not rendered effect"
+      ],
+      "coverage": {
+        "complete": true,
+        "days_expected": 360,
+        "days_present": 360
+      },
+      "details": {
+        "level": "high",
+        "points_years": [
+          2024,
+          2025,
+          2026
+        ],
+        "steps_pct": [
+          28.571429,
+          22.222222
+        ]
+      },
+      "dimension": "stock",
+      "evidence_refs": [
+        "chrome-nov-median-2024",
+        "chrome-nov-median-2025",
+        "chrome-nov-median-2026"
+      ],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": 54420.0,
+        "collected_at": "2026-12-23T20:53:00Z",
+        "stale": false,
+        "ttl_seconds": 604800.0
+      },
+      "level": "high",
+      "records": [
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2024-11-30T23:59:59Z",
+            "start": "2024-11-01T00:00:00Z"
+          },
+          "record_id": "chrome-nov-median-2024",
+          "record_path": "records/nov-2024.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 35.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2025-11-30T23:59:59Z",
+            "start": "2025-11-01T00:00:00Z"
+          },
+          "record_id": "chrome-nov-median-2025",
+          "record_path": "records/nov-2025.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 45.0
+        },
+        {
+          "collected_at": "2026-12-23T20:53:00Z",
+          "raw_window": {
+            "end": "2026-11-30T23:59:59Z",
+            "start": "2026-11-01T00:00:00Z"
+          },
+          "record_id": "chrome-nov-median-2026",
+          "record_path": "records/nov-2026.json",
+          "snapshot_path": "experiments/taste/trend/samples/synthetic",
+          "source": "chrome-status-timeline-508",
+          "source_version": "v-synthetic",
+          "value": 55.0
+        }
+      ],
+      "source": "chrome-status-timeline-508",
+      "source_version": "v-synthetic",
+      "sources": [
+        "chrome-status-timeline-508"
+      ],
+      "status": "rising",
+      "uncertainty": {
+        "level": "low",
+        "reason": "stock latest step 22.22% vs flat band +-10.0%; 30/30 November days present each year"
+      },
+      "unit": "percent",
+      "value": {
+        "first": 35.0,
+        "latest": 55.0,
+        "points": [
+          {
+            "value": 35.0,
+            "year": 2024
+          },
+          {
+            "value": 45.0,
+            "year": 2025
+          },
+          {
+            "value": 55.0,
+            "year": 2026
+          }
+        ],
+        "previous": 45.0,
+        "relative_change_pct_latest_step": 22.222222,
+        "relative_change_pct_window": 57.142857
+      },
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-11-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "存量"
+    },
+    "templating": {
+      "counter_evidence": [],
+      "coverage": {
+        "complete": true,
+        "days_expected": 30,
+        "days_present": 30
+      },
+      "details": {
+        "calibrated": true,
+        "level": "high",
+        "mode": "scalar"
+      },
+      "dimension": "templating",
+      "evidence_refs": [
+        "S-template-sameness"
+      ],
+      "excluded_signals": [],
+      "freshness": {
+        "age_seconds": 54420.0,
+        "collected_at": "2026-12-23T20:53:00Z",
+        "stale": false,
+        "ttl_seconds": 604800.0
+      },
+      "level": "high",
+      "records": [],
+      "source": "synthetic-templating",
+      "source_version": "v-synthetic",
+      "sources": [
+        "synthetic-templating"
+      ],
+      "status": "flat",
+      "uncertainty": {
+        "level": "low",
+        "reason": "scalar measurement (level, not a direction); 72% of sampled templates share one identical card layout (synthetic)"
+      },
+      "unit": "ratio",
+      "value": 0.72,
+      "window": {
+        "end": "2026-11-30T23:59:59Z",
+        "start": "2024-01-01T00:00:00Z",
+        "years": [
+          2024,
+          2025,
+          2026
+        ]
+      },
+      "zh": "模板化"
+    }
+  },
+  "fatigue_risk": {
+    "calibrated_verdict": false,
+    "counter_evidence": [],
+    "evidence_refs": [
+      "S-fatigue-leads",
+      "S-template-sameness",
+      "S-differentiation-index"
+    ],
+    "inputs": [
+      "fatigue",
+      "templating",
+      "differentiation"
+    ],
+    "label_zh": "仅有未校准线索",
+    "reason": "uncalibrated fatigue leads (calibrated=false): leads only, never a calibrated fatigue verdict",
+    "rule": "R-FATIGUE-LEADS-ONLY",
+    "uncertainty": "medium",
+    "value": "leads_only"
+  },
+  "growth_call": {
+    "counter_evidence": [],
+    "evidence_refs": [
+      "chrome-nov-median-2024",
+      "chrome-nov-median-2025",
+      "chrome-nov-median-2026",
+      "github-new-repos-2024",
+      "github-new-repos-2025",
+      "github-new-repos-2026"
+    ],
+    "label_zh": "有意义增长",
+    "metric_pair": [
+      "css_share_november_median",
+      "github_new_repo_count_jul_nov"
+    ],
+    "min_relative_change_pct": 10.0,
+    "reason": "both sources rising over 2024-2026 and each >= 10.0%: css_share_november_median +57.14%, github_new_repo_count_jul_nov +220.00%",
+    "require_both_sources": true,
+    "require_same_direction": true,
+    "rule": "R-MMI-DUAL-SOURCE",
+    "sources": {
+      "css_share_november_median": {
+        "direction": "rising",
+        "evidence_refs": [
+          "chrome-nov-median-2024",
+          "chrome-nov-median-2025",
+          "chrome-nov-median-2026"
+        ],
+        "fresh": true,
+        "freshness": {
+          "age_seconds": 54420.0,
+          "collected_at": "2026-12-23T20:53:00Z",
+          "stale": false,
+          "ttl_seconds": 604800.0
+        },
+        "latest_step_pct": 22.222222,
+        "metric": "css_share_november_median",
+        "record_ids": [
+          "chrome-nov-median-2024",
+          "chrome-nov-median-2025",
+          "chrome-nov-median-2026"
+        ],
+        "relative_change_pct": 57.142857,
+        "source": "chrome-status-timeline-508",
+        "source_version": "v-synthetic",
+        "status": "rising",
+        "steps_pct": [
+          28.571429,
+          22.222222
+        ],
+        "unit": "percent",
+        "value": {
+          "first": 35.0,
+          "last": 55.0,
+          "points": [
+            {
+              "value": 35.0,
+              "year": 2024
+            },
+            {
+              "value": 45.0,
+              "year": 2025
+            },
+            {
+              "value": 55.0,
+              "year": 2026
+            }
+          ]
+        },
+        "window": {
+          "end": "2026-11-30T23:59:59Z",
+          "start": "2024-11-01T00:00:00Z",
+          "years": [
+            2024,
+            2025,
+            2026
+          ]
+        }
+      },
+      "github_new_repo_count_jul_nov": {
+        "direction": "rising",
+        "evidence_refs": [
+          "github-new-repos-2024",
+          "github-new-repos-2025",
+          "github-new-repos-2026"
+        ],
+        "fresh": true,
+        "freshness": {
+          "age_seconds": 54420.0,
+          "collected_at": "2026-12-23T20:53:00Z",
+          "stale": false,
+          "ttl_seconds": 604800.0
+        },
+        "latest_step_pct": 60.0,
+        "metric": "github_new_repo_count_jul_nov",
+        "record_ids": [
+          "github-new-repos-2024",
+          "github-new-repos-2025",
+          "github-new-repos-2026"
+        ],
+        "relative_change_pct": 220.0,
+        "source": "github-search",
+        "source_version": "v-synthetic",
+        "status": "rising",
+        "steps_pct": [
+          100.0,
+          60.0
+        ],
+        "unit": "count",
+        "value": {
+          "first": 1000.0,
+          "last": 3200.0,
+          "points": [
+            {
+              "value": 1000.0,
+              "year": 2024
+            },
+            {
+              "value": 2000.0,
+              "year": 2025
+            },
+            {
+              "value": 3200.0,
+              "year": 2026
+            }
+          ]
+        },
+        "window": {
+          "end": "2026-11-30T23:59:59Z",
+          "start": "2024-07-01T00:00:00Z",
+          "years": [
+            2024,
+            2025,
+            2026
+          ]
+        }
+      }
+    },
+    "uncertainty": {
+      "level": "low",
+      "reason": "both sources rising over 2024-2026 and each >= 10.0%: css_share_november_median +57.14%, github_new_repo_count_jul_nov +220.00%"
+    },
+    "value": "meaningful_growth",
+    "window": {
+      "years": [
+        2024,
+        2025,
+        2026
+      ]
+    }
+  },
+  "judgment_digest": "d66ae44b957478293f0145a11747d9c90ee6e2ad6c219c203a28a1cb9ee336fd",
+  "key": {
+    "audience": "public_web",
+    "region": "global",
+    "style": "glass-card-template",
+    "window": "2024-2026",
+    "window_end_year": 2026,
+    "window_start_year": 2024
+  },
+  "limits": [
+    "offline only: reads locked snapshots on disk; zero network calls; zero model calls",
+    "popularity/usage is environment information, never user preference, website share or rendered effect",
+    "supply is not demand: templates, repos, npm/WordPress counts and Product Hunt launches never fill demand",
+    "exposure is not popularity; recognition is not usage",
+    "uncalibrated fatigue leads (T05 calibrated=false) never produce a calibrated fatigue verdict; non-exhaustive HN search is not generalizable to the public",
+    "no lookahead: signals collected/evented/ending after now are refused"
+  ],
+  "popularity_stage": {
+    "counter_evidence": [
+      "Chrome share of page loads is not user preference, not website share, not rendered effect",
+      "GitHub repo count is creation-time supply, not adoption, not demand, not quality",
+      "Chrome share of page loads is not user preference, not website share, not rendered effect",
+      "GitHub repo count is creation-time supply, not adoption, not demand, not quality"
+    ],
+    "detail": {
+      "code": "established",
+      "zh": "主流"
+    },
+    "evidence_refs": [
+      "chrome-nov-median-2024",
+      "chrome-nov-median-2025",
+      "chrome-nov-median-2026",
+      "github-new-repos-2024",
+      "github-new-repos-2025",
+      "github-new-repos-2026",
+      "S-judge-recognition"
+    ],
+    "inputs": [
+      "stock",
+      "new",
+      "momentum",
+      "recognition"
+    ],
+    "label_zh": "主流",
+    "reason": "stock level is high and high recognition",
+    "rule": "R-STAGE-MAINSTREAM",
+    "uncertainty": "medium",
+    "value": "mainstream"
+  },
+  "protocol": {
+    "id": "taste-rsi-t07-trend-protocol",
+    "parent_protocol_sha256": "57343a1d2343b70da94f2c8dccca1f6c1b45b54d9f3a970cf9b3c6af4d1be795",
+    "trend_protocol_sha256": "e911a04958e466ba4f328918838edda9e09d54afcc746b6693e2d016ce7f62d0"
+  },
+  "schema": "harness.taste.trend/v1",
+  "signal_count": 6,
+  "signals_used": [
+    "chrome-nov-median",
+    "differentiation-index",
+    "fatigue-leads",
+    "github-new-repos",
+    "judge-recognition",
+    "template-sameness"
+  ],
+  "unknown_state": {
+    "representation": {
+      "unknown": "reason"
+    },
+    "rule": "Missing input is {\"unknown\": \"reason\"} and status unknown/insufficient/stale; never 0; never inferred from another dimension; empty sample -> unknown."
+  }
+}

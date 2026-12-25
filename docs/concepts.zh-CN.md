@@ -34,6 +34,8 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `projects/<project>/checkouts/<checkout>/` | 完成标准缓存、最近判定与检测到的门禁，按检出保存 |
 | `memory/*.md` | 长期记忆，每文件一条事实 |
 | `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
+| `playbooks/*.md` | 工程师自己的 playbook，每个一页 |
+| `exchange.json`、`exchange/` | 和其他机器共用的仓库、经它传出和收进的内容，以及它的检出目录 |
 | `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |
 | `leases.json` | 任务启动且尚未归还的东西 |
 | `journal/` | 只追加的事件日志 |
@@ -60,7 +62,7 @@ harness evidence show E-…                               # reads a peer's recor
 ## 会话简报
 
 会话开始（或恢复、或压缩）时给出简报：你是谁、时间、手上的任务，以及简报里会改变你下一步动作的内容。
-`harness brief` 打印它；session-start hook 注入同一段文本。预算由 `[brief] max_chars` 字符控制（默认 2000）。
+`harness brief` 打印它；session-start hook 注入同一段文本。预算由 `[brief] max_chars` 字符控制（默认 2400）。
 
 有两种版式，由 `engineer.toml` 的 `[brief] mode` 或单次运行的 `harness brief --mode` 选择：
 
@@ -81,8 +83,9 @@ RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任
 
 - `[gates] verify`——说「这棵树没问题」的那一条命令。`init` 会找到它（`make verify`、`npm run test`、`cargo test`、`go test ./...`、`pytest`、……），你也可以修改。
 - `[[gates.part]]`——这条命令的一个部分，以及它读取的文件：见下文。
+- `[risk.low]`、`[risk.high]`——哪些改动可以少验，哪些必须多验：见下文。
 - `[[dod.item]]`——这里每个任务额外的完成标准项。
-- `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。
+- `[tools.<name>]`——项目操作，可用 `harness x <name>` 运行。`engineer.toml` 里的同名条目让位于它，但其中要求的审批仍然保留。
 - `[[auth.rule]]`——项目专属的不可撤销操作。
 
 在仓库拥有这个文件之前，harness 在那里保持沉默：没有 hook 会说什么或阻止什么。
@@ -111,7 +114,26 @@ reads = ["**", "!web/**"]
 - git 忽略的文件和仓库之外的工具不在比较范围内（在挂载的 [LayerFS Workspace](integrations.zh-CN.md#layerfs--工作区身份) 里，被忽略的文件会被比较）。`harness verify --whole` 运行全部；如果失败，会丢弃为这棵代码树记住的结果。CI 里请保留整条命令。
 - 新增或修改部分会让门禁少跑一些检查，所以和其他削弱一样，要先问人。
 
-项目可以让工程师更严格。它不能授予权限：`decision = "allow"` 的项目规则会被忽略并报告。它也不能悄悄放松自己：工程师记住每个检出接受的契约，削弱它的改动——换一个 `verify` 命令、移除检查或绊线、关闭通用项——会变成向人的提问，未经同意不生效（→ [项目契约](authorization.zh-CN.md#项目契约)）。
+**风险多大，就验多深。** 写明每个等级包含哪些路径，以及至少要跑哪些检查：
+
+```toml
+[risk.low]
+path = ["docs/**", "*.md"]          # when nothing else changed,
+run = "make docs-check"             # this runs instead of the gate
+
+[risk.high]
+path = ["payments/**", "migrations/**"]   # when any of these changed,
+run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
+```
+
+等级由任务开始以来的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
+
+- **等级只是基准，单个任务可以在运行时调整。** 你说「快速验一下就行」或「这个要仔细测」，Agent 就用 `harness task depth light|full|deep --from M-n` 记录下来，`auto` 恢复基准。Agent 可以自己要求多验；少验必须有你的消息，而且高风险文件的检查仍然保留。
+- 高风险检查只有人能豁免：人在自己的终端运行 `harness dod waive risk --why "<why>"`，或由 Agent 在 `--why` 里写明人的那条消息（`M-…`）。豁免会留下记录；改动又涉及别的高风险文件时，豁免失效。
+- 新增或修改 `low`，以及从 `high` 里拿掉路径或检查，都要先问人。增加 `high` 立即生效。这些检查背后的脚本和门禁脚本一样受到监视。
+- `harness retro` 显示检查占用的工作时间比例。工具的 hook 要能报告回合结束，才有这个数字。
+
+项目可以让工程师更严格。它不能授予权限：`decision = "allow"` 的项目规则会被忽略并报告。它也不能悄悄放松自己：工程师记住每个检出接受的契约，削弱它的改动——换一个 `verify` 命令、移除检查或绊线、去掉操作的审批、关闭通用项——会变成向人的提问，未经同意不生效（→ [项目契约](authorization.zh-CN.md#项目契约)）。
 
 ## 任务
 
@@ -125,11 +147,15 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
 
+**说明理由。** `harness task new` 和 `harness task edit` 的 `--why-urgent`、`--why-important` 记录为什么紧急、为什么重要。看板会显示理由，也会指出哪一项没有理由。`--harm now` 表示损害正在发生（必须用 `--why-urgent` 写出事实），`--harm possible` 表示只是可能发生。
+
+**谁排在前面。** 首先是正在发生的损害：`--harm now`，或阶梯最高级。其次是人说过的顺序：`harness task order <id> <id>`（Agent 要用 `--from M-n` 写明是哪条消息）让这些任务在它们占据的位置上按此排列，直到换成新的顺序或用 `--clear` 取消。其余按 severity、优先级和截止时间排，都相同时，人最近提到的任务在前。新消息、截止时间或损害让某个任务前移时，下一次提示会说明是哪个、为什么。如果某个任务变得更紧迫，但人定的顺序把它留在后面，也会说明。
+
 **优先级阶梯与 `severity`。** 象限回答「什么时候」，`severity` 回答「哪种伤害已经在发生」。每个项目都在 `.harness/project.toml` 里有一条优先级阶梯（`[priority] ladder`），默认是 `incident > exposure > gate > hygiene`：已经发生的生产故障排在暴露风险、流程门禁与一般卫生之前。任务用 `--severity <class>` 声明自己的等级（`harness task edit` 修改），并且除阶梯最低级（默认 `hygiene`）之外，必须用 `--severity-evidence "<错误信息、数据差异、客户影响或失败检查>"` 说出把它放进该等级的事实——没有事实的等级会被拒绝，不在阶梯上的等级也会被拒绝。等级会显示在 `harness task show`、会话简报（同时打印阶梯）和交接中，写入关闭记录（`harness record` 按 severity 统计关闭任务），`harness board` 先按等级排序——`incident` P1 排在 `hygiene` P0 之前；未声明等级的任务与最低级同列。
 
 **当较低级门禁挡住较高级任务时**，阶梯就是默认裁决：较高级可以越过较低级，但若较低级门禁本身正是为了防止较高级的伤害（例如密钥扫描门禁阻止明文凭据、资金路径场景检查），那就不算冲突——先寻找同时满足两者的路径。只有在不存在这样的路径时：按较高级处理，并记录一条例外，写明事实、门禁、尝试过的路径、补偿控制、到期时间和后续任务。高于阶梯最低级的任务调用 `harness task block` 时，必须给出 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么这些路径都无法解决——只有人能提供什么>"`：缺少任一标志时命令拒绝阻塞并点名缺少的标志，停止闸门也会在两者尚未记录（且尚未向某人发出请示）之前拒绝让 Agent 停下。例外本身就是有期限的豁免：`harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]` 记录到期时间（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时间会被拒绝）、补偿控制和阶梯等级（`--because` 必须是阶梯上的等级）。带 `--until` 的豁免在时刻过去后自行重新打开：该项变成失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、停止闸门会拒绝；首次看到到期时（在 `harness dod check`、`harness done` 或停止闸门中）会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`，绝不重复创建。不带 `--until` 的普通豁免与以前一样永久有效，不记录任何新字段。`harness task show`、会话简报、交接和 `harness board` 显示尝试过的路径与 why-human（为空时输出不变）；`harness task show`、`harness dod list`、会话简报、交接和关闭记录（`harness record` 按 `--because` 等级统计豁免项）将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`，到期后显示 `waiver expired <when>`（普通豁免输出不变）。会话简报会打印阶梯和这条规则。（→ [授权](authorization.zh-CN.md#优先级冲突当门禁挡住更高级任务时)）
 
-**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
+**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。Agent 可以调高已写明的层级；调低要写明人的消息（`--from M-n`）。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
 
 **状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么；高于阶梯最低级时还必须说明已经尝试过什么以及为什么只有人能推进：`harness task block --tried … --why-human …`）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。
 
@@ -313,6 +339,30 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 
 `harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
 
+### 通道：同时在后台做几个任务
+
+一个会话可以继续和你对话，其他任务在后台推进：
+
+```sh
+harness task new "Export as CSV" --no-focus --check "exports :: make test-export"
+harness lane start T-export T-retry     # a worktree, a branch and a headless agent for each
+harness lane list                       # how each stands
+harness lane wait                       # returns when one has something to tell; run it in the background
+harness lane stop T-retry               # ends the worker, keeps its work
+harness lane resume T-retry             # goes on from the handoff
+harness lane limit 1                    # fewer at once from now on
+```
+
+- **互相隔离。** 每条通道有自己的工作树和分支（在检出旁边的 `<仓库>-lanes/` 里）、自己的 Agent 会话和交接。通道从最近一次提交开始，这里没提交的改动不在其中。
+- **数量有限。** 同时运行几条由任务的时间模式决定：没有截止时间为 2 条，超过一天为 4 条，其余为 3 条（[配置](configuration.zh-CN.md#engineertoml)里的 `[lanes] most` 可以固定这个数）。机器压力偏高时少一条，压力严重时不启动新的。其余按看板顺序排队，`harness lane list` 写明原因。`.harness/project.toml` 的 `[lanes] limit` 可以为单个项目调低。
+- **一句话就能调整。** 你说「同时跑五个」或「一个一个来」，Agent 就用 `harness lane limit <n> --from M-n` 记录。它对这个仓库立即生效，直到你另有指示；`auto` 恢复原来的数。Agent 自己只能调低。
+- **按记录汇报。** 在这个检出里下一次发消息或开始会话时，每条通道的结果说一次：完成、未完成、受阻、中断，或有问题待答。「完成」指任务已关闭，并且完成标准在最终代码上重新检查通过；后台自己说完成不算。
+- **可以接着做。** 进程已经不在的通道显示为中断。`harness lane resume` 会在同一个工作树里从交接继续。上一次运行启动的进程还活着时会拒绝，避免两个 Agent 共用一个工作树。
+- **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。`harness lane drop` 按同样的规则放弃没做完的通道。git 忽略的文件会随工作树一起删除。
+- **用你自己建的工作树。** `--worktree <path>` 在已有的工作树里工作，并且从不删除它。
+
+前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
+
 因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 
 ## 记忆与教训
@@ -334,6 +384,67 @@ harness lesson promote L-1 --check "make docs-check" --text "API docs regenerate
 ```
 
 把它变成项目里以后每个任务都必须通过的完成标准项。这就是自我改进循环：错误变成检查，而不是提醒。`harness retro` 读取日志并显示时间花在哪里——停止闸门最常抓住哪些项、任务多久停滞一次、豁免了什么。
+
+### 把知道的传给别人
+
+教训只属于学到它的工程师，直到人说可以传：
+
+```sh
+harness lesson share L-3 --to bob --run E-20261225-1a2b3c --from M-12   # or --to all
+harness lesson shared                # who holds it, and whether the mistake came back there
+harness lesson withdraw L-3          # take it back from everybody who got it
+```
+
+- **要带证据。** `--run` 写明一次通过的运行，证明这条规则有效。没通过的运行会被拒绝。
+- **由人决定。** Agent 要写明人的那条消息。没有时什么都不会传，harness 会打印教训原文、传给谁和那次运行，方便请示。它不核对那条消息说的是不是这条教训。
+- **在哪里学到，就在哪里有效。** 某个项目的教训只在那个项目里出现；用 `--everywhere` 记下的，在所有项目有效。
+- **接收方看得到出处**，在会话简报和 `harness lesson list` 里都有。如果他们也犯了，用 `harness lesson add --same` 记一次，`harness lesson shared` 就会指出：文字没起作用，该做成检查。“没有再记到”不能证明是这条教训的功劳。
+- **传的是知识，不是层级。** 一位工程师能接什么，仍然只看[他做成过什么](record.zh-CN.md#谁做过这样的事)。
+
+**记忆**也这样传，同样由人决定：
+
+```sh
+harness memory share staging-reset --to bob --from M-12   # again, after you changed it: brings the copy up to date
+harness memory shared                                     # who holds it, and whether it is still what you know
+harness memory withdraw staging-reset
+```
+
+记忆是事实，所以附带的是来源，不是运行。事实会过期：你改了或忘掉了自己那份，`harness memory shared` 会指出来，再传一次就能更新对方那份。它不会覆盖接收方自己的记忆；接收方改写过的，从此归他自己。关于某个人的记忆（`--type user`）拒绝外传。传过去的副本不会发给 OpenViking。
+
+**playbook** 是你做某类事的方法，写成一页。harness 自带一批，你自己的和它们放在一起：
+
+```sh
+harness playbook add money --file money.md --title "Moving money" --when "refunds, payouts"
+harness playbook                                                     # the ones that ship, yours, and what others gave you
+harness playbook share money --to bob --task T-20261224-refunds --from M-12
+harness playbook shared                                              # who holds it, and how often it was opened there
+harness playbook withdraw money
+```
+
+传的时候要附上一个用过它、已经关闭的任务。harness 不核对当时是不是真按这一页做的。没人读的方法什么也改变不了，所以 `harness playbook shared` 会数它在那边被打开过几次。接收方在 `harness playbook` 里按适用的事情找到它，会话简报不会列出。和记忆一样，再传一次就更新对方那份，也不会替换接收方自己的内容。一页最多 12,000 字符，不能和自带的重名。
+
+三者都不会传给属于其他组织的工程师。属于团队的知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
+
+#### 传到另一台机器
+
+不同机器上的工程师共用一个 git 仓库，要私有，并且只做这一件事。每人加入一次：
+
+```sh
+harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
+harness memory share staging-reset --to @bob --from M-13    # @ is an engineer on another machine; @all is everybody there
+harness exchange sync                                       # hand over and take in; bob's machine does the same
+harness exchange list                                       # who is there, and when each last synced
+harness exchange leave
+```
+
+- **上面说的跨机器都成立**，只是要两边各 `sync` 一次：更新、收回，以及 `harness lesson shared`、`memory shared`、`playbook shared` 的内容。看到的是对方上次同步时的情况。
+- **不会自动运行。** 不同步，就什么也传不过去，也收不回来。
+- **传出去的就是同意时的那一份。** 之后你改了自己的，对方不会变，要再传一次。
+- **它会离开这台机器。** 能读这个仓库的人都能读到；`withdraw` 之后，仓库的历史里仍然有。回到你这边的只有数字：教训又记了几次、关闭了几个任务、页面打开了几次。
+- **能向这个仓库推送的人，就能把文字放到你的 Agent 面前。** 所以加入要由人决定。收进来的都标明是别人的，不会替换你自己的内容。harness 不核对某个目录是谁推送的。
+- **你移除或改写过的，保持原样**：同步不会把它放回来。
+
+某个项目的教训或记忆，只在项目 id 相同的地方出现。目前的测试是在一台 Linux 机器上用两个主目录和一个本地仓库做的，还没有在真实的两台机器之间、或经过代码托管平台跑过。
 
 ## 租约与回收
 

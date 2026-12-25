@@ -4,7 +4,7 @@
 //! task. `harness dod check --no-run` is not such a reader: it journals and files the follow-up of
 //! an expired waiver. The last verdicts are shown with the tree they were reached on, because a pass
 //! on an older tree is not a pass now.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::asks;
 use crate::auth;
 use crate::config;
+use crate::handoff;
 use crate::tasks::{self, Item, Task, BUILTIN_ITEMS};
 use crate::util::{self, HarnessError, Moment, Result};
 
@@ -21,6 +22,7 @@ pub const REQUEST: &str = "harness.auth.request/v1";
 pub const EVIDENCE_LIST: &str = "harness.evidence.list/v1";
 pub const EVIDENCE: &str = "harness.evidence/v1";
 pub const ASKS: &str = "harness.asks/v1";
+pub const HANDOFF: &str = "harness.handoff/v1";
 
 /// How many closed tasks a board carries, the newest first.
 const CLOSED_LIMIT: usize = 20;
@@ -28,15 +30,15 @@ const CLOSED_LIMIT: usize = 20;
 /// Everything of this engineer a person may have to look at, across projects.
 pub fn board() -> Result<Value> {
     let moment = util::now();
-    let engineer = config::load_engineer()?.engineer;
+    let config = config::load_engineer()?;
+    let engineer = config.engineer;
     let everything = tasks::all_tasks()?;
 
     let mut open: Vec<&Task> = everything
         .iter()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    let mut ladders = HashMap::new();
-    open.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+    crate::order::sort(&mut open, moment);
 
     let mut closed: Vec<&Task> = everything
         .iter()
@@ -54,11 +56,34 @@ pub fn board() -> Result<Value> {
     Ok(json!({
         "schema": BOARD,
         "at": util::iso(moment),
-        "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role},
+        "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role, "home": crate::paths::home()},
+        "channels": config.auth.channels,
         "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
         "asks": waiting,
         "open": open.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
         "closed": closed.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
+    }))
+}
+
+/// The handoff as it was last written. `harness handoff` brings the file up to date first; this does
+/// not, so its text may be older than the board. A task that never saved one has an empty text.
+pub fn handoff(task: &Task) -> Result<Value> {
+    let path = handoff::path_for(task);
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => return Err(HarnessError::new(format!("{}: {error}", path.display()))),
+    };
+    let notes: Vec<String> = handoff::log_entries(&text)
+        .iter()
+        .map(|line| line.trim_start_matches("- ").to_string())
+        .collect();
+    Ok(json!({
+        "schema": HANDOFF,
+        "task": task.id,
+        "path": path.to_string_lossy(),
+        "checkpoints": notes,
+        "text": text,
     }))
 }
 
@@ -77,6 +102,8 @@ pub fn request(record: &Value) -> Value {
     out["facts"] = record.get("facts").cloned().unwrap_or_else(|| json!([]));
     out["plan"] = record.get("plan").cloned().unwrap_or(Value::Null);
     out["once"] = json!(record.get("once").and_then(Value::as_bool).unwrap_or(false));
+    // Names what is shown here, for `harness auth approve --shown`. Not a secret and not an approval.
+    out["digest"] = json!(util::digest(&out.to_string(), 32));
     out
 }
 
@@ -89,6 +116,8 @@ fn task_entry(task: &Task, moment: Moment) -> Value {
         "state": task.state,
         "priority": tasks::priority(task, Some(moment)),
         "severity": task.severity,
+        "harm": task.harm,
+        "why": tasks::why_text(task, Some(moment)),
         "root": task.root,
         "branch": task.branch,
         "in_hand": !task.root.is_empty() && tasks::get_focus_in(root) == task.id,

@@ -1,0 +1,4557 @@
+{
+  "accounting": {
+    "accounting_digest": "c46e1a3fc10a850d",
+    "by_sample_kind": {
+      "fixed_panel": {
+        "failure_rate_of_attempted": 0.0,
+        "failures": 0,
+        "failures_stay_in_denominator": true,
+        "rendered_attempted": 6,
+        "rendered_ok": 6,
+        "selected": 6,
+        "status": {
+          "failed": 0,
+          "ok": 6,
+          "skipped_unauthorized": 0,
+          "timeout": 0
+        },
+        "status_breakdown": {
+          "failed": 0,
+          "ok": 6,
+          "skipped_unauthorized": 0,
+          "timeout": 0
+        },
+        "unauthorized_skipped": 0
+      },
+      "rotating_new": {
+        "failure_rate_of_attempted": 0.0952,
+        "failures": 2,
+        "failures_stay_in_denominator": true,
+        "rendered_attempted": 21,
+        "rendered_ok": 19,
+        "selected": 22,
+        "status": {
+          "failed": 1,
+          "ok": 19,
+          "skipped_unauthorized": 1,
+          "timeout": 1
+        },
+        "status_breakdown": {
+          "failed": 1,
+          "ok": 19,
+          "skipped_unauthorized": 1,
+          "timeout": 1
+        },
+        "unauthorized_skipped": 1
+      }
+    },
+    "denominator_rule": "rendered_ok is the denominator of rendered rates; rendered_attempted includes failed and timeout; skipped_unauthorized is counted in selected and excluded from rendered denominators",
+    "failures_in_denominator": true,
+    "fixed_panel": {
+      "failure_rate_of_attempted": 0.0,
+      "failures": 0,
+      "failures_stay_in_denominator": true,
+      "rendered_attempted": 6,
+      "rendered_ok": 6,
+      "selected": 6,
+      "status": {
+        "failed": 0,
+        "ok": 6,
+        "skipped_unauthorized": 0,
+        "timeout": 0
+      },
+      "status_breakdown": {
+        "failed": 0,
+        "ok": 6,
+        "skipped_unauthorized": 0,
+        "timeout": 0
+      },
+      "unauthorized_skipped": 0
+    },
+    "period": null,
+    "rotating_by_origin": {
+      "random_control": {
+        "failure_rate_of_attempted": 0.0,
+        "failures": 0,
+        "failures_stay_in_denominator": true,
+        "rendered_attempted": 5,
+        "rendered_ok": 5,
+        "selected": 5,
+        "status": {
+          "failed": 0,
+          "ok": 5,
+          "skipped_unauthorized": 0,
+          "timeout": 0
+        },
+        "status_breakdown": {
+          "failed": 0,
+          "ok": 5,
+          "skipped_unauthorized": 0,
+          "timeout": 0
+        },
+        "unauthorized_skipped": 0
+      },
+      "triggered_css": {
+        "failure_rate_of_attempted": 0.125,
+        "failures": 2,
+        "failures_stay_in_denominator": true,
+        "rendered_attempted": 16,
+        "rendered_ok": 14,
+        "selected": 17,
+        "status": {
+          "failed": 1,
+          "ok": 14,
+          "skipped_unauthorized": 1,
+          "timeout": 1
+        },
+        "status_breakdown": {
+          "failed": 1,
+          "ok": 14,
+          "skipped_unauthorized": 1,
+          "timeout": 1
+        },
+        "unauthorized_skipped": 1
+      }
+    },
+    "rotating_new": {
+      "failure_rate_of_attempted": 0.0952,
+      "failures": 2,
+      "failures_stay_in_denominator": true,
+      "rendered_attempted": 21,
+      "rendered_ok": 19,
+      "selected": 22,
+      "status": {
+        "failed": 1,
+        "ok": 19,
+        "skipped_unauthorized": 1,
+        "timeout": 1
+      },
+      "status_breakdown": {
+        "failed": 1,
+        "ok": 19,
+        "skipped_unauthorized": 1,
+        "timeout": 1
+      },
+      "unauthorized_skipped": 1
+    },
+    "schema": "harness.taste.render.run/v1",
+    "separation_rule": "fixed_panel and rotating_new are reported side by side and never summed",
+    "unauthorized_counted": true
+  },
+  "bias": {
+    "bias": 0.4429,
+    "bias_ci": [
+      -0.0286,
+      0.7857
+    ],
+    "bias_digest": "8f9fc16f4fe30c0d",
+    "bootstrap": {
+      "confidence": 0.95,
+      "method": "percentile bootstrap stratified by sample_origin",
+      "resamples": 2000,
+      "seed": 20261224
+    },
+    "conclusion": "CSS-triggered glass rate 0.6429 exceeds random-control 0.2000 by 0.4429 > threshold 0.15: the CSS-triggered rate is biased upward and must not be reported as the population rate",
+    "flag": "biased_upward",
+    "note": "the CSS-triggered rate is never a population rate",
+    "period": "p1",
+    "population_estimate": "random_control",
+    "random_control": {
+      "glass": 1,
+      "glass_rate": 0.2,
+      "n": 5
+    },
+    "random_control_rate_ci": [
+      0.0,
+      0.6
+    ],
+    "random_control_rate_reported_as": "small_sample_population_estimate",
+    "schema": "harness.taste.render.bias/v1",
+    "threshold": 0.15,
+    "triggered": {
+      "glass": 9,
+      "glass_rate": 0.6429,
+      "n": 14
+    },
+    "triggered_rate_ci": [
+      0.3571,
+      0.8571
+    ],
+    "triggered_rate_reported_as": "biased_upward"
+  },
+  "cost": {
+    "budget_rule": "offline replay: 0 model calls, 0 tokens, $0, 0 network calls (T01 protocol budget.offline_replay)",
+    "captured_with": {
+      "browser": "chrome-headless-shell",
+      "browser_version": "Google Chrome for Testing 149.0.7827.55"
+    },
+    "cost_digest": "38ad0330c5290cb8",
+    "cost_usd": 0.0,
+    "model_calls": 0,
+    "network_calls": 0,
+    "pages": [
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3343,
+        "model_calls": 0,
+        "page_id": "fx-css-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 406,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3355,
+        "model_calls": 0,
+        "page_id": "fx-css-002",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 417,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3307,
+        "model_calls": 0,
+        "page_id": "fx-css-003",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 461,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3497,
+        "model_calls": 0,
+        "page_id": "fx-css-004",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 228,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3375,
+        "model_calls": 0,
+        "page_id": "fx-css-005",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 308,
+        "render_status": "ok",
+        "sample_kind": "fixed_panel",
+        "sample_origin": "fixed_panel",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3366,
+        "model_calls": 0,
+        "page_id": "fx-css-006",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 343,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3120,
+        "model_calls": 0,
+        "page_id": "fx-fail-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 840,
+        "render_status": "failed",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 0,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3942,
+        "model_calls": 0,
+        "page_id": "fx-full-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 835,
+        "render_status": "ok",
+        "sample_kind": "fixed_panel",
+        "sample_origin": "fixed_panel",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3946,
+        "model_calls": 0,
+        "page_id": "fx-full-002",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 365,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3329,
+        "model_calls": 0,
+        "page_id": "fx-glass-rand-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 477,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "random_control",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3747,
+        "model_calls": 0,
+        "page_id": "fx-modal-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 298,
+        "render_status": "ok",
+        "sample_kind": "fixed_panel",
+        "sample_origin": "fixed_panel",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3764,
+        "model_calls": 0,
+        "page_id": "fx-modal-002",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 375,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3745,
+        "model_calls": 0,
+        "page_id": "fx-modal-003",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 327,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "random_control",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3613,
+        "model_calls": 0,
+        "page_id": "fx-none-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 343,
+        "render_status": "ok",
+        "sample_kind": "fixed_panel",
+        "sample_origin": "fixed_panel",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3781,
+        "model_calls": 0,
+        "page_id": "fx-partial-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 383,
+        "render_status": "ok",
+        "sample_kind": "fixed_panel",
+        "sample_origin": "fixed_panel",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3908,
+        "model_calls": 0,
+        "page_id": "fx-partial-002",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 341,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3764,
+        "model_calls": 0,
+        "page_id": "fx-partial-003",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 361,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3951,
+        "model_calls": 0,
+        "page_id": "fx-rand-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 307,
+        "render_status": "ok",
+        "sample_kind": "fixed_panel",
+        "sample_origin": "fixed_panel",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3669,
+        "model_calls": 0,
+        "page_id": "fx-rand-002",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 334,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "random_control",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3625,
+        "model_calls": 0,
+        "page_id": "fx-rand-003",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 389,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "random_control",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3474,
+        "model_calls": 0,
+        "page_id": "fx-rand-004",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 379,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "random_control",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3140,
+        "model_calls": 0,
+        "page_id": "fx-timeout-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 30000,
+        "render_status": "timeout",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 0,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3785,
+        "model_calls": 0,
+        "page_id": "fx-tpl-001",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 361,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3789,
+        "model_calls": 0,
+        "page_id": "fx-tpl-002",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 393,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3785,
+        "model_calls": 0,
+        "page_id": "fx-tpl-003",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 373,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3789,
+        "model_calls": 0,
+        "page_id": "fx-tpl-004",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 408,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 3789,
+        "model_calls": 0,
+        "page_id": "fx-tpl-005",
+        "period": "p1",
+        "render_calls": 1,
+        "render_ms": 366,
+        "render_status": "ok",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 1024000,
+        "tokens": 0
+      },
+      {
+        "cost_usd": 0.0,
+        "html_bytes": 0,
+        "model_calls": 0,
+        "page_id": "fx-unauth-001",
+        "period": "p1",
+        "render_calls": 0,
+        "render_ms": 0,
+        "render_status": "skipped_unauthorized",
+        "sample_kind": "rotating_new",
+        "sample_origin": "triggered_css",
+        "screenshot_pixels": 0,
+        "tokens": 0
+      }
+    ],
+    "per_deduped_work": {
+      "cost_usd": 0.0,
+      "denominator": "distinct works after template dedup",
+      "html_bytes": 4652.29,
+      "model_calls": 0,
+      "render_ms": 1924.67,
+      "screenshot_pixels": 1219047.62,
+      "tokens": 0
+    },
+    "per_rendered_page": {
+      "cost_usd": 0.0,
+      "denominator": "rendered_attempted (ok + failed + timeout)",
+      "html_bytes": 3618.44,
+      "model_calls": 0,
+      "render_ms": 1496.96,
+      "screenshot_pixels": 948148.15,
+      "tokens": 0
+    },
+    "period": "p1",
+    "render_calls": 27,
+    "render_calls_note": "one local browser render attempt per authorized page (ok, failed or timeout); skipped_unauthorized is zero",
+    "schema": "harness.taste.render.cost/v1",
+    "synthetic": true,
+    "tokens": 0,
+    "totals": {
+      "deduped_works": 21,
+      "html_bytes": 97698,
+      "render_ms": 40418,
+      "rendered_attempted": 27,
+      "rendered_ok": 25,
+      "screenshot_pixels": 25600000
+    }
+  },
+  "dedup": {
+    "after": {
+      "any_glass_count": 9,
+      "any_glass_pct": 42.8571,
+      "css_only_not_rendered": {
+        "count": 6,
+        "pct": 28.5714
+      },
+      "full_page_glass": {
+        "count": 2,
+        "pct": 9.5238
+      },
+      "modal_local_glass": {
+        "count": 2,
+        "pct": 9.5238
+      },
+      "not_glass": {
+        "count": 6,
+        "pct": 28.5714
+      },
+      "partial_glass": {
+        "count": 5,
+        "pct": 23.8095
+      },
+      "total": 21
+    },
+    "before": {
+      "any_glass_count": 13,
+      "any_glass_pct": 52.0,
+      "css_only_not_rendered": {
+        "count": 6,
+        "pct": 24.0
+      },
+      "full_page_glass": {
+        "count": 2,
+        "pct": 8.0
+      },
+      "modal_local_glass": {
+        "count": 2,
+        "pct": 8.0
+      },
+      "not_glass": {
+        "count": 6,
+        "pct": 24.0
+      },
+      "partial_glass": {
+        "count": 9,
+        "pct": 36.0
+      },
+      "total": 25
+    },
+    "collapsed_pages": 4,
+    "dedup_digest": "ab474eda9b0580a1",
+    "denominator": "rendered_ok pages before; distinct works after",
+    "rule": "template_key = explicit template_id or sha256(DOM skeleton); dedup_key = work:<first page_id>; text (brand name) ignored",
+    "schema": "harness.taste.render.dedup/v1",
+    "template_families": [
+      {
+        "copy_count": 4,
+        "dedup_key": "work:fx-tpl-001",
+        "members": [
+          "fx-tpl-001",
+          "fx-tpl-002",
+          "fx-tpl-003",
+          "fx-tpl-004",
+          "fx-tpl-005"
+        ],
+        "pages_in_family": 5,
+        "probe_page_class": "partial_glass"
+      }
+    ],
+    "template_family_count": 1
+  },
+  "observations": [
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "bd46fff937b0c373",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "css_only_not_rendered",
+      "file_digest": "f2d48c3473e7aa43",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "61ca194ee199fc17",
+      "page_class": "css_only_not_rendered",
+      "page_id": "fx-css-001",
+      "page_version": "aa59c38ff0b8381f",
+      "parser_agreement": true,
+      "scenario": "css_only_display_none",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "portfolio",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 1,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "css_only_not_rendered",
+          "coverage": 0.0,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "display_none"
+          ],
+          "rect": {
+            "height": 0,
+            "width": 0,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 0.0,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": false,
+            "coverage": 0.0,
+            "layered": false,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "display_none",
+            "underlay_layers": 0,
+            "visible": false
+          },
+          "surface_id": "ghost",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "829c06e8fc086c81",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "css_only_not_rendered",
+      "file_digest": "f084e13098db5b11",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "d97eca255b2f710d",
+      "page_class": "css_only_not_rendered",
+      "page_id": "fx-css-002",
+      "page_version": "3ec83fd694db76b1",
+      "parser_agreement": true,
+      "scenario": "css_only_visibility_hidden",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "portfolio",
+        "region": "us",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 1,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "css_only_not_rendered",
+          "coverage": 0.1481,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "visibility_hidden"
+          ],
+          "rect": {
+            "height": 302,
+            "width": 502,
+            "x": 100,
+            "y": 100
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 62.26,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": false,
+            "coverage": 0.1481,
+            "layered": false,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "visibility_hidden",
+            "underlay_layers": 0,
+            "visible": false
+          },
+          "surface_id": "ghost",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "b0714987fe535a84",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "css_only_not_rendered",
+      "file_digest": "9861f86e63977d6c",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "8eeb6165aaf6483b",
+      "page_class": "css_only_not_rendered",
+      "page_id": "fx-css-003",
+      "page_version": "20beaeaca903032b",
+      "parser_agreement": true,
+      "scenario": "css_only_zero_size",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "docs",
+        "region": "global",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 1,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "css_only_not_rendered",
+          "coverage": 0.0,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "zero_size"
+          ],
+          "rect": {
+            "height": 0,
+            "width": 0,
+            "x": 100,
+            "y": 100
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 0.0,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": false,
+            "coverage": 0.0,
+            "layered": false,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "zero_size",
+            "underlay_layers": 0,
+            "visible": false
+          },
+          "surface_id": "ghost",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "a4e1a1da55f2baa4",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "css_only_not_rendered",
+      "file_digest": "814022ea481943da",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "523ae52763b01eb1",
+      "page_class": "css_only_not_rendered",
+      "page_id": "fx-css-004",
+      "page_version": "97ef1a4db3ad736d",
+      "parser_agreement": true,
+      "scenario": "css_only_behind_opaque",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "cn",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 1,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "css_only_not_rendered",
+          "coverage": 0.1481,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "occluded_by_opaque_overlay",
+            "occluded_by:cover"
+          ],
+          "rect": {
+            "height": 302,
+            "width": 502,
+            "x": 100,
+            "y": 100
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 0.0,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": false,
+            "coverage": 0.1481,
+            "layered": false,
+            "occluded": true,
+            "occluder": "cover",
+            "paint_status": "occluded",
+            "underlay_layers": 0,
+            "visible": false
+          },
+          "surface_id": "ghost",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "f117af3623ed2ed6",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "css_only_not_rendered",
+      "file_digest": "08b3a82d43e145d1",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "2045569fe23b124e",
+      "page_class": "css_only_not_rendered",
+      "page_id": "fx-css-005",
+      "page_version": "2c83ad5205478165",
+      "parser_agreement": true,
+      "scenario": "css_only_no_content_behind",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "docs",
+        "region": "us",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 1,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "css_only_not_rendered",
+          "coverage": 0.3618,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "no_visible_content_behind",
+            "translucency_not_visible"
+          ],
+          "rect": {
+            "height": 462,
+            "width": 802,
+            "x": 200,
+            "y": 150
+          },
+          "rendered": {
+            "alpha_delta": 7.76,
+            "alpha_visible": false,
+            "backdrop_stddev": 0.0,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": false,
+            "coverage": 0.3618,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 1,
+            "visible": true
+          },
+          "surface_id": "surface",
+          "tag": "main"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "920a7f1c8a444b3f",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "css_only_not_rendered",
+      "file_digest": "2d18e8d92ee6b44a",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "dc8b38c5a5d5c47d",
+      "page_class": "css_only_not_rendered",
+      "page_id": "fx-css-006",
+      "page_version": "c8e044f04b673654",
+      "parser_agreement": true,
+      "scenario": "css_only_opaque_background",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "ecommerce",
+        "region": "eu",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 1,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "css_only_not_rendered",
+          "coverage": 0.1481,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 1.0,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "backdrop_filter_not_visible",
+            "opaque_background_hides_blur"
+          ],
+          "rect": {
+            "height": 302,
+            "width": 502,
+            "x": 100,
+            "y": 100
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 62.26,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": true,
+            "coverage": 0.1481,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "ghost",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "39ca9eb3c7213205",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "full_page_glass",
+      "file_digest": "fdb46f26fec7ad52",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "0a410e4c70e2aa62",
+      "page_class": "full_page_glass",
+      "page_id": "fx-full-001",
+      "page_version": "763530929f0735f3",
+      "parser_agreement": true,
+      "scenario": "full_page_glass",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "portfolio",
+        "region": "us",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 1,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "full_page_glass",
+          "coverage": 1.0,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "coverage_at_least_60pct"
+          ],
+          "rect": {
+            "height": 802,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 79.95,
+            "alpha_visible": true,
+            "backdrop_stddev": 38.5,
+            "blur_changed_fraction": 0.9688,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 1.0,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "surface",
+          "tag": "main"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "fdb8000f9d4cb05f",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "full_page_glass",
+      "file_digest": "7adf750a988356fb",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "28b9777e3eecaed4",
+      "page_class": "full_page_glass",
+      "page_id": "fx-full-002",
+      "page_version": "e3321e6e4e614e28",
+      "parser_agreement": true,
+      "scenario": "full_page_glass",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 1,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "full_page_glass",
+          "coverage": 1.0,
+          "css_declared": {
+            "backdrop_filter": "blur(12px)",
+            "background_alpha": 0.22,
+            "blur_px": 12.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": null,
+            "saturation": false
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "coverage_at_least_60pct"
+          ],
+          "rect": {
+            "height": 802,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 69.21,
+            "alpha_visible": true,
+            "backdrop_stddev": 38.5,
+            "blur_changed_fraction": 0.9792,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 1.0,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "surface",
+          "tag": "main"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "8101251996c15057",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "6492913494e30dc1",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "ad425b05ce2b8de7",
+      "page_class": "partial_glass",
+      "page_id": "fx-glass-rand-001",
+      "page_version": "a00504f00116e31a",
+      "parser_agreement": true,
+      "scenario": "partial_cards_solo",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "us",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 1
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.0991,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 350,
+            "width": 290,
+            "x": 520,
+            "y": 180
+          },
+          "rendered": {
+            "alpha_delta": 82.64,
+            "alpha_visible": true,
+            "backdrop_stddev": 59.81,
+            "blur_changed_fraction": 0.9479,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.0991,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "c1",
+          "tag": "div"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "6bed612a665c9f96",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "modal_local_glass",
+      "file_digest": "0e91966fc1a87acd",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "b1c2a27143f61e55",
+      "page_class": "modal_local_glass",
+      "page_id": "fx-modal-001",
+      "page_version": "46be575ac1e65929",
+      "parser_agreement": true,
+      "scenario": "modal_local_glass",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "us",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 1,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "modal_local_glass",
+          "coverage": 0.1987,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": true,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "modal_dialog_small_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 550,
+            "x": 390,
+            "y": 240
+          },
+          "rendered": {
+            "alpha_delta": 171.64,
+            "alpha_visible": true,
+            "backdrop_stddev": 22.58,
+            "blur_changed_fraction": 1.0,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1987,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 5,
+            "visible": true
+          },
+          "surface_id": "dialog",
+          "tag": "div"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "578a40ec29ef7f93",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "modal_local_glass",
+      "file_digest": "cd1d70627bacab45",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "a5b858b2339b27e4",
+      "page_class": "modal_local_glass",
+      "page_id": "fx-modal-002",
+      "page_version": "509ea7eb6678de69",
+      "parser_agreement": true,
+      "scenario": "modal_local_glass",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 1,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "modal_local_glass",
+          "coverage": 0.2323,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": true,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "modal_dialog_small_coverage"
+          ],
+          "rect": {
+            "height": 390,
+            "width": 610,
+            "x": 360,
+            "y": 230
+          },
+          "rendered": {
+            "alpha_delta": 171.36,
+            "alpha_visible": true,
+            "backdrop_stddev": 20.43,
+            "blur_changed_fraction": 1.0,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.2323,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 5,
+            "visible": true
+          },
+          "surface_id": "dialog",
+          "tag": "div"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "2c28039b7e2b8c7e",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "not_glass",
+      "file_digest": "cdd1405a0ce4e729",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "9f6a6eb9609121c0",
+      "page_class": "not_glass",
+      "page_id": "fx-modal-003",
+      "page_version": "b09380b545c1967e",
+      "parser_agreement": true,
+      "scenario": "modal_not_glass",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "ecommerce",
+        "region": "us",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 1,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "not_glass",
+          "coverage": 0.1969,
+          "css_declared": {
+            "backdrop_filter": "none",
+            "background_alpha": 1.0,
+            "blur_px": 0.0,
+            "border_highlight": false,
+            "layers": 1,
+            "saturate": null,
+            "saturation": false
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": true,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "no_glass_css_declared"
+          ],
+          "rect": {
+            "height": 368,
+            "width": 548,
+            "x": 390,
+            "y": 240
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 22.32,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": true,
+            "coverage": 0.1969,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 5,
+            "visible": true
+          },
+          "surface_id": "dialog",
+          "tag": "div"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "fe418b22e3dcbd28",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "not_glass",
+      "file_digest": "b36b18d058cd70a2",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "13fbf9b7d2b5b841",
+      "page_class": "not_glass",
+      "page_id": "fx-none-001",
+      "page_version": "149d51bde55b1568",
+      "parser_agreement": true,
+      "scenario": "not_glass_plain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "da4f7f813654719f",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "7c09efb15d6b710e",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "45ed2a4e40b1a3e1",
+      "page_class": "partial_glass",
+      "page_id": "fx-partial-001",
+      "page_version": "1cf20d2a25b3fb4e",
+      "parser_agreement": true,
+      "scenario": "partial_navbar",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 1
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.0925,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 74,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 79.41,
+            "alpha_visible": true,
+            "backdrop_stddev": 33.58,
+            "blur_changed_fraction": 0.9688,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.0925,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "nav",
+          "tag": "header"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "9d8cbd6a2151c1b6",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "d3a9330b2a64774e",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "1be728f4ff05190a",
+      "page_class": "partial_glass",
+      "page_id": "fx-partial-002",
+      "page_version": "08e0dbf59c9136d0",
+      "parser_agreement": true,
+      "scenario": "partial_cards_two_glass",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "ecommerce",
+        "region": "cn",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 1,
+        "partial_glass": 2
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.112,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 310,
+            "width": 370,
+            "x": 80,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 84.32,
+            "alpha_visible": true,
+            "backdrop_stddev": 53.28,
+            "blur_changed_fraction": 0.9375,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.112,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "c1",
+          "tag": "div"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.112,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 310,
+            "width": 370,
+            "x": 480,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 90.77,
+            "alpha_visible": true,
+            "backdrop_stddev": 68.44,
+            "blur_changed_fraction": 0.9688,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.112,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "c2",
+          "tag": "div"
+        },
+        {
+          "classification": "not_glass",
+          "coverage": 0.1107,
+          "css_declared": {
+            "backdrop_filter": "none",
+            "background_alpha": 1.0,
+            "blur_px": 0.0,
+            "border_highlight": false,
+            "layers": 1,
+            "saturate": null,
+            "saturation": false
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "no_glass_css_declared"
+          ],
+          "rect": {
+            "height": 308,
+            "width": 368,
+            "x": 880,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 23.95,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": true,
+            "coverage": 0.1107,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "c3",
+          "tag": "div"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "eeff830156bb2d11",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "7467a2f9e17a116d",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "7c02284206200264",
+      "page_class": "partial_glass",
+      "page_id": "fx-partial-003",
+      "page_version": "f4148911a5b05e9c",
+      "parser_agreement": true,
+      "scenario": "partial_cards_panel",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "docs",
+        "region": "us",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 2
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.1321,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 330,
+            "width": 410,
+            "x": 80,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 93.19,
+            "alpha_visible": true,
+            "backdrop_stddev": 57.61,
+            "blur_changed_fraction": 0.9167,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1321,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "c1",
+          "tag": "div"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.1539,
+          "css_declared": {
+            "backdrop_filter": "blur(12px)",
+            "background_alpha": 0.22,
+            "blur_px": 12.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": null,
+            "saturation": false
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 522,
+            "width": 302,
+            "x": 900,
+            "y": 120
+          },
+          "rendered": {
+            "alpha_delta": 62.91,
+            "alpha_visible": true,
+            "backdrop_stddev": 29.64,
+            "blur_changed_fraction": 0.9583,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1539,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "side",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "f48847b9cb61e1fa",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "not_glass",
+      "file_digest": "221a7eb0c6507cb0",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "b0a8ad6a488e1437",
+      "page_class": "not_glass",
+      "page_id": "fx-rand-001",
+      "page_version": "ab93c5607070d41b",
+      "parser_agreement": true,
+      "scenario": "not_glass_plain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "docs",
+        "region": "cn",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "c8ba20a05ef0960c",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "not_glass",
+      "file_digest": "8ea168a4c51096c3",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "5ff4d46766625b6c",
+      "page_class": "not_glass",
+      "page_id": "fx-rand-002",
+      "page_version": "1818efb83239b6e8",
+      "parser_agreement": true,
+      "scenario": "not_glass_pastel_cards",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "ecommerce",
+        "region": "us",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 3,
+        "partial_glass": 0
+      },
+      "surfaces": [
+        {
+          "classification": "not_glass",
+          "coverage": 0.0979,
+          "css_declared": {
+            "backdrop_filter": "none",
+            "background_alpha": 1.0,
+            "blur_px": 0.0,
+            "border_highlight": false,
+            "layers": 1,
+            "saturate": null,
+            "saturation": false
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "no_glass_css_declared"
+          ],
+          "rect": {
+            "height": 288,
+            "width": 348,
+            "x": 80,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 48.17,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": true,
+            "coverage": 0.0979,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "p1",
+          "tag": "div"
+        },
+        {
+          "classification": "not_glass",
+          "coverage": 0.0979,
+          "css_declared": {
+            "backdrop_filter": "none",
+            "background_alpha": 1.0,
+            "blur_px": 0.0,
+            "border_highlight": false,
+            "layers": 1,
+            "saturate": null,
+            "saturation": false
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "no_glass_css_declared"
+          ],
+          "rect": {
+            "height": 288,
+            "width": 348,
+            "x": 480,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 69.33,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": true,
+            "coverage": 0.0979,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "p2",
+          "tag": "div"
+        },
+        {
+          "classification": "not_glass",
+          "coverage": 0.0979,
+          "css_declared": {
+            "backdrop_filter": "none",
+            "background_alpha": 1.0,
+            "blur_px": 0.0,
+            "border_highlight": false,
+            "layers": 1,
+            "saturate": null,
+            "saturation": false
+          },
+          "glassmorphism_rendered": false,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "no_glass_css_declared"
+          ],
+          "rect": {
+            "height": 288,
+            "width": 348,
+            "x": 880,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 0.0,
+            "alpha_visible": false,
+            "backdrop_stddev": 22.1,
+            "blur_changed_fraction": 0.0,
+            "blur_visible": false,
+            "content_behind": true,
+            "coverage": 0.0979,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "p3",
+          "tag": "div"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "1ff9939f84a2aedd",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "not_glass",
+      "file_digest": "b92f3753d8a2ffc1",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "cf0db2ab928509e5",
+      "page_class": "not_glass",
+      "page_id": "fx-rand-003",
+      "page_version": "31a7c75a533ed579",
+      "parser_agreement": true,
+      "scenario": "not_glass_plain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "docs",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "b5bcc480cebec0e4",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "not_glass",
+      "file_digest": "fc29b0c5c5aac064",
+      "glassmorphism_rendered": false,
+      "liquid_glass_rendered": false,
+      "observation_digest": "6e46dd19fefb2950",
+      "page_class": "not_glass",
+      "page_id": "fx-rand-004",
+      "page_version": "3e9596422746f89b",
+      "parser_agreement": true,
+      "scenario": "not_glass_plain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "us",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 0
+      },
+      "surfaces": [],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "d443a4c94fb4e99a",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "21f0888785a59efd",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "974e29c0478598a9",
+      "page_class": "partial_glass",
+      "page_id": "fx-tpl-001",
+      "page_version": "169ee13cadc12db0",
+      "parser_agreement": true,
+      "scenario": "template_multi_domain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 3
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.0825,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 66,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 79.49,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.43,
+            "blur_changed_fraction": 0.9792,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.0825,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "nav",
+          "tag": "header"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.2204,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 610,
+            "x": 140,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 91.67,
+            "alpha_visible": true,
+            "backdrop_stddev": 51.53,
+            "blur_changed_fraction": 0.8958,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.2204,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "hero",
+          "tag": "main"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.1554,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 430,
+            "x": 760,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 75.06,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.86,
+            "blur_changed_fraction": 1.0,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1554,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "side",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "290fe922330aacbf",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "b2afd18ff9632463",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "19400b9ce2bbf413",
+      "page_class": "partial_glass",
+      "page_id": "fx-tpl-002",
+      "page_version": "19e879d56b9b95a6",
+      "parser_agreement": true,
+      "scenario": "template_multi_domain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 3
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.0825,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 66,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 79.49,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.43,
+            "blur_changed_fraction": 0.9792,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.0825,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "nav",
+          "tag": "header"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.2204,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 610,
+            "x": 140,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 89.2,
+            "alpha_visible": true,
+            "backdrop_stddev": 51.53,
+            "blur_changed_fraction": 0.8958,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.2204,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "hero",
+          "tag": "main"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.1554,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 430,
+            "x": 760,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 75.06,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.86,
+            "blur_changed_fraction": 1.0,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1554,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "side",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "7a284832f3d74224",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "71a81d255d6b4101",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "5e4bd1b04fdddc4a",
+      "page_class": "partial_glass",
+      "page_id": "fx-tpl-003",
+      "page_version": "ed9a47698ed646ca",
+      "parser_agreement": true,
+      "scenario": "template_multi_domain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "us",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 3
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.0825,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 66,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 80.36,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.43,
+            "blur_changed_fraction": 0.9896,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.0825,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "nav",
+          "tag": "header"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.2204,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 610,
+            "x": 140,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 91.97,
+            "alpha_visible": true,
+            "backdrop_stddev": 51.53,
+            "blur_changed_fraction": 0.9062,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.2204,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "hero",
+          "tag": "main"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.1554,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 430,
+            "x": 760,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 75.06,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.86,
+            "blur_changed_fraction": 1.0,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1554,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "side",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "ea5c1bd6b9dd8ad1",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "44d6a504379ddb6f",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "3450f4d85b038502",
+      "page_class": "partial_glass",
+      "page_id": "fx-tpl-004",
+      "page_version": "6e9a92b5d0969924",
+      "parser_agreement": true,
+      "scenario": "template_multi_domain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "eu",
+        "site_age": "old"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 3
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.0825,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 66,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 79.49,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.43,
+            "blur_changed_fraction": 0.9792,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.0825,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "nav",
+          "tag": "header"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.2204,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 610,
+            "x": 140,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 89.16,
+            "alpha_visible": true,
+            "backdrop_stddev": 51.53,
+            "blur_changed_fraction": 0.875,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.2204,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "hero",
+          "tag": "main"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.1554,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 430,
+            "x": 760,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 75.06,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.86,
+            "blur_changed_fraction": 1.0,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1554,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "side",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    },
+    {
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "a39301e2e305ad5b",
+      "descriptor_source": "real_headless_chrome",
+      "expected_class": "partial_glass",
+      "file_digest": "b9ad09007474c442",
+      "glassmorphism_rendered": true,
+      "liquid_glass_rendered": false,
+      "observation_digest": "e93a90b7994986d8",
+      "page_class": "partial_glass",
+      "page_id": "fx-tpl-005",
+      "page_version": "3028be7077c4d7f3",
+      "parser_agreement": true,
+      "scenario": "template_multi_domain",
+      "schema": "harness.taste.render.observation/v1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "new"
+      },
+      "surface_counts": {
+        "css_only_not_rendered": 0,
+        "full_page_glass": 0,
+        "modal_local_glass": 0,
+        "not_glass": 0,
+        "partial_glass": 3
+      },
+      "surfaces": [
+        {
+          "classification": "partial_glass",
+          "coverage": 0.0825,
+          "css_declared": {
+            "backdrop_filter": "blur(18px) saturate(180%)",
+            "background_alpha": 0.18,
+            "blur_px": 18.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.8,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 66,
+            "width": 1282,
+            "x": 0,
+            "y": 0
+          },
+          "rendered": {
+            "alpha_delta": 79.49,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.43,
+            "blur_changed_fraction": 0.9792,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.0825,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "nav",
+          "tag": "header"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.2204,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 610,
+            "x": 140,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 90.68,
+            "alpha_visible": true,
+            "backdrop_stddev": 51.53,
+            "blur_changed_fraction": 0.8854,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.2204,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 4,
+            "visible": true
+          },
+          "surface_id": "hero",
+          "tag": "main"
+        },
+        {
+          "classification": "partial_glass",
+          "coverage": 0.1554,
+          "css_declared": {
+            "backdrop_filter": "blur(20px) saturate(160%)",
+            "background_alpha": 0.16,
+            "blur_px": 20.0,
+            "border_highlight": true,
+            "layers": 1,
+            "saturate": 1.6,
+            "saturation": true
+          },
+          "glassmorphism_rendered": true,
+          "modal_context": false,
+          "parser_agreement": true,
+          "parser_disagreements": [],
+          "reason_codes": [
+            "blur_rendered_and_translucent_over_content",
+            "local_surface_below_60pct_coverage"
+          ],
+          "rect": {
+            "height": 370,
+            "width": 430,
+            "x": 760,
+            "y": 140
+          },
+          "rendered": {
+            "alpha_delta": 75.06,
+            "alpha_visible": true,
+            "backdrop_stddev": 28.86,
+            "blur_changed_fraction": 1.0,
+            "blur_visible": true,
+            "content_behind": true,
+            "coverage": 0.1554,
+            "layered": true,
+            "occluded": false,
+            "occluder": null,
+            "paint_status": "painted",
+            "underlay_layers": 3,
+            "visible": true
+          },
+          "surface_id": "side",
+          "tag": "aside"
+        }
+      ],
+      "synthetic": true,
+      "thresholds": {
+        "alpha_delta_min": 10.0,
+        "backdrop_stddev_min": 3.0,
+        "blur_changed_min": 0.25,
+        "full_page_coverage": 0.6,
+        "glass_surface_min_visible": 1,
+        "modal_max_coverage": 0.6,
+        "occluded_fraction": 0.95
+      },
+      "viewport": {
+        "dpr": 1,
+        "height": 800,
+        "width": 1280
+      }
+    }
+  ],
+  "pages": [
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "bd46fff937b0c373",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3343,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-css-001",
+      "page_version": "aa59c38ff0b8381f",
+      "period": "p1",
+      "probe_page_class": "css_only_not_rendered",
+      "render_ms": 406,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-009",
+      "strata": {
+        "category": "portfolio",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "5fd21e07eea6f820"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "829c06e8fc086c81",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3355,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-css-002",
+      "page_version": "3ec83fd694db76b1",
+      "period": "p1",
+      "probe_page_class": "css_only_not_rendered",
+      "render_ms": 417,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-010",
+      "strata": {
+        "category": "portfolio",
+        "region": "us",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "0066e24cd6982c2c"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "b0714987fe535a84",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3307,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-css-003",
+      "page_version": "20beaeaca903032b",
+      "period": "p1",
+      "probe_page_class": "css_only_not_rendered",
+      "render_ms": 461,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-011",
+      "strata": {
+        "category": "docs",
+        "region": "global",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "d31b07f1971e14ee"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "a4e1a1da55f2baa4",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3497,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-css-004",
+      "page_version": "97ef1a4db3ad736d",
+      "period": "p1",
+      "probe_page_class": "css_only_not_rendered",
+      "render_ms": 228,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-012",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "cn",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "aa753b8a3311e0bb"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "f117af3623ed2ed6",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3375,
+      "inclusion_weight": 1.0,
+      "page_id": "fx-css-005",
+      "page_version": "2c83ad5205478165",
+      "period": "p1",
+      "probe_page_class": "css_only_not_rendered",
+      "render_ms": 308,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "fixed_panel",
+      "sample_origin": "fixed_panel",
+      "sampling_probability": 1.0,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-013",
+      "strata": {
+        "category": "docs",
+        "region": "us",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "a3e9c264c9e125dc"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "920a7f1c8a444b3f",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3366,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-css-006",
+      "page_version": "c8e044f04b673654",
+      "period": "p1",
+      "probe_page_class": "css_only_not_rendered",
+      "render_ms": 343,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-014",
+      "strata": {
+        "category": "ecommerce",
+        "region": "eu",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "d06211c5c2ddf6bb"
+    },
+    {
+      "authorized": true,
+      "captured_with": null,
+      "descriptor_digest": null,
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": "synthetic_navigation_error",
+      "html_bytes": 3120,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-fail-001",
+      "page_version": "75fbf998ad55b479",
+      "period": "p1",
+      "probe_page_class": null,
+      "render_ms": 840,
+      "render_status": "failed",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 0,
+      "site_id": "site-018",
+      "strata": {
+        "category": "ecommerce",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "ed7331e85f5c6b4b"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "39ca9eb3c7213205",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3942,
+      "inclusion_weight": 1.0,
+      "page_id": "fx-full-001",
+      "page_version": "763530929f0735f3",
+      "period": "p1",
+      "probe_page_class": "full_page_glass",
+      "render_ms": 835,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "fixed_panel",
+      "sample_origin": "fixed_panel",
+      "sampling_probability": 1.0,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-001",
+      "strata": {
+        "category": "portfolio",
+        "region": "us",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "77ff0bb5cfa4decd"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "fdb8000f9d4cb05f",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3946,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-full-002",
+      "page_version": "e3321e6e4e614e28",
+      "period": "p1",
+      "probe_page_class": "full_page_glass",
+      "render_ms": 365,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-002",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "ef5c38314fe420bf"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "8101251996c15057",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3329,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-glass-rand-001",
+      "page_version": "a00504f00116e31a",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 477,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "random_control",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-022",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "us",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "1dea39ea7c4880c2"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "6bed612a665c9f96",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3747,
+      "inclusion_weight": 1.0,
+      "page_id": "fx-modal-001",
+      "page_version": "46be575ac1e65929",
+      "period": "p1",
+      "probe_page_class": "modal_local_glass",
+      "render_ms": 298,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "fixed_panel",
+      "sample_origin": "fixed_panel",
+      "sampling_probability": 1.0,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-006",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "us",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "23e489b95d91368c"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "578a40ec29ef7f93",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3764,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-modal-002",
+      "page_version": "509ea7eb6678de69",
+      "period": "p1",
+      "probe_page_class": "modal_local_glass",
+      "render_ms": 375,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-007",
+      "strata": {
+        "category": "booking_travel",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "34fdb6f932414a8f"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "2c28039b7e2b8c7e",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3745,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-modal-003",
+      "page_version": "b09380b545c1967e",
+      "period": "p1",
+      "probe_page_class": "not_glass",
+      "render_ms": 327,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "random_control",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-008",
+      "strata": {
+        "category": "ecommerce",
+        "region": "us",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "ebe03c3788b46a05"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "fe418b22e3dcbd28",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3613,
+      "inclusion_weight": 1.0,
+      "page_id": "fx-none-001",
+      "page_version": "149d51bde55b1568",
+      "period": "p1",
+      "probe_page_class": "not_glass",
+      "render_ms": 343,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "fixed_panel",
+      "sample_origin": "fixed_panel",
+      "sampling_probability": 1.0,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-015",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "3513c09a02c811fd"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "da4f7f813654719f",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3781,
+      "inclusion_weight": 1.0,
+      "page_id": "fx-partial-001",
+      "page_version": "1cf20d2a25b3fb4e",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 383,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "fixed_panel",
+      "sample_origin": "fixed_panel",
+      "sampling_probability": 1.0,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-003",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "b8684e7e3f932a34"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "9d8cbd6a2151c1b6",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3908,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-partial-002",
+      "page_version": "08e0dbf59c9136d0",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 341,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-004",
+      "strata": {
+        "category": "ecommerce",
+        "region": "cn",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "6cbb21453c0e67c1"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "eeff830156bb2d11",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3764,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-partial-003",
+      "page_version": "f4148911a5b05e9c",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 361,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-005",
+      "strata": {
+        "category": "docs",
+        "region": "us",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "339a0078282a3374"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "f48847b9cb61e1fa",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3951,
+      "inclusion_weight": 1.0,
+      "page_id": "fx-rand-001",
+      "page_version": "ab93c5607070d41b",
+      "period": "p1",
+      "probe_page_class": "not_glass",
+      "render_ms": 307,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "fixed_panel",
+      "sample_origin": "fixed_panel",
+      "sampling_probability": 1.0,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-020",
+      "strata": {
+        "category": "docs",
+        "region": "cn",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "71db33654b18555f"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "c8ba20a05ef0960c",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3669,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-rand-002",
+      "page_version": "1818efb83239b6e8",
+      "period": "p1",
+      "probe_page_class": "not_glass",
+      "render_ms": 334,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "random_control",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-021",
+      "strata": {
+        "category": "ecommerce",
+        "region": "us",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "0187b4f2b517a453"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "1ff9939f84a2aedd",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3625,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-rand-003",
+      "page_version": "31a7c75a533ed579",
+      "period": "p1",
+      "probe_page_class": "not_glass",
+      "render_ms": 389,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "random_control",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-028",
+      "strata": {
+        "category": "docs",
+        "region": "eu",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "url_digest": "adc9be2cf0f9730e"
+    },
+    {
+      "authorized": true,
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "b5bcc480cebec0e4",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3474,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-rand-004",
+      "page_version": "3e9596422746f89b",
+      "period": "p1",
+      "probe_page_class": "not_glass",
+      "render_ms": 379,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "random_control",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "site-029",
+      "strata": {
+        "category": "booking_travel",
+        "region": "us",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "94a91952b8ddc1de"
+    },
+    {
+      "authorized": true,
+      "captured_with": null,
+      "descriptor_digest": null,
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": "synthetic_render_timeout_30000ms",
+      "html_bytes": 3140,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-timeout-001",
+      "page_version": "55925f4291c7c9fe",
+      "period": "p1",
+      "probe_page_class": null,
+      "render_ms": 30000,
+      "render_status": "timeout",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 0,
+      "site_id": "site-019",
+      "strata": {
+        "category": "docs",
+        "region": "cn",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "7ec298e830664256"
+    },
+    {
+      "authorized": true,
+      "brand_placeholder": "Tideway",
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "d443a4c94fb4e99a",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3785,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-tpl-001",
+      "page_version": "169ee13cadc12db0",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 361,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "tpl-site-0",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "template_id": "tpl-booking-001",
+      "url_digest": "cd51acf4630f4b3f"
+    },
+    {
+      "authorized": true,
+      "brand_placeholder": "Wavelane",
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "290fe922330aacbf",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3789,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-tpl-002",
+      "page_version": "19e879d56b9b95a6",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 393,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "tpl-site-1",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "template_id": "tpl-booking-001",
+      "url_digest": "d95072e3a363869f"
+    },
+    {
+      "authorized": true,
+      "brand_placeholder": "Driftly",
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "7a284832f3d74224",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3785,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-tpl-003",
+      "page_version": "ed9a47698ed646ca",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 373,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "tpl-site-2",
+      "strata": {
+        "category": "booking_travel",
+        "region": "us",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "template_id": "tpl-booking-001",
+      "url_digest": "10a68ee50b175230"
+    },
+    {
+      "authorized": true,
+      "brand_placeholder": "Coastora",
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "ea5c1bd6b9dd8ad1",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3789,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-tpl-004",
+      "page_version": "6e9a92b5d0969924",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 408,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "tpl-site-3",
+      "strata": {
+        "category": "booking_travel",
+        "region": "eu",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "template_id": "tpl-booking-001",
+      "url_digest": "003928d0c36d5aa1"
+    },
+    {
+      "authorized": true,
+      "brand_placeholder": "Surfline",
+      "captured_with": {
+        "browser": "chrome-headless-shell",
+        "browser_version": "Google Chrome for Testing 149.0.7827.55"
+      },
+      "descriptor_digest": "a39301e2e305ad5b",
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": null,
+      "html_bytes": 3789,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-tpl-005",
+      "page_version": "3028be7077c4d7f3",
+      "period": "p1",
+      "probe_page_class": "partial_glass",
+      "render_ms": 366,
+      "render_status": "ok",
+      "rendered_at": "2026-12-24T13:00:00Z",
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 1024000,
+      "site_id": "tpl-site-4",
+      "strata": {
+        "category": "booking_travel",
+        "region": "global",
+        "site_age": "new"
+      },
+      "synthetic": true,
+      "template_id": "tpl-booking-001",
+      "url_digest": "63445cacacdc78c0"
+    },
+    {
+      "authorized": false,
+      "device": {
+        "dpr": 1,
+        "height": 800,
+        "name": "desktop-1280x800-dpr1",
+        "user_agent": "harness-render-probe/1 (synthetic fixture; no network)",
+        "width": 1280
+      },
+      "failure_reason": "authorization_not_granted",
+      "html_bytes": 0,
+      "inclusion_weight": 10.0,
+      "page_id": "fx-unauth-001",
+      "page_version": "763530929f0735f3",
+      "period": "p1",
+      "probe_page_class": null,
+      "render_ms": 0,
+      "render_status": "skipped_unauthorized",
+      "rendered_at": null,
+      "sample_kind": "rotating_new",
+      "sample_origin": "triggered_css",
+      "sampling_probability": 0.1,
+      "schema": "harness.taste.render.page_record/v1",
+      "screenshot_pixels": 0,
+      "site_id": "site-017",
+      "strata": {
+        "category": "saas_dashboard",
+        "region": "cn",
+        "site_age": "old"
+      },
+      "synthetic": true,
+      "url_digest": "52e0ce0bbf9ba3fa"
+    }
+  ],
+  "period": "p1",
+  "run_digest": "efd485903d78bf69",
+  "summary": {
+    "after": {
+      "css_only_not_rendered": 6,
+      "full_page_glass": 2,
+      "modal_local_glass": 2,
+      "not_glass": 6,
+      "partial_glass": 5,
+      "total": 21
+    },
+    "collapsed_pages": 4,
+    "counts": {
+      "css_only_not_rendered": 6,
+      "full_page_glass": 2,
+      "modal_local_glass": 2,
+      "not_glass": 6,
+      "partial_glass": 9
+    },
+    "failures": 2,
+    "rendered_attempted": 27,
+    "rendered_ok": 25,
+    "selected": 28,
+    "unauthorized_skipped": 1,
+    "works": 21
+  }
+}

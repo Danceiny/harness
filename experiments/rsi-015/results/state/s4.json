@@ -81,6 +81,7 @@
       },
       "budget": {
         "caps_absent": false,
+        "reconcile_error": "",
         "token_cap": 60000,
         "cost_ceiling_micro": 600000,
         "capped": true,
@@ -88,7 +89,11 @@
         "committed_cost_micro": 132000
       },
       "mapping_gaps": [],
-      "timing_error": ""
+      "timing_error": "",
+      "timing_cases_declared": [
+        "Q-edb47abb",
+        "Q-f03f9710"
+      ]
     },
     "warnings": [],
     "detail": "cand_rsi015_a_doc_fix=already_started, cand_rsi015_b_explore=already_started"

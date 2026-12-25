@@ -1242,6 +1242,19 @@ fn command(
             values = inner;
             continue;
         }
+        if name == "harness" {
+            // `harness prove -- command` and the like run the command, and are themselves an act of harness's.
+            let runs = rest.iter().position(|word| word == "--").filter(|at| {
+                let words: Vec<&str> = rest[..*at].iter().map(String::as_str).collect();
+                words.contains(&"prove")
+                    || words.windows(2).any(|two| matches!(two, ["secret" | "resource" | "queue", "run"]))
+            });
+            if let Some(at) = runs.filter(|at| at + 1 < rest.len()) {
+                emit(values.clone(), &program, &env, &redirects, &stdin, &inputs, scope, out, &mut made);
+                values = rest[at + 1..].to_vec();
+                continue;
+            }
+        }
         if values.len() > 2 && RUNNERS.contains(&(name.as_str(), values[1].as_str())) {
             let mut inner = values[2..].to_vec();
             inner = match inner.iter().position(|word| word == "--") {
@@ -1322,6 +1335,8 @@ fn command(
                     nested(&stdin, Some(&host), scope, out, depth);
                 }
             }
+        } else if name == "layerfs" && rest.len() > 3 && rest[0] == "workspace" && rest[1] == "exec" {
+            workspace_script(&rest[2..], scope, out, depth);
         } else if name == "kubectl"
             && rest.iter().any(|word| word == "exec")
             && rest.iter().any(|word| word == "--")
@@ -1387,6 +1402,41 @@ fn command(
         return made;
     }
     made
+}
+
+/// `layerfs workspace exec <workspace> <command> [--cwd D]`: read as if run in the Workspace's folder in a
+/// Sandbox. This computer has no such folder, so nothing is looked up in the session's own by mistake.
+fn workspace_script(rest: &[String], scope: &Scope, out: &mut Vec<Segment>, depth: usize) {
+    let (mut named, mut folder, mut index) = (Vec::new(), String::new(), 0usize);
+    while index < rest.len() {
+        let word = rest[index].as_str();
+        match word {
+            "--cwd" | "--env" | "--caller" | "--with" => {
+                index += 1;
+                if word == "--cwd" {
+                    folder = rest.get(index).cloned().unwrap_or_default();
+                }
+            }
+            _ if word.starts_with("--cwd=") => folder = word["--cwd=".len()..].to_string(),
+            _ if word.starts_with("--") => {}
+            _ => named.push(word),
+        }
+        index += 1;
+    }
+    let (Some(workspace), Some(script)) = (named.first(), named.get(1)) else {
+        return;
+    };
+    if depth >= MAX_DEPTH || script.trim().is_empty() {
+        return;
+    }
+    let name = workspace.rsplit(':').next().unwrap_or("");
+    let mut inner = scope.child(None);
+    inner.cwd = normpath(&format!(
+        "{}/{name}/{}",
+        crate::layerfs::WORKSPACES,
+        folder.trim_start_matches('/')
+    ));
+    read_str(script, &mut inner, out, depth + 1);
 }
 
 /// The script of ``sh -c SCRIPT`` (flags may be bundled, as in ``bash -lc``), else empty.

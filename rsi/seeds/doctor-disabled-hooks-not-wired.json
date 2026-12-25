@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "doctor-disabled-hooks-not-wired",
+  "start_sha": "3ffb0f989429f8ad15c7cbe8d205b11fa305390c",
+  "task": {
+    "title": "`doctor` calls Claude Code wired in while its hooks are switched off",
+    "description": "Claude Code reads a setting that silences every hook it has. When that setting is on, the hooks harness wrote are on disk but never run, so nothing harness relies on happens in a session. `harness doctor` warns about the setting and, in the same report, still reports Claude Code as a healthy wired-in tool, so the report contradicts itself and a reader who scans the healthy lines sees nothing wrong. A tool whose hooks cannot run is not wired in: the warning should stand alone for as long as the setting is on, and the healthy line should come back once it is off again."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME, HARNESS_HOME and CLAUDE_CONFIG_DIR in a scratch directory; no real agent-tool settings are read or written."
+  }
+}

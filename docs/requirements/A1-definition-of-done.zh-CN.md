@@ -27,7 +27,7 @@
 | 来源 | 验收项 | 谁能改 |
 |---|---|---|
 | 通用 | `acceptance`、`inbox`、`approvals`、`handoff`、`verify`、`committed`、`pushed`、`leases` | 人，在 `[dod] disable` 里按项目关闭；不能只为一个任务关 |
-| 通用，涉及时才出现 | `checks`（改动放松了对自己的验证）、`owners`（跨了两个归属方）、`escalation`（根因在更高一层） | 同上 |
+| 通用，涉及时才出现 | `checks`（改动放松了对自己的验证）、`owners`（跨了两个归属方）、`chain`（改了已声明请求路径上的代码）、`escalation`（根因在更高一层） | 同上 |
 | 项目 | 带命令的 `[[dod.item]]`，可以限定路径 | 收紧立即生效，放松要等人同意 |
 | 任务 | 用 `harness task new --dod` 或 `harness dod add` 建的 `D1`、`D2` 等 | Agent 可以改，但要留痕：删除或豁免必须写理由，关闭时会列出来 |
 

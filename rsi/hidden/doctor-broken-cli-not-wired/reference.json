@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "doctor-broken-cli-not-wired",
+  "repo": "Danceiny/harness",
+  "pr": 177,
+  "group": "doctor-broken-cli",
+  "problem": "doctor-reports-an-unusable-cli-as-wired-in",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "9ee8013278ba504fdd57cc728c58c75d5c8ea060",
+  "merge_sha": "9ee8013278ba504fdd57cc728c58c75d5c8ea060",
+  "fix_commits": [
+    "71a63fe7b3335c0b8015a5f5f4ab97cc7d3dbc5d"
+  ],
+  "base_tree": "716c53e4258d49818f2fb12e610b35c7ff4deb8e",
+  "fix_tree": "b6999e05f454eca09c6b8c2d1afd340b9021efd8",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "a tool found only as a directory whose program is gone is reported as unable to start",
+      "before its hooks are written no line about it claims it is wired in",
+      "before its hooks are written no line about it carries the healthy marker",
+      "after its hooks are written no line about it claims it is wired in",
+      "after its hooks are written no line about it carries the healthy marker",
+      "the hooks are written all the same, so the integration itself is unchanged"
+    ]
+  }
+}

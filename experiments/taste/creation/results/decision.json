@@ -1,0 +1,49 @@
+{
+  "auto_adopt": false,
+  "decision": "keep_plain_no_injection",
+  "facts": {
+    "absolute_margin": -0.6667,
+    "judge_qualified": false,
+    "min_sample_tasks": 30,
+    "mmi_meaningful_gain": false,
+    "mmi_outcome": "no_meaningful_gain",
+    "n_tasks": 9,
+    "plain_constraint_adherence": 1.0,
+    "plain_win_rate": 0.6667,
+    "relative_change_pct": -100.0,
+    "synthetic": true,
+    "trend_brand_regression": false,
+    "trend_brand_violations": [],
+    "trend_constraint_adherence": 1.0,
+    "trend_failure_rate": 0.0,
+    "trend_violations": [],
+    "trend_win_rate": 0.0
+  },
+  "failed_gates": [
+    "D-NO-GAIN",
+    "D-SYNTHETIC-ONLY",
+    "D-SMALL-SAMPLE",
+    "D-JUDGE-NOT-QUALIFIED"
+  ],
+  "first_failing_gate": "D-NO-GAIN",
+  "note": "采用仍由原流程控制：adoption is an owner decision, never automatic; a synthetic/simulated comparison can never enable injection",
+  "owner_decision_required": true,
+  "protocol_sha256": "838a01b0af3e92faabc841adb2f17b668e100eac613285c3b8d8243ef2ff5028",
+  "reasons": [
+    {
+      "detail": "trend blind win rate 0.0000 vs plain 0.6667: absolute margin -0.6667 (need >= +0.10), relative change -100.0 (need >= 10.0%): MMI not met",
+      "rule": "D-NO-GAIN"
+    }
+  ],
+  "rules": [
+    "D-BRAND-REGRESSION",
+    "D-INSUFFICIENT",
+    "D-NO-GAIN",
+    "D-SYNTHETIC-ONLY",
+    "D-SMALL-SAMPLE",
+    "D-JUDGE-NOT-QUALIFIED",
+    "D-FAILURES",
+    "D-ENABLE"
+  ],
+  "schema": "harness.taste.creation.decision/v1"
+}

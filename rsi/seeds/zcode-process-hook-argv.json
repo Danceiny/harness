@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "zcode-process-hook-argv",
+  "start_sha": "b68fd2b60392cbb29ec4ef647a1983e6660aa770",
+  "task": {
+    "title": "A process hook is written with a whole shell line where the program belongs",
+    "description": "One agent tool runs its hooks as processes: the hook object names the program in one field and its arguments in another, each argument its own string. harness writes the program field with a whole shell line — the quoted launcher followed by the arguments — and then repeats those arguments in the argument list, so the tool is asked to execute a file whose name is the entire command. Write the program field as the launcher alone and let the argument list carry the rest, recognise a configuration still holding the old shell line as out of date, and repair it in place without rewriting an already correct file."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the tool's configuration file lives under the scratch HOME and no real agent-tool settings are read or written."
+  }
+}

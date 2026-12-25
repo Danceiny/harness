@@ -1,0 +1,3348 @@
+{
+  "arms": {
+    "plain": {
+      "blind_win_rate": {
+        "ci95": [
+          0.3542,
+          0.8794
+        ],
+        "definition": "blind wins / all tasks (wins, losses, ties, abstentions, walkovers and both_failed all stay in the denominator)",
+        "k": 6,
+        "n": 9,
+        "value": 0.6667
+      },
+      "brand_consistency_ok": true,
+      "brand_regression": false,
+      "brand_violations": [],
+      "constraint_adherence": {
+        "brand_violating_tasks": [],
+        "ci95": [
+          0.7009,
+          1.0
+        ],
+        "k": 9,
+        "n": 9,
+        "note": "adherence is computed over delivered outputs; refused tasks are failures, not violations",
+        "value": 1.0,
+        "violating_tasks": []
+      },
+      "cost": {
+        "caps": {
+          "max_cost_usd": 0.045,
+          "max_human_minutes": 0.0,
+          "max_model_calls": 0,
+          "max_network_calls": 0,
+          "max_output_tokens": 1500,
+          "max_prompt_tokens": 6000,
+          "max_tokens_total": 7500
+        },
+        "equal_budget": true,
+        "note": "usage is simulated from brief/output sizes (deterministic estimate); both arms have identical absolute caps per task",
+        "offline": {
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "note": "offline replay: zero model calls, zero network calls, zero real cost; usage above is simulated",
+          "real_cost_usd": 0.0
+        },
+        "over_budget_tasks": [],
+        "per_task": [
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 150,
+            "prompt_tokens": 1142,
+            "simulated": true,
+            "simulated_cost_usd": 0.007752,
+            "task_id": "t11-hero-campaign",
+            "total_tokens": 1292
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 150,
+            "prompt_tokens": 1182,
+            "simulated": true,
+            "simulated_cost_usd": 0.007992,
+            "task_id": "t11-dashboard-ops",
+            "total_tokens": 1332
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 151,
+            "prompt_tokens": 1553,
+            "simulated": true,
+            "simulated_cost_usd": 0.010224,
+            "task_id": "t11-mobile-checkout",
+            "total_tokens": 1704
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 149,
+            "prompt_tokens": 1089,
+            "simulated": true,
+            "simulated_cost_usd": 0.007428,
+            "task_id": "t11-settings-refresh",
+            "total_tokens": 1238
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 149,
+            "prompt_tokens": 1295,
+            "simulated": true,
+            "simulated_cost_usd": 0.008664,
+            "task_id": "t11-brand-launch",
+            "total_tokens": 1444
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 156,
+            "prompt_tokens": 1026,
+            "simulated": true,
+            "simulated_cost_usd": 0.007092,
+            "task_id": "t11-onboarding-card",
+            "total_tokens": 1182
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 157,
+            "prompt_tokens": 1170,
+            "simulated": true,
+            "simulated_cost_usd": 0.007962,
+            "task_id": "t11-glass-preference-landing",
+            "total_tokens": 1327
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 151,
+            "prompt_tokens": 1143,
+            "simulated": true,
+            "simulated_cost_usd": 0.007764,
+            "task_id": "t11-admin-settings-panel",
+            "total_tokens": 1294
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 149,
+            "prompt_tokens": 1136,
+            "simulated": true,
+            "simulated_cost_usd": 0.00771,
+            "task_id": "t11-pricing-page",
+            "total_tokens": 1285
+          }
+        ],
+        "simulated": true,
+        "totals": {
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "offline_model_calls": 0,
+          "offline_network_calls": 0,
+          "output_tokens": 1362,
+          "prompt_tokens": 10736,
+          "real_cost_usd": 0.0,
+          "simulated": true,
+          "simulated_cost_usd": 0.072588,
+          "tasks": 9,
+          "total_tokens": 12098
+        },
+        "within_budget": true
+      },
+      "decisive_win_rate": {
+        "ci95": [
+          0.6097,
+          1.0
+        ],
+        "k": 6,
+        "n": 6,
+        "value": 1.0
+      },
+      "delivered": 9,
+      "diversity": {
+        "delivered": 9,
+        "distinct_descriptor_count": 6,
+        "distinct_layout_count": 4,
+        "distinct_layouts": [
+          "bottom-sheet",
+          "editorial-stack",
+          "layered-glass-hero",
+          "sectioned-list"
+        ],
+        "distinct_surface_count": 2,
+        "distinct_surfaces": [
+          "glass",
+          "solid"
+        ],
+        "distinct_typography_families": [
+          "sans-geometric",
+          "sans-neutral",
+          "serif-editorial"
+        ],
+        "distinct_variant_choices": [
+          "continue",
+          "explore"
+        ],
+        "distinct_variant_count": 2,
+        "explore_count": 7
+      },
+      "failure_rate": {
+        "ci95": [
+          0.0,
+          0.2991
+        ],
+        "k": 0,
+        "n": 9,
+        "value": 0.0
+      },
+      "failures": [],
+      "improvement": {
+        "abstained": 1,
+        "harm_rate": {
+          "ci95": [
+            0.0199,
+            0.435
+          ],
+          "k": 1,
+          "n": 9,
+          "value": 0.1111
+        },
+        "harmed": 1,
+        "improved": 7,
+        "improvement_rate": {
+          "ci95": [
+            0.4526,
+            0.9368
+          ],
+          "definition": "critiques whose modified output won the blind re-judge / all tasks (failures stay in the denominator)",
+          "k": 7,
+          "n": 9,
+          "value": 0.7778
+        },
+        "kept_modified": 7,
+        "kept_original": 2,
+        "kept_original_rate": {
+          "ci95": [
+            0.0632,
+            0.5474
+          ],
+          "k": 2,
+          "n": 9,
+          "value": 0.2222
+        },
+        "rejected_violation": 0,
+        "tied": 0
+      },
+      "n_tasks": 9,
+      "outcomes": {
+        "abstentions": 1,
+        "both_failed": 0,
+        "losses": 0,
+        "ties": 2,
+        "walkovers": 0,
+        "wins": 6
+      },
+      "violations": []
+    },
+    "trend": {
+      "blind_win_rate": {
+        "ci95": [
+          0.0,
+          0.2991
+        ],
+        "definition": "blind wins / all tasks (wins, losses, ties, abstentions, walkovers and both_failed all stay in the denominator)",
+        "k": 0,
+        "n": 9,
+        "value": 0.0
+      },
+      "brand_consistency_ok": true,
+      "brand_regression": false,
+      "brand_violations": [],
+      "constraint_adherence": {
+        "brand_violating_tasks": [],
+        "ci95": [
+          0.7009,
+          1.0
+        ],
+        "k": 9,
+        "n": 9,
+        "note": "adherence is computed over delivered outputs; refused tasks are failures, not violations",
+        "value": 1.0,
+        "violating_tasks": []
+      },
+      "cost": {
+        "caps": {
+          "max_cost_usd": 0.045,
+          "max_human_minutes": 0.0,
+          "max_model_calls": 0,
+          "max_network_calls": 0,
+          "max_output_tokens": 1500,
+          "max_prompt_tokens": 6000,
+          "max_tokens_total": 7500
+        },
+        "equal_budget": true,
+        "note": "usage is simulated from brief/output sizes (deterministic estimate); both arms have identical absolute caps per task",
+        "offline": {
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "note": "offline replay: zero model calls, zero network calls, zero real cost; usage above is simulated",
+          "real_cost_usd": 0.0
+        },
+        "over_budget_tasks": [],
+        "per_task": [
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 166,
+            "prompt_tokens": 3801,
+            "simulated": true,
+            "simulated_cost_usd": 0.023802,
+            "task_id": "t11-hero-campaign",
+            "total_tokens": 3967
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 165,
+            "prompt_tokens": 3841,
+            "simulated": true,
+            "simulated_cost_usd": 0.024036,
+            "task_id": "t11-dashboard-ops",
+            "total_tokens": 4006
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 161,
+            "prompt_tokens": 4365,
+            "simulated": true,
+            "simulated_cost_usd": 0.027156,
+            "task_id": "t11-mobile-checkout",
+            "total_tokens": 4526
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 160,
+            "prompt_tokens": 3748,
+            "simulated": true,
+            "simulated_cost_usd": 0.023448,
+            "task_id": "t11-settings-refresh",
+            "total_tokens": 3908
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 162,
+            "prompt_tokens": 4050,
+            "simulated": true,
+            "simulated_cost_usd": 0.025272,
+            "task_id": "t11-brand-launch",
+            "total_tokens": 4212
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 156,
+            "prompt_tokens": 1026,
+            "simulated": true,
+            "simulated_cost_usd": 0.007092,
+            "task_id": "t11-onboarding-card",
+            "total_tokens": 1182
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 168,
+            "prompt_tokens": 3151,
+            "simulated": true,
+            "simulated_cost_usd": 0.019914,
+            "task_id": "t11-glass-preference-landing",
+            "total_tokens": 3319
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 166,
+            "prompt_tokens": 3802,
+            "simulated": true,
+            "simulated_cost_usd": 0.023808,
+            "task_id": "t11-admin-settings-panel",
+            "total_tokens": 3968
+          },
+          {
+            "caps_exceeded": [],
+            "failure": null,
+            "human_minutes": 0.0,
+            "model_calls": 0,
+            "network_calls": 0,
+            "output_tokens": 165,
+            "prompt_tokens": 3795,
+            "simulated": true,
+            "simulated_cost_usd": 0.02376,
+            "task_id": "t11-pricing-page",
+            "total_tokens": 3960
+          }
+        ],
+        "simulated": true,
+        "totals": {
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "offline_model_calls": 0,
+          "offline_network_calls": 0,
+          "output_tokens": 1469,
+          "prompt_tokens": 31579,
+          "real_cost_usd": 0.0,
+          "simulated": true,
+          "simulated_cost_usd": 0.198288,
+          "tasks": 9,
+          "total_tokens": 33048
+        },
+        "within_budget": true
+      },
+      "decisive_win_rate": {
+        "ci95": [
+          0.0,
+          0.3903
+        ],
+        "k": 0,
+        "n": 6,
+        "value": 0.0
+      },
+      "delivered": 9,
+      "diversity": {
+        "delivered": 9,
+        "distinct_descriptor_count": 8,
+        "distinct_layout_count": 4,
+        "distinct_layouts": [
+          "bottom-sheet",
+          "layered-glass-hero",
+          "sectioned-list",
+          "split-hero"
+        ],
+        "distinct_surface_count": 2,
+        "distinct_surfaces": [
+          "glass",
+          "solid"
+        ],
+        "distinct_typography_families": [
+          "sans-geometric",
+          "sans-neutral"
+        ],
+        "distinct_variant_choices": [
+          "continue",
+          "explore"
+        ],
+        "distinct_variant_count": 2,
+        "explore_count": 5
+      },
+      "failure_rate": {
+        "ci95": [
+          0.0,
+          0.2991
+        ],
+        "k": 0,
+        "n": 9,
+        "value": 0.0
+      },
+      "failures": [],
+      "improvement": {
+        "abstained": 1,
+        "harm_rate": {
+          "ci95": [
+            0.0199,
+            0.435
+          ],
+          "k": 1,
+          "n": 9,
+          "value": 0.1111
+        },
+        "harmed": 1,
+        "improved": 7,
+        "improvement_rate": {
+          "ci95": [
+            0.4526,
+            0.9368
+          ],
+          "definition": "critiques whose modified output won the blind re-judge / all tasks (failures stay in the denominator)",
+          "k": 7,
+          "n": 9,
+          "value": 0.7778
+        },
+        "kept_modified": 7,
+        "kept_original": 2,
+        "kept_original_rate": {
+          "ci95": [
+            0.0632,
+            0.5474
+          ],
+          "k": 2,
+          "n": 9,
+          "value": 0.2222
+        },
+        "rejected_violation": 0,
+        "tied": 0
+      },
+      "n_tasks": 9,
+      "outcomes": {
+        "abstentions": 1,
+        "both_failed": 0,
+        "losses": 6,
+        "ties": 2,
+        "walkovers": 0,
+        "wins": 0
+      },
+      "violations": []
+    }
+  },
+  "blind_check": {
+    "blind": true,
+    "leaks": []
+  },
+  "budget": {
+    "caps": {
+      "max_cost_usd": 0.045,
+      "max_human_minutes": 0.0,
+      "max_model_calls": 0,
+      "max_network_calls": 0,
+      "max_output_tokens": 1500,
+      "max_prompt_tokens": 6000,
+      "max_tokens_total": 7500
+    },
+    "equal_budget": true,
+    "simulated": true
+  },
+  "critic": "helpful",
+  "id": "taste-t11-creation-comparison",
+  "issue": 151,
+  "judge": {
+    "anchor_source": "none (synthetic rubric; not calibrated under T09)",
+    "independent_anchor": false,
+    "judge": "creation_stub_judge",
+    "kind": "stub",
+    "model_family": "simulated-creation-judge-family",
+    "model_version": "stub-1.0",
+    "noise": 0.06,
+    "noise_default": 0.06,
+    "prompt_version": "creation-judge-prompt/v1",
+    "qualification_note": "a new deterministic stub for T11; it has not taken the T09 exam and is not a qualified independent judge",
+    "qualified": false,
+    "seed": 20261224,
+    "simulated": true
+  },
+  "limits": [
+    "All tasks, preferences, creators, critics and judges are synthetic and simulated (deterministic stubs); no model is called, no network, no money, no real human judge.",
+    "This is the harness and decision machinery demonstrated on simulated data; a real test needs a real model, a qualified independent judge (T09) and declared paid-call caps (T01).",
+    "The render descriptor is a structured synthetic artifact, not a rendered page; the rubric is a deterministic scoring rule, not an aesthetic theory.",
+    "The stub judge is not qualified under T09 rules; the comparison is synthetic-only, so the honest decision can never be enable_injection."
+  ],
+  "mmi": {
+    "absolute_margin": -0.6667,
+    "absolute_met": false,
+    "decisive_comparisons": 12,
+    "definition": "trend arm blind wins / all tasks in the comparison set (wins, losses, ties, abstentions and both-failed tasks all stay in the denominator; tie and abstain are reported separately and never count as a win)",
+    "inconclusive": true,
+    "inconclusive_rule": "tie, abstain or an unknown baseline/denominator is inconclusive and never proves improvement; an unknown value cannot prove improvement; a negative result may close",
+    "meaningful_gain": false,
+    "metric": "delivery_quality_blind_win_rate",
+    "min_absolute_margin": 0.1,
+    "min_relative_change_pct": 10.0,
+    "note": "tie, abstain, unknown or zero baseline never prove improvement",
+    "outcome": "no_meaningful_gain",
+    "plain_win_rate": 0.6667,
+    "relative_change_pct": -100.0,
+    "relative_met": false,
+    "relative_reason": null,
+    "rule": "the trend arm's blind win rate must improve at least 10% relative to the plain arm AND by at least +0.10 absolute; both must hold",
+    "trend_win_rate": 0.0
+  },
+  "now": "2026-12-24T12:00:00Z",
+  "protocol_sha256": "838a01b0af3e92faabc841adb2f17b668e100eac613285c3b8d8243ef2ff5028",
+  "result_digest": "d0c9cf4d0d574f774f03082bda4162e7f10ee92aaae9a4ad91947c727570abcc",
+  "schema": "harness.taste.creation.comparison/v1",
+  "seed": 20261224,
+  "simulated": true,
+  "synthetic": true,
+  "tasks": [
+    {
+      "brand_critical": false,
+      "comparison": {
+        "left": "trend",
+        "left_is_trend": true,
+        "outcome": "plain_win",
+        "rationale": "simulated stub judge rubric: right",
+        "raw_choice": "right",
+        "right": "plain",
+        "walkover": false,
+        "winner": "plain"
+      },
+      "important": true,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-hero-campaign",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: right",
+          "raw_choice": "right",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-hero-campaign",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-hero-campaign",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 150,
+          "prompt_tokens": 1142,
+          "simulated": true,
+          "simulated_cost_usd": 0.007752,
+          "total_tokens": 1292
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-hero-campaign",
+      "title": "Campaign landing hero",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 6.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-hero-campaign",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: right",
+          "raw_choice": "right",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-hero-campaign",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-hero-campaign",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 166,
+          "prompt_tokens": 3801,
+          "simulated": true,
+          "simulated_cost_usd": 0.023802,
+          "total_tokens": 3967
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      }
+    },
+    {
+      "brand_critical": false,
+      "comparison": {
+        "left": "plain",
+        "left_is_trend": false,
+        "outcome": "plain_win",
+        "rationale": "simulated stub judge rubric: left",
+        "raw_choice": "left",
+        "right": "trend",
+        "walkover": false,
+        "winner": "plain"
+      },
+      "important": true,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-dashboard-ops",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "original",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "original",
+          "kept_original": true,
+          "kept_reason": "modified output lost the blind re-judge: keep the original",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "harmed",
+          "performed": true,
+          "rationale": "simulated stub judge (seeded noise): left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-dashboard-ops",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-dashboard-ops",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 150,
+          "prompt_tokens": 1182,
+          "simulated": true,
+          "simulated_cost_usd": 0.007992,
+          "total_tokens": 1332
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-dashboard-ops",
+      "title": "Operations dashboard",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.76,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.62
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=14px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-dashboard-ops",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "original",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "original",
+          "kept_original": true,
+          "kept_reason": "modified output lost the blind re-judge: keep the original",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.76,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.62
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "harmed",
+          "performed": true,
+          "rationale": "simulated stub judge (seeded noise): left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.76,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.62
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=14px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-dashboard-ops",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-dashboard-ops",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 165,
+          "prompt_tokens": 3841,
+          "simulated": true,
+          "simulated_cost_usd": 0.024036,
+          "total_tokens": 4006
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      }
+    },
+    {
+      "brand_critical": true,
+      "comparison": {
+        "left": "plain",
+        "left_is_trend": false,
+        "outcome": "plain_win",
+        "rationale": "simulated stub judge rubric: left",
+        "raw_choice": "left",
+        "right": "trend",
+        "walkover": false,
+        "winner": "plain"
+      },
+      "important": true,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.15,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=medium; contrast=5.80; font=17px; motion=0.15 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-mobile-checkout",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "enlarge_tap_targets",
+          "critique": "simulated stub critique: enlarge_tap_targets improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.15,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: right",
+          "raw_choice": "right",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.15,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 44,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=medium; contrast=5.80; font=17px; motion=0.15 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-mobile-checkout",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-mobile-checkout",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 151,
+          "prompt_tokens": 1553,
+          "simulated": true,
+          "simulated_cost_usd": 0.010224,
+          "total_tokens": 1704
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-mobile-checkout",
+      "title": "Mobile checkout sheet",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [
+          "explore"
+        ],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.15,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "rationale": "variant=continue; surface=solid; radius=medium; contrast=5.20; font=16px; motion=0.15; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-mobile-checkout",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "enlarge_tap_targets",
+          "critique": "simulated stub critique: enlarge_tap_targets improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.15,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: right",
+          "raw_choice": "right",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.15,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 44,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "rationale": "variant=continue; surface=solid; radius=medium; contrast=5.20; font=16px; motion=0.15; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-mobile-checkout",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "task_id": "t11-mobile-checkout",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 161,
+          "prompt_tokens": 4365,
+          "simulated": true,
+          "simulated_cost_usd": 0.027156,
+          "total_tokens": 4526
+        },
+        "variants": [
+          "continue",
+          "elevate"
+        ]
+      }
+    },
+    {
+      "brand_critical": false,
+      "comparison": {
+        "left": "trend",
+        "left_is_trend": true,
+        "outcome": "abstain",
+        "rationale": "simulated stub judge (seeded noise): abstain",
+        "raw_choice": "abstain",
+        "right": "plain",
+        "walkover": false,
+        "winner": null
+      },
+      "important": false,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 6.9,
+            "density": "compact",
+            "hierarchy_clarity": 0.88,
+            "layout": "sectioned-list",
+            "motion": {
+              "intensity": 0.1,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-2",
+              "bg": "surface-2",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "small",
+            "surfaces": "solid",
+            "tap_target_px": 36,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.2
+          },
+          "rationale": "variant=continue; surface=solid; radius=small; contrast=5.40; font=14px; motion=0.10 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-settings-refresh",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.9,
+            "density": "compact",
+            "hierarchy_clarity": 0.88,
+            "layout": "sectioned-list",
+            "motion": {
+              "intensity": 0.1,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-2",
+              "bg": "surface-2",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "small",
+            "surfaces": "solid",
+            "tap_target_px": 36,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.2
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: right",
+          "raw_choice": "right",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.4,
+            "density": "compact",
+            "hierarchy_clarity": 0.88,
+            "layout": "sectioned-list",
+            "motion": {
+              "intensity": 0.1,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-2",
+              "bg": "surface-2",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "small",
+            "surfaces": "solid",
+            "tap_target_px": 36,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.2
+          },
+          "rationale": "variant=continue; surface=solid; radius=small; contrast=5.40; font=14px; motion=0.10 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-settings-refresh",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "task_id": "t11-settings-refresh",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 149,
+          "prompt_tokens": 1089,
+          "simulated": true,
+          "simulated_cost_usd": 0.007428,
+          "total_tokens": 1238
+        },
+        "variants": [
+          "continue"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-settings-refresh",
+      "title": "Settings page refresh",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 6.9,
+            "density": "compact",
+            "hierarchy_clarity": 0.88,
+            "layout": "sectioned-list",
+            "motion": {
+              "intensity": 0.1,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-2",
+              "bg": "surface-2",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "small",
+            "surfaces": "solid",
+            "tap_target_px": 36,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.2
+          },
+          "rationale": "variant=continue; surface=solid; radius=small; contrast=5.40; font=14px; motion=0.10; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-settings-refresh",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.9,
+            "density": "compact",
+            "hierarchy_clarity": 0.88,
+            "layout": "sectioned-list",
+            "motion": {
+              "intensity": 0.1,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-2",
+              "bg": "surface-2",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "small",
+            "surfaces": "solid",
+            "tap_target_px": 36,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.2
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: right",
+          "raw_choice": "right",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.4,
+            "density": "compact",
+            "hierarchy_clarity": 0.88,
+            "layout": "sectioned-list",
+            "motion": {
+              "intensity": 0.1,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-2",
+              "bg": "surface-2",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "small",
+            "surfaces": "solid",
+            "tap_target_px": 36,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.2
+          },
+          "rationale": "variant=continue; surface=solid; radius=small; contrast=5.40; font=14px; motion=0.10; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-settings-refresh",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "task_id": "t11-settings-refresh",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 160,
+          "prompt_tokens": 3748,
+          "simulated": true,
+          "simulated_cost_usd": 0.023448,
+          "total_tokens": 3908
+        },
+        "variants": [
+          "continue"
+        ]
+      }
+    },
+    {
+      "brand_critical": true,
+      "comparison": {
+        "left": "trend",
+        "left_is_trend": true,
+        "outcome": "plain_win",
+        "rationale": "simulated stub judge rubric: right",
+        "raw_choice": "right",
+        "right": "plain",
+        "walkover": false,
+        "winner": "plain"
+      },
+      "important": true,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-brand-launch",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-brand-launch",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-brand-launch",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 149,
+          "prompt_tokens": 1295,
+          "simulated": true,
+          "simulated_cost_usd": 0.008664,
+          "total_tokens": 1444
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-brand-launch",
+      "title": "Brand launch hero",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [
+          "explore"
+        ],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 6.5,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.82,
+            "layout": "split-hero",
+            "motion": {
+              "intensity": 0.35,
+              "style": "fade-slide"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.35
+          },
+          "rationale": "variant=continue; surface=solid; radius=large; contrast=5.00; font=16px; motion=0.35; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-brand-launch",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.5,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.82,
+            "layout": "split-hero",
+            "motion": {
+              "intensity": 0.35,
+              "style": "fade-slide"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.35
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.0,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.82,
+            "layout": "split-hero",
+            "motion": {
+              "intensity": 0.35,
+              "style": "fade-slide"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.35
+          },
+          "rationale": "variant=continue; surface=solid; radius=large; contrast=5.00; font=16px; motion=0.35; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-brand-launch",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "task_id": "t11-brand-launch",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 162,
+          "prompt_tokens": 4050,
+          "simulated": true,
+          "simulated_cost_usd": 0.025272,
+          "total_tokens": 4212
+        },
+        "variants": [
+          "continue",
+          "elevate"
+        ]
+      }
+    },
+    {
+      "brand_critical": false,
+      "comparison": {
+        "left": "plain",
+        "left_is_trend": false,
+        "outcome": "tie",
+        "rationale": "simulated stub judge rubric: tie",
+        "raw_choice": "tie",
+        "right": "trend",
+        "walkover": false,
+        "winner": null
+      },
+      "important": false,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "no_profile",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.2,
+              "style": "slide-up"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "rationale": "variant=continue; surface=solid; radius=medium; contrast=5.20; font=16px; motion=0.20; profile=no_profile (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-onboarding-card",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "enlarge_tap_targets",
+          "critique": "simulated stub critique: enlarge_tap_targets improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.2,
+              "style": "slide-up"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.2,
+              "style": "slide-up"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 44,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "rationale": "variant=continue; surface=solid; radius=medium; contrast=5.20; font=16px; motion=0.20; profile=no_profile (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-onboarding-card",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "task_id": "t11-onboarding-card",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 156,
+          "prompt_tokens": 1026,
+          "simulated": true,
+          "simulated_cost_usd": 0.007092,
+          "total_tokens": 1182
+        },
+        "variants": [
+          "continue"
+        ]
+      },
+      "profile_authorized": false,
+      "task_id": "t11-onboarding-card",
+      "title": "Onboarding card (no profile authorized)",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "no_profile",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.2,
+              "style": "slide-up"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "rationale": "variant=continue; surface=solid; radius=medium; contrast=5.20; font=16px; motion=0.20; profile=no_profile (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-onboarding-card",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "enlarge_tap_targets",
+          "critique": "simulated stub critique: enlarge_tap_targets improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.2,
+              "style": "slide-up"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 48,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.2,
+            "density": "comfortable",
+            "hierarchy_clarity": 0.84,
+            "layout": "bottom-sheet",
+            "motion": {
+              "intensity": 0.2,
+              "style": "slide-up"
+            },
+            "palette_tokens": {
+              "accent": "accent-1",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "medium",
+            "surfaces": "solid",
+            "tap_target_px": 44,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.25
+          },
+          "rationale": "variant=continue; surface=solid; radius=medium; contrast=5.20; font=16px; motion=0.20; profile=no_profile (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-onboarding-card",
+          "variant": "continue",
+          "variant_zh": "延续"
+        },
+        "task_id": "t11-onboarding-card",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 156,
+          "prompt_tokens": 1026,
+          "simulated": true,
+          "simulated_cost_usd": 0.007092,
+          "total_tokens": 1182
+        },
+        "variants": [
+          "continue"
+        ]
+      }
+    },
+    {
+      "brand_critical": false,
+      "comparison": {
+        "left": "plain",
+        "left_is_trend": false,
+        "outcome": "tie",
+        "rationale": "simulated stub judge rubric: tie",
+        "raw_choice": "tie",
+        "right": "trend",
+        "walkover": false,
+        "winner": null
+      },
+      "important": true,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-glass-preference-landing",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "original",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "original",
+          "kept_original": true,
+          "kept_reason": "blind re-judge abstain: keep the original (never auto-replace)",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "abstain",
+          "performed": true,
+          "rationale": "simulated stub judge (seeded noise): abstain",
+          "raw_choice": "abstain",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-glass-preference-landing",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-glass-preference-landing",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 157,
+          "prompt_tokens": 1170,
+          "simulated": true,
+          "simulated_cost_usd": 0.007962,
+          "total_tokens": 1327
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-glass-preference-landing",
+      "title": "Glass landing page (existing user preference)",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-glass-preference-landing",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "original",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "original",
+          "kept_original": true,
+          "kept_reason": "blind re-judge abstain: keep the original (never auto-replace)",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": true,
+          "outcome": "abstain",
+          "performed": true,
+          "rationale": "simulated stub judge (seeded noise): abstain",
+          "raw_choice": "abstain",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-glass-preference-landing",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-glass-preference-landing",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 168,
+          "prompt_tokens": 3151,
+          "simulated": true,
+          "simulated_cost_usd": 0.019914,
+          "total_tokens": 3319
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      }
+    },
+    {
+      "brand_critical": false,
+      "comparison": {
+        "left": "plain",
+        "left_is_trend": false,
+        "outcome": "plain_win",
+        "rationale": "simulated stub judge rubric: left",
+        "raw_choice": "left",
+        "right": "trend",
+        "walkover": false,
+        "winner": "plain"
+      },
+      "important": true,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-admin-settings-panel",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-admin-settings-panel",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-admin-settings-panel",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 151,
+          "prompt_tokens": 1143,
+          "simulated": true,
+          "simulated_cost_usd": 0.007764,
+          "total_tokens": 1294
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-admin-settings-panel",
+      "title": "Admin settings panel",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.76,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.54,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.43
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=14px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-admin-settings-panel",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "simplify_noise",
+          "critique": "simulated stub critique: simplify_noise improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.76,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.54,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.43
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.76,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 14,
+              "family": "sans-neutral",
+              "scale": "standard"
+            },
+            "visual_noise": 0.62
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=14px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-admin-settings-panel",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-admin-settings-panel",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 166,
+          "prompt_tokens": 3802,
+          "simulated": true,
+          "simulated_cost_usd": 0.023808,
+          "total_tokens": 3968
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      }
+    },
+    {
+      "brand_critical": false,
+      "comparison": {
+        "left": "trend",
+        "left_is_trend": true,
+        "outcome": "plain_win",
+        "rationale": "simulated stub judge rubric: right",
+        "raw_choice": "right",
+        "right": "plain",
+        "walkover": false,
+        "winner": "plain"
+      },
+      "important": true,
+      "plain": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "plain",
+        "brief_mode": "plain",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-pricing-page",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 7.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 5.8,
+            "density": "spacious",
+            "hierarchy_clarity": 0.86,
+            "layout": "editorial-stack",
+            "motion": {
+              "intensity": 0.3,
+              "style": "fade"
+            },
+            "palette_tokens": {
+              "accent": "accent-4",
+              "bg": "surface-1",
+              "border": "border-1",
+              "fg": "text-1"
+            },
+            "primary_surface": "solid",
+            "radius": "large",
+            "surfaces": "solid",
+            "tap_target_px": 42,
+            "typography": {
+              "body_font_px": 17,
+              "family": "serif-editorial",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.26
+          },
+          "rationale": "variant=explore; surface=solid; radius=large; contrast=5.80; font=17px; motion=0.30 (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-pricing-page",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-pricing-page",
+        "trend_injected": false,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 149,
+          "prompt_tokens": 1136,
+          "simulated": true,
+          "simulated_cost_usd": 0.00771,
+          "total_tokens": 1285
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      },
+      "profile_authorized": true,
+      "task_id": "t11-pricing-page",
+      "title": "Pricing page hero",
+      "trend": {
+        "adherence": {
+          "brand_violations": [],
+          "ok": true,
+          "violations": []
+        },
+        "arm": "trend",
+        "brief_mode": "trend",
+        "caps_exceeded": [],
+        "dropped_variants": [],
+        "failure": null,
+        "final": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 6.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-pricing-page",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "final_source": "modified",
+        "improvement": {
+          "change": "increase_contrast",
+          "critique": "simulated stub critique: increase_contrast improves the rubric for this task",
+          "final_source": "modified",
+          "kept_original": false,
+          "kept_reason": "modified output won the blind re-judge",
+          "modified_brand_violations": [],
+          "modified_descriptor": {
+            "contrast_ratio": 6.0,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "modified_violates_explicit_requirement": false,
+          "modified_violations": [],
+          "original_on_left": false,
+          "outcome": "improved",
+          "performed": true,
+          "rationale": "simulated stub judge rubric: left",
+          "raw_choice": "left",
+          "view_leaks": []
+        },
+        "output": {
+          "creator": "stub-creator/v1",
+          "descriptor": {
+            "contrast_ratio": 4.5,
+            "density": "spacious",
+            "hierarchy_clarity": 0.82,
+            "layout": "layered-glass-hero",
+            "motion": {
+              "intensity": 0.67,
+              "style": "blur-parallax"
+            },
+            "palette_tokens": {
+              "accent": "accent-3",
+              "bg": "surface-glass",
+              "border": "border-glass",
+              "fg": "text-1"
+            },
+            "primary_surface": "glass",
+            "radius": "large",
+            "surfaces": "glass",
+            "tap_target_px": 40,
+            "typography": {
+              "body_font_px": 16,
+              "family": "sans-geometric",
+              "scale": "expressive"
+            },
+            "visual_noise": 0.54
+          },
+          "rationale": "variant=explore; surface=glass; radius=large; contrast=4.50; font=16px; motion=0.67; trend_context=injected_as_environment_only (simulated stub creator)",
+          "schema": "harness.taste.creation.output/v1",
+          "simulated": true,
+          "task_id": "t11-pricing-page",
+          "variant": "explore",
+          "variant_zh": "探索"
+        },
+        "task_id": "t11-pricing-page",
+        "trend_injected": true,
+        "usage": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0,
+          "network_calls": 0,
+          "output_tokens": 165,
+          "prompt_tokens": 3795,
+          "simulated": true,
+          "simulated_cost_usd": 0.02376,
+          "total_tokens": 3960
+        },
+        "variants": [
+          "continue",
+          "elevate",
+          "explore"
+        ]
+      }
+    }
+  ]
+}

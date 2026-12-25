@@ -12,6 +12,7 @@
 //! ```
 
 pub mod ledger;
+pub mod meter;
 
 use std::path::{Path, PathBuf};
 

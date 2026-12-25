@@ -4,15 +4,23 @@
 Before the `candidate` step builds a candidate, reserves budget or makes any paid call, the
 policy evaluates every queue candidate against:
 
-  * the real `harness evolve queue --timing FILE --json` decisions (#86, `rust/src/evolve/timing.rs`);
-  * an explicit candidate -> queue/timing-case mapping (`harness.rsi015.policy/v1`, `schema.json`);
+  * the real `harness evolve queue --timing FILE --json` decisions (#86, `rust/src/evolve/timing.rs`),
+    but only for a case the `--timing` file actually declares: the binary synthesizes a default
+    decision for a queue entry nobody decided about, and a synthesized default is refused, not read
+    as evidence;
+  * an explicit candidate -> queue/timing-case mapping (`harness.rsi015.policy/v1`, `schema.json`),
+    whose `timing_case_id` must be about that very candidate: a mapping may not borrow another
+    candidate's decision;
   * the #88 deferral clock (`experiments/rsi-014/clock.py` and `engine.py`): trigger state, latest
     start, wait cap, review cap/cost, expiry fallback, persisted state and idempotent events;
   * authorization (`granted` / `required` / `unknown`), remaining budget (absolute token and cost
     caps required; without them only offline replay is allowed), human pause, and the parent
     round's `next_hypothesis` suggestion (a mismatch is reported).
 
-Missing mapping or missing key evidence is reported as a reason and never defaults to allow.
+Missing mapping or missing key evidence is reported as a reason and never defaults to allow: an
+unreadable economics ledger is reported as missing key evidence naming the reconcile failure, not
+as a budget or replay-only condition. An expired deferral reports the owner hand-off (no next
+review) instead of the review time that has gone by.
 When the first candidate is deferred, the next eligible candidate with a mapped plan is selected
 (an exploration pick still gets its slot). When every candidate is deferred, scheduling ends
 normally and reports the next review time, trigger signal and owner; nothing is reserved.
@@ -31,6 +39,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 RSI014 = HERE.parent / "rsi-014"
+
+# Reasons that mean "a candidate was refused for want of evidence", never a budget or wait state.
+MISSING_EVIDENCE_REASONS = (
+    "missing_mapping",
+    "missing_timing_case",
+    "missing_key_evidence",
+    "borrowed_timing_case",
+    "deferral_refused",
+    "pilot_invalid",
+)
 
 POLICY_SCHEMA = "harness.rsi015.policy/v1"
 DECISION_SCHEMA = "harness.rsi015.decision/v1"
@@ -108,6 +126,31 @@ def fmt(moment):
 # --- the candidate mapping (`harness.rsi015.policy/v1`) ----------------------------------------
 
 
+def timing_case_gaps(cand, where, mapped_queue_ids):
+    """Gaps in one candidate's `timing_case_id`: it must be about this very candidate.
+
+    A mapping may not borrow another candidate's #86 decision: the timing case id has to be the
+    candidate's own `queue_id`, the one the binary decided about. Only a standalone `external:*`
+    case (a historical study, `rust/src/evolve/timing.rs`) may differ, and never one that is
+    another mapped candidate's queue id.
+    """
+    if "timing_case_id" not in cand:
+        return []
+    tcase = cand.get("timing_case_id")
+    qid = cand.get("queue_id")
+    if not isinstance(tcase, str) or not tcase.strip():
+        return ["%s.timing_case_id: must be a non-empty string when present" % where]
+    if not isinstance(qid, str) or tcase == qid:
+        return []
+    if not tcase.startswith("external:"):
+        return ["%s.timing_case_id: %r is not this candidate's queue id %r; only an external:* case "
+                "may differ (a mapping may not borrow another candidate's timing decision)"
+                % (where, tcase, qid)]
+    if tcase in (mapped_queue_ids or set()):
+        return ["%s.timing_case_id: %r is another mapped candidate's queue id" % (where, tcase)]
+    return []
+
+
 def validate_mapping(doc):
     """Every gap in a mapping document; empty list means it can drive selection."""
     gaps = []
@@ -120,6 +163,10 @@ def validate_mapping(doc):
         gaps.append("candidates: required non-empty list")
         return gaps
     seen_ids, seen_queue = set(), set()
+    mapped_queue_ids = {
+        cand.get("queue_id") for cand in candidates
+        if isinstance(cand, dict) and isinstance(cand.get("queue_id"), str)
+    }
     for index, cand in enumerate(candidates):
         where = "candidates[%d]" % index
         if not isinstance(cand, dict):
@@ -139,6 +186,7 @@ def validate_mapping(doc):
             gaps.append("%s.queue_id: duplicate %r" % (where, qid))
         else:
             seen_queue.add(qid)
+        gaps.extend(timing_case_gaps(cand, where, mapped_queue_ids))
         plan = cand.get("plan")
         if not isinstance(plan, dict):
             gaps.append("%s.plan: required object with the round candidate definition" % where)
@@ -186,6 +234,26 @@ def queue_entries(queue_doc):
             if isinstance(entry, dict) and entry.get("id"):
                 out.append({"id": entry["id"], "slot": slot, "entry": entry})
     return out
+
+
+def explicit_case_ids(timing_input):
+    """The case ids the `--timing` file itself declares, or None when the caller cannot say.
+
+    `harness evolve queue --timing FILE --json` prints a decision for every queue entry, and for
+    an entry with no case in the file the binary synthesizes a `Case::default()`
+    (`rust/src/evolve/timing.rs`): the synthesized row is indistinguishable from an explicit one
+    in the JSON. Knowing which ids the file declares is what lets the policy refuse a decision
+    nobody made. Accepts a path or an already parsed `--timing` document.
+    """
+    doc = timing_input
+    if isinstance(doc, (str, Path, os.PathLike)):
+        doc = load_json(doc)
+    if not isinstance(doc, dict) or not isinstance(doc.get("cases"), list):
+        return None
+    return {
+        case["id"] for case in doc["cases"]
+        if isinstance(case, dict) and isinstance(case.get("id"), str) and case["id"].strip()
+    }
 
 
 def timing_decisions(queue_doc):
@@ -384,6 +452,22 @@ def estimate_reserve_cost_micro(tokens, model):
     return int((int(tokens) * int(price["input"]) + 999_999) // 1_000_000)
 
 
+def reconcile_error(reconcile):
+    """The failure text when the ledger could not be read at all, else "".
+
+    `experiments/rsi-005/loop.py` returns `{"error": ...}` when `harness economics reconcile`
+    fails. An unreadable ledger is missing key evidence, not a declared absence of caps: the two
+    are reported apart so a broken ledger is never filed as a budget or replay-only condition.
+    """
+    if not isinstance(reconcile, dict):
+        return "the economics reconcile output is not a JSON object"
+    error = reconcile.get("error")
+    if error is None and "error" not in reconcile:
+        return ""
+    text = str(error).strip() if error is not None else ""
+    return text or "harness economics reconcile reported an error"
+
+
 def caps_absent(reconcile):
     """True when the round declares no absolute token and/or cost cap (replay-only)."""
     if not isinstance(reconcile, dict) or "error" in reconcile:
@@ -397,6 +481,11 @@ def caps_absent(reconcile):
 
 def budget_check(reconcile, model, need_tokens, pilot=None):
     """Check remaining rsi-share budget for a paid step. Returns (ok, reason, detail)."""
+    broken = reconcile_error(reconcile)
+    if broken:
+        return False, "missing_evidence", (
+            "the economics ledger could not be read (harness economics reconcile): %s; "
+            "caps and balance are unknown, so nothing is reserved or dispatched" % broken)
     if caps_absent(reconcile):
         return False, "offline_only", "round has no absolute token and cost cap: replay-only, never dispatch a paid task"
     need_tokens = int(need_tokens)
@@ -444,10 +533,59 @@ def budget_check(reconcile, model, need_tokens, pilot=None):
         need_tokens, est_cost, remaining_tokens, remaining_cost)
 
 
+# --- the deferral view (never a review time in the past) -----------------------------------------
+
+
+def expired_at_of(d_record, status):
+    """When an expired deferral passed its bound, or None when no dated bound caused it."""
+    reasons = status.get("expired_reasons") or []
+    schedule = (status.get("schedule") or {})
+    bounds = []
+    if "latest_start_reached" in reasons and schedule.get("latest_start_at"):
+        bounds.append(schedule["latest_start_at"])
+    if "wait_cap_reached" in reasons and schedule.get("wait_cap_at"):
+        bounds.append(schedule["wait_cap_at"])
+    if (d_record or {}).get("expired_at"):
+        bounds.append(d_record["expired_at"])
+    return min(bounds) if bounds else None
+
+
+def deferral_view(deferral_id, d_record, status):
+    """What a scheduling reports about one deferral.
+
+    An expired deferral has no next review: the review time on the record is in the past, so it is
+    reported as the hand-off instead (`next_review_at: null` plus `expired_at` and
+    `overdue_by_seconds`). No reported review time is ever before `now`.
+    """
+    d_record = d_record or {}
+    expired = bool(status.get("expired"))
+    view = {
+        "deferral_id": deferral_id,
+        "state": status["state"],
+        "expired": expired,
+        "expired_reasons": status["expired_reasons"],
+        "next_review_at": None if expired else status["next_review_at"],
+        "latest_start_at": status["schedule"].get("latest_start_at"),
+        "wait_cap_at": status["schedule"].get("wait_cap_at"),
+        "reviews_used": d_record.get("reviews_used", 0),
+        "review_cap": (d_record.get("review_budget") or {}).get("max_reviews"),
+        "owner": d_record.get("owner"),
+        "trigger": d_record.get("trigger"),
+        "fallback": d_record.get("fallback"),
+        "fallback_executor": d_record.get("fallback_executor"),
+    }
+    if expired:
+        view["expired_at"] = expired_at_of(d_record, status)
+        view["overdue_by_seconds"] = status.get("overdue_by_seconds", 0)
+        view["stale_review_at"] = status["next_review_at"]
+    return view
+
+
 # --- the selection -------------------------------------------------------------------------------
 
 
-def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, started, mapping_gaps):
+def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, started, mapping_gaps,
+                       timing_cases=None, mapped_queue_ids=None):
     """Evaluate one mapped candidate: what the timing policy decides at `now`."""
     cid = candidate.get("candidate_id")
     plan = candidate.get("plan") or {}
@@ -483,12 +621,27 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
         record.update({"eligibility": "skipped", "decision": "refuse", "reason": "missing_mapping",
                        "detail": "plan is incomplete: missing " + ", ".join(plan_missing)})
         return record
+    borrowed = timing_case_gaps(candidate, "candidates[%s]" % cid, mapped_queue_ids or set())
+    if borrowed:
+        record.update({"eligibility": "skipped", "decision": "refuse", "reason": "borrowed_timing_case",
+                       "detail": "a mapping may not borrow another candidate's #86 decision: "
+                                 + "; ".join(borrowed)})
+        return record
     decisions, timing_error = timing_decisions(queue_doc)
     trow = decisions.get(timing_id)
     if trow is None:
         detail = timing_error or "timing case %r is missing from the real `evolve queue --timing` decisions" % timing_id
         record.update({"eligibility": "skipped", "decision": "refuse", "reason": "missing_timing_case",
                        "detail": detail})
+        return record
+    if timing_cases is not None and timing_id not in timing_cases:
+        record.update({
+            "eligibility": "skipped", "decision": "refuse", "reason": "missing_timing_case",
+            "detail": "no explicit #86 case for %s in the --timing file: the binary synthesizes a "
+                      "default decision for a queue entry nobody decided about, and a synthesized "
+                      "default is not evidence" % timing_id,
+            "timing_case_source": "synthesized_default",
+        })
         return record
     decision = trow.get("decision")
     record["decision"] = decision
@@ -517,32 +670,14 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
     if deferral_id and deferral_id in state_doc["engine"]["deferrals"]:
         d_record = state_doc["engine"]["deferrals"][deferral_id]["record"]
         dstatus = CLOCK.status_at(d_record, now_iso)
-        record["deferral"] = {
-            "deferral_id": deferral_id,
-            "state": dstatus["state"],
-            "expired": dstatus["expired"],
-            "expired_reasons": dstatus["expired_reasons"],
-            "next_review_at": dstatus["next_review_at"],
-            "latest_start_at": dstatus["schedule"].get("latest_start_at"),
-            "wait_cap_at": dstatus["schedule"].get("wait_cap_at"),
-            "reviews_used": d_record.get("reviews_used", 0),
-            "review_cap": (d_record.get("review_budget") or {}).get("max_reviews"),
-            "owner": d_record.get("owner"),
-            "trigger": d_record.get("trigger"),
-            "fallback": d_record.get("fallback"),
-            "fallback_executor": d_record.get("fallback_executor"),
-        }
+        record["deferral"] = deferral_view(deferral_id, d_record, dstatus)
 
     # A scheduled review is due at `now`: compare changes; no change means no rerun.
     if dstatus and dstatus["state"] == "recheck_due":
         review_entry = auto_review(state_doc, cid, now_iso, deferral_id, dstatus)
         d_record = state_doc["engine"]["deferrals"][deferral_id]["record"]
         dstatus = CLOCK.status_at(d_record, now_iso)
-        record["deferral"]["state"] = dstatus["state"]
-        record["deferral"]["next_review_at"] = dstatus["next_review_at"]
-        record["deferral"]["expired"] = dstatus["expired"]
-        record["deferral"]["expired_reasons"] = dstatus["expired_reasons"]
-        record["deferral"]["reviews_used"] = d_record.get("reviews_used", 0)
+        record["deferral"] = deferral_view(deferral_id, d_record, dstatus)
         if review_entry:
             record["review"] = {
                 "outcome": review_entry.get("outcome"),
@@ -580,6 +715,7 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
                            "detail": "deferral is awaiting authorization"})
             return record
         if d_state == "expired_overdue":
+            expired_at = expired_at_of(d_record, dstatus)
             fallback = {
                 "fallback": (d_record or {}).get("fallback", ""),
                 "executor": (d_record or {}).get("fallback_executor", ""),
@@ -587,19 +723,27 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
                 "handoff_task": (d_record or {}).get("handoff_task"),
                 "wait_cap_at": dstatus["schedule"].get("wait_cap_at"),
                 "latest_start_at": dstatus["schedule"].get("latest_start_at"),
+                "expired_at": expired_at,
+                "overdue_by_seconds": dstatus.get("overdue_by_seconds", 0),
             }
             record.update({
                 "eligibility": "skipped", "decision": "wait", "reason": "expired_overdue",
-                "detail": "expired (%s); fallback executor %s decides: %s" % (
-                    ", ".join(dstatus["expired_reasons"]), fallback["executor"], fallback["fallback"]),
+                "detail": "expired (%s) at %s, overdue by %ds; no next review: fallback executor %s decides: %s" % (
+                    ", ".join(dstatus["expired_reasons"]), expired_at or "an undated bound",
+                    int(dstatus.get("overdue_by_seconds", 0)), fallback["executor"], fallback["fallback"]),
                 "fallback": fallback,
+                # The deferral is over: its planned review time is in the past, so the hand-off is
+                # reported instead of a review time nobody will keep.
                 "next_review": {
-                    "at": dstatus["next_review_at"],
+                    "at": None,
                     "owner": (d_record or {}).get("owner", ""),
                     "signal": (d_record or {}).get("trigger", ""),
                     "fallback": fallback["fallback"],
                     "fallback_executor": fallback["executor"],
                     "expired_reasons": dstatus["expired_reasons"],
+                    "expired_at": expired_at,
+                    "overdue_by_seconds": dstatus.get("overdue_by_seconds", 0),
+                    "stale_review_at": dstatus["next_review_at"],
                     "candidate_id": cid,
                 },
             })
@@ -613,33 +757,24 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
         status = CLOCK.status_at(d_record, now_iso)
         wait = trow.get("wait") or {}
         next_review = {
-            "at": status["next_review_at"],
+            "at": None if status["expired"] else status["next_review_at"],
             "owner": d_record.get("owner") or wait.get("owner", ""),
             "signal": d_record.get("trigger") or wait.get("trigger", ""),
             "fallback": d_record.get("fallback") or wait.get("fallback", ""),
             "fallback_executor": d_record.get("fallback_executor", ""),
             "candidate_id": cid,
         }
+        view = deferral_view(did, d_record, status)
+        view["owner"] = next_review["owner"]
+        view["trigger"] = next_review["signal"]
+        view["fallback"] = next_review["fallback"]
+        view["fallback_executor"] = next_review["fallback_executor"]
         record.update({
             "eligibility": "skipped",
             "decision": "wait",
             "reason": "wait",
             "detail": trow.get("reason", "savings exceed delay and review"),
-            "deferral": {
-                "deferral_id": did,
-                "state": status["state"],
-                "expired": status["expired"],
-                "expired_reasons": status["expired_reasons"],
-                "next_review_at": status["next_review_at"],
-                "latest_start_at": status["schedule"].get("latest_start_at"),
-                "wait_cap_at": status["schedule"].get("wait_cap_at"),
-                "reviews_used": d_record.get("reviews_used", 0),
-                "review_cap": (d_record.get("review_budget") or {}).get("max_reviews"),
-                "owner": next_review["owner"],
-                "trigger": next_review["signal"],
-                "fallback": next_review["fallback"],
-                "fallback_executor": next_review["fallback_executor"],
-            },
+            "deferral": view,
             "next_review": next_review,
         })
         return record
@@ -718,11 +853,24 @@ def evaluate_candidate(candidate, queue_doc, reconcile, model, now, state_doc, s
 
 
 def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconcile, pause,
-           parent_check, started, state_doc, events, now, model="sonnet"):
-    """Decide what to do at `now` for the whole mapped queue. Returns the decision record."""
+           parent_check, started, state_doc, events, now, model="sonnet", timing_cases=None):
+    """Decide what to do at `now` for the whole mapped queue. Returns the decision record.
+
+    `timing_cases` are the case ids the `--timing` file declares (`explicit_case_ids`). A timing
+    row for an id that is not among them is a default the binary synthesized, which the policy
+    refuses as `missing_timing_case` rather than reading it as a decision. A caller that cannot
+    say which ids are explicit passes None; the decision then carries the
+    `timing_cases_not_declared` warning, so nothing is silently taken for evidence.
+    """
     now_norm = fmt(instant(now) if isinstance(now, str) else now)
     applied = sync_events(
         state_doc, events, now_norm, mapping_doc.get("candidates") if isinstance(mapping_doc, dict) else [])
+    declared = None if timing_cases is None else set(timing_cases)
+    mapped_queue_ids = {
+        cand.get("queue_id") for cand in (
+            mapping_doc.get("candidates") if isinstance(mapping_doc, dict) else []) or []
+        if isinstance(cand, dict) and isinstance(cand.get("queue_id"), str)
+    }
     decision = {
         "schema": DECISION_SCHEMA,
         "at": now_norm,
@@ -738,6 +886,7 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
             "parent": parent_check or {},
             "budget": {
                 "caps_absent": caps_absent(reconcile),
+                "reconcile_error": reconcile_error(reconcile),
                 "token_cap": (reconcile or {}).get("token_cap") if isinstance(reconcile, dict) else None,
                 "cost_ceiling_micro": (reconcile or {}).get("cost_ceiling_micro") if isinstance(reconcile, dict) else None,
                 "capped": (reconcile or {}).get("capped") if isinstance(reconcile, dict) else None,
@@ -746,9 +895,12 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
             },
             "mapping_gaps": list(mapping_gaps or []),
             "timing_error": timing_error or "",
+            "timing_cases_declared": None if declared is None else sorted(declared),
         },
         "warnings": [],
     }
+    if declared is None:
+        decision["warnings"].append("timing_cases_not_declared")
     def warn_parent_mismatch():
         if parent_check and parent_check.get("match") is False:
             decision["warnings"].append("parent_hypothesis_mismatch")
@@ -784,7 +936,8 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
     eligible, skipped_rows = [], []
     for item in ordered:
         row = evaluate_candidate(item, queue_doc, reconcile, model, now_norm,
-                                 state_doc, started, mapping_gaps or [])
+                                 state_doc, started, mapping_gaps or [],
+                                 timing_cases=declared, mapped_queue_ids=mapped_queue_ids)
         decision["evaluated"].append(row)
         if row["eligibility"] == "eligible":
             eligible.append((item, row))
@@ -869,7 +1022,8 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
     expired = [row for row in skipped_rows if row.get("reason") == "expired_overdue"]
     reviews = [row.get("next_review") for row in deferred + expired if row.get("next_review")]
     if reviews:
-        reviews.sort(key=lambda r: str(r.get("at")))
+        # A hand-off (`at` null, the deferral expired) sorts after every real review time.
+        reviews.sort(key=lambda r: (r.get("at") is None, str(r.get("at") or "")))
         decision["next_review"] = dict(reviews[0])
         decision["next_review"]["waiting_candidates"] = [
             r.get("candidate_id") for r in deferred + expired if r.get("next_review")]
@@ -900,14 +1054,12 @@ def select(queue_doc, timing_error, mapping_doc, mapping_gaps, round_def, reconc
     elif "authorization_required" in reasons or "deferral_awaiting_authorization" in reasons:
         decision["outcome"] = "authorization_required"
         decision["detail"] = "authorization required before reserving or dispatching"
-    elif any(r in reasons for r in ("missing_mapping", "missing_timing_case", "missing_key_evidence",
-                                    "deferral_refused", "pilot_invalid")):
+    elif any(r in reasons for r in MISSING_EVIDENCE_REASONS):
         decision["outcome"] = "missing_evidence"
         decision["detail"] = "; ".join(
             "%s: %s" % (row.get("queue_id") or row.get("candidate_id"), row.get("detail", ""))
             for row in skipped_rows
-            if row.get("reason") in ("missing_mapping", "missing_timing_case", "missing_key_evidence",
-                                     "deferral_refused", "pilot_invalid"))
+            if row.get("reason") in MISSING_EVIDENCE_REASONS)
     else:
         decision["outcome"] = "no_eligible_candidate"
         decision["detail"] = ", ".join(
@@ -942,6 +1094,10 @@ def selftest(inputs):
         inputs.get("events") or [],
         now,
         model=inputs.get("model", "sonnet"),
+        timing_cases=(
+            inputs["timing_cases"] if inputs.get("timing_cases") is not None
+            else explicit_case_ids(inputs["timing"]) if inputs.get("timing") is not None
+            else None),
     )
     if state_path:
         save_deferral_state(state_path, state_doc)

@@ -15,19 +15,86 @@ committed, pushed, handoff. The rest appears only where it applies.
 |---|---|---|
 | `scope` | from `module` (P6) up | `## Scope` in the handoff: who it is for, what shows it worked, what is left out |
 | `reproduced` | when the title says a defect is fixed and code changed | one command of the task that failed and later passed, or `## Reproduction` in the handoff |
-| `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files | `## Rollback` in the handoff |
-| `decided` | from `system` (P7) up | an answered question, or `## Decisions` in the handoff |
-| `observed` | from `system` (P7) up | a task left by `harness task watch` |
+| `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
+| `reviewed` | from `system` (P7) up; on any layer for weighty changes | another agent session, or the human, read the change |
+| `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
+| `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files, or is [a release](#a-release) | `## Rollback` in the handoff |
+| `rollout` | from `system` (P7) up; on any layer for [a release](#a-release) | `## Rollout` in the handoff: version, steps, what goes first, who is told |
+| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, or `## Decisions` in the handoff |
+| `observed` | from `system` (P7) up; on any layer for [a release](#a-release) | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
 | `adoption` | `platform` (P9) | `## Adoption` in the handoff |
+| `worth` | `platform` (P9) | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
+| `parts` | when the task was [split into parts](#splitting-work) | every acceptance item is carried, checked or signed, and every part is done |
+| `accepted` | only for [`field`](#what-you-work-as) | `## Acceptance` in the handoff: who confirmed which version, where and when |
+| `versions` | only for [`device`](#what-you-work-as) | `## Versions` in the handoff: what was tried together, and what was not |
 | `timeline` | on an incident | `## Timeline` in the handoff |
-| `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task that owns the cause |
+| `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task with a date that owns the cause |
 
-The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `rollback`, `observed` or `adoption`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
+The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollout`, `rollback`, `observed`, `adoption`, `accepted` or `versions`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
 ask for them. Set the layer with `harness task edit --layer system`. `harness dod list` shows what a task owes.
 
 harness sees that a section says something. It cannot tell whether the plan would work: read it in review, or
 try the rollback once and record it with `harness prove`.
+
+### A layer is an angle, not a size
+
+The layer is the height from which somebody thinks about the work. It does not follow from the number of files or lines,
+nor from which files change: one line can be P8 work, and thousands can be P5. So harness never derives a layer from a
+change. What a change touches is its risk, and [weighty changes](#weighty-changes) and [releases](#a-release) are asked
+about on every layer.
+
+An agent can raise a layer. To lower one it names the message in which the human said so:
+`harness task edit --layer task --from M-4`.
+
+### A release
+
+A change that gives a package a new version is a release. It owes `rollout`, `rollback` and `observed` at every layer:
+how it goes out, how it is taken back, and who looks afterwards. harness reads the version in `Cargo.toml`,
+`pyproject.toml`, `package.json`, `plugin.json`, `manifest.json`, `composer.json`, `pubspec.yaml`, `Chart.yaml`,
+`setup.cfg`, `gradle.properties`, `build.gradle` and `VERSION`. A dependency's version, a `-SNAPSHOT` or `dev` version
+and a package among tests or examples are not releases. A release made only by a Git tag, or from `pom.xml`, is not seen.
+
+## What you work as
+
+```sh
+harness engineer as            # the seven, and what each changes
+harness engineer as founder    # human: choose one; an agent adds --from M-n
+```
+
+`harness setup --as founder` chooses it at the start. It changes the layer some items are asked from, who
+`harness report` writes for when `--for` is missing, and the highest layer you own.
+
+| Position | For | Asked earlier | Not asked by layer | Reports for |
+|---|---|---|---|---|
+| `founder` | a founding engineer, team of five or fewer | `observed` P6 | `reviewed`, `agreed`; `rollout` only from P8 | business |
+| `ic` | an engineer in a large organization | | | lead |
+| `owner` | the owner of a direction | `decided`, `observed` P6 | | lead |
+| `lead` | a team lead | `decided` P6, `agreed` P7 | | business |
+| `field` | an engineer who delivers at the customer's | `accepted` P6 | | business |
+| `cio` | whoever answers for an organization's technology | `decided` P6, `worth` P7 | | business |
+| `device` | software that runs on devices | `versions`, `rollout`, `observed` P6 | | quality |
+
+What a change calls for by itself is the same for everybody: a founder's schema change is still read by another
+session. No position drops `tested`. A position is not a grade: nobody is ranked by it.
+
+## Splitting work
+
+```sh
+harness task fork "Refund service" --carries D1 --due 2d --no-focus
+harness task needs refund-service -t ledger-export
+harness task plan
+harness task plan --all
+```
+
+A part says which acceptance items of the whole it carries. It starts with no layer of its own: it owes what its own
+change calls for. `harness task plan` shows the parts, the longest line of parts that wait for each other, what is at
+risk, who has to answer, and the items nobody carries. The whole cannot close before its parts. A task nobody split is
+asked nothing.
+
+At risk means late, no date, due after the whole, due before what it waits for, or more than half the time gone with
+no item settled. `--all` shows only that and the open questions, over all your open tasks, and counts the rest.
+harness does not estimate work: the longest line is counted in parts, not in days.
 
 ## From question to sign-off
 
@@ -64,6 +131,53 @@ Run the command that shows the defect with `harness prove` before the fix, and t
 already in, take it out with `git stash` and run the command once. Fixes of typos, wording and formatting are not
 asked. harness cannot tell a failure caused by the defect from one you caused along the way.
 
+## Design, review and tests
+
+### Weighty changes
+
+What a change touches decides how carefully it is handled, whatever the layer says. These paths weigh more:
+
+| Touched | Known by |
+|---|---|
+| Data structure | migration directories, versioned `.sql`, `schema.sql`, `schema.prisma` |
+| A contract others call by | `.proto`, `.thrift`, `.avsc`, `.graphql`, files named `openapi` or `swagger` |
+| What production runs on | Terraform, Helm, Kubernetes |
+| Money or access | code with `payment`, `billing`, `refund`, `auth`, `permission` and the like as a word in its path |
+| Your own core paths | [`[core] path`](configuration.md) |
+
+A file named another way is not recognised: declare it under `[core]`. Tests and prose never weigh.
+
+### Review by somebody else
+
+`harness dod check` prints a digest of the change. A second agent session reads the diff, or the human says yes in the
+chat. The session that did the work cannot sign.
+
+```sh
+harness dod add "The refund is not locked against a second request" -t T-20260301-refund    # each finding is an item
+harness dod attest reviewed -t T-20260301-refund --review 3f9c2a1b77de0412 --evidence "read the diff for races and rounding"
+```
+
+A finding, or a comment on the pull request, becomes an item, so it is met, waived or removed with a reason. harness
+does not read comments from GitHub itself. Editing the code after the review asks for it again. Editing tests does not.
+
+### Something left for later
+
+```sh
+harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
+```
+
+This makes a task with a date. Put its id in the comment, `TODO(T-…)`. The task closes only when the id is gone from
+the code. Markers that were there before are left alone.
+
+## Going out
+
+```sh
+harness task rollout
+```
+
+One page before the release: what ships and which of it is [weighty](#weighty-changes), the steps, the way back, who
+looks afterwards, what was only assumed, and what is not ready. It reads the records and releases nothing.
+
 ## After release
 
 ```sh
@@ -71,6 +185,48 @@ harness task watch "refund complaints stay under 5 a day" --in 7d
 ```
 
 This leaves a task that comes due in a week, related to the one that shipped. Closing the first does not close the look.
+
+## Looking back
+
+```sh
+harness retro -t T-20260301-refund
+harness task improve "Refunds are rehearsed on staging" --in 14d -t T-20260301-refund
+```
+
+`harness retro -t` puts one task on a page: planned and actual time, waiting on others, what changed in what was
+asked, what was signed off again, failed runs, the look after release, repairs since, and improvements with their
+owner and date. Nobody fills anything in.
+
+A defect is tied to the work it repairs when both changed the same code within 90 days, or are related with
+`harness task relate`. `harness done` on the fix names the earlier task. The same file is a lead, not a cause. Tasks
+closed before this version did not record their files, so only a stated relation ties them.
+
+`harness task improve` leaves a task with an owner and a date. An overdue one shows on the board and in the look back.
+An incident needs one, or another dated task that owns the cause.
+
+## What you did, for you alone
+
+```sh
+harness growth                       # a draft from the last 180 days
+harness growth --gaps --layer P7     # what the record does not show yet
+harness growth --out ~/half-year.md
+```
+
+`harness growth` turns the record into a draft for a review or a promotion. For each piece of work it gives the
+problem, who decided what, what was done, what came of it, repairs since and lessons. Every line ends with the task,
+question, run or lesson that holds it. What nobody recorded is listed as not recorded: a missing result stays
+missing. Everyday work is only counted. An evidence log deleted by age is marked, so set `[retention] evidence_days`
+before you need it.
+
+`--gaps` holds the record against a layer, by default the one above what you own. It names each kind of experience
+that is on record, with the latest tasks, and each that is not. It gives no score and no percentage. Not on record can
+mean done and not written down.
+
+- It reads your own tasks in your own home. There is no option for somebody else's, and nothing sends it anywhere.
+  Whoever can read your files can still read the record.
+- `--out` writes a file only you can read, and refuses a place inside a git repository.
+- The record cannot tell your work from an agent's or a colleague's. Say yourself what was yours, and read the draft
+  for names and figures that may not leave the team.
 
 ## During an incident
 

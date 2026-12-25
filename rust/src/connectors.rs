@@ -34,6 +34,36 @@ pub fn reading(tool: &str, input: Option<&Value>, context: &Context) -> Option<R
         .or_else(|| database(server, name, &action, input, context).map(plain))
 }
 
+/// A call of LayerFS's own server, whose tools are its commands by name (`branch_publish`), as the whole
+/// command line: what a `workspace_exec` runs is then read as run in that Workspace, not here.
+pub fn layerfs(tool: &str, input: Option<&Value>) -> Option<String> {
+    let (server, action) = tool.strip_prefix("mcp__")?.split_once("__")?;
+    if !server.to_lowercase().contains("layerfs") {
+        return None;
+    }
+    let input = input?.as_object()?;
+    let (call, operands, options): (&str, &[&str], &[&str]) = match action {
+        "store_remove" => ("store remove", &["store"], &[]),
+        "project_delete" => ("project delete", &["project"], &[]),
+        "branch_publish" => ("branch publish", &["project", "branch"], &["at", "expected"]),
+        "workspace_exec" => ("workspace exec", &["workspace", "command"], &["cwd"]),
+        _ => return None,
+    };
+    let mut line = format!("layerfs {call}");
+    for name in operands {
+        line += &format!(" {}", crate::shell::quote(&operand(input, name).unwrap_or_default()));
+    }
+    for name in options {
+        if let Some(value) = operand(input, name) {
+            line += &format!(" --{name} {}", crate::shell::quote(&value));
+        }
+    }
+    if yes(input, "force") {
+        line += " --force";
+    }
+    Some(line)
+}
+
 fn plain(segment: Segment) -> Reading {
     Reading { segment, skip: "" }
 }

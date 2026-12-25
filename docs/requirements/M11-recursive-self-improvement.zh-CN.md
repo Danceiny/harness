@@ -69,6 +69,7 @@
 | 保留检查前的批准 | [evolve.rs](../../rust/src/commands/evolve.rs) | `KEEP_RULE`、`cmd_evolve_keep`、`gate_task_for_keep` |
 | 源码候选与受保护路径 | [rsi.rs](../../rust/src/rsi.rs) | `validate_source`、`default_round`、`round_at_base` |
 | 独立复验 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `reverify`、`screen_candidate`、`proposer_summary` |
+| 是什么撑住判定 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `backing`、`Binding`、`accepted_report` |
 | 语料 | [golden.rs](../../rust/tests/golden.rs) | `replay_case`、`HARNESS_GOLDEN_ACCEPT` |
 
 ### 剩余工作
@@ -103,6 +104,19 @@
 2026-12-24 在 Linux 上，基于 `0491cb0`：按 `evolve`、`correct::`、`rsi` 筛出的 109 个单元测试通过，
 `rsi_seeds`、`rsi_reverify`、`rsi_compare`、`rsi_013` 集成测试（共 29 个）也通过。
 
+2026-12-24 在 Linux 上，基于 `e3bb7d7` 加上采用闸门：`make verify` 通过（56 个部分、1372 个单元测试，0 失败；含黄金语料与文档）。
+`harness rsi adopt` 现在拒绝没有独立 `rsi reverify` accept（且绑定同一 base/candidate SHA 与 diff 哈希）的源码候选，
+`rsi reverify` 会记录一次回退演示，演示失败即为一条 reject 理由；端到端串联（验证方报告 → 采用）在一个两次提交的玩具仓库上有测试，
+尚未通过 `experiments/rsi-011/run.sh` 重跑。
+
+2026-12-25 在 Linux 上，基于 `24f0c4d` 加上证据支撑的闸门：`make verify` 通过（58 个部分、1411 个单元测试，0 失败；含黄金语料与文档）。
+采用闸门不再按报告自己的说法认定工作做过：`rsi reverify` 在每条记录下来的点运行上声明候选绑定，并公布该折的清单；
+`rsi adopt` 对着验证者本人工程师主目录里的这些记录把判定重算一遍。十个单元测试与端到端玩具仓库覆盖了这些拒绝——
+没有 coverage、证据 id 是编造的、折只测了一半、报告从另一个候选拷来、记录被改动过、换成另一个点的运行、
+同一个点被测两次、一次运行跨重复复用、点不在折清单内、证据清单被塞多——
+而真实的 `rsi reverify` 输出仍能端到端地通过二进制完成采用。尚未通过 `experiments/rsi-011/run.sh` 重跑，
+也没有在一个提案方确实写不了的验证者上试过。
+
 以往结果，各有局限：
 
 - [RSI-011](../../experiments/rsi-011/README.md)，2026-12-21：复验接受了一个已知修复，拦下了三个人造反例，分别是硬编码、跳过验证、增加人的负担。
@@ -113,6 +127,8 @@
 
 RSI-011 的反例是为测试专门构造的，真实候选可能以别的方式出错。语料只能说明输出变了，说明不了变得好不好。
 到目前为止，还没有实验证明保留下来的检查改善了之后的工作。
+撑住判定的证据留在验证者本人、同一台机器上的主目录里，所以它把判定绑到了某人确实做过的工作上；
+它没有把判定绑到一个谁也无法冒充的当事方上——谁能写那个主目录，谁就能在那里记录任何东西。
 
 ## 待决问题
 

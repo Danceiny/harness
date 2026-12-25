@@ -50,7 +50,7 @@
 
 刻意**不**跨越的：另一位工程师的权限（`policy.toml`、`auth.json`、`engineer.toml`）、除移交之外的任务，以及他们的记忆——与[授权](authorization.zh-CN.md#agent-不能做什么)相同的规则。
 
-**同一台机器上的多个组织（ORG-02）。** worker 记录（`harness.worker/v1`，工程师主目录里的 `worker.json`）标明席位所属的组织。两个主目录都声明了组织且名字不同时，团队看板按名字和组织列出另一组织的工程师并显示 `another organization — not shown`，不读取其任何任务；对那位工程师的 `harness worker show --worker`、`harness worker check --worker`、`harness evidence show <id>` 和 `harness task transfer` 均以 exit 4 拒绝（`cross-organization access refused`）。没有 worker 记录的主目录没有组织，读取方式与以前一样。切换执行 worker 的 Agent 工具（`harness worker use <tool> --version <v>`）会追加一次带版本的执行，永不触碰 `engineer.toml` 或 `policy.toml`，因此权限不会随工具扩大。
+**同一台机器上的多个组织（ORG-02）。** worker 记录（`harness.worker/v1`，工程师主目录里的 `worker.json`）标明席位所属的组织。两个主目录都声明了组织且名字不同时，团队看板按名字和组织列出另一组织的工程师并显示 `another organization — not shown`，不读取其任何任务；对那位工程师的 `harness worker show --worker`、`harness worker check --worker`、`harness evidence show <id>` 和 `harness task transfer` 均以 exit 4 拒绝（`cross-organization access refused`），发给他们的同伴请示（`harness ask send --channel engineer`）和对其同伴邮件的回复（`harness ask reply`）也一样；他们的同伴邮件不列出，`harness brief` 也不显示，只说扣下了几条。没有 worker 记录的主目录没有组织，读取方式与以前一样。切换执行 worker 的 Agent 工具（`harness worker use <tool> --version <v>`）会追加一次带版本的执行，永不触碰 `engineer.toml` 或 `policy.toml`，因此权限不会随工具扩大。
 
 元 harness 在简报里弱执行（0.5+），在 **keep / promote** 门禁里强执行（组合级移动需要 P9 + 人工）。
 

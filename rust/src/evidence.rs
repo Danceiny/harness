@@ -4,6 +4,7 @@
 //! duration and the git state it ran on under
 //! `<engineer home>/evidence/<project>/<day>/<id>/`. A claim then cites an id
 //! instead of a memory. Evidence is kept at least 90 days (`[retention]`).
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -125,6 +126,10 @@ pub struct Evidence {
     /// Artifacts that were named and could not be kept, and why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub artifacts_not_kept: Vec<NotKept>,
+    /// What the run was about beyond the commit — a device, firmware, environment or interface
+    /// version — by name (#236). Absent in a run that named none, so older records read as before.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub under_test: BTreeMap<String, UnderTest>,
     /// The record has a line of digests in the store's chain ([`crate::seal`]); absent in a record made
     /// before there were any.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -135,6 +140,133 @@ pub struct Evidence {
     /// Set on the returned record only: the last lines of the output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tail: Option<String>,
+}
+
+/// One value of what a run was about, and who gave it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UnderTest {
+    pub value: String,
+    /// `read`: printed by [`UnderTest::read`] just before the run; `declared`: stated by whoever ran
+    /// it, and checked by nobody.
+    pub source: String,
+    /// The command that printed it, for a value that was read.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub read: String,
+}
+
+/// How long a command that reads what a run is about may take.
+const READ_SECONDS: u64 = 60;
+
+impl UnderTest {
+    pub fn declared(value: &str) -> Self {
+        Self { value: value.to_string(), source: "declared".to_string(), read: String::new() }
+    }
+
+    /// Run `command` in `root` and take the first line it prints as the value. A command that fails,
+    /// prints nothing or takes longer than a minute gives no value: the run is not made.
+    pub fn read(root: &Path, key: &str, command: &str) -> Result<Self> {
+        use std::io::Read as _;
+        let mut child = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(command)
+            .current_dir(root)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .map_err(|error| HarnessError::new(format!("cannot read {key} with `{command}`: {error}")))?;
+        let mut stdout = child.stdout.take().expect("stdout is piped");
+        let reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = stdout.read_to_string(&mut text);
+            text
+        });
+        let deadline = Instant::now() + Duration::from_secs(READ_SECONDS);
+        let status = loop {
+            match child.try_wait()? {
+                Some(status) => break status,
+                None if Instant::now() >= deadline => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    crate::bail!("cannot read {key}: `{command}` took longer than {READ_SECONDS}s");
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        let text = reader.join().unwrap_or_default();
+        if !status.success() {
+            crate::bail!("cannot read {key}: `{command}` failed ({status})");
+        }
+        let value = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+        if value.is_empty() {
+            crate::bail!("cannot read {key}: `{command}` printed nothing");
+        }
+        Ok(Self {
+            value: util::truncate(value, 200),
+            source: "read".to_string(),
+            read: command.to_string(),
+        })
+    }
+
+    /// `hw=B (read by `cat rev`)`, `env=staging (declared, not read)`.
+    pub fn describe(&self, key: &str) -> String {
+        if self.source == "read" {
+            format!("{key}={} (read by `{}`)", self.value, self.read)
+        } else {
+            format!("{key}={} (declared, not read)", self.value)
+        }
+    }
+}
+
+/// `key=value` as typed: a key of letters, digits, `.`, `_` or `-`, and a value that is not empty.
+pub fn split_pair(pair: &str) -> Result<(String, String)> {
+    let Some((key, value)) = pair.split_once('=') else {
+        crate::bail!("`{pair}` is not KEY=VALUE");
+    };
+    let (key, value) = (key.trim(), value.trim());
+    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+        crate::bail!("`{key}` is not a key: letters, digits, `.`, `_` and `-` only");
+    }
+    if value.is_empty() {
+        crate::bail!("`{pair}` gives {key} no value");
+    }
+    Ok((key.to_string(), value.to_string()))
+}
+
+/// What a run was about, from `--on KEY=VALUE` (declared) and `--on-read KEY=COMMAND` (read now).
+/// A key given twice is refused.
+pub fn under_test(root: &Path, declared: &[String], reads: &[String]) -> Result<BTreeMap<String, UnderTest>> {
+    let mut out = BTreeMap::new();
+    for pair in declared {
+        let (key, value) = split_pair(pair)?;
+        if out.insert(key.clone(), UnderTest::declared(&value)).is_some() {
+            crate::bail!("{key} is given twice");
+        }
+    }
+    for pair in reads {
+        let (key, command) = split_pair(pair)?;
+        if out.contains_key(&key) {
+            crate::bail!("{key} is given twice");
+        }
+        let value = UnderTest::read(root, &key, &command)?;
+        out.insert(key, value);
+    }
+    Ok(out)
+}
+
+/// What `meta` lacks of what `wanted` names: one line per key, empty when the run was about all of it.
+pub fn missing_under_test(wanted: &BTreeMap<String, String>, meta: &Evidence) -> Vec<String> {
+    wanted
+        .iter()
+        .filter_map(|(key, value)| match meta.under_test.get(key) {
+            None => Some(format!("{key}={value} wanted; {} names no {key}", meta.id)),
+            Some(got) if got.value != *value => {
+                Some(format!("{key}={value} wanted; {} ran on {}", meta.id, got.describe(key)))
+            }
+            Some(_) => None,
+        })
+        .collect()
 }
 
 /// An artifact that is not with the evidence, and why.
@@ -165,6 +297,7 @@ impl Default for Evidence {
             artifacts: Vec::new(),
             layerfs: None,
             artifacts_not_kept: Vec::new(),
+            under_test: BTreeMap::new(),
             sealed: false,
             path: None,
             tail: None,
@@ -249,6 +382,26 @@ pub fn run_recorded_about(
     extra_env: &[(String, String)],
     about: Option<&Value>,
 ) -> Result<Evidence> {
+    run_recorded_on(
+        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, about, &BTreeMap::new(),
+    )
+}
+
+/// [`run_recorded_about`] for a run that names what it was about beyond the commit (#236).
+#[allow(clippy::too_many_arguments)]
+pub fn run_recorded_on(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+    extra_env: &[(String, String)],
+    about: Option<&Value>,
+    under_test: &BTreeMap<String, UnderTest>,
+) -> Result<Evidence> {
     let started = util::now();
     let evidence_id = util::new_id("E")?;
     let directory = day_dir(project, started).join(&evidence_id);
@@ -310,6 +463,7 @@ pub fn run_recorded_about(
         artifacts: Vec::new(),
         layerfs: about.cloned(),
         artifacts_not_kept: Vec::new(),
+        under_test: under_test.clone(),
         sealed: true,
         path: None,
         tail: None,
@@ -496,10 +650,16 @@ fn pump(
     stream: bool,
 ) -> io::Result<(i32, bool)> {
     let mut timed_out = false;
-    let read = pump_loop(child, read_fd, log, deadline, stream, &mut timed_out);
+    let mut redactor = crate::secrets::Redactor::inherited();
+    let read = pump_loop(child, read_fd, log, deadline, stream, &mut timed_out, &mut redactor);
+    let rest = redactor.finish();
     // `finally`: give the child ten seconds, then take the whole group down.
     let code = collect(child);
     read?;
+    log.write_all(&rest)?;
+    if stream {
+        echo(&rest);
+    }
     if timed_out {
         log.write_all(b"\nharness: timed out; the process group was terminated\n")?;
         return Ok((124, true));
@@ -514,6 +674,7 @@ fn pump_loop(
     deadline: Option<Instant>,
     stream: bool,
     timed_out: &mut bool,
+    redactor: &mut crate::secrets::Redactor,
 ) -> io::Result<()> {
     let mut buffer = [0u8; 65536];
     set_nonblocking(read_fd);
@@ -546,10 +707,10 @@ fn pump_loop(
             // SAFETY: read_fd is an open pipe the poll said was readable; it is set non-blocking.
             let got = unsafe { libc::read(read_fd, buffer.as_mut_ptr().cast(), buffer.len()) };
             if got > 0 {
-                let chunk = &buffer[..got as usize];
-                log.write_all(chunk)?;
+                let chunk = redactor.push(&buffer[..got as usize]);
+                log.write_all(&chunk)?;
                 if stream {
-                    echo(chunk);
+                    echo(&chunk);
                 }
             } else if got == 0 {
                 return Ok(()); // end of the pipe: the command is done writing
@@ -562,7 +723,7 @@ fn pump_loop(
             }
         } else if child.try_wait().map(|gone| gone.is_some()).unwrap_or(true) {
             // The command ended; anything a stray grandchild still holds open is not worth waiting for.
-            let rest = drain(read_fd);
+            let rest = redactor.push(&drain(read_fd));
             if !rest.is_empty() {
                 log.write_all(&rest)?;
                 if stream {
@@ -751,9 +912,21 @@ pub fn receipt(meta: &Evidence) -> String {
     } else {
         format!("{label} — {command}")
     };
+    let on = if meta.under_test.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " on {}",
+            meta.under_test
+                .iter()
+                .map(|(key, got)| format!("{key}={}", got.value))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
     format!(
-        "{} ({}) {} {:.1}s @{}{}",
-        check, meta.id, verdict, meta.duration_s, head_or_nogit(meta), dirty_mark(meta)
+        "{} ({}) {} {:.1}s @{}{}{}",
+        check, meta.id, verdict, meta.duration_s, head_or_nogit(meta), dirty_mark(meta), on
     )
 }
 
@@ -828,10 +1001,41 @@ pub fn locate(project: &Project, evidence_id: &str) -> Option<PathBuf> {
     locate_in(&store(project), evidence_id)
 }
 
+/// The evidence store of one engineer home: the directory holding one subdirectory per project.
+pub fn store_of_home(home: &Path) -> PathBuf {
+    home.join("evidence")
+}
+
+/// What names one engineer home's evidence store, so a record read on another machine can say
+/// **where** the evidence it points at was recorded: `<machine>:<engineer home>:<digest>`, where
+/// the digest is the first 8 hex of the SHA-256 of the store's path.
+///
+/// Two homes on one machine are two stores (the digest differs), and no home path is written into
+/// the record. Neither part is proof: a machine says its own name, and a copied record keeps the
+/// name of the machine it was written on. It says where to look, not that anything is there.
+pub fn store_id(home: &Path) -> String {
+    let machine = match crate::machine::host_name() {
+        name if name.trim().is_empty() => "unknown-machine".to_string(),
+        name => util::slugify(&name, 32),
+    };
+    // The home is canonicalized, not the store: the id must be the same before and after the
+    // store's directory is first created.
+    let home = util::realpath(home);
+    let store = store_of_home(&home);
+    let engineer = home
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!(
+        "{machine}:{engineer}:{}",
+        util::digest(&store.to_string_lossy(), 8)
+    )
+}
+
 /// Whether one engineer home holds an evidence id in any of its projects, read-only: the worker
 /// record names evidence ids without naming a project, and `harness worker check` looks them up.
 pub fn locate_in_home(home: &Path, evidence_id: &str) -> Option<PathBuf> {
-    let projects = home.join("evidence");
+    let projects = store_of_home(home);
     let mut found: Vec<PathBuf> = fs::read_dir(&projects)
         .ok()?
         .flatten()

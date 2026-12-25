@@ -1,0 +1,29 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace = 'local.harness.phone'
+    compileSdk = 36
+    defaultConfig {
+        applicationId = 'local.harness.phone'
+        minSdk = 30
+        targetSdk = 36
+        versionCode = 1
+        versionName = '0.1.0'
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    // The desktop app's pages are this app's pages: there is one copy of them.
+    sourceSets.main.assets.srcDirs += '../../desktop/ui'
+    androidResources { ignoreAssetsPattern = '*.test.mjs:index.html' }
+    lint { warningsAsErrors = true; disable 'GradleDependency', 'AndroidGradlePluginVersion', 'NewerVersionAvailable', 'OldTargetApi' }
+}
+
+dependencies {
+    // The camera and the code in its picture. The scan stays on the phone.
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
+    testImplementation 'junit:junit:4.13.2'
+    // On a phone this comes with the system.
+    testImplementation 'org.json:json:20240303'
+}

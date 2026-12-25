@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "brief-closing-line-room",
+  "start_sha": "cfa2cc986039bb85125d009b00bd0be5d439a49c",
+  "task": {
+    "title": "The session brief loses its closing line as the brief grows",
+    "description": "The session brief is assembled from lines that must stay and optional lines added while they fit a character budget. Its last line says how the work is done and that finishing is a command, not a sentence. Optional lines were added before it, so as the brief grew (a priority ladder, an approval, the task's own priority and the time used) a full task filled the budget and that last line was the first thing to fall off: the brief that teaches the agent how to finish stops saying it. The closing line should keep its room — an optional line above it is left out first — for a range of budgets, not only the default one."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the engineer's `[brief] max_chars` is rewritten between runs and a task is created with `harness task new`."
+  }
+}

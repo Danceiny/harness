@@ -11,12 +11,14 @@ ask reply
 ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
-auth approve	--always --note --once
+auth approve	--always --note --once --shown
+auth audit	--from --json --reason --task -t
+auth channel	--remove
 auth check	--json --path --tool
 auth codex	
 auth codex-dialog	
 auth codex-reply	--binding --target
-auth deny	--note
+auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
@@ -28,8 +30,9 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--write
+bootstrap	--boundaries --environments --write
 brief	--mode --resume --source
+chain	--from
 channel	
 checkpoint	--message --sync --task -m -t
 clock	--task -t
@@ -44,7 +47,7 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --task --when -t
+dod add	--check --on --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
@@ -63,9 +66,11 @@ economics score	--json --layer --task -t
 economics settle	--actual-cost --attempt --cache-read --cache-write --call --candidate --event --event-id --input --json --mainline --model --note --output --reservation --round --run --session --usage-unknown
 economics void	--json --reason --round --target
 engineer	
-engineer add	--bio --focus --force --id --language --name --role
+engineer add	--as --bio --focus --force --id --language --name --role
+engineer as	--from
 engineer default	
 engineer list	
+engineer record	--area --layer
 engineer remove	--yes
 evidence	
 evidence list	--json --limit --task -t
@@ -80,11 +85,17 @@ evolve replay	--bad --check --good --quiet
 evolve revert	--bad --check --good --quiet --run
 evolve review	--json --list --note --round
 evolve settle	--check --run
+exchange	
+exchange join	--as --from
+exchange leave	
+exchange list	
+exchange sync	
 formal	
 formal check	
 formal init	
 gc	--all --auto --dry-run --release-all --task -a -t
-handoff	--check --path --task -t
+growth	--days --gaps --layer --out
+handoff	--check --json --path --task -t
 hook	--agent
 inbox	
 inbox add	--summary
@@ -96,6 +107,15 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+lane	
+lane drop	
+lane limit	--from
+lane list	--all --json -a
+lane resume	
+lane run	
+lane start	--max-iterations --role --time-limit --worktree -r
+lane stop	--all -a
+lane wait	--timeout
 lease	
 lease add	--cleanup --env --note --task --ttl -t
 lease list	--all -a
@@ -105,6 +125,9 @@ lesson add	--everywhere --same
 lesson list	--all -a
 lesson promote	--check --item --text --when
 lesson rm	
+lesson share	--from --run --to
+lesson shared	
+lesson withdraw	
 loopx	
 loopx bind	--registry --runtime-root
 loopx push	--task -t
@@ -117,9 +140,17 @@ memory add	--everywhere --from --name --type
 memory list	--all --type -a
 memory rm	
 memory search	--limit
+memory share	--from --to
+memory shared	
 memory show	
+memory withdraw	
 playbook	
-prove	--artifact --label --task --timeout -t
+playbook add	--file --title --when
+playbook rm	
+playbook share	--from --task --to -t
+playbook shared	
+playbook withdraw	
+prove	--artifact --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	
@@ -132,10 +163,10 @@ resource prune	--apply --go --ts
 resource reclaim	--apply --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
-retro	--all --days --hygiene -a
+retro	--all --days --hygiene --task -a -t
 route	
 rsi	
-rsi adopt	--baseline --manifest
+rsi adopt	--baseline --manifest --reverify
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
@@ -143,27 +174,39 @@ rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
+secret	
+secret check	
+secret list	--json
+secret revoke	
+secret run	--commands --for --from --task --use -t
 self	--short
-setup	--bio --focus --force --id --language --name --role
+setup	--as --bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
+task debt	--cost --in --task -t
+task depth	--from --task -t
 task detach	--session
 task due	--task -t
-task edit	--goal --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent -t
+task edit	--from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
 task export	--out
 task focus	--from
-task fork	--check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
+task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
+task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
-task new	--check --dod --due --expect --from --goal --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent
+task needs	--drop --task -t
+task new	--check --dod --due --expect --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent --why-important --why-urgent
+task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t
+task plan	--all --task -a -t
 task relate	
+task rollout	--task -t
 task show	--json
 task suggest-context	--json --limit
 task transfer	--to
@@ -179,7 +222,7 @@ tool generate
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	
-verify	--task --whole --workspace -t
+verify	--publishable --task --whole --workspace -t
 version	
 whoami	
 worker	

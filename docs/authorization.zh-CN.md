@@ -6,7 +6,7 @@
 
 > **这件事能撤销吗？**
 
-如果能——编辑文件、创建分支、跑测试、重启开发服务器、部署到沙箱——Agent 直接做。不问任何问题，也不记录为请求。例外是他人正在使用的东西，例如生产环境或 `main`：在你连续批准三次之前都会询问。
+如果能——编辑文件、创建分支、跑测试、重启开发服务器、部署到沙箱——Agent 直接做。不问任何问题，默认也不记录（项目可以[开启审计](#哪些操作没有询问就执行了)）。例外是他人正在使用的东西，例如生产环境或 `main`：在你连续批准三次之前都会询问。
 
 如果不能，该操作属于某个**场景**，需要人的同意。
 
@@ -27,9 +27,9 @@
 
 ## 绊线
 
-每个场景都有**绊线（tripwire）**：识别命令、正在写入的文件或工具调用中相应动作的规则。内置三十三条；`harness auth policy` 列出当前生效的规则。
+每个场景都有**绊线（tripwire）**：识别命令、正在写入的文件或工具调用中相应动作的规则。内置三十八条；`harness auth policy` 列出当前生效的规则。
 
-命令行不是按字符串匹配的。它首先按 shell 执行的方式被读取——在 `;`、`&&`、`||`、`|` 和换行处拆分，看进 `bash -c '…'`、`$(…)`、`ssh host '…'`、`xargs` 和 `find -exec`，并把 `sudo`、`env`、`timeout`、`npx`、`uv run` 等从前面剥离——然后对得到的每条**简单命令**尝试每条规则。所以：
+命令行不是按字符串匹配的。它首先按 shell 执行的方式被读取——在 `;`、`&&`、`||`、`|` 和换行处拆分，看进 `bash -c '…'`、`$(…)`、`ssh host '…'`、`layerfs workspace exec`、`xargs` 和 `find -exec`，并把 `sudo`、`env`、`timeout`、`npx`、`uv run` 等从前面剥离——然后对得到的每条**简单命令**尝试每条规则。所以：
 
 | 命令行 | 判定 | 原因 |
 |---|---|---|
@@ -39,7 +39,7 @@
 | `git commit -m "docs: how to npm publish"` | 放行 | 这些词是 `git commit` 的参数，不是命令 |
 | `npm publish --dry-run` | 放行 | 规则的 `unless` |
 
-十五条绊线是**检测器**——小程序而非模式——用于模式无法判断的情况：
+十八条绊线是**检测器**——小程序而非模式——用于模式无法判断的情况：
 
 | 检测器 | 判断什么 |
 |---|---|
@@ -55,7 +55,26 @@
 | `cluster-secrets` | 是否会把生产 Pod 的环境变量或 Secret 的内容打印到会话里。 |
 | `production-script` | 名字表示部署、发布或迁移的入口是否指向生产：`./deploy.sh prod`、`make deploy-prod`、`ENV=prod scripts/migrate.py`。`make publish` 和 `npm run publish` 总是询问。 |
 | `foreign-push` | 推送的目标仓库是否与 `origin` 属于不同的所有者。 |
-| `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。 |
+| `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。未验证的推送会[先被拒绝](#推送到受保护分支)。 |
+| `layerfs-publish` | 一次发布会改动哪个 LayerFS 项目的 main。未验证或已过期的发布会[先被拒绝](integrations.zh-CN.md#发布前检查)。 |
+
+### 推送到受保护分支
+
+项目写明了验证命令（`[gates] verify`）时，Agent 推送到 `main` 或其他受保护分支，必须满足以下全部条件，否则钩子直接拒绝，不会去问你：
+
+- 项目契约没有比已接受的更松；
+- 要推送的提交就是当前检出的提交，且没有未提交的内容；
+- `harness verify` 在那里对这些文件验证通过；
+- 这个提交包含该分支上次抓取到的内容；
+- 命令写明提交号。否则 `git commit … && git push origin main` 会推送一个没人验证过的提交。
+
+```sh
+harness verify --publishable
+```
+
+它先验证，再给出要运行的命令：`git push origin <commit>:refs/heads/main`。批准不能绕过这项检查；通过之后照旧询问你。远端是本机目录时也要检查。推送到其他分支，以及没有写明验证命令的项目，不受影响。
+
+不在范围内的：合并 PR、通过连接器写文件、在另一台机器上推送，只询问，不检查。强制推送和删除分支仍是[红线](#红线)。它只约束带 harness 钩子的 Agent，不是分支上的锁；要上锁，请用托管平台的分支保护。改动 git 忽略的文件不会让已通过的验证失效，因为那些文件不在提交里；`harness verify --whole` 会重新运行。
 
 ### 连接器工具
 
@@ -127,6 +146,8 @@ harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 - **在聊天里**，决定必须是整条消息：`approve R-…`、`deny R-…`，后面可选 `once` 或 `always`（`批准`、`同意`、`拒绝` 等也可用）。「approve R-… 然后部署」不算批准，系统会告诉你。「聊天只答复在它所在项目中提出的请求。没人正在输入的会话——无头运行、另一个 Agent 启动的 worker——永远不算你。`[auth] chat_approval = false` 可关闭聊天批准。
 - **在终端里**，命令必须由你运行。当 shell 属于 Agent 工具时 harness 以退出码 4 拒绝——见 [Agent 不能做什么](#agent-不能做什么)。
 - **通过你注册的桥**（`[auth] channels = ["…"]`）：从手机转发消息的聊天桥设置 `HARNESS_HUMAN_CHANNEL=<name>` 后，可以代表你决定。默认不注册任何桥。
+- **在[桌面 app](desktop.zh-CN.md) 里**，先在你自己的终端运行一次 `harness auth channel desktop`，之后按按钮即可批准一次或拒绝。红线仍要输入目标名。
+- **在 [Android app](android.zh-CN.md) 里**，先运行 `harness auth channel phone`：规则相同，批准时还要通过手机的锁屏验证。
 
 一次批准恰好覆盖那个请求，并在相同动作再次运行时消耗：同目录、同项目、同命令。未使用的批准四小时后过期（红线为三十分钟），未答复的请求二十四小时后过期（`approval_ttl_hours`、`request_ttl_hours`）。
 
@@ -199,6 +220,78 @@ harness auth grant external-message --scope sms --project shop      # every chec
 
 红线不接受长期授权。你写的授权覆盖该标签下的所有请求（`harness auth policy` 显示每条规则的标签）。它在你所在的项目生效，除非用 `--project` 指定其他项目或使用 `--all-projects`；`harness doctor` 列出到处生效的授权。
 
+### 哪些操作没有询问就执行了
+
+默认什么都不记。想回头查看的项目可以开启审计：
+
+```toml
+[audit]
+on = true        # default: false
+days = 30        # older entries go
+megabytes = 5    # so do the oldest beyond this
+```
+
+`harness auth audit` 列出放行了什么，`--task <id>` 只看一个任务，按原因分组：
+
+| 原因 | 含义 |
+|---|---|
+| `unmatched` | 没有规则认识这个程序，或是没有规则管的文件编辑。规则漏了什么，看这一组 |
+| `judged` | 有规则认识这个程序，但这种用法不用问 |
+| `exempt` | 你写的规则让它通过 |
+| `granted`、`approved` | 有长期授权，或你同意了这一次 |
+
+每条只有时间、任务、工具、程序名和子命令（`git push`）、整条命令的摘要值和原因。参数和输出可能含密钥，不写入；编辑只记仓库内的文件路径。审计不改变任何判定。写不进去时操作照常执行，由 `harness doctor` 报告。
+
+工作进行中可以用 `harness auth audit on` 或 `off` 调整，`auto` 回到项目的设定。Agent 可以多记，少记要有你的话（`--from M-n`）；从 `project.toml` 删掉 `[audit]`，会像其他放松[契约](#项目契约)的改动一样先问你。
+
+### 按名字使用凭据
+
+有的命令需要凭据。Agent 只写名字，harness 把真值交给那一条命令。真值不进入对话、证据、交接和任务导出包。harness 自己不保存真值，只从你已有的地方读取。每个凭据由你在 `policy.toml` 里登记（`harness auth policy --edit`）：
+
+```toml
+[secret.staging-db]
+from = "keychain:harness/staging-db"   # or env:NAME, or command:op read op://team/staging/url
+env = "DATABASE_URL"                   # the variable the command gets; without it, STAGING_DB
+purpose = "run migrations on staging"  # shown to you with every request
+
+[secret.live-api]
+from = "command:vault kv get -field=key secret/live"
+production = true                      # a red line: asks every time
+```
+
+| `from` | 真值从哪里来 |
+|---|---|
+| `keychain:<服务>/<账号>` | 系统钥匙串：macOS 用 `security`，Linux 用 `secret-tool` |
+| `env:<名字>` | Agent 所在环境的变量。保护最弱：Agent 自己也能读到 |
+| `command:<命令>` | 命令的输出，可接 1Password、Vault 等 |
+
+之后 Agent 运行 `harness secret run --use staging-db -- make migrate-staging`。第一次会像其他请求一样问你：`approve R-…`。这次同意管多久、管多宽，看情况而定：
+
+| 依据 | 怎么定 |
+|---|---|
+| 项目基准 | `project.toml` 的 `[secrets]`；不写时只限这一条命令，到任务关闭为止 |
+| 你说的话 | 「今天内都可以用」：Agent 引用这条消息（`--commands any --for today --from M-n`）。以你最后说的为准；单独一句 `approve` 不会放宽任何东西 |
+| 任务情况 | 截止时间到了、任务关闭、改动触及 `[risk.high]` 的路径，都会提前结束 |
+| `production = true` | 一次同意只管一条命令，要有计划，并写出凭据名字，之前说过什么都不算 |
+
+Agent 自己只能收紧，不能放宽。你同意之前，请求里会写明管多久、管多宽。`harness secret list` 显示现在允许什么、最近一次由谁使用；`harness secret revoke <名字>` 立即结束。每次使用都记入日志：任务、命令、依据哪次同意，从不记录真值。
+
+读不到真值时，Agent 会得到一条由**你**在自己终端里运行的命令，并被告知不要索要真值。你也可以在终端里用 `harness secret check <名字>` 确认能否读到。
+
+命令的输出先清理，再给任何人看：
+
+| 情况 | 结果 |
+|---|---|
+| 正常输出或报错里出现真值 | 换成 `[secret:<名字>]` |
+| Base64、十六进制、URL 或 JSON 形式 | 换掉 |
+| 连接串里的密码，或密钥文件里的一行 | 换掉 |
+| 被拆开、截断、倒序、加密，或按行折断的 Base64 | **找不到** |
+| 命令把真值写进文件或发到网络 | **防不住。** 同意时会写明是哪条命令，请看清 |
+| 短于 8 个字符 | **不换**：会误伤正常文字。运行时会提示 |
+| Agent 自己读取已登记的凭据（`security … -w`，或登记的那条 `command`） | 先问你。换一种写法可能漏过 |
+
+这套机制防的是意外。Agent 以你的用户身份运行，所以防不住存心要拿到真值的 Agent。需要更强的保护时，给它权限更小的凭据，或让它在另一个账号、沙箱里运行。
+
 ## 调整它
 
 `harness auth policy --edit` 打开工程师主目录里的 `policy.toml`。它是内置策略之上的覆盖层；里面的一切都是可选的。
@@ -257,10 +350,10 @@ command = 'hooks\.slack\.com/services/T000/B000/'
 
 ## 项目契约
 
-仓库里「完成」的含义——`verify` 门禁、`[[dod.item]]` 检查、被关闭的通用项、自己的绊线——都在 `.harness/project.toml` 里，而这是 Agent 可以编辑的文件。所以工程师记住每个检出接受的契约，并做比较：
+仓库里「完成」的含义——`verify` 门禁、`[[dod.item]]` 检查、被关闭的通用项、自己的绊线、操作需要的审批——都在 `.harness/project.toml` 里，而这是 Agent 可以编辑的文件。所以工程师记住每个检出接受的契约，并做比较：
 
 - **收紧**它（更严格的门禁、新检查、新绊线）立即生效。
-- **削弱**它——修改 `verify`、新增或修改 `[[gates.part]]`、移除或更改检查或绊线、禁用通用项——是一个 `owner-decision` 请求。在你批准之前，已接受的条款继续生效，未决争议会阻止任务关闭。
+- **削弱**它——修改 `verify`、新增或修改 `[[gates.part]]` 或 `[risk.low]`、从 `[risk.high]` 拿掉路径或检查、移除或更改检查或绊线、去掉或更改操作的 `scenario` 或 `scope`、禁用通用项——是一个 `owner-decision` 请求。在你批准之前，已接受的条款继续生效，未决争议会阻止任务关闭。
 - 由你运行的 `harness init --accept` 按文件现状接受它。
 
 harness 第一次看到一个仓库时会接受它找到的内容：没有更早的东西可以比较。之后出现的工作树要和兄弟检出已接受的内容比较：相同或更严直接接受，更松则提问。同一 LayerFS 项目的各个分支之间也是这样。

@@ -72,20 +72,30 @@
 
 ## 复现命令
 
+把 `OUT` 指向临时目录即可在不改动已提交产物的前提下复现（`OUT=experiments/rsi-010/results` 则是有意重录）：
+
 ```sh
 (cd rust && cargo build --locked --bin harness)     # 仅在需要重新生成 rsi-007/rsi-009 产物时
-python3 experiments/rsi-010/measurements.py          # 从 rsi-007 / rsi-009 已提交报告读取三臂测量
+OUT=/tmp/rsi-010-replay && mkdir -p "$OUT"
+python3 experiments/rsi-010/measurements.py --out "$OUT/measurements.json"   # 从 rsi-007 / rsi-009 已提交报告读取三臂测量
 python3 experiments/rsi-010/decide.py \
-  --measurements experiments/rsi-010/results/measurements.json \
-  --out experiments/rsi-010/results/decision.json \
-  --record experiments/rsi-010/results/selection.json
+  --measurements "$OUT/measurements.json" \
+  --out "$OUT/decision.json"
 python3 experiments/rsi-010/recheck.py \
-  --decision experiments/rsi-010/results/decision.json \
-  --out experiments/rsi-010/results/recheck.json
+  --decision "$OUT/decision.json" \
+  --out "$OUT/recheck.json"
+python3 experiments/rsi-010/decide.py \
+  --measurements "$OUT/measurements.json" \
+  --out "$OUT/decision.json" \
+  --record "$OUT/selection.json" \
+  --recheck "$OUT/recheck.json"
 python3 experiments/rsi-010/test_decide.py           # 22 个测试
 ```
 
-（`selection.json` 中的 `recheck` 字段由上一条 `recheck.py` 的输出嵌入；`test_decide.py` 校验三者与当前协议一致。）
+（`selection.json` 中的 `recheck` 字段由 `recheck.py` 的输出嵌入，所以 `decide.py` 必须在 `recheck.py` **之后**
+再跑一遍并带上 `--recheck`：少了它，`selection.json` 的 `recheck` 只会是 `{"status": "pending"}`，与已提交的记录
+对不上。`test_decide.py` 校验三者与当前协议一致。2026-12-24 在 main `ec499cd` 上按上面的顺序复跑：
+`measurements.json`、`decision.json`、`recheck.json` 与已提交文件完全相同，`selection.json` 字节一致。）
 
 ## 产物
 

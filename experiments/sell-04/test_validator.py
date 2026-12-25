@@ -209,21 +209,26 @@ def test_trial_completed_without_evidence(tmp):
     return "completed trial without evidence: refused"
 
 
+def pending(note="待 #18 实测: wait minutes per qualified delivery for the full make verify, concurrent vs serial"):
+    """A pending #18 metric built here, so these tests do not depend on what the worked example records."""
+    return {"status": "pending", "value": None, "note": note}
+
+
 def test_measurement_pending_placeholders_are_not_results(tmp):
     doc = example()
     metrics = doc["measurement"]["metrics"]
     assert set(metrics) == {"wait_minutes", "rerun_count", "human_minutes", "misused_result_count"}, metrics
-    for name, entry in metrics.items():
-        assert entry["status"] == "pending" and entry["value"] is None, (name, entry)
-        assert "待 #18 实测" in entry["note"], (name, entry)
+    for name in metrics:
+        metrics[name] = pending("待 #18 实测: %s" % name)
     code, report = run_validator(doc, tmp)
     assert code == 0 and report["ok"] is True, report
-    return "worked example keeps the four #18 metrics as pending placeholders (value null, note 待 #18 实测)"
+    assert report["stage"] == "ready", report
+    return "four #18 metrics as pending placeholders (value null, note 待 #18 实测): valid, missing data is not read as a result"
 
 
 def test_measurement_pending_note_must_mark_it_pending(tmp):
     doc = example()
-    doc["measurement"]["metrics"]["wait_minutes"]["note"] = "no measurement yet"
+    doc["measurement"]["metrics"]["wait_minutes"] = pending("no measurement yet")
     code, report = run_validator(doc, tmp)
     assert code == 1 and "measurement.wait_minutes.placeholder" in failed(report), report
     assert report["stage"] == "refused", report
@@ -232,14 +237,27 @@ def test_measurement_pending_note_must_mark_it_pending(tmp):
 
 def test_measurement_pending_must_not_carry_a_value(tmp):
     doc = example()
-    doc["measurement"]["metrics"]["wait_minutes"]["value"] = 0
+    doc["measurement"]["metrics"]["wait_minutes"] = dict(pending(), value=0)
     code, report = run_validator(doc, tmp)
     assert code == 1 and "measurement.wait_minutes.placeholder" in failed(report), report
     doc = example()
-    doc["measurement"]["metrics"]["human_minutes"]["value"] = 12.5
+    doc["measurement"]["metrics"]["human_minutes"] = dict(pending("待 #18 实测: human minutes per delivery"), value=12.5)
     code, report = run_validator(doc, tmp)
     assert code == 1 and "measurement.human_minutes.placeholder" in failed(report), report
     return "pending metric carrying a value (0 or 12.5): refused, a placeholder is never a result"
+
+
+def test_worked_example_records_the_18_metrics(tmp):
+    doc = example()
+    recorded = {e["id"] for e in doc["evidence"] if e["status"] == "recorded"}
+    for name, entry in doc["measurement"]["metrics"].items():
+        assert entry["status"] == "recorded" and isinstance(entry["value"], (int, float)), (name, entry)
+        assert entry["evidence_ids"] and set(entry["evidence_ids"]) <= recorded, (name, entry)
+        assert "full-gate-metrics.json" in entry["note"], (name, entry)
+    assert "not a team's human time" in doc["measurement"]["metrics"]["human_minutes"]["note"]
+    code, report = run_validator(doc, tmp)
+    assert code == 0 and report["ok"] is True, report
+    return "worked example records the four #18 metrics from full-gate-metrics.json, each backed by recorded evidence"
 
 
 def test_measurement_recorded_needs_a_numeric_value(tmp):
@@ -394,6 +412,7 @@ TESTS = [
     test_measurement_pending_placeholders_are_not_results,
     test_measurement_pending_note_must_mark_it_pending,
     test_measurement_pending_must_not_carry_a_value,
+    test_worked_example_records_the_18_metrics,
     test_measurement_recorded_needs_a_numeric_value,
     test_measurement_recorded_needs_recorded_evidence,
     test_measurement_section_is_required,

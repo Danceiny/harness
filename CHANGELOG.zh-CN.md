@@ -8,6 +8,7 @@
 
 ### Added
 
+- **实验：把误放和误拒归因到验证器规则版本（Refs #157）。** `experiments/ver-01/` 是一个离线、只用 Python 标准库的实验：独立裁决（只读适配 `experiments/idv/` 已提交记录）、用户纠正和生产反馈被关联到原验收项、验证器规则版本和证据，按「验收项 + 版本 + 内容摘要」去重，并归为 `false_accept`（误放）、`false_reject`（误拒）、`missing_evidence`（缺证）、`requirement_change`（需求变更）或 `unknown`（未知）。只有前两类计作验证器错误：缺证与需求变更进入错误率分母但不进分子，`unknown` 与未归因反馈两者都不进。每个规则版本输出带明确分子/分母的错误率、误放率/误拒率、复验一致率、成本和人工升级率；分母为 0 或没有记录的字段为 `null` 并列出未知项 ID，绝不为零；每条裁决保留判定依据。四类各有一个自包含复现案例，重放得到同一类别和规则。20 个固定种子的确定性合成反馈流覆盖四类与重复：默认种子 1 共 25 条原始反馈，去重后 17 条（验证器错误 6、非错误 8、未知 3）；IDV 只读适配 0 条反馈，错误率为 `null`、复验一致率 12/12。全部是合成数据，不是真实规则版本的实测。测试：`experiments/ver-01/tests/test_ver01.py`（68 项）与 `rust/tests/ver_01.rs`；复跑：`sh experiments/ver-01/replay.sh`（→ [ver-01](experiments/ver-01/README.md)）。
 - **发生了什么，哪个原因得到了证明（#188）。** `harness timeline` 把提交、有记录的运行、事件，以及你导入的部署、配置或日志文件放到同一个时钟下，每条都带来源。没人记录的时段写 `no data`；时间没写时区的文件会被拒绝。`harness hypothesis` 记录可能的原因：只有两次运行，一次有这个原因、一次没有，才能证实。`harness report lint` 和完成标准会拒绝引用其他内容的根因。**处理事故时：** 交接里的 `## Root cause` 现在必须引用已证实的假设，或写明 `Unknown:`；`[dod] disable = ["cause"]` 可关闭（→ [概念](docs/concepts.zh-CN.md#发生了什么为什么)）。
 - **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 - **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。

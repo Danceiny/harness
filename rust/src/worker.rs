@@ -1931,6 +1931,45 @@ mod tests {
         assert!(altered[0].detail.contains("output.log was changed"), "{}", altered[0].detail);
     }
 
+    /// #235: an evidence record imported from a bundle exported without logs is omitted, not
+    /// verified. It is never recorded as sealed, and it never reads as proof here.
+    #[test]
+    fn an_omitted_evidence_record_is_never_sealed_as_proof() {
+        let home = setup_home("worker-omitted-", "harness-rd");
+        let engineer = home.engineer();
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("retry.py");
+        fs::write(&file, "def retry(): return 1\n").unwrap();
+        let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
+        let mut worker = create("harness-rd", "", "", "").unwrap();
+        // An omitted record: meta.json says the log was omitted, there is no output.log, and the
+        // store's chain covers what is there.
+        let dir = engineer.join("evidence/demo/2026-12-21/E-omitted");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("meta.json"),
+            r#"{"id":"E-omitted","label":"gate","exit_code":0,"sealed":true,"log_omitted":{"sha256":"00","size":3,"reason":"bundle exported without logs"}}"#,
+        )
+        .unwrap();
+        crate::seal::add(&engineer.join("evidence/demo"), "E-omitted", "2026-12-21T10:00:00Z", &dir).unwrap();
+
+        let step = use_tool(
+            &mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-omitted", "", moment,
+        )
+        .unwrap();
+        assert!(step.seen.omitted, "the record is seen as omitted");
+        assert!(step.seen.seal.is_empty(), "an omitted record carries no seal");
+        assert!(step.seen.altered.is_empty());
+        deliver(&mut worker, &engineer, &root, &file, "T-1", "E-omitted", "run-1:cand-1", "", moment).unwrap();
+        assert!(worker.deliverables[0].evidence_seal.is_empty());
+
+        let proofs = proofs_in(&engineer, &worker);
+        assert_eq!(proofs[0].state, NOT_PROVED, "{}", proofs[0].detail);
+        assert!(proofs[0].problem, "{}", proofs[0].detail);
+        assert!(proofs[0].detail.contains("omitted, not verified"), "{}", proofs[0].detail);
+    }
+
     /// A git repository at `path` whose first commit is `message`, so two of them are two
     /// repositories: the root commit is what tells one tree from another.
     fn repo_named(path: &Path, message: &str) {

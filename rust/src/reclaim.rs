@@ -575,11 +575,26 @@ fn working_directories() -> Vec<(u32, PathBuf)> {
 }
 
 /// A process, other than this one, whose working directory is in `path`.
+///
+/// Harness's own read-only git calls (`git -C <tree> status` from a hook or `lane list`) stand in
+/// the tree for a moment; they are not somebody working there.
 pub(crate) fn stood_in(path: &Path) -> Option<String> {
     let path = util::realpath(path);
     let me = std::process::id();
-    let found = working_directories().into_iter().find(|(pid, at)| *pid != me && at.starts_with(&path));
+    let table = table();
+    let found = working_directories()
+        .into_iter()
+        .find(|(pid, at)| *pid != me && at.starts_with(&path) && somebody_works(&table, *pid));
     found.map(|(pid, _)| format!("process {pid} works there"))
+}
+
+/// Whether the process is a person or a worker in the tree, not one of harness's own git reads.
+fn somebody_works(table: &Table, pid: u32) -> bool {
+    let Some(one) = table.get(&pid) else {
+        return true; // not in the table: take it as somebody there
+    };
+    let parent = table.get(&one.parent).map(|above| above.name.as_str()).unwrap_or("");
+    !(one.name == "git" && parent == "harness")
 }
 
 /// A process, or an open task, whose work is in this worktree.
@@ -895,6 +910,27 @@ mod tests {
         assert_eq!((found.pid, found.parent, found.leader), (42, 1, false));
         assert_eq!((found.name.as_str(), found.session.as_str(), found.home.as_str()), ("node", "S1", "/x"));
         assert!(ps_line("  PID PPID").is_none());
+    }
+
+    #[test]
+    fn harnesss_own_git_reads_are_not_somebody_working_in_a_tree() {
+        let table: Table = [
+            proc(1, 0, true, "launchd", ""),
+            proc(10, 1, true, "claude", ""),
+            // A hook reading the worktree through harness's own `git -C <tree> status`.
+            proc(70, 10, true, "sh", ""),
+            proc(71, 70, false, "harness", "S1"),
+            proc(72, 71, false, "git", ""),
+            // A worker's own git stands in the tree: somebody is working there.
+            proc(20, 10, true, "bash", ""),
+            proc(21, 20, false, "git", "S1"),
+            proc(30, 1, false, "sleep", ""),
+        ]
+        .into();
+        assert!(!somebody_works(&table, 72), "harness's own git read is nobody");
+        assert!(somebody_works(&table, 21), "a worker's own git is somebody");
+        assert!(somebody_works(&table, 30), "any other process is somebody");
+        assert!(somebody_works(&table, 999), "one the table lost is taken as somebody");
     }
 
     #[test]

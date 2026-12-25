@@ -8,7 +8,7 @@ load_when: writing any report, status update, PR description, root-cause report,
 Lead with the conclusion, then two to five key points, then the evidence, in the reader's language (the pyramid principle). If you cannot state the conclusion in one line of about 140 characters, you have not finished thinking.
 
 ## Method
-1. **Pick the audience and start from its template**: `harness report --for <audience>`, one of programmer, architect, quality, lead, product-logic, product-design, visual, business. Several audiences means several reports or clearly labelled sections. Produces: skeleton.
+1. **Pick the audience and start from its template**: `harness report --for <audience>`, one of programmer, architect, quality, lead, product-logic, product-design, visual, business. Several audiences means several reports from one record (`--for lead,quality`) or clearly labelled sections. Produces: skeleton.
 2. **Write the conclusion line** (≤ ~140 characters): the outcome, its status (done, blocked, at risk, TODO) and the one number that matters. Put bad news or risk in the conclusion line — never hedge with "probably", "mostly done" or "基本完成". Produces: line 1.
 3. **Write 2–5 key points**, one sentence each, non-overlapping, ordered by what this reader needs most. Produces: key points.
 4. **Attach evidence under the points**: evidence ids, commands with exit codes, links, numbers with units, time window and source. Produces: evidence section.
@@ -24,7 +24,7 @@ Lead with the conclusion, then two to five key points, then the evidence, in the
 6. **Use plain words**: spell out or drop internal names; give numbers a unit and a window ("312 failed orders per day, 2026-12-01 to 2026-12-07 UTC"); write absolute dates with a timezone, never "yesterday"; for readers who are not programmers, keep PR numbers, SHAs and gate names in the evidence section. Produces: readable text.
 7. **Declare the unverified and separate fact from judgment**: keep a short "Not verified" list, each item with the check that would settle it. Label assumptions as assumptions; when corrected, check facts first instead of defending your prior message. Produces: unknowns list.
 8. **Distill**: delete every sentence the reader would not act on; bold at most three phrases; cap a status update at 10 lines and a PR description at 40; move the investigation narrative to the handoff. Produces: final text.
-9. **Lint**: run `harness report lint <file>` and fix every finding. Produces: a clean report.
+9. **Lint**: run `harness report lint <file> --for <audience>` (several files are compared too) and fix every finding. Produces: a clean report.
 
 ## Checks
 - Is the first line the conclusion, ≤ ~140 characters, with a status?

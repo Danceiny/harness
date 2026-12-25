@@ -727,6 +727,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             expired
         ));
     }
+    tail.extend(crate::readers::brief_line(task.as_ref(), &config::load_engineer()?.report));
     tail.extend(crate::debt::brief_line(project));
     let upkeep = crate::upkeep::brief_line(project);
     tail.extend(upkeep.as_ref().map(|line| line.text.clone()));
@@ -1022,6 +1023,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
             expired
         ));
     }
+    optional.extend(crate::readers::brief_line(open_task, &config::load_engineer()?.report));
     optional.extend(crate::debt::brief_line(project));
     let upkeep = crate::upkeep::brief_line(project);
     optional.extend(upkeep.as_ref().map(|line| line.text.clone()));

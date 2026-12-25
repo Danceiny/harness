@@ -550,7 +550,11 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 | `visual` | 评判外观的人 | 屏幕与状态，前后对比 |
 | `business` | 业务负责人 | 用他们的单位表示的影响与结果 |
 
-`harness report lint <file>` 检查草稿：结论在最先且简短，整体在预算内，读者绝不能错过的少数要点被标出——是少数，不是全部。安装了停止 hook 时，埋没结论的长最终消息会被发回一次。
+`harness report lint <file>` 检查草稿：结论在最先且简短，整体在预算内，读者绝不能错过的少数要点被标出——是少数，不是全部。安装了停止 hook 时，埋没结论的长最终消息会被发回。
+
+在 `engineer.toml` 的 `[report]` 里用 `audience` 写一次平时的读者，两处检查就按他的篇幅来判，并查他需要的内容：给 lead 的报告要写明需要决定什么，
+或写明没有。退回信息会写出读者是谁。某个任务是给别人看的：`harness task edit --for quality`。某一条消息：第一行写 `For: quality`。
+几位读者就写几份，从 `harness report --for lead,quality` 开始；一起检查时，数字和未完成项必须一致。
 
 ## 日志
 

@@ -40,6 +40,12 @@ All notable changes to this project are recorded here. The format follows
   are reported in prose, a link target beginning with `/` is refused whatever the root, a link to an existing
   `../outside.md` is refused as resolving outside the workspace, and the routes `/api/orders` and `/v1/users` pass.
   It shipped in 0.2.10 and its five tests still pass unchanged; the issue was open, the behaviour was not missing.
+- **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
+  LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
+  when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds
+  the bridge's arguments to commands LoopX has. The documentation now states a limit: the agent holding the claim can
+  replace the todo's validation command and close it, so `harness dod check` is the answer that counts
+  (→ [integrations](docs/integrations.md#loopx--bridge)).
 - **The testing playbook says how to read a test that only fails sometimes.** Step 6 already said to run
   concurrency tests ten times and treat one failure as a bug; it did not say what the result looks like. A rate is
   a race, but every time — or only under your own launcher — is the measuring harness, and a detached launcher or
@@ -120,6 +126,13 @@ All notable changes to this project are recorded here. The format follows
   longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
   also leaves the follow-up of a waiver that ran out after its task was closed
   (→ [basics](docs/fundamentals.md#something-left-for-later)).
+
+- **A report is judged for the reader you name (#192).** `audience` under `[report]` in `engineer.toml` names the usual one;
+  `harness task new --for` or `harness task edit --for` another for one task, a first line `For: quality` for one message.
+  The stop check and `harness report lint` use that reader's length, say what they need that is missing, and name the
+  reader. `harness report --for lead,quality` starts several versions from one record, and linting them together compares
+  their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
+  (→ [concepts](docs/concepts.md#reports)).
 
 ## [0.2.10] - 2026-12-25
 

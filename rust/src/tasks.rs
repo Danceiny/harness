@@ -140,8 +140,8 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
-    /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org` or
-    /// `platform` (P5–P9), as `docs/org-layers.md` names them. Empty means not stated (the readers
+    /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
+    /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
     /// in `brief` and `archive` treat an empty layer as `task`). Kept out of the record when empty so
     /// older records stay byte for byte as they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -151,7 +151,7 @@ pub struct Task {
     /// session). Kept out of the record when empty so existing records stay unchanged.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
-    /// A root cause the engineer found above `layer` (P5–P9), with why and, when handed on, the
+    /// A root cause the engineer found above `layer` (P5–P10), with why and, when handed on, the
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
@@ -270,7 +270,7 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
     );
 }
 
-/// Where a layer sits on the ladder: 0 for `task` (P5) … 4 for `platform` (P9); None for an
+/// Where a layer sits on the ladder: 0 for `task` (P5) … 5 for `company` (P10); None for an
 /// unknown name. An empty layer is `task`.
 pub fn layer_rank(layer: &str) -> Option<usize> {
     if layer.is_empty() {
@@ -10851,13 +10851,14 @@ mod tests {
     }
 
     #[test]
-    fn the_ladder_orders_layers_from_task_to_platform() {
+    fn the_ladder_orders_layers_from_task_to_company() {
         assert_eq!(layer_rank("task"), Some(0));
         assert_eq!(layer_rank("platform"), Some(4));
         assert_eq!(layer_rank(""), Some(0));
         assert_eq!(layer_rank("nonsense"), None);
         assert!(layer_above("system", "task"));
         assert!(layer_above("platform", "cross_org"));
+        assert!(layer_above("company", "platform"));
         assert!(!layer_above("task", "system"));
         assert!(!layer_above("system", "system"));
         assert!(!layer_above("nonsense", "task"));

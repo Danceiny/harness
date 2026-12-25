@@ -516,7 +516,7 @@ pub const DEFAULT_MAX_CHARS: usize = 2400;
 
 /// The last line of the default brief.
 const DEFAULT_CLOSING_LINE: &str = "Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
-     Levels run through P9 (platform). See docs/skills-and-levels.md. \
+     Levels run through P10 (company). See docs/skills-and-levels.md. \
      Done is `harness done`, never a sentence.";
 
 /// The head, task and pending approvals always stay. The tail is added while it fits, and the
@@ -909,10 +909,10 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         } else {
             // The layer line is folded into the level line: one line instead of two.
             let without_top = grade
-                .trim_end_matches("ladder tops at P9 (platform).")
+                .trim_end_matches("ladder tops at P10 (company).")
                 .trim_end();
             must.push(format!(
-                "  {} fix here, escalate if the root cause is above it; ladder tops at P9 (platform).",
+                "  {} fix here, escalate if the root cause is above it; ladder tops at P10 (company).",
                 without_top
             ));
         }
@@ -2012,7 +2012,7 @@ mod tests {
             brief
         );
         assert!(
-            brief.contains("ladder tops at P9"),
+            brief.contains("ladder tops at P10 (company)"),
             "{}",
             brief
         );

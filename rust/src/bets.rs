@@ -47,6 +47,11 @@ impl Bet {
         self.came.is_empty() && util::parse_iso(&self.due).is_ok_and(|due| due <= now)
     }
 
+    /// Whether the day to look was set about a year or more after the choice.
+    pub fn looks_a_year_ahead(&self) -> bool {
+        matches!((util::parse_iso(&self.made), util::parse_iso(&self.due)), (Ok(made), Ok(due)) if due - made >= TimeDelta::days(360))
+    }
+
     fn whose(&self) -> String {
         match self.by.as_str() {
             "" => "an agent's call".to_string(),

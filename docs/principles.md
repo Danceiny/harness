@@ -15,18 +15,18 @@ judgment, it lives in an on-demand playbook (`harness playbook leadership`, `har
 
 | Principle | What it means in practice | Mechanism in `harness` | Bureaucracy / failure anti-pattern it prevents |
 |---|---|---|---|
-| **Aim for the highest** (追求极致) | Passing unit tests is the floor, not the ceiling. Solve root causes, raise the quality bar, and escape the gravity of "good enough". | `harness interrogate` (adversarial challenges backed by failing evidence); `[gates] interrogate_layers` auto-enforces adversarial review on high-layer (`P7`–`P9` / `2-2`–`3-2`) tasks; `harness decision show` | Shipping green-CI patches that hide defects or solve symptoms instead of causes |
+| **Aim for the highest** (追求极致) | Passing unit tests is the floor, not the ceiling. Solve root causes, raise the quality bar, and escape the gravity of "good enough". | `harness interrogate` (adversarial challenges backed by failing evidence); `[gates] interrogate_layers` auto-enforces adversarial review on high-layer (`P7`–`P10` / `2-2`–`4-1`) tasks; `harness decision show` | Shipping green-CI patches that hide defects or solve symptoms instead of causes |
 | **Be grounded and courageous** (务实敢为) | Go straight to facts and user value; act boldly on reversible work without waiting for permission; test hypotheses with real runs. | Reversible actions run silently; `harness prove` / `harness verify` ground claims in command runs; `harness intake` pins goal, done and evidence up front | Endless analysis without execution, or asking permission for reversible code/config changes |
 | **Be open and humble** (开放谦逊) | Facts over ego. When corrected, inspect evidence before defending your prior answer; seek counterexamples; learn once into durable checks. | `harness inbox triage M-4 --kind feedback --scope project`, `harness lesson add`, `harness lesson promote`, `harness correct`; blameless `harness template rca` | Rationalizing mistakes, repeating the same correction across sessions, blaming people instead of missing mechanisms |
 | **Be candid and clear** (坦诚清晰) | Lead with the conclusion, put bad news on line one, avoid hedging, separate facts from guesses, and escalate with options and a recommendation. | `harness report lint` (pyramid shape + conclusion hedge check), `harness task block --recommend`, `[gates] require_block_recommendation`, honest integration levels | Burying bad news in appendices, vague conclusions ("probably works" / "基本完成"), tossing raw blockers to leaders |
 | **Always Day 1** (始终创业) | Stay lean and close to customer value. A harness that only adds rules becomes the bureaucracy it was built to replace. | `harness retro --hygiene` (flags recurring unpromoted lessons, rubber-stamp waivers, human-attention overload, and `AGENTS.md` / DoD bloat); tested character budgets on `contract.md` and `SKILL.md`; files, not a service | Big-company disease: process theater, rubber-stamp gates, ever-growing prompt prose |
 | **Champion diversity** (多元兼容) | Use diverse models, roles, and perspectives — independent cross-context verification, multi-audience reports, and constraint-shaped teams rather than one template. | Model tiers (`harness route`, `harness delegate`), multi-seat collaboration (`harness board --team`, `harness ask send --channel engineer`), 8 reader audiences (`harness report --for`) | Echo-chamber self-review, one-size-fits-all org charts, writing engineer jargon for business readers |
 
-## The five leadership principles (Leaders and P7–P9 / 2-2–3-2 seats)
+## The five leadership principles (Leaders and P7–P10 / 2-2–4-1 seats)
 
 In [Org](org.md), leadership operates on two surfaces: the **human leader** (who sets direction,
 taste, and irreversible boundaries) and **high-layer seats** (`system` / `P7` / `2-2` through
-`platform` / `P9` / `3-2`, who decompose, coordinate, and evolve the system). Both follow five rules
+`company` / `P10` / `4-1`, who decompose, coordinate, and evolve the system). Both follow five rules
 (detailed in `harness playbook leadership`):
 
 1. **Build clear goals and strategy.** Name the core contradiction, the observable customer outcome,
@@ -57,7 +57,7 @@ churn, and human-attention overhead on real ledger data.
 ## Related
 
 - [Org](org.md) — leader vs. seat responsibilities and the company loop
-- [Org layers](org-layers.md) — P5–P9 (`1-2`–`3-2`) ownership ladder and escalation
+- [Org layers](org-layers.md) — P5–P10 (`1-2`–`4-1`) ownership ladder and escalation
 - [Engineering method](methodology.md) — `leadership` and the other on-demand playbooks
 - [Economics](economics.md) — session tax, maintenance tax, human attention, and coordination ledgers
 - [Configuration](configuration.md) — `[gates] interrogate_layers`, `require_block_recommendation`, `[report] check_hedging`

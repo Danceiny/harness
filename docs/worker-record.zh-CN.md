@@ -149,7 +149,7 @@ harness worker check            # "Workspace: 1 here, 0 elsewhere, 0 another tre
 
 - [概念](concepts.zh-CN.md#工程师)——工程师、任务、交接、证据
 - [组织](org.zh-CN.md)——席位、负责人、组织对象
-- [组织分层](org-layers.zh-CN.md)——P5–P9、跨工程师主目录的协作面
+- [组织分层](org-layers.zh-CN.md)——P5–P10、跨工程师主目录的协作面
 - [经济学](economics.zh-CN.md#轮次预算预留结算对账a3-记账)——轮次预算、预留/结算、去重、对账
 - [授权](authorization.zh-CN.md)——Agent 不能做什么
 - [元 harness](meta-harness.zh-CN.md)——组织 pack

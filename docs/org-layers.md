@@ -12,15 +12,15 @@ pack tree** and **who may change which layer**.
 |------|----------|--------|
 | **Kind** | What fails if this is wrong? | craft · stack · domain · site |
 | **Domain scope** (domain only) | Industry vs org-product shape? | `shared` · `custom` (+ `extends`) |
-| **Layer** (work / ownership) | What is the lowest level that can **own** the fix? | `task` … `platform` (P5–P9) |
+| **Layer** (work / ownership) | What is the lowest level that can **own** the fix? | `task` … `company` (P5–P10) |
 
 Kind and scope live in **pack paths** and `manifest.toml`. **Layer** lives on **tasks**, brief,
 EKB front matter, and **gates who may change** org-wide artifacts.
 
 ## Layer ladder (org seating)
 
-Formal top is **`platform` (P9)** — portfolio, new domain ids, promote `custom`→`shared`, org-wide
-gates. Map labels to your `project.toml` `[org.ladder]` (0.5); default names:
+Formal top is **`company` (P10)** — the direction in technology, over years. **`platform` (P9)** holds the
+portfolio: new domain ids, promoting `custom`→`shared`, org-wide gates. Map labels to your `project.toml` `[org.ladder]` (0.5); default names:
 
 | Layer | Code (example) | Owns fixes at… | Typical org artifact |
 |-------|----------------|----------------|----------------------|
@@ -29,15 +29,16 @@ gates. Map labels to your `project.toml` `[org.ladder]` (0.5); default names:
 | system | P7 (`2-2`) | One service or bounded system | Domain **custom** binding; `harness playbook leadership` |
 | cross_org | P8 (`3-1`) | Multiple teams / systems | Domain **shared** in org pack; cross-owner alignment |
 | platform | P9 (`3-2`) | Org portfolio, new domains | Manifest id, promote, `[packs].rev` policy |
+| company | P10 (`4-1`) | The company's or industry's direction in technology | None of its own; owes what P9 owes |
 
 **升维:** `task.layer` = lowest layer that can hold the fix. Root cause higher → **escalate**;
 no down-level patch that closes the ticket while leaving platform debt.
 
-**Landed (0.2, P7 foundation):** a task records its layer (`harness task new|edit --layer <name|P5–P9|1-2–3-2>`,
-normalized to `task|module|system|cross_org|platform`); an empty layer is left out of the record, so
+**Landed (0.2, P7 foundation):** a task records its layer (`harness task new|edit --layer <name|P5–P10|1-2–4-1>`,
+normalized to `task|module|system|cross_org|platform|company`); an empty layer is left out of the record, so
 existing tasks read as before. The layer is shown in `harness task show`, the session brief and the
 handoff's managed block. Projects can enforce a high quality bar on senior layers by setting
-`[gates] interrogate_layers = ["system", "cross_org", "platform"]` (or `["2-2", "3-1", "3-2"]`) in
+`[gates] interrogate_layers = ["system", "cross_org", "platform"]` (or `["2-2", "3-1", "3-2"]`; naming P9 covers P10) in
 `.harness/project.toml`, which requires an evidence-backed `harness interrogate` report before
 stopping ([Operating Principles & Leadership](principles.md)).
 
@@ -67,7 +68,7 @@ read-only, and the one write across homes is an explicit transfer that moves the
 | Export / import (other machines) | `harness task export <id> --out <file>`, `harness task import <file> [--to <engineer>] [--root PATH]` | A portable bundle (schema `harness.task.bundle/v1`): task record, handoff, asks and the evidence records the task references (each file SHA-256 bound; raw logs only with `--with-logs`, its digest and size always); the export lists what it carries and refuses on common sensitive content; the receiving side re-points `root` at its local checkout and refuses to overwrite an existing task id or evidence with different content |
 | Peer ask | `harness ask send <id> --channel engineer --to <engineer>` | A draft ask is delivered to the other engineer's mailbox (`<home>/inbox/peer.jsonl`); the recipient sees it in `harness brief` and answers with `harness ask reply <id> "<what was done>"`, which writes the reply back to the asker's mailbox |
 | Evidence by id | `harness evidence show <E-id>` | An evidence id is SHA-bound; the show reads a peer's record on the same machine when this engineer has none, says whose it is, and writes nothing |
-| Layer scoreboard | `harness economics score --layer <P5–P9>` | Every task at one ownership layer across the engineers here, read-only, with the four reward indicators held for the layer as a whole ([economics](economics.md#landed-evaluation)) |
+| Layer scoreboard | `harness economics score --layer <P5–P10>` | Every task at one ownership layer across the engineers here, read-only, with the four reward indicators held for the layer as a whole ([economics](economics.md#landed-evaluation)) |
 | Worker record | `harness worker show --worker <engineer>` | The peer's worker record (owner, org, executions, deliverables, budget balance read from their round ledger), read-only — refused (exit 4) when the two worker records name different organizations ([worker record](worker-record.md)) |
 
 What is deliberately **not** crossed: another engineer's authority (`policy.toml`, `auth.json`,

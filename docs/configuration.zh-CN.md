@@ -32,9 +32,9 @@ level = ""                   # display shorthand (e.g. P5); structured grade bel
 language = ""                # language for reports to people; empty follows the person
 bio = ""                     # one line on how this engineer works
 
-[engineer.grade]             # normative layer; ladder tops at P9 (platform)
-layer = ""                   # entry | task | module | system | cross_org | platform
-label = ""                   # P5 … P9
+[engineer.grade]             # normative layer; ladder tops at P10 (company)
+layer = ""                   # entry | task | module | system | cross_org | platform | company
+label = ""                   # P5 … P10
 
 # Channel grades by problem-domain × stack (optional)
 # [[profiles]]
@@ -385,7 +385,8 @@ task = "P5"
 module = "P6"
 cross_module = "P7"
 cross_org = "P8"
-platform = "P9"              # formal top of the ladder
+platform = "P9"
+company = "P10"              # formal top of the ladder
 
 [org.ladder.aliases]         # ByteDance comparison column — not official
 task = "1-2"
@@ -393,6 +394,7 @@ module = "2-1"
 cross_module = "2-2"
 cross_org = "3-1"
 platform = "3-2"
+company = "4-1"
 
 # Separate git repo of org packs — see docs/data-organization.md
 [packs]

@@ -24,8 +24,8 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, a [bet](#judgement) on the task, or `## Decisions` in the handoff |
 | `observed` | from `system` (P7) up; on any layer for [a release](#a-release) | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
-| `adoption` | `platform` (P9) | `## Adoption` in the handoff |
-| `worth` | `platform` (P9) | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
+| `adoption` | from `platform` (P9) up | `## Adoption` in the handoff |
+| `worth` | from `platform` (P9) up | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
 | `parts` | when the task was [split into parts](#splitting-work) | every acceptance item is carried, checked or signed, and every part is done |
 | `accepted` | only for [`field`](#what-you-work-as) | `## Acceptance` in the handoff: who confirmed which version, where and when |
 | `versions` | only for [`device`](#what-you-work-as) | `## Versions` in the handoff: what was tried together, and what was not |
@@ -237,7 +237,7 @@ before you need it.
 
 `--gaps` holds the record against a layer, by default the one above what you own. It names each kind of experience
 that is on record, with the latest tasks, and each that is not. It gives no score and no percentage. Not on record can
-mean done and not written down.
+mean done and not written down. P10 (`company`) shows little there: whether a direction was right comes out years later.
 
 - It reads your own tasks in your own home. There is no option for somebody else's, and nothing sends it anywhere.
   Whoever can read your files can still read the record.

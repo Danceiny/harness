@@ -93,7 +93,7 @@ harness lane start <task> ...   # the same in the background
 
 - `harness verify` runs the project gate; `harness prove -- <command>` records any run (kept ≥ 90 days)
   and prints an evidence id: cite it instead of pasting logs. Verify narrowly while iterating; full gate once.
-- Passing checks is the floor, not the ceiling: on high-risk or `P7`–`P9` (`2-2`–`3-2`) work, run
+- Passing checks is the floor, not the ceiling: on high-risk or `P7`+ (`2-2`+) work, run
   `harness interrogate` with evidence-backed counterexamples (auto-enforced when `[gates].interrogate_layers` is set).
 - Register what you start (`harness lease add process <pid>`, `harness lease add path <dir>`) and reclaim: `harness gc`.
 

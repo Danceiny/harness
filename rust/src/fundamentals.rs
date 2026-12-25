@@ -2,7 +2,7 @@
 //! is undone, who looks after the release, which teams agreed, what happens after an incident.
 //!
 //! Each is a generic Definition-of-Done item that appears only where it applies: from a layer upward
-//! (`task` P5 … `platform` P9, each keeping the ones below it), on a change that is hard to take back,
+//! (`task` P5 … `company` P10, each keeping the ones below it), on a change that is hard to take back,
 //! or on an incident. What can be read from the record is read from it (a task that watches the
 //! release, one that owns the root cause); the rest is a section of the handoff. harness sees that the
 //! section says something, not that it is right: that is for whoever reviews it.
@@ -688,6 +688,7 @@ mod tests {
             ("system", "scope tested reviewed rollback rollout decided observed"),
             ("cross_org", "scope tested reviewed rollback rollout decided observed agreed"),
             ("platform", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
+            ("company", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
         ] {
             task.layer = layer.to_string();
             let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();

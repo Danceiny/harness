@@ -1,6 +1,6 @@
 # Context brief — align with context, not control
 
-Use this when kicking off a multi-seat feature, a cross-team initiative, or a P7–P9 (`2-2`–`3-2`) task so every seat understands the goal, the bar, and its decision boundary without micromanagement.
+Use this when kicking off a multi-seat feature, a cross-team initiative, or a P7–P10 (`2-2`–`4-1`) task so every seat understands the goal, the bar, and its decision boundary without micromanagement.
 
 **Goal (one sentence)** — the observable customer or business outcome when this lands.
 

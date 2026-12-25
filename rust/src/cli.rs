@@ -426,7 +426,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 opt("area", "a project, or an area from its [[owners.area]]").with_value_name("AREA"),
-                opt("layer", "only work at this layer or above (P5 to P9)").with_value_name("LAYER"),
+                opt("layer", "only work at this layer or above (P5 to P10)").with_value_name("LAYER"),
             ],
             vec![],
         );
@@ -664,7 +664,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
                     "layer",
-                    "lowest layer that can own the fix: task, module, system, cross_org, platform (P5–P9)",
+                    "lowest layer that can own the fix: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 opt(
@@ -992,7 +992,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required(
                     "layer",
-                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform (P5–P9)",
+                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 required("why", "what the root cause is, in one line"),
@@ -1029,7 +1029,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     default: None,
                     ..opt(
                         "layer",
-                        "lowest layer that can own the fix: task, module, system, cross_org, platform (or none)",
+                        "lowest layer that can own the fix: task, module, system, cross_org, platform, company (or none)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -2022,7 +2022,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     default: None,
                     ..opt(
                         "layer",
-                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform (P5–P9)",
+                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform, company (P5–P10)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -2765,7 +2765,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 .with_value_name("PATH"),
                 opt(
                     "kind",
-                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P9)",
+                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P10)",
                 ),
                 opt("stack", "stack pack id when --kind stack (e.g. go, java)"),
                 opt("domain", "problem-domain pack id when --kind domain (not a git path)"),

@@ -75,6 +75,16 @@ pub fn host_name() -> String {
         .to_lowercase()
 }
 
+/// The name an id written into a record gives this machine: [`host_name`], fit for an id, or
+/// `unknown-machine` when the system will not say. One function, because an evidence store id and
+/// a workspace id can appear in the same record and must call this machine the same thing.
+pub fn own_name() -> String {
+    match host_name() {
+        name if name.trim().is_empty() => "unknown-machine".to_string(),
+        name => crate::util::slugify(&name, 32),
+    }
+}
+
 /// The engineers on this machine, by name: every directory under `engineers/` that holds an `engineer.toml`.
 pub fn names() -> Vec<String> {
     let Ok(entries) = fs::read_dir(engineers_dir()) else {

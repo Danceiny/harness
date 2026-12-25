@@ -1,0 +1,379 @@
+{
+  "folds": [
+    {
+      "eras": {
+        "classic": 6,
+        "contemporary": 6,
+        "frontier": 6
+      },
+      "id": "fold-a",
+      "task_ids": [
+        "h-01",
+        "h-02",
+        "h-03",
+        "h-04",
+        "h-05",
+        "h-06",
+        "h-07",
+        "h-08",
+        "h-09",
+        "h-10",
+        "h-11",
+        "h-12",
+        "h-13",
+        "h-14",
+        "h-15",
+        "h-16",
+        "h-17",
+        "h-18"
+      ]
+    },
+    {
+      "eras": {
+        "classic": 6,
+        "contemporary": 6,
+        "frontier": 6
+      },
+      "id": "fold-b",
+      "note": "rotation fold: same frozen tasks, fresh seeds",
+      "task_ids": [
+        "h-01",
+        "h-02",
+        "h-03",
+        "h-04",
+        "h-05",
+        "h-06",
+        "h-07",
+        "h-08",
+        "h-09",
+        "h-10",
+        "h-11",
+        "h-12",
+        "h-13",
+        "h-14",
+        "h-15",
+        "h-16",
+        "h-17",
+        "h-18"
+      ]
+    }
+  ],
+  "holdout_sha256": "ad4bb5ec26e1519ecfbb98899c3126f48b400f8b0d5352193a26584756dd51b3",
+  "min_gain": 0.1,
+  "min_repeats": 2,
+  "note": "Frozen independent holdout for T13 (#153): 18 synthetic tasks, 6 per era (classic/contemporary/frontier), disjoint from training tasks by id and family. Verifier-only: the proposer never reads items; only the aggregate summary is returned.",
+  "proposer_may_read": false,
+  "rotate_after": 2,
+  "schema": "harness.taste.evolve.holdout/v1",
+  "simulated": true,
+  "synthetic": true,
+  "tasks": [
+    {
+      "audience": "public_web",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 44,
+        "no_glass": false
+      },
+      "era": "classic",
+      "family": "fam-h-01",
+      "id": "h-01",
+      "lifetime": "campaign",
+      "scene": "hero",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 1: classic glassmorphism hero for public_web (campaign, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "internal_tools",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 44,
+        "no_glass": true
+      },
+      "era": "classic",
+      "family": "fam-h-02",
+      "id": "h-02",
+      "lifetime": "long_lived_system",
+      "scene": "dashboard",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 2: classic glassmorphism dashboard for internal_tools (long_lived_system, daily)",
+      "usage_frequency": "daily"
+    },
+    {
+      "audience": "returning_users",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 48,
+        "no_glass": false
+      },
+      "era": "classic",
+      "family": "fam-h-03",
+      "id": "h-03",
+      "lifetime": "product_surface",
+      "scene": "mobile_sheet",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 3: classic liquid-glass mobile_sheet for returning_users (product_surface, daily)",
+      "usage_frequency": "daily"
+    },
+    {
+      "audience": "enterprise_buyers",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 44,
+        "no_glass": true
+      },
+      "era": "classic",
+      "family": "fam-h-04",
+      "id": "h-04",
+      "lifetime": "long_lived_system",
+      "scene": "settings",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 4: classic glassmorphism settings for enterprise_buyers (long_lived_system, high_frequency)",
+      "usage_frequency": "high_frequency"
+    },
+    {
+      "audience": "public_web",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 44,
+        "no_glass": false
+      },
+      "era": "classic",
+      "family": "fam-h-05",
+      "id": "h-05",
+      "lifetime": "campaign",
+      "scene": "hero",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 5: classic liquid-glass hero for public_web (campaign, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "returning_users",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 48,
+        "no_glass": false
+      },
+      "era": "classic",
+      "family": "fam-h-06",
+      "id": "h-06",
+      "lifetime": "one_off",
+      "scene": "mobile_sheet",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 6: classic liquid-glass mobile_sheet for returning_users (one_off, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "public_web",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 44,
+        "no_glass": false
+      },
+      "era": "contemporary",
+      "family": "fam-h-07",
+      "id": "h-07",
+      "lifetime": "campaign",
+      "scene": "hero",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 7: contemporary glassmorphism hero for public_web (campaign, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "internal_tools",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 44,
+        "no_glass": true
+      },
+      "era": "contemporary",
+      "family": "fam-h-08",
+      "id": "h-08",
+      "lifetime": "long_lived_system",
+      "scene": "dashboard",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 8: contemporary glassmorphism dashboard for internal_tools (long_lived_system, daily)",
+      "usage_frequency": "daily"
+    },
+    {
+      "audience": "returning_users",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 48,
+        "no_glass": false
+      },
+      "era": "contemporary",
+      "family": "fam-h-09",
+      "id": "h-09",
+      "lifetime": "product_surface",
+      "scene": "mobile_sheet",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 9: contemporary liquid-glass mobile_sheet for returning_users (product_surface, daily)",
+      "usage_frequency": "daily"
+    },
+    {
+      "audience": "enterprise_buyers",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 44,
+        "no_glass": true
+      },
+      "era": "contemporary",
+      "family": "fam-h-10",
+      "id": "h-10",
+      "lifetime": "long_lived_system",
+      "scene": "settings",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 10: contemporary glassmorphism settings for enterprise_buyers (long_lived_system, high_frequency)",
+      "usage_frequency": "high_frequency"
+    },
+    {
+      "audience": "public_web",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 44,
+        "no_glass": false
+      },
+      "era": "contemporary",
+      "family": "fam-h-11",
+      "id": "h-11",
+      "lifetime": "campaign",
+      "scene": "hero",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 11: contemporary liquid-glass hero for public_web (campaign, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "returning_users",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 48,
+        "no_glass": false
+      },
+      "era": "contemporary",
+      "family": "fam-h-12",
+      "id": "h-12",
+      "lifetime": "one_off",
+      "scene": "mobile_sheet",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 12: contemporary liquid-glass mobile_sheet for returning_users (one_off, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "public_web",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 44,
+        "no_glass": false
+      },
+      "era": "frontier",
+      "family": "fam-h-13",
+      "id": "h-13",
+      "lifetime": "campaign",
+      "scene": "hero",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 13: frontier glassmorphism hero for public_web (campaign, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "internal_tools",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 44,
+        "no_glass": true
+      },
+      "era": "frontier",
+      "family": "fam-h-14",
+      "id": "h-14",
+      "lifetime": "long_lived_system",
+      "scene": "dashboard",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 14: frontier glassmorphism dashboard for internal_tools (long_lived_system, daily)",
+      "usage_frequency": "daily"
+    },
+    {
+      "audience": "returning_users",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 48,
+        "no_glass": false
+      },
+      "era": "frontier",
+      "family": "fam-h-15",
+      "id": "h-15",
+      "lifetime": "product_surface",
+      "scene": "mobile_sheet",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 15: frontier liquid-glass mobile_sheet for returning_users (product_surface, daily)",
+      "usage_frequency": "daily"
+    },
+    {
+      "audience": "enterprise_buyers",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 44,
+        "no_glass": true
+      },
+      "era": "frontier",
+      "family": "fam-h-16",
+      "id": "h-16",
+      "lifetime": "long_lived_system",
+      "scene": "settings",
+      "style_id": "glassmorphism",
+      "text": "Synthetic holdout task 16: frontier glassmorphism settings for enterprise_buyers (long_lived_system, high_frequency)",
+      "usage_frequency": "high_frequency"
+    },
+    {
+      "audience": "public_web",
+      "constraints": {
+        "min_body_font_px": 16,
+        "min_contrast": 5.0,
+        "min_tap_target_px": 44,
+        "no_glass": false
+      },
+      "era": "frontier",
+      "family": "fam-h-17",
+      "id": "h-17",
+      "lifetime": "campaign",
+      "scene": "hero",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 17: frontier liquid-glass hero for public_web (campaign, rare)",
+      "usage_frequency": "rare"
+    },
+    {
+      "audience": "returning_users",
+      "constraints": {
+        "min_body_font_px": 14,
+        "min_contrast": 4.5,
+        "min_tap_target_px": 48,
+        "no_glass": false
+      },
+      "era": "frontier",
+      "family": "fam-h-18",
+      "id": "h-18",
+      "lifetime": "one_off",
+      "scene": "mobile_sheet",
+      "style_id": "liquid-glass",
+      "text": "Synthetic holdout task 18: frontier liquid-glass mobile_sheet for returning_users (one_off, rare)",
+      "usage_frequency": "rare"
+    }
+  ],
+  "verifier_only": true
+}

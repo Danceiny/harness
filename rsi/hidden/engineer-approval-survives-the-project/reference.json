@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "engineer-approval-survives-the-project",
+  "repo": "Danceiny/harness",
+  "pr": 276,
+  "group": "operation-approvals-add-up",
+  "problem": "a-repository-entry-lifts-an-approval-the-engineer-asked-for",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "4d0a5a300fc97cece94caf692646596620b34778",
+  "merge_sha": "4d0a5a300fc97cece94caf692646596620b34778",
+  "fix_commits": [
+    "297d204c572a5f8bda588cb906f5b695a64e0517"
+  ],
+  "base_tree": "c04c92d0c5dabb57dca5d434a9d6ac431360d6a4",
+  "fix_tree": "6723baa309fa37c09654a3c11b713b0ecd2e53f2",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "measures_note": "behaviour: the exit code of `harness x`, and whether the file the operation's command would have written is there. No message text.",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "the operation the engineer marked does not run unasked",
+      "nothing that operation's command would have written is there",
+      "an operation nobody marked still runs",
+      "what that operation writes is there"
+    ]
+  }
+}

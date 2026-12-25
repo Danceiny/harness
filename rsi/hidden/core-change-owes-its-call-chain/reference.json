@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "core-change-owes-its-call-chain",
+  "repo": "Danceiny/harness",
+  "pr": 187,
+  "group": "core-call-chain",
+  "problem": "a-change-on-a-request-path-owes-no-call-chain",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "6fcd9986d76bba25fce84c087945cb530139de71",
+  "merge_sha": "6fcd9986d76bba25fce84c087945cb530139de71",
+  "fix_commits": [
+    "1d9431165d4f2fa3ce90be8f953036da4cdf4990"
+  ],
+  "base_tree": "d0bc4eb2621ad1f50e3571319f6c3a484cdfdf54",
+  "fix_tree": "51869282f6c75b90230bd8c0125b4bff544f5514",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "measures_note": "behaviour: which item ids the Definition of Done prints, and the exit codes of closing the task and of drawing the table. Rewritten once: the first draft's control assertion switched the item off in the project file, which the accepted contract governs, so it failed on the reference fix.",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "a task that changed nothing under a core path owes no call chain",
+      "after a change under a core path, the Definition of Done holds the call-chain item",
+      "the task does not close while the call chain is owed",
+      "drawing the table with nothing recorded exits non-zero"
+    ]
+  }
+}

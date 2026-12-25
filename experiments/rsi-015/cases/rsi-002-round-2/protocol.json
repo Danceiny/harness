@@ -1,0 +1,35 @@
+{
+  "schema": "harness.rsi015.case/v1",
+  "case_id": "rsi-002-round-2",
+  "kind": "real",
+  "issue": "#90 (the scheduling), #20 / RSI-002 (the comparison being re-run); roadmap #14's box for #90 names #22, which is a different experiment — see the case README",
+  "issue_short": "#20",
+  "evidence_kind": "rsi002-rerun-parameters",
+  "now": "2026-12-25T00:00:00Z",
+  "economics_round": "econ-rsi002-round-2",
+  "round_caps": "none: the owner has set no absolute token or cost cap for this work, so the round is started with --uncapped and the ledger reports capped=false",
+  "model": "sonnet",
+  "parent": "rsi-002-round-1",
+  "frozen": [
+    "experiments/rsi-002/results/report.json"
+  ],
+  "frozen_report": "experiments/rsi-002/results/report.json",
+  "frozen_plan_sha256": "c320a2b195077cce",
+  "quoted_cost_usd": [
+    7.5,
+    12.5
+  ],
+  "wall_timeout_s": 600,
+  "proposed_budget_usd": 2.5,
+  "runs_per_arm": [
+    3,
+    5
+  ],
+  "owner": "rsi-owner",
+  "expect": {
+    "timing_decision": "pilot",
+    "policy_outcome": "authorization_required",
+    "caps_absent": true,
+    "reserved_calls": 0
+  }
+}

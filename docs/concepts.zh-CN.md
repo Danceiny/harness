@@ -479,6 +479,22 @@ harness exchange leave
 - **能向这个仓库推送的人，就能把文字放到你的 Agent 面前。** 所以加入要由人决定。收进来的都标明是别人的，不会替换你自己的内容。harness 不核对某个目录是谁推送的。
 - **你移除或改写过的，保持原样**：同步不会把它放回来。
 
+**skill**（Agent 工具里的 `~/.claude/skills/<name>` 等）也这样传，而且只能这样传：同一用户在一台机器上的工程师，本来就共用工具里的 skill。
+
+```sh
+harness skill share pdf --to @bob --task T-20261224-forms --from M-12   # then `harness exchange sync`
+harness skill list                               # on bob's machine: what waits for a yes
+harness skill show ada/pdf@1a2b3c4d5e6f7081      # every file of it
+harness skill accept ada/pdf@1a2b3c4d5e6f7081 --from M-7
+harness skill shared                             # who installed it; `harness skill withdraw pdf` takes it back
+```
+
+- **同步不会安装 skill。** skill 会起作用：工具会自己加载它，它可以带程序，还可以要求免询问使用工具。所以要由那边的人同意，而且只对他看过的那份内容有效。内容变了，要重新同意。
+- **每次同意之前，harness 都会列出它有什么**：哪些文件，其中哪些是程序，`SKILL.md` 还设了什么，例如 `allowed-tools`。它不判断是否安全，请自己读一遍。
+- **装到 harness 已接入的工具里**，重名时换个名字。在那边被改写过的就归那边，更新和收回都不会动它。收回时只删除 harness 写入的文件。
+- **只传文本**，最多 50 个文件、200,000 字节，不能有链接。隐藏文件（`.env`）和 `__pycache__` 不传。用其他文件名存放的密钥发现不了。`harness skill shared` 不知道 skill 有没有被用到。
+- 项目里的 skill 跟着仓库走，插件里的跟着插件走。
+
 某个项目的教训或记忆，只在项目 id 相同的地方出现。目前的测试是在一台 Linux 机器上用两个主目录和一个本地仓库做的，还没有在真实的两台机器之间、或经过代码托管平台跑过。
 
 ## 租约与回收

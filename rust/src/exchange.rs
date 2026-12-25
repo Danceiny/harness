@@ -5,7 +5,7 @@
 //! file, an update or a withdrawal reaches a machine at its next sync, and nothing runs in between.
 //!
 //! What another machine wrote is data: names are made safe, lengths are bounded, and it is kept as somebody
-//! else's. Whoever can push to the repository can put text in front of these agents; joining accepts that.
+//! else's. A skill acts by itself, so a sync only says that it is there ([`crate::skills`]). Whoever can push to the repository can put text in front of these agents; joining accepts that.
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -19,6 +19,7 @@ use crate::memory::{self, MemoryMeta, Origin, EVERYWHERE};
 use crate::methods::{self, Page};
 use crate::paths;
 use crate::share;
+use crate::skills::{self, Files, Installed};
 use crate::tasks;
 use crate::util::{self, HarnessError, Result};
 use crate::worker;
@@ -41,6 +42,10 @@ pub enum Kind {
     Lesson,
     Memory,
     Playbook,
+    Skill,
+    /// What a newer harness passes on and this one does not know: it is left out, and the rest is read.
+    #[serde(other)]
+    Unknown,
 }
 
 /// One thing passed on, as it was when the human said yes.
@@ -61,13 +66,19 @@ pub struct Given {
     pub when: String,
     /// The run that showed it works, the task it was used on, or where the fact is from.
     pub proof: String,
+    /// What a skill holds.
+    #[serde(skip_serializing_if = "Files::is_empty")]
+    pub files: Files,
     /// The human's message that said so, on that machine.
     pub by: String,
 }
 
 impl Given {
     /// Changes when the content does, not when it goes to somebody else as well.
-    fn rev(&self) -> String {
+    pub(crate) fn rev(&self) -> String {
+        if self.kind == Kind::Skill {
+            return util::digest(&serde_json::to_string(&self.files).unwrap_or_default(), 16);
+        }
         util::digest(&[&self.text, &self.project, &self.sort, &self.title, &self.when].map(|part| part.as_str()).join("\u{0}"), 16)
     }
 
@@ -80,7 +91,8 @@ impl Given {
         let line = |part: &&String| part.chars().count() <= 400 && !part.chars().any(char::is_control);
         let fits = [&self.name, &self.project, &self.title, &self.when, &self.proof, &self.by].iter().all(line) && self.name.chars().count() <= 100;
         let sort = self.kind != Kind::Memory || (self.sort != "user" && memory::TYPES.contains(&self.sort.as_str()));
-        fits && sort && !self.name.is_empty() && !self.text.trim().is_empty() && self.text.chars().count() <= LONGEST
+        let known = self.kind != Kind::Unknown && (self.kind != Kind::Skill || (skills::wrong(&self.files).is_none() && self.name == util::slugify(&self.name, 60)));
+        fits && sort && known && !self.name.is_empty() && !self.text.trim().is_empty() && self.text.chars().count() <= LONGEST
     }
 }
 
@@ -103,6 +115,9 @@ struct Held {
     check: bool,
     closed: usize,
     opened: usize,
+    /// Where a skill was written. It stays on this machine.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    installed: Option<Installed>,
 }
 
 /// The human's word that a release did well here.
@@ -347,6 +362,7 @@ pub fn rows(kind: Kind, now: &dyn Fn(&str) -> Option<Given>) -> Result<Vec<(Stri
             let held = peer.holding.held.iter().find(|held| held.from == me && held.kind == kind && held.name == given.name);
             let day = |stamp: &str| util::one_line(stamp.get(..10).unwrap_or("never"), 10);
             let row = match held {
+                None if kind == Kind::Skill => format!("  @{}: not installed, it takes the yes of the human there (last synced {})", peer.id, day(&peer.holding.synced)),
                 None => format!("  @{}: not taken in yet (last synced {})", peer.id, day(&peer.holding.synced)),
                 Some(held) if held.own => format!("  @{}: knew it already", peer.id),
                 Some(held) if held.gone => format!("  @{}: removed or rewritten there", peer.id),
@@ -355,6 +371,7 @@ pub fn rows(kind: Kind, now: &dyn Fn(&str) -> Option<Given>) -> Result<Vec<(Stri
                         Kind::Lesson => share::went(held.again, if held.check { "made of it there" } else { "" }, held.closed),
                         Kind::Memory => "holds it".to_string(),
                         Kind::Playbook => methods::read_there(held.opened),
+                        Kind::Skill | Kind::Unknown => "installed".to_string(),
                     };
                     let old = if held.rev == given.rev() { "" } else { "; has not taken in the latest" };
                     format!("  @{} ({}, since {}, as of {}): {went}{old}", peer.id, util::one_line(&held.called, 60), day(&held.since), day(&peer.holding.synced))
@@ -376,6 +393,8 @@ fn copy(held: &Held) -> bool {
         Kind::Lesson => memory::lessons_in(&home).iter().any(|lesson| lesson.from.as_ref().is_some_and(|from| from.engineer == giver && from.lesson == held.name)),
         Kind::Memory => memory::memories_in(&home).iter().any(|meta| meta.from == from),
         Kind::Playbook => methods::pages_in(&home).iter().any(|page| page.from == from),
+        Kind::Skill => held.installed.as_ref().is_some_and(Installed::is_there),
+        Kind::Unknown => false,
     }
 }
 
@@ -427,6 +446,7 @@ fn keep(peer: &str, given: &Given, held: Option<&Held>) -> Result<std::result::R
             methods::write(&home, &page)?;
             Ok(Ok(name))
         }
+        Kind::Skill | Kind::Unknown => bail!("{} is not taken in by a sync", given.name),
     }
 }
 
@@ -436,6 +456,8 @@ fn let_go(held: &Held) -> Result<()> {
         Kind::Lesson => memory::drop_lesson(&home, &giver, &held.name).map(|_| ()),
         Kind::Memory => memory::forget(&held.called),
         Kind::Playbook => methods::remove(&held.called),
+        Kind::Skill => held.installed.as_ref().map_or(Ok(()), Installed::remove),
+        Kind::Unknown => Ok(()),
     }
 }
 
@@ -469,13 +491,20 @@ fn take_in(state: &mut State, peers: &[Peer], unread: &BTreeSet<String>, me: &st
         for given in peer.given.iter().filter(|given| given.is_for(me)) {
             let name = util::one_line(&given.name, 60);
             if !given.sound() {
-                said.push(format!("@{} gives {name}: not taken in, it is too long or not of a known kind.", peer.id));
+                said.push(format!("@{} gives {name}: not taken in, it is too long, not plain, or of a kind this harness does not know.", peer.id));
                 continue;
             }
             let at = state.held.iter().position(|held| held.from == peer.id && held.kind == given.kind && held.name == given.name);
             let held = at.map(|at| state.held[at].clone());
             // Removed or rewritten here: whoever did that decided.
             if held.as_ref().is_some_and(|held| held.gone || held.rev == given.rev()) {
+                continue;
+            }
+            // It acts here: that takes this machine's human, for each content.
+            if given.kind == Kind::Skill {
+                let reference = format!("{}/{}@{}", peer.id, given.name, given.rev());
+                let what = if held.is_some() { "changed, and the new content" } else { "is a skill, and" };
+                said.push(format!("From @{}: {name} {what} waits for your yes: `harness skill show {reference}`.", peer.id));
                 continue;
             }
             // What was this engineer's own before is no copy to replace.
@@ -513,9 +542,78 @@ fn count(state: &mut State) {
                 (held.again, held.check, held.closed) = (lesson.count - 1, !lesson.promoted.is_empty(), share::closed_since(&home, lesson));
             }
             Kind::Playbook => held.opened = methods::opens(&lines, &held.called, &held.since),
-            Kind::Memory => {}
+            Kind::Memory | Kind::Skill | Kind::Unknown => {}
         }
     }
+}
+
+// --- skills -------------------------------------------------------------------------------------------
+
+/// Who passed on the skill that is installed here under this name.
+pub(crate) fn skill_from(called: &str) -> Result<Option<String>> {
+    let held = state()?.held.into_iter().find(|held| held.kind == Kind::Skill && held.called == called && !held.gone && copy(held));
+    Ok(held.map(|held| held.from))
+}
+
+/// Skills others give this engineer that nobody here said yes to, or not to this content. Each is named with
+/// its content: `ada/pdf@…`.
+pub(crate) fn skills_waiting() -> Result<Vec<(String, Given)>> {
+    let state = state()?;
+    if state.repository.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut waiting = Vec::new();
+    for peer in peers(&checkout(), &state.id).0.into_iter().filter(|peer| !foreign(&peer.org)) {
+        for given in peer.given.into_iter().filter(|given| given.kind == Kind::Skill && given.is_for(&state.id) && given.sound()) {
+            let held = state.held.iter().find(|held| held.kind == Kind::Skill && held.from == peer.id && held.name == given.name);
+            if held.is_none_or(|held| !held.gone && held.rev != given.rev()) {
+                waiting.push((format!("{}/{}@{}", peer.id, given.name, given.rev()), given));
+            }
+        }
+    }
+    Ok(waiting)
+}
+
+/// The skill a reference names, if that is still its content.
+pub(crate) fn offered(reference: &str) -> Result<Given> {
+    let state = state()?;
+    let named = reference.trim_start_matches('@').split_once('/').and_then(|(peer, rest)| Some((peer, rest.split_once('@')?)));
+    let Some((from, (name, rev))) = named else { bail!("name it as `harness skill list` does: <engineer>/<skill>@<content>") };
+    let peer = peers(&checkout(), &state.id).0.into_iter().find(|peer| peer.id == from && !foreign(&peer.org));
+    let given = peer.and_then(|peer| peer.given.into_iter().find(|given| given.kind == Kind::Skill && given.name == name && given.is_for(&state.id) && given.sound()));
+    let Some(given) = given else { bail!("@{from} passes on no skill {name} to this engineer (`harness exchange sync`, then `harness skill list`)") };
+    if given.rev() != rev {
+        bail!("{name} changed since: `harness skill show {from}/{name}@{}` shows what it is now", given.rev());
+    }
+    Ok(given)
+}
+
+/// Install what `reference` names into `roots`, on the human's word.
+pub(crate) fn accept(reference: &str, roots: &[PathBuf], by: &str) -> Result<Vec<String>> {
+    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
+    let given = offered(reference)?;
+    let from = reference.trim_start_matches('@').split('/').next().unwrap_or("").to_string();
+    let mut state = state()?;
+    let at = state.held.iter().position(|held| held.kind == Kind::Skill && held.from == from && held.name == given.name);
+    // One that was removed or rewritten here is no copy to write over.
+    let old = at.map(|at| state.held.remove(at)).filter(|held| !held.gone && copy(held));
+    let before = old.as_ref().and_then(|held| held.installed.clone()).unwrap_or_default();
+    let called = old.as_ref().map(|held| held.called.clone()).unwrap_or_else(|| share::free_name(&from, &given.name, &skills::taken(roots)));
+    let (installed, done) = skills::install(&given, &called, roots, &before);
+    if installed.places.is_empty() {
+        done?;
+        bail!("nothing was written: {called} was changed in every place");
+    }
+    let places: Vec<String> = installed.places.iter().map(|place| place.display().to_string()).collect();
+    let since = old.map(|held| held.since).unwrap_or_else(|| util::iso(util::now()));
+    state.held.push(Held { from: from.clone(), kind: Kind::Skill, name: given.name.clone(), called: called.clone(), since, rev: given.rev(), installed: Some(installed), ..Default::default() });
+    save(&state_path(), &state)?;
+    journal::log("skill.accept", None, vec![("skill", Value::from(reference)), ("by", Value::from(by))]);
+    done?;
+    Ok(vec![
+        format!("Installed {called}, from @{from}: {}.", places.join(", ")),
+        "An agent tool finds it from its next session on. To be rid of it, remove the directory: a sync does not put it back.".to_string(),
+    ])
 }
 
 // --- joining and syncing ------------------------------------------------------------------------------
@@ -585,7 +683,8 @@ fn publish(state: &State, id: &str, leaving: bool) -> Result<bool> {
             }
             std::fs::create_dir_all(&mine)?;
             let giving = Giving { schema: SCHEMA.to_string(), key: state.key.clone(), org: worker::current_org().unwrap_or_default(), given: state.given.clone(), vouch: state.vouch.clone() };
-            let holding = Holding { synced: state.synced.clone(), harness: crate::VERSION.to_string(), after: waits_for(), held: state.held.clone() };
+            let held = state.held.iter().map(|held| Held { installed: None, ..held.clone() }).collect();
+            let holding = Holding { synced: state.synced.clone(), harness: crate::VERSION.to_string(), after: waits_for(), held };
             save(&mine.join("given.json"), &giving)?;
             save(&mine.join("held.json"), &holding)?;
         }

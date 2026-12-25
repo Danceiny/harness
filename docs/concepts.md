@@ -744,6 +744,27 @@ harness exchange leave
   comes in is kept as somebody else's and never replaces what is yours. harness does not check who pushed a directory.
 - **What you remove or rewrite stays that way**: a sync does not put it back.
 
+**A skill** of your agent tools (`~/.claude/skills/<name>` and the like) goes this way too, and only this way: engineers of
+one user on one machine share their tools' skills already.
+
+```sh
+harness skill share pdf --to @bob --task T-20261224-forms --from M-12   # then `harness exchange sync`
+harness skill list                               # on bob's machine: what waits for a yes
+harness skill show ada/pdf@1a2b3c4d5e6f7081      # every file of it
+harness skill accept ada/pdf@1a2b3c4d5e6f7081 --from M-7
+harness skill shared                             # who installed it; `harness skill withdraw pdf` takes it back
+```
+
+- **A sync installs none.** A skill acts: a tool loads it by itself, it can bring programs, and it can ask to use tools
+  without a question. So the human over there says yes, to exactly the content they saw. A change waits for a new yes.
+- **Before each yes harness says what it holds**: the files, which of them are programs, what else its `SKILL.md` sets, such
+  as `allowed-tools`. It does not judge whether that is safe. Read it.
+- **It is installed for the tools harness is wired to**, under another name where that one is taken. One that is rewritten
+  there is theirs: no update or withdrawal touches it. A withdrawal removes only the files harness wrote.
+- **Text only**, at most 50 files and 200,000 bytes, without links. Hidden files (`.env`) and `__pycache__` are left out.
+  Files with secrets under other names are not found out. `harness skill shared` does not know whether a skill is used.
+- A project's skills go with its repository, and a plugin's with the plugin.
+
 A lesson or memory of one project shows up where the project has the same id. This was tested with two homes on one
 Linux machine and a repository on its disk, not yet between real machines or through a hosting service.
 

@@ -12,7 +12,7 @@ use crate::journal;
 use crate::paths;
 use crate::record::MIN_CLOSED_TASKS;
 use crate::update::{self, Version};
-use crate::util::{self, HarnessError, Result};
+use crate::util::{HarnessError, Result};
 
 /// What went less than smoothly, and where the closure line counts it.
 const COUNTED: [(&str, &[&[&str]]); 7] = [
@@ -137,6 +137,7 @@ mod tests {
     use serde_json::json;
 
     use crate::testutil::Home;
+    use crate::util;
 
     fn closed(task: &str, harness: &str, blocks: u64, more: Value) {
         let mut fields = vec![

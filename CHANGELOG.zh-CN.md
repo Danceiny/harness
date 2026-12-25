@@ -8,6 +8,7 @@
 
 ### Added
 
+- **读取 MCP 服务器的测试接入 CI，用固定版本的 MCP SDK 运行，并写明它的能力和限制（Refs #273）。** CI 新增两个作业：`mcp` 构建二进制，从 `integrations/chatgpt/requirements-test.txt` 在一次性虚拟环境里安装 `mcp==1.30.0`，并用临时的 `HOME` 和 `HARNESS_HOME` 运行 `integrations/chatgpt/test_mcp.py`；`codex-plugin` 安装 `@openai/codex@0.177.4` 并在一次性主目录里运行 `integrations/chatgpt/test_install.py`。支持的 MCP SDK 范围是 `>=1.21.1,<2`（`integrations/chatgpt/mcp_compat.py`）；`test_mcp.py` 在导入 SDK 之前先检查版本，版本不符时打印已安装版本、支持范围和安装命令并以 2 退出。`test_mcp_version.py` 和 `rust/tests/mcp_compat.rs` 覆盖版本范围、提示信息和固定版本。企业研发栈与集成文档（中英文）写明读取服务器提供什么、不能做什么；已验证的版本和手动步骤见 `integrations/chatgpt/TESTING.md`。（→ [集成](docs/integrations.zh-CN.md#本地-mcp-服务器a4)）
 - **一份操作目录，包括组织的（#184）。** `engineer.toml` 的 `[org] tools` 指向组织分发的文件，其中的操作和你的、项目的一起列在 `harness tools` 里。条目可以写明怎么预演（`harness x --dry-run <名称>`）、由哪个操作撤销；没有退路的发布会被指出。审批要求累加，仓库不能取消组织的要求。**如果你依赖旧行为：** 带 `scenario` 的操作，直接输入它的命令现在也会询问；命令本身已知的风险（例如发布），`harness x` 也会另外询问（→ [配置](docs/configuration.zh-CN.md#projecttoml)）。
 - **再加九个回放种子，并测出隐藏验收可以断言什么（#16）。** 回放种子目录现在是 19 个问题组共 20 个种子（本轮加九个）：又从本仓库的合并历史里筛了十个候选，九个成为种子，第十个被筛除——它的检查需要一个已接受的项目契约，而接受只能由人在自己的终端里做。每个验收都在参考元数据里标明它测的是行为（退出码、文件字节、写下来的 id 或结构）还是它所处的环境（一句话、一个预算、一个路径）：八个测行为，一个同时测机器。"测环境的验收更容易坏"这个说法，用五个种子的"仅凭措辞"孪生脚本做了对照检验，在与 `main` 的这个距离上并不成立（→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)）。
 - **Worker 记录会说交付物来自哪个工作区，并带上它所指名证据的印章（Refs #29）。** 两处各把原本混为一谈的状态拆开：交付物记下
@@ -22,10 +23,16 @@
 - **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 - **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
 - **高风险改动只有单元测试不算完成（#189）。** 给检查项写上测试级别 `level`，给 `[risk.high]` 写上最低级别：新增查询却只有单元测试，任务就不能完成，并会指出缺 `integration`。要跳过，须由你写明理由豁免。`harness init` 把脚本里找到的级别起草成注释，并列出缺失的。没写级别的项目，检查方式不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
+- **你给的日期守不守得住，只给你自己看。** `harness estimate` 把每个已完成任务的第一个日期和关闭时间对比：中位数和中间一半的范围、差得最远的任务及其记录、延期是不是在到期前就有记录。不足 5 个任务时不给典型值。之前的计划明显超时，新定日期时会多一行提示，但不改任何东西。方法见 `harness playbook estimating`（→ [工程基本功](docs/fundamentals.zh-CN.md#守得住的日期)）。
+- **没人提但已到期的事，现在看得到。** `harness upkeep` 列出 90 天没有提交动过的锁文件、在同一个提交上既通过又失败的检查，以及项目在 `[[upkeep]]` 里声明的事：有周期和命令的演练，或证书到期这样的日期。每行都有依据和建任务的命令；它不执行也不建任务，演练只能由一次通过的运行来了结。会话简报最多说一行，同一件事一个月内不重复。修改或删除已声明的项要先问人（→ [日常维护](docs/fundamentals.zh-CN.md#日常维护)）。
+- **接手没人说得清的系统。** `harness takeover [path]` 用一页写明一个系统或目录怎么运行和验证、上次什么时候通过、从哪里开始读、有哪些相关记录、可以问谁。没有找到的内容逐条列成问题，并给出一行可以建成任务的命令。它不写入任何东西。方法见 `harness playbook takeover`（→ [工程基本功](docs/fundamentals.zh-CN.md#接手一个系统)）。
+- **别人的改动，一页看清。** `harness review <分支>` 列出评审的人先要知道的事：出错时不是退回就能了事的文件、改了或少了的测试、反复修的文件、作者的说法、harness 没看到的，以及这些事实引出的问题。它只读 git，不运行任何东西，也不下结论。加 `-t <任务>` 还会列出任务的记录和怎么签；谁能签没有变。`harness playbook review` 讲怎么读改动和设计、怎么写意见（→ [基本功](docs/fundamentals.zh-CN.md#读别人的改动)）。
 - **场景规则包：SaaS、国内云、客户现场和硬件（Refs #233）。** 二进制自带四个可读 TOML 规则包（`rust/data/packs/`），共 26 条普通 `[[auth.rule]]`，每条都带官方文档备注和至少一条应询问、一条应放行的样例（`samples.json`）：`saas`（Vercel、Wrangler、Supabase、Stripe live、Netlify、Firebase、Fly、Heroku）、`cn-cloud`（`aliyun` 删除/停机、`odpscmd` 破坏性 SQL、`ossutil rm/rb`、`lark-cli im`）、`on-site`（`scp`/`rsync` 把数据文件拷到另一台主机、`psql`/`mysql`/`sqlcmd` 对非 localhost 的破坏性 SQL）和 `hardware`（`espefuse.py burn_efuse`、`esptool.py erase_flash`、`fastboot flashing lock|unlock`、`nrfjprog --eraseall`、AWS IoT 作业与注册表删除）。不可恢复的硬件动作是红线（`data-loss` 场景里 `level = "red"`）：每次询问、需要先写计划、不产生长期授权、拒绝 `always`。`harness init` 和 `harness doctor` 按仓库文件与依赖推荐包、不自动启用；由人用 `harness auth packs apply <name>` 启用（Agent 会话被拒绝，退出码 4），`harness auth packs list|show` 只读。`experiments/scn-02/` 离线回放用真实二进制跑 159 条样例：47 条询问、55 条放行、57 条开发/只读 0 误拦（→ [场景规则包](docs/auth-packs.zh-CN.md)）。
 
 ### Fixed
 
+- 别人写的文字（例如 `harness timeline` 里的提交标题）可能把控制字符带进你的终端；凡是 harness 按单行打印的地方，现在都会去掉。
+- `harness growth --days` 给特别大的数不再崩溃。
 - 已结束的 lane 有时会多留一小时工作目录，或让 `harness lane drop` 被拒绝，原因是它自己的进程还站在里面。
 
 ## [0.2.9] - 2026-12-25

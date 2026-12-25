@@ -165,7 +165,7 @@ fn hard_to_undo(path: &str) -> bool {
 
 /// What a changed path is, when a mistake in it costs more than a revert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Weight {
+pub(crate) enum Weight {
     Data,
     Contract,
     Infrastructure,
@@ -173,7 +173,7 @@ enum Weight {
     Core,
 }
 
-fn weight(path: &str, core: &[String]) -> Option<(Weight, String)> {
+pub(crate) fn weight(path: &str, core: &[String]) -> Option<(Weight, String)> {
     static DATA: OnceLock<Regex> = OnceLock::new();
     static CONTRACT: OnceLock<Regex> = OnceLock::new();
     static SENSITIVE: OnceLock<Regex> = OnceLock::new();
@@ -242,13 +242,13 @@ fn is_package(path: &str) -> bool {
 }
 
 /// A package that only stands in for one: a fixture, an example.
-fn is_sample(path: &str) -> bool {
+pub(crate) fn is_sample(path: &str) -> bool {
     let folders = ["test", "tests", "__tests__", "testdata", "fixtures", "example", "examples"];
     path.split('/').any(|part| folders.contains(&part.to_lowercase().as_str()))
 }
 
 /// Fetched or generated: nobody wrote it for this change.
-fn is_made(path: &str) -> bool {
+pub(crate) fn is_made(path: &str) -> bool {
     static MADE: OnceLock<Regex> = OnceLock::new();
     MADE.get_or_init(|| Regex::new(r"(?i)(?:^|/)(?:vendor|node_modules|third_party|dist|generated|__generated__)/|\.(?:pb|gen|generated|min)\.\w+$|_(?:pb2|generated)\.\w+$").expect("generated paths"))
         .is_match(path)
@@ -357,11 +357,16 @@ pub fn is_incident(task: &Task) -> bool {
 
 /// The title says a defect is fixed, and not one of wording or layout.
 pub fn is_fix(task: &Task) -> bool {
+    says_fix(&task.title)
+}
+
+/// The same of any title: a task's, a commit's.
+pub(crate) fn says_fix(title: &str) -> bool {
     static FIX: OnceLock<Regex> = OnceLock::new();
     static SMALL: OnceLock<Regex> = OnceLock::new();
     let fix = FIX.get_or_init(|| Regex::new(r"(?i)\b(?:fix(?:es|ed|ing)?|bugs?|bugfix|hotfix|regression|defect)\b|修复|修\s*bug|缺陷|故障").expect("fix titles"));
     let small = SMALL.get_or_init(|| Regex::new(r"(?i)\b(?:typos?|wording|lint|format(?:ting)?|comments?|docs?|spelling|warnings?)\b|错别字|文案|注释|格式|排版").expect("small fix titles"));
-    fix.is_match(&task.title) && !small.is_match(&task.title)
+    fix.is_match(title) && !small.is_match(title)
 }
 
 /// A command of this task that failed and, later, passed.
@@ -467,9 +472,9 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 match task.change_review.as_ref().filter(|seen| seen.digest == digest) {
                     Some(seen) => (true, format!("read: {}", crate::util::one_line(&seen.evidence, 140))),
                     None => (false, format!(
-                        "{}{}. A separate agent session reads the diff, or the human says yes in the chat (name the message, M-…) or in their own terminal. \
+                        "{}{}. A separate agent session reads the diff (`harness review -t {}` puts the facts on one page), or the human says yes in the chat (name the message, M-…) or in their own terminal. \
                          Each finding becomes an item, `harness dod add \"<finding>\" -t {}`; when none is open: `harness dod attest reviewed -t {} --review {} --evidence \"<what was read and looked for, or M-…>\"`",
-                        why, if task.change_review.is_some() { ", and it changed after it was read" } else { "" }, task.id, task.id, digest
+                        why, if task.change_review.is_some() { ", and it changed after it was read" } else { "" }, task.id, task.id, task.id, digest
                     )),
                 }
             }

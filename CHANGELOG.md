@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The testing playbook says that a gate on each branch is not a gate on the merged tree.** Two branches that each pass alone have not tested the tree that merges them, and the case that prompted it is the one nobody checks: both edited one file, git merged it with no conflict, and neither branch's own gate ever held both changes, so a loss there would have reached main green behind honest passing gates.
 
 - **A handoff that describes earlier code no longer survives putting the work down (#267).** `harness checkpoint`
   now records a digest of the content the note was written on — the digest alone, no file names, beside the record in

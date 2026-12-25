@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **测试 playbook 现在讲了：各分支各自绿，不等于合并后的那棵树绿。** 两个各自通过的分支并没有测过把它们合在一起的那棵树；促成这条的正是没人去看的那种情形——两边改了同一个文件、git 无冲突地合并了它，而没有哪个分支自己的门禁同时装着两处改动，于是那里真丢了东西，会在几个诚实的绿色门禁背后以绿色进入 main。
 
 - **描述旧代码的交接，放下任务时不再蒙混过关（#267）。** `harness checkpoint` 现在会记下写这条记录时内容的摘要——只有摘要，没有
   文件名，存在记录旁边的 `handoff-content.json` 里。只要内容在那条记录之后变过，`harness done`、`harness task pause`、

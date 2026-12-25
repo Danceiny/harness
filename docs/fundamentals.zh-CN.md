@@ -12,8 +12,9 @@
 |---|---|---|
 | `scope` | `module`（P6）及以上 | 交接里的 `## Scope`：给谁用、怎样算有效、这次不做什么 |
 | `reproduced` | 标题表明在修缺陷，且改动了代码 | 同一条命令先失败、后通过，或交接里的 `## Reproduction` |
+| `measured` | 改动了代码，且标题承诺更快或更省，或交接里写了提升多少 | [改动前后各跑一次同一个基准](#性能结论)，或交接里的 `## Measurements` |
 | `tested` | `module`（P6）及以上改动了代码；[分量重的改动](#分量重的改动)在任何层级都要求，基础设施除外 | 新增或修改了测试；改数据结构时，要有名字带 `integration`、`e2e`、`api` 或 `migrate` 的通过记录；或交接里的 `## Tests` |
-| `reviewed` | `system`（P7）及以上；分量重的改动在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
+| `reviewed` | `system`（P7）及以上；分量重的改动和 `[risk.high]` 里的路径，在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
 | `debt` | 改动新增了 `TODO`、`FIXME`、`HACK` 或 `XXX`，却没写对应的任务或 issue | 标记里写明任务或 issue，或已删掉标记 |
 | `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件，或者是[发布版本](#发布版本)时，任何层级都要求 | 交接里的 `## Rollback` |
 | `rollout` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 交接里的 `## Rollout`：版本、放量步骤、先后顺序、通知谁 |
@@ -104,6 +105,17 @@ harness ask answer Q-20260301-a1b2c3 "Yes, rounded down" --from M-4
 
 修之前用 `harness prove` 运行能暴露缺陷的命令，修好后再运行同一条命令。如果已经改完，用 `git stash` 暂时撤掉改动，再运行一次。错别字、文案和格式类的修正不要求。harness 分不清失败是由缺陷引起的，还是你中途改坏的。
 
+### 性能结论
+
+```sh
+git stash                                                    # the tree the task began with
+harness prove --label bench -- ./bench/orders.sh 40000
+git stash pop
+harness prove --label bench -- ./bench/orders.sh 40000       # the tree as it stands
+```
+
+两次都要通过，命令相同，机器同类。harness 核对这些，并列出两次运行的编号、用时和平台，但不评判数字好坏。输入规模请写进命令，波动范围由基准程序自己打印。在别处测得的数字（比如生产环境）写到 `## Measurements`：改动前、改动后、来源、输入规模和机器。只在对话里说变快了，harness 不会发现。
+
 ## 设计、评审和测试
 
 ### 分量重的改动
@@ -118,7 +130,7 @@ harness ask answer Q-20260301-a1b2c3 "Yes, rounded down" --from M-4
 | 钱或权限 | 路径中有 `payment`、`billing`、`refund`、`auth`、`permission` 等单词的代码 |
 | 项目自己的核心路径 | [`[core] path`](configuration.zh-CN.md) |
 
-换个名字就识别不出来，请在 `[core]` 里声明。测试和文档不算。
+换个名字就识别不出来，请在 `[core]` 里声明。测试和文档不算。项目写进 `[risk.high]` 的路径，同样要由别人读过。
 
 ### 由别人评审
 

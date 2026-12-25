@@ -15,8 +15,9 @@ committed, pushed, handoff. The rest appears only where it applies.
 |---|---|---|
 | `scope` | from `module` (P6) up | `## Scope` in the handoff: who it is for, what shows it worked, what is left out |
 | `reproduced` | when the title says a defect is fixed and code changed | one command of the task that failed and later passed, or `## Reproduction` in the handoff |
+| `measured` | when code changed and the title promises something faster or cheaper, or the handoff gives a gain in numbers | [one benchmark run before and after](#a-claim-of-speed), or `## Measurements` in the handoff |
 | `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
-| `reviewed` | from `system` (P7) up; on any layer for weighty changes | another agent session, or the human, read the change |
+| `reviewed` | from `system` (P7) up; on any layer for weighty changes and for a path in `[risk.high]` | another agent session, or the human, read the change |
 | `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files, or is [a release](#a-release) | `## Rollback` in the handoff |
 | `rollout` | from `system` (P7) up; on any layer for [a release](#a-release) | `## Rollout` in the handoff: version, steps, what goes first, who is told |
@@ -132,6 +133,20 @@ Run the command that shows the defect with `harness prove` before the fix, and t
 already in, take it out with `git stash` and run the command once. Fixes of typos, wording and formatting are not
 asked. harness cannot tell a failure caused by the defect from one you caused along the way.
 
+### A claim of speed
+
+```sh
+git stash                                                    # the tree the task began with
+harness prove --label bench -- ./bench/orders.sh 40000
+git stash pop
+harness prove --label bench -- ./bench/orders.sh 40000       # the tree as it stands
+```
+
+Both runs must pass, with the same command on the same kind of machine. harness checks that and shows both ids, times
+and the platform; it does not judge the numbers. Put the input size in the command, and let the benchmark print its
+spread. A figure measured elsewhere, in production for example, goes under `## Measurements`: before, after, the source,
+the input size and the machine. A gain claimed only in the chat is not noticed.
+
 ## Design, review and tests
 
 ### Weighty changes
@@ -146,7 +161,8 @@ What a change touches decides how carefully it is handled, whatever the layer sa
 | Money or access | code with `payment`, `billing`, `refund`, `auth`, `permission` and the like as a word in its path |
 | Your own core paths | [`[core] path`](configuration.md) |
 
-A file named another way is not recognised: declare it under `[core]`. Tests and prose never weigh.
+A file named another way is not recognised: declare it under `[core]`. Tests and prose never weigh. A path the project names in
+`[risk.high]` is read by somebody else too.
 
 ### Review by somebody else
 

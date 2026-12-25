@@ -162,6 +162,12 @@ pub fn edited(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(S
     out
 }
 
+/// [`edited`] for one repository and a commit, for work that has no task.
+pub fn edited_since(repo: &Path, base: &str) -> Vec<(String, Option<String>, String)> {
+    let base = if base.is_empty() { "HEAD" } else { base };
+    changed(repo, base).into_iter().filter_map(|file| Some((file.clone(), held_at(repo, base, &file), held_now(repo, &file)?))).collect()
+}
+
 pub fn is_test(path: &str) -> bool {
     marks().test_file.is_match(path)
 }
@@ -281,7 +287,7 @@ pub fn between(repo: &Path, files: &[String], before: Held, now: Held, command: 
 // --- what the gate runs ----------------------------------------------------------------------------------
 
 /// The entry points a command reaches, by name, with the text each one runs.
-fn runs(root: &Path, command: &str) -> BTreeMap<String, String> {
+pub fn runs(root: &Path, command: &str) -> BTreeMap<String, String> {
     let root = util::realpath(root).to_string_lossy().into_owned();
     let context = Context::new(&root, &root, Vec::new());
     let mut found = BTreeMap::new();

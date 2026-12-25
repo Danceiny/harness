@@ -3460,6 +3460,13 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
         say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
         return Ok(EXIT_OK);
     }
+    if args.flag("linters") {
+        let project = crate::paths::Project::new(&root);
+        let items = project.config().map(|config| config.dod.item.clone()).unwrap_or_default();
+        let commands: Vec<String> = std::iter::once(crate::tasks::gate_for(&root)?).chain(items.into_iter().map(|item| item.run)).collect();
+        say(&crate::linters::render(&root, &commands));
+        return Ok(EXIT_OK);
+    }
     if args.flag("boundaries") {
         let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
         say(&crate::boundaries::render(&root, &owners));

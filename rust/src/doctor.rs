@@ -511,6 +511,15 @@ pub fn run(project: Option<&Project>) -> Report {
                             );
                         }
                     }
+                    let commands: Vec<String> =
+                        std::iter::once(cfg.gates.verify.clone()).chain(cfg.dod.item.iter().map(|item| item.run.clone())).collect();
+                    for linter in crate::linters::unused(&project.root, &commands) {
+                        report.add(
+                            OK,
+                            format!("{} is configured in {}; neither the gate nor a project check runs it", linter.name, linter.config),
+                            "`harness bootstrap --linters` drafts its check",
+                        );
+                    }
                     let ladder = tasks::ladder_for(project);
                     report.add(OK, format!("priority ladder: {}", ladder.join(" > ")), "");
                     let (code, _, _) =

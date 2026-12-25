@@ -567,6 +567,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 flag("write", "write .harness/tools.toml and the step scripts"),
                 flag("boundaries", "draft who owns what from CODEOWNERS, and a check for the architecture tool in use"),
+                flag("linters", "draft a check for each linter configured here that nothing runs"),
                 flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
             ],
             vec![],
@@ -2834,10 +2835,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "comments scan",
-            "List restating comments in a file.",
+            "List restating comments in a file, or among those the task in hand added.",
             false,
-            vec![],
-            vec![text("file", "source file")],
+            vec![flag("changed", "only comments added since the task began (without a task: since the branch point)")],
+            vec![text_opt("file", "source file")],
         );
         entry(
             &mut all,

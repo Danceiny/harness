@@ -1816,6 +1816,32 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![words_required("query", "")],
         );
 
+        entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
+        entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
+        entry(&mut all, "skill show", "Everything a waiting skill holds.", false, vec![], vec![text("skill", "<engineer>/<skill>@<content>, from `skill list`")]);
+        entry(
+            &mut all,
+            "skill accept",
+            "Install a skill from another machine, exactly as shown; the human's to say.",
+            false,
+            vec![opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n")],
+            vec![text("skill", "<engineer>/<skill>@<content>, from `skill list`")],
+        );
+        entry(
+            &mut all,
+            "skill share",
+            "Offer a skill to engineers on other machines, or its latest content; the human's to say.",
+            false,
+            vec![
+                required("to", "`@name` on another machine, several with commas, or `@all`").with_value_name("ENGINEER"),
+                opt("task", "a closed task it was used on").with_short('t').with_value_name("ID"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("name", "")],
+        );
+        entry(&mut all, "skill shared", "The skills you passed on, and where they are installed.", false, vec![], vec![]);
+        entry(&mut all, "skill withdraw", "Take a skill you passed on back from everybody who installed it.", false, vec![], vec![text("name", "")]);
+
         entry(&mut all, "exchange", "Pass knowledge on to engineers on other machines, through a git repository you share.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3378,6 +3404,7 @@ Remember
   memory       add · list · show · rm · search
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
+  skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
   growth       for you alone: a draft of what you did, and what the record does not show
   record       the engineer's closure record: current vs previous period, per project

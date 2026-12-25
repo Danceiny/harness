@@ -198,6 +198,12 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lesson share` | Pass a lesson on to other engineers: `--to` (`@name` on another machine), and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
 | `harness lesson shared` | Who holds the lessons you passed on, and whether the mistake came back there |
 | `harness lesson withdraw` | Take a lesson you passed on back from everybody who got it |
+| `harness skill list` | The agent tools' skills here, and those from other machines that wait for a yes |
+| `harness skill show` | Every file of a waiting skill |
+| `harness skill accept` | Install a skill from another machine, exactly as shown; *human* (an agent adds `--from M-n`) → [on another machine](concepts.md#on-another-machine) |
+| `harness skill share` | Offer a skill to engineers on other machines: `--to @name`, and `--task` for a closed task it was used on; *human* (an agent adds `--from M-n`) |
+| `harness skill shared` | The skills you passed on, and where they are installed |
+| `harness skill withdraw` | Take a skill you passed on back from everybody who installed it |
 | `harness exchange join` | Join the git repository through which engineers on other machines are reached; `--as` is your name there; *human* (an agent adds `--from M-n`) → [on another machine](concepts.md#on-another-machine) |
 | `harness exchange sync` | Take in what others pass on, hand over what you pass on, and what came of theirs |
 | `harness exchange list` | Who is in the repository, when each last synced, and which harness runs there |

@@ -22,7 +22,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's
+      # own changelog to see what that release carried, and refuses to answer from a shallow clone
+      # rather than compare the file with itself.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: Check the Orca release tree and concurrent installs
         run: |
           sh tests/orca-release-tree.sh
@@ -67,7 +71,11 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 45
     steps:
+      # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's
+      # own changelog to see what that release carried, and refuses to answer from a shallow clone
+      # rather than compare the file with itself.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: make verify
         run: make verify
       - name: Codex host adapter against the built CLI

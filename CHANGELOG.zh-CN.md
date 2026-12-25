@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.2.11] - 2026-12-26
+
 - **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
 - **测试 playbook 现在讲了怎么读一个偶发失败的测试。** 第 6 步本来就要求并发测试跑十次、一次失败即为缺陷，却没讲结果长什么样。
   一个比率是竞态，而每次都失败——或只在你自己的启动器下失败——那是测量工具本身：一个脱离的启动器，或者几个并行副本写检出里同一个
@@ -54,6 +56,8 @@
 - **测试 playbook 点名了「会因错误原因失败」的那类检查。** 一个复述了自己并不拥有的值的测试——从它所守护的文件里抄来的默认值、从配置里抄来的字面量——能通过反向探针，然后在有人出于正当理由改动那个值的那天变红，并把账算到代码头上。`harness playbook testing` 现在会问：如果有人合法地改了这个测试点名的值，它会不会为错误的原因变红；并把「复述借来的值」与「断言 mock 自己的输出」并列为反模式。
 
 ### Added
+
+- **按需回收闲置的 Cargo 依赖。** 仅清理超过 24 小时的 debug 注册表依赖库，保留程序和工作区源码。检测到占用或状态不明时跳过。
 
 - **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
@@ -567,7 +571,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8

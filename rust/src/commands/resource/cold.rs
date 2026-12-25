@@ -112,17 +112,6 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
     if !ignored.success() || !unused(root) {
         return Ok(skip("busy_or_unknown"));
     }
-    let mut locks = Vec::new();
-    for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
-        let p = base.join(name);
-        if !plain(&p) {
-            return Ok(skip("unknown_lock"));
-        }
-        let Some(lock) = existing_lock(&p)? else {
-            return Ok(skip("busy"));
-        };
-        locks.push(lock);
-    }
     let directory = File::open(&deps)?;
     let pin = directory.metadata()?;
     let re = regex::Regex::new(r"^lib([A-Za-z0-9_]+)-([a-f0-9]{16})\.(rlib|rmeta)$").unwrap();
@@ -157,6 +146,21 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
         }
         candidates.push((name.to_owned(), m));
     }
+    // Scan without holding Cargo up. Recheck activity immediately before taking locks.
+    if apply && !unused(root) {
+        return Ok(skip("busy_or_unknown"));
+    }
+    let mut locks = Vec::new();
+    for name in [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"] {
+        let p = base.join(name);
+        if !plain(&p) {
+            return Ok(skip("unknown_lock"));
+        }
+        let Some(lock) = existing_lock(&p)? else {
+            return Ok(skip("busy"));
+        };
+        locks.push(lock);
+    }
     let now = deps.metadata()?;
     if now.ino() != pin.ino()
         || now.dev() != pin.dev()
@@ -165,7 +169,7 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
     {
         return Ok(skip("changed"));
     }
-    let mut bytes = 0;
+    let mut bytes = 0u64;
     for (name, m) in &candidates {
         let current = deps.join(name).symlink_metadata()?;
         if current.ino() != m.ino()

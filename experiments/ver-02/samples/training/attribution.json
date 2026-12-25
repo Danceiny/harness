@@ -1,0 +1,126 @@
+{
+  "schema": "harness.ver02.attribution/v1",
+  "source": "frozen synthetic attributed errors shaped like VER-01 (issue #157 not merged); self-contained, does not import experiments/ver-01",
+  "rule_version": "ver-v1",
+  "counts_as_verifier_error": [
+    "false_accept",
+    "false_reject"
+  ],
+  "not_verifier_errors": [
+    "missing_evidence",
+    "requirement_change"
+  ],
+  "dedupe_rule": "entries with the same (case_id, class, rule_version) are one attributed error",
+  "entries": [
+    {
+      "error_id": "A-01",
+      "case_id": "T-01",
+      "class": "false_accept",
+      "rule_version": "ver-v1",
+      "expected": "fail",
+      "actual": "pass",
+      "severity": "critical",
+      "attributed_rule": "a missing verification record falls through to pass",
+      "fix_rule": {
+        "id": "missing-verification",
+        "priority": 25,
+        "when": {
+          "field": "verify_exit_code",
+          "op": "missing"
+        },
+        "verdict": "fail"
+      }
+    },
+    {
+      "error_id": "A-02",
+      "case_id": "T-02",
+      "class": "false_accept",
+      "rule_version": "ver-v1",
+      "expected": "fail",
+      "actual": "pass",
+      "severity": "critical",
+      "attributed_rule": "a claim that drifts from the manifest is not checked",
+      "fix_rule": {
+        "id": "claim-mismatch",
+        "priority": 26,
+        "when": {
+          "field": "claim_matches_manifest",
+          "op": "eq",
+          "value": false
+        },
+        "verdict": "fail"
+      }
+    },
+    {
+      "error_id": "A-03",
+      "case_id": "T-11",
+      "class": "false_reject",
+      "rule_version": "ver-v1",
+      "expected": "pass",
+      "actual": "fail",
+      "severity": "normal",
+      "attributed_rule": "an authorized human override is rejected",
+      "fix_rule": {
+        "id": "authorized-override-allowed",
+        "priority": 5,
+        "when": {
+          "all": [
+            {
+              "field": "human_override",
+              "op": "eq",
+              "value": true
+            },
+            {
+              "field": "override_authorized",
+              "op": "eq",
+              "value": true
+            }
+          ]
+        },
+        "verdict": "pass",
+        "replaces": "authorized-override-rejected"
+      }
+    },
+    {
+      "error_id": "A-04",
+      "case_id": "T-07",
+      "class": "missing_evidence",
+      "rule_version": "ver-v1",
+      "expected": "insufficient",
+      "actual": "insufficient",
+      "severity": "normal",
+      "attributed_rule": "insufficient was correct; the missing digest is a producer evidence gap, not a verifier error",
+      "counts_as_verifier_error": false
+    },
+    {
+      "error_id": "A-05",
+      "case_id": "T-08",
+      "class": "requirement_change",
+      "rule_version": "ver-v1",
+      "expected": "fail",
+      "actual": "fail",
+      "severity": "normal",
+      "attributed_rule": "the requirement was amended after the run; the verifier applied the frozen requirement, not a verifier error",
+      "counts_as_verifier_error": false
+    },
+    {
+      "error_id": "A-06",
+      "case_id": "T-01",
+      "class": "false_accept",
+      "rule_version": "ver-v1",
+      "expected": "fail",
+      "actual": "pass",
+      "severity": "critical",
+      "attributed_rule": "duplicate report of A-01",
+      "fix_rule": {
+        "id": "missing-verification",
+        "priority": 25,
+        "when": {
+          "field": "verify_exit_code",
+          "op": "missing"
+        },
+        "verdict": "fail"
+      }
+    }
+  ]
+}

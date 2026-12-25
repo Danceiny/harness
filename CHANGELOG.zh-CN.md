@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+- **验收项可以声明签收人，Agent 不能代签。** `harness dod add "<item>" --signer "<谁>"`
+  记下由哪个人或角色的话来关闭这一项。在 Agent 会话里对这样的项执行 `harness dod attest` 会以退出码 4
+  被拒绝，并说明该找谁；同样能关掉它的另外两条路——`harness dod waive` 和 `harness dod rm`——一并拒绝，
+  于是没有他们，`harness done` 关不掉这个任务。用的是产品里本就存在的那套判断（`is_agent`
+  加上已登记的渠道，`harness auth approve` 和任务包敏感内容放行都用它），收窄到单个验收项，而不是新造一套机制。拒绝发生在证据检查之前，未签收的项在 `harness dod check` 里读作
+  「waiting on <谁> to sign it off」：先被问证据，Agent 会去找一次运行来引用，而它该做的是去找一个人。
+  签收记录保留被当作签收人的身份、渠道、时间，以及他们看到的那个提交；签收之后的提交会让该项重新打开，
+  并指出两个提交。身份只从渠道读出——终端代表这个主目录的工程师，聊天桥谁也不代表——无法确认时写成
+  `unverified` 而不是猜测；已答复的授权请求现在也以同样方式记录批准人（`via` 旁边的 `by`）。
+  没有声明签收人的项行为完全不变，旧记录逐字节不变。在同一系统用户下这能证明和不能证明什么，写在
+  [授权](docs/authorization.zh-CN.md#它拦不住什么)里：它让 Agent 必须开口说，而不能悄悄做掉，
+  但它不是「那个人确实签了」的证明。每一处检查都被逐一删掉验证过，每一次对应的测试都变红（Refs #234）。
 - **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
 - **测试 playbook 现在讲了怎么读一个偶发失败的测试。** 第 6 步本来就要求并发测试跑十次、一次失败即为缺陷，却没讲结果长什么样。
   一个比率是竞态，而每次都失败——或只在你自己的启动器下失败——那是测量工具本身：一个脱离的启动器，或者几个并行副本写检出里同一个

@@ -8,6 +8,23 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **An acceptance item can name who signs it off, and an agent cannot sign in their place.**
+  `harness dod add "<item>" --signer "<who>"` records the person or role whose word closes it. In an agent
+  session `harness dod attest` on such an item is refused with exit 4, naming whom to ask — and so are the two
+  ways round it that close the item just as surely, `harness dod waive` and `harness dod rm`, so `harness done`
+  cannot close the task without them. It is the same test the product already makes for `harness auth approve`
+  and for a sensitive bundle export (`is_agent` plus a registered channel), narrowed to one item rather than a
+  new mechanism. The refusal comes before the evidence check, and an open signed item reads "waiting on
+  <who> to sign it off": asked for a run first, an agent goes looking for one to cite when what it has to do
+  is ask a person. The sign-off keeps who was taken for the signer, the channel, the time and the commit they
+  saw; a commit after it re-opens the item, naming both commits. Identity is read from the channel alone — a
+  terminal speaks for this home's engineer, a chat bridge for nobody — and is written as `unverified` rather
+  than guessed; an answered authorization request now records the approver the same way (`by` beside `via`).
+  An item that names nobody behaves exactly as before, and older records stay byte-identical. What this does
+  and does not prove under one system user is written down in
+  [Authorization](docs/authorization.md#what-it-does-not-catch): it makes an agent say so instead of doing it
+  quietly, and it is not proof that the person signed. Each check was deleted in turn and the test went red for
+  each (Refs #234).
 - **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
   LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
   when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds

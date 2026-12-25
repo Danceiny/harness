@@ -357,10 +357,11 @@ is a benefit of having run this way. The open macOS race of §3.6 is still open.
   completion on Linux x86_64 in this container: exit 0, **1,453 of 1,453 unit tests across 63 parts,
   0 failed**. This is the closest thing to a direct test of whether the cross-used evidence of §3 let
   anything through on Linux, and it did not.
-- **`make verify` on this branch**, with this report added, on the committed tree: **TREE_RESULT**. An
-  earlier run of the whole gate passed on an intermediate tree of this branch (1,453 of 1,453, 63 parts);
-  because that tree is not this one, it is not what is claimed here — which is §4.1's proposal applied to this
-  report.
+- **`make verify` on this branch**, on tree `62cc2ec` (commit `7f6b259`): **exit 0, 1,453 of 1,453 unit tests
+  across 63 parts, 0 failed**. An earlier run of the whole gate also passed on an intermediate tree of this
+  branch; that tree is not this one, so it is not what is claimed. The one difference between tree `62cc2ec`
+  and the tree you are reading is this bullet, which the gate's own result cannot be written into before it
+  exists — §4.1's proposal, applied to this report.
 - Every table above comes from `python3 experiments/parallel-delivery/measure.py`, which reads
   `snapshot.json` (taken `2026-12-25T07:46:53Z`) and this checkout's git history. Re-running it after main
   moves will change the "CI on the merge commits" rows as queued runs settle; the snapshot keeps what was

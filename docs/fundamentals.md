@@ -18,7 +18,8 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `measured` | when code changed and the title promises something faster or cheaper, or the handoff gives a gain in numbers | [one benchmark run before and after](#a-claim-of-speed), or `## Measurements` in the handoff |
 | `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
 | `reviewed` | from `system` (P7) up; on any layer for weighty changes and for a path in `[risk.high]` | another agent session, or the human, read the change |
-| `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
+| `debt` | when the change adds a `TODO`, `FIXME`, `HACK`, `XXX` or `TEMPORARY(` that names no open task of yours and no issue | the marker names one, or is gone |
+| `repaid` | on a task made by `harness task debt` | [a commit took its marker out](#something-left-for-later), or `## Repaid` in the handoff |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files, or is [a release](#a-release) | `## Rollback` in the handoff |
 | `rollout` | from `system` (P7) up; on any layer for [a release](#a-release) | `## Rollout` in the handoff: version, steps, what goes first, who is told |
 | `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, a [bet](#judgement) on the task, or `## Decisions` in the handoff |
@@ -183,8 +184,23 @@ does not read comments from GitHub itself. Editing the code after the review ask
 harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
 ```
 
-This makes a task with a date. Put its id in the comment, `TODO(T-…)`. The task closes only when the id is gone from
-the code. Markers that were there before are left alone.
+This makes a task with a date. Put its id in the comment, `TODO(T-…)`. A new marker has to name an open task of yours, or
+an issue. Markers that were there before are left alone.
+
+```sh
+harness task debt                                                # what is left here, when it is due, where it is
+harness task debt "Drop the old column" --cost "two writes per order" --when "./scripts/old-readers-gone.sh"
+harness task due 20d -t T-20260301-debt-retry --why "the release comes first"
+```
+
+- **Due.** On its date it moves up the board and the brief names it. With `--when`, also as soon as that command passes.
+  The command runs with `harness dod check` and `harness done`, at most once an hour, and on `harness task debt --check`.
+  Reading the board runs nothing.
+- **Put off.** A later date needs `--why`. The second time the human decides: `--said M-…`. The first date and the count stay
+  on record.
+- **Paid back.** The task closes when a commit took the marker out and its acceptance is met. A marker that moved to another
+  file, or went with its file, is listed as `look again`. When git cannot show the end of it, say what happened under
+  `## Repaid` in the handoff.
 
 ## Going out
 

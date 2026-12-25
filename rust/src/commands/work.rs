@@ -718,6 +718,15 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
 }
 
 /// One line when a date was just given and the last ones mostly ran over. The date stays as given.
+/// Checks run here anyway, so the triggers of what was left for later run too. One that fails to run stops nothing.
+fn say_debts_due(project: &Project, quiet: bool) {
+    for debt in crate::debt::check_triggers(project, false).unwrap_or_default() {
+        if !quiet {
+            say(&format!("Due now: {} — `harness task debt`.", debt.named()));
+        }
+    }
+}
+
 fn say_if_dates_slip(due: &str) {
     if let Some(line) = Some(due).filter(|due| !due.is_empty()).and_then(|_| crate::estimate::hint()) {
         say(&format!("  {line}"));
@@ -817,8 +826,22 @@ pub fn cmd_task_watch(args: &Args) -> Result<i32> {
 
 /// Leave something for later, with an owner and a date, and the marker that names it.
 pub fn cmd_task_debt(args: &Args) -> Result<i32> {
+    if args.first("").is_empty() && args.opt("cost").is_empty() {
+        let project = cwd_project();
+        if args.flag("check") {
+            crate::debt::check_triggers(&project, true)?;
+        }
+        say(&crate::debt::render(&project)?);
+        return Ok(EXIT_OK);
+    }
     let from = task_for(args)?;
-    let debt = tasks::debt(&from, &args.first(""), args.opt("cost"), args.opt("in"))?;
+    let terms = crate::debt::Debt {
+        cost: args.opt("cost").to_string(),
+        trigger: args.opt("when").trim().to_string(),
+        owner: util::one_line(args.opt("owner"), 80),
+        ..Default::default()
+    };
+    let debt = tasks::debt(&from, &args.first(""), args.opt("in"), terms)?;
     say(&format!("{} is due {}. Mark the place in the code: `TODO({})`. The task closes when that marker is gone.", debt.named(), debt.deadline.clone().unwrap_or_default(), debt.id));
     Ok(EXIT_OK)
 }
@@ -1683,7 +1706,10 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let when = args.first("");
     let first = task.deadline.is_none();
-    if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
+    if task.title.starts_with(crate::fundamentals::DEBT) {
+        let by = if args.opt("said").is_empty() { String::new() } else { human_word(args)? };
+        crate::debt::redate(&mut task, &when, args.opt("why"), &by)?;
+    } else if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
         tasks::amend(&mut task, "deadline removed", &[("deadline", Value::Null)])?;
     } else {
         let deadline = util::iso(util::parse_when(&when, Some(util::now()))?);
@@ -2279,6 +2305,9 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
     let root = PathBuf::from(&task.root);
     // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
     let _ = tasks::record_expired_waivers(&mut task);
+    if !args.flag("no_run") {
+        say_debts_due(&project, args.flag("json"));
+    }
     let results = tasks::evaluate(&root, &task, !args.flag("no_run"))?;
     let open_items = tasks::gaps(&results);
     journal::log(
@@ -2358,6 +2387,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     let root = PathBuf::from(&task.root);
     let _ = tasks::record_expired_waivers(&mut task);
+    say_debts_due(&project, false);
     let results = tasks::evaluate(&root, &task, true)?;
     let open_items = tasks::gaps(&results);
     journal::log(

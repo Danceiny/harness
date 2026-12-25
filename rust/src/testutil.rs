@@ -82,6 +82,9 @@ impl Home {
         for marker in crate::auth::AGENT_MARKERS {
             vars.push((marker, ""));
         }
+        // Nor which session is at work: the shell may have one, and a hook run by an earlier test in this
+        // process sets it for good (`hooks::run`). A test that needs a session sets it itself.
+        vars.push(("HARNESS_SESSION", ""));
         let env = Env::set(&vars);
         Self { dir, _env: env }
     }

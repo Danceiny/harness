@@ -10,6 +10,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
+  hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
+  keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
+  hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
+  on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
+  before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
 - **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent

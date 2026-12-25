@@ -116,6 +116,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
 | `harness x` | 运行已登记的操作：经过授权、有记录 |
 
+`harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
+
 当命令与项目验证命令完全一致时，`harness prove` 遵守项目超时限制，也可以指定更短的时间。在同一工作区上验证通过且内容未变时，`harness verify` 和 `harness done` 会复用该证据。请直接运行验证命令。包含其他操作的包装脚本只保留自身的执行记录。
 
 ## 授权

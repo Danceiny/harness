@@ -492,9 +492,13 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             ));
             continue;
         };
-        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about.
+        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about,
+        // what it must run on and how that is read included.
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
+        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
+            out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
         if !same_option(was, is) {
             out.push(format!(
                 "project check `{}` changed (`{}` -> `{}`)",
@@ -1708,6 +1712,27 @@ mod tests {
                 "project tripwire `ssh` removed".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn what_a_project_check_must_run_on_is_held_like_its_command() {
+        let old = serde_json::json!({
+            "verify": "make test",
+            "items": {"hil": {"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"}}},
+        });
+        for changed in [
+            serde_json::json!({"id": "hil", "run": "make hil"}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+        ] {
+            let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
+            assert_eq!(
+                weakenings(&old, &new),
+                vec!["project check `hil` changed what it must run on, or how that is read".to_string()],
+                "{changed}"
+            );
+        }
+        assert_eq!(weakenings(&old, &old), Vec::<String>::new());
     }
 
     #[test]

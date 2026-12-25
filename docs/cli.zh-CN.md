@@ -149,7 +149,12 @@ harness [-C <dir>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness playbook` | 工程方法，每本一页 |
+| `harness playbook` | 工程方法，每个一页：自带的、你自己的，以及别人传给你的 |
+| `harness playbook add` | 保存你自己的 playbook：`--file`，加上 `--title` 和 `--when` |
+| `harness playbook rm` | 移除你自己的 playbook |
+| `harness playbook share` | 把你自己的 playbook 传给本机其他工程师：`--to` 写给谁，`--task` 写一个用过它、已关闭的任务；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
+| `harness playbook shared` | 你传出的 playbook 在谁手里，那边打开过几次 |
+| `harness playbook withdraw` | 把传出的 playbook 从所有接收方收回 |
 | `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |

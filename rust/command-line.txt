@@ -139,6 +139,11 @@ memory shared
 memory show	
 memory withdraw	
 playbook	
+playbook add	--file --title --when
+playbook rm	
+playbook share	--from --task --to -t
+playbook shared	
+playbook withdraw	
 prove	--artifact --label --on --on-read --task --timeout -t
 queue	
 queue run	--label

@@ -1,4 +1,4 @@
-//! One engineer's lesson and memory, passed on to another through the real binary: refused until the human's message
+//! One engineer's lesson, memory and playbook, passed on to another through the real binary: refused until the human's message
 //! is there, then in the other one's brief, then taken back.
 use std::io::Write;
 use std::path::PathBuf;
@@ -83,4 +83,26 @@ fn what_one_engineer_knows_reaches_another_only_on_the_humans_word_and_can_be_ta
     assert!(world.run("default", &["memory", "shared"]).contains("the same as yours"));
     world.run("default", &["memory", "withdraw", "staging"]);
     assert!(!world.run("bob", &["brief"]).contains("Staging resets"));
+
+    // And a playbook, once a task was closed with it.
+    std::fs::write(repo.join("money.md"), "# Moving money\n\n1. Write the ledger line first.\n").unwrap();
+    for args in [&["config", "user.email", "a@example.invalid"][..], &["config", "user.name", "t"], &["add", "-A"], &["commit", "-q", "-m", "x"]] {
+        assert!(Command::new("git").args(args).current_dir(&repo).status().unwrap().success());
+    }
+    world.run("default", &["playbook", "add", "money", "--file", "money.md", "--title", "Moving money", "--when", "refunds"]);
+    world.run("default", &["inbox", "triage", "M-1", "--kind", "other"]);
+    let said = world.run("default", &["task", "new", "Sort by name", "--check", "sorted :: true", "--due", "2h"]);
+    let task = said.split(|c: char| c.is_whitespace() || "()`".contains(c)).find(|word| word.starts_with("T-")).unwrap();
+    let share = ["playbook", "share", "money", "--to", "bob", "--task", task];
+    assert!(world.told("default", &share, "").0.contains("name a task that was closed with it"));
+    world.run("default", &["checkpoint", "-m", "sorted by name"]);
+    world.run("default", &["done", "--summary", "Sorted by name"]);
+    assert_eq!(world.told("default", &share, "").1, Some(4));
+    world.run("default", &[&share[..], &["--from", "M-1"]].concat());
+    assert!(world.run("bob", &["playbook"]).contains("Moving money (from default)"));
+    assert!(world.run("default", &["playbook", "shared"]).contains("not opened yet"));
+    assert!(world.run("bob", &["playbook", "money"]).contains("Write the ledger line first."));
+    assert!(world.run("default", &["playbook", "shared"]).contains("opened 1 time(s)"));
+    world.run("default", &["playbook", "withdraw", "money"]);
+    assert!(!world.run("bob", &["playbook"]).contains("Moving money"));
 }

@@ -60,7 +60,8 @@ All notable changes to this project are recorded here. The format follows
 - **Pass on what one engineer knows.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
   them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
   mistake came back there, and `harness lesson withdraw` takes it back. `harness memory share`,
-  `shared` and `withdraw` do the same for memories, and say when a copy is out of date
+  `shared` and `withdraw` do the same for memories, and say when a copy is out of date. `harness playbook add` keeps a
+  playbook of your own beside those that ship, and `harness playbook share` passes it on and counts how often it is opened
   (→ [concepts](docs/concepts.md#passing-on-what-you-know)).
 
 ### Changed

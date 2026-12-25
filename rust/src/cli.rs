@@ -1674,6 +1674,47 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "playbook add",
+            "Keep a playbook of your own: how you do a kind of work, on one page.",
+            false,
+            vec![
+                required("file", "the page, in Markdown; its front matter may hold title and load_when").with_value_name("FILE"),
+                opt("title", ""),
+                opt("when", "the work it is for: shown in the list"),
+            ],
+            vec![text("name", "")],
+        );
+        entry(&mut all, "playbook rm", "Remove a playbook of your own.", false, vec![], vec![text("name", "")]);
+        entry(
+            &mut all,
+            "playbook share",
+            "Pass a playbook of your own on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("task", "a closed task it was used on").with_short('t').with_value_name("ID"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "playbook shared",
+            "The playbooks you passed on: who holds them, and whether they are opened there.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "playbook withdraw",
+            "Take a playbook you passed on back from everybody who got it.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
             "template",
             "Templates: task brief, design note, incident review ...",
             false,
@@ -3000,12 +3041,13 @@ fn tree() -> &'static Command {
         for spec in specs().iter().filter(|spec| !spec.path.contains(' ')) {
             let mut command = leaf_command(spec);
             if spec.group {
-                let prefix = format!("{} ", spec.path);
                 // `<COMMAND>` in the usage line, and `harness task` alone a usage error.
                 command = command.subcommand_required(true);
-                for child in specs().iter().filter(|child| child.path.starts_with(&prefix)) {
-                    command = command.subcommand(leaf_command(child));
-                }
+            }
+            // `harness playbook <name>` is a command of its own beside its actions.
+            let prefix = format!("{} ", spec.path);
+            for child in specs().iter().filter(|child| child.path.starts_with(&prefix)) {
+                command = command.subcommand(leaf_command(child));
             }
             root = root.subcommand(command);
         }

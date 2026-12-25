@@ -22,7 +22,7 @@ fn is_mine(home: &Path) -> bool {
 }
 
 /// The homes a list of names stands for. `all` is everybody else here who works for the same organization.
-fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
+pub(crate) fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
     let mut homes = Vec::new();
     if to.trim() == "all" {
         homes.extend(others());
@@ -121,12 +121,18 @@ pub fn share(project: &Project, id: &str, to: &str, run: &str, by: &str) -> Resu
     Ok(said)
 }
 
-fn note(kind: &str, id: &str, name: &str, by: &str) {
+pub(crate) fn note(kind: &str, id: &str, name: &str, by: &str) {
     journal::log(kind, None, vec![("lesson", Value::from(id)), ("engineer", Value::from(name)), ("by", Value::from(by))]);
 }
 
+/// What to call it over there: never the name of something of theirs.
+pub(crate) fn free_name(me: &str, name: &str, theirs: &[String]) -> String {
+    let mut names = std::iter::once(name.to_string()).chain((1..).map(|n| util::slugify(&format!("{me}-{n}-{name}"), 60)));
+    names.find(|name| !theirs.contains(name)).unwrap_or_default()
+}
+
 /// Everybody here who may be looked at, and their home.
-fn others() -> impl Iterator<Item = (String, PathBuf)> {
+pub(crate) fn others() -> impl Iterator<Item = (String, PathBuf)> {
     let all = machine::names().into_iter().map(|name| (machine::engineer_home(&name), name));
     all.filter(|(home, _)| !is_mine(home) && worker::cross_org_refusal(home).is_none()).map(|(home, name)| (name, home))
 }
@@ -244,11 +250,8 @@ pub fn share_memory(name: &str, to: &str, by: &str) -> Result<Vec<String>> {
         let as_name = match &held {
             Some(held) => held.name.clone(),
             None => {
-                // Never over a memory of theirs.
-                let theirs = memory::memories_in(home);
-                let free = |wanted: &String| !theirs.iter().any(|meta| meta.name == *wanted);
-                let names = std::iter::once(name.to_string()).chain((1..).map(|n| util::slugify(&format!("{me}-{n}-{name}"), 60)));
-                names.into_iter().find(free).unwrap_or_default()
+                let theirs: Vec<String> = memory::memories_in(home).into_iter().map(|meta| meta.name).collect();
+                free_name(&me, name, &theirs)
             }
         };
         let copy = MemoryMeta { name: as_name, from: format!("{me}/{name}"), updated: util::iso(util::now()), ..mine.clone() };

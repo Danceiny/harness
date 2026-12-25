@@ -22,7 +22,7 @@ authority list). The line carries:
 | `messages` | Human messages attributed to the task: `total`, `decision`, `feedback` (from the inbox) |
 | `auth` | Authorization requests filed for the task: `requests`, `approvals`, `denials` |
 | `layer`, `areas` | The layer the task stated, and the areas it changed files in (`[[owners.area]]`); left out when there is none |
-| `harness`, `knows` | The harness version, and how many lessons and memories the engineer held at the close |
+| `harness`, `knows` | The harness version, and how many lessons, memories and playbooks the engineer held at the close |
 
 The journal is append-only and the line is never rewritten. Old journals without closure lines
 still work: `harness record` derives a closure for each `task.state` done line from the records

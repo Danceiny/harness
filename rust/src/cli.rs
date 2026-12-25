@@ -2762,6 +2762,58 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "timeline",
+            "What happened, on one clock (UTC): commits, recorded runs, events and imported files, each with its source; what is not known says `no data`.",
+            false,
+            vec![
+                opt("since", "a time with its zone, or how long ago: 2h (default: the task's start, else 1d)").with_value_name("TIME"),
+                opt("until", "the same (default: now)").with_value_name("TIME"),
+                append("import", "TRACK=FILE", "a file of lines with a time each: deploy=, config=, logs= or a name of your own (repeatable)"),
+                append("zone", "TRACK=ZONE", "the zone of a file whose times name none: UTC or +08:00 (repeatable)"),
+                append("skew", "TRACK=DURATION", "how far a track's clock may be off: 5s (repeatable)"),
+                append("match", "TRACK=PATTERN", "only the lines of an imported file that match (repeatable)"),
+            ],
+            vec![text_opt("task", "task id (default: this repository)")],
+        );
+        entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "hypothesis list",
+            "What may have caused it, and what is proven.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "hypothesis add",
+            "Write down a possible cause and what it predicts; it is open.",
+            false,
+            vec![opt("predicts", "what is seen with the cause and not without it"), task_opt()],
+            vec![text("statement", "X caused it")],
+        );
+        entry(
+            &mut all,
+            "hypothesis confirm",
+            "Confirm it with two recorded runs that differ in the cause and in the outcome.",
+            false,
+            vec![
+                opt("with", "the run with the cause: E-…").with_value_name("ID"),
+                opt("without", "the run without it: E-…").with_value_name("ID"),
+                task_opt(),
+            ],
+            vec![text("id", "H1")],
+        );
+        entry(
+            &mut all,
+            "hypothesis refute",
+            "Refute it with the run or the record that contradicts what it predicts.",
+            false,
+            vec![opt("by", "E-…, or the record and where it is"), task_opt()],
+            vec![text("id", "H1")],
+        );
+        entry(
+            &mut all,
             "interrogate",
             "Read-only review: every claim cites a failing run.",
             false,
@@ -3205,6 +3257,8 @@ Prove
   tools        the organization's operations
   x            run one of them: authorized, recorded
   chain        the call chain in the handoff: draw it, check its times and retries
+  timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
+  hypothesis   what may have caused it: list · add · confirm · refute
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools

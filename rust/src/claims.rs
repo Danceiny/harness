@@ -643,6 +643,16 @@ pub fn observed(text: &str, task: &Task) -> Option<Result<bool, String>> {
     (!ids.is_empty()).then_some(Ok(seen))
 }
 
+/// The run with this id in one of the task's repositories.
+pub(crate) fn run_of(id: &str, task: &Task) -> Option<Evidence> {
+    find(task, id).map(|(_, meta)| meta)
+}
+
+/// The runs `text` names, each once.
+pub(crate) fn cited(text: &str) -> Vec<String> {
+    found(&rules().evidence, text)
+}
+
 /// Why none of the runs `text` cites is a passing run about everything `wanted` names (#236): empty when
 /// one is.
 pub fn not_about(wanted: &std::collections::BTreeMap<String, String>, text: &str, task: &Task) -> Vec<String> {

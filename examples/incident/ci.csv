@@ -1,0 +1,15 @@
+started,run
+2026-12-24T13:55:50Z,CI e68f570 verify and installer (macOS): cancelled
+2026-12-24T13:56:05Z,CI e68f570 verify (Linux): cancelled
+2026-12-24T13:56:06Z,CI e68f570 installer (Linux): cancelled
+2026-12-24T14:01:37Z,CI a941003 verify (Linux): success
+2026-12-24T14:01:53Z,CI a941003 installer (Linux): success
+2026-12-24T14:11:08Z,CI a941003 verify and installer (macOS): cancelled
+2026-12-24T14:12:35Z,CI 2fcd317 verify and installer (macOS): cancelled
+2026-12-24T14:12:50Z,CI 2fcd317 installer (Linux): cancelled
+2026-12-24T14:12:51Z,CI 2fcd317 verify (Linux): cancelled
+2026-12-24T14:18:31Z,CI 3b2cc86 verify (Linux): success
+2026-12-24T14:18:50Z,CI 3b2cc86 verify and installer (macOS): cancelled
+2026-12-24T14:19:05Z,CI 3b2cc86 installer (Linux): cancelled
+2026-12-24T14:23:29Z,CI f10fc83 verify (Linux): failure
+2026-12-24T14:26:33Z,CI f10fc83 installer (Linux): success

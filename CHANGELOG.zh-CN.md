@@ -30,6 +30,7 @@
 - **把教训传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回（→ [概念](docs/concepts.zh-CN.md#把教训传给别人)）。
 - **归属和架构边界有人帮着声明，也不能悄悄拿掉（#186）。** `harness bootstrap --boundaries` 从你的 CODEOWNERS 起草归属，并为你已在用的架构工具起草检查项。带 `path`、`bad`、`good` 的项目检查是一条自证的规则：先在坏样例上失败、在好样例上通过，才算数。**如果你在用 `[[owners.area]]`：** 对照表的每一格现在都要填，删除或修改区域会先问你（→ [配置](docs/configuration.zh-CN.md)）。
 - **改动请求路径要写出调用链（#187）。** 改动了 `[core]` 路径下的代码，交接里就要有一张逐跳表格。完成标准会指出哪一跳有空格、哪些调用超出时限、哪几层重复重试；没有运行能证明的跳标为推断。`harness chain` 把表格画成依赖图，`harness chain --from <file.py>:<函数>` 从 Python 代码起草。**如果你的项目声明了 `[core]`：** 从下一个任务起生效，`[dod] disable = ["chain"]` 可关闭（→ [配置](docs/configuration.zh-CN.md)）。
+- **发生了什么，哪个原因得到了证明（#188）。** `harness timeline` 把提交、有记录的运行、事件，以及你导入的部署、配置或日志文件放到同一个时钟下，每条都带来源。没人记录的时段写 `no data`；时间没写时区的文件会被拒绝。`harness hypothesis` 记录可能的原因：只有两次运行，一次有这个原因、一次没有，才能证实。`harness report lint` 和完成标准会拒绝引用其他内容的根因。**处理事故时：** 交接里的 `## Root cause` 现在必须引用已证实的假设，或写明 `Unknown:`；`[dod] disable = ["cause"]` 可关闭（→ [概念](docs/concepts.zh-CN.md#发生了什么为什么)）。
 
 ### Changed
 

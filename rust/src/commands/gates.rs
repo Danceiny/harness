@@ -1973,7 +1973,9 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
                 .expect("audience() only returns known names");
             Some(audience.budget)
         };
-        let problems = crate::report::lint(&text, None, budget)?;
+        let mut problems = crate::report::lint(&text, None, budget)?;
+        let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
+        problems.extend(crate::hypotheses::problem(&text, task.as_ref()));
         if !problems.is_empty() {
             for problem in problems {
                 say(&format!("- {}", problem));

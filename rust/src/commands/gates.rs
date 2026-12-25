@@ -2203,13 +2203,24 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH]");
+        bail!(
+            "usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH] \
+             [--store DIR] [--require-independent-store] [--json]"
+        );
     }
     let project = project()?;
     let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
     let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
     let reverify = args.given("reverify").filter(|path| !path.is_empty()).map(Path::new);
-    let report = rsi::adopt_checked(&project, &checked, baseline, reverify)?;
+    let gate = rsi::StoreGate {
+        store: args.given("store").filter(|path| !path.is_empty()).map(Path::new),
+        require_independent: args.flag("require_independent_store"),
+    };
+    let report = rsi::adopt_checked(&project, &checked, baseline, reverify, &gate)?;
+    if args.flag("json") {
+        say(&auth::python_json(&adopt_json(&report), false, false, Some(2)));
+        return Ok(if report.needs_owner { EXIT_NOT_DONE } else { EXIT_OK });
+    }
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
         say(&format!("  · {step}"));
@@ -2223,6 +2234,56 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
         return Ok(EXIT_NOT_DONE);
     }
     Ok(EXIT_OK)
+}
+
+/// What `harness rsi adopt --json` prints: the steps, and — for a source candidate — the accept
+/// it rests on, down to the kind of store that held the measurement up.
+fn adopt_json(report: &rsi::AdoptReport) -> Value {
+    let mut out = serde_json::Map::new();
+    out.insert("schema".to_string(), Value::String(rsi::ADOPT_SCHEMA.to_string()));
+    out.insert("candidate".to_string(), Value::String(report.candidate_id.clone()));
+    out.insert("needs_owner".to_string(), Value::Bool(report.needs_owner));
+    out.insert(
+        "steps".to_string(),
+        Value::Array(report.steps.iter().cloned().map(Value::String).collect()),
+    );
+    if let Some(accepted) = report.accepted.as_ref() {
+        let store = &accepted.backing.store;
+        out.insert(
+            "reverify".to_string(),
+            json!({
+                "report": accepted.path,
+                "verifier": accepted.verifier,
+                "author": accepted.author,
+                "fold": accepted.fold,
+                "repeats": accepted.repeats,
+                "min_gain": accepted.min_gain,
+                "mean_delta": accepted.mean_delta,
+                "rollback_restored": accepted.rollback_restored,
+                "evidence": accepted.evidence,
+            }),
+        );
+        out.insert(
+            "backing".to_string(),
+            json!({
+                "home": accepted.backing.home,
+                "records": accepted.backing.records,
+                "points": accepted.backing.points,
+                "repeats": accepted.backing.repeats,
+                "mean_delta": accepted.backing.mean_delta,
+                "store": {
+                    "kind": store.kind(),
+                    "found": store.found,
+                    "writable": store.writable,
+                    "opening": store.opening,
+                    "refused": store.refused,
+                    "probed": store.probed,
+                    "owned_here": store.owned_here,
+                },
+            }),
+        );
+    }
+    Value::Object(out)
 }
 
 pub fn cmd_rsi_sample(args: &Args) -> Result<i32> {

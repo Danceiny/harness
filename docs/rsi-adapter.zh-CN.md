@@ -145,6 +145,7 @@ harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask
 | `parties.author` 就是候选的 `host`，且 `parties.verifier` 是别人 | *`<path>` was produced by the candidate's own author (…)*，或 *reverified a candidate by …* |
 | `verdict.decision` 是 `accept` | *`<path>` says reject for candidate …: `<reasons>` (evidence: `E-…`)* |
 | 报告中的测量有验证者真正留存的运行记录支撑 | 见[是什么撑住这份报告](#是什么撑住这份报告) |
+| 带 `--require-independent-store` 时：那些运行所在的证据库是本进程写不了的 | *adoption of `<id>` was asked for an independent evidence store, and `<home>` is one this process can write: it created `<path>` while reading the records* |
 
 拒绝总是点名它读的那份报告以及哪里对不上；`reject` 或 `insufficient-evidence` 的报告会连同理由和证据 id 一起被引用，因此回退演示失败正是提案方看到的内容。闸门拒绝时不提交任何请示、也不写 journal。
 
@@ -183,9 +184,31 @@ harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask
 
 它防住的是背后没有任何工作的报告。手写的 `accept` 会因为没有 coverage 被拒；一份真报告把证据 id 换成编造的，会因为什么都解析不到被拒；从另一个候选拷贝来的报告——schema 对、parties 对、只改了绑定字段——会因为它的记录写明自己关于另一个候选的 sha 被拒；只覆盖了五个检查中两个的运行无法被当成一个干净的折发布；而报告里的数字必须就是它自己那些运行产出的数字。
 
-它**没有**把验证者变成信任锚。harness 以用户身份运行：谁能写验证者的主目录，谁就能用任意声明的绑定、任意标签和任意退出码记录运行，也能从任意一行起重建封印链（`docs/architecture.md` 对整个证据库说的是同一件事）。闸门把判定绑到了**另一方在本机主目录中留存的工作**上；它没有把判定绑到一个无法被冒充的当事方上。同样的边界也体现在：复验与采用必须在同一台机器上进行，因为一个在本机谁也不是的工程师没有可读的证据库（*no engineer on this machine answers to "owl-vm"*）。
+它**单凭自己没有**把验证者变成信任锚。harness 以用户身份运行：谁能写验证者的主目录，谁就能用任意声明的绑定、任意标签和任意退出码记录运行，也能从任意一行起重建封印链（`docs/architecture.md` 对整个证据库说的是同一件事）。在一台机器上这不是推论——[`experiments/rsi-011/store/`](../experiments/rsi-011/store/README.md) 只用随产品发布的命令行就做了出来：以验证者身份（`HARNESS_ENGINEER=owl`）记录 8 次 `harness prove`，再手写一份 `accept`，上面每一行要求都满足，而背后根本没有任何复验。所以撑住一个判定的不只是**运行被留存过**，还有它们留在**哪里**。
 
-什么才算信任锚：验证方用提案方读不到的密钥对绑定字段签名——这意味着产品要生成、保存、轮换、分发一把密钥，还要有一个用来校验的根。那是一个实打实的密钥管理实体，而面对控制了验证者主目录的攻击者它什么也买不到，因为密钥就放在那个主目录里。真要把锚抬高，就得把验证者整个移出这台机器（一个签名服务，或一个提案方写不了其证据库的 CI runner），那是部署决策，不是这个二进制的改动。在那之前，这道闸门是一道要跨过的门槛，不是一个证明。通过的候选，其请示和 journal 记录会带上验证者、折和报告路径。v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变：它们没有可复验的源码绑定。
+#### 是哪一种证据库撑住的
+
+`harness rsi adopt` 会测量它读的那个证据库并说出来——在步骤里、在 `--json` 里、也在 journal 记录里：
+
+| 种类 | 含义 | 闸门怎么做 |
+|---|---|---|
+| `writable` | 从记录到证据库上一层之间，有某个目录接受了探测写入：本进程能在那个路径放上别的字节 | 默认仍然采用，并打印 *this process wrote `<path>` while reading it, so the verdict is a bar, not a trust anchor* |
+| `read-only` | 从记录到证据库上一层的每个目录都拒绝了写入 | 采用，并打印有多少个目录拒绝、最先是谁拒绝的 |
+
+这个测量是一次**真实写入**：用一个别处不会用的名字建出来再删掉。`access(2)` 对超级用户会按 mode 说什么就答什么，而一个文件系统可以在任意 mode 下以只读方式挂载——所以只有试一次才算数。记录目录本身不碰，因为证据库的封印链按文件名覆盖其中的文件；记录的上一层目录回答的是同一个问题。`--json` 还携带 `owned_here`：被探测的每个目录是否都属于本进程所用的那个用户——无论 mode 怎么写，那个用户都能把它再改成可写。
+
+`harness rsi adopt <dir> --require-independent-store` 只接受 `read-only` 的证据库。证据库本身由 `--store <工程师主目录>` 交给闸门——一个解包在本方写不了之处的构建产物，或一个保持只读的第二个主目录——而不是由报告指定：报告永远无权说自己的证据在哪。有了 `--store`，复验与采用不再必须在同一台机器上：需要验证者是本机工程师的，是花名册那条查找路径。
+
+**默认仍然是门槛。** 可写的证据库照样采用，只是会说清自己是什么。默认就拒绝它等于拒绝 harness 在一台机器上能产出的每一个判定，而那正是常态；这个开关是给「有别的地方可以放证据库」的部署用的，打印出来的种类则是给其他所有人用的，好让谁都不必读源码就知道判定靠的是什么。
+
+什么才算信任锚：验证方用提案方读不到的密钥对绑定字段签名——这意味着产品要生成、保存、轮换、分发一把密钥，还要有一个用来校验的根。那是一个实打实的密钥管理实体，而面对控制了验证者主目录的攻击者它什么也买不到，因为密钥就放在那个主目录里。另一条路就是上面这条：把证据库挪到提案方写不了的地方。这把伪造一份 accept 的代价从「设一个环境变量」抬到「写一个别人拥有的目录」——也就到此为止。`--require-independent-store` 仍然拦不住什么，[`experiments/rsi-011/store/`](../experiments/rsi-011/store/README.md) 是测出来的而不是假定的：
+
+- **提案方自己造完再冻上的证据库。** `chmod` 要的是所有权，不是写权限。只冻主目录会被拦住（它的上一层仍可写，探测会走到那里）；把那一层也冻上就**拦不住**了——闸门会采用，并打印 *it belongs to the user this process runs as, who can make it writable again*。只读的证据库是**此刻**只读；它不是一份「谁写了它」的记录。
+- **超级用户。** 以 uid 0 运行时没有任何 mode 能挡住写入，于是每个证据库都读作 `writable`，这个开关会拒绝每一个判定。这是诚实，不是 bug，也正是那份测量要降权运行的原因。
+- **通往同一批字节的另一条路。** bind mount、指向可写树的符号链接、提案方能恢复的备份，或者一个报告自己并不执行的权限位的文件系统。探测只回答给它的那些路径，别的不管。
+- **提案方能控制的花名册。** `--store` 由运行 `rsi adopt` 的那一方给出；不给时主目录来自本机花名册，而那是同一台机器上的一个文件。
+
+通过的候选，其请示和 journal 记录会带上验证者、折、报告路径和证据库的种类。v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变：它们没有可复验的源码绑定。
 
 **提案方摘要。** `proposer-summary.json`（`harness.rsi.reverify.summary/v1`）携带候选 id、折、重复次数、最小增益、聚合的质量/噪声/成本、筛查 id 与状态、判定结果和轮换状态——不含隐藏种子 id、检查 id、断言文本、折清单或证据 id。完整报告（`harness.rsi.reverify.report/v1`）留在验证方。
 

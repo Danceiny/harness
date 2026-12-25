@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- **采用判定现在会说清是哪一种证据库撑住的（Refs #19 #21）。** 上一轮那道「判定必须有留存运行支撑」的闸门，是可以在
+
 - **场景规则包：SaaS、国内云、客户现场和硬件（Refs #233）。** 二进制自带四个可读 TOML 规则包（`rust/data/packs/`），共 26 条普通 `[[auth.rule]]`，每条都带官方文档备注和至少一条应询问、一条应放行的样例（`samples.json`）：`saas`（Vercel、Wrangler、Supabase、Stripe live、Netlify、Firebase、Fly、Heroku）、`cn-cloud`（`aliyun` 删除/停机、`odpscmd` 破坏性 SQL、`ossutil rm/rb`、`lark-cli im`）、`on-site`（`scp`/`rsync` 把数据文件拷到另一台主机、`psql`/`mysql`/`sqlcmd` 对非 localhost 的破坏性 SQL）和 `hardware`（`espefuse.py burn_efuse`、`esptool.py erase_flash`、`fastboot flashing lock|unlock`、`nrfjprog --eraseall`、AWS IoT 作业与注册表删除）。不可恢复的硬件动作是红线（`data-loss` 场景里 `level = "red"`）：每次询问、需要先写计划、不产生长期授权、拒绝 `always`。`harness init` 和 `harness doctor` 按仓库文件与依赖推荐包、不自动启用；由人用 `harness auth packs apply <name>` 启用（Agent 会话被拒绝，退出码 4），`harness auth packs list|show` 只读。`experiments/scn-02/` 离线回放用真实二进制跑 159 条样例：47 条询问、55 条放行、57 条开发/只读 0 误拦（→ [场景规则包](docs/auth-packs.zh-CN.md)）。
 
 - **把重任务路由到远程 Linux worker 的模型（#106）。** 离线模拟器（`experiments/host-106/`）与纯策略函数（`rust/src/remote_route.rs`，未接命令或 I/O）：显式数据边界（密钥留在本地，除非对该确切路径和内容摘要单独授权）、平台兼容矩阵、两端校验的传输清单、字节/秒/请求会话上限且超限回退本地、结果溯源与启用路由前的等价输出证明。23 个合成用例中 6 个可路由任务端到端 15.9 s，本地 51.7 s；全部输出与本地一致（→ [多工作区主机资源](docs/host-resources.zh-CN.md#远程-linux-worker106)）。

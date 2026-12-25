@@ -3328,6 +3328,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove

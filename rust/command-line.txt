@@ -211,6 +211,16 @@ task writeback	--task -t
 task-recall	
 task-recall bridge	
 template	
+testbed	
+testbed act	--param --task -t
+testbed claim	--key --task -t
+testbed compensate	--task -t
+testbed conform	
+testbed discover	
+testbed identify	--instance --key
+testbed ledger	--task -t
+testbed list	
+testbed unclaim	--task -t
 tool	
 tool check	
 tool generate	

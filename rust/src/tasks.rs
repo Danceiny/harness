@@ -5042,6 +5042,33 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         });
     }
 
+    // Claims and real effects in shared environments (H8): a task with no ledger is asked nothing; one
+    // with a ledger cannot close until every effect is compensated and every claim given back. A ledger
+    // that does not read fails, never passes: an empty reading would hide a real order.
+    if !disabled.iter().any(|id| id == crate::testbed::ledger::ITEM)
+        && task_dir(&task.id).join(crate::testbed::ledger::FILE).exists()
+    {
+        let (status, detail) = match crate::testbed::ledger::Ledger::load(&task_dir(&task.id)) {
+            Ok(ledger) => {
+                let holds = ledger.holds_task();
+                if holds.is_empty() {
+                    ("pass", String::new())
+                } else {
+                    ("fail", format!("{} — `harness testbed ledger -t {}`", holds.join("; "), task.id))
+                }
+            }
+            Err(error) => ("fail", error.to_string()),
+        };
+        results.push(result(
+            crate::testbed::ledger::ITEM,
+            crate::testbed::ledger::TEXT,
+            "generic",
+            status,
+            &detail,
+            "",
+        ));
+    }
+
     for (item_id, extra) in terms
         .get("items")
         .and_then(Value::as_object)
@@ -5229,6 +5256,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
         .chain(std::iter::once(crate::risk::ITEM.to_string()))
+        .chain(std::iter::once(crate::testbed::ledger::ITEM.to_string()))
         .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))
         .collect();
     results.retain(|item| {
@@ -7980,6 +8008,121 @@ mod tests {
         // A changed tree is shown again, on what is plugged in now.
         std::fs::write(root.join("new.txt"), "x\n").unwrap();
         assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "hil").status, "fail");
+    }
+
+    #[test]
+    fn a_project_item_with_an_environment_spec_is_checked_run_validated_and_recorded() {
+        let (home, _root) = sandbox("tasks-item-env-");
+        let supplier = home.dir.path().join("supplier");
+        let rows = home.dir.path().join("rows");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"book\"\ntext = \"Books on the sandbox\"\nrun = \"test -d .\"\n\
+             read = {{ \"ext.supplier\" = \"cat {}\", \"data.rows\" = \"cat {}\" }}\n\
+             [dod.item.env]\n\"ext.supplier\" = {{ equals = \"sandbox\" }}\n\"data.rows\" = {{ at_least = 2 }}\n",
+            supplier.display(),
+            rows.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "Book", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+
+        std::fs::write(&supplier, "real\n").unwrap();
+        std::fs::write(&rows, "5\n").unwrap();
+        let on_real = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(on_real.status, "fail");
+        assert!(on_real.detail.contains("ext.supplier sandbox wanted, found real"), "{}", on_real.detail);
+        assert!(on_real.detail.contains("not run"), "{}", on_real.detail);
+        assert_eq!(on_real.evidence, "");
+
+        std::fs::write(&supplier, "sandbox\n").unwrap();
+        std::fs::write(&rows, "1\n").unwrap();
+        let too_few = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(too_few.status, "fail");
+        assert!(too_few.detail.contains("data.rows"), "{}", too_few.detail);
+
+        std::fs::write(&rows, "3\n").unwrap();
+        let passed = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(passed.status, "pass", "{}", passed.detail);
+        assert!(passed.detail.contains("on ext.supplier=sandbox"), "{}", passed.detail);
+        assert!(passed.detail.contains("carry no version"), "{}", passed.detail);
+        let meta = evidence::load(&Project::new(&root), &passed.evidence).unwrap();
+        let record = meta.testbed.expect("a run on a verifiable environment keeps its record");
+        assert_eq!(record.fingerprint["ext.supplier"].value, "sandbox");
+        assert_eq!(record.fingerprint["ext.supplier"].provider, "local");
+        let validation = record.validation.expect("read again after the run");
+        assert!(validation.holds());
+        assert_eq!(validation.unversioned, vec!["data.rows".to_string(), "ext.supplier".to_string()]);
+        assert_eq!(meta.under_test["ext.supplier"].source, "read");
+
+        let again = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert!(again.detail.starts_with("cached"), "{}", again.detail);
+    }
+
+    #[test]
+    fn a_run_during_which_what_it_read_changed_is_void() {
+        let (home, _root) = sandbox("tasks-item-env-drift-");
+        let flag = home.dir.path().join("flag");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"flagged\"\nrun = \"echo off > {flag}\"\nread = {{ \"config.flag\" = \"cat {flag}\" }}\n\
+             [dod.item.env]\n\"config.flag\" = \"on\"\n",
+            flag = flag.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "Drift", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        std::fs::write(&flag, "on\n").unwrap();
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "flagged").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.starts_with("void"), "{}", verdict.detail);
+        assert!(verdict.detail.contains("config.flag on → off"), "{}", verdict.detail);
+        assert!(!verdict.evidence.is_empty(), "the run happened and is on the record");
+    }
+
+    #[test]
+    fn a_spec_with_one_of_runs_each_cell_and_fails_on_the_cell_it_cannot_reach() {
+        let (home, _root) = sandbox("tasks-item-env-matrix-");
+        let item = "\n[[dod.item]]\nid = \"clients\"\nrun = \"test -n \\\"$HARNESS_TESTBED_CLIENT_APP\\\"\"\n\
+                    read = { \"client.app\" = \"echo old\" }\n\
+                    [dod.item.env]\n\"client.app\" = { one_of = [\"old\", \"new\"] }\n";
+        let root = repo(&home, "root", item);
+        let task = new_task(&root, "Matrix", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "clients").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.contains("(cell client.app=new)"), "{}", verdict.detail);
+    }
+
+    #[test]
+    fn an_environment_spec_that_does_not_parse_fails_the_item_and_says_why() {
+        let (home, _root) = sandbox("tasks-item-env-bad-");
+        let root = repo(&home, "root", "\n[[dod.item]]\nid = \"bad\"\nrun = \"true\"\n[dod.item.env]\n\"x\" = { nonsense = 1 }\n");
+        let task = new_task(&root, "Bad", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "bad").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.starts_with("env: "), "{}", verdict.detail);
+    }
+
+    #[test]
+    fn a_task_cannot_close_while_its_testbed_ledger_holds_an_effect() {
+        use crate::testbed::{ledger::Ledger, protocol::Effect};
+        let (home, _root) = sandbox("tasks-ledger-");
+        let root = repo(&home, "root", "");
+        let task = new_task(&root, "Real order", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let nothing = evaluate(&root, &task, true).unwrap();
+        assert!(!nothing.iter().any(|item| item.id == "testbed"), "no ledger, no item");
+
+        let dir = task_dir(&task.id);
+        let mut ledger = Ledger::default();
+        let effect = Effect { id: "order-42".into(), what: "order 42 placed".into(), kind: "real".into() };
+        ledger.add_effect("supplier", "", effect, "2026-12-25T00:00:00Z");
+        ledger.save(&dir).unwrap();
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").clone();
+        assert_eq!(open.status, "fail");
+        assert!(open.detail.contains("order 42 placed"), "{}", open.detail);
+
+        assert!(ledger.compensate("supplier", "order-42", "cancelled"));
+        ledger.save(&dir).unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "pass");
+
+        std::fs::write(dir.join("testbed.json"), "{ not json").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "fail");
     }
 
     #[test]

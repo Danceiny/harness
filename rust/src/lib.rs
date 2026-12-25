@@ -93,6 +93,7 @@ pub mod seal;
 pub mod secrets;
 pub mod shell;
 pub mod snapshot;
+pub mod summary;
 pub mod task_recall;
 pub mod tasks;
 pub mod toml_edit;

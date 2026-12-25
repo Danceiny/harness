@@ -72,6 +72,29 @@ budget, and the history of executions — which agent tool and version ran each 
 evidence id and an authority digest — and of deliverables, content-addressed under one delivery
 key. It is how the same work continues when the executing tool changes (→ [worker record](worker-record.md)).
 
+### Team progress summaries across machines
+
+`harness board --team` reads the engineers on this machine only. When the team works on separate
+machines, each engineer exports a read-only summary (`harness.team.summary/v1`): open items with
+their deadlines and blockers, pending decisions, and evidence ids. A preview is the default — nothing
+is written until `--out FILE` names a file — and `--dry-run` previews even with `--out`.
+
+```sh
+harness summary export                                  # preview, nothing written
+harness summary export --out alice-summary.json         # write this engineer's summary
+harness summary merge alice-summary.json bob-summary.json   # order the team's open work
+harness summary merge --stale-after 2h --out team.json alice-summary.json bob-summary.json
+```
+
+`harness summary merge` writes one file ordered by overdue risk and waiting-on-decision; each
+source's `generated_at` is kept on every item, and a source older than `--stale-after` (default
+`24h`) is marked `stale: true`, `latest: false` and ordered after fresh ones. A fresh summary of
+the same engineer supersedes that engineer's older one. What never leaves the machine: per-person
+counts of interceptions, corrections or messages (a count used for ranking would teach engineers to
+route around the harness), message bodies, commands, logs and absolute paths. Common sensitive
+values (phone numbers, resident ids, keys) are replaced with `[redacted]`. Files only: no service,
+database or dashboard.
+
 ## The session brief
 
 A session starts (or resumes, or is compacted) with the brief: who you are, the time, the task in hand,

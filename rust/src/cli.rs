@@ -2040,7 +2040,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "economics diff",
-            "ΔScore between two baselines (JSON from `harness economics score --json`); refuses keep on reward regression.",
+            "ΔScore between two baselines (JSON from `harness economics score --json`); refuses keep on reward regression or when the two scores use different clock rules.",
             false,
             vec![
                 opt("before", "baseline Score JSON").with_value_name("PATH"),

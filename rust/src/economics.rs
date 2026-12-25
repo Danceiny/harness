@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! budget          = deadline - created        (no deadline: uncapped)
-//! judged_at       = closed | result.at | updated when closed, else now
+//! judged_at       = closed | result.at | updated | created when closed, else now
 //! wall_total      = judged_at - created
 //! ask_open_sum    = union of sent-ask open spans, clipped at judged_at
 //! wall_reachable  = max(0, wall_total - ask_open_sum)
@@ -864,10 +864,12 @@ impl Diff {
 pub fn gate_keep(baseline: &Score, current: &Score) -> Result<Diff> {
     let delta = diff(baseline, current);
     if !delta.allow_keep {
-        bail!(
-            "economics refuses keep: {} — fix the regression (or revert), then `harness economics score` / `harness economics diff`",
-            delta.refuse_reason
-        );
+        let next = if delta.comparable {
+            "fix the regression (or revert), then `harness economics score` / `harness economics diff`"
+        } else {
+            "score both sides with the current binary, then `harness economics diff` again"
+        };
+        bail!("economics refuses keep: {} — {next}", delta.refuse_reason);
     }
     Ok(delta)
 }
@@ -1249,7 +1251,10 @@ mod tests {
         assert!(!delta.allow_keep, "never mix the two rules: {}", delta.refuse_reason);
         assert!(delta.refuse_reason.contains("different clock rules"), "{}", delta.refuse_reason);
         assert!(delta.render_lines().iter().any(|line| line.contains("not comparable")));
-        assert!(gate_keep(&before, &after).is_err());
+        let refused = gate_keep(&before, &after).unwrap_err().message;
+        assert!(refused.contains("different clock rules"), "{}", refused);
+        assert!(refused.contains("score both sides"), "{}", refused);
+        assert!(!refused.contains("fix the regression"), "{}", refused);
 
         // Two legacy scores stay comparable with each other.
         let mut legacy_after = before.clone();

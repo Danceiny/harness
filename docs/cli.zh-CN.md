@@ -111,6 +111,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 最近运行（`--json`） |
+| `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |

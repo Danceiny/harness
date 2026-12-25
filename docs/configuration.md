@@ -356,6 +356,13 @@ cannot close until each such line is covered by an approved
 triaged as a decision for the task (`--kind decision`, naming the file). A repository that declares nothing
 is asked nothing.
 
+Code changed under a `[core]` path also needs its **call chain** in the handoff, with or without `dependency`. Under
+`## Call chain`, write `Entry: POST /orders, limit 3 s` and a table `hop | from → to | group | strength | timeout |
+retries | on failure | basis`, one row for every call that leaves the process. Hops made at the same time share a
+`group`. `basis` is a run (`E-…`) or a file. The item `chain` fails on an empty cell, on calls that can take longer than
+the limit, and on retries in more than one layer, and names the hop. `harness chain` draws the table as a graph.
+`[dod] disable = ["chain"]` turns it off. → [why, and what it cannot show](requirements/M6-call-chains.md)
+
 `[[owners.area]]` says which team owns which directory tree (`owner = "payments"`, `path = ["payments/**"]`,
 one glob or a list). When a change touches two owners or more, the task's Definition of Done gains an
 `owners` item: the handoff needs an `## Owner map` section with one row per owner touched

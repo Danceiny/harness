@@ -115,6 +115,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs (`--json`) |
+| `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |

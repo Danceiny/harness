@@ -2428,18 +2428,18 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "testbed claim",
-            "Claim a single-use resource in its own system, for the task (asks first).",
+            "Claim single-use resources in their own system, for the task, all or none (asks first).",
             false,
-            vec![append("key", "KEY", "a spec key this claim satisfies (repeatable)"), task_opt()],
-            vec![text("provider", ""), text("resource", "")],
+            vec![append("key", "KEY", "a spec key these claims satisfy (repeatable)"), task_opt()],
+            vec![text("provider", ""), words_required("resource", "")],
         );
         entry(
             &mut all,
             "testbed unclaim",
-            "Give a claimed resource back.",
+            "Give claimed resources back.",
             false,
             vec![task_opt()],
-            vec![text("provider", ""), text("resource", "")],
+            vec![text("provider", ""), words_required("resource", "")],
         );
         entry(
             &mut all,
@@ -2456,6 +2456,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![task_opt()],
             vec![text("provider", ""), text("effect", "")],
+        );
+        entry(
+            &mut all,
+            "testbed resolve",
+            "Read what each project check needs of its environment, now: ready, gaps, asks drafted.",
+            false,
+            vec![task_opt()],
+            vec![],
         );
         entry(
             &mut all,
@@ -3507,7 +3515,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
-  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
+  testbed      list · discover · identify · resolve · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals

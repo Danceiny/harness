@@ -183,9 +183,10 @@ The manifest decides who can use the bridge and under what authorization:
 - **`scenario`** is set per write. It is usually `shared-change` for a test instance. Use `money` or
   `external-message` for anything that reaches a real supplier or a real user.
 - **`timeout_s`:** harness kills a slow bridge, so writes must be atomic in the system.
-- **Where:** commit it to `.harness/providers/` of the repository that uses it, or put it in each engineer's
-  `providers/`. Org packs cannot ship providers yet; that is on [H8](requirements/H8-verifiable-environments.md)'s
-  list.
+- **Where:** register it once for the organization, in the directory `[org] providers` of `engineer.toml` names
+  (by default `providers/` beside the organization's operations). A repository may still commit its own to
+  `.harness/providers/`, and an engineer may keep one in their home's `providers/`. The nearest file says how
+  the bridge runs, but the organization's scenarios hold over it: a repository cannot lower `act = "money"`.
 
 Then a check can name it:
 
@@ -202,6 +203,13 @@ provider = "config-centre"
 
 `harness dod check` reads both facts before it runs the check, and reads them again after it. A check run on
 another namespace, or one during which the timeout moved, does not pass.
+
+The item can also use the bridge's writes: `claim = ["device-1", "device-2"]` claims them all or none,
+`prepare = { "config.timeout_ms" = "30" }` sets the value before the run, and `act = { … }` takes one real
+action once the environment is checked. Harness asks for each operation's scenario first, then undoes and gives
+back everything after the run, whether it passed or not. What cannot be undone stays on the task's ledger and
+holds the task. `harness task new` reads what each item needs as soon as the task starts, and drafts an ask for
+every `needs_human` it gets, so a missing account is asked about in the first minute.
 
 ## Step 10: accept it in CI
 

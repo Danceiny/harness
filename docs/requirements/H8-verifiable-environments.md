@@ -304,17 +304,21 @@ A provider states the level its conformance run reached, not the level it claims
 |---|---|---|
 | What a run was made on: read, declared, kept on the record | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test`, `run_recorded_on`, `run_recorded_testbed` |
 | A task item that requires it, and the attestation that checks it | [tasks.rs](../../rust/src/tasks.rs) | `dod_add_on`, `prove_on`, `wanted_text` |
-| A project item that reads before it runs; one with a spec | [tasks.rs](../../rust/src/tasks.rs) | `command_on`, `command_env` |
+| A project item that reads before it runs, by `on` and `read` or by a spec: one path | [tasks.rs](../../rust/src/tasks.rs) | `command_env` |
 | Dimensions, facts with provider, time and version, the fingerprint, the sealed record | [testbed/mod.rs](../../rust/src/testbed/mod.rs) | `DIMENSIONS`, `Fact`, `Fingerprint`, `Record`, `under_test_of` |
 | Specs: eight constraint kinds, the matrix, the check | [testbed/spec.rs](../../rust/src/testbed/spec.rs) | `Constraint`, `parse`, `expand`, `check`, `describe` |
 | The protocol, version 1, its codes, schemas and response rules ([spec](../testbed-protocol.md)) | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`, `Request`, `Response`, `Claim`, `Effect`, `NeedsHuman`, `CODES`, `SCHEMAS`, `violations` |
-| Manifests, the catalogue, calling a provider, the local provider, the conformance kit with the protocol rules | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`, `catalogue`, `call`, `identify_local`, `conform`, `protocol_rules` |
+| Manifests, the catalogue of the repository, the engineer and the organization, calling a provider, the local provider, the conformance kit with the protocol rules | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`, `catalogue`, `hold`, `call`, `identify_local`, `conform`, `protocol_rules` |
+| Where the organization registers its providers once | [catalogue.rs](../../rust/src/catalogue.rs) | `organization_providers` |
 | Optimistic validation and windows | [testbed/validate.rs](../../rust/src/testbed/validate.rs) | `compare`, `Validation`, `observe`, `Window` |
 | The task's ledger of claims and effects | [testbed/ledger.rs](../../rust/src/testbed/ledger.rs) | `Ledger`, `holds_task` |
-| Reading a fingerprint from commands and a provider; binding code to the task | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`, `binding` |
-| `harness testbed`: list, identify, conform, claim, act, compensate under authorization | [commands/testbed.rs](../../rust/src/commands/testbed.rs) | `cmd_conform`, `cmd_claim`, `cmd_act`, `cmd_compensate`, `authorized` |
+| Reading a fingerprint from commands and a provider; binding code to the task | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`, `binding`, `mismatch_text` |
+| What a check does around its run: a party claimed all or none, changes prepared, one real action, all undone after | [testbed/stage.rs](../../rust/src/testbed/stage.rs) | `Plan`, `claim_party`, `release`, `prepare`, `act`, `compensate` |
+| Every operation of a check authorized at once, without asking at the keyboard | [commands/gates.rs](../../rust/src/commands/gates.rs) | `authorized_quietly` |
+| Resolve first: what each check needs, read when the task starts, asks drafted | [testbed/resolve.rs](../../rust/src/testbed/resolve.rs), [commands/work.rs](../../rust/src/commands/work.rs) | `resolve`, `draft_ask`, `cmd_task_new` |
+| `harness testbed`: list, identify, resolve, conform, claim a party, act, compensate under authorization | [commands/testbed.rs](../../rust/src/commands/testbed.rs) | `cmd_resolve`, `cmd_conform`, `cmd_claim`, `cmd_act`, `cmd_compensate`, `authorized` |
 | A cited run checked against what an item wants | [claims.rs](../../rust/src/claims.rs) | `not_about` |
-| Changing what an item must run on, or how it is read, is a weakening | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
+| Changing what an item must run on, how it is read, or what it claims, prepares or does, is a weakening | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | Finding environments the repository holds | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`, `render_environments` |
 | The k8s lane bridge: lanes as namespaces, services as Deployments, writes as JSON Patches that test `resourceVersion`, a cluster snapshot | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`, `Kube`, `Kubectl`, `Snapshot` |
 | A built-in bridge run as a provider; a manifest command with arguments | [commands/testbed.rs](../../rust/src/commands/testbed.rs), [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`, `program_of` |

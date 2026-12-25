@@ -284,17 +284,21 @@ run = "sh e2e/book_with_addon.sh"
 |---|---|---|
 | 一次运行测的是什么：读出、声明、写进记录 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test`、`run_recorded_on`、`run_recorded_testbed` |
 | 要求被测对象的任务检查项，以及核对它的签收 | [tasks.rs](../../rust/src/tasks.rs) | `dod_add_on`、`prove_on`、`wanted_text` |
-| 先读后跑的项目检查项；带规格的项目检查项 | [tasks.rs](../../rust/src/tasks.rs) | `command_on`、`command_env` |
+| 先读后跑的项目检查项，无论用 `on` 和 `read` 还是用规格：同一条路径 | [tasks.rs](../../rust/src/tasks.rs) | `command_env` |
 | 维度、带提供方/时间/版本号的事实、指纹、封印的记录 | [testbed/mod.rs](../../rust/src/testbed/mod.rs) | `DIMENSIONS`、`Fact`、`Fingerprint`、`Record`、`under_test_of` |
 | 规格：八种约束、矩阵、核对 | [testbed/spec.rs](../../rust/src/testbed/spec.rs) | `Constraint`、`parse`、`expand`、`check`、`describe` |
 | 协议第 1 版及其错误码、Schema 和响应规则（[规范](../testbed-protocol.zh-CN.md)） | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`、`Request`、`Response`、`Claim`、`Effect`、`NeedsHuman`、`CODES`、`SCHEMAS`、`violations` |
-| 清单、目录、调用提供方、本地提供方、含协议规则的一致性测试套件 | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`、`catalogue`、`call`、`identify_local`、`conform`、`protocol_rules` |
+| 清单、仓库/工程师/组织三级目录、调用提供方、本地提供方、含协议规则的一致性测试套件 | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`、`catalogue`、`hold`、`call`、`identify_local`、`conform`、`protocol_rules` |
+| 组织一次性登记提供方的地方 | [catalogue.rs](../../rust/src/catalogue.rs) | `organization_providers` |
 | 乐观校验和观测窗口 | [testbed/validate.rs](../../rust/src/testbed/validate.rs) | `compare`、`Validation`、`observe`、`Window` |
 | 任务的认领和副作用账本 | [testbed/ledger.rs](../../rust/src/testbed/ledger.rs) | `Ledger`、`holds_task` |
-| 从命令和提供方读出指纹；把代码绑定到任务 | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`、`binding` |
-| `harness testbed`：列出、识别、一致性测试，以及在授权下认领、操作、补偿 | [commands/testbed.rs](../../rust/src/commands/testbed.rs) | `cmd_conform`、`cmd_claim`、`cmd_act`、`cmd_compensate`、`authorized` |
+| 从命令和提供方读出指纹；把代码绑定到任务 | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`、`binding`、`mismatch_text` |
+| 检查项在运行前后对环境做的事：一组资源全认领或全不占、准备改动、一次真实操作，事后全部撤销 | [testbed/stage.rs](../../rust/src/testbed/stage.rs) | `Plan`、`claim_party`、`release`、`prepare`、`act`、`compensate` |
+| 一个检查项的所有操作一次性请示授权，不在键盘前提问 | [commands/gates.rs](../../rust/src/commands/gates.rs) | `authorized_quietly` |
+| 先解析：任务开始时读出每个检查项的要求，起草请示 | [testbed/resolve.rs](../../rust/src/testbed/resolve.rs)、[commands/work.rs](../../rust/src/commands/work.rs) | `resolve`、`draft_ask`、`cmd_task_new` |
+| `harness testbed`：列出、识别、解析、一致性测试，以及在授权下成组认领、操作、补偿 | [commands/testbed.rs](../../rust/src/commands/testbed.rs) | `cmd_resolve`、`cmd_conform`、`cmd_claim`、`cmd_act`、`cmd_compensate`、`authorized` |
 | 拿检查项的要求核对被引用的运行 | [claims.rs](../../rust/src/claims.rs) | `not_about` |
-| 改检查项要求的被测对象或读法，算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
+| 改检查项要求的被测对象、读法，或它认领、准备、执行的东西，算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | 找出仓库里已有的环境 | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`render_environments` |
 | k8s 泳道桥接器：泳道是命名空间，服务是 Deployment，写入是先测 `resourceVersion` 的 JSON Patch，另有集群快照 | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`、`Kube`、`Kubectl`、`Snapshot` |
 | 作为提供方运行的内置桥接器；带参数的清单命令 | [commands/testbed.rs](../../rust/src/commands/testbed.rs)、[testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`、`program_of` |

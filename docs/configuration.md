@@ -189,6 +189,7 @@ time_limit = "2h"
 # --- operations: yours, and where the organization's are ----------------------------------------
 [org]
 tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+providers = "~/org-pack/providers" # testbed bridges registered once for everyone; by default providers/ beside tools when tools names a directory
 
 [tools.vpn-up]
 run = "sudo wg-quick up office"
@@ -305,6 +306,17 @@ read = { "data.rows" = "sh e2e/count_rates.sh" }
 "ext.supplier" = { equals = "sandbox" }
 "client.app" = { one_of = ["oldest-supported", "latest"] }   # one run per cell: $HARNESS_TESTBED_CLIENT_APP
 "observe.order" = { within_s = 300, until = "addon present" }
+
+# What a check does to its environment around the run (H8): all through the provider, each operation
+# authorized first, and everything given back and undone afterwards, whether the run passed or not.
+[[dod.item]]
+id = "delivered-everywhere"
+text = "A message reaches the oldest and the newest client"
+run = "sh e2e/delivery.sh"
+provider = "devices"
+claim = ["phone-old", "phone-new", "tablet"]          # all of them, or none: two of three are given back
+prepare = { "config.push" = "sandbox" }               # set before the run, put back after
+act = { send = "hello" }                              # a real action once the environment is checked
 # A check that must never be cached: it talks to the network, needs secrets or changed API endpoints, or has side effects.
 [[dod.item]]
 id = "smoke"

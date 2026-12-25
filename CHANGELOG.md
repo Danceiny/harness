@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A check acts on its environment, and undoes what it did (Refs #316).** A project item takes `claim = [...]`, claimed all or none (two of three devices claimed gives both back), `prepare = { key = value }` and `act = { ... }`, all through its provider. Every operation is authorized at once, without asking at the keyboard, and a yes is spent only when all have one; everything is undone and given back after the run, whether it passed, failed or never started, and what cannot be stays on the task's ledger and holds the task. `harness testbed claim` and `unclaim` take several resources, all or none. Changing `claim`, `prepare` or `act` is a weakening of the contract.
+
+- **Resolve first (Refs #316).** `harness task new` reads what each project check needs of its environment before any work, and drafts an ask for every `needs_human` a provider answers, so a missing account is asked about in the first minute; `harness testbed resolve` reads it again. A provider's `needs_human`, a refusal by the protocol, used to be reported as a failure to read instead of drafting the ask: it now drafts it.
+
+- **Providers registered once for the organization (Refs #316).** `[org] providers` in `engineer.toml` names a directory of manifests, by default `providers/` beside the organization's operations; a repository's or an engineer's manifest of the same name says how the provider runs, but the organization's scenarios hold over it, and `harness testbed list` says which. `on` and `read` take the same path as a spec: `command_on` is gone, and an equality that fails says how the value was read, for both.
+
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
 
 - **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.

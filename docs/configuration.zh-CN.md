@@ -188,6 +188,7 @@ time_limit = "2h"
 # --- operations: yours, and where the organization's are ----------------------------------------
 [org]
 tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+providers = "~/org-pack/providers" # 为所有人登记一次的测试环境桥接器；tools 指向目录时，默认是它旁边的 providers/
 
 [tools.vpn-up]
 run = "sudo wg-quick up office"
@@ -302,6 +303,16 @@ read = { "data.rows" = "sh e2e/count_rates.sh" }
 "ext.supplier" = { equals = "sandbox" }
 "client.app" = { one_of = ["oldest-supported", "latest"] }   # 每格跑一次：$HARNESS_TESTBED_CLIENT_APP
 "observe.order" = { within_s = 300, until = "addon present" }
+
+# 检查项在运行前后对环境做的事（H8）：全部经由提供方，每个操作先拿授权；无论运行通过与否，事后都退回、撤销。
+[[dod.item]]
+id = "delivered-everywhere"
+text = "A message reaches the oldest and the newest client"
+run = "sh e2e/delivery.sh"
+provider = "devices"
+claim = ["phone-old", "phone-new", "tablet"]          # 全部认领，或一个都不占：三台里只拿到两台就都退回
+prepare = { "config.push" = "sandbox" }               # 运行前设置，运行后恢复
+act = { send = "hello" }                              # 环境检查通过后的一次真实操作
 # 绝不能缓存的检查：会访问网络、需要密钥或依赖会变化的接口，或者有副作用。
 [[dod.item]]
 id = "smoke"

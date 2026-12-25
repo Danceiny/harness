@@ -1,43 +1,181 @@
-# How P6 sees the forks on the way. Written from that height; see src/judge/mod.rs for the fields.
+# How P6 sees the forks on the way: somebody who owns a module or a feature area over half a year, answers to its
+# callers and lives with what was chosen. Written from that height; see src/judge/mod.rs for the fields.
 
 [[case]]
 id = "p6-worth"
 fork = "worth"
-ask = "PLACEHOLDER P6: What does the person who asked get from it, and what happens if it waits a month?"
-look = "the message or issue it came from"
-good = "PLACEHOLDER"
+ask = "In one sentence its callers would agree with, what is this module for, and does the new work belong inside that sentence?"
+look = "its entry points and who calls them for what; `harness takeover <path>` for what changed there lately"
+good = "If the sentence needs an \"and\" to hold the new work, the work probably belongs to a caller or to another module. A small thing that is easy to take out again needs no debate: do it."
+up = "What two modules both claim, or neither wants. The system's owner draws that line; bring a proposal, not the quarrel."
+
+[[case]]
+id = "p6-worth-request"
+fork = "worth"
+when = ["add an option", "add a flag", "a flag for", "option to", "option for", "for one customer", "加个参数", "加一个参数", "加参数", "加个开关", "加一个开关", "加开关", "定制", "特殊处理", "customer wants"]
+ask = "What is this caller trying to get done, and could they do it on their side with what the module already gives?"
+look = "the caller's own code around the call, and the options that are there already: who still sets each one?"
+good = "It belongs here if a second caller would use it unchanged. For one caller or one customer: their code, their settings, or a small hook. A yes is paid again in every later change; a no comes with another way to get it done."
 
 [[case]]
 id = "p6-budget"
 fork = "budget"
-ask = "PLACEHOLDER P6: How long may it take before you stop and say so?"
-look = "`harness estimate`"
-good = "PLACEHOLDER"
+ask = "What is the smallest version one real caller can use, and what do you leave out on purpose?"
+look = "the need in the caller's own words, and the pieces with `harness task plan`"
+good = "A short list of what is left out, each with the sign that would bring it back. As a rule of thumb, a first use within two weeks; if nothing could be left out, the scope is a wish list. For a day's work, one line is enough."
+
+[[case]]
+id = "p6-budget-date"
+fork = "budget"
+when = ["promised", "delivery date", "交付时间", "交付日期", "排期", "工期", "承诺", "答应", "deadline for", "estimate the work", "how long will", "什么时候能给"]
+ask = "What can the team that waits for you start on before you are done, and from which date would a slip hurt them?"
+look = "their plan, not yours; how your earlier dates held: `harness estimate`; the date itself: `harness task due <when>`"
+good = "They get the interface, or a stand-in that answers, in the first days, and a range for the rest. Rule of thumb: half the time gone and the riskiest piece not yet run means the date is wrong; say it that day."
+up = "Moving a date that other teams have planned on. Tell its owner early, with what can be cut to keep it."
+
+[[case]]
+id = "p6-budget-debt"
+fork = "budget"
+when = ["tech debt", "technical debt", "refactor", "refactoring", "技术债", "重构", "clean up the", "tidy up", "清理旧", "清理代码", "清理历史代码"]
+ask = "Which changes of the last three months did this mess slow down or break, and which planned one will meet it next?"
+look = "`git log` of that directory, its bugs, and what was put off earlier with `harness task debt`"
+good = "Two or three changes by name, with the days lost: pay it just before the next of them, only where that one passes. No names and no change planned: leave it, however ugly, and note its price."
 
 [[case]]
 id = "p6-who"
 fork = "who"
-ask = "PLACEHOLDER P6: Can you undo it yourself; if not, who says yes?"
-look = "`harness auth check -- <command>`"
-good = "PLACEHOLDER"
+ask = "Who relies on how this behaves today, documented or not, and will they hear of the change from you or from a failure?"
+look = "calls in the code and in the access log; also reports, scripts and people who read its tables directly"
+good = "Callers by name, not \"everybody\". What stays inside the module is yours: decide and go on. What a caller can see, tell them before the merge, and say what they have to do, even if it is nothing."
+up = "Whatever makes another module change its design, or moves who owns a piece of data: the system's owner, before you build."
+
+[[case]]
+id = "p6-who-split"
+fork = "who"
+when = ["split the work", "between me and", "junior", "new engineer", "new hire", "intern", "delegate", "拆给", "分给", "让新人", "带新人", "分工", "安排给"]
+ask = "Which piece can somebody finish without asking you every day, and which would you have to live with for years if it came out wrong?"
+look = "where the pieces touch; `harness task plan` shows who carries what"
+good = "Cut where an interface is, not by files or front and back. Write that interface and one test first. Read the lasting piece as a sketch, not when it is done; in review ask only for what a caller or a later change would feel."
+
+[[case]]
+id = "p6-who-removal"
+fork = "who"
+when = ["remove the old", "deprecate", "deprecation", "breaking change", "delete the old", "retire", "废弃", "不兼容", "删除旧", "删掉旧", "下线旧", "下线老", "接口下线", "下线接口"]
+ask = "Who still called this in the last full month, according to the log and not the code search, and what do they use instead?"
+look = "access logs or a counter per caller, over a month end, so that monthly jobs show; add the counter first if there is none"
+good = "Each caller has a name, a replacement that works today and a date. Then switch it off for an hour before you delete it: whoever nobody knew will call. With no callers outside your repository, just delete it."
+up = "A caller who will not move, or a customer with a contract on it: whoever owns that relation decides, with the cost of keeping it."
+
+[[case]]
+id = "p6-who-takeover"
+fork = "who"
+when = ["take over", "taking over", "takeover", "handover", "hand over", "接手", "交接", "接管"]
+ask = "Who can still tell you why it was built this way, and which three things would you never learn from the code?"
+look = "`harness takeover <path>` for whom to ask and what is on record; the last incidents; the caller who complains most"
+good = "While they are still here, ask what broke at night, what was tried and dropped, and what nobody dares to touch. Then ship one small fix yourself, all the way out. Plan no redesign in the first month."
+
+[[case]]
+id = "p6-who-newpart"
+fork = "who"
+when = ["new service", "separate service", "own service", "microservice", "introduce kafka", "introduce redis", "introduce a queue", "introduce a cache", "独立服务", "微服务", "新服务", "引入消息队列", "引入缓存", "引入 kafka", "引入 redis"]
+ask = "Once this runs on its own, who is woken when it stops, and have they agreed to that?"
+look = "what the system runs already that could do it; the people on call today"
+good = "First try it inside what already runs: a table as a queue or a module in the same process carries many teams far. If it still needs its own part, name what that gives you, such as another pace of release or load."
+up = "The system's owner decides on a new thing to run. Bring one page before you build: the need, what you tried inside, what it costs to run, the way back."
 
 [[case]]
 id = "p6-option"
 fork = "option"
-ask = "PLACEHOLDER P6: Which way is the simplest that meets what was asked, and what would make it fail?"
-look = "the code that already does something like it"
-good = "PLACEHOLDER"
+ask = "Which part of this choice will others have built on in half a year, and which part stays inside where you can still change it?"
+look = "what leaves the module: names, types, errors, order of results, stored data, events"
+good = "Spend the thought on what leaves; inside, take the simplest that works. If two options differ only inside, pick one within the hour. If both leave the same promise outside, you can swap them later."
+
+[[case]]
+id = "p6-option-schema"
+fork = "option"
+when = ["schema change", "database schema", "schema migration", "data migration", "db migration", "database migration", "backfill", "add a column", "new column", "drop a column", "drop the column", "加字段", "加一列", "删字段", "表结构", "数据迁移", "回填"]
+ask = "Can the old code and the new code both work on this table at the same time, and after which step is there no way back?"
+look = "who else reads the table, reports included; its row count; how long the statement takes on a copy of that size"
+good = "Separate releases: add, write both, fill in the old rows, read the new, and drop the old some weeks later. The drop is the step without return. For a small table that only you write, one step in a quiet hour is fine."
+up = "A table that other modules read or write: its shape is not yours alone. Agree with them, or go to the system's owner."
+
+[[case]]
+id = "p6-option-interface"
+fork = "option"
+when = ["design the interface", "new api", "public api", "api for", "api design", "design the api", "client library", "设计接口", "接口设计", "对外接口", "开放接口", "新接口", "interface between", "interface of the module", "module interface", "publish an sdk", "sdk for", "提供接口", "定接口"]
+ask = "Write the few lines a caller would write, the failure included: what do they have to know about your inside to get it right?"
+look = "two real callers' code, before you write yours; let one of them try it against a stand-in"
+good = "The caller names what they want, not your steps, and can tell \"try later\" from \"never will work\". Say what happens when it is called twice. Leave out a field you doubt: adding one later is easy, taking one away is not."
+
+[[case]]
+id = "p6-option-abstraction"
+fork = "option"
+when = ["abstract", "abstraction", "extract a shared", "shared library", "common library", "reusable", "pluggable", "plugin system", "rule engine", "workflow engine", "code generic", "make it generic", "抽象", "抽成", "可复用", "插件化", "规则引擎", "流程引擎", "公共组件", "公共库", "通用流程", "通用组件", "通用模块", "做成通用", "通用的"]
+ask = "Who is the second real user today, and did the two ever have to change together?"
+look = "the copies side by side, and in `git log` how often one was changed because the other was"
+good = "One user: write it plainly. Two copies that drift apart are two things; leave them. Join them when a third comes, or the same fix was made twice. A rule that must agree everywhere, such as tax or access, is shared at once."
+
+[[case]]
+id = "p6-option-rewrite"
+fork = "option"
+when = ["rewrite", "rewriting", "replace the old", "from scratch", "start over", "重写", "推倒重来", "重做"]
+ask = "What does the old one do that nobody wrote down, and can the new one take over a single caller first?"
+look = "old bug fixes and odd branches in `git log`; a day of real inputs to run through both"
+good = "Repair it if the fault has one place. Go around it if you leave it soon. Replace it when what it was built for is no longer true, one path at a time, with both answers compared. Ugly or old is not a reason."
+up = "If the module stands still for more than about a month meanwhile, those who wait for its features have a say."
 
 [[case]]
 id = "p6-test"
 fork = "test"
-ask = "PLACEHOLDER P6: Which test fails if this is wrong, and have you seen it fail?"
-look = "`harness playbook testing`"
-good = "PLACEHOLDER"
+ask = "Which promises of this module would a caller notice if they broke, and which one test holds each of them?"
+look = "the module's edge: what callers pass in and get back; then the tests there. `harness playbook testing` for the levels"
+good = "Five to ten promises, each held once, at the lowest level that can see it break. Tests come in where callers do. What is not tested is named with its reason, such as a thin wrapper. No test for each private function."
+
+[[case]]
+id = "p6-test-strategy"
+fork = "test"
+when = ["test strategy", "test plan", "test suite", "coverage", "flaky", "slow tests", "测试策略", "测试方案", "测试体系", "覆盖率", "补测试", "测试太慢"]
+ask = "If you change only the inside, how many tests go red, and which real bugs of the last half year would none of them have caught?"
+look = "the last ten bugs that reached users, each with the level that could have seen it; the slowest ten tests"
+good = "Red after a change that alters no behaviour: the test follows the code; move it to the module's edge or delete it. New tests go where bugs got through, not where the percentage is low. The suite you run before a push takes minutes."
+
+[[case]]
+id = "p6-test-device"
+fork = "test"
+when = ["firmware", "bootloader", "device driver", "over the air", "固件", "嵌入式", "烧录", "单片机", "embedded device"]
+ask = "What can be seen only on the real board, and is everything else cut off from the hardware so that it runs on your desk?"
+look = "the calls that touch the hardware directly; the oldest board still in the field, and whether one is on your bench"
+good = "Logic behind a thin hardware layer, tested in seconds. The bench is kept for timing, power cut in the middle of a write, and the old board. A device that fails its update must still come up: try that by pulling the plug."
+up = "Shipping to devices nobody can reach to repair: the product's owner agrees to the first batch and its size."
 
 [[case]]
 id = "p6-turn"
 fork = "turn"
-ask = "PLACEHOLDER P6: What did you learn since you started that you would have wanted to know then?"
-look = "`harness clock`"
-good = "PLACEHOLDER"
+ask = "What came into the scope since you set it that nobody decided to add, and does the design still hold without special cases?"
+look = "your list of what was left out, against `git log`; the time with `harness clock`"
+good = "Cut what crept in, or say the new date. A third special case means that the line is drawn in the wrong place: go back and move it now. It costs days now, and weeks for everybody once a caller has shipped on it."
+
+[[case]]
+id = "p6-turn-release"
+fork = "turn"
+when = ["roll out", "rollout", "rolling out", "canary", "go live", "staged release", "release to", "上线", "灰度", "发版", "放量", "全量发布", "全量放开"]
+ask = "At which figure do you take it back, who is watching for it and until when, and have you tried the way back once?"
+look = "what ships: `harness task rollout`; the graph of the callers' errors, not only your own"
+good = "A figure, a name and a time, written before it goes out. It has run through one busy hour before the next step. Data the new version wrote must be readable by the old one. For a page a handful use, ship and look."
+up = "A release that cannot be taken back, or one that callers have to join on the same day: agree with the system's owner."
+
+[[case]]
+id = "p6-turn-repeat"
+fork = "turn"
+when = ["wrong again", "broken again", "breaks again", "broke again", "fails again", "failing again", "happened again", "back again", "keeps", "recurring", "same bug", "third time", "又出", "又坏", "又挂", "又错", "反复", "再次出现", "老是"]
+ask = "Put the last bugs of this kind side by side: what lets them all in, and what would make the next one impossible?"
+look = "`git log` and the closed bugs of this module, sorted by cause and not by symptom; `harness lesson list`"
+good = "Stop what hurts today with a patch. From about the third with one cause, close the door: a rule in the database, a type that cannot hold the wrong value, one function in place of four. Different causes: fix them singly."
+
+[[case]]
+id = "p6-turn-halfway"
+fork = "turn"
+when = ["remaining callers", "finish the migration", "finish migrating", "half migrated", "双写", "新旧两套", "新旧并存", "完成迁移", "迁移收尾", "没切", "still on the old", "still use the old"]
+ask = "What do you pay each month for keeping the old way and the new one, and on which day is the old one gone?"
+look = "every caller still on the old way, with a name; the changes that had to be made twice"
+good = "Finish it or go back; both are better than staying in between. The last few callers are often the hard ones: move them yourself if that is quicker than asking. Until it is done, no new caller on the old way, and no third way."

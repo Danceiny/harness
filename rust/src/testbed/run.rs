@@ -54,7 +54,7 @@ pub fn identify(sources: &Sources, keys: &[String], cell: &BTreeMap<String, Stri
     }
     let Some(manifest) = sources.provider else {
         let names: Vec<String> = remote.iter().map(|key| format!("read.{key}")).collect();
-        crate::bail!("nothing reads {}: give {} or a provider", remote.join(", "), names.join(", "));
+        crate::bail!("nothing reads {}: the item needs {} in .harness/project.toml, a command that prints the value so it is read and not stated, or a provider", remote.join(", "), names.join(", "));
     };
     let params = if cell.is_empty() { Value::Null } else { json!({ "cell": cell }) };
     let response = provider::call(
@@ -62,6 +62,11 @@ pub fn identify(sources: &Sources, keys: &[String], cell: &BTreeMap<String, Stri
         Op::Identify,
         Request { task: sources.task.to_string(), keys: remote.clone(), params, ..Default::default() },
     )?;
+    // `needs_human` is a refusal by the protocol (ok false): it is an answer, not a failure to read.
+    if !response.ok && response.code.as_deref() == Some("needs_human") && response.needs_human.is_some() {
+        out.needs_human = response.needs_human;
+        return Ok(out);
+    }
     if !response.ok {
         crate::bail!(
             "provider `{}` could not identify: {}",
@@ -114,6 +119,23 @@ pub fn binding(root: &Path, baselines: &[crate::tasks::Baseline]) -> TaskBinding
 
 /// The environment a matrix cell's command runs with: `HARNESS_TESTBED_<KEY>=value`, the key upper
 /// case with every character that is not a letter or digit as `_`.
+/// One mismatch in words. An equality is said as `on` always said it, with how the value was found:
+/// `hw=B wanted, found hw=A (read by `cat rev`)`; any other constraint as the spec says it.
+pub fn mismatch_text(
+    spec: &super::spec::Spec,
+    miss: &super::spec::Mismatch,
+    read: &BTreeMap<String, crate::evidence::UnderTest>,
+) -> String {
+    let equality = spec
+        .rules
+        .iter()
+        .any(|rule| rule.key == miss.key && matches!(rule.constraint, super::spec::Constraint::Equals { .. }));
+    match read.get(&miss.key) {
+        Some(found) if equality => format!("{}={} wanted, found {}", miss.key, miss.wanted, found.describe(&miss.key)),
+        _ => miss.to_string(),
+    }
+}
+
 pub fn cell_env(cell: &BTreeMap<String, String>) -> Vec<(String, String)> {
     cell.iter()
         .map(|(key, value)| {

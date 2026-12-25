@@ -69,6 +69,19 @@ pub fn organization_file() -> Option<PathBuf> {
     organization_file_of(&engineer_table()?)
 }
 
+/// Where the organization's testbed providers are (H8): `[org] providers` in engineer.toml, a directory;
+/// else `providers/` beside the organization's operations, when `[org] tools` names a directory.
+pub fn organization_providers() -> Option<PathBuf> {
+    let engineer = engineer_table()?;
+    let org = engineer.get("org")?;
+    if let Some(named) = org.get("providers").and_then(Value::as_str).map(str::trim).filter(|named| !named.is_empty()) {
+        return Some(paths::home().join(paths::expand_user(named)));
+    }
+    let named = org.get("tools")?.as_str()?.trim();
+    let path = paths::home().join(paths::expand_user(named));
+    (!named.is_empty() && path.is_dir()).then(|| path.join("providers"))
+}
+
 fn organization_file_of(engineer: &Map<String, Value>) -> Option<PathBuf> {
     let named = engineer.get("org")?.get("tools")?.as_str()?.trim();
     if named.is_empty() {

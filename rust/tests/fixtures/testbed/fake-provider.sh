@@ -4,7 +4,7 @@
 #
 # It reads one request line from stdin and prints one response. Its state is the directory `state`
 # next to this script; two instances, `a` and `b`, each with the facts `route.lane` and `code.search`.
-# An identify with no keys returns every fact.
+# An identify with no keys returns every fact. A key named in `state/needs_human` answers needs_human.
 #
 # To break one level on purpose, put L1, L2, L3 or L4 in a file `break` next to it, or in
 # TESTBED_FAKE_BREAK:
@@ -72,7 +72,18 @@ facts() {
 
 case $op in
     discover) echo '{"ok":true,"instances":["a","b"]}' ;;
-    identify) printf '{"ok":true,"facts":%s}\n' "$(facts)" ;;
+    identify)
+        # A key named in state/needs_human is one only a person can give: the supplier manager.
+        if [ -f "$state/needs_human" ]; then
+            for key in $keys; do
+                if [ "$key" = "$(cat "$state/needs_human")" ]; then
+                    printf '{"ok":false,"code":"needs_human","error":"%s is not set up","needs_human":{"owner":"supplier manager","what":"addon on the account"}}\n' "$key"
+                    exit 0
+                fi
+            done
+        fi
+        printf '{"ok":true,"facts":%s}\n' "$(facts)"
+        ;;
     health) echo '{"ok":true}' ;;
     observe) printf '{"ok":true,"satisfied":true,"facts":%s}\n' "$(facts)" ;;
     claim)

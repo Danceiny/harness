@@ -17,7 +17,9 @@ All notable changes to this project are recorded here. The format follows
   new mechanism. The refusal comes before the evidence check, and an open signed item reads "waiting on
   <who> to sign it off": asked for a run first, an agent goes looking for one to cite when what it has to do
   is ask a person. The sign-off keeps who was taken for the signer, the channel, the time and the commit they
-  saw; a commit after it re-opens the item, naming both commits. Identity is read from the channel alone — a
+  saw; a commit after it re-opens the item, naming both commits, and a commit that cannot be read at all is
+  refused rather than read as "unchanged" — the shape `lineage::Stop::Unread` has in `auth::agent_origin`,
+  where an ancestry that could not be read is likewise not taken for the human. Identity is read from the channel alone — a
   terminal speaks for this home's engineer, a chat bridge for nobody — and is written as `unverified` rather
   than guessed; an answered authorization request now records the approver the same way (`by` beside `via`).
   An item that names nobody behaves exactly as before, and older records stay byte-identical. What this does

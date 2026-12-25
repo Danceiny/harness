@@ -2771,8 +2771,19 @@ fn moved_since_sign_off(item: &Item, root: &Path) -> Option<String> {
         return None;
     }
     let now: String = util::git_head(root).chars().take(12).collect();
-    if now.is_empty() || now == sign.head {
+    if now == sign.head {
         return None;
+    }
+    if now.is_empty() {
+        // Not the same as "it has not moved": there is nothing here to compare the commit they saw
+        // with, so nothing says they saw this tree. A guard that allows what it could not read is
+        // no guard — the same shape as `lineage::Stop::Unread`, which `auth::agent_origin` refuses
+        // rather than reads as the human.
+        return Some(format!(
+            "{} signed it off on {}, and the commit here cannot be read, so nothing says that is this tree: \
+             repair the checkout, then ask them to attest {} again",
+            sign.signer, sign.head, item.id
+        ));
     }
     Some(format!(
         "{} signed it off on {}, and the work is now on {}: the sign-off is for what they saw, so ask them \
@@ -8249,6 +8260,16 @@ mod tests {
             "{}",
             after.detail
         );
+
+        // A commit that cannot be read at all is not "unchanged": nothing there says the signer saw
+        // this tree, so the sign-off does not stand. A guard that allows what it could not read is
+        // no guard, whatever the input that came back unreadable.
+        let signed = load(&task.id).unwrap().dod[0].clone();
+        let elsewhere = root.parent().unwrap().join("not-a-repository");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let unreadable =
+            moved_since_sign_off(&signed, &elsewhere).expect("an unreadable commit is not a pass");
+        assert!(unreadable.contains("cannot be read"), "{unreadable}");
     }
 
     /// An item nobody signs is what it always was: an agent attests it with evidence, waives it and

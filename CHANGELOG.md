@@ -69,6 +69,12 @@ All notable changes to this project are recorded here. The format follows
   worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was
   lost, and the lane ran the agent once more on the same task: a second paid run. harness no longer takes that
   lock for any git command it only reads with. Agents' own commits in your checkout can no longer fail on it either.
+- **A lane that ends while you are looking at it is no longer reported as interrupted.** `harness lane list`, and
+  the front session's hooks that report lanes, read a lane's record and then looked for its process. A lane writes
+  down how it ended just before its process goes, so one that ended between the two read as `interrupted — its
+  process is gone`, and what it had recorded — `not done` with what the Definition of Done still lacked, or `done` —
+  was thrown away. The record is now read once more before that one answer stands; every other answer comes from the
+  record alone, as before. A lane whose process really left without a word is still `interrupted`.
 - **A blind seed bundle no longer hands out an answer as a diff (#16).** `harness rsi seeds --blind` bundled a task
   whose starting commit is another bundled task's fix, so diffing the two starting trees gave that fix away. It now
   holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the

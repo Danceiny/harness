@@ -186,11 +186,13 @@ after = ""                   # "@ada": wait until that engineer's human vouches 
 max_iterations = 6
 time_limit = "2h"
 
-# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
-# [tools.vpn-up]
-# run = "sudo wg-quick up office"
-# about = "Bring the office VPN up"
-# scenario = "infra"           # 0.5: maps to auth.policy scenario
+# --- operations: yours, and where the organization's are ----------------------------------------
+[org]
+tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+
+[tools.vpn-up]
+run = "sudo wg-quick up office"
+about = "Bring the office VPN up"
 ```
 
 The tiers are the token-efficiency lever. A tier is any agent CLI and any model: point `flash` at a local
@@ -278,6 +280,14 @@ read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value 
 [tools.deploy-staging]
 run = "make deploy-staging"
 about = "Deploy the current commit to staging"
+kind = "release"             # logs | monitoring | release | rollback
+args = "[SERVICE=<name>]"    # what it takes, in words
+dry_run = "make deploy-staging DRY_RUN=1"   # `harness x --dry-run deploy-staging`: changes nothing, asks nothing
+rollback = "undo-staging"    # the operation that undoes it; a release without one is listed with a warning
+
+[tools.undo-staging]
+run = "make undo-staging"
+kind = "rollback"
 
 [tools.prod-migrate]
 run = "make migrate-prod"
@@ -347,6 +357,18 @@ and on the default branch alike. Without `when`, an item applies to every task.
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.
+
+The same table can stand in three files: the organization's (`[org] tools` in `engineer.toml` names it), the engineer's
+and the project's. What an entry runs comes from the nearest file that says it, the project's first. A `scenario` adds up:
+a nearer file can ask for more and never for less. `harness tools` shows where an entry comes from and what it stands in
+front of.
+
+A `scenario` holds for the command too, not only for `harness x`: an agent that types `make migrate-prod` itself is asked
+the same question. The exact `dry_run` is let through. The command is recognized by its beginning, as it was declared; with
+its options in another order it is not, and only the built-in rules still look at it. Several commands in one `run` are not
+recognized when typed, and `harness tools` says so: put them in a script. Taking a `scenario` out of `project.toml` asks
+you first. The organization's file changes in its own repository: an agent does not edit the copy in use, and when that
+copy cannot be read, the one last read stays in force.
 
 `[core]` names the paths whose dependencies are the human's to decide: a `path` is a glob from the
 repository's root, a `dependency` a regular expression tried against one line at a time. An edit that adds

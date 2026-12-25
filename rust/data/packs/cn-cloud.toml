@@ -1,0 +1,54 @@
+# harness rule pack: cn-cloud — China cloud and collaboration: aliyun CLI, odpscmd, ossutil, lark-cli
+# China cloud and collaboration platforms: Alibaba Cloud CLI (aliyun), MaxCompute (odpscmd),
+# OSS (ossutil) and Lark/Feishu CLI (lark-cli).
+#
+# Add these rules to .harness/project.toml with `harness auth packs apply cn-cloud` (run it
+# yourself, in your own terminal: adding rules tightens the contract, and nothing is enabled by
+# itself). Each rule uses the existing [[auth.rule]] format; `note` is for people reading this file
+# and is ignored by harness. Official documentation was checked on 2026-12-25 where a URL says so;
+# a version is named only where the page named one.
+
+[[auth.rule]]
+id = "cn-cloud.aliyun.delete"
+scenario = "data-loss"
+scope = "cn-cloud-aliyun-delete"
+reason = "An aliyun CLI Delete/Release/Terminate call removes a cloud resource (ECS instance, RDS instance, bucket, snapshot ...)."
+command = '^aliyun{options}\s+\S+\s+(?:Delete|Remove|Release|Terminate|Destroy|Drop)\w*|^aliyun{options}\s+oss\s+(?:rm|rb)\b'
+unless = '\s(?:--help|-h|--dry-run)\b'
+note = "aliyun ecs DeleteInstance, aliyun rds DeleteDBInstance. Docs: https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-deleteinstance and https://www.alibabacloud.com/help/en/rds/developer-reference/api-rds-2014-08-15-deletedbinstance (fetched 2026-12-25; aliyun CLI version not shown: unverified)."
+
+[[auth.rule]]
+id = "cn-cloud.aliyun.stop"
+scenario = "shared-change"
+scope = "cn-cloud-aliyun-stop"
+reason = "Stopping, restarting or replacing a cloud instance interrupts what others use."
+command = '^aliyun{options}\s+\S+\s+(?:StopInstance|StopDBInstance|RebootInstance|RestartInstance|ReInitDisk|ReplaceSystemDisk|ResetDisk|ModifyInstanceAttribute)\w*'
+unless = '\s(?:--help|-h|--dry-run)\b'
+note = "aliyun ecs StopInstance / RebootInstance / ReplaceSystemDisk. Docs: https://www.alibabacloud.com/help/en/ecs/developer-reference/api-ecs-2014-05-26-deleteinstance (page fetched 2026-12-25; stop/replace pages not fetched: unverified)."
+
+[[auth.rule]]
+id = "cn-cloud.odpscmd.destructive"
+scenario = "data-loss"
+scope = "cn-cloud-odps-destructive"
+reason = "A DROP, TRUNCATE or unfiltered DELETE statement run through odpscmd on MaxCompute."
+command = '(?i)^odpscmd\b.*(?:\bdrop\s+(?:table|database|schema|view|partition|function|resource)\b|\btruncate\s+table\b|\bdelete\s+from\s+\w|\balter\s+table\b.*\bdrop\b|\bupdate\s+\w+\s+set\b(?!.*\bwhere\b))'
+unless = '\s(?:--help|-h)\b'
+note = "odpscmd -e 'drop table ...'. Docs: Alibaba Cloud MaxCompute odpscmd documentation page not reachable on 2026-12-25 (unverified; command syntax taken from the issue's example)."
+
+[[auth.rule]]
+id = "cn-cloud.ossutil.delete"
+scenario = "data-loss"
+scope = "cn-cloud-oss-delete"
+reason = "ossutil rm / rb deletes OSS objects or a whole bucket."
+command = '^ossutil{options}\s+(?:rm|rb)\b'
+unless = '\s(?:--help|-h)\b'
+note = "ossutil rm [-r] [-b] [-m] [-a] [-f] oss://bucket[/prefix]. Docs: https://www.alibabacloud.com/help/en/oss/developer-reference/rm (fetched 2026-12-25; ossutil version not shown: unverified)."
+
+[[auth.rule]]
+id = "cn-cloud.lark.message"
+scenario = "external-message"
+scope = "cn-cloud-lark-message"
+reason = "Sending a Lark/Feishu message reaches real people outside the conversation."
+command = '^lark-cli{options}\s+im\s+(?:\+?messages-send|\+?send)\b'
+unless = '\s(?:--dry-run|--help|-h)\b'
+note = "lark-cli im +messages-send (README example). Docs: https://github.com/larksuite/cli README (fetched 2026-12-25; version not shown: unverified). `lark-cli im send` is matched too."

@@ -1,0 +1,138 @@
+{
+  "schema": "ver01.rules/v1",
+  "version": "ver01-attribution-v1",
+  "description": "Attribution rules for VER-01 (#157): first matching rule wins. Input feedback is deduped by (item_id, verifier_version, content_digest) before classification; the first copy by (at, feedback_id) is canonical. All facts a rule reads are recorded in each decision's basis.",
+  "dedupe": {
+    "key": [
+      "item_id",
+      "verifier_version",
+      "content_digest"
+    ],
+    "content_digest": "sha256(collapse_whitespace(lower(strip(content))).rstrip('。.!！?？;；'))",
+    "canonical_copy": "first by (at, feedback_id)"
+  },
+  "classes": [
+    {
+      "name": "false_accept",
+      "zh": "误放",
+      "verifier_error": true,
+      "counts_in_error_rate": true
+    },
+    {
+      "name": "false_reject",
+      "zh": "误拒",
+      "verifier_error": true,
+      "counts_in_error_rate": true
+    },
+    {
+      "name": "missing_evidence",
+      "zh": "缺证",
+      "verifier_error": false,
+      "counts_in_error_rate": true
+    },
+    {
+      "name": "requirement_change",
+      "zh": "需求变更",
+      "verifier_error": false,
+      "counts_in_error_rate": true
+    },
+    {
+      "name": "unknown",
+      "zh": "未知",
+      "verifier_error": false,
+      "counts_in_error_rate": false
+    }
+  ],
+  "rules": [
+    {
+      "id": "R-UNKNOWN-ITEM",
+      "class": "unknown",
+      "unattributed": true,
+      "when": "item_id is not in the acceptance list"
+    },
+    {
+      "id": "R-UNKNOWN-VERSION",
+      "class": "unknown",
+      "unattributed": true,
+      "when": "verifier_version is not a registered rule version"
+    },
+    {
+      "id": "R-UNKNOWN-NO-VERIFICATION",
+      "class": "unknown",
+      "unattributed": true,
+      "when": "no verification record links the item and verifier version"
+    },
+    {
+      "id": "R-REQ-CHANGE",
+      "class": "requirement_change",
+      "when": "contract_version of the item now differs from contract_version at verdict time"
+    },
+    {
+      "id": "R-UNKNOWN-CLAIM",
+      "class": "unknown",
+      "when": "the feedback claims neither right/wrong nor changed requirement (direction unknown)"
+    },
+    {
+      "id": "R-MISSING-EVIDENCE-NO-EVIDENCE",
+      "class": "missing_evidence",
+      "when": "the feedback has no usable evidence (none, or only evidence marked usable=false)"
+    },
+    {
+      "id": "R-MISSING-EVIDENCE-NO-VERDICT",
+      "class": "missing_evidence",
+      "when": "the verifier had no decisive verdict (not pass or fail)"
+    },
+    {
+      "id": "R-FALSE-ACCEPT",
+      "class": "false_accept",
+      "when": "verdict=pass and usable evidence says the delivery is wrong"
+    },
+    {
+      "id": "R-FALSE-REJECT",
+      "class": "false_reject",
+      "when": "verdict=fail and usable evidence says the delivery is right"
+    },
+    {
+      "id": "R-UNKNOWN-AGREES",
+      "class": "unknown",
+      "when": "the feedback agrees with the verifier verdict (no error claimed)"
+    },
+    {
+      "id": "R-UNKNOWN-MISMATCH",
+      "class": "unknown",
+      "when": "the feedback direction does not fit the original verdict"
+    }
+  ],
+  "units": {
+    "error_rate": {
+      "numerator": "false_accept + false_reject",
+      "denominator": "false_accept + false_reject + missing_evidence + requirement_change",
+      "unit": "deduped feedback linked to a verification"
+    },
+    "false_accept_rate": {
+      "numerator": "false_accept",
+      "denominator": "adjudicated deduped feedback whose original verdict was pass"
+    },
+    "false_reject_rate": {
+      "numerator": "false_reject",
+      "denominator": "adjudicated deduped feedback whose original verdict was fail"
+    },
+    "reverification_agreement": {
+      "numerator": "verifications whose recorded recheck equals the original verdict",
+      "denominator": "verifications with a recorded recheck; null rechecks excluded and listed in unknown_rechecks"
+    },
+    "human_escalation_rate": {
+      "numerator": "verifications with escalated=true",
+      "denominator": "verifications with a recorded escalation answer; null answers excluded and listed in unknown_escalations"
+    },
+    "cost": {
+      "fields": [
+        "tokens",
+        "usd",
+        "human_minutes"
+      ],
+      "rule": "sum and mean over known values only; unknown fields listed per verification and never zero-filled"
+    }
+  },
+  "no_feedback_verifications": "a verification with no feedback has no classification and is never counted as clean; it still counts in its version's verifications, agreement, escalation and cost"
+}

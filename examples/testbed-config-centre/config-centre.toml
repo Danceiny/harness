@@ -1,0 +1,15 @@
+# The manifest of the config centre bridge next to it. Copy both to .harness/providers/ in a repository,
+# or to providers/ in an engineer's home, and run `harness testbed conform config-centre`.
+name = "config-centre"
+command = "config-centre.sh"
+protocol = 1
+dimensions = ["config"]
+ops = ["discover", "identify", "health", "observe", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+timeout_s = 30
+
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"

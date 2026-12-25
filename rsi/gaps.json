@@ -36,18 +36,30 @@
         ]
       },
       "reason": "CHANGELOG only; part of the zcode-integrate-timeout-ms seed's PR, not a seed on its own."
+    },
+    {
+      "id": "operation-approval-in-the-contract",
+      "source": {
+        "repo": "Danceiny/harness",
+        "pr": 281,
+        "merge": "cd8c0f28bfc53d54ce3d8d3a3e57b7c0e3a86526",
+        "fix_commits": [
+          "664e3c969399b728c70af9ffcd719a05d60bfe21"
+        ]
+      },
+      "reason": "The starting state the check needs cannot be arranged without a human. The fix makes [tools.<name>] part of the accepted contract, so dropping an operation's `scenario` becomes a weakening you are asked about; it shows only once a contract that already carries the operation has been accepted. `harness init --accept` is deliberately the human's act at a terminal and exits 4 in a non-interactive runner, and the first-sight record is written only when `harness init` creates project.toml, before the operation is declared; appending it afterwards does not re-record it. Measured on both trees (base c7435a0d44c2, fix cd8c0f28bfc5) and on main: `harness x wipe-cache` exits 3 while the live project file states the scenario and 0 once the line is removed — the same on all three, so nothing separates base from fix. Screened out of the round-3 batch."
     }
   ],
   "gaps": [
     {
       "area": "sample-size",
-      "gap": "Four seeds in three problem groups (three exploration, one holdout variant). This first batch validates the pipeline only; no generalization claim is made from three problems.",
-      "next": "Extend to thirty seeds from merged PRs with failing-before/passing-after checks, keeping problem groups balanced across splits."
+      "gap": "Thirteen seeds in twelve problem groups (twelve exploration, one holdout variant) after round 3. Round 3 screened ten candidates from this repository's merged history and kept nine; with round 1's four candidates the running screening rate is 13 kept of 14 candidates whose acceptance was attempted, or 13 of 17 counting the four screened out. Twelve problems is still a small sample and no generalization is claimed from it.",
+      "next": "Keep extending towards thirty seeds; at round 3's rate (9 of 10) seventeen more seeds need about nineteen candidates, budgeted by acceptance scripts written."
     },
     {
       "area": "holdout",
-      "gap": "The holdout split holds one seed and it is a variant of an exploration seed (brief --source resume). No independent problem is held out, and nothing rotates the holdout yet.",
-      "next": "Move a whole problem group into holdout, and implement rotation and verifier-only reads in #21."
+      "gap": "The holdout split holds one seed and it is a variant of an exploration seed (brief --source resume). No independent problem is held out, and nothing rotates the holdout yet. Round 3 added nine exploration seeds and no holdout: on this branch the validator still refuses a holdout seed whose problem has no exploration seed, so an independent held-out problem cannot be registered here. Eleven of the twelve problems are learned on and only one is held out, as a variant.",
+      "next": "Register an independent holdout once the validator admits one (#309 relaxes the rule to holdout variants), and implement rotation and verifier-only reads in #21."
     },
     {
       "area": "filter-split",
@@ -61,7 +73,7 @@
     },
     {
       "area": "verification-environment",
-      "gap": "Verified on macOS arm64 with cargo 1.96.0 and git 2.54.0 only. The verifier builds each tree with cargo build --locked --bin harness, which needs the Rust toolchain and a warm cargo cache or network; Linux has not been run for rsi seeds --verify.",
+      "gap": "Verified on macOS arm64 with cargo 1.96.0 and git 2.54.0 only. The verifier builds each tree with cargo build --locked --bin harness, which needs the Rust toolchain and a warm cargo cache or network; Linux has not been run for rsi seeds --verify. Round 3 ran the whole catalog on Linux x86_64 (cargo 1.100.1, git 2.43.0) as well; macOS has not been re-run since round 1.",
       "next": "Run rsi seeds --verify in CI on Linux and pin a container image."
     },
     {
@@ -76,7 +88,7 @@
     },
     {
       "area": "assertion-strength",
-      "gap": "Several hidden assertions match exact message text (e.g. 'keep at most 5', 'a layer is at most 600'); a patch that hard-codes the message could satisfy them. One seed (brief) asserts on substrings of the brief's own lines, which are the behaviour, but the report seed's wording checks are brittle to benign rephrasing.",
+      "gap": "Several hidden assertions match exact message text (e.g. 'keep at most 5', 'a layer is at most 600'); a patch that hard-codes the message could satisfy them. One seed (brief) asserts on substrings of the brief's own lines, which are the behaviour, but the report seed's wording checks are brittle to benign rephrasing. Round 3 measured this rather than asserting it: of the nine acceptances it wrote, eight assert exit codes, file bytes or the ids and shape of what was written, and one (disk-budget) also asserts a doctor sentence about the filesystem it runs on. Both kinds separated their trees on the first draft, and all nine, plus all four of round 1's, still hold against main. A controlled twin of five of them — the same fixes asserted through the exact words harness printed — also separated base from fix and also still holds on main, so at a horizon of 20 to 50 merges wording is no more fragile than behaviour. The only measured breakage of that kind remains round 1's ZCode assertion, which named a bracketed policy level and broke about 200 merges later.",
       "next": "In #21, vary inputs (boundary values around each limit) and assert exit codes and parsed JSON where possible, keeping exact-message checks only where the message is the product."
     },
     {
@@ -88,6 +100,16 @@
       "area": "verification-not-gated",
       "gap": "make verify validates the catalog and the blind bundle but never runs harness rsi seeds --verify, so a hidden acceptance edited to follow main can stop describing its own trees unnoticed: that is how the zcode-integrate-timeout-ms assertion stayed broken from 2b7097b (2026-12-23) until the re-verification on 2026-12-24.",
       "next": "Keep the per-edit and periodic --verify step documented in rsi/README.md, and add a cheap gate (one seed per run against a warm --target-dir) once the build cost per seed is acceptable."
+    },
+    {
+      "area": "measurement-hazard",
+      "gap": "Round 3 nearly screened two good candidates out because of how their trees were built, not because of their acceptances: exporting the base and the fix tree with `git archive` and building both into one shared cargo target directory made cargo call the second tree fresh and leave the first tree's binary in place, so the two binaries were byte-identical and every acceptance 'failed on its own fix'. `harness rsi seeds --verify` is not affected — it exports with `git worktree`, whose files carry the current time — but anyone building trees by hand hits it.",
+      "next": "Touch every file of an exported tree before building it, and compare the two binaries' digests before believing any base/fix verdict. A check in the verifier that refuses a run whose two binaries are identical would catch it for good."
+    },
+    {
+      "area": "state-the-check-can-arrange",
+      "gap": "The binding constraint round 3 met was neither extraction nor acceptance wording: it was whether the starting state a fix needs can be arranged offline and without a human. The one candidate screened out (#281) needs an accepted project contract, which only a human at a terminal can give; the one acceptance that had to be rewritten (#187) had a control assertion that switched a Definition-of-Done item off in the project file, which the accepted contract governs. Nothing in the catalog exercises a fix that lives behind the human's acceptance.",
+      "next": "Either screen such candidates out early — probe both trees with one command before writing a card — or give the verifier a way to stand in for the human's acceptance that does not weaken the product (a recorded acceptance fixture, not a flag in the binary)."
     }
   ]
 }

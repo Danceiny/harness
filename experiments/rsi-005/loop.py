@@ -1495,10 +1495,7 @@ def _compare_once(ctx):
         "__PLAN_ID__": json.dumps(f"rsi005-{round_id}")[1:-1],
         "__HYPOTHESIS__": json.dumps(ctx.round_def["hypothesis"])[1:-1],
         "__FIXTURE__": json.dumps(str(fixture_path.resolve()))[1:-1],
-        "__RUNNER_CLI__": json.dumps(runner_cli)[1:-1],
-        "__RUNNER_MODEL__": json.dumps(runner_model)[1:-1],
-        "__BUDGET_USD__": json.dumps(budget_usd),
-        "__TIMEOUT_S__": str(timeout_s),
+        "__FAKE_AGENT__": json.dumps(fake_agent)[1:-1],
         "__RUNS__": str(int(compare_def.get("runs", 2))),
         "__BASELINE_BIN__": json.dumps(base_build["binary"])[1:-1],
         "__CANDIDATE_BIN__": json.dumps(cand_build["binary"])[1:-1],
@@ -1512,6 +1509,11 @@ def _compare_once(ctx):
     plan = parse_json(template)
     if not isinstance(plan, dict):
         raise LoopError("generated compare plan is not valid JSON")
+    # The template keeps the stand-in's runner literally, so it stays the one-placeholder JSON that
+    # experiments/rsi-015/case.py reads as a frozen artefact. A round that names its own runner
+    # overrides it here, after the parse, rather than through placeholders of its own.
+    plan.setdefault("runner", {}).update({"cli": runner_cli, "model": runner_model,
+                           "budget_usd": budget_usd, "timeout_s": timeout_s})
     write_json(plan_path, plan)
 
     started = time.monotonic()

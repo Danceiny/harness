@@ -1,2 +1,111 @@
 # P9: titles of real work, and the case each has to meet. See `work_as_people_title_it…` in src/judge/mod.rs.
-- budget	Sort the list by name
+p9-worth-strategy	Write the technology strategy for next year
+p9-worth-strategy	Q3 OKRs for the infrastructure group
+p9-worth-strategy	Cut the platform roadmap from ten priorities to three
+p9-worth-strategy	写明年的技术规划
+p9-worth-strategy	定下半年的重点工作和 OKR
+p9-worth-debt	Case for a year of paying down tech debt across the business line
+p9-worth-debt	Get funding to retire our legacy systems
+p9-worth-debt	全公司技术债治理立项
+p9-worth-debt	系统的历史包袱要不要专项解决
+p9-worth-custom	Take the on-premise version our biggest customer asks for
+p9-worth-custom	Bespoke reporting module for one customer
+p9-worth-custom	大客户要私有化部署，接不接
+p9-worth-custom	给银行客户做定制开发
+p9-budget-allocation	Split next year's headcount between search, payments and data
+p9-budget-allocation	Annual budget for the three platform bets
+p9-budget-allocation	明年的预算分配：四个方向怎么投
+p9-budget-allocation	几个方向都来要编制
+p9-budget-migration	Business case for moving all services to Kubernetes
+p9-budget-migration	Get off the mainframe in two years
+p9-budget-migration	Replace the core banking system
+p9-budget-migration	把所有服务迁到新机房
+p9-budget-migration	核心系统重写的立项报告
+p9-who-leader	Decide who should lead the payments rebuild
+p9-who-leader	Find a successor for the head of data
+p9-who-leader	新平台的项目谁来牵头
+p9-who-leader	给风控方向选负责人
+p9-who-reorg	Reorg: one platform group or three
+p9-who-reorg	Merge the two teams that own search
+p9-who-reorg	拆分团队：把交易拆成两个组
+p9-who-reorg	搜索和推荐的团队合并方案
+p9-who-report	Quarterly business review: where the platform stands
+p9-who-report	Prepare the steering committee update on the data programme
+p9-who-report	给业务方汇报上半年的技术投入
+p9-who-report	准备向老板汇报迁移进展
+p9-option-platform	One shared platform for notifications instead of five
+p9-option-platform	Should every team build its own feature store or do we build a common platform
+p9-option-platform	各团队都在重复造轮子，要不要做统一平台
+p9-option-platform	中台要不要继续做
+p9-option-buy	Build or buy: identity and access
+p9-option-buy	Outsource the mobile app or hire
+p9-option-buy	Renew the vendor contract for observability
+p9-option-buy	客服系统自研还是外购
+p9-option-buy	监控换供应商
+p9-test-goals	Which engineering metrics do we hold teams to
+p9-test-goals	Set a coverage target for all repositories
+p9-test-goals	Measure developer productivity
+p9-test-goals	研发效能指标怎么定
+p9-test-goals	全公司覆盖率目标定到 80%
+p9-test-incident	What the company-wide outage says about how we work
+p9-test-incident	Follow-up plan after the major incident in May
+p9-test-incident	全站故障之后的整改计划
+p9-test-incident	重大事故复盘：组织上改什么
+p9-test-ai	Roll out AI coding agents to 300 engineers
+p9-test-ai	Company policy for AI-written code
+p9-test-ai	全员推广 AI 编程
+p9-test-ai	让智能体承担一半的研发工作
+p9-test-security	Security debt across the product lines
+p9-test-security	Vulnerability management for devices in the field and the cloud
+p9-test-security	漏洞治理：三条产品线
+p9-test-security	供应链安全怎么抓
+p9-who-stop	Sunset the internal ML platform
+p9-who-stop	Should we kill the project after eighteen months
+p9-who-stop	自研数据库项目要不要叫停
+p9-who-stop	关停海外业务的技术平台
+p9-budget-cost	Cut cloud cost by 30 percent
+p9-budget-cost	Cost reduction plan across the business line
+p9-budget-cost	降本 20%，砍哪里
+p9-budget-cost	云成本优化专项
+p9-who-stop	Stop the internal ML platform and move its people
+p9-budget-migration	Consolidate three data warehouses after the acquisition
+p9-option-platform	要不要做统一的设备固件升级平台
+# Words shared with the cases, in work that is about something else.
+- worth	Tune the retry strategy of the client
+- worth	Sort the list by name
+- worth	Custom colours in the chart legend
+- worth	修复路由策略的空指针
+- worth	Show the customer name on the invoice
+- budget	Error budget alert fires twice
+- budget	Database migration adds a column to orders
+- budget	Allocate the buffer once per connection
+- budget	Rewrite the README introduction
+- budget	人力资源系统登录页改版
+- budget	迁移脚本加一个字段
+- who	Leader election flaps after a network split
+- who	Export the monthly report as CSV
+- who	任务详情页显示负责人
+- who	Add a team column to the user table
+- option	Fix the buy button on mobile
+- option	Vendor the TOML parser
+- option	Cross-platform path handling on Windows
+- option	供应商列表页加筛选
+- test	Export Prometheus metrics from the worker
+- test	Raise a clear error when the agent has no log directory
+- test	Fix the incident page filter
+- test	指标看板加载慢
+- test	Add the missing security headers
+- turn	Stop the worker cleanly on SIGTERM
+- turn	Kill the child process on timeout
+- turn	Graceful shutdown of the queue
+- turn	商品下线后仍能搜到
+- turn	推广位图片尺寸不对
+- who	Show the head of the branch in the status line
+- budget	编制日报的脚本超时
+- budget	核心系统登录页报错
+- option	中台页面的按钮错位
+- option	外包人员账号过期提醒
+- test	智能体日志目录不存在时报错
+- turn	CPU 使用率图表单位错误
+- budget	Show the cost column in the order table
+- who	Shut down the listener when the socket closes

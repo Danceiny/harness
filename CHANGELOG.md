@@ -8,8 +8,17 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A changelog line merged into a release's notes is caught (Refs #343).** v0.2.9 was dated and a branch open
+
 ### Added
 
+- **A round can name the engineer its comparison runs (Refs #22).** RSI-005's compare step always ran the offline
+  stand-in, whose runner the plan template named directly along with its 0.05 USD and 60 s caps, so there was no path
+  for a real engineer at all. A round's `compare` block can now name `cli`, `model`, `budget_usd` and `timeout_s`,
+  each defaulting to what the template held, which it still holds byte for byte so the frozen artefact RSI-015 reads
+  is unchanged. Caps that cannot cover a run this repository has already measured — 0.1262944 USD and 313.5 s, from
+  the six runs in `experiments/rsi-002/results/report.json` — are refused before the runner is called, instead of
+  killing every run and buying no comparison.
 - **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
   CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
   `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
@@ -107,6 +116,15 @@ All notable changes to this project are recorded here. The format follows
 - `harness growth --days` with a very large number no longer crashes.
 - A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
   standing in it.
+
+### Fixed
+
+- **`harness handoff --check` refuses every absolute link target and every link that leaves the workspace (#269).** A
+  Markdown link target that starts with `/` is refused whatever the root is, and a relative target is resolved from
+  the task root through `../` and symlinks before it is accepted, so `/data/shared/x.txt` and a link to
+  `../outside.md` no longer pass. Plain text refuses a longer list of roots — `/data`, `/srv`, `/etc`, `/usr`, `/workspace` and
+  network shares — while a route such as `/api/orders` still passes (→ [concepts](docs/concepts.md#handoff),
+  [A7](docs/requirements/A7-portable-references.md)).
 
 ## [0.2.9] - 2026-12-25
 

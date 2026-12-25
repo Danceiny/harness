@@ -1394,6 +1394,38 @@ def step_candidate(ctx):
     return result
 
 
+# The cheapest real engineer run this repository has ever measured, from the six runs recorded in
+# experiments/rsi-002/results/report.json: 0.1262944 USD, and wall times of 44.1 s to 313.5 s. The
+# template's own defaults (0.05 USD, 60 s) belong to scripts/fake_agent.sh, which costs nothing and
+# answers at once. Configure a real runner without raising them and every run is killed by its cap
+# before it can answer, which produces no comparison and still spends the budget it did reach.
+CHEAPEST_MEASURED_RUN_USD = 0.1262944
+LONGEST_MEASURED_RUN_S = 313.5
+
+
+def _check_runner_caps(cli, fake_agent, budget_usd, timeout_s):
+    """Refuse a runner whose caps cannot cover a run this repository has already measured."""
+    if cli == fake_agent:
+        return
+    problems = []
+    if budget_usd < CHEAPEST_MEASURED_RUN_USD:
+        problems.append(
+            f"budget_usd {budget_usd} is below {CHEAPEST_MEASURED_RUN_USD}, the cheapest real run "
+            f"measured in experiments/rsi-002/results/report.json"
+        )
+    if timeout_s < LONGEST_MEASURED_RUN_S:
+        problems.append(
+            f"timeout_s {timeout_s} is below {LONGEST_MEASURED_RUN_S}, the longest real run "
+            f"measured in experiments/rsi-002/results/report.json"
+        )
+    if problems:
+        raise LoopError(
+            "compare.runner would be cut short by its own caps: "
+            + "; ".join(problems)
+            + ". Raise them in the round's compare.runner, or record a cheaper measurement first."
+        )
+
+
 def step_compare(ctx):
     """One comparison; a pilot repeats an inconclusive one inside its registered attempts and caps."""
     while True:
@@ -1450,11 +1482,23 @@ def _compare_once(ctx):
     expectation = compare_def.get("expectation", {"item": "task_done", "direction": "up"})
     fixture = compare_def.get("fixture") or "experiments/rsi-005/fixture/brief-fixture"
     fixture_path = Path(fixture) if Path(fixture).is_absolute() else (ctx.repo / fixture)
+    runner_def = compare_def.get("runner") or {}
+    fake_agent = str((ctx.repo / "experiments/rsi-005/scripts/fake_agent.sh").resolve())
+    chosen = {}
+    if runner_def.get("cli"):
+        cli = str(runner_def["cli"])
+        chosen["cli"] = cli if Path(cli).is_absolute() else str((ctx.repo / cli).resolve())
+    if runner_def.get("model"):
+        chosen["model"] = str(runner_def["model"])
+    if "budget_usd" in runner_def:
+        chosen["budget_usd"] = float(runner_def["budget_usd"])
+    if "timeout_s" in runner_def:
+        chosen["timeout_s"] = int(runner_def["timeout_s"])
     replacements = {
         "__PLAN_ID__": json.dumps(f"rsi005-{round_id}")[1:-1],
         "__HYPOTHESIS__": json.dumps(ctx.round_def["hypothesis"])[1:-1],
         "__FIXTURE__": json.dumps(str(fixture_path.resolve()))[1:-1],
-        "__FAKE_AGENT__": json.dumps(str((ctx.repo / "experiments/rsi-005/scripts/fake_agent.sh").resolve()))[1:-1],
+        "__FAKE_AGENT__": json.dumps(fake_agent)[1:-1],
         "__RUNS__": str(int(compare_def.get("runs", 2))),
         "__BASELINE_BIN__": json.dumps(base_build["binary"])[1:-1],
         "__CANDIDATE_BIN__": json.dumps(cand_build["binary"])[1:-1],
@@ -1468,6 +1512,19 @@ def _compare_once(ctx):
     plan = parse_json(template)
     if not isinstance(plan, dict):
         raise LoopError("generated compare plan is not valid JSON")
+    # The template keeps the stand-in's runner literally, so it stays the one-placeholder JSON that
+    # experiments/rsi-015/case.py reads as a frozen artefact. A round that names its own runner
+    # overrides it here, after the parse, rather than through placeholders of its own. Only the keys
+    # the round actually names are overridden: the template's own values still decide the rest, so
+    # editing them there is not silently ignored.
+    runner = plan.setdefault("runner", {})
+    runner.update(chosen)
+    _check_runner_caps(
+        str(runner.get("cli") or fake_agent),
+        fake_agent,
+        float(runner.get("budget_usd", 0.0)),
+        int(runner.get("timeout_s", 0)),
+    )
     write_json(plan_path, plan)
 
     started = time.monotonic()

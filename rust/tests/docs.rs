@@ -189,6 +189,11 @@ fn problems_in(span: &str, command: &CommandLine) -> Vec<String> {
             .copied()
             .find(|part| !current.actions.contains_key(*part));
         if let Some(unknown) = unknown {
+            // `harness playbook <name>` prints a page: the name a text gives has to be one that ships.
+            if depth == 1 && tokens[0] == "playbook" && alternatives.len() == 1 {
+                let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/playbooks").join(format!("{unknown}.md"));
+                return if page.is_file() { Vec::new() } else { vec![format!("no playbook '{unknown}' ships")] };
+            }
             return vec![format!(
                 "unknown {} '{}'",
                 if depth == 0 { "command" } else { "action" },
@@ -1021,6 +1026,9 @@ fn the_checker_itself_catches_a_wrong_command() {
         ["unknown action 'create'"]
     );
     assert_eq!(problems("harness finish"), ["unknown command 'finish'"]);
+    assert_eq!(problems("harness playbook testing"), Vec::<String>::new());
+    assert_eq!(problems("harness playbook astrology"), ["no playbook 'astrology' ships"]);
+    assert_eq!(problems("harness playbook share x --message y"), ["unknown option --message"]);
     assert_eq!(
         problems("harness done --message x"),
         ["unknown option --message"]

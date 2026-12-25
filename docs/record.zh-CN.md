@@ -18,7 +18,7 @@
 | `messages` | 归因到该任务的人类消息：`total`、`decision`、`feedback`（来自收件箱） |
 | `auth` | 该任务提交的授权请求：`requests`、`approvals`、`denials` |
 | `layer`、`areas` | 任务写明的层级，以及它改动了哪些领域的文件（`[[owners.area]]`）；没有就不写 |
-| `harness`、`knows` | 关闭时的 harness 版本，以及这位工程师当时有多少条教训和记忆 |
+| `harness`、`knows` | 关闭时的 harness 版本，以及这位工程师当时有多少条教训、记忆和自己的 playbook |
 
 日志只追加，这一行永不被改写。没有 closure 行的旧日志同样可用：`harness record` 会从任务留下的记录中，为每个 `task.state` done 行推导出一条 closure。
 

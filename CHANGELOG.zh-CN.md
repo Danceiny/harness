@@ -8,6 +8,13 @@
 
 ### Added
 
+- **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
+  10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、
+  `zcode-process-hook-argv`、`hooks-unadopted-directory-quiet`、`triage-task-needs-its-task`；留出：
+  `doctor-disabled-hooks-not-wired`），每个都经 `harness rsi seeds --verify` 验证旧版失败、修复通过。被淘汰的 3 个在
+  `rsi/gaps.json` 中记录原因。留出折现在包含一个独立问题，而不只是探索种子的变体，复验端轮换因此能换掉隐藏种子；留出**变体**仍要求
+  同一问题在探索中有种子。`harness rsi seeds --report` 以问题数报告样本规模，并说明有多少留出问题独立于探索
+  （→ [回放种子](rsi/README.md)）。
 - **Android app 预览版，需从源码构建。** `apps/android` 在手机上显示桌面 app 的内容，也能批准一次或拒绝。它直接连桌面 app，
   没有服务器，不需要账号，扫码配对。运行 `harness auth channel phone` 之后才有按钮，批准时要通过手机的锁屏验证。只在模拟器里
   运行过，没有在真手机上运行（→ [Android app](docs/android.zh-CN.md)）。
@@ -27,7 +34,7 @@
 - **harness 不再建议层级。** 0.2.8 会根据改动的文件推断。层级是思考的角度，应该由做事的人写明（→ [工程基本功](docs/fundamentals.zh-CN.md#层级是角度不是大小)）。
 - **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
 - **Agent 推送到 `main` 的提交必须验证过。** 项目写明了 `[gates] verify` 时，提交没有按原样验证通过、契约被放松，或命令没有写明提交号，钩子都会拒绝推送到受保护分支。`harness verify --publishable` 做检查并给出要运行的命令。你的批准不再能放行未验证的推送（→ [推送到受保护分支](docs/authorization.zh-CN.md#推送到受保护分支)）。**如果你依赖旧行为：** 用 `disable = ["shared-change.protected-push"]` 关闭这项检查，询问也会一起关闭。
-- **把教训传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回（→ [概念](docs/concepts.zh-CN.md#把教训传给别人)）。
+- **把一位工程师知道的传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回。记忆也一样：`harness memory share`、`shared`、`withdraw`，副本过期会指出来。`harness playbook add` 保存你自己的 playbook，和自带的放在一起；`harness playbook share` 把它传出去，并数它被打开过几次（→ [概念](docs/concepts.zh-CN.md#把知道的传给别人)）。
 - **归属和架构边界有人帮着声明，也不能悄悄拿掉（#186）。** `harness bootstrap --boundaries` 从你的 CODEOWNERS 起草归属，并为你已在用的架构工具起草检查项。带 `path`、`bad`、`good` 的项目检查是一条自证的规则：先在坏样例上失败、在好样例上通过，才算数。**如果你在用 `[[owners.area]]`：** 对照表的每一格现在都要填，删除或修改区域会先问你（→ [配置](docs/configuration.zh-CN.md)）。
 - **改动请求路径要写出调用链（#187）。** 改动了 `[core]` 路径下的代码，交接里就要有一张逐跳表格。完成标准会指出哪一跳有空格、哪些调用超出时限、哪几层重复重试；没有运行能证明的跳标为推断。`harness chain` 把表格画成依赖图，`harness chain --from <file.py>:<函数>` 从 Python 代码起草。**如果你的项目声明了 `[core]`：** 从下一个任务起生效，`[dod] disable = ["chain"]` 可关闭（→ [配置](docs/configuration.zh-CN.md)）。
 
@@ -52,6 +59,11 @@
   lane 的 worktree 里运行 `git status`，git 这时会短暂锁住那个 worktree 的 index 去更新它。worker 的 `git add` 或
   `git commit` 碰上这把锁就会失败，这一轮白做，lane 只好就同一个任务再跑一次 Agent，也就是多付一次钱。harness 只读的
   git 命令现在都不再拿这把锁，Agent 在你的工作目录里提交时也不会再因它失败。
+- **lane 在你查看它的那一刻结束，不会再报成中断。** `harness lane list` 和前台会话里报告 lane 的 hook，先读 lane 的记录，
+  再去找它的进程。lane 写下自己怎么结束的，就在进程退出之前，所以恰好在这两步之间结束的 lane 会读成
+  `interrupted — its process is gone`，它已经记下的结果——带着 Definition of Done 还缺什么的 `not done`，或者
+  `done`——就这么丢了。现在只有这一个判断，在落定之前会把记录再读一遍；其余判断仍然只看记录。进程真的一声不响走掉的
+  lane，仍然是 `interrupted`。
 - **盲测种子包不再把答案以 diff 的形式交出去（#16）。** `harness rsi seeds --blind` 会把一个起点正是另一个已入包任务修复提交的任务也放进同一个包，对比两个起点树就能拿到那个修复。现在这样的任务会被留下，命令行点名（包里只写数量），包的 manifest 也做泄漏检查。ZCode 回放种子的隐藏验收曾被改成跟随 main，结果在它自己的修复树上失败；现在重新检查接线本身，`--verify` 恢复 4/4。
 - **`harness rsi sample` 接受相对目录。** 以前 `harness rsi sample ./dir` 会在 `git init` 失败。
 - **会话简报重新保住结尾一行（#15）。** 简报后来又变长了（优先级阶梯、授权行里的审批、任务的优先级与用时），满任务的简报占满 2000 字符预算，最后一行 ``Method: … Done is `harness done`, never a sentence.`` 又是第一个被挤掉，和 RSI-000 修复前一样。现在这一行先占住自己的位置，挤不下时先去掉它上面的可选行。`[brief] max_chars` 默认改为 2400，满任务的交接、阶梯和结尾一行都放得下。**如果你依赖旧行为：** 在 `engineer.toml` 里设 `[brief] max_chars = 2000`。
@@ -94,6 +106,7 @@
 
 ### Changed
 
+- **复验判定现在必须有验证者留存的运行记录支撑（Refs #19 #21）。** 采用闸门过去信的是一个文件里的两个字符串：谁能写 `<dir>/reverify/report.json`，谁就能把自己写成验证者并写下 `accept`。`harness rsi reverify` 现在在每条记录下来的点运行上声明候选绑定（`rsi.candidate`、`rsi.base_sha`、`rsi.candidate_sha`、`rsi.diff_sha256`、`rsi.fold`、`rsi.arm`、`rsi.point`），并在 `coverage.points` 中携带该折的清单。`harness rsi adopt` 会对着**验证者本人**工程师主目录里的这些记录把判定重算一遍——主目录通过本机花名册找到，绝不通过报告里写的路径——除非 spec 所列的每个点都在每次重复的两个臂上由验证者关于本候选做出的完好记录测量过、其退出码与报告所印的结果一致、且这些结果加起来正是它声称的增益，否则一律拒绝。手写的 accept、证据 id 是编造的报告、只测了一半的折、从另一个候选拷来的报告，都会被逐一点名拒绝。这是一道门槛，不是信任锚：谁能写验证者的主目录，谁就仍然能在那里记录任何东西，而且复验与采用现在必须在同一台机器上进行。**如果你依赖旧行为：** 手写报告不再通过；请用 `harness rsi reverify` 产出，并在本机为验证者建一个自己的工程师（`harness engineer add <name>`）（→ [是什么撑住这份报告](docs/rsi-adapter.zh-CN.md#是什么撑住这份报告)）。
 - **RSI 源码候选只有经独立复验才能走到 owner 决策（Refs #21 #19）。** 以前 `harness rsi adopt <dir>` 只凭自身校验就为源码候选提交 owner 决策请示。现在，除非有一份复验报告 accept 了这个候选本身——`base_sha`、`candidate_sha` 和 diff 哈希完全一致，由候选作者之外的验证者产出（报告里的 `parties.author` / `parties.verifier`），且 `verdict.decision` 为 `accept`——否则一律拒绝。拒绝会点名它读的那份报告（缺失、过期、属于别的候选，或是 reject），并引用 reject 的理由与证据 id。`harness rsi reverify` 现在每次运行都演示一次回退并记入报告：没有恢复 base 树的演示，就是验证方读到的一条 reject 理由。**如果你依赖旧行为：** 用 `harness rsi adopt <dir> --reverify <report.json>` 传入验证方报告，或把它放在 `<dir>/reverify/report.json`；v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变（→ [采用闸门](docs/rsi-adapter.zh-CN.md#采用闸门rsi-011--rsi-004)）。
 
 - **只凭 agent 一句话，不再能关闭验收项。** `harness dod attest` 以前接受任何文字，写「看起来没问题」就够了。现在证据要指明任务开始后一次通过的运行（`E-…`），或人自己的消息（`M-…`），原话会引在记录里。**如果你依赖旧行为：** 只给 URL、文件或提交会被拒绝，做事的会话自己给自己做的 `dod review` 也不算；用 `harness prove -- <command>` 记录一次运行，或在你自己的终端里证明，那里写什么都可以。以前已证明的项仍然有效。

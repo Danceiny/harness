@@ -371,6 +371,9 @@ is a benefit of having run this way. The open macOS race of §3.6 is still open.
 - **`make install-test` on that same tree** — the installer run for real, in a home of its own, with the
   source builds: **26 of 26 ok, exit 0.** (`git push` lines in its output go to a bare repository inside the
   test's own sandbox, `$D/remote.git`.)
+- **`make verify` after the second merge of main**, on tree `a214a88` (commit `b32f99b`): **exit 0, 1,459 of
+  1,459 unit tests across 63 parts, 0 failed.** Four runs of the whole gate for one report, three of them
+  caused only by main moving — which is §1's "share that was not the task", paid here.
 - **Not verified here:** the macOS leg, which this container cannot run; the installer leg the owner reports
   running by hand on main (26 of 26), which appears nowhere in git or the API and is recorded on report only
   — the 26 of 26 above is this container's own run on this branch's merged tree, not that one; and every
@@ -391,7 +394,11 @@ shape exactly, on a fourteenth branch:
   passes, and both languages carry 4 entries. One data point, but it is the point §4.2 turns on — the cheap
   fix (a rule in CONTRIBUTING plus a test that names each duplicate) held on the first branch to meet a
   release after it landed, which argues against adding `changelog.d/` as well.
-- **The gate was re-run on the merged tree**, not quoted from before it: see below.
+- **Then main moved again**, to `d720aa6` (#319, #336, #339, #340), and **the same two files conflicted a
+  second time** — this time with no release between, so main's `[Unreleased]` held four entries and this
+  branch's line went on top of them. Two merges of main on this branch, two identical conflicts, nothing else
+  conflicting either time: the shape §1 measures across nine of thirteen branches, reproduced on this one.
+- **The gate was re-run on each merged tree**, not quoted from before it: see below.
 
 A second session reports that `sh tests/installer.sh` passed **26 of 26 on `6323f9d`**, and that main moved
 on while it ran. What this report can check is only the second half: `git rev-list 6323f9d..44e4074` is

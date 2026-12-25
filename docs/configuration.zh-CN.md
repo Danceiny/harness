@@ -368,6 +368,31 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
 
+### k8s 泳道桥接器
+
+泳道是一个打了 `harness.dev/lane=<名字>` 标签的命名空间，归属任务记在 `harness.dev/task=<任务 id>`。服务是一个
+Deployment：它的仓库取 `harness.dev/repo`（没有就用名字），提交取 Pod 模板上的 `harness.dev/commit`（没有就用镜像
+标签）。声明一次即可：
+
+```toml
+# .harness/providers/lane.toml
+name = "lane"
+command = "harness testbed serve k8s-lane --baseline staging --context staging"
+dimensions = ["code", "route"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`identify` 读的是从任务泳道发出的请求实际打到哪里：泳道里有这个 Deployment 就是它，否则是基线的，并标上
+`(baseline staging)`；发布没完成时标上 `(rolling out: …)`。`bound = "task"` 只绑定任务改过的仓库，七位及以上的
+缩写提交也算同一个提交；未提交的改动永远不会被部署，所以永远对不上。每次写入都是一个 JSON Patch，第一步先测
+对象的 `resourceVersion`：由 API Server 裁决，不管两个写入方在哪台机器上，总有一方拿到 `conflict`。
+
 ### 契约是接受，不只是阅读
 
 这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线或归属区域、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)

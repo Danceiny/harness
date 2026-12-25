@@ -137,6 +137,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness testbed unclaim` | Give a claim back |
 | `harness testbed act` | Drive a business scenario through a provider (asks first); each effect it reports holds the task |
 | `harness testbed compensate` | Undo one effect through its provider (asks first) |
+| `harness testbed serve` | Be a built-in bridge as a provider, for a manifest's `command`: `harness testbed serve k8s-lane --baseline staging` reads lanes with `kubectl` (`--context`, `--kubectl`), or a cluster snapshot file with `--cluster` |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 

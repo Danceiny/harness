@@ -230,6 +230,7 @@ testbed discover
 testbed identify	--instance --key
 testbed ledger	--task -t
 testbed list	
+testbed serve	--baseline --cluster --context --kubectl
 testbed unclaim	--task -t
 timeline	--import --match --since --skew --until --zone
 tool	

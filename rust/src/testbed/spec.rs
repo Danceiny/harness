@@ -190,13 +190,19 @@ impl Spec {
                     for (fact_key, fact) in fingerprint.range(prefix.to_string()..).take_while(|(k, _)| k.starts_with(prefix)) {
                         any = true;
                         let repo = fact_key.rsplit('.').next().unwrap_or(fact_key);
+                        // A repository the task did not change is not bound: any version shows the task.
                         let Some(head) = task.heads.get(repo) else {
-                            out.push(miss(fact_key, &wanted, format!("{} (no commit of this task for {repo})", fact.value)));
                             continue;
                         };
                         if !fact.is_read() {
                             out.push(miss(fact_key, head, declared(fact)));
-                        } else if &fact.value != head {
+                        } else if task.dirty.contains(repo) {
+                            out.push(miss(
+                                fact_key,
+                                head,
+                                format!("{} (the task has uncommitted changes in {repo}: no deployment runs them)", fact.value),
+                            ));
+                        } else if !same_commit(&fact.value, head) {
                             out.push(miss(fact_key, head, fact.value.clone()));
                         }
                     }
@@ -416,6 +422,12 @@ fn wanted_of(constraint: &Constraint, task_id: &str) -> String {
     }
 }
 
+/// A deployed commit names the task's when it is the full commit, or an abbreviation of it of at
+/// least seven hexadecimal digits (as image tags carry it).
+fn same_commit(found: &str, head: &str) -> bool {
+    found == head || (found.len() >= 7 && found.chars().all(|c| c.is_ascii_hexdigit()) && head.starts_with(found))
+}
+
 fn declared(fact: &Fact) -> String {
     format!("{} (declared, not read)", fact.value)
 }
@@ -505,7 +517,7 @@ mod tests {
     }
 
     fn task(heads: &[(&str, &str)]) -> TaskBinding {
-        TaskBinding { heads: heads.iter().map(|(r, c)| (r.to_string(), c.to_string())).collect() }
+        TaskBinding { heads: heads.iter().map(|(r, c)| (r.to_string(), c.to_string())).collect(), ..TaskBinding::default() }
     }
 
     const NOW: &str = "2026-12-25T13:00:00Z";
@@ -690,12 +702,31 @@ mod tests {
     }
 
     #[test]
-    fn bound_fails_on_a_repository_the_task_has_no_commit_for() {
+    fn bound_leaves_a_repository_the_task_did_not_change_free() {
         let s = spec(json!({ "code.*": { "bound": "task" } }));
-        assert_eq!(
-            found(&s, &prints(&[("code.billing", read("abc"))])),
-            ["code.billing: abc (no commit of this task for billing)"]
-        );
+        assert!(found(&s, &prints(&[("code.billing", read("abc"))])).is_empty());
+    }
+
+    #[test]
+    fn bound_takes_an_abbreviated_commit_as_an_image_tag_carries_it() {
+        let s = spec(json!({ "code.*": { "bound": "task" } }));
+        let head = "abc1234def5678";
+        let binding = task(&[("search", head)]);
+        let check = |value: &str| s.check(&prints(&[("code.search", read(value))]), &binding, "t42", &[], NOW);
+        assert!(check("abc1234").is_empty());
+        assert!(check(head).is_empty());
+        assert_eq!(check("abc12").len(), 1, "too short to name a commit");
+        assert_eq!(check("abc1234 (baseline staging)").len(), 1, "the baseline is not the task's lane");
+    }
+
+    #[test]
+    fn bound_fails_on_a_repository_with_uncommitted_changes() {
+        let s = spec(json!({ "code.*": { "bound": "task" } }));
+        let mut binding = task(&[("search", "abc1234")]);
+        binding.dirty.insert("search".to_string());
+        let missed = s.check(&prints(&[("code.search", read("abc1234"))]), &binding, "t42", &[], NOW);
+        assert_eq!(missed.len(), 1);
+        assert!(missed[0].found.contains("uncommitted changes in search"), "{}", missed[0]);
     }
 
     #[test]

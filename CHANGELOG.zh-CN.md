@@ -8,6 +8,7 @@
 
 ### Added
 
+- **k8s 泳道桥接器（Refs #316）。** `harness testbed serve k8s-lane` 是以 Kubernetes 命名空间为泳道的提供方（`harness.dev/lane`、`harness.dev/task`）：它读的是从任务泳道发出的请求实际打到哪里——泳道里的 Deployment，没有就是基线的——发布没完成的会单独标出；写入只通过先测 `resourceVersion` 的 JSON Patch，由 API Server 在任意机器上的写入方之间裁决。`bound = "task"` 现在绑定工作区里任务改过的每个仓库，接受七位及以上的缩写提交，未提交的改动永远对不上。清单的 `command` 可以带参数，其中的 `harness` 就是调用它的那个二进制。只对集群快照文件（`--cluster`）跑过，没有接过真实集群。
 - **可验证环境第一版（Refs #316）。** 项目的 `[[dod.item]]` 可以带 `[dod.item.env]`：按事实写约束（`equals`、`one_of`、`at_least_version`、`bound = "task"`、带新鲜度的 `at_least`、`isolate = "task"`、`claim = true`、`within_s` 加 `until`），由 `read` 命令和 `provider` 读出。提供方是在 `.harness/providers/<名字>.toml` 里声明、通过标准输入输出说带版本 JSON 协议的可执行文件。运行前先读取并核对事实，不符就不运行；不加任何锁：运行后再读一次，运行期间有值变了，这次运行作废。`one_of` 每格跑一次。观测窗口通过提供方读取，"还没生效"和"失败"分开。规格、指纹、校验和窗口都封印进证据。`harness testbed` 能列出提供方、识别实例、跑一致性测试（L0–L4），并在授权下认领、操作和补偿；有未撤销的副作用或未退回的认领，任务不能关闭。改 `env` 或 `provider` 要等人同意。用本地命令和一个模拟提供方测试过，还没有接过真实的泳道、配置中心、设备农场或供应商沙箱（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
 - **OTA 与 IM 验证环境的需求页（Refs #316）。** H8 列出这两类产品难以验证的原因（预言机在供应商、数据是活的、真实订单不可逆、泳道里的十个服务、多方多端、旧客户端、外部推送、规模），并给每一条写明由环境的哪个维度回答、桥接哪个系统、怎么证明运行打到了目标。方案提出：提供方是说带版本 JSON 协议的可执行文件；先按任务隔离、再乐观校验，不加锁（其他机器上的开发者看不见本机锁）；指纹封印进记录。只有这一页，目标方案还没有实现（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
 - **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选

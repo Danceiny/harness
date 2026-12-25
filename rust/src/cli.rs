@@ -2397,6 +2397,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![task_opt()],
             vec![text("provider", ""), text("effect", "")],
         );
+        entry(
+            &mut all,
+            "testbed serve",
+            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane).",
+            false,
+            vec![
+                opt("baseline", "the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
+                opt("context", "the kubectl context").with_value_name("NAME"),
+                opt("kubectl", "the kubectl program (default kubectl)").with_value_name("PROGRAM"),
+                opt("cluster", "read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+            ],
+            vec![text("bridge", "")],
+        );
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3401,7 +3414,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
-  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate — verifiable environments
+  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate · serve — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   hypothesis   what may have caused it: list · add · confirm · refute

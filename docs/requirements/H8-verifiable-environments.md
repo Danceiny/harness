@@ -315,6 +315,8 @@ A provider states the level its conformance run reached, not the level it claims
 | A cited run checked against what an item wants | [claims.rs](../../rust/src/claims.rs) | `not_about` |
 | Changing what an item must run on, or how it is read, is a weakening | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | Finding environments the repository holds | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`, `render_environments` |
+| The k8s lane bridge: lanes as namespaces, services as Deployments, writes as JSON Patches that test `resourceVersion`, a cluster snapshot | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`, `Kube`, `Kubectl`, `Snapshot` |
+| A built-in bridge run as a provider; a manifest command with arguments | [commands/testbed.rs](../../rust/src/commands/testbed.rs), [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`, `program_of` |
 | An existing bridge to an outside executable | [loopx.rs](../../rust/src/bridge/loopx.rs) | `executable`, `version`, `status_pull` |
 
 ### What is left
@@ -322,9 +324,11 @@ A provider states the level its conformance run reached, not the level it claims
 1. **One path for `on` and `read`.** A project item with `env` or `provider` takes the new path; one with only
    `on` and `read` still takes `command_on`. Done when `command_on` is gone and every existing test and golden
    case passes unchanged.
-2. **Two reference bridges: local compose and a k8s lane.** Done when the OTA version vector is bound to a task's
-   commits in a lane and a service at another commit stops the run. That reproduces row 8 of the case and
-   catches it. Today `bound = "task"` is checked against the repository heads of this checkout only.
+2. **The local compose bridge, and the k8s lane bridge on a real cluster.** The k8s lane bridge exists
+   (`harness testbed serve k8s-lane`): `bound = "task"` binds every repository of the workspace the task changed,
+   a lane at another commit, or a service the lane leaves to the baseline, stops the run, and a lane that is not
+   the task's fails `isolate`. It has been run against a cluster snapshot file only. Done when it reaches L3 against
+   a real lane, and the compose bridge does the same for a laptop.
 3. **Parties.** Claiming a set of resources all or nothing: claiming two of three devices unclaims both. Today
    `harness testbed claim` claims one resource at a time.
 4. **Compensation driven by the item.** `act` and `compensate` exist as commands under authorization, and an open
@@ -378,10 +382,15 @@ fake provider in `rust/tests/fixtures/testbed`, it shows that:
 - a `one_of` spec runs per cell and names the cell that failed;
 - a window observed through the provider is recorded with its samples;
 - a task with an open effect in its ledger cannot close, and a corrupt ledger fails rather than passes;
-- the fake provider reaches L4, and each deliberately broken variant stops at the level it breaks.
+- the fake provider reaches L4, and each deliberately broken variant stops at the level it breaks;
+- through the real binary and the k8s lane bridge, on a cluster snapshot: a check bound to the task passes when
+  the task's lane runs its commit, is not run once the task commits again, and fails on a lane owned by another
+  task; the bridge reaches L3 and leaves the snapshot as it found it. Its own tests show a write at a moved
+  `resourceVersion` refused as a conflict, one claim winning with a token that only grows, and an undo over
+  someone else's change refused.
 
-No lane, config centre, supplier sandbox, device farm or push channel has been connected, and no provider other
-than the fake has been run against the conformance kit.
+No real cluster, config centre, supplier sandbox, device farm or push channel has been connected: `kubectl` is
+called by the bridge but was not run here.
 
 ### What this cannot show
 

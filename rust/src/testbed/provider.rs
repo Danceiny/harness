@@ -20,7 +20,7 @@
 //! (or `observe`) with no `keys` asks for every fact the provider reads: the conformance kit relies on
 //! it to learn the keys it then asks for by name.
 use std::collections::BTreeMap;
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -175,12 +175,8 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
     let mut line = serde_json::to_string(&request).expect("a request is always JSON");
     line.push('\n');
 
-    let beside = manifest.path.parent().map(|dir| dir.join(&manifest.command));
-    let program = match beside {
-        Some(path) if path.is_file() => path,
-        _ => PathBuf::from(&manifest.command),
-    };
-    let mut child = spawn(&program).map_err(|error| {
+    let (program, words) = program_of(manifest);
+    let mut child = spawn(&program, &words).map_err(|error| {
         HarnessError::new(format!("provider {name}, {what}: cannot run `{}`: {error}", program.display()))
     })?;
     let mut stdin = child.stdin.take().expect("stdin is piped");
@@ -237,12 +233,33 @@ fn listed(manifest: &Manifest) -> String {
     }
 }
 
+/// The program a manifest's `command` names, and its arguments: the command is split at white space.
+/// The first word is a file beside the manifest when there is one, else a program on PATH; `harness`
+/// is this program when it is the harness binary, so a built-in bridge
+/// (`harness testbed serve k8s-lane …`) runs the same version that calls it.
+fn program_of(manifest: &Manifest) -> (PathBuf, Vec<String>) {
+    let mut words = manifest.command.split_whitespace().map(str::to_string);
+    let first = words.next().unwrap_or_default();
+    let rest: Vec<String> = words.collect();
+    let beside = manifest.path.parent().map(|dir| dir.join(&first));
+    let program = match beside {
+        Some(path) if path.is_file() => path,
+        _ if first == "harness" => std::env::current_exe()
+            .ok()
+            .filter(|exe| exe.file_name().is_some_and(|name| name == "harness"))
+            .unwrap_or_else(|| PathBuf::from(&first)),
+        _ => PathBuf::from(&first),
+    };
+    (program, rest)
+}
+
 /// Start the provider. A file just written may be "text file busy" for a moment (another thread of
 /// this process forked while it was open); it is tried again for a little while.
-fn spawn(program: &Path) -> std::io::Result<std::process::Child> {
+fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child> {
     let mut attempts = 0;
     loop {
         let started = Command::new(program)
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

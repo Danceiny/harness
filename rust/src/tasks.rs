@@ -4353,7 +4353,7 @@ impl<'a> Evaluation<'a> {
         }
         let ledger = crate::testbed::ledger::Ledger::load(&task_dir(&self.task.id))?;
         let claimed = ledger.claimed_keys();
-        let binding = run::binding(&project.root);
+        let binding = run::binding(&project.root, &self.task.baselines);
         let sources = run::Sources { root: &project.root, reads, provider: manifest.as_ref(), task: &self.task.id };
         let keys = spec.keys_to_read();
         let cells = spec.expand();

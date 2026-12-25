@@ -295,14 +295,18 @@ run = "sh e2e/book_with_addon.sh"
 | 拿检查项的要求核对被引用的运行 | [claims.rs](../../rust/src/claims.rs) | `not_about` |
 | 改检查项要求的被测对象或读法，算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | 找出仓库里已有的环境 | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`render_environments` |
+| k8s 泳道桥接器：泳道是命名空间，服务是 Deployment，写入是先测 `resourceVersion` 的 JSON Patch，另有集群快照 | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`、`Kube`、`Kubectl`、`Snapshot` |
+| 作为提供方运行的内置桥接器；带参数的清单命令 | [commands/testbed.rs](../../rust/src/commands/testbed.rs)、[testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`、`program_of` |
 | 一个已有的、对接外部可执行文件的桥 | [loopx.rs](../../rust/src/bridge/loopx.rs) | `executable`、`version`、`status_pull` |
 
 ### 剩余工作
 
 1. **`on` 和 `read` 合成一条路径。** 带 `env` 或 `provider` 的项目检查项走新路径；只有 `on` 和 `read` 的仍走
    `command_on`。完成标准：`command_on` 删除，所有现有测试和 golden 用例不改一字照样通过。
-2. **两个参考桥接器：本地 compose 和 k8s 泳道。** 完成标准：在泳道里，OTA 的版本向量绑定到任务提交；有一个服务
-   跑的是别的提交时，运行被拦下。这就是复现并拦住案例第 8 行。今天 `bound = "task"` 只核对本检出里各仓库的 head。
+2. **本地 compose 桥接器，以及 k8s 泳道桥接器接真实集群。** k8s 泳道桥接器已经有了（`harness testbed serve k8s-lane`）：
+   `bound = "task"` 绑定工作区里任务改过的每个仓库；泳道跑的是别的提交，或者某个服务泳道没部署、落到了基线，
+   运行都会被拦下；不属于本任务的泳道过不了 `isolate`。它只对集群快照文件跑过。完成标准：对真实泳道达到 L3，
+   compose 桥接器在笔记本上做到同样的事。
 3. **参与方。** 一组资源要么全认领、要么全不认领：三台设备只认领到两台时，两台都退回。今天
    `harness testbed claim` 一次只认领一个资源。
 4. **由检查项驱动补偿。** `act` 和 `compensate` 已经是需要授权的命令，未撤销的副作用会挡住任务关闭；但检查项
@@ -353,9 +357,12 @@ run = "sh e2e/book_with_addon.sh"
 - `one_of` 规格每格跑一次，并写明失败的是哪一格；
 - 通过提供方观测的窗口连同采样一起记录；
 - 账本里有未撤销副作用的任务不能关闭；账本损坏时判失败，而不是判通过；
-- 模拟提供方达到 L4，每个故意写坏的变体都停在它坏掉的那一级。
+- 模拟提供方达到 L4，每个故意写坏的变体都停在它坏掉的那一级；
+- 通过真实二进制和 k8s 泳道桥接器、在集群快照上：任务泳道跑的是任务的提交时，绑定任务的检查通过；任务再提交一次后
+  不运行；泳道属于别的任务时失败；桥接器达到 L3，并把快照恢复原样。它自己的测试还证明：在已经变了的
+  `resourceVersion` 上写入会被当作冲突拒绝；同一资源只有一次认领成功，令牌只增不减；覆盖别人改动的撤销会被拒绝。
 
-还没有接过任何泳道、配置中心、供应商沙箱、设备农场或推送通道，除模拟提供方外，也没有别的提供方跑过一致性测试。
+还没有接过任何真实集群、配置中心、供应商沙箱、设备农场或推送通道：桥接器会调用 `kubectl`，但这里没有运行过。
 
 ### 说明不了什么
 

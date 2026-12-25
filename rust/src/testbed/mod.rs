@@ -69,11 +69,14 @@ impl Fact {
 /// Every fact read for one instance, by key.
 pub type Fingerprint = BTreeMap<String, Fact>;
 
-/// What the task under way gives a spec to bind to: the commit of each repository it works in,
-/// `repository name → full commit`.
+/// What the task under way gives a spec to bind to: the commit of each repository it changed,
+/// `repository name → full commit`. A repository the task did not change is not bound: whatever
+/// version runs it shows the task as well as any. One with uncommitted changes is in `dirty`: no
+/// deployment can run what is not committed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskBinding {
     pub heads: BTreeMap<String, String>,
+    pub dirty: std::collections::BTreeSet<String>,
 }
 
 /// What a run on a verifiable environment adds to its evidence, sealed with the rest of the record.

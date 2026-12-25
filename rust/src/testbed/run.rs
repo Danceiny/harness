@@ -83,16 +83,33 @@ pub fn identify(sources: &Sources, keys: &[String], cell: &BTreeMap<String, Stri
     Ok(out)
 }
 
-/// What the task under way gives `bound = "task"`: the commit of the repository at `root`, under the
-/// name of its directory. Other repositories of a workspace are not bound yet.
-pub fn binding(root: &Path) -> TaskBinding {
-    let mut heads = BTreeMap::new();
-    let head = util::git_head(root);
-    if !head.is_empty() {
-        let name = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        heads.insert(name, head);
+/// What the task under way gives `bound = "task"`: every repository under `root` the task changed
+/// since its `baselines` (a new commit, or uncommitted changes), by the name of its directory. A task
+/// with no baseline binds the repository at `root`, as if it had changed it.
+pub fn binding(root: &Path, baselines: &[crate::tasks::Baseline]) -> TaskBinding {
+    let mut out = TaskBinding::default();
+    let name_of = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut places: Vec<(std::path::PathBuf, Option<&str>)> =
+        baselines.iter().map(|baseline| (root.join(&baseline.path), Some(baseline.head.as_str()))).collect();
+    if places.is_empty() {
+        places.push((root.to_path_buf(), None));
     }
-    TaskBinding { heads }
+    for (path, began) in places {
+        let head = util::git_head(&path);
+        if head.is_empty() {
+            continue;
+        }
+        let dirty = util::git_status(&path).is_none_or(|entries| !entries.is_empty());
+        let changed = began.is_none_or(|began| began != head);
+        let name = name_of(&path);
+        if dirty {
+            out.dirty.insert(name.clone());
+        }
+        if changed || dirty {
+            out.heads.insert(name, head);
+        }
+    }
+    out
 }
 
 /// The environment a matrix cell's command runs with: `HARNESS_TESTBED_<KEY>=value`, the key upper

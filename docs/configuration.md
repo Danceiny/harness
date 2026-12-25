@@ -405,6 +405,32 @@ first. → [Priority ladder and severity](concepts.md#task)
 again) and a `run` (commands), one or a list each. A level missing either is not declared.
 → [Verify as deeply as the change is risky](concepts.md#project)
 
+### The k8s lane bridge
+
+A lane is a namespace labelled `harness.dev/lane=<name>`, owned by the task in `harness.dev/task=<task id>`. A
+service is a Deployment: its repository is `harness.dev/repo` (else its name), its commit the pod template's
+`harness.dev/commit` (else its image tag). Declare it once:
+
+```toml
+# .harness/providers/lane.toml
+name = "lane"
+command = "harness testbed serve k8s-lane --baseline staging --context staging"
+dimensions = ["code", "route"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`identify` reads what a request from the task's lane reaches: the lane's Deployment, else the baseline's, marked
+`(baseline staging)`, and `(rolling out: …)` while a rollout is not complete. `bound = "task"` binds only the
+repositories the task changed, an abbreviated commit of seven or more digits counting as the commit; uncommitted
+changes are never deployed, so they never match. Every write is a JSON Patch whose first operation tests the
+object's `resourceVersion`: the API server is the arbiter, and of two writers on any machines one gets `conflict`.
+
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it

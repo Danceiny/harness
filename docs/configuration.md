@@ -33,9 +33,9 @@ level = ""                   # display shorthand (e.g. P5); structured grade bel
 language = ""                # language for reports to people; empty follows the person
 bio = ""                     # one line on how this engineer works
 
-[engineer.grade]             # normative layer; ladder tops at P9 (platform)
-layer = ""                   # entry | task | module | system | cross_org | platform
-label = ""                   # P5 … P9
+[engineer.grade]             # normative layer; ladder tops at P10 (company)
+layer = ""                   # entry | task | module | system | cross_org | platform | company
+label = ""                   # P5 … P10
 
 # Channel grades by problem-domain × stack (optional)
 # [[profiles]]
@@ -189,6 +189,7 @@ time_limit = "2h"
 # --- operations: yours, and where the organization's are ----------------------------------------
 [org]
 tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+providers = "~/org-pack/providers" # testbed bridges registered once for everyone; by default providers/ beside tools when tools names a directory
 
 [tools.vpn-up]
 run = "sudo wg-quick up office"
@@ -305,6 +306,17 @@ read = { "data.rows" = "sh e2e/count_rates.sh" }
 "ext.supplier" = { equals = "sandbox" }
 "client.app" = { one_of = ["oldest-supported", "latest"] }   # one run per cell: $HARNESS_TESTBED_CLIENT_APP
 "observe.order" = { within_s = 300, until = "addon present" }
+
+# What a check does to its environment around the run (H8): all through the provider, each operation
+# authorized first, and everything given back and undone afterwards, whether the run passed or not.
+[[dod.item]]
+id = "delivered-everywhere"
+text = "A message reaches the oldest and the newest client"
+run = "sh e2e/delivery.sh"
+provider = "devices"
+claim = ["phone-old", "phone-new", "tablet"]          # all of them, or none: two of three are given back
+prepare = { "config.push" = "sandbox" }               # set before the run, put back after
+act = { send = "hello" }                              # a real action once the environment is checked
 # A check that must never be cached: it talks to the network, needs secrets or changed API endpoints, or has side effects.
 [[dod.item]]
 id = "smoke"
@@ -388,7 +400,8 @@ task = "P5"
 module = "P6"
 cross_module = "P7"
 cross_org = "P8"
-platform = "P9"              # formal top of the ladder
+platform = "P9"
+company = "P10"              # formal top of the ladder
 
 [org.ladder.aliases]         # ByteDance comparison column — not official
 task = "1-2"
@@ -396,6 +409,7 @@ module = "2-1"
 cross_module = "2-2"
 cross_org = "3-1"
 platform = "3-2"
+company = "4-1"
 
 # Separate git repo of org packs — see docs/data-organization.md
 [packs]
@@ -493,6 +507,62 @@ compensate = "shared-change"
 repositories the task changed, an abbreviated commit of seven or more digits counting as the commit; uncommitted
 changes are never deployed, so they never match. Every write is a JSON Patch whose first operation tests the
 object's `resourceVersion`: the API server is the arbiter, and of two writers on any machines one gets `conflict`.
+A task id longer than a label value may be (63 characters, as a forked task's is) is labelled by its digest and
+written whole in the annotation `harness.dev/task`. `prepare` and `compensate` of `code.<repo>` wait for the rollout,
+up to half the provider's `timeout_s`.
+
+To try it against a real API server without a cluster,
+[k8s-real.sh](../rust/tests/fixtures/testbed/k8s-real.sh) downloads etcd, `kube-apiserver`,
+`kube-controller-manager` and `kubectl` into a directory, starts them on this machine, seeds a baseline and two
+lanes, and writes a kubeconfig and a manifest there:
+
+```sh
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s       # prints the kubeconfig and the manifest
+cp /tmp/k8s/lane.toml .harness/providers/lane.toml
+KUBECONFIG=/tmp/k8s/kubeconfig harness testbed conform lane
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s stop
+```
+
+There is no kubelet: no pod ever runs, so its Deployments have `replicas: 0`, whose rollout the controller manager
+completes. On a cluster with nodes, `conform` sets the first service of the first lane to `conformance-target`:
+give that service its commit in the pod template's `harness.dev/commit`, so the rollout restarts an image that
+exists. Written in the image tag, it asks for an image that does not, and stays `rolling out`.
+
+### The compose bridge
+
+The laptop counterpart of the k8s lane bridge. An instance is a docker compose project, as
+`docker compose ls --all` lists it; the task that owns it is the label `harness.dev/task=<task id>` on its services
+(a project name is lower case, a task id is not, so the name cannot carry it). A service's repository is the label
+`harness.dev/repo` (else the service's name), its commit the label `harness.dev/commit` (else its image tag):
+
+```toml
+# .harness/providers/compose.toml
+name = "compose"
+command = "harness testbed serve compose"
+dimensions = ["code", "route", "config"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "the owner of this machine"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`route.lane` is the project's name, with `(task <id>)` when a task owns it. `code.<repo>` reads `not running (exited)`
+for a service whose containers are not running, never the commit it ran last. `config.<service>.<VAR>` is the
+environment value the container runs with, read only when the key is named exactly: an environment holds secrets,
+and `config.*` reads none. A fact's version is each container's id and start time, which only recreating or
+restarting it changes. `prepare` sets `code.<repo>` (the image tag or the label) or `config.<service>.<VAR>` by
+writing an override file and running `docker compose up -d --no-deps <service>`; its undo effect carries what to
+restore, and an undo over a value that moved since is refused as `conflict`. Docker has no compare-and-set, so every
+write takes the project's lock (a directory made with `mkdir`), reads the versions inside it, then writes: of two
+sessions on the laptop, one gets `conflict`, and a `docker compose up` run by hand in between is not seen. Claims are
+a file beside the override, with a fencing token that only grows. All of it lives in `.harness-compose/<project>/`
+under `--project-dir`, else under the compose project's own directory: add `.harness-compose/` to `.gitignore`. A
+daemon that does not answer is `unavailable`; a socket this user may not open is `needs_human`, from the owner of
+this machine. `--docker` names the program, and `--snapshot <file>` reads and writes a JSON file shaped like
+`docker compose ls` and `docker inspect` instead of docker, for trying a spec.
 
 ### The contract is accepted, not just read
 

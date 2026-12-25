@@ -18,14 +18,15 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `measured` | when code changed and the title promises something faster or cheaper, or the handoff gives a gain in numbers | [one benchmark run before and after](#a-claim-of-speed), or `## Measurements` in the handoff |
 | `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
 | `reviewed` | from `system` (P7) up; on any layer for weighty changes and for a path in `[risk.high]` | another agent session, or the human, read the change |
-| `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
+| `debt` | when the change adds a `TODO`, `FIXME`, `HACK`, `XXX` or `TEMPORARY(` that names no open task of yours and no issue | the marker names one, or is gone |
+| `repaid` | on a task made by `harness task debt` | [a commit took its marker out](#something-left-for-later), or `## Repaid` in the handoff |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files, or is [a release](#a-release) | `## Rollback` in the handoff |
 | `rollout` | from `system` (P7) up; on any layer for [a release](#a-release) | `## Rollout` in the handoff: version, steps, what goes first, who is told |
-| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, or `## Decisions` in the handoff |
+| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, a [bet](#judgement) on the task, or `## Decisions` in the handoff |
 | `observed` | from `system` (P7) up; on any layer for [a release](#a-release) | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
-| `adoption` | `platform` (P9) | `## Adoption` in the handoff |
-| `worth` | `platform` (P9) | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
+| `adoption` | from `platform` (P9) up | `## Adoption` in the handoff |
+| `worth` | from `platform` (P9) up | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
 | `parts` | when the task was [split into parts](#splitting-work) | every acceptance item is carried, checked or signed, and every part is done |
 | `accepted` | only for [`field`](#what-you-work-as) | `## Acceptance` in the handoff: who confirmed which version, where and when |
 | `versions` | only for [`device`](#what-you-work-as) | `## Versions` in the handoff: what was tried together, and what was not |
@@ -183,8 +184,23 @@ does not read comments from GitHub itself. Editing the code after the review ask
 harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
 ```
 
-This makes a task with a date. Put its id in the comment, `TODO(T-…)`. The task closes only when the id is gone from
-the code. Markers that were there before are left alone.
+This makes a task with a date. Put its id in the comment, `TODO(T-…)`. A new marker has to name an open task of yours, or
+an issue. Markers that were there before are left alone.
+
+```sh
+harness task debt                                                # what is left here, when it is due, where it is
+harness task debt "Drop the old column" --cost "two writes per order" --when "./scripts/old-readers-gone.sh"
+harness task due 20d -t T-20260301-debt-retry --why "the release comes first"
+```
+
+- **Due.** On its date it moves up the board and the brief names it. With `--when`, also as soon as that command passes.
+  The command runs with `harness dod check` and `harness done`, at most once an hour, and on `harness task debt --check`.
+  Reading the board runs nothing.
+- **Put off.** A later date needs `--why`. The second time the human decides: `--said M-…`. The first date and the count stay
+  on record.
+- **Paid back.** The task closes when a commit took the marker out and its acceptance is met. A marker that moved to another
+  file, or went with its file, is listed as `look again`. When git cannot show the end of it, say what happened under
+  `## Repaid` in the handoff.
 
 ## Going out
 
@@ -237,7 +253,7 @@ before you need it.
 
 `--gaps` holds the record against a layer, by default the one above what you own. It names each kind of experience
 that is on record, with the latest tasks, and each that is not. It gives no score and no percentage. Not on record can
-mean done and not written down.
+mean done and not written down. P10 (`company`) shows little there: whether a direction was right comes out years later.
 
 - It reads your own tasks in your own home. There is no option for somebody else's, and nothing sends it anywhere.
   Whoever can read your files can still read the record.
@@ -308,6 +324,106 @@ no people and sends nothing. Whoever can read your files can still read it. Task
 happened, not why. The record cannot tell a date you chose from one you were given, nor your work from an agent's.
 `harness playbook estimating` is the method: a range instead of one number, a promise apart from an estimate, and how to
 say that a date is at risk.
+
+## Judgement
+
+```sh
+harness judge                        # before you start: is it worth it, what may it cost, who decides
+harness judge test                   # one fork on the way
+harness judge option --layer P8      # the same work from another height
+```
+
+Most of an engineer's judgement is not one big decision. It is the everyday forks of the work:
+
+| Fork | What it is about |
+|---|---|
+| `worth` | Is it worth doing, and from which height? |
+| `budget` | What may it cost, in time, money and people's attention? |
+| `who` | Who decides, and who has to know? |
+| `option` | Which way, and what carries that choice? |
+| `test` | Where is it likely to be wrong, and what would show it? |
+| `turn` | Go on, take another way, or stop? |
+
+At each fork `harness judge` prints one question, the one that fits the title and goal of the work, with where to look and
+what a good answer looks like. It gives no verdict and no score, and nothing refuses to go on without an answer.
+
+The situation is found by the words of the title and goal, and those often miss. So the page also lists the other
+situations it knows at that fork, and whoever reads it names the right one: `harness judge option --scene contract`.
+
+**The layer changes the question, not the size of the work.** Take an import that failed twice this month because of one
+bad row. Seen from P5, the question is which row broke it, and which test fails without the fix. Seen from P7, it is why one
+bad row can stop a whole night's work, and who notices before the customer does. The change may be the same ten lines; what
+is looked at, and what comes after them, is not. The page uses the task's layer (`harness task edit --layer`), and
+harness never suggests one.
+
+**What is already known** stands under the question as `Known:`, at most three lines, each with its source: the words it
+was asked for in, how work like it ended and how long it took, whose files it touches, who has not answered yet, a decision
+on record, files that were repaired often, runs that failed in a row. Where there is nothing, nothing is said. Work is taken
+for alike by the words of its title, so some is missed and some may be beside the point. Git gets half a second for the
+whole page, and what it could not tell in that time is left out.
+
+### Taking a call
+
+```sh
+harness judge take option "One queue for all customers" --why "the largest one sends 40 a minute"
+harness judge take option "One queue per customer" --why "two contracts promise it" --from M-4
+```
+
+A call is what is done and the fact it rests on, kept beside the task. From an agent it is a proposal. With `--from` and the
+human's own message, or in the human's own terminal, it is the human's, and that one stands whatever an agent proposes later.
+Nothing is edited: when the human chose something else, both stay, and `harness judge` on the next work like it shows what
+was proposed, what the human chose, and why. This difference is what teaches the next proposal. The message is quoted, so
+anybody can see whether it says that.
+
+`harness task new` names `harness judge` in one line from P6 up. A smaller task gets that line only when the human changed a
+call on work like it, or such work was called off or had to be repaired. A call is no item of the Definition of Done, and
+one on `option` does not meet `decided`.
+
+### A budget that speaks
+
+```sh
+harness judge take budget "Two days" --why "ten people use the export" --stop-at 2d
+harness judge turn
+```
+
+`--stop-at` is the point at which to think again. When it is past and the task is still open, the session brief says so in
+one line, once. `harness judge turn` then shows what the budget was taken for, next to what has happened since. Going on is a
+fine answer, but it takes a new call with its reason, and the old one stays in sight. If the human set the budget, only their
+new word moves it.
+
+It is not one of the other limits. The task's date (`--due`) is what others count on, and sets the
+[mode of the clock](concepts.md#the-clock). The [reward indicators](economics.md#landed-evaluation) look at a task's time and decision
+messages from outside. A [round budget](economics.md#round-budgets-reserve-settle-reconcile-a3-accounting) caps tokens and
+refuses the next call. This one is what you thought the problem was worth, and it refuses nothing.
+
+### Bets, the last step
+
+```sh
+harness bet add "Keep the queue in Postgres" --over "Kafka" --expect "the lag stays under a second" --in 30d
+harness bet list
+harness bet settle B-1 --missed --saw "4 s at the month's end"
+```
+
+For the few choices that are hard to take back, a call is not enough: whether it was right is not a check that passes. What
+harness can do is hold the choice against what came of it. Before you know, you write down what you chose, what lost, what you expect to see and when to look. On that
+day the session brief says so in one line, and the outcome is put beside the expectation. Choosing not to do something is a
+choice too.
+
+- The expectation cannot be edited, and the first outcome stands. What you learned since is a new bet.
+- That it held is said on its day or later. An agent has to name a run that passed after the bet was made or the human's own
+  message; the human says it in their own terminal. A miss, or that nobody can tell, can be said at any time by anybody.
+- A bet also says whose call it was: an agent's, or the human's with the message it was made in (`--from M-4`).
+
+An earlier call comes back when it is useful: a new bet or a new task on something like it gets one line with what was
+expected then and what was seen, a miss first. `harness growth` and `harness retro -t` show the bets of their time or task.
+
+Nobody has to bet. A bet on the task meets `decided`, since it holds the choice and what lost. From P7 up, `harness done` asks
+once how you will know that the decision was right, if no bet says so. A few a month are enough, for what is hard to take back.
+
+What it cannot tell: whether the expectation was worth having, or whether a good end was skill or luck. The page shows pairs
+and counts, no rate and no score. Two choices are taken for alike by the words they share, so some are missed and one may
+be beside the point. The bets are in your own home, and nothing sends them. `harness playbook judgement` is the method, with what
+each layer asks.
 
 ## Upkeep
 

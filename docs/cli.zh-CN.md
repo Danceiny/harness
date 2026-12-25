@@ -53,14 +53,14 @@ harness [-C <dir>] <command> [<args>]
 | `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式（→ [会话简报](concepts.zh-CN.md#会话简报)） |
 | `harness board` | 所有打开的任务及其理由：先是正在发生的损害，再是人说过的顺序，然后按 severity 和优先级；`--team` 加上本机所有工程师，只读；`--json` 输出[供其他程序读取的快照](#供其他程序读取的-json) |
 | `harness incident` | 用一个事实新建事故并请人宣布；不带参数时显示当前生效的事故和已准备的步骤 → [工程基本功](fundamentals.zh-CN.md#事故期间) |
-| `harness task debt` | 把留到以后的事建成有期限、有代价说明的任务；代码里的标记消失后才能关闭 → [工程基本功](fundamentals.zh-CN.md#留到以后的事) |
+| `harness task debt` | 把留到以后的事建成有期限、有代价说明的任务；有提交去掉代码里的标记后才能关闭。不带内容时，列出这里欠下的事 → [工程基本功](fundamentals.zh-CN.md#留到以后的事) |
 | `harness task improve` | 把以后要改进的做法建成有期限的任务 → [工程基本功](fundamentals.zh-CN.md#复盘) |
 | `harness task needs` | 写明一个任务要等另一个完成；`--drop` 取消 |
 | `harness task plan` | 拆解后的任务：谁承接什么、什么决定日期、哪里有风险；`--all` 汇总所有未关闭任务里需要你处理的 → [工程基本功](fundamentals.zh-CN.md#拆解) |
 | `harness task rollout` | 用一页说明这次发什么、还缺什么 → [工程基本功](fundamentals.zh-CN.md#上线之前) |
 | `harness task watch` | 留下一个任务，到期提醒查看上线效果 |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
-| `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--layer <task\|module\|system\|cross_org\|platform>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
+| `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
 | `harness task list` | 按优先级列出任务 |
 | `harness task show` | 显示一个任务 |
 | `harness task card` | 一页需求卡：范围、验收项、决定、未决疑问、变更，以及还没人说清的内容 |
@@ -70,7 +70,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值。高于阶梯最低级的任务还必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么只有人能推进>"` |
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外 |
-| `harness task due` | 设置或清除截止时间 |
+| `harness task due` | 设置或清除截止时间。把留到以后的事再往后推，要写 `--why` |
 | `harness task edit` | 修改标题、目标、紧急度、重要度、各自的理由（`--why-urgent`、`--why-important`）、损害状态（`--harm now\|possible\|none`）、层级或 severity（`--severity <class> --severity-evidence "<事实>"`；`--severity none` 清除） |
 | `harness task order` | 把人自己定的顺序放上看板：依次写任务 id；`--from M-n` 写明是哪条消息（Agent 必须写），`--clear` 取消 |
 | `harness task depth` | 单个任务按 `light`、`full` 或 `deep` 验证，不受项目风险等级限制；`auto` 恢复。少验需要人的消息：`--from M-n` |
@@ -117,6 +117,11 @@ harness [-C <dir>] <command> [<args>]
 | `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
 | `harness upkeep` | 没人提但已到期的事：旧的锁文件、在同一提交上既通过又失败的检查，以及 `[[upkeep]]` 里声明的事；每条都有依据和建任务的命令；它不执行也不建任务 → [日常维护](fundamentals.zh-CN.md#日常维护) |
 | `harness review` | 把别人的改动放到一页上：`harness review <分支>`、`<base>..<tip>`，或 `-t <任务>`。列出分量重的文件、改了或少了的测试、作者的说法、还不知道的事，以及由此产生的问题。不运行，也不检出 → [读别人的改动](fundamentals.zh-CN.md#读别人的改动) |
+| `harness judge` | 开工前要回答的问题：`worth`、`budget`、`who`，站在任务的层级或 `--layer` 指定的层级看。写上其中一个，或 `option`、`test`、`turn`，就只看那个岔口；标题没对上场景时，用 `--scene` 自己选。每个问题附上已有的事实 → [判断力](fundamentals.zh-CN.md#判断力) |
+| `harness judge take` | 把某个岔口的回答和依据（`--why`）记在任务旁边。Agent 的是建议；人的（`--from M-n`，或在自己的终端里）为准。用在 `budget` 上时，`--stop-at` 写明何时重新想一想 |
+| `harness bet add` | 写下一个选择、放弃了什么（`--over`）、预计会看到什么（`--expect`）、哪天回来看（`--in`）→ [判断力](fundamentals.zh-CN.md#判断力) |
+| `harness bet list` | 现在该回头看的、还没到日子的，以及已有结果的 |
+| `harness bet settle` | 说出一条的结果：`--held`、`--missed` 或 `--unclear`，并写明看到了什么（`--saw`） |
 | `harness hypothesis add` | 写下一个可能的原因，以及它预测什么（`--predicts`） |
 | `harness hypothesis confirm` | 用两次结果不同的运行证实：一次有这个原因（`--with`），一次没有（`--without`） |
 | `harness hypothesis refute` | 用一次运行或一条记录（`--by`）证伪 |
@@ -131,7 +136,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness testbed identify` | 提供方读出的实例取值，带版本号（`--key`、`--instance`） |
 | `harness testbed conform` | 对提供方跑一致性测试，输出它达到的级别（L0 到 L4） |
 | `harness testbed ledger` | 任务还占着哪些认领、还有哪些副作用没撤销；两者都清空才能关闭 |
-| `harness testbed claim` | 在资源自己的系统里认领单用资源，拿到防护令牌（先请示） |
+| `harness testbed resolve` | 现在就读出每个项目检查项对环境的要求：已就绪的、缺口、为只有人能给的东西起草的请示。`harness task new` 也会做 |
+| `harness testbed claim` | 在资源自己的系统里认领单用资源，各自拿到防护令牌，要么全部认领要么一个不占（先请示） |
 | `harness testbed unclaim` | 退回认领 |
 | `harness testbed act` | 通过提供方驱动业务场景（先请示）；它报告的每个副作用都会挡住任务关闭 |
 | `harness testbed compensate` | 通过提供方撤销一个副作用（先请示） |
@@ -223,7 +229,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness estimate` | 只给你自己看：你给的日期和实际结果的对比，以及延期是不是在到期前说的；`--days`，默认 90 → [工程基本功](fundamentals.zh-CN.md#守得住的日期) |
 | `harness takeover` | 接手一个系统、目录或文件：怎么运行、从哪里读、有哪些记录、可以问谁，以及没有找到什么；`--days` 设定统计改动的天数（默认 365） → [工程基本功](fundamentals.zh-CN.md#接手一个系统) |
 | `harness record` | 工程师的关闭记录，只读：按项目，把当前周期与上一个等长周期对比（`--period`，默认 `7d`）——已关闭任务（分母）、每个已关闭任务的纠正、停止闸门拒绝、无支撑断言和决定、保留检查的命中、授权使用情况；少于 3 个已关闭任务时不可比较；跨模型更换时按模型分别报告；`--project`、`--json` → [关闭记录](record.zh-CN.md) |
-| `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
+| `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform\|company>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
 | `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep） |
 | `harness economics round` | 启动有上限的实验轮（`--id` 配 `--tokens`、`--cost`，可选 `--pricing`），或 `--uncapped` 仅用于回放；显示某一轮；`--effective <run:candidate\|mainline:run>` 标记计入的交付；`--list`；`--json` |
 | `harness economics reserve` | 在派发模型调用前，针对轮次上限和会话的 50/10/40 份额预留 token 与成本上界。超预算、无价格、已预留、用量未知或仅回放时退出 2 并打印 `REFUSED (reason)`；`--no-write` 只检查不写入 |

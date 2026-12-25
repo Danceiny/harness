@@ -30,6 +30,10 @@ auth revoke
 auth show	--json
 auth wait	--timeout
 auth withdraw	--why
+bet	
+bet add	--expect --from --in --over --task -t
+bet list	--all
+bet settle	--held --missed --saw --unclear
 board	--json --team
 bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
@@ -114,6 +118,8 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+judge	--layer --scene --task -t
+judge take	--from --stop-at --task --why -t
 lane	
 lane drop	
 lane limit	--from
@@ -203,10 +209,10 @@ task
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
-task debt	--cost --in --task -t
+task debt	--check --cost --in --owner --task --when -t
 task depth	--from --task -t
 task detach	--session
-task due	--task -t
+task due	--said --task --why -t
 task edit	--from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
 task export	--allow-sensitive --out --with-logs
@@ -242,8 +248,9 @@ testbed discover
 testbed identify	--instance --key
 testbed ledger	--task -t
 testbed list	
+testbed resolve	--task -t
 testbed schema	
-testbed serve	--baseline --cluster --context --kubectl
+testbed serve	--baseline --cluster --context --docker --kubectl --project-dir --snapshot
 testbed unclaim	--task -t
 timeline	--import --match --since --skew --until --zone
 tool	

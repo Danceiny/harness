@@ -55,6 +55,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/expression.md"),
     ),
     (
+        "judgement.md",
+        include_str!("../data/playbooks/judgement.md"),
+    ),
+    (
         "leadership.md",
         include_str!("../data/playbooks/leadership.md"),
     ),

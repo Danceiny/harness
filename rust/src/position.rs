@@ -54,7 +54,7 @@ pub const POSITIONS: [Position; 7] = [
     Position {
         id: "cio",
         who: "whoever answers for an organization's technology",
-        owns: "platform",
+        owns: "company",
         reader: "business",
         from: &[("decided", "module"), ("worth", "system")],
     },

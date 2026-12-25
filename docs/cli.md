@@ -57,14 +57,14 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout (→ [the session brief](concepts.md#the-session-brief)) |
 | `harness board` | Every open task and why it matters: harm under way, then the human's stated order, then severity and priority; `--team` adds every engineer on this machine, read-only; `--json` is one [snapshot for another program](#json-for-another-program) |
 | `harness incident` | Open an incident with a fact and ask the human to declare it; with no argument, what is in force and which steps are prepared → [engineering basics](fundamentals.md#during-an-incident) |
-| `harness task debt` | Leave something for later as a task with a date and a cost; it closes when its marker is gone from the code → [engineering basics](fundamentals.md#something-left-for-later) |
+| `harness task debt` | Leave something for later as a task with a date and a cost; it closes when a commit took its marker out of the code. Without a text: what is left here → [engineering basics](fundamentals.md#something-left-for-later) |
 | `harness task improve` | Leave what will be done differently as a task with a date → [engineering basics](fundamentals.md#looking-back) |
 | `harness task needs` | Say that a task waits until another is done; `--drop` takes it back |
 | `harness task plan` | A split task: who carries what, what decides the date, what is at risk; `--all` shows what needs you over all open tasks → [engineering basics](fundamentals.md#splitting-work) |
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
@@ -74,7 +74,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default. A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
-| `harness task due` | Set or remove the deadline |
+| `harness task due` | Set or remove the deadline. Putting off what was left for later needs `--why` |
 | `harness task edit` | Change title, goal, urgency, importance, their reasons (`--why-urgent`, `--why-important`), harm (`--harm now\|possible\|none`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
 | `harness task order` | Put the human's own order on the board: the task ids, first to last; `--from M-n` names the message (an agent needs one), `--clear` takes it back |
 | `harness task depth` | Verify one task `light`, `full` or `deep`, whatever the project's risk levels say; `auto` goes back. Verifying less needs the human's message: `--from M-n` |
@@ -121,6 +121,11 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
 | `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
 | `harness review` | Somebody else's change on one page: `harness review <branch>`, `<base>..<tip>`, or `-t <task>`. Shows what weighs more, tests changed or lost, what the author says, what is not known, and the questions that follow. Runs and checks out nothing → [reading a change](fundamentals.md#reading-somebody-elses-change) |
+| `harness judge` | The questions before the start, seen from the task's layer or `--layer`: `worth`, `budget`, `who`. Name one of these, or `option`, `test`, `turn`, for that fork alone; `--scene` names the situation when the title did not find it. Each with the facts on record → [judgement](fundamentals.md#judgement) |
+| `harness judge take` | Keep the answer at a fork beside the task, with the fact it rests on (`--why`). An agent's is a proposal; the human's (`--from M-n`, or their own terminal) stands. On `budget`, `--stop-at` says when to think again |
+| `harness bet add` | Write down a choice, what lost (`--over`), what will be seen (`--expect`) and when to look (`--in`) → [judgement](fundamentals.md#judgement) |
+| `harness bet list` | Bets to look at now, those still ahead, and what came back |
+| `harness bet settle` | Say what came of one: `--held`, `--missed` or `--unclear`, with what was seen (`--saw`) |
 | `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
 | `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
 | `harness hypothesis refute` | Refute it, `--by` a run or a record |
@@ -135,8 +140,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness testbed identify` | What a provider reads of an instance, with versions (`--key`, `--instance`) |
 | `harness testbed conform` | Run the conformance kit against a provider and print the level it reaches, L0 to L4 |
 | `harness testbed ledger` | What the task holds claimed and has not undone; it cannot close until both are empty |
-| `harness testbed claim` | Claim a single-use resource in its own system, with a fencing token (asks first) |
-| `harness testbed unclaim` | Give a claim back |
+| `harness testbed resolve` | Read what each project check needs of its environment, now: ready, gaps, asks drafted for what only a person gives. `harness task new` does it too |
+| `harness testbed claim` | Claim single-use resources in their own system, each with a fencing token, all or none (asks first) |
+| `harness testbed unclaim` | Give claims back |
 | `harness testbed act` | Drive a business scenario through a provider (asks first); each effect it reports holds the task |
 | `harness testbed compensate` | Undo one effect through its provider (asks first) |
 | `harness testbed schema` | Print a JSON Schema of the provider protocol: `request`, `response` or `manifest` → [protocol](testbed-protocol.md) |
@@ -227,7 +233,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness estimate` | For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date; `--days`, default 90 → [engineering basics](fundamentals.md#dates-that-hold) |
 | `harness takeover` | Take on a system, a directory or a file: how it runs, where to read, what is on record, whom to ask, and what could not be found; `--days` sets how far back changes are counted (default 365) → [engineering basics](fundamentals.md#taking-on-a-system) |
 | `harness record` | The engineer's closure record, read-only: per project, the current period against the previous equal-length one (`--period`, default `7d`) — closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and decisions, kept-check hits, authorization usage; not comparable under 3 closed tasks; per model across a model change; `--project`, `--json` → [closure record](record.md) |
-| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
+| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform\|company>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
 | `harness economics round` | Start a capped round (`--id` with `--tokens`, `--cost`, optional `--pricing`), or `--uncapped` for replay-only; show one round; `--effective <run:candidate\|mainline:run>` marks a delivery that counted; `--list`; `--json` |
 | `harness economics reserve` | Hold a token and cost upper bound against a round's cap and the session's 50/10/40 share before dispatching a model call. Exit 2 and `REFUSED (reason)` when over budget, unpriced, already held, usage unknown, or replay-only; `--no-write` checks without writing |

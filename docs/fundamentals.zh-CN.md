@@ -15,14 +15,15 @@
 | `measured` | 改动了代码，且标题承诺更快或更省，或交接里写了提升多少 | [改动前后各跑一次同一个基准](#性能结论)，或交接里的 `## Measurements` |
 | `tested` | `module`（P6）及以上改动了代码；[分量重的改动](#分量重的改动)在任何层级都要求，基础设施除外 | 新增或修改了测试；改数据结构时，要有名字带 `integration`、`e2e`、`api` 或 `migrate` 的通过记录；或交接里的 `## Tests` |
 | `reviewed` | `system`（P7）及以上；分量重的改动和 `[risk.high]` 里的路径，在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
-| `debt` | 改动新增了 `TODO`、`FIXME`、`HACK` 或 `XXX`，却没写对应的任务或 issue | 标记里写明任务或 issue，或已删掉标记 |
+| `debt` | 改动新增了 `TODO`、`FIXME`、`HACK`、`XXX` 或 `TEMPORARY(`，却没写明你的未完成任务或 issue | 标记里写明其中之一，或已删掉标记 |
+| `repaid` | `harness task debt` 建的任务 | [有提交去掉了标记](#留到以后的事)，或交接里的 `## Repaid` |
 | `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件，或者是[发布版本](#发布版本)时，任何层级都要求 | 交接里的 `## Rollback` |
 | `rollout` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 交接里的 `## Rollout`：版本、放量步骤、先后顺序、通知谁 |
-| `decided` | `system`（P7）及以上；改数据结构或接口契约时，任何层级都要求 | 有答复的疑问，或交接里的 `## Decisions` |
+| `decided` | `system`（P7）及以上；改数据结构或接口契约时，任何层级都要求 | 有答复的疑问、任务上写下的一条[判断](#判断力)，或交接里的 `## Decisions` |
 | `observed` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 用 `harness task watch` 留下的任务 |
 | `agreed` | `cross_org`（P8）及以上 | 交接里的 `## Owner map` |
-| `adoption` | `platform`（P9） | 交接里的 `## Adoption` |
-| `worth` | `platform`（P9） | 交接里的 `## Worth`：带来什么、花多少、因此不做什么、什么情况下停 |
+| `adoption` | `platform`（P9）及以上 | 交接里的 `## Adoption` |
+| `worth` | `platform`（P9）及以上 | 交接里的 `## Worth`：带来什么、花多少、因此不做什么、什么情况下停 |
 | `parts` | 任务[拆成了几块](#拆解) | 每个验收项都有人承接、有命令检查或已签收，且每一块都已完成 |
 | `accepted` | 只对 [`field`](#选择角色) | 交接里的 `## Acceptance`：谁在何时、什么环境确认了哪个版本 |
 | `versions` | 只对 [`device`](#选择角色) | 交接里的 `## Versions`：哪些版本一起试过、哪些没试 |
@@ -149,7 +150,17 @@ harness dod attest reviewed -t T-20260301-refund --review 3f9c2a1b77de0412 --evi
 harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
 ```
 
-它会新建一个有期限的任务。把任务编号写进注释：`TODO(T-…)`。代码里没有这个编号了，任务才能关闭。原来就有的标记不追究。
+它会新建一个有期限的任务。把任务编号写进注释：`TODO(T-…)`。新增的标记要写明你的某个未完成任务，或一个 issue。原来就有的标记不追究。
+
+```sh
+harness task debt                                                # what is left here, when it is due, where it is
+harness task debt "Drop the old column" --cost "two writes per order" --when "./scripts/old-readers-gone.sh"
+harness task due 20d -t T-20260301-debt-retry --why "the release comes first"
+```
+
+- **到期。** 到了日期，它在看板上前移，简报里也会点名。加了 `--when`，那条命令一通过就算到期。命令随 `harness dod check` 和 `harness done` 运行，每小时最多一次；也可以用 `harness task debt --check` 立即运行。看看板不会运行任何东西。
+- **延期。** 改到更晚要写 `--why`。第二次起由人决定：`--said M-…`。最初的日期和延期次数一直保留。
+- **还清。** 有提交去掉了标记，且验收项已满足，任务才能关闭。标记移到了别的文件，或随文件一起删除，清单会写 `look again`，提醒再看一眼。git 说明不了去向时，在交接的 `## Repaid` 里写清楚。
 
 ## 上线之前
 
@@ -190,7 +201,7 @@ harness growth --out ~/half-year.md
 
 `harness growth` 把平时的记录整理成草稿，用于述职或晋升。每件事列出：要解决什么问题、谁做了什么决定、做成了什么、结果如何、之后有没有返修、学到什么。每一行末尾都写明出处：任务、疑问、运行记录或教训。没人记录的内容会列为未记录，缺结果就空着，不会替你补。日常小事只报数量。过期删除的证据日志会标出来，所以请提前设置 `[retention] evidence_days`。
 
-`--gaps` 拿记录和某一层级对照，默认是你负责层级的上一层。它列出哪类经历有记录（附最近的任务），哪类没有。不打分，也没有百分比。没有记录，也可能是做了但没写下来。
+`--gaps` 拿记录和某一层级对照，默认是你负责层级的上一层。它列出哪类经历有记录（附最近的任务），哪类没有。不打分，也没有百分比。没有记录，也可能是做了但没写下来。P10（`company`）能列出的很少：方向对不对，要过几年才看得出来。
 
 - 只读你自己目录里你自己的任务。没有查看别人的选项，也不会发送到任何地方。但能读你文件的人，仍然能读到这些记录。
 - `--out` 写出的文件只有你能读，并且拒绝写进 git 仓库。
@@ -241,6 +252,75 @@ Your last 9 plans took about 1.8 times as long (1.3 to 2.6): `harness estimate`
 只有计划达到 8 个，并且至少四分之三超出五分之一以上，才会出现。它不改日期，也不拦任何操作。日期定得太宽松时，不会提示。
 
 和 `harness growth` 一样，这一页只给你自己看：只读你自己目录里你自己的任务，不提别人的名字，不比较人，也不发送到任何地方。但能读你文件的人，仍然能读到。任务各不相同，数字只说明发生了什么，不说明为什么。记录分不清日期是你定的还是别人给的，也分不清哪些是你做的、哪些是 Agent 做的。`harness playbook estimating` 写明方法：给范围而不是一个数，把承诺和估计分开，以及怎样说明日期有风险。
+
+## 判断力
+
+```sh
+harness judge                        # 开工前：值不值得做、最多花多少、谁来定
+harness judge test                   # 途中的某一个岔口
+harness judge option --layer P8      # 同一件事，换个高度看
+```
+
+工程师的判断力，大多不在某个重大决定上，而在日常工作的一个个岔口上：
+
+| 岔口 | 要判断什么 |
+|---|---|
+| `worth` | 值不值得做，该站在哪个高度看？ |
+| `budget` | 最多花多少时间、钱和别人的精力？ |
+| `who` | 谁来定，谁必须知道？ |
+| `option` | 走哪条路，这个选择靠什么成立？ |
+| `test` | 哪里最可能错，用什么能看出来？ |
+| `turn` | 继续、换条路，还是停？ |
+
+在每个岔口，`harness judge` 只给一个问题，也就是最贴合这件事标题和目标的那个，并写明去哪里看、好的回答是什么样。它不下结论，不打分；没有回答，也不会拦着你往下走。
+
+场景是按标题和目标里的词找的，常常对不上。所以页面还会列出这个岔口的其他场景，由读的人自己选：`harness judge option --scene contract`。
+
+**层级改变的是问题，不是工作的大小。** 比如一个导入任务，这个月因为一行坏数据失败了两次。站在 P5 看，要问的是哪一行弄坏了它，去掉修复后哪个测试会失败。站在 P7 看，要问的是为什么一行坏数据能让一整晚的工作停下，下次谁能赶在客户之前发现。最后改的可能是同样的十行代码，但看的东西和之后要做的事不一样。页面用的是任务的层级（`harness task edit --layer`），harness 从不替你建议层级。
+
+**已经知道的事实**列在问题下面，以 `Known:` 开头，最多三行，每行都带出处：当初提要求的原话、相近的工作怎么收场和花了多久、动到了谁的文件、谁还没有回复、已有的决定、经常被修的文件、连续失败的运行。没有就什么都不说。工作是否相近是按标题里的词判断的，所以会漏掉一些，偶尔也会不相干。整页最多等 git 半秒，来不及读到的就不写。
+
+### 记下判断
+
+```sh
+harness judge take option "One queue for all customers" --why "the largest one sends 40 a minute"
+harness judge take option "One queue per customer" --why "two contracts promise it" --from M-4
+```
+
+一条判断写的是怎么做，以及它依据的事实，存在任务旁边。Agent 写的是建议。用 `--from` 指出人自己的消息，或由人在自己的终端里写，就是人的判断；之后 Agent 再提什么，都以人的为准。记录不会被改动：人选了别的做法时，两条都留着，下次做相近的工作，`harness judge` 会写明当时建议什么、人选了什么、为什么。下一次的建议，就是从这个差别里学的。消息原文会一并引出，谁都能看出它是不是这个意思。
+
+P6 及以上的任务，`harness task new` 会用一行提到 `harness judge`。更小的任务，只有在人改过相近工作的判断，或相近的工作被取消、返修过时，才有这一行。它不是完成定义里的条目，记了 `option` 也不算满足 `decided`。
+
+### 会提醒的预算
+
+```sh
+harness judge take budget "Two days" --why "ten people use the export" --stop-at 2d
+harness judge turn
+```
+
+`--stop-at` 是该重新想一想的时间点。过了这个点任务还没完，会话简报会用一行说一次，只说一次。这时 `harness judge turn` 会写明当初为什么给这个预算，以及之后发生了什么。继续做也可以，但要重新记一条并写明理由，旧的仍然看得到。预算如果是人定的，只有人的新说法才能改。
+
+它和别的限制不同。任务的期限（`--due`）是别人指望的日子，也决定[时间模式](concepts.zh-CN.md#时钟)。[奖励指标](economics.zh-CN.md#已落地的评估)是从外面看一个任务花的时间和决策消息数。[轮次预算](economics.zh-CN.md#轮次预算预留结算对账a3-记账)限制 token，超了就拒绝下一次调用。这里的预算是你认为这个问题值多少，它什么都不拒绝。
+
+### 最后一步：拿预期和结果对照
+
+```sh
+harness bet add "Keep the queue in Postgres" --over "Kafka" --expect "the lag stays under a second" --in 30d
+harness bet list
+harness bet settle B-1 --missed --saw "4 s at the month's end"
+```
+
+少数难以撤回的选择，光记下判断还不够：选得对不对，没有检查能判定。harness 能做的，是拿当初的选择和后来的结果对照。在知道结果之前，写下你选了什么、放弃了什么、预计会看到什么、哪天回来看。到了那天，会话简报用一行提醒你，再把结果放到预期旁边。决定不做，也是一种选择。
+
+- 预期写下后不能改，第一次给出的结果为准。之后学到的，另写一条。
+- 「成立」要到那天或之后才能说。Agent 必须指出一次在写下之后通过的运行，或人自己的消息；人可以在自己的终端里直接说。「没成立」和「说不清」，任何人随时都能说。
+- 每条都写明是谁的判断：Agent 的，或人的，并附上当时那条消息（`--from M-4`）。
+
+以前的判断会在用得上时回来：新写一条，或新建一个相近的任务时，会有一行写明当时预计什么、后来看到什么，没成立的优先。`harness growth` 和 `harness retro -t` 会列出对应时间或任务里的判断。
+
+不强制任何人写。任务上写了一条，就满足 `decided`，因为选择和放弃的选项都在里面。P7 及以上的任务有决定却没有写时，`harness done` 会问一次：怎么知道这个选择是对的。一个月几条就够，留给难以撤回的事。
+
+它看不出的：预期本身有没有意义，好结果是靠本事还是靠运气。页面只列成对的预期和结果以及数量，没有比率，也不打分。两个选择是否相近，是按共同的词判断的，所以会漏掉一些，偶尔也会不相干。这些记录在你自己的目录里，不会发送到任何地方。方法和各层级该问什么，见 `harness playbook judgement`。
 
 ## 日常维护
 

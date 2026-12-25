@@ -384,6 +384,15 @@ pub fn page(days: i64) -> Result<String> {
     Ok(lines.join("\n"))
 }
 
+/// What the finished plans came to, for a page that is about something else. None while they are too few.
+pub fn reading() -> Option<String> {
+    let plans = read(DAYS).ok()?.plans;
+    (plans.len() >= FEW).then(|| {
+        let (low, middle, high) = spread(&plans);
+        format!("your last {} dated tasks took {} times as long as planned, the middle half {} to {}", plans.len(), shown(middle), shown(low), shown(high))
+    })
+}
+
 /// One line for a date just given, when the last ones clearly and mostly ran over. Never a reason to fail.
 pub fn hint() -> Option<String> {
     let plans = read(DAYS).ok()?.plans;

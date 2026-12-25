@@ -12,7 +12,9 @@ pub mod ledger;
 pub mod protocol;
 pub mod provider;
 pub mod run;
+pub mod resolve;
 pub mod spec;
+pub mod stage;
 pub mod validate;
 
 use std::collections::BTreeMap;

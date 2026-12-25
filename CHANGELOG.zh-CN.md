@@ -6,9 +6,43 @@
 
 ## [Unreleased]
 
-### Fixed
-
 - **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
+- **发布不再等待 Apple 芯片的构建机器。** GitHub 没有可分配的机器，v0.2.10 因此两次没能发出。发布流水线现在用 Intel
+  macOS 机器构建这个安装包，并检查它的架构和签名。发布前不再试启动它，因为 Intel Mac 运行不了。
+- **清理检查现在问的是清理所承诺的事。** 上一处修复让
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` 去问「不留下没有数字 `pid` 的条目」，这能抓住埋下的垃圾条目，
+  却比 `note_agent` 自己的 `retain` 弱：后者只保留 `pid` 读得出数字**并且** `lineage::alive` 为真的条目，所以一个 `pid`
+  是数字但进程已死的条目能通过这条检查。现在它与 retain 一致。两个方向都验过——在这样的条目从清理中存活下来的状态下，
+  先前那条检查通过，这一条失败。
+- **一条测试声称「垃圾条目随清理一起出局」，而它根本无从察觉条目是否还在。**
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` 里的检查写的是 `all(Value::is_object)`，可它埋下的垃圾条目
+  `{"not-an-object": true}` 本身就是一个对象，所以无论清理有没有把它丢掉，这条断言都通过。`note_agent` 只保留 `pid` 读得出
+  活进程号的条目，而这正是该条目缺的东西，于是检查改问这件事：不留下任何没有数字 `pid` 的条目。两个方向都验过——在垃圾条目
+  存活的状态下，旧检查通过，新检查带着它一直写着的那句消息失败。
+- **通过的安装器测试不再打印 `fatal:`。** `tests/installer.sh` 会建一个临时远端，把当前检出推进去；如果这次运行自己的 git 配置打开了 push negotiation，
+  这个探测在还没有任何引用的远端上会失败，git 就先打印 ``fatal: expected 'acknowledgments', received 'packfile'``，然后退回普通方式照常推送。
+  推送一直是成功的，代价是一个通过的测试旁边出现了那个词——下一个排查真实安装器故障的人正是搜它。现在这条推送加了 `-c push.negotiate=false`，
+  这是 git 2.43 认识的写法：`--no-use-push-negotiation` 在那个版本里不是一个选项。
+
+- **检查项可以对环境动手，并撤销自己做过的事（Refs #316）。** 项目检查项接受 `claim = [...]`（全部认领或一个都不占：三台设备只认领到两台就都退回）、`prepare = { key = value }` 和 `act = { ... }`，都经由它的提供方。所有操作一次性请示授权，不在键盘前提问，全部批准后才用掉批准；运行之后无论通过、失败还是根本没跑，一切都撤销、退回，撤销不了的留在任务台账上挡住任务关闭。`harness testbed claim` 和 `unclaim` 可以一次处理多个资源，要么全成要么全不做。改动 `claim`、`prepare` 或 `act` 算放宽契约。
+
+- **先解析（Refs #316）。** `harness task new` 在开工前就读出每个项目检查项对环境的要求，对提供方回答的每个 `needs_human` 起草请示，缺账号这类事第一分钟就问出来；`harness testbed resolve` 可以再读一遍。提供方的 `needs_human` 按协议是一种拒绝，过去被当成读取失败报告而没有起草请示，现在会起草。
+
+- **为组织一次性登记提供方（Refs #316）。** `engineer.toml` 里的 `[org] providers` 指定一个清单目录，默认是组织运维目录旁边的 `providers/`；仓库或工程师的同名清单决定提供方怎么运行，但组织规定的场景压过它，`harness testbed list` 会写明。`on` 和 `read` 与规格走同一条路径：`command_on` 已删除，相等约束不满足时两者都会写明值是怎么读出来的。
+
+- **k8s 泳道桥接器对真实 API Server 达到 L3（Refs #316）。** `harness testbed conform` 通过 `kubectl` 对 etcd v3.7.5 上的 kube-apiserver 和 kube-controller-manager v1.38.0 跑过它，没有节点（由 [k8s-real.sh](rust/tests/fixtures/testbed/k8s-real.sh) 搭建）；那个服务器拒绝的两种写入——对 `device/1` 这类资源的认领、超过 63 个字符的任务 id——现在都能用了，`code.<repo>` 的 `prepare` 和 `compensate` 会在时限内等发布完成。
+- **compose 桥接器（Refs #316）。** `harness testbed serve compose` 是 k8s 泳道桥接器在笔记本上的对应物：一个实例就是一个 docker compose 项目，归属任务记在其服务的标签 `harness.dev/task` 上。它从标签 `harness.dev/commit` 或镜像标签读 `code.<repo>`，停掉的服务读作 `not running`，`config.<service>.<VAR>` 只按完整键名读，版本号都是容器 id 加启动时间。`prepare` 写一个 override 文件并运行 `docker compose up -d --no-deps`，撤销副作用任何进程都能补偿；写入和认领（带防护令牌）都先拿 `.harness-compose/` 下的锁目录，笔记本上两个会话同时写，总有一个拿到 `conflict`。守护进程不应答是 `unavailable`，用户打不开套接字是 `needs_human`。只对 docker 快照文件（`--snapshot`）跑过，在那里达到 L3；没有接过 docker 守护进程。
+
+- **把分支条目重放到 main 的列表上时，不再丢掉条目的续行。** 十二条分支经同一处 `[Unreleased]` 冲突落地时，取分支自己的条目是按首行取的，于是唯一一条写成多行的条目（#235 的）只带着开头半句进了 main。那十二行已补回；错在判据的主语是「条目的首行」而不是「条目」。
+
+- **测试 playbook 点名了「会因错误原因失败」的那类检查。** 一个复述了自己并不拥有的值的测试——从它所守护的文件里抄来的默认值、从配置里抄来的字面量——能通过反向探针，然后在有人出于正当理由改动那个值的那天变红，并把账算到代码头上。`harness playbook testing` 现在会问：如果有人合法地改了这个测试点名的值，它会不会为错误的原因变红；并把「复述借来的值」与「断言 mock 自己的输出」并列为反模式。
+
+### Added
+
+- **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
+- **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
+- **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。
+- **留到以后的事，到时候会回来（#191）。** 不带内容的 `harness task debt` 列出这里欠下的事、什么时候到期、在代码的哪里。`--when` 写一条命令，通过就提前到期；`--owner` 写谁来还。延期要写 `--why`，第二次起要有人的话。有提交去掉标记才能关闭，只在工作区删掉不算。新增的 `TODO(T-…)` 必须写明你的未完成任务。任务关闭之后才到期的豁免，看板也会留下后续任务（→ [基本功](docs/fundamentals.zh-CN.md#留到以后的事)）。
 
 ## [0.2.10] - 2026-12-25
 

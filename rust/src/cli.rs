@@ -426,7 +426,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 opt("area", "a project, or an area from its [[owners.area]]").with_value_name("AREA"),
-                opt("layer", "only work at this layer or above (P5 to P9)").with_value_name("LAYER"),
+                opt("layer", "only work at this layer or above (P5 to P10)").with_value_name("LAYER"),
             ],
             vec![],
         );
@@ -664,7 +664,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
                     "layer",
-                    "lowest layer that can own the fix: task, module, system, cross_org, platform (P5–P9)",
+                    "lowest layer that can own the fix: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 opt(
@@ -758,14 +758,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "task debt",
-            "Leave something for later as a task with a date; it closes when its marker is gone from the code.",
+            "Leave something for later as a task with a date; it closes when its marker is gone from the code. Without a text: what is owed here.",
             false,
             vec![
-                required("cost", "what it costs while it is there"),
+                opt("cost", "what it costs while it is there"),
                 opt("in", "when it is paid back, e.g. 14d, 30d").with_value_name("WHEN").with_default("30d"),
+                opt("when", "a command that passes once it is due, whatever the date says").with_value_name("COMMAND"),
+                opt("owner", "who pays it back, when that is not you"),
+                flag("check", "run the commands of --when now"),
                 task_opt(),
             ],
-            vec![text("what", "what was left")],
+            vec![text_opt("what", "what was left")],
         );
         entry(
             &mut all,
@@ -981,7 +984,11 @@ fn specs() -> &'static Vec<CmdSpec> {
             "task due",
             "Set or remove the deadline.",
             false,
-            vec![task_opt()],
+            vec![
+                opt("why", "why something left for later is put off"),
+                opt("said", "the human's message that puts it off again (M-…)").with_value_name("MESSAGE"),
+                task_opt(),
+            ],
             vec![text("when", "2h, 3d, 18:00, an ISO time — or `none`")],
         );
         entry(
@@ -992,7 +999,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required(
                     "layer",
-                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform (P5–P9)",
+                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 required("why", "what the root cause is, in one line"),
@@ -1029,7 +1036,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     default: None,
                     ..opt(
                         "layer",
-                        "lowest layer that can own the fix: task, module, system, cross_org, platform (or none)",
+                        "lowest layer that can own the fix: task, module, system, cross_org, platform, company (or none)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -2022,7 +2029,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     default: None,
                     ..opt(
                         "layer",
-                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform (P5–P9)",
+                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform, company (P5–P10)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -2428,18 +2435,18 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "testbed claim",
-            "Claim a single-use resource in its own system, for the task (asks first).",
+            "Claim single-use resources in their own system, for the task, all or none (asks first).",
             false,
-            vec![append("key", "KEY", "a spec key this claim satisfies (repeatable)"), task_opt()],
-            vec![text("provider", ""), text("resource", "")],
+            vec![append("key", "KEY", "a spec key these claims satisfy (repeatable)"), task_opt()],
+            vec![text("provider", ""), words_required("resource", "")],
         );
         entry(
             &mut all,
             "testbed unclaim",
-            "Give a claimed resource back.",
+            "Give claimed resources back.",
             false,
             vec![task_opt()],
-            vec![text("provider", ""), text("resource", "")],
+            vec![text("provider", ""), words_required("resource", "")],
         );
         entry(
             &mut all,
@@ -2459,6 +2466,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "testbed resolve",
+            "Read what each project check needs of its environment, now: ready, gaps, asks drafted.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
             "testbed schema",
             "Print a JSON Schema of the provider protocol: request, response or manifest.",
             false,
@@ -2468,13 +2483,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "testbed serve",
-            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane).",
+            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane, compose).",
             false,
             vec![
-                opt("baseline", "the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
-                opt("context", "the kubectl context").with_value_name("NAME"),
-                opt("kubectl", "the kubectl program (default kubectl)").with_value_name("PROGRAM"),
-                opt("cluster", "read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+                opt("baseline", "k8s-lane: the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
+                opt("context", "k8s-lane: the kubectl context").with_value_name("NAME"),
+                opt("kubectl", "k8s-lane: the kubectl program (default kubectl)").with_value_name("PROGRAM"),
+                opt("cluster", "k8s-lane: read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+                opt("docker", "compose: the docker program (default docker)").with_value_name("PROGRAM"),
+                opt("project-dir", "compose: where .harness-compose/ (overrides, claims) goes (default: each compose project's directory)")
+                    .with_value_name("DIR"),
+                opt("snapshot", "compose: read and write a docker snapshot file instead of docker").with_value_name("FILE"),
             ],
             vec![text("bridge", "")],
         );
@@ -2765,7 +2784,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 .with_value_name("PATH"),
                 opt(
                     "kind",
-                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P9)",
+                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P10)",
                 ),
                 opt("stack", "stack pack id when --kind stack (e.g. go, java)"),
                 opt("domain", "problem-domain pack id when --kind domain (not a git path)"),
@@ -3020,6 +3039,58 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![opt("task", "a task here instead: its record, and how to sign").with_short('t').with_value_name("ID")],
             vec![text_opt("change", "a branch, or <base>..<tip> (default: what is checked out, against the main branch)")],
+        );
+        entry(
+            &mut all,
+            "judge",
+            "The question to answer at a fork of the work, seen from its layer or from another.",
+            false,
+            vec![opt("layer", "see it from here instead: P5 to P10"), opt("scene", "the situation it is about, by a name from the page").with_value_name("NAME"), task_opt()],
+            vec![text_opt("fork", "worth, budget, who, option, test or turn (default: the first three)")],
+        );
+        entry(
+            &mut all,
+            "judge take",
+            "Keep an answer beside the task: an agent's as a proposal, the human's as the one that stands. Never edited.",
+            false,
+            vec![
+                opt("why", "the fact it rests on"),
+                opt("from", "the human's message it was said in: M-…").with_value_name("ID"),
+                opt("stop_at", "for a budget: when to think again, e.g. 2d, or a date").with_value_name("WHEN"),
+                task_opt(),
+            ],
+            vec![text("fork", "worth, budget, who, option, test or turn"), text("what", "what is done")],
+        );
+        entry(&mut all, "bet", "What was chosen, what was expected of it, and what came of it.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "bet list",
+            "What to look at now, what is still ahead, and what came back.",
+            false,
+            vec![flag("all", "every settled one, not only the latest")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "bet add",
+            "Write down a choice and what you expect of it, before you know. It cannot be edited.",
+            false,
+            vec![
+                opt("over", "what lost, or what happens when nothing is done"),
+                opt("expect", "what will be seen if the choice is right"),
+                opt("in", "when to look, e.g. 30d, or a date").with_value_name("WHEN"),
+                opt("from", "the human's message the choice was made in: M-…").with_value_name("ID"),
+                task_opt(),
+            ],
+            vec![text("choice", "what was chosen, not doing something included")],
+        );
+        entry(
+            &mut all,
+            "bet settle",
+            "Say what came of it. That it held needs a run or the human's word, on the day or later.",
+            false,
+            vec![flag("held", ""), flag("missed", ""), flag("unclear", ""), opt("saw", "what was seen, with its E-… or M-…")],
+            vec![text("id", "B-1")],
         );
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
@@ -3497,6 +3568,8 @@ Work
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
   ask          what the task needs from someone else: add · send · answer · list · board
+  judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
+  bet          what was chosen and expected, and what came of it: add · settle · list
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve
 
@@ -3507,7 +3580,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
-  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
+  testbed      list · discover · identify · resolve · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals

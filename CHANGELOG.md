@@ -8,18 +8,87 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-### Fixed
-
 - **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
   LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
   when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds
   the bridge's arguments to commands LoopX has. The documentation now states a limit: the agent holding the claim can
   replace the todo's validation command and close it, so `harness dod check` is the answer that counts
   (→ [integrations](docs/integrations.md#loopx--bridge)).
+- **A release no longer waits for an Apple Silicon runner.** v0.2.10 was held up twice because GitHub had none to
+  give. The release workflow now builds that archive on the Intel macOS runner and checks its architecture and its
+  signature. It is no longer started before it is released: an Intel Mac cannot run it.
+- **The prune check now asks what the prune promises.** Yesterday's fix made
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` ask that no entry is left without a numeric `pid`,
+  which catches the planted junk entry but is weaker than `note_agent`'s own `retain`: that keeps an entry only
+  where the `pid` reads as a number **and** `lineage::alive` is true of it, so an entry with a numeric but dead
+  `pid` passed the check. It now mirrors the retain. Shown both ways against a state where such an entry survives
+  the prune — the previous check passes there, this one fails.
+- **A test said the junk entry went out with the prune, and could not have noticed if it stayed.** The check in
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` read `all(Value::is_object)`, but the junk entry it
+  plants is `{"not-an-object": true}` — itself an object, so the assertion passed whether or not the prune dropped
+  it. `note_agent` keeps an entry only where `pid` reads as a live number, which is what the entry lacks, so the
+  check now asks that: no entry is left without a numeric `pid`. Shown both ways against a state where the junk
+  entry survives — the old check passes there, the new one fails with the message it always carried.
+- **A passing installer test no longer prints `fatal:`.** `tests/installer.sh` builds a scratch remote and pushes the
+  checkout into it; where a run's own git config turns push negotiation on, that probe fails against a remote with no
+  refs and git prints ``fatal: expected 'acknowledgments', received 'packfile'`` before falling back and pushing
+  anyway. The push always worked; the word beside a passing test is the cost, because the next person reading a real
+  installer failure greps for it. The fixture push now sets `-c push.negotiate=false`, which is the form git 2.43
+  knows — `--no-use-push-negotiation` is not an option there.
+
+- **A check acts on its environment, and undoes what it did (Refs #316).** A project item takes `claim = [...]`, claimed all or none (two of three devices claimed gives both back), `prepare = { key = value }` and `act = { ... }`, all through its provider. Every operation is authorized at once, without asking at the keyboard, and a yes is spent only when all have one; everything is undone and given back after the run, whether it passed, failed or never started, and what cannot be stays on the task's ledger and holds the task. `harness testbed claim` and `unclaim` take several resources, all or none. Changing `claim`, `prepare` or `act` is a weakening of the contract.
+
+- **Resolve first (Refs #316).** `harness task new` reads what each project check needs of its environment before any work, and drafts an ask for every `needs_human` a provider answers, so a missing account is asked about in the first minute; `harness testbed resolve` reads it again. A provider's `needs_human`, a refusal by the protocol, used to be reported as a failure to read instead of drafting the ask: it now drafts it.
+
+- **Providers registered once for the organization (Refs #316).** `[org] providers` in `engineer.toml` names a directory of manifests, by default `providers/` beside the organization's operations; a repository's or an engineer's manifest of the same name says how the provider runs, but the organization's scenarios hold over it, and `harness testbed list` says which. `on` and `read` take the same path as a spec: `command_on` is gone, and an equality that fails says how the value was read, for both.
+
+- **The k8s lane bridge reaches L3 against a real API server (Refs #316).** `harness testbed conform` ran it through `kubectl` against kube-apiserver and kube-controller-manager v1.38.0 on etcd v3.7.5, with no nodes ([k8s-real.sh](rust/tests/fixtures/testbed/k8s-real.sh) sets it up); a claim on a resource like `device/1` and a task id over 63 characters, both refused by that server, now work, and `prepare` and `compensate` wait for the rollout within the deadline.
+
+- **The compose bridge (Refs #316).** `harness testbed serve compose` is the laptop counterpart of the k8s lane bridge: an instance is a docker compose project, owned by the task in the label `harness.dev/task` on its services. It reads `code.<repo>` from the label `harness.dev/commit` or the image tag, a stopped service as `not running`, and `config.<service>.<VAR>` only by its exact key, each versioned by container id and start time. `prepare` writes an override file and runs `docker compose up -d --no-deps`, with an undo effect any process can compensate; writes and claims (with fencing tokens) take a lock directory under `.harness-compose/`, so of two sessions on the laptop one gets `conflict`. A daemon that does not answer is `unavailable`, a socket the user may not open `needs_human`. Run against a docker snapshot file (`--snapshot`) only: it reaches L3 there; no docker daemon has been reached.
+
+- **A changelog entry's continuation lines are no longer dropped when a branch's entry is replayed onto main's list.** Resolving twelve branches through the same `[Unreleased]` conflict took each branch's own entries by their first line, so the one entry written across several lines (#235's) landed on main as its opening clause alone. The twelve lines are restored; the mistake was a check whose subject was an entry's first line rather than the entry.
+
+- **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
+
+### Added
+
+- **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
+  right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
+  outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
+  outcome back. No score, and nobody has to bet. `harness playbook judgement` starts with whether to do it at all
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The everyday forks of the work have a question, asked from your layer.** `harness judge` asks whether it is worth it,
+  what it may cost and who decides; on the way it asks which option, how to test it, and whether to go on. Under each
+  question stand the few facts on record, with their source. `harness judge take` keeps the answer beside the task: an
+  agent's is a proposal, the human's stands, and where they differ the next work like it is told. `--stop-at` on a budget
+  makes the session brief say, once, that it is time to think again. The page lists the situations it knows; `--scene`
+  picks one when the title did not find it. No score, and nothing waits for an answer
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The ladder goes up to P10, `company` (`4-1`):** a company's direction in technology, over years. Whatever P9 owes, P10
+  owes too, `harness growth --gaps` holds a P9's record against it, and the `cio` position now owns up to it. Records and
+  `[org.ladder]` tables without the new layer work as before (→ [layers](docs/org-layers.md)).
+- **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
+  and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
+  Putting it off needs `--why`, from the second time the human's word. It closes when a commit took its marker out, no
+  longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
+  also leaves the follow-up of a waiver that ran out after its task was closed
+  (→ [basics](docs/fundamentals.md#something-left-for-later)).
 
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
+  every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
+  evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
+  bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
+  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
+  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
+  mainland China mobile number, an 18-digit resident ID, a PEM private key,
+  keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
+  — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
+  allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session
+  cannot make it. Older bundles without the new fields still import and verify (→ [what the check finds and does
+  not](docs/cli.md#recipes)). **If you relied on it:** a default export no longer carries `output.log`; pass
+  `--with-logs` to carry it as before.
 
 - **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.
 - **The testbed provider protocol, written down (Refs #316).** [docs/testbed-protocol.md](docs/testbed-protocol.md) is the contract a company writes its own bridges against: transport, manifest, every field, the operations, facts and versions, concurrency without locks, a closed list of error codes, security and versioning. The JSON Schemas are compiled in (`harness testbed schema request|response|manifest`) and a test holds them to the code. Requests now carry `id` and `actor`, refusals a `code`, manifests a `protocol`. Harness refuses a response that breaks the rules, and the conformance kit's L1 now checks that an unknown operation and protocol 2 are refused as `unsupported` and an unknown field is ignored.

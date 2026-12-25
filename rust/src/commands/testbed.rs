@@ -1,12 +1,13 @@
 //! `harness testbed`: the providers of verifiable environments (H8), what they read, whether they
 //! keep the protocol, and the task's claims and effects ([`crate::testbed`]).
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value};
 
 use crate::bail;
 use crate::cli::Args;
 use crate::commands::{self, say, EXIT_ERROR, EXIT_OK};
 use crate::tasks;
-use crate::testbed::ledger::{Held, Ledger};
+use crate::testbed::stage;
+use crate::testbed::ledger::Ledger;
 use crate::testbed::protocol::{Op, Request, Response};
 use crate::testbed::provider::{self, Manifest};
 use crate::testbed::run;
@@ -21,19 +22,23 @@ fn cmd_list(_args: &Args) -> Result<i32> {
     let project = commands::project()?;
     let (found, broken) = provider::catalogue(&project.root);
     if found.is_empty() && broken.is_empty() {
-        say("No provider. Add one as .harness/providers/<name>.toml (see docs/requirements/H8-verifiable-environments.md).");
+        say("No provider. Add one as .harness/providers/<name>.toml, or register it for the organization under `[org] providers` (see docs/bridge-guide.md).");
         say("Without one, a project item still reads its environment with `read` commands: the built-in provider `local`.");
     }
     for manifest in &found {
         let ops: Vec<&str> = manifest.ops.iter().map(|op| op.name()).collect();
         say(&format!(
-            "{:<16} {} — {} [{}]{}",
+            "{:<16} {} — {} ({}) [{}]{}",
             manifest.name,
             manifest.dimensions.join(", "),
             manifest.path.display(),
+            manifest.source,
             ops.join(" "),
             if manifest.owner.is_empty() { String::new() } else { format!(" — owner: {}", manifest.owner) }
         ));
+        for line in &manifest.held {
+            say(&format!("  {line}"));
+        }
     }
     for line in &broken {
         say(&format!("does not load: {line}"));
@@ -146,57 +151,64 @@ fn params(args: &Args) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
+/// Claim one resource, or a party of them all or nothing: `harness testbed claim devices phone-old
+/// phone-new tablet` claims the three or, when one is taken, gives back the ones it got.
 fn cmd_claim(args: &Args) -> Result<i32> {
     let manifest = manifest(args)?;
     let task = tasks::resolve(args.opt("task"))?;
-    let resource = args.positionals.get(1).cloned().unwrap_or_default();
-    if resource.is_empty() {
-        bail!("name what to claim: `harness testbed claim <provider> <resource>`");
+    let resources: Vec<String> = args.positionals.iter().skip(1).filter(|name| !name.is_empty()).cloned().collect();
+    if resources.is_empty() {
+        bail!("name what to claim: `harness testbed claim <provider> <resource>…`");
     }
-    if let Some(code) = authorized(&manifest, Op::Claim, &resource)? {
+    if let Some(code) = authorized(&manifest, Op::Claim, &resources.join(" "))? {
         return Ok(code);
     }
-    let response = provider::call(
-        &manifest,
-        Op::Claim,
-        Request { task: task.id.clone(), params: json!({ "resource": resource }), ..Default::default() },
-    )?;
-    show(&response);
-    let Some(claim) = response.claim.filter(|_| response.ok) else {
-        say(&format!("not claimed: {resource} is taken, or the provider refused. Isolate it per task, or wait."));
-        return Ok(EXIT_ERROR);
-    };
     let dir = tasks::task_dir(&task.id);
     let mut ledger = Ledger::load(&dir)?;
-    say(&format!("claimed {} with token {}, until {}", claim.resource, claim.token, claim.expires));
-    ledger.add_claim(Held { provider: manifest.name.clone(), instance: String::new(), keys: args.list("key"), claim });
+    let outcome = stage::claim_party(&manifest, &task.id, "", &resources, &args.list("key"), &mut ledger);
     ledger.save(&dir)?;
-    Ok(EXIT_OK)
+    match outcome {
+        Ok(held) => {
+            for one in &held {
+                say(&format!("claimed {} with token {}, until {}", one.claim.resource, one.claim.token, one.claim.expires));
+            }
+            Ok(EXIT_OK)
+        }
+        Err(why) => {
+            say(&why);
+            say("Isolate it per task, or wait for the holder.");
+            Ok(EXIT_ERROR)
+        }
+    }
 }
 
 fn cmd_unclaim(args: &Args) -> Result<i32> {
     let manifest = manifest(args)?;
     let task = tasks::resolve(args.opt("task"))?;
-    let resource = args.positionals.get(1).cloned().unwrap_or_default();
+    let resources: Vec<String> = args.positionals.iter().skip(1).cloned().collect();
     let dir = tasks::task_dir(&task.id);
     let mut ledger = Ledger::load(&dir)?;
-    let Some(held) = ledger.claims.iter().find(|held| held.provider == manifest.name && held.claim.resource == resource).cloned()
-    else {
-        bail!("{} holds no claim on {resource} of {}", task.id, manifest.name);
-    };
-    let response = provider::call(
-        &manifest,
-        Op::Unclaim,
-        Request { task: task.id.clone(), token: held.claim.token.clone(), params: json!({ "resource": resource }), ..Default::default() },
-    )?;
-    show(&response);
-    if !response.ok {
-        return Ok(EXIT_ERROR);
+    let mut held = Vec::new();
+    for resource in &resources {
+        let Some(one) =
+            ledger.claims.iter().find(|one| one.provider == manifest.name && one.claim.resource == *resource).cloned()
+        else {
+            bail!("{} holds no claim on {resource} of {}", task.id, manifest.name);
+        };
+        held.push(one);
     }
-    ledger.release(&manifest.name, &resource);
+    let stuck = stage::release(&manifest, &task.id, &held, &mut ledger);
     ledger.save(&dir)?;
-    say(&format!("unclaimed {resource}"));
-    Ok(EXIT_OK)
+    for one in &held {
+        if !stuck.iter().any(|line| line.starts_with(&format!("{} (", one.claim.resource))) {
+            say(&format!("unclaimed {}", one.claim.resource));
+        }
+    }
+    if stuck.is_empty() {
+        return Ok(EXIT_OK);
+    }
+    say(&format!("not given back: {}", stuck.join("; ")));
+    Ok(EXIT_ERROR)
 }
 
 fn cmd_act(args: &Args) -> Result<i32> {
@@ -245,6 +257,22 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// What each project check needs of its environment, read now (H8: resolve first). Asks are drafted for
+/// what only a person can give.
+fn cmd_resolve(args: &Args) -> Result<i32> {
+    let project = commands::project()?;
+    let task = tasks::resolve(args.opt("task"))?;
+    let resolved = crate::testbed::resolve::resolve(&project, &task.id);
+    if resolved.is_empty() {
+        say("No project check says what it must run on.");
+        return Ok(EXIT_OK);
+    }
+    for one in &resolved {
+        say(&format!("{} {} — {}", if one.ready { "ready" } else { "gap  " }, one.item, one.line));
+    }
+    Ok(if resolved.iter().all(|one| one.ready) { EXIT_OK } else { EXIT_ERROR })
+}
+
 /// The protocol's JSON Schemas, for a team writing its own bridge.
 fn cmd_schema(args: &Args) -> Result<i32> {
     use crate::testbed::protocol::{SCHEMAS, VERSION};
@@ -264,24 +292,35 @@ fn cmd_schema(args: &Args) -> Result<i32> {
 }
 
 /// A built-in bridge, run as the provider executable a manifest names
-/// (`command = "harness testbed serve k8s-lane --baseline staging"`).
+/// (`command = "harness testbed serve k8s-lane --baseline staging"`, or `serve compose`).
 fn cmd_serve(args: &Args) -> Result<i32> {
-    use harness_bridge::k8s_lane;
+    use harness_bridge::{compose, k8s_lane};
     use std::io::{Read, Write};
     let bridge = args.first("");
-    if bridge != "k8s-lane" {
-        bail!("no built-in bridge `{bridge}`: the one there is, is k8s-lane");
+    if bridge != "k8s-lane" && bridge != "compose" {
+        bail!("no built-in bridge `{bridge}`: the ones there are, are k8s-lane and compose");
     }
-    let config = k8s_lane::Config { baseline: args.opt("baseline").to_string() };
     let mut line = String::new();
     std::io::stdin().read_to_string(&mut line)?;
-    let answer = if args.opt("cluster").is_empty() {
-        let program = if args.opt("kubectl").is_empty() { "kubectl" } else { args.opt("kubectl") };
-        let mut kube = k8s_lane::Kubectl { program: program.to_string(), context: args.opt("context").to_string() };
-        k8s_lane::serve_line(&line, &config, &mut kube)
+    let answer = if bridge == "compose" {
+        let state_root = Some(args.opt("project-dir")).filter(|dir| !dir.is_empty()).map(std::path::PathBuf::from);
+        let config = compose::Config { state_root };
+        if args.opt("snapshot").is_empty() {
+            let program = if args.opt("docker").is_empty() { "docker" } else { args.opt("docker") };
+            compose::serve_line(&line, &config, &mut compose::DockerCli { program: program.to_string() })
+        } else {
+            compose::serve_line(&line, &config, &mut compose::snapshot(std::path::Path::new(args.opt("snapshot"))))
+        }
     } else {
-        let mut kube = k8s_lane::snapshot(std::path::Path::new(args.opt("cluster")));
-        k8s_lane::serve_line(&line, &config, &mut kube)
+        let config = k8s_lane::Config { baseline: args.opt("baseline").to_string() };
+        if args.opt("cluster").is_empty() {
+            let program = if args.opt("kubectl").is_empty() { "kubectl" } else { args.opt("kubectl") };
+            let mut kube = k8s_lane::Kubectl { program: program.to_string(), context: args.opt("context").to_string() };
+            k8s_lane::serve_line(&line, &config, &mut kube)
+        } else {
+            let mut kube = k8s_lane::snapshot(std::path::Path::new(args.opt("cluster")));
+            k8s_lane::serve_line(&line, &config, &mut kube)
+        }
     };
     let mut out = std::io::stdout();
     writeln!(out, "{answer}")?;
@@ -300,6 +339,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "testbed act" => cmd_act,
         "testbed compensate" => cmd_compensate,
         "testbed serve" => cmd_serve,
+        "testbed resolve" => cmd_resolve,
         "testbed schema" => cmd_schema,
         _ => return None,
     };

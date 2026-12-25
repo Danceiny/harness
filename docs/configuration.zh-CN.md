@@ -32,9 +32,9 @@ level = ""                   # display shorthand (e.g. P5); structured grade bel
 language = ""                # language for reports to people; empty follows the person
 bio = ""                     # one line on how this engineer works
 
-[engineer.grade]             # normative layer; ladder tops at P9 (platform)
-layer = ""                   # entry | task | module | system | cross_org | platform
-label = ""                   # P5 … P9
+[engineer.grade]             # normative layer; ladder tops at P10 (company)
+layer = ""                   # entry | task | module | system | cross_org | platform | company
+label = ""                   # P5 … P10
 
 # Channel grades by problem-domain × stack (optional)
 # [[profiles]]
@@ -188,6 +188,7 @@ time_limit = "2h"
 # --- operations: yours, and where the organization's are ----------------------------------------
 [org]
 tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+providers = "~/org-pack/providers" # 为所有人登记一次的测试环境桥接器；tools 指向目录时，默认是它旁边的 providers/
 
 [tools.vpn-up]
 run = "sudo wg-quick up office"
@@ -302,6 +303,16 @@ read = { "data.rows" = "sh e2e/count_rates.sh" }
 "ext.supplier" = { equals = "sandbox" }
 "client.app" = { one_of = ["oldest-supported", "latest"] }   # 每格跑一次：$HARNESS_TESTBED_CLIENT_APP
 "observe.order" = { within_s = 300, until = "addon present" }
+
+# 检查项在运行前后对环境做的事（H8）：全部经由提供方，每个操作先拿授权；无论运行通过与否，事后都退回、撤销。
+[[dod.item]]
+id = "delivered-everywhere"
+text = "A message reaches the oldest and the newest client"
+run = "sh e2e/delivery.sh"
+provider = "devices"
+claim = ["phone-old", "phone-new", "tablet"]          # 全部认领，或一个都不占：三台里只拿到两台就都退回
+prepare = { "config.push" = "sandbox" }               # 运行前设置，运行后恢复
+act = { send = "hello" }                              # 环境检查通过后的一次真实操作
 # 绝不能缓存的检查：会访问网络、需要密钥或依赖会变化的接口，或者有副作用。
 [[dod.item]]
 id = "smoke"
@@ -385,7 +396,8 @@ task = "P5"
 module = "P6"
 cross_module = "P7"
 cross_org = "P8"
-platform = "P9"              # formal top of the ladder
+platform = "P9"
+company = "P10"              # formal top of the ladder
 
 [org.ladder.aliases]         # ByteDance comparison column — not official
 task = "1-2"
@@ -393,6 +405,7 @@ module = "2-1"
 cross_module = "2-2"
 cross_org = "3-1"
 platform = "3-2"
+company = "4-1"
 
 # Separate git repo of org packs — see docs/data-organization.md
 [packs]
@@ -446,6 +459,55 @@ compensate = "shared-change"
 `(baseline staging)`；发布没完成时标上 `(rolling out: …)`。`bound = "task"` 只绑定任务改过的仓库，七位及以上的
 缩写提交也算同一个提交；未提交的改动永远不会被部署，所以永远对不上。每次写入都是一个 JSON Patch，第一步先测
 对象的 `resourceVersion`：由 API Server 裁决，不管两个写入方在哪台机器上，总有一方拿到 `conflict`。
+任务 id 比标签值允许的长度（63 个字符）还长时（派生任务的 id 就会这样），标签记它的摘要，完整 id 写在注解
+`harness.dev/task` 里。`code.<repo>` 的 `prepare` 和 `compensate` 会等发布完成，最多等提供方 `timeout_s` 的一半。
+
+想在没有集群的情况下对真实 API Server 试一试：[k8s-real.sh](../rust/tests/fixtures/testbed/k8s-real.sh) 把
+etcd、`kube-apiserver`、`kube-controller-manager` 和 `kubectl` 下载到一个目录，在本机启动，写入一个基线和两条
+泳道，并在该目录里生成 kubeconfig 和清单：
+
+```sh
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s       # 打印 kubeconfig 和清单的路径
+cp /tmp/k8s/lane.toml .harness/providers/lane.toml
+KUBECONFIG=/tmp/k8s/kubeconfig harness testbed conform lane
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s stop
+```
+
+这里没有 kubelet，没有任何 Pod 会运行，所以其中的 Deployment 都是 `replicas: 0`，由 controller manager 完成发布。
+在有节点的集群上，`conform` 会把第一条泳道的第一个服务设成 `conformance-target`：请把这个服务的提交写在 Pod 模板的
+`harness.dev/commit` 里，这样发布只是用已有的镜像重启；写在镜像标签里，就会去要一个不存在的镜像，一直停在 `rolling out`。
+
+### compose 桥接器
+
+k8s 泳道桥接器在笔记本上的对应物。一个实例就是一个 docker compose 项目，以 `docker compose ls --all` 列出的为准；
+拥有它的任务记在其服务的标签 `harness.dev/task=<任务 id>` 上（项目名只能小写，任务 id 不是，所以名字装不下它）。
+服务的仓库取标签 `harness.dev/repo`（没有就用服务名），提交取标签 `harness.dev/commit`（没有就用镜像标签）：
+
+```toml
+# .harness/providers/compose.toml
+name = "compose"
+command = "harness testbed serve compose"
+dimensions = ["code", "route", "config"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "the owner of this machine"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`route.lane` 是项目名，有任务拥有时带上 `(task <id>)`。容器没在运行的服务，`code.<repo>` 读作
+`not running (exited)`，绝不是它上次跑过的提交。`config.<service>.<VAR>` 是容器实际运行时的环境变量值，只有按完整
+键名点名时才读：环境变量里有密钥，`config.*` 一个也不读。事实的版本号是每个容器的 id 和启动时间，只有重建或重启
+才会变。`prepare` 写一个 override 文件并运行 `docker compose up -d --no-deps <service>`，来设置 `code.<repo>`（镜像
+标签或标签）或 `config.<service>.<VAR>`；它的撤销副作用自带要恢复的内容，值在此后被别人改过时，撤销以 `conflict`
+拒绝。docker 没有比较并交换，所以每次写入都先拿项目的锁（用 `mkdir` 建的目录），在锁内读版本号，再写：笔记本上两个
+会话同时写，总有一个拿到 `conflict`；中间有人手动跑 `docker compose up`，看不见。认领是 override 旁边的一个文件，
+带只增不减的防护令牌。这些都放在 `--project-dir` 下的 `.harness-compose/<project>/`，没给就放在 compose 项目自己的
+目录下：把 `.harness-compose/` 加进 `.gitignore`。守护进程不应答是 `unavailable`；当前用户打不开套接字是
+`needs_human`，要找这台机器的主人。`--docker` 指定程序；`--snapshot <file>` 改为读写一个形如 `docker compose ls` 和
+`docker inspect` 输出的 JSON 文件，不碰 docker，用来试规格。
 
 ### 契约是接受，不只是阅读
 

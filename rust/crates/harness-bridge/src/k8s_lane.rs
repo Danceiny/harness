@@ -2,7 +2,9 @@
 //! Kubernetes namespaces.
 //!
 //! A lane is a namespace labelled `harness.dev/lane=<name>`; the task it serves is the label
-//! `harness.dev/task=<task id>`. A service is a Deployment: its repository is the annotation
+//! `harness.dev/task=<task id>`. A label value is at most 63 characters, and a forked task's id is
+//! longer: such an id is labelled by its digest (`task-<16 hex digits>`) and written whole in the
+//! namespace's annotation `harness.dev/task`, which then names the owner. A service is a Deployment: its repository is the annotation
 //! `harness.dev/repo` (else the Deployment's name), its commit the pod template's annotation
 //! `harness.dev/commit` (else the tag of its first container's image). What a request to a service
 //! reaches from the lane is the lane's Deployment when there is one, else the baseline namespace's:
@@ -17,7 +19,13 @@
 //! Nothing is locked. Every write is a JSON Patch whose first operation tests the object's
 //! `resourceVersion`, so the API server applies it only to the version that was read: of two writers
 //! anywhere, one wins and the other gets `conflict` with the version it must read again. Claims are
-//! annotations on the lane's namespace, written the same way, with a fencing token that only grows.
+//! annotations on the lane's namespace, written the same way, with a fencing token that only grows; a
+//! resource whose name cannot be part of an annotation key is keyed by a digest of it.
+//!
+//! A change to a Deployment's pod template starts a rollout. `prepare` and `compensate` of `code.<repo>`
+//! wait for it, up to half the request's `deadline_s`, and answer either way: what was written is an
+//! effect. A rollout that never completes (an image that cannot be pulled, no node to run on) stays
+//! `rolling out` in what `identify` reads.
 //!
 //! [`Kube`] is what the bridge needs of a cluster: [`Kubectl`] runs `kubectl`; [`Snapshot`] reads and
 //! writes a JSON file shaped like `kubectl get -o json`, for trying a spec and for tests. A snapshot
@@ -32,6 +40,8 @@ pub const LANE_LABEL: &str = "harness.dev/lane";
 pub const TASK_LABEL: &str = "harness.dev/task";
 pub const REPO_ANNOTATION: &str = "harness.dev/repo";
 pub const COMMIT_ANNOTATION: &str = "harness.dev/commit";
+/// The owning task's whole id, when it is too long or not shaped to be a label value.
+pub const TASK_ANNOTATION: &str = "harness.dev/task";
 const CLAIM_PREFIX: &str = "harness.dev/claim.";
 const FENCE_PREFIX: &str = "harness.dev/fence.";
 const UNDO_PREFIX: &str = "k8s-lane:";
@@ -80,9 +90,70 @@ struct Failure {
 }
 
 impl From<String> for Failure {
+    /// The API server refusing an object as invalid (HTTP 422) will refuse it again: that is
+    /// `invalid`, not a reason to retry.
     fn from(error: String) -> Self {
-        Failure { code: "unavailable", error }
+        let code = if error.contains(" is invalid") || error.contains("Invalid value") { "invalid" } else { "unavailable" };
+        Failure { code, error }
     }
+}
+
+/// Whether `text` may be a label value, or the name part of a label or annotation key: at most 63
+/// characters, alphanumerics, `-`, `_` and `.`, beginning and ending with an alphanumeric. The
+/// API server refuses anything else.
+fn valid_name(text: &str) -> bool {
+    text.len() <= 63
+        && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+        && text.bytes().next().is_none_or(|byte| byte.is_ascii_alphanumeric())
+        && text.bytes().last().is_none_or(|byte| byte.is_ascii_alphanumeric())
+}
+
+/// A label or annotation key: an optional DNS-subdomain prefix and `/`, then a name.
+fn valid_key(key: &str) -> bool {
+    let (prefix, name) = key.split_once('/').unwrap_or(("", key));
+    let label = |part: &str| {
+        !part.is_empty() && valid_name(part) && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+    };
+    !name.is_empty() && valid_name(name) && (!key.contains('/') || (prefix.len() <= 253 && prefix.split('.').all(label)))
+}
+
+/// A stable digest of `text`, 16 hex digits (FNV-1a, 64 bits): a name for what cannot be one.
+fn digest(text: &str) -> String {
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3));
+    format!("{hash:016x}")
+}
+
+/// The value of the task label for `task`: the id itself when it may be a label value, else its digest.
+fn task_label(task: &str) -> String {
+    if valid_name(task) {
+        task.to_string()
+    } else {
+        format!("task-{}", digest(task))
+    }
+}
+
+/// The task a lane's namespace is given to: the annotation when there is one, else the label.
+fn owner(namespace: &Value) -> String {
+    match at(namespace, &["metadata", "annotations", TASK_ANNOTATION]).as_str() {
+        Some(task) if !task.is_empty() => task.to_string(),
+        _ => at(namespace, &["metadata", "labels", TASK_LABEL]).as_str().unwrap_or_default().to_string(),
+    }
+}
+
+/// The annotation key of a claim (`prefix` = [`CLAIM_PREFIX`]) or a fence on `resource`. A resource
+/// that cannot be part of a key (`device/1`, a space, too long) is keyed by what of it can, and its digest.
+fn resource_key(prefix: &str, resource: &str) -> String {
+    let plain = format!("{prefix}{resource}");
+    let fixed = prefix.rsplit_once('/').map_or(prefix.len(), |(_, name)| name.len());
+    if valid_name(&plain[prefix.len() - fixed..]) {
+        return plain;
+    }
+    let kept: String = resource
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
+        .take(63 - fixed - 17)
+        .collect();
+    format!("{prefix}{kept}-{}", digest(resource))
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -128,16 +199,24 @@ fn health(config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
 /// is neither.
 fn lane_namespace(request: &Value, kube: &mut dyn Kube) -> Result<Option<Value>, Failure> {
     let instance = text(request, "instance");
+    let task = text(request, "task");
     let selector = if !instance.is_empty() {
+        if !valid_name(&instance) {
+            // No namespace can carry it, and the API server refuses it in a selector.
+            return Err(Failure { code: "not_found", error: format!("no lane {instance}: it cannot be the value of {LANE_LABEL}") });
+        }
         format!("{LANE_LABEL}={instance}")
     } else {
-        let task = text(request, "task");
         if task.is_empty() {
             return Ok(None);
         }
-        format!("{LANE_LABEL},{TASK_LABEL}={task}")
+        format!("{LANE_LABEL},{TASK_LABEL}={}", task_label(&task))
     };
     let mut found = items(kube.get("namespace", None, None, Some(&selector))?);
+    if instance.is_empty() {
+        // A digest labels a long id: the annotation says whose it is.
+        found.retain(|namespace| owner(namespace) == task);
+    }
     found.sort_by_key(name_of);
     match found.len() {
         0 if !instance.is_empty() => Err(Failure { code: "not_found", error: format!("no lane {instance}: no namespace is labelled {selector}") }),
@@ -188,6 +267,17 @@ fn service(deployment: &Value) -> Service {
     Service { repo, commit, source, complete, deployment: deployment.clone() }
 }
 
+/// `image` with its tag (or digest) replaced by `tag`. A `:` before the last `/` is a registry's port.
+fn with_tag(image: &str, tag: &str) -> String {
+    let repository = image.split_once('@').map_or(image, |(repository, _)| repository);
+    let name_from = repository.rfind('/').map_or(0, |slash| slash + 1);
+    let base = match repository[name_from..].rfind(':') {
+        Some(colon) => &repository[..name_from + colon],
+        None => repository,
+    };
+    format!("{base}:{tag}")
+}
+
 /// The tag of an image reference: after the last `:` that comes after the last `/`. A digest has none.
 fn tag_of(image: &str) -> Option<String> {
     if image.contains('@') {
@@ -228,7 +318,7 @@ fn identify(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Val
     match &lane {
         Some(namespace) => {
             let name = at(namespace, &["metadata", "labels", LANE_LABEL]).as_str().unwrap_or_default().to_string();
-            let owner = at(namespace, &["metadata", "labels", TASK_LABEL]).as_str().unwrap_or_default();
+            let owner = owner(namespace);
             let value = if owner.is_empty() { name.clone() } else { format!("{name} (task {owner})") };
             if wanted(&keys, "route.lane") {
                 facts.insert("route.lane".to_string(), fact(value, namespace));
@@ -315,7 +405,7 @@ fn unhex(text: &str) -> Option<String> {
 }
 
 fn claim_of(namespace: &Value, resource: &str) -> Option<(String, String)> {
-    let held = at(namespace, &["metadata", "annotations", &format!("{CLAIM_PREFIX}{resource}")]).as_str()?;
+    let held = at(namespace, &["metadata", "annotations", &resource_key(CLAIM_PREFIX, resource)]).as_str()?;
     let (task, token) = held.split_once(' ')?;
     Some((task.to_string(), token.to_string()))
 }
@@ -327,6 +417,56 @@ fn claims_namespace(request: &Value, config: &Config, kube: &mut dyn Kube) -> Re
         None => Ok(kube.get("namespace", None, Some(&config.baseline), None)?),
     }
 }
+
+/// One string at a JSON pointer of an object, changed from `old` to `new`; empty is absent.
+fn change(path: String, old: String, new: String) -> Value {
+    json!({"path": path, "old": old, "new": new})
+}
+
+/// The JSON Patch operations that make each change's `field` (`new`, or `old` to undo) so in `object`:
+/// an empty value removes the member, any other adds or replaces it, making a map that is missing
+/// first (a namespace made by `kubectl create` has no annotations).
+fn change_ops(object: &Value, changes: &[Value], field: &str) -> Vec<Value> {
+    let mut ops = Vec::new();
+    let mut made: Vec<String> = Vec::new();
+    for change in changes {
+        let (path, value) = (text(change, "path"), text(change, field));
+        let present = object.pointer(&path).is_some();
+        if value.is_empty() {
+            if present {
+                ops.push(json!({"op": "remove", "path": path}));
+            }
+            continue;
+        }
+        let parent = path.rsplit_once('/').map(|(parent, _)| parent.to_string()).unwrap_or_default();
+        if !parent.is_empty() && object.pointer(&parent).is_none_or(Value::is_null) && !made.contains(&parent) {
+            ops.push(json!({"op": "add", "path": parent, "value": {}}));
+            made.push(parent);
+        }
+        ops.push(json!({"op": "add", "path": path, "value": value}));
+    }
+    ops
+}
+
+/// After a write to a Deployment's pod template, wait for its rollout: up to half the request's
+/// deadline, so the answer still comes in time. `None` once it is complete, else what it is at.
+fn settle(request: &Value, kube: &mut dyn Kube, namespace: &str, name: &str) -> Option<String> {
+    let budget = std::time::Duration::from_millis(request.get("deadline_s").and_then(Value::as_u64).unwrap_or(0) * 500);
+    let started = std::time::Instant::now();
+    loop {
+        let note = match kube.get("deployment", Some(namespace), Some(name), None) {
+            Ok(deployment) => service(&deployment).complete?,
+            Err(error) => error,
+        };
+        if started.elapsed() >= budget {
+            return Some(note);
+        }
+        std::thread::sleep(ROLLOUT_POLL);
+    }
+}
+
+/// How often `settle` reads a rollout again.
+const ROLLOUT_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
     let params = request.get("params").cloned().unwrap_or(Value::Null);
@@ -361,9 +501,7 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
         return Ok(json!({"ok": true}));
     }
     let value = text(&params, "value");
-    let effect_what;
-    let undo;
-    let result = if let Some(repo) = key.strip_prefix("code.") {
+    let (kind, namespace, object, mut what, changes) = if let Some(repo) = key.strip_prefix("code.") {
         let Some(namespace) = lane_name.clone() else {
             return Ok(json!({"ok": false, "code": "not_found", "error": "no lane to deploy into: name an instance, or label a lane for the task"}));
         };
@@ -371,8 +509,6 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
         let Some(found) = lane_services.get(repo) else {
             return Ok(json!({"ok": false, "code": "refused", "error": format!("lane {namespace} does not run {repo}: deploying it there is the pipeline's job")}));
         };
-        let name = name_of(&found.deployment);
-        let rv = version(&found.deployment);
         let (path, old, new) = match found.source {
             "annotation" => (
                 format!("/spec/template/metadata/annotations/{}", pointer(COMMIT_ANNOTATION)),
@@ -381,30 +517,46 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
             ),
             _ => {
                 let image = at(&found.deployment, &["spec", "template", "spec", "containers"])[0]["image"].as_str().unwrap_or_default().to_string();
-                let base = image.rsplit_once(':').map(|(base, _)| base.to_string()).unwrap_or_else(|| image.clone());
-                ("/spec/template/spec/containers/0/image".to_string(), image, format!("{base}:{value}"))
+                let tagged = with_tag(&image, &value);
+                ("/spec/template/spec/containers/0/image".to_string(), image, tagged)
             }
         };
-        effect_what = format!("{repo} in {namespace} set to {value} (was {})", found.commit);
-        undo = json!({"kind": "deployment", "namespace": namespace, "name": name, "path": path, "old": old, "new": new});
-        apply(kube, "deployment", Some(&namespace), &name, &rv, vec![json!({"op": "replace", "path": path, "value": new})])?
+        let what = format!("{repo} in {namespace} set to {value} (was {})", found.commit);
+        ("deployment", Some(namespace), found.deployment.clone(), what, vec![change(path, old, new)])
     } else if key == "route.lane" {
         let Some(namespace) = lane.clone() else {
             return Ok(json!({"ok": false, "code": "not_found", "error": "no lane to give: name an instance"}));
         };
-        let name = name_of(&namespace);
-        let old = at(&namespace, &["metadata", "labels", TASK_LABEL]).as_str().unwrap_or_default().to_string();
-        let path = format!("/metadata/labels/{}", pointer(TASK_LABEL));
-        effect_what = format!("lane {name} given to {value} (was {})", if old.is_empty() { "nobody" } else { &old });
-        undo = json!({"kind": "namespace", "name": name, "path": path, "old": old, "new": value});
-        apply(kube, "namespace", None, &name, &version(&namespace), vec![json!({"op": "add", "path": path, "value": value})])?
+        let was = owner(&namespace);
+        let label = at(&namespace, &["metadata", "labels", TASK_LABEL]).as_str().unwrap_or_default().to_string();
+        let annotation = at(&namespace, &["metadata", "annotations", TASK_ANNOTATION]).as_str().unwrap_or_default().to_string();
+        let new_label = if value.is_empty() { String::new() } else { task_label(&value) };
+        let new_annotation = if new_label == value { String::new() } else { value.clone() };
+        let changes: Vec<Value> = [
+            change(format!("/metadata/labels/{}", pointer(TASK_LABEL)), label, new_label),
+            change(format!("/metadata/annotations/{}", pointer(TASK_ANNOTATION)), annotation, new_annotation),
+        ]
+        .into_iter()
+        .filter(|change| change["old"] != change["new"])
+        .collect();
+        let what = format!("lane {} given to {value} (was {})", name_of(&namespace), if was.is_empty() { "nobody" } else { &was });
+        ("namespace", None, namespace, what, changes)
     } else {
         return Ok(json!({"ok": false, "code": "unsupported", "error": format!("the k8s lane bridge prepares code.<repo> and route.lane, not {key}")}));
     };
-    Ok(match result {
-        Ok(_) => json!({"ok": true, "effects": [undo_effect(effect_what, undo)]}),
-        Err((now, _)) => conflict(&key, &now),
-    })
+    let name = name_of(&object);
+    let ops = change_ops(&object, &changes, "new");
+    match apply(kube, kind, namespace.as_deref(), &name, &version(&object), ops)? {
+        Ok(_) => {}
+        Err((now, _)) => return Ok(conflict(&key, &now)),
+    }
+    if let (Some(namespace), true) = (&namespace, kind == "deployment") {
+        if let Some(note) = settle(request, kube, namespace, &name) {
+            what.push_str(&format!("; {note}"));
+        }
+    }
+    let undo = json!({"kind": kind, "namespace": namespace.unwrap_or_default(), "name": name, "changes": changes});
+    Ok(json!({"ok": true, "effects": [undo_effect(what, undo)]}))
 }
 
 fn compensate(request: &Value, kube: &mut dyn Kube) -> Result<Value, Failure> {
@@ -416,26 +568,31 @@ fn compensate(request: &Value, kube: &mut dyn Kube) -> Result<Value, Failure> {
     let namespace = text(&undo, "namespace");
     let namespace = if namespace.is_empty() { None } else { Some(namespace.as_str()) };
     let name = text(&undo, "name");
-    let path = text(&undo, "path");
+    // An effect of an earlier bridge changed one path, written beside `kind`.
+    let changes = match undo.get("changes").and_then(Value::as_array) {
+        Some(changes) => changes.clone(),
+        None => vec![change(text(&undo, "path"), text(&undo, "old"), text(&undo, "new"))],
+    };
     let object = kube.get(&kind, namespace, Some(&name), None)?;
-    let current = object.pointer(&path).and_then(Value::as_str).unwrap_or_default().to_string();
-    let (old, new) = (text(&undo, "old"), text(&undo, "new"));
-    if current == old {
+    let current = |change: &Value| object.pointer(&text(change, "path")).and_then(Value::as_str).unwrap_or_default().to_string();
+    if changes.iter().all(|change| current(change) == text(change, "old")) {
         // Undone already: a second compensate changes nothing and reports nothing.
         return Ok(json!({"ok": true}));
     }
-    if current != new {
-        return Ok(json!({"ok": false, "code": "conflict", "conflict": {path.clone(): current},
-            "error": format!("{name} {path} is {current} now, not {new}: someone changed it since; undoing would overwrite them")}));
+    if let Some(moved) = changes.iter().find(|change| current(change) != text(change, "new")) {
+        let (path, now, new) = (text(moved, "path"), current(moved), text(moved, "new"));
+        return Ok(json!({"ok": false, "code": "conflict", "conflict": {path.clone(): now},
+            "error": format!("{name} {path} is {now} now, not {new}: someone changed it since; undoing would overwrite them")}));
     }
-    let ops = vec![
-        json!({"op": "test", "path": path, "value": new}),
-        if old.is_empty() { json!({"op": "remove", "path": path}) } else { json!({"op": "replace", "path": path, "value": old}) },
-    ];
-    Ok(match apply(kube, &kind, namespace, &name, &version(&object), ops)? {
-        Ok(_) => json!({"ok": true}),
-        Err((now, _)) => conflict(&path, &now),
-    })
+    let ops = change_ops(&object, &changes, "old");
+    if let Err((now, _)) = apply(kube, &kind, namespace, &name, &version(&object), ops)? {
+        return Ok(conflict(&text(&changes[0], "path"), &now));
+    }
+    if let (Some(namespace), "deployment") = (namespace, kind.as_str()) {
+        // The undo is done once written; waiting lets the next read see the rollout through.
+        let _ = settle(request, kube, namespace, &name);
+    }
+    Ok(json!({"ok": true}))
 }
 
 fn claim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
@@ -447,18 +604,14 @@ fn claim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value,
     if let Some((task, _)) = claim_of(&namespace, &resource) {
         return Ok(json!({"ok": false, "code": "held", "error": format!("{resource} is claimed by {task}")}));
     }
-    let fence_key = format!("{FENCE_PREFIX}{resource}");
+    let fence_key = resource_key(FENCE_PREFIX, &resource);
     let fence = at(&namespace, &["metadata", "annotations", &fence_key]).as_str().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) + 1;
     let task = text(request, "task");
     let holder = if task.is_empty() { "unknown".to_string() } else { task };
-    let mut ops = Vec::new();
-    if !at(&namespace, &["metadata", "annotations"]).is_object() {
-        ops.push(json!({"op": "add", "path": "/metadata/annotations", "value": {}}));
-    }
-    ops.push(json!({"op": "add", "path": format!("/metadata/annotations/{}", pointer(&format!("{CLAIM_PREFIX}{resource}"))), "value": format!("{holder} {fence}")}));
-    ops.push(json!({"op": "add", "path": format!("/metadata/annotations/{}", pointer(&fence_key)), "value": fence.to_string()}));
+    let annotation = |key: &str, value: String| change(format!("/metadata/annotations/{}", pointer(key)), String::new(), value);
+    let changes = [annotation(&resource_key(CLAIM_PREFIX, &resource), format!("{holder} {fence}")), annotation(&fence_key, fence.to_string())];
     let name = name_of(&namespace);
-    Ok(match apply(kube, "namespace", None, &name, &version(&namespace), ops)? {
+    Ok(match apply(kube, "namespace", None, &name, &version(&namespace), change_ops(&namespace, &changes, "new"))? {
         Ok(_) => json!({"ok": true, "claim": {"resource": resource, "token": fence.to_string(), "expires": ""}}),
         Err((now, _)) => json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): now}, "error": format!("{name} changed while claiming {resource}; claim again")}),
     })
@@ -474,7 +627,7 @@ fn unclaim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
     if held != token {
         return Ok(json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): held}, "error": format!("token {token} is not the claim on {resource} (it is {held})")}));
     }
-    let path = format!("/metadata/annotations/{}", pointer(&format!("{CLAIM_PREFIX}{resource}")));
+    let path = format!("/metadata/annotations/{}", pointer(&resource_key(CLAIM_PREFIX, &resource)));
     let name = name_of(&namespace);
     Ok(match apply(kube, "namespace", None, &name, &version(&namespace), vec![json!({"op": "remove", "path": path})])? {
         Ok(_) => json!({"ok": true}),
@@ -496,11 +649,21 @@ impl Kubectl {
         }
         let output = command.args(args).output().map_err(|error| format!("cannot run {}: {error}", self.program))?;
         if !output.status.success() {
-            let said = String::from_utf8_lossy(&output.stderr);
-            let last = said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("no message");
-            return Err(format!("{} {}: {last}", self.program, args.first().map(String::as_str).unwrap_or_default()));
+            return Err(format!("kubectl {}: {}", args.first().map(String::as_str).unwrap_or_default(), said(&output.stderr)));
         }
         serde_json::from_slice(&output.stdout).map_err(|error| format!("{} printed no JSON: {error}", self.program))
+    }
+}
+
+/// What kubectl said on failing, on one line. The API server's reason may take several (`The
+/// Namespace "x" is invalid:` then `* metadata.annotations: Invalid value: ...`): all of them count.
+fn said(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+    if lines.is_empty() {
+        "no message".to_string()
+    } else {
+        lines.join(" ")
     }
 }
 
@@ -630,6 +793,7 @@ impl Kube for Snapshot {
                 spec |= path.starts_with("/spec");
                 json_patch(&mut changed, &text(&op, "op"), &path, op.get("value"))?;
             }
+            invalid_metadata(&changed).map_or(Ok(()), |why| Err(format!("The {kind} \"{name}\" is invalid: {why}")))?;
             changed["metadata"]["resourceVersion"] = json!(revision.to_string());
             if spec {
                 let generation = at(&changed, &["metadata", "generation"]).as_u64().unwrap_or(1) + 1;
@@ -644,6 +808,26 @@ impl Kube for Snapshot {
             Ok(changed)
         })
     }
+}
+
+/// What the API server would refuse in an object's labels and annotations, as it says it: a key that
+/// is not a qualified name, a label value that is not 63 characters or fewer of the allowed ones.
+fn invalid_metadata(object: &Value) -> Option<String> {
+    for (field, metadata) in [("metadata", at(object, &["metadata"])), ("spec.template.metadata", at(object, &["spec", "template", "metadata"]))] {
+        for (map, values) in [("labels", true), ("annotations", false)] {
+            let Some(entries) = metadata.get(map).and_then(Value::as_object) else { continue };
+            for (key, value) in entries {
+                if !valid_key(key) {
+                    return Some(format!("{field}.{map}: Invalid value: \"{key}\": not a qualified name"));
+                }
+                let value = value.as_str().unwrap_or_default();
+                if values && !valid_name(value) {
+                    return Some(format!("{field}.{map}: Invalid value: \"{value}\": a label value is 63 characters or fewer of [A-Za-z0-9_.-]"));
+                }
+            }
+        }
+    }
+    None
 }
 
 /// One operation of RFC 6902 on `document`, for the paths a snapshot needs (objects and array
@@ -781,6 +965,24 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_in_the_pod_template_annotation_is_written_at_its_escaped_pointer() {
+        let (_dir, mut kube, config) = world("annotated");
+        let path = format!("/spec/template/metadata/annotations/{}", pointer(COMMIT_ANNOTATION));
+        assert_eq!(path, "/spec/template/metadata/annotations/harness.dev~1commit");
+        let rv = version(&kube.get("deployment", Some("lane-t42"), Some("search"), None).unwrap());
+        kube.patch("deployment", Some("lane-t42"), "search", &json!([{"op": "test", "path": "/metadata/resourceVersion", "value": rv},
+            {"op": "add", "path": "/spec/template/metadata/annotations", "value": {COMMIT_ANNOTATION: "abc1234"}}])).unwrap();
+        let prepared = ask(&mut kube, &config, json!({"op": "prepare", "instance": "t42", "params": {"key": "code.search", "value": "fff0000"}}));
+        assert_eq!(prepared["ok"], true, "{prepared}");
+        let deployment = kube.get("deployment", Some("lane-t42"), Some("search"), None).unwrap();
+        assert_eq!(deployment.pointer(&path), Some(&json!("fff0000")));
+        assert_eq!(deployment["spec"]["template"]["spec"]["containers"][0]["image"], "reg/search:abc1234", "only the annotation moves");
+        assert_eq!(ask(&mut kube, &config, json!({"op": "compensate", "token": prepared["effects"][0]["id"]})), json!({"ok": true}));
+        let read = ask(&mut kube, &config, json!({"op": "identify", "instance": "t42", "keys": ["code.search"]}));
+        assert_eq!(read["facts"]["code.search"]["value"], "abc1234");
+    }
+
+    #[test]
     fn a_prepared_commit_is_read_back_and_compensated_once() {
         let (_dir, mut kube, config) = world("prepare");
         let prepared = ask(&mut kube, &config, json!({"op": "prepare", "instance": "t42",
@@ -838,5 +1040,152 @@ mod tests {
         assert_eq!(tag_of("reg:5000/team/search:abc1234").as_deref(), Some("abc1234"));
         assert_eq!(tag_of("reg:5000/team/search"), None);
         assert_eq!(tag_of("reg/search@sha256:00"), None);
+    }
+
+    #[test]
+    fn a_new_tag_replaces_the_tag_or_digest_and_never_the_registry_port() {
+        assert_eq!(with_tag("reg:5000/team/search:abc1234", "fff0000"), "reg:5000/team/search:fff0000");
+        assert_eq!(with_tag("reg:5000/team/search", "fff0000"), "reg:5000/team/search:fff0000");
+        assert_eq!(with_tag("reg/search@sha256:00", "fff0000"), "reg/search:fff0000");
+        assert_eq!(with_tag("search", "fff0000"), "search:fff0000");
+    }
+
+    /// The API server's rules for keys and label values, which the snapshot now applies too: a real
+    /// server refused `harness.dev/claim.device/1` and a forked task's id as a label value.
+    #[test]
+    fn keys_and_label_values_are_held_to_the_api_server_s_rules() {
+        assert!(valid_key("harness.dev/claim.device-1") && valid_key("app") && valid_key("kubernetes.io/metadata.name"));
+        assert!(!valid_key("harness.dev/claim.device/1") && !valid_key("harness.dev/") && !valid_key("Bad_Prefix.io/x"));
+        assert!(!valid_key(&format!("harness.dev/{}", "a".repeat(64))));
+        assert!(valid_name("") && valid_name("T-demo-20261225-x") && !valid_name("-x") && !valid_name(&"a".repeat(64)));
+        let refused = invalid_metadata(&json!({"metadata": {"labels": {TASK_LABEL: "a".repeat(64)}}})).unwrap();
+        assert!(refused.contains("Invalid value"), "{refused}");
+        assert!(invalid_metadata(&json!({"spec": {"template": {"metadata": {"annotations": {"a/b/c": "x"}}}}})).is_some());
+    }
+
+    #[test]
+    fn a_resource_that_cannot_be_in_a_key_is_claimed_under_its_digest() {
+        assert_eq!(resource_key(CLAIM_PREFIX, "device-1"), "harness.dev/claim.device-1");
+        let slashed = resource_key(CLAIM_PREFIX, "device/1");
+        assert!(valid_key(&slashed) && slashed.starts_with("harness.dev/claim.device-1-"), "{slashed}");
+        assert_ne!(slashed, resource_key(CLAIM_PREFIX, "device:1"), "the digest tells apart what the name part cannot");
+        let long = resource_key(FENCE_PREFIX, &"pool ".repeat(30));
+        assert!(valid_key(&long), "{long}");
+        let (_dir, mut kube, config) = world("claim-key");
+        let first = ask(&mut kube, &config, json!({"op": "claim", "instance": "t43", "task": "T-2", "params": {"resource": "device/1"}}));
+        assert_eq!(first["claim"]["token"], "1", "{first}");
+        let second = ask(&mut kube, &config, json!({"op": "claim", "instance": "t43", "task": "T-3", "params": {"resource": "device/1"}}));
+        assert_eq!(second["code"], "held", "{second}");
+        assert_eq!(ask(&mut kube, &config, json!({"op": "unclaim", "instance": "t43", "token": "1", "params": {"resource": "device/1"}})), json!({"ok": true}));
+    }
+
+    #[test]
+    fn a_claim_on_a_namespace_with_no_annotations_makes_the_map_first() {
+        let (_dir, mut kube, config) = world("bare");
+        // lane-t43 has no annotations, as `kubectl create namespace` leaves it.
+        let claimed = ask(&mut kube, &config, json!({"op": "claim", "instance": "t43", "task": "T-2", "params": {"resource": "device-1"}}));
+        assert_eq!(claimed["ok"], true, "{claimed}");
+        let namespace = kube.get("namespace", None, Some("lane-t43"), None).unwrap();
+        assert_eq!(namespace["metadata"]["annotations"]["harness.dev/claim.device-1"], "T-2 1");
+    }
+
+    #[test]
+    fn a_task_id_too_long_for_a_label_is_labelled_by_digest_and_named_whole_in_an_annotation() {
+        let (_dir, mut kube, config) = world("long-task");
+        let task = "T-averyverylongprojec-20261225-implement-the-long-feature-name-F-follow-up-on-the-review";
+        assert!(task.len() > 63);
+        let before = ask(&mut kube, &config, json!({"op": "identify", "task": task, "keys": ["route.lane"]}));
+        assert_eq!(before["ok"], true, "an id no label can hold finds no lane, it does not fail: {before}");
+        let given = ask(&mut kube, &config, json!({"op": "prepare", "instance": "t43", "params": {"key": "route.lane", "value": task}}));
+        assert_eq!(given["ok"], true, "{given}");
+        let found = ask(&mut kube, &config, json!({"op": "identify", "task": task, "keys": ["route.lane"]}));
+        assert_eq!(found["facts"]["route.lane"]["value"], format!("t43 (task {task})"), "{found}");
+        let namespace = kube.get("namespace", None, Some("lane-t43"), None).unwrap();
+        assert_eq!(namespace["metadata"]["labels"][TASK_LABEL], task_label(task));
+        // Given on to a short id, the annotation goes; compensating restores the long owner, then nobody.
+        let again = ask(&mut kube, &config, json!({"op": "prepare", "instance": "t43", "params": {"key": "route.lane", "value": "T-7"}}));
+        let namespace = kube.get("namespace", None, Some("lane-t43"), None).unwrap();
+        assert!(namespace["metadata"]["annotations"].get(TASK_ANNOTATION).is_none(), "{namespace}");
+        assert_eq!(ask(&mut kube, &config, json!({"op": "compensate", "token": again["effects"][0]["id"]})), json!({"ok": true}));
+        let found = ask(&mut kube, &config, json!({"op": "identify", "instance": "t43", "keys": ["route.lane"]}));
+        assert_eq!(found["facts"]["route.lane"]["value"], format!("t43 (task {task})"));
+        assert_eq!(ask(&mut kube, &config, json!({"op": "compensate", "token": given["effects"][0]["id"]})), json!({"ok": true}));
+        let found = ask(&mut kube, &config, json!({"op": "identify", "instance": "t43", "keys": ["route.lane"]}));
+        assert_eq!(found["facts"]["route.lane"]["value"], "t43");
+    }
+
+    #[test]
+    fn an_instance_no_label_can_name_is_not_found_and_an_invalid_object_is_not_retried() {
+        let (_dir, mut kube, config) = world("bad-instance");
+        let unknown = ask(&mut kube, &config, json!({"op": "identify", "instance": "lane/../x"}));
+        assert_eq!(unknown["code"], "not_found", "{unknown}");
+        let failure = Failure::from("kubectl patch: The Namespace \"x\" is invalid: metadata.labels: Invalid value: \"y\"".to_string());
+        assert_eq!(failure.code, "invalid");
+        assert_eq!(Failure::from("kubectl get: Unable to connect to the server".to_string()).code, "unavailable");
+        assert_eq!(said(b"The Namespace \"x\" is invalid:\n* metadata.annotations: Invalid value\n"), "The Namespace \"x\" is invalid: * metadata.annotations: Invalid value");
+    }
+
+    #[test]
+    fn an_effect_of_the_one_path_form_is_still_compensated() {
+        let (_dir, mut kube, config) = world("legacy-undo");
+        let path = "/spec/template/spec/containers/0/image";
+        ask(&mut kube, &config, json!({"op": "prepare", "instance": "t42", "params": {"key": "code.search", "value": "fff0000"}}));
+        let undo = json!({"kind": "deployment", "namespace": "lane-t42", "name": "search", "path": path, "old": "reg/search:abc1234", "new": "reg/search:fff0000"});
+        let id = format!("{UNDO_PREFIX}{}", hex(&undo.to_string()));
+        assert_eq!(ask(&mut kube, &config, json!({"op": "compensate", "token": id})), json!({"ok": true}));
+        let read = ask(&mut kube, &config, json!({"op": "identify", "instance": "t42", "keys": ["code.search"]}));
+        assert_eq!(read["facts"]["code.search"]["value"], "abc1234");
+    }
+
+    /// A cluster whose controller takes `lag` reads to observe a new generation, as a real one does.
+    struct Lagging {
+        inner: Snapshot,
+        lag: u32,
+        pending: u32,
+        reads: u32,
+    }
+
+    impl Kube for Lagging {
+        fn get(&mut self, kind: &str, namespace: Option<&str>, name: Option<&str>, selector: Option<&str>) -> Result<Value, String> {
+            let mut found = self.inner.get(kind, namespace, name, selector)?;
+            self.reads += 1;
+            if self.pending > 0 && kind == "deployment" {
+                self.pending -= 1;
+                let stale = |object: &mut Value| object["status"]["observedGeneration"] = json!(0);
+                match found.get_mut("items").and_then(Value::as_array_mut) {
+                    Some(items) => items.iter_mut().for_each(stale),
+                    None => stale(&mut found),
+                }
+            }
+            Ok(found)
+        }
+
+        fn patch(&mut self, kind: &str, namespace: Option<&str>, name: &str, ops: &Value) -> Result<Value, String> {
+            self.pending = self.lag;
+            self.inner.patch(kind, namespace, name, ops)
+        }
+    }
+
+    #[test]
+    fn prepare_and_compensate_wait_for_the_rollout_within_the_deadline_and_say_when_it_did_not_finish() {
+        let (_dir, kube, config) = world("lagging");
+        let mut kube = Lagging { inner: kube, lag: 2, pending: 0, reads: 0 };
+        let request = |value: &str| json!({"v": 1, "op": "prepare", "instance": "t42", "deadline_s": 10, "params": {"key": "code.search", "value": value}});
+        let prepared = serve(&request("fff0000"), &config, &mut kube);
+        assert_eq!(prepared["ok"], true, "{prepared}");
+        assert!(!prepared["effects"][0]["what"].as_str().unwrap().contains("rolling out"), "{prepared}");
+        let read = serve(&json!({"v": 1, "op": "identify", "instance": "t42", "keys": ["code.search"]}), &config, &mut kube);
+        assert_eq!(read["facts"]["code.search"]["value"], "fff0000", "read once the rollout completed: {read}");
+        let undone = serve(&json!({"v": 1, "op": "compensate", "deadline_s": 10, "token": prepared["effects"][0]["id"]}), &config, &mut kube);
+        assert_eq!(undone, json!({"ok": true}));
+        let read = serve(&json!({"v": 1, "op": "identify", "instance": "t42", "keys": ["code.search"]}), &config, &mut kube);
+        assert_eq!(read["facts"]["code.search"]["value"], "abc1234", "{read}");
+        // A rollout that does not complete in time: the write is still an effect, and says so.
+        kube.lag = 1000;
+        let stuck = serve(&json!({"v": 1, "op": "prepare", "instance": "t42", "deadline_s": 1, "params": {"key": "code.search", "value": "eee0000"}}), &config, &mut kube);
+        assert_eq!(stuck["ok"], true, "{stuck}");
+        assert!(stuck["effects"][0]["what"].as_str().unwrap().contains("rolling out"), "{stuck}");
+        let read = serve(&json!({"v": 1, "op": "identify", "instance": "t42", "keys": ["code.search"]}), &config, &mut kube);
+        assert!(read["facts"]["code.search"]["value"].as_str().unwrap().starts_with("eee0000 (rolling out"), "{read}");
     }
 }

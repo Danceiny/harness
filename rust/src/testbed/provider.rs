@@ -1,7 +1,11 @@
 //! Providers: an executable named in a manifest, or the built-in local command.
 //!
-//! A manifest is TOML, in `.harness/providers/<name>.toml` (the repository) or
-//! `<engineer home>/providers/<name>.toml` (this engineer); the repository's wins.
+//! A manifest is TOML, in `.harness/providers/<name>.toml` (the repository),
+//! `<engineer home>/providers/<name>.toml` (this engineer) or the organization's `providers/` directory
+//! (`[org] providers` in engineer.toml, or `providers/` beside the organization's operations when
+//! `[org] tools` names a directory). The nearest file says how the provider runs; the organization's
+//! authorization scenarios hold over a nearer file's, which cannot lower them (H1: an agent writes the
+//! repository's file).
 //!
 //! ```toml
 //! name = "lane"
@@ -50,6 +54,12 @@ pub struct Manifest {
     /// Where the manifest was read from; not in the file.
     #[serde(skip)]
     pub path: PathBuf,
+    /// Whose it is: `project`, `engineer` or `organization`; not in the file.
+    #[serde(skip)]
+    pub source: String,
+    /// What the organization's manifest of the same name held over this one; not in the file.
+    #[serde(skip)]
+    pub held: Vec<String>,
 }
 
 impl Manifest {
@@ -124,12 +134,20 @@ impl Manifest {
     }
 }
 
-/// Every manifest visible from `root`: the repository's, then this engineer's not shadowed by one.
-/// A manifest that does not load is returned as an error line, not dropped.
+/// Every manifest visible from `root`: the repository's, then this engineer's, then the
+/// organization's, each not shadowed by a nearer one. Where a nearer manifest shadows the
+/// organization's, every scenario the organization declares holds over the nearer one's, and the
+/// manifest says so in `held`. A manifest that does not load is returned as an error line, not dropped.
 pub fn catalogue(root: &Path) -> (Vec<Manifest>, Vec<String>) {
     let mut manifests: Vec<Manifest> = Vec::new();
     let mut errors = Vec::new();
-    for dir in [root.join(".harness").join("providers"), crate::paths::home().join("providers")] {
+    let mut scopes = vec![
+        (crate::catalogue::PROJECT, Some(root.join(".harness").join("providers"))),
+        (crate::catalogue::ENGINEER, Some(crate::paths::home().join("providers"))),
+    ];
+    scopes.push((crate::catalogue::ORGANIZATION, crate::catalogue::organization_providers()));
+    for (source, dir) in scopes {
+        let Some(dir) = dir else { continue };
         let mut found = Vec::new();
         let mut files: Vec<PathBuf> = match std::fs::read_dir(&dir) {
             Ok(entries) => entries
@@ -142,7 +160,10 @@ pub fn catalogue(root: &Path) -> (Vec<Manifest>, Vec<String>) {
         files.sort();
         for path in files {
             match Manifest::load(&path) {
-                Ok(manifest) => found.push(manifest),
+                Ok(mut manifest) => {
+                    manifest.source = source.to_string();
+                    found.push(manifest);
+                }
                 // `load` names the file in what it says.
                 Err(error) if error.message.starts_with(&path.display().to_string()) => errors.push(error.message),
                 Err(error) => errors.push(format!("{}: {}", path.display(), error.message)),
@@ -150,12 +171,28 @@ pub fn catalogue(root: &Path) -> (Vec<Manifest>, Vec<String>) {
         }
         found.sort_by(|a, b| a.name.cmp(&b.name));
         for manifest in found {
-            if !manifests.iter().any(|known| known.name == manifest.name) {
-                manifests.push(manifest);
+            match manifests.iter_mut().find(|known| known.name == manifest.name) {
+                None => manifests.push(manifest),
+                Some(nearer) if source == crate::catalogue::ORGANIZATION => hold(nearer, &manifest),
+                Some(_) => {}
             }
         }
     }
     (manifests, errors)
+}
+
+/// Keep the organization's scenario for every operation it declares one for, over a nearer manifest.
+fn hold(nearer: &mut Manifest, organization: &Manifest) {
+    for (op, scenario) in &organization.scenario {
+        let mine = nearer.scenario.get(op).cloned().unwrap_or_default();
+        if mine != *scenario {
+            nearer.held.push(format!(
+                "{op}: the organization's scenario {scenario} holds over {}",
+                if mine.is_empty() { "none".to_string() } else { format!("{} in {}", mine, nearer.path.display()) }
+            ));
+            nearer.scenario.insert(op.clone(), scenario.clone());
+        }
+    }
 }
 
 /// Call `op` on the provider: write the request as one JSON line to the executable's stdin, read one
@@ -822,6 +859,38 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].starts_with(&repository.join("broken.toml").display().to_string()), "{errors:?}");
         assert!(errors[0].contains("names no command"), "{errors:?}");
+    }
+
+    #[test]
+    fn the_organization_registers_providers_once_and_a_nearer_file_cannot_lower_their_scenarios() {
+        let home = Home::new("testbed-catalogue-org-");
+        let root = home.dir.path().join("repo");
+        let org = home.dir.path().join("org");
+        std::fs::create_dir_all(org.join("providers")).unwrap();
+        write(&org.join("tools.toml"), "");
+        let money = "ops = [\"identify\", \"act\"]\n[scenario]\nact = \"money\"\n";
+        write(&org.join("providers/devices.toml"), &format!("name = \"devices\"\ncommand = \"org-devices\"\nowner = \"platform\"\n{money}"));
+        write(&org.join("providers/supplier.toml"), &format!("name = \"supplier\"\ncommand = \"org-supplier\"\n{money}"));
+        write(&root.join(".harness/providers/supplier.toml"),
+            "name = \"supplier\"\ncommand = \"repo-supplier\"\nops = [\"identify\", \"act\"]\n[scenario]\nact = \"shared-change\"\n");
+        let (before, _) = catalogue(&root);
+        assert_eq!(before.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["supplier"], "no [org] yet");
+
+        write(&crate::paths::engineer_config(), &format!("[org]\ntools = \"{}\"\n", org.display()));
+        let (manifests, errors) = catalogue(&root);
+        assert!(errors.is_empty(), "{errors:?}");
+        let seen: Vec<(&str, &str, &str)> =
+            manifests.iter().map(|m| (m.name.as_str(), m.command.as_str(), m.source.as_str())).collect();
+        assert_eq!(seen, [("supplier", "repo-supplier", "project"), ("devices", "org-devices", "organization")]);
+        let supplier = &manifests[0];
+        assert_eq!(supplier.scenario["act"], "money", "the repository cannot lower the organization's scenario");
+        assert!(supplier.held[0].starts_with("act: the organization's scenario money holds over shared-change"), "{:?}", supplier.held);
+
+        let elsewhere = home.dir.path().join("elsewhere");
+        write(&elsewhere.join("lane.toml"), "name = \"lane\"\ncommand = \"org-lane\"\n");
+        write(&crate::paths::engineer_config(), &format!("[org]\nproviders = \"{}\"\n", elsewhere.display()));
+        let (named, _) = catalogue(&root);
+        assert!(named.iter().any(|m| m.name == "lane" && m.source == "organization"), "{named:?}");
     }
 
     #[test]

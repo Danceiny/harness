@@ -2,7 +2,7 @@
 //! is undone, who looks after the release, which teams agreed, what happens after an incident.
 //!
 //! Each is a generic Definition-of-Done item that appears only where it applies: from a layer upward
-//! (`task` P5 … `platform` P9, each keeping the ones below it), on a change that is hard to take back,
+//! (`task` P5 … `company` P10, each keeping the ones below it), on a change that is hard to take back,
 //! or on an incident. What can be read from the record is read from it (a task that watches the
 //! release, one that owns the root cause); the rest is a section of the handoff. harness sees that the
 //! section says something, not that it is right: that is for whoever reviews it.
@@ -59,7 +59,7 @@ pub const FUNDAMENTALS: [Fundamental; 18] = [
         text: "A test that could have failed shows it",
         from: "module",
         section: "## Tests",
-        asks: "what was run instead, or why no test can show this",
+        asks: "what was run instead, or why none can show it (`harness judge test`)",
     },
     Fundamental {
         id: "reviewed",
@@ -94,7 +94,7 @@ pub const FUNDAMENTALS: [Fundamental; 18] = [
         text: "The decision is on record with who made it",
         from: "system",
         section: "## Decisions",
-        asks: "what was decided, by whom, and the option that lost",
+        asks: "what, by whom, and the option that lost (`harness judge option`)",
     },
     Fundamental {
         id: "observed",
@@ -341,15 +341,26 @@ pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, 
     crate::tasks::save(task)
 }
 
+/// The line names a task, and no task of this engineer has that id and is open.
+fn nobody(line: &str) -> bool {
+    static TASK: OnceLock<Regex> = OnceLock::new();
+    static ELSE: OnceLock<Regex> = OnceLock::new();
+    let named = TASK.get_or_init(|| Regex::new(r"\bT-[\w.-]*\w").expect("task ids"));
+    let other = ELSE.get_or_init(|| Regex::new(r"#\d+|https?://|\b[A-Z][A-Z0-9]+-\d+\b").expect("issues"));
+    !other.is_match(line)
+        && named.is_match(line)
+        && !named.find_iter(line).any(|id| crate::tasks::load(id.as_str()).is_ok_and(|task| crate::tasks::OPEN_STATES.contains(&task.state.as_str())))
+}
+
 /// Lines the change adds that leave something for later and name neither a task nor an issue.
 fn unowned(task: &Task) -> Vec<String> {
     static MARK: OnceLock<Regex> = OnceLock::new();
     static OWNED: OnceLock<Regex> = OnceLock::new();
-    let mark = MARK.get_or_init(|| Regex::new(r"(?:^|\s)(?://|#|/\*|\*|--|<!--|;).*?(?:\b(?:TODO|FIXME|HACK|XXX)\b|临时方案|临时处理)").expect("markers"));
+    let mark = MARK.get_or_init(|| Regex::new(r"(?:^|\s)(?://|#|/\*|\*|--|<!--|;).*?(?:\b(?:TODO|FIXME|HACK|XXX)\b|\bTEMPORARY\(|临时方案|临时处理)").expect("markers"));
     let owned = OWNED.get_or_init(|| Regex::new(r"\bT-[\w-]+|#\d+|https?://|\b[A-Z][A-Z0-9]+-\d+\b").expect("owners"));
     crate::loosened::added_lines(std::path::Path::new(&task.root), task, is_code)
         .into_iter()
-        .filter(|(_, line)| mark.is_match(line) && !owned.is_match(line))
+        .filter(|(_, line)| mark.is_match(line) && !owned.is_match(line) || mark.is_match(line) && nobody(line))
         .map(|(file, line)| format!("{}: {}", file, crate::util::one_line(&line, 80)))
         .collect()
 }
@@ -378,7 +389,8 @@ pub fn is_incident(task: &Task) -> bool {
 
 /// The title says a defect is fixed, and not one of wording or layout.
 pub fn is_fix(task: &Task) -> bool {
-    says_fix(&task.title)
+    // What was left for later is described as it is: "a fixed sleep" fixes nothing.
+    !task.title.starts_with(DEBT) && says_fix(&task.title)
 }
 
 /// The same of any title: a task's, a commit's.
@@ -556,7 +568,7 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 Err(missing) => (false, format!("{why}, and {missing}; or add `{}` to the handoff — {}", known.section, known.asks)),
             },
             "debt" => (false, format!(
-                "left for later with no owner: {}. Finish it, or `harness task debt \"<what>\" --cost \"<what it costs meanwhile>\" --in 30d` and put the task's id in the comment",
+                "left for later with no open task that owns it: {}. Finish it, or `harness task debt \"<what>\" --cost \"<what it costs meanwhile>\" --in 30d` and put the task's id in the comment",
                 crate::util::one_line(&why, 400)
             )),
             "reviewed" => {
@@ -590,7 +602,10 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
             // The answer to a question somebody else decides is the decision, with who made it.
             "decided" if !written => match crate::requirements::decided(task) {
                 Some(ask) => (true, format!("answered in {}", ask)),
-                None => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
+                None => match crate::bets::of_task(&task.id).first() {
+                    Some(bet) => (true, format!("written down in {}", bet.id)),
+                    None => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
+                },
             },
             "observed" => match others.iter().filter(related).find(|other| other.title.starts_with(WATCH)) {
                 Some(watch) => (true, format!("watched by {}", watch.id)),
@@ -685,6 +700,7 @@ mod tests {
             ("system", "scope tested reviewed rollback rollout decided observed"),
             ("cross_org", "scope tested reviewed rollback rollout decided observed agreed"),
             ("platform", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
+            ("company", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
         ] {
             task.layer = layer.to_string();
             let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
@@ -871,18 +887,29 @@ mod tests {
         };
         put("src/refund.py", "def refund(): pass  # TODO round down\n");
         assert!(verdict(&task, "debt").1.contains("TODO round down"));
-        let debt = tasks::debt(&task, "Round down", "a cent off now and then", "30d").unwrap();
+        let debt = tasks::debt(&task, "Round down", "30d", crate::debt::Debt { cost: "a cent off now and then".into(), ..Default::default() }).unwrap();
+        // An id that no task has is not an owner.
+        put("src/refund.py", "def refund(): pass  # TODO(T-20260101-nobody) round down\n");
+        assert!(verdict(&task, "debt").1.contains("T-20260101-nobody"));
+        put("src/refund.py", "def refund(): pass  # TEMPORARY(until 2026-03-01): round down\n");
+        assert!(verdict(&task, "debt").1.contains("TEMPORARY"));
         put("src/refund.py", &format!("def refund(): pass  # TODO({}) round down\n", debt.id));
         assert_eq!(verdict(&task, "debt").0, "");
-        // The debt is paid when its marker is gone.
-        let git = |args: &[&str]| assert_eq!(crate::util::git(&repo, args).0, 0, "{:?}", args);
+        // The debt is paid when a commit took its marker out.
+        let git = |args: &[&str]| {
+            let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+            assert_eq!(crate::util::git(&repo, &[&who[..], args].concat()).0, 0, "{:?}", args);
+        };
         git(&["add", "-A"]);
+        git(&["commit", "-qm", "refund"]);
         let paid = |id: &str| {
             let results = tasks::evaluate(&repo, &tasks::load(id).unwrap(), true).unwrap();
-            results.into_iter().find(|item| item.id == "D2").unwrap().status
+            results.into_iter().find(|item| item.id == "repaid").unwrap().status
         };
         assert_eq!(paid(&debt.id), "fail");
         put("src/refund.py", "def refund(): pass\n");
+        assert_eq!(paid(&debt.id), "fail");
+        git(&["commit", "-qam", "round"]);
         assert_eq!(paid(&debt.id), "pass");
 
         assert_eq!(verdict(&task, "tested").0, "fail");

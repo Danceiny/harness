@@ -33,9 +33,11 @@ Pick the lowest test level that can fail for the right reason, then add the smal
 - Is at least the main failure path tested?
 - Did the final results come from `harness verify` or `harness prove` on the final commit?
 - Is every existing assertion, skip list, timeout and alert threshold unchanged, or changed with a stated, correct reason?
+- If someone legitimately changed a value this test names, would it go red for the wrong reason?
 
 ## Anti-patterns
 - Asserting that a mock returns what you told it to → mock only the boundary and assert observable behavior.
+- Restating a value the test does not own (a default copied from the file it guards, a literal from a config) → assert the relation ("the generated plan equals the template") or read the value from its source. A negative probe passes happily, and the test goes red the day someone changes that value for a good reason, blaming the code.
 - Happy path only → add the main failure path.
 - End-to-end tests for every branch → push branches down to unit tests; keep one end-to-end per critical flow.
 - A unit test offered as proof of a query or serialization change → an integration or API test.

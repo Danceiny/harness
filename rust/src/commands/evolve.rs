@@ -688,7 +688,7 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
             }
         };
         say(&format!(
-            "Skill kind: {kind} → {destination} (docs/skills-and-levels.md; ladder through P9)."
+            "Skill kind: {kind} → {destination} (docs/skills-and-levels.md; ladder through P10)."
         ));
         match target {
             crate::levels::KeepTarget::DomainPack { .. }

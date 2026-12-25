@@ -1,0 +1,32 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "brief-closing-line-room",
+  "repo": "Danceiny/harness",
+  "pr": 0,
+  "group": "brief-closing-line-room",
+  "problem": "brief-drops-its-closing-line-before-an-optional-line",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "2982e74f145967d21e720fcb19417785d6434798",
+  "merge_sha": "2982e74f145967d21e720fcb19417785d6434798",
+  "fix_commits": [
+    "2982e74f145967d21e720fcb19417785d6434798"
+  ],
+  "base_tree": "20594e4ab4e8523cfc9da881e728e168c0ffb4a7",
+  "fix_tree": "68d2a39ac9b99aa21ad8422145fec59a5a404bfe",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "with a task in hand and the shipped settings the brief's last line is the closing line",
+      "the brief has optional lines above the closing line",
+      "at every budget measured from this brief's own mandatory size the closing line is still the last line",
+      "a budget below the full brief keeps the closing line by leaving an optional line out",
+      "a budget that leaves no room for anything optional still prints the lines that must stay"
+    ]
+  }
+}

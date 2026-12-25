@@ -36,7 +36,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
-| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
+| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
 | `harness self path` | harness 安装在哪里 |
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
@@ -155,7 +155,12 @@ harness [-C <dir>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness playbook` | 工程方法，每本一页 |
+| `harness playbook` | 工程方法，每个一页：自带的、你自己的，以及别人传给你的 |
+| `harness playbook add` | 保存你自己的 playbook：`--file`，加上 `--title` 和 `--when` |
+| `harness playbook rm` | 移除你自己的 playbook |
+| `harness playbook share` | 把你自己的 playbook 传给本机其他工程师：`--to` 写给谁，`--task` 写一个用过它、已关闭的任务；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
+| `harness playbook shared` | 你传出的 playbook 在谁手里，那边打开过几次 |
+| `harness playbook withdraw` | 把传出的 playbook 从所有接收方收回 |
 | `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
@@ -177,11 +182,14 @@ harness [-C <dir>] <command> [<args>]
 | `harness memory list` | 列出记忆 |
 | `harness memory show` | 显示一条 |
 | `harness memory rm` | 忘掉一条后来发现错误的记忆 |
+| `harness memory share` | 把记忆传给本机其他工程师（`--to`），或更新他们那份；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
+| `harness memory shared` | 你传出的记忆在谁手里，和你现在知道的是否一致 |
+| `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
-| `harness lesson share` | 把教训传给本机其他工程师：`--to` 写给谁，`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把教训传给别人](concepts.zh-CN.md#把教训传给别人) |
+| `harness lesson share` | 把教训传给本机其他工程师：`--to` 写给谁，`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
 | `harness lesson shared` | 你传出的教训在谁手里，那边有没有再犯 |
 | `harness lesson withdraw` | 把传出的教训从所有接收方收回 |
 | `harness lesson rm` | 移除教训 |

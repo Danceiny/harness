@@ -639,8 +639,12 @@ pub fn split_problems(dir: &Path, manifest: &Manifest, joined: &[Joined]) -> Vec
             }
         }
     }
-    // A held-out seed's problem must have a seed in exploration, so the split teaches nothing
-    // the exploration set does not already match.
+    // A held-out **variant** scores a problem the exploration set is learned on: it is the same
+    // fix through another input, so its problem needs a seed in exploration or the variant
+    // measures nothing anyone worked on. A held-out seed of its own history (`origin: history`,
+    // no `variant_of`) is the opposite: an independent problem, held back on purpose so a
+    // rotation can swap the hidden seed and not only the inputs around one. Those are allowed
+    // with no exploration sibling, and `report` counts them so the sample size stays honest.
     let exploration_problems: BTreeSet<&str> = joined
         .iter()
         .filter(|seed| seed.reference.split == "exploration")
@@ -648,10 +652,11 @@ pub fn split_problems(dir: &Path, manifest: &Manifest, joined: &[Joined]) -> Vec
         .collect();
     for seed in joined {
         if seed.reference.split == "holdout"
+            && !seed.reference.variant_of.is_empty()
             && !exploration_problems.contains(seed.reference.problem.as_str())
         {
             problems.push(format!(
-                "holdout seed {}: its problem {} has no seed in exploration",
+                "holdout seed {}: it is a variant and its problem {} has no seed in exploration",
                 seed.card.id, seed.reference.problem
             ));
         }
@@ -1450,6 +1455,31 @@ pub fn report(manifest: &Manifest, joined: &[Joined], gaps: Option<&Value>) -> V
         manifest.filter.len(),
         manifest.holdout.len()
     ));
+    // Sample size in the only unit that matters: distinct problems, and how many of the held-out
+    // ones are a problem of their own rather than another input into a problem being learned on.
+    let problems_seen: BTreeSet<&str> = joined
+        .iter()
+        .map(|seed| seed.reference.problem.as_str())
+        .collect();
+    let explored: BTreeSet<&str> = joined
+        .iter()
+        .filter(|seed| seed.reference.split == "exploration")
+        .map(|seed| seed.reference.problem.as_str())
+        .collect();
+    let held_out: BTreeSet<&str> = joined
+        .iter()
+        .filter(|seed| seed.reference.split == "holdout")
+        .map(|seed| seed.reference.problem.as_str())
+        .collect();
+    let independent = held_out.difference(&explored).count();
+    lines.push(format!(
+        "problems: {} total — {} with an exploration seed · {} held out, {} of them independent \
+         of exploration",
+        problems_seen.len(),
+        explored.len(),
+        held_out.len(),
+        independent
+    ));
     for split in SPLITS {
         let ids: &Vec<String> = match split {
             "exploration" => &manifest.exploration,
@@ -1916,13 +1946,53 @@ mod tests {
     }
 
     #[test]
-    fn a_holdout_problem_with_no_exploration_seed_is_refused() {
+    fn a_holdout_variant_whose_problem_has_no_exploration_seed_is_refused() {
         let catalog = catalog("rsi-seeds-holdout-");
         let path = catalog.dir.join("manifest.json");
         let mut manifest: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         manifest["exploration"] = serde_json::json!(["gamma"]);
         fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
         assert!(error_of(&catalog).contains("no seed in exploration"));
+    }
+
+    /// A holdout that is a problem of its own — not another input into a problem being learned
+    /// on — is what lets a rotation swap the hidden seed, so it is allowed with no exploration
+    /// sibling, and the report says how many such problems there are.
+    #[test]
+    fn an_independent_holdout_problem_needs_no_exploration_seed() {
+        let catalog = catalog("rsi-seeds-independent-");
+        let script = "#!/bin/sh\nexit 1\n";
+        write_seed(
+            &catalog.dir,
+            "delta",
+            card_json("delta", &sha('e'), "A tool whose hooks cannot run is called wired in."),
+            reference_json(
+                "delta",
+                "group-three",
+                "problem-three",
+                "holdout",
+                "history",
+                "",
+                &sha('e'),
+                &sha('f'),
+                &sha('5'),
+                &sha('6'),
+            ),
+            script,
+        );
+        let path = catalog.dir.join("manifest.json");
+        let mut manifest: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        manifest["holdout"] = serde_json::json!(["beta", "delta"]);
+        manifest["groups"].as_array_mut().unwrap().push(serde_json::json!(
+            {"id": "group-three", "problem": "problem-three", "seeds": ["delta"], "variants": false}
+        ));
+        fs::write(&path, serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+        let (manifest, joined) = validate_catalog(&catalog.dir).expect("an independent holdout validates");
+        let text = report(&manifest, &joined, None).join("\n");
+        assert!(
+            text.contains("1 of them independent of exploration"),
+            "the report counts the independent holdout problem: {text}"
+        );
     }
 
     #[test]

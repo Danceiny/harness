@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "hooks-unadopted-directory-quiet",
+  "start_sha": "e4fe1f15f730f1558686309ce4f7597c0b37120c",
+  "task": {
+    "title": "Hooks speak in directories that never adopted harness",
+    "description": "The hooks are wired for the whole machine, so they also run when a session is opened in a checkout that never adopted harness. In such a directory the session-start hook still puts the engineer's open work in front of the agent — the task in hand, what is still to prove, the clock — although none of it belongs to this checkout, and the agent is steered by another project's task. A directory with no harness project of its own should get a single notice saying so and nothing else; a checkout that did adopt harness keeps the full brief."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the hook reads its event as JSON on stdin and is run in two scratch checkouts, one adopted and one not."
+  }
+}

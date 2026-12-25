@@ -226,18 +226,87 @@ an independent reverification report accepts it. The report is read from `--reve
 | `candidate`, `base_sha`, `candidate_sha` and `diff_sha256` match the candidate's own binding | *`<path>` was not produced for this candidate: candidate_sha …, expected …* |
 | `parties.author` is the candidate's `host`, and `parties.verifier` names somebody else | *`<path>` was produced by the candidate's own author (…)*, or *reverified a candidate by …* |
 | `verdict.decision` is `accept` | *`<path>` says reject for candidate …: `<reasons>` (evidence: `E-…`)* |
+| The measurement is backed by runs the verifier actually kept | see [what holds the report up](#what-holds-the-report-up) |
 
 The refusal always names the report it read and what did not match; a `reject` or
 `insufficient-evidence` report is quoted with its reasons and evidence ids, so a failed rollback
 demonstration is what the proposer sees. Nothing is filed and nothing is logged when the gate
-refuses. The ask and the journal record of a candidate that passes carry the verifier, the fold and
+refuses.
+
+### What holds the report up
+
+The rows above all read the report. On their own they trust two strings in a file: anyone who can
+write `<dir>/reverify/report.json` can name themselves the verifier and write `accept`. So the gate
+also requires the measurement to be **backed by runs the verifier kept**, and recomputes the verdict
+from them.
+
+`harness rsi reverify` records every point it measures through the evidence store, and declares on
+each record what it was about ([a run names what it was made on](configuration.md), the same
+`under_test` slot `harness prove --on` uses): `rsi.candidate`, `rsi.base_sha`, `rsi.candidate_sha`,
+`rsi.diff_sha256`, `rsi.fold`, `rsi.arm` (`base` or `candidate`) and `rsi.point`. The report carries
+the fold's inventory under `coverage.points` — every seed and check the verifier's spec names for the
+fold that ran — and each measured point cites the record of its run.
+
+`harness rsi adopt` then requires, for every point in `coverage.points`, on both arms of every
+repeat:
+
+| Requirement | Refusal when it is not met |
+|---|---|
+| The report carries a fold inventory at all | *this report names no holdout coverage (coverage.points) … only `harness rsi reverify` writes a report the adoption gate can check* |
+| It records as many paired repeats as it claims | *claims `<n>` paired repeat(s) but records `<m>`* |
+| Every point the spec names is measured on both arms of every repeat | *the holdout fold `<id>` is not covered by this report: no measurement of `<point>` on base, repeat 1 …* |
+| No point is measured twice, and none outside the fold's inventory | *measures the same holdout point more than once … One point of quality is one kept run*, or *measures `<point>` which the fold `<id>` does not name* |
+| Each measurement has a kept run of its own | *`E-…` already backs another measurement; one point of quality is one kept run* |
+| Every measurement cites an evidence id | *this report cites no evidence for `<point>` on base (repeat 1) …* |
+| Each record resolves in the **verifier's own** engineer home on this machine | *no evidence `E-…` in `<home>`* |
+| Each record is still what was written when it ran (the store's [seal chain](architecture.md)) | *the record of `E-…` is not what was written when it ran (`output.log` was changed)* |
+| Each record was made by the verifier | *`E-…` was recorded by "gear", not by the verifier "owl-vm"* |
+| Each record says it was about this candidate, this fold, that arm and that point | *rsi.candidate=cand_src_1 wanted; `E-…` ran on rsi.candidate=cand_src_other* |
+| Each record carries the label a point run is given | *`E-…` is labelled "…", not "rsi reverify: check c1"* |
+| Each record ended the way the point says it did | *the report says it holds, but `E-…` exited 1* |
+| The gain the report claims is what those exit codes add up to | *claims a mean quality gain of 4.00, but its own recorded runs add up to +1.00* |
+| That recomputed gain still clears the pre-declared `min_gain` | *the recorded runs give a mean quality gain of +0.00, below the pre-declared min_gain of 1.00* |
+| `verdict.evidence` is the measurement's own runs, no more and no less | *verdict.evidence is not the measurement's own runs: it lists `E-…` that back no measurement* |
+
+The verifier's home is found through the machine's roster (`harness engineer list`), by matching
+`parties.verifier` against each engineer's id — **not** through any path the report names. The
+report does not get to say where its own evidence lives.
+
+The ask and the journal record of a candidate that passes say what the verdict rests on: *evidence
+backing: 8 kept run(s) in `<home>`, covering 2 holdout point(s) on both arms of 2 repeat(s);
+recomputed mean delta +2.00*.
+
+#### What this prevents, and what it does not
+
+It prevents a report that no work stands behind. A hand-written `accept` is refused for naming no
+coverage; a real report with invented evidence ids is refused because nothing resolves; a report
+copied from another candidate — right schema, right parties, binding fields rewritten — is refused
+because its records say they were about the other candidate's shas; a run that covered two of five
+checks cannot be published as a clean fold; and the numbers in the report have to be the numbers its
+own runs produced.
+
+It does **not** make the verifier a trust anchor. harness runs as the user: whoever can write the
+verifier's home can record runs with any declared binding, any label and any exit code, and can
+rebuild the seal chain from any line to the end (`docs/architecture.md` says the same of the store
+generally). The gate binds a verdict to *work kept in another party's home on this machine*; it does
+not bind it to a party who cannot be impersonated. The same limit shows up at the edges: the
+verification and the adoption have to run on one machine, because an engineer who is nobody here has
+no store to read (*no engineer on this machine answers to "owl-vm"*).
+
+What would be a trust anchor: a verifier-side signature over the binding fields with a key the
+proposer cannot read — which means a key the product generates, stores, rotates and distributes, and
+a root to check it against. That is a real key-management entity, and against the attacker who
+controls the verifier's home it buys nothing, because the key sits in that home too. Raising the
+anchor means moving the verifier off the machine entirely (a signing service, or a CI runner whose
+store the proposer cannot write), which is a hosting decision, not a change to this binary. Until
+then this gate is a bar to clear, not a proof. The ask and the journal record of a candidate that passes carry the verifier, the fold and
 the report path. v0 candidates (`playbook:` / `tool:` / `check:` / `config:`) are unchanged: they
 have no source binding to reverify.
 
 **Proposer summary.** `proposer-summary.json` (`harness.rsi.reverify.summary/v1`) carries the
 candidate id, fold, repeats, min gain, aggregate quality/noise/cost, screen ids and statuses, the
-verdict decision and the rotation state — no hidden seed ids, no check ids, no assertion text and
-no evidence ids. The full report (`harness.rsi.reverify.report/v1`) stays with the verifier.
+verdict decision and the rotation state — no hidden seed ids, no check ids, no assertion text, no
+coverage inventory and no evidence ids. The full report (`harness.rsi.reverify.report/v1`) stays with the verifier.
 
 **Rotation.** The verifier's engineer home keeps per-fold usage (`rsi-reverify/usage.json`). Each
 completed verification counts as one use of the fold; once a fold reaches `rotate_after` uses, the

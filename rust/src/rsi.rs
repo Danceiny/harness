@@ -1453,6 +1453,14 @@ fn adopt_validated(
                         format!("evidence: {}", accepted.evidence.join(", "))
                     }
                 ));
+                steps.push(format!(
+                    "evidence backing: {} kept run(s) in {}, covering {} holdout point(s) on both arms of {} repeat(s); recomputed mean delta {:+.2}",
+                    accepted.backing.records,
+                    accepted.backing.home,
+                    accepted.backing.points,
+                    accepted.backing.repeats,
+                    accepted.backing.mean_delta,
+                ));
             }
             steps.push(format!(
                 "PR draft: run `harness rsi pr <dir>`; changed files: {}",
@@ -1564,6 +1572,14 @@ fn adopt_validated(
         fields.push(("verifier", Value::String(accepted.verifier.clone())));
         fields.push(("reverify_report", Value::String(accepted.path.clone())));
         fields.push(("fold", Value::String(accepted.fold.clone())));
+        fields.push((
+            "backing_records",
+            Value::Number((accepted.backing.records as u64).into()),
+        ));
+        fields.push((
+            "backing_points",
+            Value::Number((accepted.backing.points as u64).into()),
+        ));
     }
     crate::journal::log("rsi.adopt", Some(project), fields);
     Ok(AdoptReport {
@@ -1872,6 +1888,34 @@ mod tests {
             })
         }
 
+        /// The candidate binding, as the verifier's records declare it.
+        fn binding(&self) -> crate::rsi_reverify::Binding {
+            crate::rsi_reverify::Binding {
+                candidate_id: "cand_src_1".to_string(),
+                base_sha: self.base.clone(),
+                candidate_sha: self.candidate.clone(),
+                diff_sha256: self.diff.clone(),
+                fold: "fold-a".to_string(),
+            }
+        }
+
+        /// A verifier report that the verifier's own evidence store really backs: engineer `owl`
+        /// holds one kept run per point per arm per repeat, declared on this candidate.
+        fn backed_report(&mut self) -> Value {
+            let binding = self.binding();
+            let root = self.root.clone();
+            crate::rsi_reverify::backed_report(
+                &mut self._home,
+                &root,
+                "owl",
+                "gear",
+                &binding,
+                &[("c1", "check"), ("c2", "check")],
+                2,
+                1.0,
+            )
+        }
+
         /// Write a verifier report where `rsi adopt` looks for it by default.
         fn write_reverify(&self, report: &Value) -> PathBuf {
             let path = self
@@ -2141,11 +2185,14 @@ mod tests {
 
     #[test]
     fn adopt_source_files_an_owner_ask_and_never_writes_the_base_branch() {
-        let world = SourceWorld::new("rsi-src-adopt-");
+        let mut world = SourceWorld::new("rsi-src-adopt-");
         let project = Project::new(&world.root);
         let task_id = world.focus_task();
         assert_eq!(crate::tasks::focused_in(&world.root).unwrap().id, task_id);
-        let report_path = world.write_reverify(&world.reverify_report());
+        let backed = world.backed_report();
+        let evidence_shown = backed["verdict"]["evidence"][0].as_str().unwrap().to_string();
+        let verifier_id = backed["parties"]["verifier"].as_str().unwrap().to_string();
+        let report_path = world.write_reverify(&backed);
         let checked = world.check(&world.manifest()).unwrap();
         let main_before = util::git_head(&world.root);
         let worktrees_before = git_ok(&world.root, &["worktree", "list", "--porcelain"])
@@ -2157,10 +2204,15 @@ mod tests {
         let joined = report.steps.join("\n");
         assert!(
             joined.contains("independent reverification")
-                && joined.contains("by owl")
+                && joined.contains(&format!("by {verifier_id}"))
                 && joined.contains(&report_path.to_string_lossy().into_owned())
-                && joined.contains("E-20261224-aaaaaa"),
+                && joined.contains(&evidence_shown),
             "{joined}"
+        );
+        assert!(
+            joined.contains("evidence backing: 8 kept run(s)")
+                && joined.contains("covering 2 holdout point(s) on both arms of 2 repeat(s)"),
+            "the ask must say what the verdict rests on: {joined}"
         );
         assert!(joined.contains("PR draft"), "{joined}");
         assert!(joined.contains("rollback demo"), "{joined}");
@@ -2188,7 +2240,9 @@ mod tests {
         let records = crate::journal::tail(20, &["rsi.adopt"], "");
         assert!(!records.is_empty());
         assert_eq!(records.last().unwrap()["base_sha"], world.base.as_str());
-        assert_eq!(records.last().unwrap()["verifier"], "owl");
+        assert_eq!(records.last().unwrap()["verifier"], verifier_id.as_str());
+        assert_eq!(records.last().unwrap()["backing_records"], 8);
+        assert_eq!(records.last().unwrap()["backing_points"], 2);
     }
 
     /// The adoption gate: a source candidate reaches an owner decision only behind an
@@ -2320,6 +2374,163 @@ mod tests {
             .expect_err("a report with no verifier must be refused")
             .message;
         assert!(error.contains("names no verifier"), "{error}");
+        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+    }
+
+    /// The gate does not take the report's word for the work: a verdict reaches the owner only if
+    /// the verifier's own evidence store still holds the runs it rests on (RSI-004/011, #19, #21).
+    #[test]
+    fn adopt_source_refuses_a_report_no_kept_run_backs() {
+        let mut world = SourceWorld::new("rsi-src-adopt-unbacked-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        let checked = world.check(&world.manifest()).unwrap();
+
+        // 0. A verifier who is nobody on this machine: there is no store to read the verdict
+        //    against, and the refusal says so rather than letting the claim through.
+        let path = world.write_reverify(&world.reverify_report());
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a verifier with no home on this machine must be refused")
+            .message;
+        assert!(error.contains("no engineer on this machine answers to"), "{error}");
+
+        // 1. Hand-written: the right shape, the right binding, a verifier who really is here —
+        //    and no runs behind any of it.
+        let mut handwritten = world.backed_report();
+        let object = handwritten.as_object_mut().unwrap();
+        object.remove("pairs");
+        object.remove("coverage");
+        let path = world.write_reverify(&handwritten);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report nobody ran must be refused")
+            .message;
+        assert!(error.contains("names no holdout coverage"), "{error}");
+        assert!(error.contains("harness rsi reverify"), "{error}");
+
+        // 2. The fold's inventory is there, the measurement is not: the shape of a report whose
+        //    pairs were deleted or never written.
+        let mut hollow = world.backed_report();
+        hollow["pairs"] = json!([]);
+        let path = world.write_reverify(&hollow);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report with no pairs must be refused")
+            .message;
+        assert!(error.contains("records 0"), "{error}");
+
+        // 3. Invented evidence ids: nothing in the verifier's store resolves them.
+        let mut invented = world.backed_report();
+        for repeat in 0..2 {
+            for arm in ["base", "candidate"] {
+                for point in 0..2 {
+                    invented["pairs"][repeat][arm][point]["evidence"] =
+                        json!(format!("E-20261224-{repeat}{point}0000"));
+                }
+            }
+        }
+        invented["verdict"]["evidence"] = json!(["E-20261224-000000"]);
+        let path = world.write_reverify(&invented);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("invented evidence ids must be refused")
+            .message;
+        assert!(error.contains("does not hold it up"), "{error}");
+        assert!(error.contains("no evidence E-20261224-"), "{error}");
+
+        // 4. A measurement that cites nothing at all.
+        let mut citeless = world.backed_report();
+        citeless["pairs"][0]["base"][0]["evidence"] = json!("");
+        let path = world.write_reverify(&citeless);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a point with no evidence must be refused")
+            .message;
+        assert!(error.contains("cites no evidence for c1 on base (repeat 1)"), "{error}");
+
+        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+    }
+
+    /// Partial work, whole claim: the fold names two checks, the report backs one of them.
+    #[test]
+    fn adopt_source_refuses_a_report_whose_evidence_misses_a_spec_check() {
+        let mut world = SourceWorld::new("rsi-src-adopt-partial-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        let checked = world.check(&world.manifest()).unwrap();
+
+        // The spec's fold names c1 and c2; only c1 was measured, and the report still says accept.
+        let mut partial = world.backed_report();
+        for repeat in 0..2 {
+            for arm in ["base", "candidate"] {
+                let points = partial["pairs"][repeat][arm].as_array_mut().unwrap();
+                points.retain(|point| point["id"] != "c2");
+            }
+        }
+        let path = world.write_reverify(&partial);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a fold the report only partly measured must be refused")
+            .message;
+        assert!(error.contains("is not covered by this report"), "{error}");
+        assert!(error.contains("c2 on base, repeat 1"), "{error}");
+
+        // Dropping the point from the inventory instead does not help: the quality the report
+        // claims is then not what its own runs add up to.
+        let mut shrunk = world.backed_report();
+        shrunk["coverage"]["points"] = json!([{"id": "c1", "kind": "check"}]);
+        for repeat in 0..2 {
+            for arm in ["base", "candidate"] {
+                let points = shrunk["pairs"][repeat][arm].as_array_mut().unwrap();
+                points.retain(|point| point["id"] != "c2");
+            }
+        }
+        let path = world.write_reverify(&shrunk);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a shrunken fold may not keep the full claim")
+            .message;
+        assert!(error.contains("its own recorded runs add up to"), "{error}");
+
+        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+    }
+
+    /// Right shape, wrong binding: a report whose runs were kept for another candidate.
+    #[test]
+    fn adopt_source_refuses_a_report_lifted_from_another_candidate() {
+        let mut world = SourceWorld::new("rsi-src-adopt-copied-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        let checked = world.check(&world.manifest()).unwrap();
+
+        // The verifier really did verify something — another candidate, on another diff. Copying
+        // that report and rewriting its binding fields to this candidate's is exactly the forgery
+        // round 2 could not see.
+        let other = crate::rsi_reverify::Binding {
+            candidate_id: "cand_src_other".to_string(),
+            base_sha: "9".repeat(40),
+            candidate_sha: "8".repeat(40),
+            diff_sha256: "7".repeat(64),
+            fold: "fold-a".to_string(),
+        };
+        let root = world.root.clone();
+        let mut copied = crate::rsi_reverify::backed_report(
+            &mut world._home,
+            &root,
+            "owl",
+            "gear",
+            &other,
+            &[("c1", "check"), ("c2", "check")],
+            2,
+            1.0,
+        );
+        copied["candidate"] = json!("cand_src_1");
+        copied["base_sha"] = json!(world.base);
+        copied["candidate_sha"] = json!(world.candidate);
+        copied["diff_sha256"] = json!(world.diff);
+        let path = world.write_reverify(&copied);
+        let error = adopt_checked(&project, &checked, None, Some(&path))
+            .expect_err("a report lifted from another candidate must be refused")
+            .message;
+        assert!(error.contains("does not hold it up"), "{error}");
+        assert!(
+            error.contains("rsi.candidate=cand_src_1 wanted"),
+            "the refusal must name the binding the records do not carry: {error}"
+        );
         assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
     }
 

@@ -1001,10 +1001,41 @@ pub fn locate(project: &Project, evidence_id: &str) -> Option<PathBuf> {
     locate_in(&store(project), evidence_id)
 }
 
+/// The evidence store of one engineer home: the directory holding one subdirectory per project.
+pub fn store_of_home(home: &Path) -> PathBuf {
+    home.join("evidence")
+}
+
+/// What names one engineer home's evidence store, so a record read on another machine can say
+/// **where** the evidence it points at was recorded: `<machine>:<engineer home>:<digest>`, where
+/// the digest is the first 8 hex of the SHA-256 of the store's path.
+///
+/// Two homes on one machine are two stores (the digest differs), and no home path is written into
+/// the record. Neither part is proof: a machine says its own name, and a copied record keeps the
+/// name of the machine it was written on. It says where to look, not that anything is there.
+pub fn store_id(home: &Path) -> String {
+    let machine = match crate::machine::host_name() {
+        name if name.trim().is_empty() => "unknown-machine".to_string(),
+        name => util::slugify(&name, 32),
+    };
+    // The home is canonicalized, not the store: the id must be the same before and after the
+    // store's directory is first created.
+    let home = util::realpath(home);
+    let store = store_of_home(&home);
+    let engineer = home
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    format!(
+        "{machine}:{engineer}:{}",
+        util::digest(&store.to_string_lossy(), 8)
+    )
+}
+
 /// Whether one engineer home holds an evidence id in any of its projects, read-only: the worker
 /// record names evidence ids without naming a project, and `harness worker check` looks them up.
 pub fn locate_in_home(home: &Path, evidence_id: &str) -> Option<PathBuf> {
-    let projects = home.join("evidence");
+    let projects = store_of_home(home);
     let mut found: Vec<PathBuf> = fs::read_dir(&projects)
         .ok()?
         .flatten()

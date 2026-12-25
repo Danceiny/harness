@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "zcode-process-hook-argv",
+  "repo": "Danceiny/harness",
+  "pr": 137,
+  "group": "zcode-process-hook-argv",
+  "problem": "process-hook-command-holds-a-whole-shell-line",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "f4f1d05a56b3c59f2fe9498dcfb6a76388a178d6",
+  "merge_sha": "f4f1d05a56b3c59f2fe9498dcfb6a76388a178d6",
+  "fix_commits": [
+    "9bc6b6e05be32be956fc2dab0dbad39a585fad33",
+    "17847da798e2355fc214aec3636ab0c3eb58e3ea"
+  ],
+  "base_tree": "1b53164a23be2fbb927456abe513f7258415858a",
+  "fix_tree": "3cd027ebbd32b11559cc94915ad618c374f10d29",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "no program field in the written configuration carries an argument",
+      "the program field names an existing executable file",
+      "the arguments are separate strings in the argument list",
+      "a configuration still holding the old shell line is repaired to the written form",
+      "a second run leaves an already correct configuration byte for byte"
+    ]
+  }
+}

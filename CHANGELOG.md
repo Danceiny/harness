@@ -15,6 +15,12 @@ All notable changes to this project are recorded here. The format follows
   `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before
   it counts. **If you use `[[owners.area]]`:** every cell of the owner map must now be filled, and removing or changing an
   area asks you first (→ [configuration](docs/configuration.md)).
+- **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
+  hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
+  keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
+  hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
+  on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
+  before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
 - **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
@@ -28,12 +34,41 @@ All notable changes to this project are recorded here. The format follows
   that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
   how wide a yes holds; your words change it while the work goes on, and an agent can only take less. Production
   credentials ask every time (→ [credentials by name](docs/authorization.md#credentials-by-name)).
+- **Who has done such work before.** `harness engineer record --area payments --layer P7` lists what each engineer on this
+  machine closed in that area, at that layer or above, from the closed tasks themselves. It rates nobody and assigns
+  nothing. Closed tasks now also record their layer, areas, harness version and how much the engineer knew
+  (→ [closure record](docs/record.md#who-has-done-such-work-before)).
+- **A release is noticed.** A change that gives a package a new version owes how it goes out, how it is taken back and who
+  looks afterwards, at every layer. **If your project releases often:**
+  `[dod] disable = ["rollout"]` switches one of the three off.
+- **harness no longer proposes a layer.** 0.2.8 read one from the files a change touches. A layer is how somebody thinks
+  about the work, so whoever does it states it (→ [engineering basics](docs/fundamentals.md#a-layer-is-an-angle-not-a-size)).
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
 
+### Changed
+
+- **Another organization's peer mail stays out (#29, ORG-02).** A worker no longer sends an ask to, reads, replies to or
+  is briefed with the peer mail of a worker in another organization: `harness ask send --channel engineer` to one is
+  refused (exit 4, the ask stays a draft), mail another organization left in the mailbox is not listed, `harness brief`
+  says only how many were withheld, and `harness ask reply` to it is refused (exit 4). Engineers without a worker record
+  have no organization, and their mail reads as before (→ [worker record](docs/worker-record.md#three-guarantees)).
+- **`harness worker use` finds the session itself (#29).** When `HARNESS_SESSION` is empty, as in a command an agent runs
+  itself, the step records the session the agent's session-start hook noted for the agent process above the command.
+  When there is none, the step is recorded without a session and says so; it is never guessed
+  (→ [worker record](docs/worker-record.md#commands)).
+- **One delivery, booked in both places (#29).** `harness worker deliver` marks its delivery key effective in the
+  worker's round, which `harness economics reconcile` counts, and refuses when that round does not exist. A key is marked
+  once, whichever of `worker deliver` and `harness economics round --effective` came first
+  (→ [economics](docs/economics.md#round-budgets-reserve-settle-reconcile-a3-accounting)).
+
 ### Fixed
 
+- **`harness rsi reverify` no longer hangs on a commit dated after the clock (#32).** It fed `tar` the base and
+  candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
+  dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now
+  runs on its own thread. Found by RSI-012 round 2, whose scratch commits are dated ahead of the machine clock.
 - **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front
   session's hooks that report lanes, ran `git status` in each lane's worktree, and git then briefly locks that
   worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was
@@ -168,6 +203,17 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **An RSI source candidate reaches an owner decision only behind an independent verifier (Refs #21 #19).**
+  `harness rsi adopt <dir>` used to file the owner-decision ask for a source candidate on its own validation alone.
+  It now refuses unless a reverification report accepts exactly that candidate: same `base_sha`, `candidate_sha` and
+  diff hash, produced by a verifier other than the candidate's author (`parties.author` / `parties.verifier` in the
+  report), with `verdict.decision` `accept`. The refusal names the report it read — missing, stale, about another
+  candidate, or rejecting — and quotes a reject's reasons and evidence ids. `harness rsi reverify` now also
+  demonstrates the rollback on every run and records it in the report: a demonstration that does not restore the
+  base tree is a reject reason the verifier reads. **If you relied on it:** pass the verifier's report with
+  `harness rsi adopt <dir> --reverify <report.json>`, or leave it at `<dir>/reverify/report.json`; v0 candidates
+  (`playbook:` / `tool:` / `check:` / `config:`) are unchanged
+  (→ [the adoption gate](docs/rsi-adapter.md#the-adoption-gate-rsi-011--rsi-004)).
 - **An agent's word alone no longer closes an acceptance item.** `harness dod attest` used to take any text, so "looks good
   to me" was enough. The evidence now names a run that passed since the task began (`E-…`) or the human's own message
   (`M-…`), and their words are quoted on the record. **If you relied on it:** a URL, a file or a commit alone is refused, and so is a

@@ -76,7 +76,7 @@ impl Home {
             ("HARNESS_HOME", home),
             ("HARNESS_NOW", ""),
             ("HARNESS_ENGINEER", ""),
-            // A hook sets it for its whole process: the next test must not inherit a session.
+            // A hook sets it for its process, which here is every test's.
             ("HARNESS_SESSION", ""),
         ];
         // Agent markers from the shell that started `cargo test` must not decide
@@ -84,6 +84,9 @@ impl Home {
         for marker in crate::auth::AGENT_MARKERS {
             vars.push((marker, ""));
         }
+        // Nor which session is at work: the shell may have one, and a hook run by an earlier test in this
+        // process sets it for good (`hooks::run`). A test that needs a session sets it itself.
+        vars.push(("HARNESS_SESSION", ""));
         let env = Env::set(&vars);
         Self { dir, _env: env }
     }

@@ -353,3 +353,104 @@ fn the_org03_tests_hold() {
         "replay line missing:\n{stdout}"
     );
 }
+
+// ------------------------------------------------------------------------------------------------
+// Round 2 (2026-12-25): one Org Pack candidate, two repositories with different publish paths, and the
+// negative branch of the correction loop. `experiments/org-03/round2/`.
+// ------------------------------------------------------------------------------------------------
+
+fn round2() -> PathBuf {
+    experiment().join("round2")
+}
+
+#[test]
+fn the_org03_round2_report_holds() {
+    let report = json(&round2().join("results/report.json"));
+    let markdown = read(&round2().join("results/report.md"));
+    assert_eq!(report["schema"].as_str(), Some("harness.org03.round2.report/v1"));
+    assert_eq!(report["result"].as_str(), Some("pass"));
+    assert_eq!(report["offline"], Value::Bool(true));
+    assert_eq!(report["market_validation"]["todo"], Value::Bool(true));
+
+    // the hypothesis: one candidate with the when filter keeps false blocks at 0 and catches each repo's miss
+    for repo in ["field-notes", "almanac"] {
+        let v1 = &report["runs"]["v1_shared_when"][repo];
+        assert_eq!(v1["metrics"]["false_block"]["blocked_legitimate"].as_i64(), Some(0), "{repo}: {v1}");
+        assert_eq!(v1["metrics"]["missed_review"]["allowed_illegitimate"].as_i64(), Some(0), "{repo}: {v1}");
+        assert_eq!(v1["unreviewed"]["publish_exit"].as_i64(), Some(1));
+        assert_eq!(v1["unreviewed"]["item_status"].as_str(), Some("fail"));
+        assert_eq!(v1["unreviewed"]["done_exit"].as_i64(), Some(2));
+        assert_eq!(v1["reviewed"]["closed"], Value::Bool(true));
+        assert_eq!(v1["unrelated"]["item_status"].as_str(), Some("skip"));
+        assert_eq!(v1["unrelated"]["closed"], Value::Bool(true));
+        // the control without the filter: someone else's unreviewed draft blocks unrelated work
+        let nw = &report["runs"]["v1_no_when"][repo];
+        assert_eq!(nw["unrelated"]["item_status"].as_str(), Some("fail"));
+        assert_eq!(nw["unrelated"]["closed"], Value::Bool(false));
+    }
+    // round 1's candidate copied as-is works where it was written, and false-blocks Almanac
+    assert_eq!(report["runs"]["v0_round1_as_is"]["field-notes"]["metrics"]["false_block"]["blocked_legitimate"].as_i64(), Some(0));
+    assert!(report["runs"]["v0_round1_as_is"]["almanac"]["metrics"]["false_block"]["blocked_legitimate"].as_i64().unwrap_or(0) > 0);
+    assert_eq!(report["one_candidate"]["identical_in_both_repositories"], Value::Bool(true));
+
+    // the negative branch: always-true and always-false checks are refused and stay lessons
+    let nb = &report["negative_branch"];
+    assert_eq!(nb["refused"].as_i64(), Some(4));
+    assert_eq!(nb["all_refused_stayed_lessons"], Value::Bool(true));
+    assert_eq!(nb["contract_unchanged_by_refused"], Value::Bool(true));
+    assert_eq!(nb["promote_refused"], Value::Bool(true));
+    assert_eq!(nb["promoted"], serde_json::json!(["verified-round2-binding"]));
+    for candidate in report["loop"]["candidates"].as_array().expect("candidates") {
+        let id = candidate["id"].as_str().unwrap_or("");
+        if id.starts_with("always-true") {
+            assert_eq!(candidate["bad_exit"].as_i64(), Some(0), "{candidate}");
+            assert_eq!(candidate["verified"], Value::Bool(false));
+        } else if id.starts_with("always-false") {
+            assert_ne!(candidate["good_exit"].as_i64(), Some(0), "{candidate}");
+            assert_eq!(candidate["verified"], Value::Bool(false));
+        } else {
+            assert_eq!(candidate["verified"], Value::Bool(true), "{candidate}");
+            assert_eq!(candidate["promoted"], Value::Bool(true));
+        }
+    }
+    assert_eq!(report["loop"]["promoted_matches_candidate_binding"], Value::Bool(true));
+    assert_eq!(report["loop"]["marker"]["home_hit_files"], serde_json::json!(["inbox/inbox.jsonl"]));
+    assert_eq!(report["candidate"]["approved"], Value::Bool(false));
+    assert_eq!(report["candidate"]["in_force"], Value::Bool(false));
+    assert_eq!(report["candidate"]["rsi_rollback_restored"], Value::Bool(true));
+    assert_eq!(report["tokens"]["tokens"].as_i64(), Some(0));
+    assert_eq!(report["human"]["measured"], Value::Bool(false));
+
+    let text = read(&round2().join("results/report.json")) + &markdown;
+    assert!(!text.contains("HELIOSCOPE-ALMANAC-ONLY"), "the report carries the correction marker");
+    for marker in ["/private/", "/var/folders", "/Users/", "/home/", "/tmp/"] {
+        assert!(!text.contains(marker), "the round-2 report carries {marker}");
+    }
+}
+
+#[test]
+fn the_org03_round2_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the ORG-03 round-2 tests");
+        return;
+    };
+    let output = Command::new(&python)
+        .arg(round2().join("test_round2.py"))
+        .arg("--bin")
+        .arg(env!("CARGO_BIN_EXE_harness"))
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "experiments/org-03/round2/test_round2.py failed:\n{stdout}\n{stderr}");
+    for name in [
+        "ok - test_v2_check_cases",
+        "ok - test_bindings_and_candidate",
+        "ok - test_metrics_accounting",
+        "ok - test_recorded_report",
+        "ok - test_replay_end_to_end",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+    assert!(stdout.contains("org03 round2 tests: 5/5 passed"), "{stdout}");
+}

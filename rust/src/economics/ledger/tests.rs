@@ -620,9 +620,13 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
         None,
     );
 
-    mark_effective("r1", "rsi-run-1:cand-1").unwrap();
-    mark_effective("r1", "seller-run-1:cand-3").unwrap();
-    mark_effective("r1", "mainline:org-run-1").unwrap();
+    assert!(mark_effective("r1", "rsi-run-1:cand-1").unwrap());
+    assert!(mark_effective("r1", "seller-run-1:cand-3").unwrap());
+    assert!(mark_effective("r1", "mainline:org-run-1").unwrap());
+    // Marked again (the scheduler and `harness worker deliver` both book it): written once.
+    assert!(!mark_effective("r1", " mainline:org-run-1 ").unwrap());
+    let marks = std::fs::read_to_string(round_dir("r1").unwrap().join("effective.jsonl")).unwrap();
+    assert_eq!(marks.lines().count(), 3, "{marks}");
 
     let report = reconcile("r1").unwrap();
     assert_eq!(report.settled_calls, 5);

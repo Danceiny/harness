@@ -21,7 +21,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [Command reference](cli.md) · [中文](cli.zh-CN.md) | You need a command, an exit code or a recipe |
 | [Engineering method](methodology.md) · [中文](methodology.zh-CN.md) | You want the playbooks and how method turns into checks |
 | [Economics](economics.md) · [中文](economics.zh-CN.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) · [中文](rsi-adapter.zh-CN.md) |
-| [Closure record](record.md) · [中文](record.zh-CN.md) | You want to know what `harness done` writes down about the engineer's own growth, and how `harness record` compares the current period with the previous one — per model, never a composite score |
+| [Closure record](record.md) · [中文](record.zh-CN.md) | You want to know what `harness done` writes down about the engineer's own growth, and how `harness record` compares the current period with the previous one — per model, never a composite score — and who has done such work before |
 
 | [Data organization](data-organization.md) · [中文](data-organization.zh-CN.md) | 通用 = harness 同仓；组织 = 一个 pack 远程，可管理 |
 | [Org](org.md) · [中文](org.zh-CN.md) | How founders assign responsibility, budget work and preserve decisions across tools |

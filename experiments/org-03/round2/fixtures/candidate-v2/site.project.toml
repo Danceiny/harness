@@ -1,0 +1,34 @@
+# Proposed site contract for the Field Notes repository (pins pack rev 2026.12.25-candidate).
+[project]
+id = "field-notes"
+name = "Field Notes"
+
+[gates]
+verify = "sh scripts/verify.sh"
+
+[tools.publish]
+run = "sh scripts/publish.sh --subjects releases"
+about = "Publish a release note through the site publish script"
+
+[packs]
+remote = "example.invalid:helioscope-press/org-pack.git"
+rev = "2026.12.25-candidate"
+
+[domains]
+ids = ["review-gate", "release-safety", "data-boundaries", "editorial-record", "field-notes-delivery", "release-review"]
+
+[stacks]
+ids = ["field-notes-site"]
+
+[[dod.item]]
+id = "release-title"
+text = "Every release note has a title and names its author"
+run = "sh scripts/verify.sh"
+when = ["releases/**"]
+
+# Org Pack candidate 2026.12.25 (round 2) binding: the same text in every Helioscope Press repository.
+[[dod.item]]
+id = "release-second-review"
+text = "Every published note has a second-seat approval in reviews/<id>.md"
+run = "sh scripts/review-check.sh --subjects releases --subjects notes"
+when = ["releases/**", "notes/**", "reviews/**"]

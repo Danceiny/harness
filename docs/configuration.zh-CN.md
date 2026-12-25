@@ -262,6 +262,14 @@ bad = "tests/architecture/bad"
 good = "tests/architecture/good"
 when = ["src/domain/**"]
 
+# 必须在指定对象上通过的检查：先读取这些值，对象不符就不运行。
+[[dod.item]]
+id = "hil-rev-b"
+text = "Hardware-in-the-loop tests pass on board revision B"
+run = "make hil"
+on = { hw = "B" }                                     # 这次运行必须测的是什么
+read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # 每个值怎么读出来：不能只是声明
+
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
 run = "make deploy-staging"

@@ -79,7 +79,10 @@ the engineer home) names the organization a seat belongs to. When two homes both
 names differ, the team board lists the other organization's engineer by name and org with
 `another organization — not shown` and reads none of their tasks; `harness worker show --worker`
 and `harness worker check --worker`, `harness evidence show <id>` and `harness task transfer` to
-that engineer are refused with exit 4 (`cross-organization access refused`). A home without a
+that engineer are refused with exit 4 (`cross-organization access refused`), and so are a peer
+ask sent to them (`harness ask send --channel engineer`) and a reply to their peer mail
+(`harness ask reply`); their peer mail is not listed or shown by `harness brief`, which counts
+what it withheld. A home without a
 worker record has no organization and is read as before. Switching the agent tool that executes a
 worker (`harness worker use <tool> --version <v>`) appends a versioned execution and never touches
 `engineer.toml` or `policy.toml`, so a permission cannot widen with the tool.

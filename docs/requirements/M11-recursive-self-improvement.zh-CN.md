@@ -103,6 +103,11 @@
 2026-12-24 在 Linux 上，基于 `0491cb0`：按 `evolve`、`correct::`、`rsi` 筛出的 109 个单元测试通过，
 `rsi_seeds`、`rsi_reverify`、`rsi_compare`、`rsi_013` 集成测试（共 29 个）也通过。
 
+2026-12-24 在 Linux 上，基于 `e3bb7d7` 加上采用闸门：`make verify` 通过（56 个部分、1372 个单元测试，0 失败；含黄金语料与文档）。
+`harness rsi adopt` 现在拒绝没有独立 `rsi reverify` accept（且绑定同一 base/candidate SHA 与 diff 哈希）的源码候选，
+`rsi reverify` 会记录一次回退演示，演示失败即为一条 reject 理由；端到端串联（验证方报告 → 采用）在一个两次提交的玩具仓库上有测试，
+尚未通过 `experiments/rsi-011/run.sh` 重跑。
+
 以往结果，各有局限：
 
 - [RSI-011](../../experiments/rsi-011/README.md)，2026-12-21：复验接受了一个已知修复，拦下了三个人造反例，分别是硬编码、跳过验证、增加人的负担。

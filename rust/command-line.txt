@@ -174,7 +174,7 @@ resource archive	--apply --restore
 resource costs	--json
 resource disk	--apply --path
 resource prune	--apply --go --ts
-resource reclaim	--apply --path
+resource reclaim	--apply --cold-deps --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene --task -a -t

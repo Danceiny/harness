@@ -34,6 +34,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists; `--force` (*human*) rewrites the identity |
+| `harness engineer record` | What each engineer on this machine has done, by area and layer, from closed tasks; `--area` and `--layer` ask who has done such work → [closure record](record.md#who-has-done-such-work-before) |
 | `harness engineer as` | What this engineer works as; choosing is *human* (an agent adds `--from M-n`) → [engineering basics](fundamentals.md#what-you-work-as) |
 | `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
 | `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired |
@@ -119,6 +120,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
+
+`harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 
 When the command exactly matches the project gate, `harness prove` runs it with the project time limit or a shorter requested timeout. A pass on an unchanged checkout supplies the evidence for `harness verify` and `harness done`. Run the gate directly. A wrapper that also runs other commands keeps its own evidence only.
 

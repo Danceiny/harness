@@ -231,3 +231,95 @@ needed.
   always fails) must stay a lesson and never become a contract item — `test_pilot.py` already
   asserts the refusal for the binary's `harness correct`; the next pilot should run it through
   the whole loop.
+
+## Round 2 · 2026-12-25 — one Org Pack candidate, two publish paths, and the negative branch
+
+Round 1 above stays as recorded. Round 2 tests its next hypothesis offline, with synthetic data
+and the real harness binary (0.2.8) in scratch homes. It makes no market claim.
+
+**Setup.** There is one fictional organization, Helioscope Press, with two repositories. They
+publish through different paths:
+
+- `field-notes` publishes `releases/<v>.md`: 1.5.0, 1.6.0 and a draft 1.7.0.
+- `almanac` publishes `notes/<v>.md`: 3.0.0, 3.1.0 and a draft 3.2.0.
+
+Both reuse **one** Org Pack candidate (`round2/fixtures/candidate-v2/`). Its review check takes
+`--subjects DIR` (repeatable). Its DoD item `release-second-review` carries a `when` path filter
+(`releases/**`, `notes/**`, `reviews/**`). Three variants of the binding were installed
+identically in both repositories:
+
+| variant | what it is |
+|---|---|
+| `v0_round1_as_is` | round 1's check and item, unchanged (looks only at `releases/`, no `when`) |
+| `v1_shared_when` | the round-2 check over both paths + the `when` filter |
+| `v1_no_when` | the round-2 check over both paths, item without `when` |
+
+Each variant was measured in each repository in two ways. The first is a live publish: an
+unreviewed publish, then `tomas-reviewer`'s review, then the publish again. The second is an
+unrelated change task (`docs/style.md`) made while someone else's unreviewed draft sits in the
+tree. Round 1's bench cases were also replayed in each layout through the publish gate.
+
+**Results (recorded run, `round2/results/`):**
+
+| variant | repository | false blocks | missed reviews | unrelated change: item, closed |
+|---|---|---|---|---|
+| v0_round1_as_is | field-notes | 0/6 | 0/8 | skip, yes |
+| v0_round1_as_is | almanac | **5/6** | 0/8 | skip, yes |
+| v1_shared_when | field-notes | **0/6** | **0/8** | skip, yes |
+| v1_shared_when | almanac | **0/6** | **0/8** | skip, yes |
+| v1_no_when | field-notes | 1/6 | 0/8 | fail, **no** |
+| v1_no_when | almanac | 1/6 | 0/8 | fail, **no** |
+
+- **The hypothesis holds on these cases.** With the shared candidate plus `when`, the false-block
+  rate stays 0 in both repositories, and each repository still catches its missed review.
+- **Round 1's check does not transfer as is.** In `almanac` it blocks 5 of 6 legitimate runs. It
+  "catches" every violation only because it finds no `releases/` note and so refuses everything.
+  That is a 0 missed-review rate for the wrong reason.
+- **Removing `when` costs exactly the unrelated task.** Someone else's unreviewed draft blocks a
+  task that touched only `docs/style.md`, and that task cannot close.
+
+**Negative branch, run through the whole loop in `almanac`.** The steps were: a baseline miss,
+the owner's correction through the chat hook (`harness hook prompt`), inbox triage, a lesson,
+evidence proven red on the bad tree and green after review, and then `harness correct --lesson
+--check --bad --good` for five candidate checks:
+
+| candidate check | bad exit | good exit | verified | outcome |
+|---|---|---|---|---|
+| `true` | 0 | 0 | no | refused ("passed on the bad tree") |
+| vacuous script | 0 | 0 | no | refused ("passed on the bad tree") |
+| `false` | 1 | 1 | no | refused ("failed on the good tree") |
+| round 1's check | 1 | 1 | no | refused ("failed on the good tree") |
+| round-2 check, both paths | 1 | 0 | yes | promoted to `release-second-review` |
+
+For each unverified check, `harness correct --promote` exits 1. The project contract's sha256 is
+unchanged afterwards, and the correction is still a lesson (`harness lesson list`). Only the
+verified check was promoted, and the promoted item is the candidate's binding byte for byte. The
+correction's unique marker (`HELIOSCOPE-ALMANAC-ONLY-…`) has hits only in the inbox. The pack
+candidate passes `harness rsi check <dir>` and is restored by `harness rsi rollback <dir>`.
+
+Tokens: 0 (no model call). Human minutes: 1.0, estimated for the one scripted owner correction
+and not measured. Wall time ≈ 20 s.
+
+**Reproduce:**
+
+```sh
+cargo build --manifest-path rust/Cargo.toml
+python3 experiments/org-03/round2/round2.py --bin target/debug/harness --out /tmp/org03-r2
+python3 experiments/org-03/round2/test_round2.py --bin target/debug/harness   # 5 tests
+cargo test --manifest-path rust/Cargo.toml --test org03                     # report invariants + the tests
+```
+
+**Limits.**
+
+- One synthetic organization, two invented repositories, a scripted human.
+- The refusal lives in `harness correct --promote` and in the loop's rule ("promote only what
+  `correct` verified"). `harness lesson promote` on its own does **not** replay the check. An
+  operator can still promote an unverified lesson by hand, so this pilot shows the guarded path,
+  not that every path is guarded.
+- The candidate is not approved or in force (`approved: false`), and nothing was pushed to a pack
+  remote.
+
+**Next hypothesis.** Scale the shared binding to a repository whose records are not Markdown front
+matter (for example, review records kept in a JSON or YAML ledger). Does one candidate still hold
+0 false blocks? Or does each layout need its own `when` and parser? Separately, does an operator
+using plain `harness lesson promote` need the same red/green guard as `correct --promote`?

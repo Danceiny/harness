@@ -75,7 +75,12 @@ pub fn tail(limit: usize, kinds: &[&str], project_id: &str) -> Vec<Value> {
 
 /// Every event in the journal, oldest first.
 pub fn all() -> Vec<Value> {
-    let directory = paths::journal_dir();
+    all_in(&paths::home())
+}
+
+/// Every event in one engineer's home, read-only.
+pub fn all_in(home: &std::path::Path) -> Vec<Value> {
+    let directory = home.join("journal");
     let Ok(entries) = std::fs::read_dir(&directory) else {
         return Vec::new();
     };

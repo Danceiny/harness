@@ -10,7 +10,8 @@
 | 核对基准 | `0491cb0`，2026-12-24 |
 
 **运行记录会保留，事后被改也能发现；但产物仍要有人点名才会留下，所有记录也都只在本机。** #248 合并后，每条记录都有链式摘要，
-没留住的产物会列出原因。还缺四样：本机之外的副本、由项目声明的产物、能覆盖三个自然月的保留下限，以及「测的是什么」。
+没留住的产物会列出原因。运行可以写明测的是什么，任务和项目的检查项都可以要求它。还缺：本机之外的副本、由项目声明的产物、
+能覆盖三个自然月的保留下限。
 
 ## 需求与范围
 
@@ -31,6 +32,15 @@
 - 产物不存在、复制失败或与另一个产物重名时，记入 `artifacts_not_kept`。点名的产物没有大小限制。
   64 MB 上限只针对无法硬链接的会话记录，超限原因写进日志。
 - 保留下限是 90 天，设得更小会被提高到 90。只有 `harness gc` 会删除。
+- 运行可以写明提交之外测的是什么。`harness prove --on-read hw='cat /sys/…/revision'` 在运行前执行该命令，保留它输出的第一行和命令本身，
+  来源记为 `read`。`--on env=staging` 保留人或 Agent 自己声明的值，来源记为 `declared`，没有任何核实。读不出来的值（命令失败、
+  没有输出或超过一分钟）会让这次运行不进行。回执末尾是 `on hw=B`，`harness evidence show` 逐个列出值和来源。
+  没写这些值的运行没有 `under_test` 字段，旧记录读起来和以前一样。
+- `harness dod add "…" --on hw=B` 建一个只能由「关于 `hw=B` 的通过运行」证明的任务检查项。`harness dod attest` 拒绝其他运行，
+  并说出那次运行测的是什么；`harness dod check` 会再查一遍。这种检查项不能带 `--check`：harness 自己跑的检查只会复述别人告诉它的值。
+- 项目的 `[[dod.item]]` 可以写 `on = { hw = "B" }` 和 `read = { hw = "<命令>" }`。运行 `run` 之前先读取每个值；对象不符就不启动检查，
+  检查项不通过，并说出读到了什么。`on` 里的键没有对应的 `read` 时检查项不通过：契约里的值只能读取，不能声明。运行会记下这些值；
+  通过的结果按「代码树 + 要求的值」记住，之后换板子不会推翻它，代码树变了会重跑。改动 `on` 或 `read` 和改动其他已接受的检查一样，要问人。
 
 ### 目标方案
 
@@ -71,13 +81,15 @@
 | 链式摘要 | [seal.rs](../../rust/src/seal.rs) | `add`、`forget`、`standing`、`altered` |
 | 保留下限 | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | 引用运行记录的证明和断言 | [claims.rs](../../rust/src/claims.rs) | `altered`、`problems` |
+| 运行测的是什么 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test` |
+| 要求被测对象的检查项 | [tasks.rs](../../rust/src/tasks.rs)、[claims.rs](../../rust/src/claims.rs) | `dod_add_on`、`wanted_text`、`not_about`、`command_on` |
+| 改动它要问人 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 
 ### 剩余工作
 
 1. 镜像，#181 唯一未完成的验收项。完成标准：含假密钥的记录送达时已脱敏，失败的会补发，恢复后能逐条核对。
 2. 声明产物和 100 天下限（[#265](https://github.com/Danceiny/harness/issues/265)）。完成标准：下面的用例通过；从清单里删掉路径，与其他放松契约的改动一样要先问人。
-3. 记录被测对象（#236）。完成标准：在 A 版硬件上通过，不能关闭 B 版硬件的验收项。
-4. 任务包离开本机前检查敏感数据（#235），镜像复用同一套检查。
+3. 任务包离开本机前检查敏感数据（#235），镜像复用同一套检查。
 
 ## 评测
 
@@ -98,6 +110,10 @@
 | `--artifact nope.txt` | 运行照常记录，产物列为未保留并写明原因。现已成立 |
 | 日志和它的摘要一起改掉 | 链的下一行会暴露改动。现已成立 |
 | 有摘要之前的旧记录 | 显示为未校验，既不算被改，也不算已校验。现已成立 |
+| 读到 `hw=A` 的通过运行，被引用给要求 `hw=B` 的检查项 | 拒绝，并指出 `hw=A` 和读出它的命令。现已成立 |
+| `--on-read` 的命令失败 | 不记录任何运行。现已成立 |
+| 项目检查项 `on = { hw = "B" }`，板子读出 `A` | 不通过、不运行，并指出 `hw=A`。现已成立 |
+| 同一检查项在 `B` 上通过后，板子换成 `A` | 这棵代码树仍算通过；代码树变了会重跑。现已成立 |
 | 闸门把报告写进声明过的目录 | 不用 `--artifact` 也会保留 |
 | 该目录里有一份早于本次运行的报告 | 不当作本次运行的产物 |
 | 镜像目标连不上 | 运行仍然通过，记录留在队列里 |
@@ -107,6 +123,12 @@
 2026-12-24 在 Linux 上，基于 `0491cb0`：`seal::tests` 的 7 个测试、`evidence::tests` 的 24 个测试和
 `golden_evidence_v1` 通过。用构建好的二进制在临时目录里实测：往日志追加一行后，`harness evidence show` 显示 `ALTERED`
 并以 2 退出，`harness dod check --no-run` 判引用它的验收项不通过；恢复文件后又显示为已校验。70 MB 的产物保留了下来，不存在的产物列出了原因。
+
+2026-12-24 在 Linux 上，基于 `b7a532c`：`a_run_on_hardware_a_cannot_attest_an_item_that_wants_hardware_b` 和
+`what_a_run_is_about_is_refused_when_it_cannot_be_read_or_is_given_twice` 通过。用构建好的二进制在临时 home 中实测：从文件读到
+`hw=A` 的运行被要求 `hw=B` 的检查项拒绝；文件改成 `B` 后，新的运行证明了它。这些值来自文件，不是真实硬件。
+`a_project_item_on_hardware_b_reads_the_board_first_and_is_not_run_on_a`、`a_project_item_on_something_it_cannot_read_fails_without_running`
+和 `what_a_project_check_must_run_on_is_held_like_its_command` 也通过了，那里的板子同样是一个文件。
 
 ### 说明不了什么
 

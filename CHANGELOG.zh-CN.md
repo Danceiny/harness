@@ -15,27 +15,18 @@
   `rsi/gaps.json` 中记录原因。留出折现在包含一个独立问题，而不只是探索种子的变体，复验端轮换因此能换掉隐藏种子；留出**变体**仍要求
   同一问题在探索中有种子。`harness rsi seeds --report` 以问题数报告样本规模，并说明有多少留出问题独立于探索
   （→ [回放种子](rsi/README.md)）。
-- **一个前台会话可以同时在后台做几个任务（#194）。** `harness lane start <任务> <任务>` 给每个任务一个工作树、一个分支和一个无头 Agent。同时运行几条由时间模式和机器压力决定，其余排队并说明原因，人一句话就能调整（`harness lane limit`）。下一次发消息时，每个结果说一次；只有检查在最终代码上通过才算完成。中途死掉的通道显示为中断，用 `harness lane resume` 接着做。在 Orca 里，由 Orca 建工作树并显示通道。测试时用脚本代替了 Agent 和 Orca（→ [通道](docs/concepts.zh-CN.md#通道同时在后台做几个任务)）。
-- **桌面 app 预览版，需从源码构建。** `apps/desktop` 显示什么在等你决定、哪些任务 Agent 说做完了但仍有未通过项、
-  每一项背后的证据，以及下一个 Agent 从哪接着做。它只读 CLI 的 JSON，不能批准，并内置一个录自真实运行的示例。
-  只在 Linux 上运行过，macOS 未测试（→ [桌面 app](docs/desktop.zh-CN.md)）。为此新增 `harness handoff --json`：
-  输出上次写入的交接，不写入任何内容。
-- **LayerFS 分支验证过才能发布。** Agent 运行 `layerfs branch publish` 时，如果 Commit 没有通过的验证、契约被放宽或 main 已前进，会被拒绝，批准也不能绕过。命令必须写明 Commit 和验证时的 main；通过检查后会询问你，直到三次批准。`harness verify --workspace <sandbox>:<name> --publishable` 是给脚本用的同一检查，并给出命令。删除 LayerFS Store 或项目、用 `--force` 发布，每次都询问；`layerfs workspace exec` 里的命令按平常的规则读取。LayerFS 本身不强制这些（→ [发布前检查](docs/integrations.zh-CN.md#发布前检查)）。
-- **找到能验证断言的地方（Refs #189）。** `harness bootstrap --environments` 不运行任何东西，列出仓库的 Makefile 目标和 package
-  脚本声明的测试级别、浏览器测试配置、Testcontainers、CI 流水线、compose 服务和 fixture 目录，并指出单元、集成、API、端到端里哪几级
-  没有任何东西提到。新增的 `verifiable-environment` 手册讲做法：从断言倒推它在哪一级出错，先找再搭，证明检查打到了目标、也确实会失败，
-  那一级在别人手里时尽早请示。
-- **设计、评审和测试按改动对象来要求。** 改数据结构、接口契约、基础设施、钱或权限，或项目自己的 `[core]` 路径，任何层级都要由别人读过，每条意见都是一个验收项。改数据结构和契约还要记录决定，改迁移不能只靠单元测试。新增的 `TODO` 要写明归属，`harness task debt` 可以建一个有期限的任务。改文案和日常代码不受影响。**如果觉得太多：** `[dod] disable = ["reviewed"]`，或 `tested`、`debt`。
-- **七类角色、拆解和层级建议。** 用 `harness engineer as`（或 `harness setup --as`）选择角色，它决定哪些条目更早要求、报告写给谁看。拆出的每一块写明承接哪些验收项（`harness task fork --carries`），`harness task plan` 显示没人承接的、有风险的和等人答复的。改动超出单个任务时，`harness dod check` 会建议层级。P9 要写明这件事值不值得做。**如果你让 Agent 调低过层级：** 现在要写明你的消息，`harness task edit --layer … --from M-n`。
-- **从上线到复盘。** `harness task rollout` 列出这次发什么、还缺什么。`harness retro -t` 用一页复盘一个任务：计划和实际用时、变更、返工、之后的修复和改进项。修缺陷的任务会连到之前改过同一份代码的任务。`harness task improve` 留下有负责人、有期限的改进项。P7 及以上要写明怎么上线（`rollout`）。**如果有未关闭的事故：** 负责根因的任务现在必须有期限。
-- **风险多大，就验多深（#185）。** `.harness/project.toml` 的 `[risk.low]` 写明哪些路径的改动只跑自己的轻量检查、不跑门禁；`[risk.high]` 写明哪些改动除门禁外还要多跑检查。高风险检查只有人能豁免，并留下记录。Agent 要扩大 `low` 或缩小 `high` 必须先问。人发话时，`harness task depth` 可以临时调整单个任务。两个表都不写时，行为不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
-- **优先级写明理由，人定的顺序有效（#185）。** `harness task new` 和 `harness task edit` 新增 `--why-urgent`、`--why-important` 和 `--harm now|possible`；看板会指出缺少理由的任务。`harness task order` 记录人说过的顺序，只有正在发生的损害能排到它前面。新消息或截止时间让任务前移时，下一次提示会说明。**如果你依赖旧行为：** 条件相同的任务，现在人最近提到的排在前面，以前是最早创建的在前。
-- **`harness retro` 显示检查占用的时间比例（#185）。** 从现在起统计每个回合，工具的 hook 要能报告回合结束。
+- **运行写明测的是什么，检查项可以要求它（Refs #236）。** `harness prove --on-read hw='<命令>'` 在运行前执行命令，保留它输出的第一行和命令本身；
+  `--on env=staging` 保留声明的值，没有任何核实。读不出来的值会让运行不进行。`harness dod add "…" --on hw=B` 建的检查项只能由关于 `hw=B`
+  的通过运行证明：A 版硬件上的通过会被拒绝，并指出它测的是什么。项目的 `[[dod.item]]` 可以写 `on = { hw = "B" }` 和
+  `read = { hw = "<命令>" }`：运行 `run` 之前先读取这些值，对象不符就不启动。没写这些值的运行和检查项，磁盘上的内容不变。
 - **查看哪些操作没有询问就执行了（#183）。** 默认关闭。在 `.harness/project.toml` 写上 `[audit]` 后，授权闸门放行的每次调用都留一行：哪个程序、为哪个任务、因为什么。参数和输出可能含密钥，不写入。`harness auth audit` 按原因分组，能看出哪些程序没有规则认识。Agent 可以开启，关闭要有你的话（→ [哪些操作没有询问就执行了](docs/authorization.zh-CN.md#哪些操作没有询问就执行了)）。
 - **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
   即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
   （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。
 - **按名字使用凭据（#198）。** 凭据由你登记一次，写明你平时放在哪里：系统钥匙串、环境变量，或 1Password 之类的工具。你同意后，`harness secret run --use <名字> -- <命令>` 只把真值交给那一条命令，并从输出里换掉，编码后的也换。同意管多久、管多宽由项目给基准，你的话随时可以调整，Agent 只能收紧。生产凭据每次都问（→ [按名字使用凭据](docs/authorization.zh-CN.md#按名字使用凭据)）。
+- **谁做过这样的事。** `harness engineer record --area payments --layer P7` 列出本机每位工程师在这个领域、这个层级及以上关闭过的任务，依据就是任务记录。不打分，也不分配。关闭任务时，现在还会记下层级、领域、harness 版本，以及工程师当时的知识量（→ [关闭记录](docs/record.zh-CN.md#谁做过这样的事)）。
+- **能识别发布。** 改动里包的版本号变了，无论哪个层级都要写明怎么发、怎么退、之后谁来看。**如果你的项目发布很频繁：** 用 `[dod] disable = ["rollout"]` 可以关掉其中一条。
+- **harness 不再建议层级。** 0.2.8 会根据改动的文件推断。层级是思考的角度，应该由做事的人写明（→ [工程基本功](docs/fundamentals.zh-CN.md#层级是角度不是大小)）。
 - **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
 
 ### Changed
@@ -46,6 +37,7 @@
 
 ### Fixed
 
+- **`harness rsi reverify` 遇到日期晚于本机时钟的提交不再卡住（#32）。** 它把基线树和候选树喂给 `tar` 的线程，同时也是读取 `tar` 报错的线程。归档里的日期在未来时，GNU tar 每个文件警告一次，几千条警告就把管道写满，两个进程永远互相等待。现在喂数据放在单独的线程里。由 RSI-012 第二轮发现：它的临时提交日期晚于本机时钟。
 - **查看 lane 不会再让某个 lane 多花一次 Agent 运行。** `harness lane list` 和前台会话里报告 lane 的 hook 会在每个
   lane 的 worktree 里运行 `git status`，git 这时会短暂锁住那个 worktree 的 index 去更新它。worker 的 `git add` 或
   `git commit` 碰上这把锁就会失败，这一轮白做，lane 只好就同一个任务再跑一次 Agent，也就是多付一次钱。harness 只读的

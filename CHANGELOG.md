@@ -19,55 +19,12 @@ All notable changes to this project are recorded here. The format follows
   exploration seed, so a verifier's rotation can swap the hidden seed; a holdout **variant** still needs an
   exploration seed for its problem. `harness rsi seeds --report` states the sample size in problems and how many
   held-out problems are independent of exploration (→ [replay seeds](rsi/README.md)).
-- **Several tasks in the background for one front session (#194).** `harness lane start <task> <task>` gives each task a
-  worktree, a branch and a headless agent. How many work at once goes by the time mode and machine pressure; the rest
-  queue and say why, and the human changes the number in a sentence (`harness lane limit`). The next prompt tells each result once, and a task counts as done only when its checks pass on the
-  final tree. A lane that died is shown as interrupted and `harness lane resume` goes on. Inside Orca, Orca makes the worktree and shows the
-  lane. Tested with scripts in place of the agent and of Orca (→ [lanes](docs/concepts.md#lanes-several-tasks-in-the-background)).
-- **A desktop app, as a preview built from source.** `apps/desktop` shows what waits for you, what an agent calls
-  done with an item still open, the evidence behind each item, and where the next agent starts. It reads the CLI's JSON,
-  has no way to approve, and comes with an example recorded from a real run. Run on Linux only; macOS is untested
-  (→ [desktop app](docs/desktop.md)). `harness handoff --json` is new for it: the handoff as last written, writing
-  nothing.
-- **A LayerFS Branch is published only when verified.** An agent's `layerfs branch publish` is refused when the
-  Commit has no passing verification, its contract was weakened or main moved, and no approval gets past that. It
-  has to name the Commit and the main it was verified against, and asks you until three approvals.
-  `harness verify --workspace <sandbox>:<name> --publishable` is the same check for scripts, and prints the command.
-  Deleting a LayerFS Store or project and publishing with `--force` ask every time, and commands inside
-  `layerfs workspace exec` are read by the usual rules. LayerFS does not enforce any of it
-  (→ [Check before a publish](docs/integrations.md#check-before-a-publish)).
-- **Finding where a claim can be checked (Refs #189).** `harness bootstrap --environments` lists, without running
-  anything, the test levels a repository's Makefile targets and package scripts name, browser-test configurations,
-  Testcontainers, CI pipelines, compose services and fixture directories, and says which of unit, integration, API and
-  end to end nothing names. The new `verifiable-environment` playbook is the method: from the claim to the level where it
-  fails, find before building, prove the check reached its target and could fail, and ask early when that level is
-  someone else's.
-- **Design, review and tests follow what a change touches.** A change to data structure, a contract, infrastructure,
-  money or access, or your own `[core]` paths needs somebody else to have read it, on every layer, and each finding is
-  an item. Data structure and contracts also need a recorded decision. A migration needs more than a unit test. A new
-  `TODO` names its owner: `harness task debt` makes one with a date. Wording and everyday code owe none of this.
-  **If this is too much:** `[dod] disable = ["reviewed"]`, or `tested`, `debt`.
-- **Seven positions, splitting work, and a proposed layer.** `harness engineer as` (or `harness setup --as`) says what you
-  work as: which items are asked earlier and who reports are written for. A part says what it carries
-  (`harness task fork --carries`), and `harness task plan` shows what nobody carries, what is at risk and who has to
-  answer. `harness dod check` proposes a layer when a change outgrows one task. P9 writes down what the work is worth.
-  **If an agent lowered layers for you:** it now needs your message, `harness task edit --layer … --from M-n`.
-- **From release to look back.** `harness task rollout` shows what ships and what is not ready. `harness retro -t` puts
-  one task on a page: planned and actual time, changes, rework, repairs since, improvements. A fix is tied to the
-  earlier task that changed the same code. `harness task improve` leaves an improvement with an owner and a date.
-  P7 and up write down how a change goes out (`rollout`). **If you have an incident open:** the task that owns its
-  cause now needs a deadline.
-- **Verification as deep as the change is risky (#185).** `[risk.low]` in `.harness/project.toml` names paths whose
-  changes run their own light check instead of the gate; `[risk.high]` names the ones that owe extra checks on top
-  of it. Only the human waives those, on the record. An agent cannot widen `low` or narrow `high` without asking.
-  `harness task depth` moves one task off that baseline when the human says so. Without either table nothing changes (→ [concepts](docs/concepts.md#project)).
-- **Priorities say why, and the human's order holds (#185).** `--why-urgent`, `--why-important` and `--harm now|possible` on
-  `harness task new` and `harness task edit`; the board names what has no reason. `harness task order` records the
-  order the human stated, which only harm under way overrides. When a message or a deadline moves a task up, the next
-  prompt says so. **If you relied on it:** between equal tasks the one the human spoke about last now comes first,
-  instead of the oldest.
-- **`harness retro` shows the share of time spent on checks (#185).** It counts turns from now on, in tools whose hooks
-  report the end of one.
+- **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
+  hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
+  keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
+  hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
+  on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
+  before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
 - **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
@@ -81,6 +38,15 @@ All notable changes to this project are recorded here. The format follows
   that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
   how wide a yes holds; your words change it while the work goes on, and an agent can only take less. Production
   credentials ask every time (→ [credentials by name](docs/authorization.md#credentials-by-name)).
+- **Who has done such work before.** `harness engineer record --area payments --layer P7` lists what each engineer on this
+  machine closed in that area, at that layer or above, from the closed tasks themselves. It rates nobody and assigns
+  nothing. Closed tasks now also record their layer, areas, harness version and how much the engineer knew
+  (→ [closure record](docs/record.md#who-has-done-such-work-before)).
+- **A release is noticed.** A change that gives a package a new version owes how it goes out, how it is taken back and who
+  looks afterwards, at every layer. **If your project releases often:**
+  `[dod] disable = ["rollout"]` switches one of the three off.
+- **harness no longer proposes a layer.** 0.2.8 read one from the files a change touches. A layer is how somebody thinks
+  about the work, so whoever does it states it (→ [engineering basics](docs/fundamentals.md#a-layer-is-an-angle-not-a-size)).
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
@@ -103,6 +69,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **`harness rsi reverify` no longer hangs on a commit dated after the clock (#32).** It fed `tar` the base and
+  candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
+  dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now
+  runs on its own thread. Found by RSI-012 round 2, whose scratch commits are dated ahead of the machine clock.
 - **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front
   session's hooks that report lanes, ran `git status` in each lane's worktree, and git then briefly locks that
   worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was

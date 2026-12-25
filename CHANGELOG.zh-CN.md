@@ -8,6 +8,7 @@
 
 ### Added
 
+- **把重任务路由到远程 Linux worker 的模型（#106）。** 离线模拟器（`experiments/host-106/`）与纯策略函数（`rust/src/remote_route.rs`，未接命令或 I/O）：显式数据边界（密钥留在本地，除非对该确切路径和内容摘要单独授权）、平台兼容矩阵、两端校验的传输清单、字节/秒/请求会话上限且超限回退本地、结果溯源与启用路由前的等价输出证明。23 个合成用例中 6 个可路由任务端到端 15.9 s，本地 51.7 s；全部输出与本地一致（→ [多工作区主机资源](docs/host-resources.zh-CN.md#远程-linux-worker106)）。
 - **发生了什么，哪个原因得到了证明（#188）。** `harness timeline` 把提交、有记录的运行、事件，以及你导入的部署、配置或日志文件放到同一个时钟下，每条都带来源。没人记录的时段写 `no data`；时间没写时区的文件会被拒绝。`harness hypothesis` 记录可能的原因：只有两次运行，一次有这个原因、一次没有，才能证实。`harness report lint` 和完成标准会拒绝引用其他内容的根因。**处理事故时：** 交接里的 `## Root cause` 现在必须引用已证实的假设，或写明 `Unknown:`；`[dod] disable = ["cause"]` 可关闭（→ [概念](docs/concepts.zh-CN.md#发生了什么为什么)）。
 - **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 - **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。

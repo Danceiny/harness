@@ -10,6 +10,13 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A model for routing heavy work to remote Linux workers (#106).** Offline simulator
+  (`experiments/host-106/`) and pure policy functions (`rust/src/remote_route.rs`, no command or
+  I/O): explicit data boundaries (secrets stay local unless that exact path and content digest are
+  authorized), platform compatibility, a transfer manifest verified on both sides, session cost
+  limits in bytes/seconds/requests that fall back local, provenance and equivalent-output proof
+  before routing is enabled. On 23 synthetic cases six eligible jobs route end to end in 15.9 s vs
+  51.7 s local; every output matches local (→ [host resources](docs/host-resources.md#remote-linux-workers-106)).
 - **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
   and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
   says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only

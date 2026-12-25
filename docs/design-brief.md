@@ -56,10 +56,10 @@ the work.
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
 | 1. Engineering method | 16 | 0 | 13 | 3 | 0 | 0.4 |
-| 2. Harness and authorization | 7 | 3 | 4 | 0 | 0 | 0.3 |
+| 2. Harness and authorization | 8 | 3 | 5 | 0 | 0 | 0.3 |
 | 3. How to express | 2 | 1 | 1 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **All** | **36** | **10** | **23** | **3** | **0** | |
+| **All** | **37** | **10** | **24** | **3** | **0** | |
 
 **Every row was read against the code again on 2026-12-24, at `0491cb0`.** Three rows went down: long memory (M12),
 core-path dependencies (H7) and the handoff (A5) are partial, because the check stops short of what the row
@@ -122,6 +122,7 @@ are `experimental`, and the rest are only told the rules or stay beside harness.
 | [H5](requirements/H5-irreversible-by-scenario.md) | Irreversible actions: per scenario, remembered, tunable by the human | **built** — eight scenarios, 33 rules and 15 detectors that read a command line the way a shell runs it. Five scenarios hold red lines, asked every time. `policy.toml` is the human's. What no rule knows runs | Judge what a connector tool is given; rule packs per field; change freezes; the gate seen firing in real Codex and ZCode sessions | [#250](https://github.com/Danceiny/harness/issues/250), [#233](https://github.com/Danceiny/harness/issues/233), [#238](https://github.com/Danceiny/harness/issues/238), [#196](https://github.com/Danceiny/harness/issues/196) | — |
 | [H6](requirements/H6-three-in-a-row.md) | The same ask approved three times in a row becomes automatic | **built** — three yeses in a row make a standing grant, per scenario, scope and project; messages and shared changes count by target. Red lines never become standing. A denial resets; grants are listed and revocable | The confirmation names what a grant covers; a change freeze suspends grants without erasing them | [#238](https://github.com/Danceiny/harness/issues/238), [#266](https://github.com/Danceiny/harness/issues/266) | — |
 | [H7](requirements/H7-core-path-dependencies.md) | What a core request path depends on is the human's decision | **partial** — with `[core]` declared, an edit that adds or removes a dependency line waits for a yes. A line written by a shell is refused at one stop only and does not hold `harness done`, and three yeses cover the whole project | A Definition-of-Done item holds the task until each line is covered; a grant names file and line; edit and stop accept the same approvals | [#266](https://github.com/Danceiny/harness/issues/266) | 0.3 |
+| [H8](requirements/H8-verifiable-environments.md) | Verifiable environments for OTA and IM | **partial** — a run records what it was made on, read or declared, and a task or project item can require one value by equality. Nothing states a version vector, a data premise, a device matrix or an external mode, nothing prepares or holds a shared environment, and nothing watches a window or undoes a real action | Eleven dimensions; specs with constraints bound to the task; providers as executables speaking a versioned JSON protocol (discover, identify, health, acquire, release, prepare, act, observe, compensate); the fingerprint sealed on the record; conformance levels L0–L4 | [#316](https://github.com/Danceiny/harness/issues/316), [#236](https://github.com/Danceiny/harness/issues/236) | 0.5 |
 
 ## 3. How to express
 
@@ -192,7 +193,7 @@ also what makes "one command to install, works for years" true on a server that 
 
 ### Where the work is tracked
 
-The issue columns above cover the 36 requirements. These roadmaps hold them and the work around them:
+The issue columns above cover the 37 requirements. These roadmaps hold them and the work around them:
 
 | Roadmap | What it holds |
 |---|---|

@@ -2476,13 +2476,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "testbed serve",
-            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane).",
+            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane, compose).",
             false,
             vec![
-                opt("baseline", "the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
-                opt("context", "the kubectl context").with_value_name("NAME"),
-                opt("kubectl", "the kubectl program (default kubectl)").with_value_name("PROGRAM"),
-                opt("cluster", "read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+                opt("baseline", "k8s-lane: the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
+                opt("context", "k8s-lane: the kubectl context").with_value_name("NAME"),
+                opt("kubectl", "k8s-lane: the kubectl program (default kubectl)").with_value_name("PROGRAM"),
+                opt("cluster", "k8s-lane: read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+                opt("docker", "compose: the docker program (default docker)").with_value_name("PROGRAM"),
+                opt("project-dir", "compose: where .harness-compose/ (overrides, claims) goes (default: each compose project's directory)")
+                    .with_value_name("DIR"),
+                opt("snapshot", "compose: read and write a docker snapshot file instead of docker").with_value_name("FILE"),
             ],
             vec![text("bridge", "")],
         );

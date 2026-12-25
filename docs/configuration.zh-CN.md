@@ -475,6 +475,38 @@ rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s stop
 在有节点的集群上，`conform` 会把第一条泳道的第一个服务设成 `conformance-target`：请把这个服务的提交写在 Pod 模板的
 `harness.dev/commit` 里，这样发布只是用已有的镜像重启；写在镜像标签里，就会去要一个不存在的镜像，一直停在 `rolling out`。
 
+### compose 桥接器
+
+k8s 泳道桥接器在笔记本上的对应物。一个实例就是一个 docker compose 项目，以 `docker compose ls --all` 列出的为准；
+拥有它的任务记在其服务的标签 `harness.dev/task=<任务 id>` 上（项目名只能小写，任务 id 不是，所以名字装不下它）。
+服务的仓库取标签 `harness.dev/repo`（没有就用服务名），提交取标签 `harness.dev/commit`（没有就用镜像标签）：
+
+```toml
+# .harness/providers/compose.toml
+name = "compose"
+command = "harness testbed serve compose"
+dimensions = ["code", "route", "config"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "the owner of this machine"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`route.lane` 是项目名，有任务拥有时带上 `(task <id>)`。容器没在运行的服务，`code.<repo>` 读作
+`not running (exited)`，绝不是它上次跑过的提交。`config.<service>.<VAR>` 是容器实际运行时的环境变量值，只有按完整
+键名点名时才读：环境变量里有密钥，`config.*` 一个也不读。事实的版本号是每个容器的 id 和启动时间，只有重建或重启
+才会变。`prepare` 写一个 override 文件并运行 `docker compose up -d --no-deps <service>`，来设置 `code.<repo>`（镜像
+标签或标签）或 `config.<service>.<VAR>`；它的撤销副作用自带要恢复的内容，值在此后被别人改过时，撤销以 `conflict`
+拒绝。docker 没有比较并交换，所以每次写入都先拿项目的锁（用 `mkdir` 建的目录），在锁内读版本号，再写：笔记本上两个
+会话同时写，总有一个拿到 `conflict`；中间有人手动跑 `docker compose up`，看不见。认领是 override 旁边的一个文件，
+带只增不减的防护令牌。这些都放在 `--project-dir` 下的 `.harness-compose/<project>/`，没给就放在 compose 项目自己的
+目录下：把 `.harness-compose/` 加进 `.gitignore`。守护进程不应答是 `unavailable`；当前用户打不开套接字是
+`needs_human`，要找这台机器的主人。`--docker` 指定程序；`--snapshot <file>` 改为读写一个形如 `docker compose ls` 和
+`docker inspect` 输出的 JSON 文件，不碰 docker，用来试规格。
+
 ### 契约是接受，不只是阅读
 
 这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或 `[[upkeep]]` 项、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)

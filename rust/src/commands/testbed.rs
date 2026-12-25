@@ -292,24 +292,35 @@ fn cmd_schema(args: &Args) -> Result<i32> {
 }
 
 /// A built-in bridge, run as the provider executable a manifest names
-/// (`command = "harness testbed serve k8s-lane --baseline staging"`).
+/// (`command = "harness testbed serve k8s-lane --baseline staging"`, or `serve compose`).
 fn cmd_serve(args: &Args) -> Result<i32> {
-    use harness_bridge::k8s_lane;
+    use harness_bridge::{compose, k8s_lane};
     use std::io::{Read, Write};
     let bridge = args.first("");
-    if bridge != "k8s-lane" {
-        bail!("no built-in bridge `{bridge}`: the one there is, is k8s-lane");
+    if bridge != "k8s-lane" && bridge != "compose" {
+        bail!("no built-in bridge `{bridge}`: the ones there are, are k8s-lane and compose");
     }
-    let config = k8s_lane::Config { baseline: args.opt("baseline").to_string() };
     let mut line = String::new();
     std::io::stdin().read_to_string(&mut line)?;
-    let answer = if args.opt("cluster").is_empty() {
-        let program = if args.opt("kubectl").is_empty() { "kubectl" } else { args.opt("kubectl") };
-        let mut kube = k8s_lane::Kubectl { program: program.to_string(), context: args.opt("context").to_string() };
-        k8s_lane::serve_line(&line, &config, &mut kube)
+    let answer = if bridge == "compose" {
+        let state_root = Some(args.opt("project-dir")).filter(|dir| !dir.is_empty()).map(std::path::PathBuf::from);
+        let config = compose::Config { state_root };
+        if args.opt("snapshot").is_empty() {
+            let program = if args.opt("docker").is_empty() { "docker" } else { args.opt("docker") };
+            compose::serve_line(&line, &config, &mut compose::DockerCli { program: program.to_string() })
+        } else {
+            compose::serve_line(&line, &config, &mut compose::snapshot(std::path::Path::new(args.opt("snapshot"))))
+        }
     } else {
-        let mut kube = k8s_lane::snapshot(std::path::Path::new(args.opt("cluster")));
-        k8s_lane::serve_line(&line, &config, &mut kube)
+        let config = k8s_lane::Config { baseline: args.opt("baseline").to_string() };
+        if args.opt("cluster").is_empty() {
+            let program = if args.opt("kubectl").is_empty() { "kubectl" } else { args.opt("kubectl") };
+            let mut kube = k8s_lane::Kubectl { program: program.to_string(), context: args.opt("context").to_string() };
+            k8s_lane::serve_line(&line, &config, &mut kube)
+        } else {
+            let mut kube = k8s_lane::snapshot(std::path::Path::new(args.opt("cluster")));
+            k8s_lane::serve_line(&line, &config, &mut kube)
+        }
     };
     let mut out = std::io::stdout();
     writeln!(out, "{answer}")?;

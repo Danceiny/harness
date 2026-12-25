@@ -320,6 +320,7 @@ const HOOK_EVENTS: &[&str] = &[
     "stop",
     "pre-compact",
     "session-end",
+    "post-model",
     "auto",
 ];
 
@@ -1689,10 +1690,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "playbook share",
-            "Pass a playbook of your own on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            "Pass a playbook of your own on to other engineers, or bring their copies up to date; the human's to say.",
             false,
             vec![
-                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                required("to", "an engineer, several with commas, `all` here, or `@name` on another machine").with_value_name("ENGINEER"),
                 opt("task", "a closed task it was used on").with_short('t').with_value_name("ID"),
                 opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
             ],
@@ -1778,10 +1779,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "memory share",
-            "Pass a memory on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            "Pass a memory on to other engineers, or bring their copies up to date; the human's to say.",
             false,
             vec![
-                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                required("to", "an engineer, several with commas, `all` here, or `@name` on another machine").with_value_name("ENGINEER"),
                 opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
             ],
             vec![text("name", "")],
@@ -1810,6 +1811,22 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("limit", "8", "")],
             vec![words_required("query", "")],
         );
+
+        entry(&mut all, "exchange", "Pass knowledge on to engineers on other machines, through a git repository you share.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "exchange join",
+            "Join the repository you share, a private one for this alone; the human's to say.",
+            false,
+            vec![
+                opt("as", "what others there call this engineer (default: the engineer's id)").with_value_name("NAME"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("repository", "what `git clone` takes")],
+        );
+        entry(&mut all, "exchange sync", "Take in what others pass on, hand over what you pass on, and say what came of theirs.", false, vec![], vec![]);
+        entry(&mut all, "exchange list", "Who is in the repository, and when each last synced.", false, vec![], vec![]);
+        entry(&mut all, "exchange leave", "Leave the repository: what others passed on goes from here, and yours from there.", false, vec![], vec![]);
 
         entry(
             &mut all,
@@ -1857,7 +1874,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Pass a lesson on to other engineers on this machine, with the run that shows it works; the human's to say.",
             false,
             vec![
-                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                required("to", "an engineer, several with commas, `all` here, or `@name` on another machine").with_value_name("ENGINEER"),
                 opt("run", "the run that shows the rule works").with_value_name("E-…"),
                 opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
             ],
@@ -2840,6 +2857,58 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "timeline",
+            "What happened, on one clock (UTC): commits, recorded runs, events and imported files, each with its source; what is not known says `no data`.",
+            false,
+            vec![
+                opt("since", "a time with its zone, or how long ago: 2h (default: the task's start, else 1d)").with_value_name("TIME"),
+                opt("until", "the same (default: now)").with_value_name("TIME"),
+                append("import", "TRACK=FILE", "a file of lines with a time each: deploy=, config=, logs= or a name of your own (repeatable)"),
+                append("zone", "TRACK=ZONE", "the zone of a file whose times name none: UTC or +08:00 (repeatable)"),
+                append("skew", "TRACK=DURATION", "how far a track's clock may be off: 5s (repeatable)"),
+                append("match", "TRACK=PATTERN", "only the lines of an imported file that match (repeatable)"),
+            ],
+            vec![text_opt("task", "task id (default: this repository)")],
+        );
+        entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "hypothesis list",
+            "What may have caused it, and what is proven.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "hypothesis add",
+            "Write down a possible cause and what it predicts; it is open.",
+            false,
+            vec![opt("predicts", "what is seen with the cause and not without it"), task_opt()],
+            vec![text("statement", "X caused it")],
+        );
+        entry(
+            &mut all,
+            "hypothesis confirm",
+            "Confirm it with two recorded runs that differ in the cause and in the outcome.",
+            false,
+            vec![
+                opt("with", "the run with the cause: E-…").with_value_name("ID"),
+                opt("without", "the run without it: E-…").with_value_name("ID"),
+                task_opt(),
+            ],
+            vec![text("id", "H1")],
+        );
+        entry(
+            &mut all,
+            "hypothesis refute",
+            "Refute it with the run or the record that contradicts what it predicts.",
+            false,
+            vec![opt("by", "E-…, or the record and where it is"), task_opt()],
+            vec![text("id", "H1")],
+        );
+        entry(
+            &mut all,
             "interrogate",
             "Read-only review: every claim cites a failing run.",
             false,
@@ -2915,10 +2984,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "self",
-            "Where harness is installed; what the last update changed; update it, or go back.",
+            "Where harness is installed; what the last update changed; update it, or go back; how a release did here, and your word on it for machines that wait.",
             false,
-            vec![flag("short", "with `changes`: the few lines an update announces")],
-            vec![text("action", "").with_choices(&["path", "update", "changes", "rollback", "refresh"])],
+            vec![
+                flag("short", "with `changes`: the few lines an update announces"),
+                flag("withdraw", "with `vouch`: take your word on a release back"),
+                opt("said", "with `vouch`: the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("action", "").with_choices(&["path", "update", "changes", "rollback", "refresh", "trial", "vouch"])],
         );
 
         all
@@ -3284,6 +3357,8 @@ Prove
   tools        the organization's operations
   x            run one of them: authorized, recorded
   chain        the call chain in the handoff: draw it, check its times and retries
+  timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
+  hypothesis   what may have caused it: list · add · confirm · refute
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools
@@ -3309,6 +3384,7 @@ Remember
   memory       add · list · show · rm · search
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
+  exchange     pass knowledge on to other machines: join · sync · list · leave
   growth       for you alone: a draft of what you did, and what the record does not show
   record       the engineer's closure record: current vs previous period, per project
 

@@ -6,7 +6,7 @@
 
 ## Timeline
 
-One clock (UTC). Every row has a source. Do not write a cause in this table.
+One clock (UTC). Every row has a source. Do not write a cause in this table. `harness timeline` fills it.
 
 | Time (UTC) | What happened | Source |
 |---|---|---|
@@ -19,10 +19,12 @@ One clock (UTC). Every row has a source. Do not write a cause in this table.
 ## From correlation to cause
 
 - **What changed** before the first symptom: deploys, configuration, data, traffic, dependencies.
-- **Hypotheses** — each with the observation that would prove it wrong.
+- **Hypotheses** — each with the observation that would prove it wrong (`harness hypothesis list`).
 - **The experiment** that separated them.
 
 ## Root cause
+
+Cite the confirmed hypothesis (`H…`), or write `Unknown:` and what is still open.
 
 The mechanism, reproduced or proven from evidence. Stay blameless and facts-first: "human error" is not a cause — say what system gap let it through.
 

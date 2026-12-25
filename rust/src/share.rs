@@ -1,15 +1,18 @@
-//! What one engineer knows, passed on to others on this machine once the human says so. It can be taken back.
+//! What one engineer knows, passed on to others once the human says so. It can be taken back. This writes to
+//! engineers on this machine; an `@` name is on another one, and is reached through [`crate::exchange`].
 //!
 //! A lesson is a rule: it goes with the run that showed it works, and shows whether the mistake came back
 //! over there. A memory is a fact: it goes with where it is from, and shows whether it is still the same.
 //!
 //! What goes over is knowledge, never a layer: whoever receives it still has to do the work.
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use crate::bail;
 use crate::evidence;
+use crate::exchange::{self, Given, Kind};
 use crate::journal;
 use crate::machine;
 use crate::memory::{self, Lesson, MemoryMeta, Origin, EVERYWHERE};
@@ -22,7 +25,7 @@ fn is_mine(home: &Path) -> bool {
 }
 
 /// The homes a list of names stands for. `all` is everybody else here who works for the same organization.
-pub(crate) fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
+fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
     let mut homes = Vec::new();
     if to.trim() == "all" {
         homes.extend(others());
@@ -49,6 +52,29 @@ pub(crate) fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
     Ok(homes)
 }
 
+/// Who gets it: homes on this machine, and the ids of engineers on others (`@bob`).
+pub(crate) fn receivers(to: &str) -> Result<(Vec<(String, PathBuf)>, BTreeSet<String>)> {
+    let (here, there) = exchange::addressed(to)?;
+    let homes = if here.is_empty() && !there.is_empty() { Vec::new() } else { homes(&here)? };
+    Ok((homes, there))
+}
+
+fn lesson_given(lesson: &Lesson) -> Given {
+    Given { kind: Kind::Lesson, name: lesson.id.clone(), text: lesson.text.clone(), project: lesson.project.clone(), ..Default::default() }
+}
+
+fn memory_given(meta: &MemoryMeta) -> Given {
+    Given {
+        kind: Kind::Memory,
+        name: meta.name.clone(),
+        text: meta.text.clone(),
+        project: meta.project.clone(),
+        sort: meta.kind.clone(),
+        proof: util::one_line(&meta.source, 300),
+        ..Default::default()
+    }
+}
+
 fn applies(project: &str) -> String {
     if project == EVERYWHERE { "in every project".to_string() } else { format!("in {project}") }
 }
@@ -58,11 +84,6 @@ fn my_lesson(id: &str) -> Result<Lesson> {
     found.ok_or_else(|| HarnessError::new(format!("no lesson {id} (see `harness lesson list`)")))
 }
 
-/// My lesson as another home holds it.
-fn copy(home: &Path, me: &str, id: &str) -> Option<Lesson> {
-    memory::lessons_in(home).into_iter().find(|lesson| lesson.from.as_ref().is_some_and(|from| from.engineer == me && from.lesson == id))
-}
-
 /// Pass a lesson on. `by` is the human's word; without it nothing is written, and the refusal shows what
 /// the human would be saying yes to.
 pub fn share(project: &Project, id: &str, to: &str, run: &str, by: &str) -> Result<Vec<String>> {
@@ -70,7 +91,7 @@ pub fn share(project: &Project, id: &str, to: &str, run: &str, by: &str) -> Resu
     if let Some(from) = &lesson.from {
         bail!("{id} came from {}: whoever learned it passes it on, so that it can be taken back in one place", from.engineer);
     }
-    let homes = homes(to)?;
+    let (homes, there) = receivers(to)?;
     if run.is_empty() {
         bail!("name the run that shows the rule works: `--run E-…` (`harness prove -- <command>` makes one)");
     }
@@ -78,45 +99,32 @@ pub fn share(project: &Project, id: &str, to: &str, run: &str, by: &str) -> Resu
     if found.evidence.exit_code != 0 || found.evidence.timed_out {
         bail!("{run} did not pass: `{}` ended with {}", found.evidence.command, found.evidence.exit_code);
     }
-    let names: Vec<&str> = homes.iter().map(|(name, _)| name.as_str()).collect();
+    let names: Vec<String> = homes.iter().map(|(name, _)| name.clone()).chain(there.iter().map(|id| format!("@{id}"))).collect();
     let applies = applies(&lesson.project);
     if by.is_empty() {
         return Err(HarnessError::refused(format!(
             "passing a lesson on is the human's to say. Show them this, then name their message (--from M-n):\n  \
-             {id}: {}\n  to {}, {applies}\n  shown by {run}: `{}`",
+             {id}: {}\n  to {}, {applies}\n  shown by {run}: `{}`{}",
             lesson.text,
             names.join(", "),
-            found.evidence.command
+            found.evidence.command,
+            exchange::leaves(&there)
         )));
     }
     let me = machine::current()?;
     let mut said = Vec::new();
     for (name, home) in &homes {
-        let path = home.join(paths::LESSONS);
-        let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-        let theirs = memory::lessons_in(home);
-        let known = |other: &&Lesson| other.digest == lesson.digest && (other.project == EVERYWHERE || other.project == lesson.project);
-        if let Some(known) = theirs.iter().find(known) {
-            said.push(format!("{name} knows it already ({}).", known.id));
-            continue;
-        }
-        let fresh = memory::next_lesson(&path, &theirs);
         let origin = Origin { engineer: me.clone(), lesson: id.to_string(), run: run.to_string(), by: by.to_string() };
-        util::append_jsonl(
-            &path,
-            &util::object(vec![
-                ("ev", Value::from("add")),
-                ("id", Value::from(fresh.as_str())),
-                ("at", Value::from(util::iso(util::now()))),
-                ("text", Value::from(lesson.text.as_str())),
-                ("project", Value::from(lesson.project.as_str())),
-                ("digest", Value::from(lesson.digest.as_str())),
-                ("from", serde_json::to_value(&origin).map_err(|error| HarnessError::new(error.to_string()))?),
-            ]),
-        )?;
-        said.push(format!("{name} has it as {fresh}, {applies}."));
+        match memory::give_lesson(home, &lesson.text, &lesson.project, origin)? {
+            Err(known) => {
+                said.push(format!("{name} knows it already ({known})."));
+                continue;
+            }
+            Ok(fresh) => said.push(format!("{name} has it as {fresh}, {applies}.")),
+        }
         note("lesson.share", id, name, by);
     }
+    said.extend(exchange::give(Given { to: there, proof: run.to_string(), by: by.to_string(), ..lesson_given(&lesson) })?);
     said.push(format!("How it does there: `harness lesson shared`. Take it back: `harness lesson withdraw {id}`."));
     Ok(said)
 }
@@ -142,22 +150,12 @@ pub fn withdraw(id: &str) -> Result<Vec<String>> {
     let me = machine::current()?;
     let mut said = Vec::new();
     for (name, home) in others() {
-        if copy(&home, &me, id).is_none() {
-            continue;
-        }
-        let path = home.join(paths::LESSONS);
-        let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-        let Some(held) = copy(&home, &me, id) else { continue };
-        let event = util::object(vec![
-            ("ev", Value::from("rm")),
-            ("id", Value::from(held.id.as_str())),
-            ("at", Value::from(util::iso(util::now()))),
-        ]);
-        util::append_jsonl(&path, &event)?;
+        let Some(held) = memory::drop_lesson(&home, &me, id)? else { continue };
         let check = if held.promoted.is_empty() { String::new() } else { format!(" The check `{}` made from it stays in the project.", held.promoted) };
         said.push(format!("Taken back from {name} ({}).{check}", held.id));
         note("lesson.withdraw", id, &name, "");
     }
+    said.extend(exchange::take_back(Kind::Lesson, id)?);
     if said.is_empty() {
         bail!("nobody here holds {id} from {me}");
     }
@@ -165,7 +163,7 @@ pub fn withdraw(id: &str) -> Result<Vec<String>> {
 }
 
 /// How many tasks this engineer closed since then, where the lesson applies.
-fn closed_since(home: &Path, lesson: &Lesson) -> usize {
+pub(crate) fn closed_since(home: &Path, lesson: &Lesson) -> usize {
     let word = |line: &Value, key: &str| line.get(key).and_then(Value::as_str).unwrap_or("").to_string();
     let lines = journal::all_in(home).into_iter().filter(|line| {
         word(line, "kind") == "closure"
@@ -173,6 +171,17 @@ fn closed_since(home: &Path, lesson: &Lesson) -> usize {
             && (lesson.project == EVERYWHERE || word(line, "project") == lesson.project)
     });
     lines.map(|line| word(&line, "task")).collect::<std::collections::BTreeSet<_>>().len()
+}
+
+/// What came of a lesson: how often it was noted again, the check it became, and the tasks closed since.
+pub(crate) fn went(again: i64, check: &str, closed: usize) -> String {
+    match (again, check, closed) {
+        (0, "", 0) => "no task closed since, so nothing to go by".to_string(),
+        (0, "", _) => format!("not noted again in {closed} task(s) closed since"),
+        (0, check, _) => format!("now the check `{check}`"),
+        (again, "", _) => format!("came back {again} time(s) in {closed} task(s) closed since: words did not help, make it a check"),
+        (again, check, _) => format!("came back {again} time(s), now the check `{check}`"),
+    }
 }
 
 /// Each lesson I passed on, who holds it, and whether the mistake came back there.
@@ -183,16 +192,12 @@ pub fn page() -> Result<String> {
         for lesson in memory::lessons_in(&home) {
             let Some(from) = lesson.from.as_ref().filter(|from| from.engineer == me) else { continue };
             let closed = closed_since(&home, &lesson);
-            let went = match (lesson.count - 1, lesson.promoted.as_str(), closed) {
-                (0, "", 0) => "no task closed since, so nothing to go by".to_string(),
-                (0, "", _) => format!("not noted again in {closed} task(s) closed since"),
-                (0, check, _) => format!("now the check `{check}`"),
-                (again, "", _) => format!("came back {again} time(s) in {closed} task(s) closed since: words did not help, make it a check"),
-                (again, check, _) => format!("came back {again} time(s), now the check `{check}`"),
-            };
+            let went = went(lesson.count - 1, &lesson.promoted, closed);
             held.push((from.lesson.clone(), lesson.text.clone(), format!("  {name} ({}, since {}): {went}", lesson.id, lesson.created.get(..10).unwrap_or(""))));
         }
     }
+    let mine = memory::lessons_in(&paths::home());
+    held.extend(exchange::rows(Kind::Lesson, &|id| mine.iter().find(|lesson| lesson.id == id).map(lesson_given))?);
     if held.is_empty() {
         return Ok("Nothing passed on yet: `harness lesson share L-n --to <engineer> --run E-…`".to_string());
     }
@@ -225,17 +230,18 @@ pub fn share_memory(name: &str, to: &str, by: &str) -> Result<Vec<String>> {
     if mine.kind == "user" {
         return Err(HarnessError::refused(format!("{name} is about a person (type user): it stays with the engineer who was told")));
     }
-    let homes = homes(to)?;
+    let (homes, there) = receivers(to)?;
     let applies = applies(&mine.project);
     if by.is_empty() {
-        let names: Vec<&str> = homes.iter().map(|(name, _)| name.as_str()).collect();
+        let names: Vec<String> = homes.iter().map(|(name, _)| name.clone()).chain(there.iter().map(|id| format!("@{id}"))).collect();
         return Err(HarnessError::refused(format!(
             "passing a memory on is the human's to say. Show them this, then name their message (--from M-n):\n  \
-             {name}: {}\n  to {}, {applies}\n  noted {}, {}",
+             {name}: {}\n  to {}, {applies}\n  noted {}, {}{}",
             mine.text,
             names.join(", "),
             mine.updated.get(..10).unwrap_or("at an unknown time"),
             if mine.source.is_empty() { "and nobody wrote down where it is from".to_string() } else { format!("from {}", mine.source) },
+            exchange::leaves(&there)
         )));
     }
     let me = machine::current()?;
@@ -260,6 +266,7 @@ pub fn share_memory(name: &str, to: &str, by: &str) -> Result<Vec<String>> {
         said.push(format!("{engineer} {what} {}, {applies}.", copy.name));
         note("memory.share", name, engineer, by);
     }
+    said.extend(exchange::give(Given { to: there, by: by.to_string(), ..memory_given(&mine) })?);
     said.push(format!("Who holds it: `harness memory shared`. Take it back: `harness memory withdraw {name}`."));
     Ok(said)
 }
@@ -278,6 +285,7 @@ pub fn withdraw_memory(name: &str) -> Result<Vec<String>> {
         said.push(format!("Taken back from {engineer} ({}).", held.name));
         note("memory.withdraw", name, &engineer, "");
     }
+    said.extend(exchange::take_back(Kind::Memory, name)?);
     if said.is_empty() {
         bail!("nobody here holds {name} from {me}");
     }
@@ -302,6 +310,7 @@ pub fn memories_page() -> Result<String> {
             rows.entry(name.to_string()).or_default().push(format!("  {engineer} ({}, since {}): {now}", held.name, held.updated.get(..10).unwrap_or("")));
         }
     }
+    exchange::merge(&mut rows, exchange::rows(Kind::Memory, &|name| mine.iter().find(|meta| meta.name == name).map(memory_given))?);
     if rows.is_empty() {
         return Ok("Nothing passed on yet: `harness memory share <name> --to <engineer>`".to_string());
     }

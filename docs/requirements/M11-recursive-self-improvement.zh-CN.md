@@ -70,6 +70,7 @@
 | 源码候选与受保护路径 | [rsi.rs](../../rust/src/rsi.rs) | `validate_source`、`default_round`、`round_at_base` |
 | 独立复验 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `reverify`、`screen_candidate`、`proposer_summary` |
 | 是什么撑住判定 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `backing`、`Binding`、`accepted_report` |
+| 是哪一种证据库撑住的 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `Store`、`measure_store`、`probe_write` |
 | 语料 | [golden.rs](../../rust/tests/golden.rs) | `replay_case`、`HARNESS_GOLDEN_ACCEPT` |
 
 ### 剩余工作
@@ -117,6 +118,19 @@
 而真实的 `rsi reverify` 输出仍能端到端地通过二进制完成采用。尚未通过 `experiments/rsi-011/run.sh` 重跑，
 也没有在一个提案方确实写不了的验证者上试过。
 
+2026-12-25 在 Linux 上，基于 `7a4cead` 加上证据库测量：`make verify` 通过（63 个部分、1458 个单元测试，0 失败；
+含黄金语料与文档）。`tests/installer.sh` 与 macOS 那一条腿没有跑，也没有把任何 CI 结果算进来。上面那道闸门被证明
+可以在背后根本没有复验的情况下满足——以验证者身份（`HARNESS_ENGINEER=owl`，在一台机器上这就够了）记录 8 次
+`harness prove`，再手写一份 `accept`，它的每一行要求都通过——所以 `rsi adopt` 现在会**测量**它读的那个证据库：
+真的试着写一次，并在步骤、`--json` 和 journal 记录里说出读到的是哪一种。`--require-independent-store` 只接受本进程
+写不了的证据库；`--store <工程师主目录>` 接受由运行闸门的一方交进来的证据库（构建产物，或保持只读的第二个主目录），
+而报告依然无权指定它在哪。缺省仍然是门槛：可写的证据库照样采用，只是会说清自己是什么。四种证据库都真的建了出来，
+并在降权到无特权用户后测量（[`experiments/rsi-011/store/`](../../experiments/rsi-011/store/README.md)）：一个可写
+（开关下被拒）、一个只读的第二个工程师主目录、一个以只读方式解包的 CI 式构建产物（两者都采用），以及同一个产物解包到
+可写目录（被拒）。拦不住什么同样是测出来的：提案方自己写完、事后连同上一层目录一起冻上的证据库会被采用——`chmod`
+要的是所有权，不是写权限——闸门会同时打印该证据库属于它自己运行所用的那个用户。以 uid 0 运行时没有任何 mode 能挡住
+写入，于是每个证据库都读作可写。仍未通过 `experiments/rsi-011/run.sh` 重跑。
+
 以往结果，各有局限：
 
 - [RSI-011](../../experiments/rsi-011/README.md)，2026-12-21：复验接受了一个已知修复，拦下了三个人造反例，分别是硬编码、跳过验证、增加人的负担。
@@ -129,6 +143,10 @@ RSI-011 的反例是为测试专门构造的，真实候选可能以别的方式
 到目前为止，还没有实验证明保留下来的检查改善了之后的工作。
 撑住判定的证据留在验证者本人、同一台机器上的主目录里，所以它把判定绑到了某人确实做过的工作上；
 它没有把判定绑到一个谁也无法冒充的当事方上——谁能写那个主目录，谁就能在那里记录任何东西。
+`--require-independent-store` 把这件事的代价从「设一个环境变量」抬到「写一个别人拥有的目录」，也就到此为止：一次写入
+探测只回答给它的那些路径、只回答本进程、只回答此刻。它分不出构建落下的库和提案方落下后再冻上的库，对通往同一批字节的
+另一条路（bind mount、符号链接、可恢复的备份、谎报权限的文件系统）什么也说不了，而对超级用户它把每个证据库都报作可写。
+这里没有任何东西是信任锚；它是一道门槛，只是门槛的高度现在写在了记录里。
 
 ## 待决问题
 

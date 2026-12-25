@@ -188,9 +188,9 @@ recorded in; re-running the command records its own. Each seed had also been ver
 (`--only <id>`) as it was written.
 
 Re-verified after each merge of `origin/main` into this branch. Only the two changelogs conflicted
-any of the three times, and every main state had changed nothing under `rsi/`, so no hidden
+any of the four times, and every main state had changed nothing under `rsi/`, so no hidden
 acceptance moved. Evidence ids below are start tree → fix tree, prefixed `E-20261224-` for the
-first two runs and `E-20261225-` for the third; every run was **11 of 11**.
+first two runs and `E-20261225-` for the last two; every run was **11 of 11**.
 
 - After main `8cbf746` (6m45s wall): `f50e0c`→`6f6eb8` (brief default), `254e0a`→`fa9d06` (zcode
   timeout), `7f2cb0`→`9be025` (report), `ff4951`→`d23521` (symlink), `9e1872`→`d6b295` (broken CLI),
@@ -203,10 +203,13 @@ first two runs and `E-20261225-` for the third; every run was **11 of 11**.
 - After main `24f0c4d` (#293, #299, #310; 452s wall): `395e09`→`9c6e00`, `13aa64`→`1b2735`,
   `87dacf`→`46977c`, `ed9461`→`b214a0`, `b5deff`→`00d4ae`, `d0bda4`→`5b50b9`, `73b2ad`→`468bff`,
   `a6a0ac`→`2d58a5`, `31ca39`→`fbf85c`, `8a53ea`→`9dd6f2`, `6a3186`→`8f9bec`, in the same order.
+- After main `f39ca9f` (#306, #314, #315; 467s wall): `519beb`→`95f2e6`, `1cb8ab`→`9154ea`,
+  `94b998`→`911b14`, `07c182`→`534b18`, `bc5d49`→`6ebe36`, `a957bf`→`4104fd`, `5db1cb`→`cbd399`,
+  `77fe52`→`41835b`, `6f9c2b`→`76049a`, `aeb5d5`→`610744`, `15ca33`→`5a61d8`, in the same order.
 
-Eleven seeds verified identically across four trees a few merges apart is the first weak evidence
+Eleven seeds verified identically across five trees a few merges apart is the first weak evidence
 for the next hypothesis below: no assertion in this batch has yet broken on a moving main. It stays
-weak evidence: all four trees are within two days of each other.
+weak evidence: all five trees are within two days of each other.
 
 ### Editing a hidden acceptance
 

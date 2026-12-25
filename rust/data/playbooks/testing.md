@@ -14,6 +14,7 @@ Pick the lowest test level that can fail for the right reason, then add the smal
    - Integration: proves code against a real dependency (database, cache, queue): queries, transactions, migrations; cannot prove the HTTP contract or auth middleware.
    - Backend API: proves routing, auth, validation, serialization and persistence as a client sees them; cannot prove the UI sends that request or renders the answer.
    - Front-end/back-end end-to-end: proves a user can finish the flow on running code; slow and flake-prone, so keep it to critical paths.
+   - A project can ask for the level: `level = "integration"` on a `[[dod.item]]` and in `[risk.high]`. When the `risk` item names a missing level, write that test; `harness bootstrap --environments` shows what the repository has. Do not relabel a unit test.
 3. **Add one real end-to-end path** when the change is user-facing or touches money, auth or permissions, schema or migrations, or shared code with many callers: one happy path through the real stack, no mocks of your own services. Produces: end-to-end case.
 4. **Add failure-path tests** for what the change could plausibly break; at minimum the main failure path. Produces: failure case list.
    - Error injection: dependency timeout, 5xx, malformed response.

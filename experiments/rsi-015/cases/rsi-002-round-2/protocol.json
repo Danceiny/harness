@@ -9,6 +9,26 @@
   "economics_round": "econ-rsi002-round-2",
   "round_caps": "none: the owner has set no absolute token or cost cap for this work, so the round is started with --uncapped and the ledger reports capped=false",
   "model": "sonnet",
+  "commitment": {
+    "delivery_at": "2026-12-25T23:59:59Z",
+    "delivery_stated_as": "today (2026-12-25), end of day; a business-hours reading (17:00Z) moves every latest start earlier by 6h59m59s",
+    "delivery_provenance": "stated by the owner as \"today\" (2026-12-25) and relayed to this session by the session that started it; not independently verifiable here, so the decision names its source",
+    "implementation_minutes": {
+      "value": 52.275,
+      "basis": "measured",
+      "source": "experiments/rsi-002/results/report.json per-run wall: 3 rounds of (baseline 178.8 s + candidate 66.7 s + degraded 600 s at the raised cap) plus the README's 10 min warm-cache arm build; the 600 s is the timeout the degraded arm would now reach instead of the budget it hit"
+    },
+    "reverify_minutes": {
+      "value": 52.275,
+      "basis": "assumed",
+      "source": "a second person re-running the same comparison; no measured figure exists for an independent re-run of `rsi compare`, so implementation's duration is assumed for it"
+    },
+    "rollback_minutes": {
+      "value": 5.0,
+      "basis": "assumed",
+      "source": "reverting a two-line plan patch; RSI-005's `rsi rollback` demo restored an identical tree but recorded no duration"
+    }
+  },
   "parent": "rsi-002-round-1",
   "frozen": [
     "experiments/rsi-002/results/report.json"
@@ -26,10 +46,12 @@
     5
   ],
   "owner": "rsi-owner",
+  "wait_probe_review_at": "2026-12-25T12:00:00Z",
   "expect": {
     "timing_decision": "pilot",
     "policy_outcome": "authorization_required",
     "caps_absent": true,
-    "reserved_calls": 0
+    "reserved_calls": 0,
+    "latest_start_passed": false
   }
 }

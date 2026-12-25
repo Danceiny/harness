@@ -1,4 +1,7 @@
-"""Run with the Python MCP SDK and an absolute HARNESS_TEST_BINARY."""
+"""Run with the Python MCP SDK (>=1.21.1,<2; CI pins 1.30.0) and an absolute HARNESS_TEST_BINARY.
+
+The supported range is checked before the SDK is imported, so a wrong version says so plainly.
+"""
 import asyncio
 from datetime import timedelta
 import json
@@ -6,10 +9,16 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 
-from mcp import ClientSession, StdioServerParameters
-from mcp.client.stdio import stdio_client
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mcp_compat
+
+mcp_compat.require()
+
+from mcp import ClientSession, StdioServerParameters  # noqa: E402
+from mcp.client.stdio import stdio_client  # noqa: E402
 
 
 async def test(home):

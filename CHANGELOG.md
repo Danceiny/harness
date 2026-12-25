@@ -13,6 +13,23 @@ All notable changes to this project are recorded here. The format follows
 - **The testbed provider protocol, written down (Refs #316).** [docs/testbed-protocol.md](docs/testbed-protocol.md) is the contract a company writes its own bridges against: transport, manifest, every field, the operations, facts and versions, concurrency without locks, a closed list of error codes, security and versioning. The JSON Schemas are compiled in (`harness testbed schema request|response|manifest`) and a test holds them to the code. Requests now carry `id` and `actor`, refusals a `code`, manifests a `protocol`. Harness refuses a response that breaks the rules, and the conformance kit's L1 now checks that an unknown operation and protocol 2 are refused as `unsupported` and an unknown field is ignored.
 - **The k8s lane bridge (Refs #316).** `harness testbed serve k8s-lane` is a provider for lanes that are Kubernetes namespaces (`harness.dev/lane`, `harness.dev/task`): it reads what a request from the task's lane reaches — the lane's Deployment, else the baseline's — with rollouts that are not complete told apart, and writes only through JSON Patches that test `resourceVersion`, so the API server decides between writers on any machines. `bound = "task"` now binds every repository of the workspace the task changed, accepts an abbreviated commit of seven digits or more, and never matches uncommitted changes. A manifest's `command` may carry arguments, and `harness` there is the binary that calls it. Run against a cluster snapshot file (`--cluster`) only; no real cluster has been reached.
 - **Verifiable environments, first version (Refs #316).** A project `[[dod.item]]` can carry `[dod.item.env]`: constraints per fact (`equals`, `one_of`, `at_least_version`, `bound = "task"`, `at_least` with freshness, `isolate = "task"`, `claim = true`, `within_s` with `until`), read by `read` commands and by a `provider` — an executable speaking a versioned JSON protocol on stdin and stdout, declared in `.harness/providers/<name>.toml`. Facts are read and checked before the run, which is not started on anything else; nothing is locked: they are read again after the run, and a run during which one moved is void. `one_of` runs once per cell. Windows are observed through the provider, "not yet" told apart from "failed". The spec, fingerprint, validation and windows are sealed in the evidence. `harness testbed` lists providers, identifies instances, runs a conformance kit (L0–L4), and claims, acts and compensates under authorization; a task with an open effect or claim cannot close. Changing `env` or `provider` waits for the human. Tested with local commands and a fake provider; no real lane, config centre, device farm or supplier sandbox has been connected (→ [H8](docs/requirements/H8-verifiable-environments.md)).
+- **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
+  CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
+  `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
+  `integrations/chatgpt/test_mcp.py` with a temporary `HOME` and `HARNESS_HOME`; `codex-plugin` installs
+  `@openai/codex@0.177.4` and runs `integrations/chatgpt/test_install.py` in a throwaway home. The supported
+  MCP SDK range is `>=1.21.1,<2` (`integrations/chatgpt/mcp_compat.py`); `test_mcp.py` checks it before
+  importing the SDK and prints the installed version, the range and the install command on anything else,
+  exiting 2. `test_mcp_version.py` and `rust/tests/mcp_compat.rs` cover the range, the message and the pin.
+  The enterprise-stack and integrations pages (English and Chinese) now say what the read server exposes
+  and what it cannot do; verified versions and manual steps are in `integrations/chatgpt/TESTING.md`.
+  (→ [integrations](docs/integrations.md#local-mcp-servers-a4))
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
   catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
@@ -48,6 +65,10 @@ All notable changes to this project are recorded here. The format follows
   your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A high-risk change is not done on unit tests alone (#189).** Give your checks a test `level` and `[risk.high]` the
+  lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
+  takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
+  missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
 
 ### Fixed
 

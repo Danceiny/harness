@@ -38,6 +38,11 @@ All notable changes to this project are recorded here. The format follows
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
 
+### Fixed
+
+- A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
+  standing in it.
+
 ## [0.2.9] - 2026-12-25
 
 ### Added

@@ -300,6 +300,12 @@ until grep -q '^version=' "$I/.install" && ! grep -qx version=0.2.7 "$I/.install
   sleep 0.2
 done
 ok "a newer plugin brings a harness that cannot update itself up to date"
+# The binary is in place before the installer is through: what it still writes would be in the way of the clean-up.
+i=0
+while ps -A -ww -o args= | grep -F "$(basename "$ROOT")/catch-up/" | grep -qv grep; do
+  i=$((i + 1)); [ "$i" -lt 300 ] || fail "what the plugin started to bring harness up to date does not end"
+  sleep 0.2
+done
 
 # --- from the source ------------------------------------------------------------------------------------------
 

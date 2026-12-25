@@ -57,6 +57,7 @@ mod exchange;
 mod methods;
 mod share;
 mod track;
+mod trial;
 mod lifecycle;
 mod position;
 mod loosened;

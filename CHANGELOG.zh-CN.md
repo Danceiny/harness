@@ -39,6 +39,7 @@
 - **归属和架构边界有人帮着声明，也不能悄悄拿掉（#186）。** `harness bootstrap --boundaries` 从你的 CODEOWNERS 起草归属，并为你已在用的架构工具起草检查项。带 `path`、`bad`、`good` 的项目检查是一条自证的规则：先在坏样例上失败、在好样例上通过，才算数。**如果你在用 `[[owners.area]]`：** 对照表的每一格现在都要填，删除或修改区域会先问你（→ [配置](docs/configuration.zh-CN.md)）。
 - **改动请求路径要写出调用链（#187）。** 改动了 `[core]` 路径下的代码，交接里就要有一张逐跳表格。完成标准会指出哪一跳有空格、哪些调用超出时限、哪几层重复重试；没有运行能证明的跳标为推断。`harness chain` 把表格画成依赖图，`harness chain --from <file.py>:<函数>` 从 Python 代码起草。**如果你的项目声明了 `[core]`：** 从下一个任务起生效，`[dod] disable = ["chain"]` 可关闭（→ [配置](docs/configuration.zh-CN.md)）。
 - **一位工程师知道的，能传到别的机器。** `harness exchange join <仓库>` 加入一个你们共用的私有 git 仓库；之后用 `--to @bob` 把教训、记忆或 playbook 传到 bob 的机器，两边各跑一次 `harness exchange sync`，完成交付、更新、收回，并回报效果（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
+- **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 
 ### Changed
 

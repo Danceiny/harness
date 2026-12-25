@@ -328,3 +328,134 @@ fn what_changed_is_said_once_and_to_the_person() {
     let told = start("codex");
     assert!(told.contains("Tell the human") && told.contains("updated itself"), "{told}");
 }
+
+/// The machine of one engineer, joined to the repository between machines.
+fn joined(name: &str, between: &Path) -> World {
+    let world = World::new(name, "release");
+    let off = [("HARNESS_UPDATE", "off"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("CLAUDECODE", "1")];
+    let run = |args: &[&str]| {
+        let out = world.run(args, &off);
+        assert!(out.status.success(), "{args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+    };
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&world.base).status().unwrap().success());
+    run(&["setup", "--name", name]);
+    run(&["init", "--verify", "true", "--id", "demo"]);
+    let mut hook = Command::new(world.base.join("inst/bin/harness"))
+        .args(["hook", "prompt", "--agent", "claude"])
+        .current_dir(&world.base)
+        .env("HOME", world.base.join("home"))
+        .env("HARNESS_HOME", world.base.join("home/.harness"))
+        .envs(off)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let message = serde_json::json!({"session_id": "s1", "cwd": world.base, "prompt": "yes"}).to_string();
+    hook.stdin.take().unwrap().write_all(message.as_bytes()).unwrap();
+    assert!(hook.wait().unwrap().success());
+    run(&["exchange", "join", between.to_str().unwrap(), "--as", name, "--from", "M-1"]);
+    world
+}
+
+#[test]
+fn a_machine_that_waits_installs_what_the_first_one_vouches_for() {
+    let base = std::env::temp_dir().join(format!("harness-between-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let git = |args: &[&str]| {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
+        assert!(Command::new("git").args(who).args(args).current_dir(&base).status().unwrap().success(), "{args:?}");
+    };
+    git(&["init", "-q", "--bare", "-b", "main", "between.git"]);
+    let between = base.join("between.git").canonicalize().unwrap();
+    let (ada, bob) = (joined("ada", &between), joined("bob", &between));
+    let quiet = [("HARNESS_UPDATE", "off"), ("CLAUDECODE", "1")];
+    let text = |out: Output| format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+
+    let toml = bob.base.join("home/.harness/engineers/default/engineer.toml");
+    let settings = std::fs::read_to_string(&toml).unwrap();
+    assert!(!settings.contains("[update]"));
+    let wait = |after: &str| std::fs::write(&toml, format!("{settings}\n[update]\nafter = {after}\n")).unwrap();
+    wait("\"@ada\"");
+    let said = text(bob.run(&["self", "update"], &[]));
+    assert!(said.contains("waits for the word of @ada, given for nothing yet") && said.contains(NEW), "{said}");
+    assert!(bob.check(&[]).status.success());
+    assert_eq!(bob.version(), ours());
+
+    // Nothing to go by, then not without the human.
+    assert!(text(ada.run(&["self", "vouch", "--from", "M-1"], &quiet)).contains("nothing to go by"));
+    let journal = ada.base.join("home/.harness/engineers/default/journal");
+    let month = std::fs::read_dir(&journal).unwrap().flatten().next().unwrap().path();
+    let mut lines = std::fs::OpenOptions::new().append(true).open(month).unwrap();
+    writeln!(lines, "{}", serde_json::json!({"kind": "closure", "task": "T-1", "harness": env!("CARGO_PKG_VERSION")})).unwrap();
+    let out = ada.run(&["self", "vouch"], &quiet);
+    assert_eq!(out.status.code(), Some(4));
+    assert!(text(out).contains("tasks closed"));
+    assert!(ada.run(&["self", "vouch", "--from", "M-1"], &quiet).status.success());
+    assert!(ada.run(&["exchange", "sync"], &quiet).status.success());
+    assert!(text(bob.run(&["exchange", "list"], &quiet)).contains("@ada"));
+    // It is what bob has: nothing newer is put on.
+    let said = text(bob.run(&["self", "update"], &[]));
+    assert!(said.contains(&format!("given for {}", env!("CARGO_PKG_VERSION"))), "{said}");
+    assert_eq!(bob.version(), ours());
+
+    // Another machine's word, as its harness would have written it.
+    let word = |version: &str| {
+        let _ = std::fs::remove_dir_all(base.join("clone"));
+        git(&["clone", "-q", between.to_str().unwrap(), "clone"]);
+        let path = base.join("clone/ada/given.json");
+        let mut given: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        given["vouch"] = serde_json::json!({"version": version, "closed": 3});
+        std::fs::write(&path, given.to_string()).unwrap();
+        git(&["-C", "clone", "commit", "-qam", "word"]);
+        git(&["-C", "clone", "push", "-q", "origin", "HEAD:main"]);
+    };
+    // Newer than any release is no other binary: it is the latest, or nothing.
+    for odd in ["../../evil", "", "9.9.9-rc.1"] {
+        word(odd);
+        assert!(bob.check(&[]).status.success());
+        assert_eq!(bob.version(), ours(), "{odd}");
+    }
+    // Two are waited for, and one of them is not there: nothing, and the person can see why.
+    word("99.0.0");
+    wait("\"@ada, @cy\"");
+    assert!(!bob.check(&[]).status.success());
+    assert!(text(bob.run(&["doctor"], &[("HARNESS_UPDATE", "")])).contains("@cy"));
+    wait("true");
+    assert!(!bob.check(&[]).status.success());
+    assert_eq!(bob.version(), ours());
+    wait("\"ada\"");
+    let real = std::fs::read(bob.base.join("inst/bin/harness")).unwrap();
+    assert!(bob.check(&[]).status.success());
+    assert_eq!(bob.version(), format!("harness {NEW}"));
+    assert_eq!(bob.state()["vouched"], NEW);
+
+    // The word is taken back: bob's human hears it once, and going back is theirs.
+    let binary = bob.base.join("inst/bin/harness");
+    std::fs::remove_file(&binary).unwrap();
+    executable(&binary, real);
+    let state = serde_json::json!({"vouched": env!("CARGO_PKG_VERSION"), "to": env!("CARGO_PKG_VERSION")});
+    std::fs::write(bob.base.join("inst/update.json"), state.to_string()).unwrap();
+    assert!(text(ada.run(&["self", "vouch", "--withdraw"], &quiet)).contains("no longer vouch"));
+    assert!(ada.run(&["exchange", "sync"], &quiet).status.success());
+    assert!(bob.check(&[]).status.success());
+    assert_eq!(bob.version(), ours(), "it does not go back by itself");
+    let start = || text(bob.run(&["hook", "session-start", "--agent", "claude"], &quiet));
+    let said = start();
+    assert!(said.contains("@ada took back the word") && said.contains("harness self rollback"), "{said}");
+    assert!(!start().contains("took back the word"), "said once");
+    assert!(text(bob.run(&["doctor"], &[("HARNESS_UPDATE", "")])).contains("took back the word"));
+    bob.check(&[]);
+    assert!(!start().contains("took back the word"), "nor again after the next check");
+
+    // A release that ada runs and bob does not: ada is told who waits.
+    let _ = std::fs::remove_dir_all(base.join("clone"));
+    git(&["clone", "-q", between.to_str().unwrap(), "clone"]);
+    let held = serde_json::json!({"synced": "2026-12-25T00:00:00Z", "harness": "0.0.1", "after": ["ada"]});
+    std::fs::write(base.join("clone/bob/held.json"), held.to_string()).unwrap();
+    git(&["-C", "clone", "commit", "-qam", "older"]);
+    git(&["-C", "clone", "push", "-q", "origin", "HEAD:main"]);
+    let said = text(ada.run(&["exchange", "sync"], &quiet));
+    assert!(said.contains("Waiting for your word") && said.contains("@bob"), "{said}");
+    let _ = std::fs::remove_dir_all(&base);
+}

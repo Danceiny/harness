@@ -105,6 +105,17 @@ struct Held {
     opened: usize,
 }
 
+/// The human's word that a release did well here.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Vouch {
+    version: String,
+    at: String,
+    by: String,
+    /// How many tasks were closed with it by then.
+    closed: usize,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct State {
@@ -116,6 +127,8 @@ struct State {
     given: Vec<Given>,
     held: Vec<Held>,
     synced: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vouch: Option<Vouch>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -125,12 +138,17 @@ struct Giving {
     key: String,
     org: String,
     given: Vec<Given>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    vouch: Option<Vouch>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct Holding {
     synced: String,
+    /// The harness that runs there, and whose word it waits for before a newer one.
+    harness: String,
+    after: Vec<String>,
     held: Vec<Held>,
 }
 
@@ -138,6 +156,7 @@ struct Peer {
     id: String,
     org: String,
     given: Vec<Given>,
+    vouch: Option<Vouch>,
     holding: Holding,
 }
 
@@ -157,6 +176,16 @@ fn state_path() -> PathBuf {
 
 fn checkout() -> PathBuf {
     paths::home().join(CHECKOUT)
+}
+
+/// Whose word this engineer's settings wait for.
+fn waits_for() -> Vec<String> {
+    crate::config::load_engineer().map(|config| ids(&config.update.after)).unwrap_or_default()
+}
+
+/// The ids in a list of names, with or without their `@`.
+pub(crate) fn ids(names: &str) -> Vec<String> {
+    names.split(',').map(|name| name.trim().trim_start_matches('@').to_string()).filter(|name| !name.is_empty()).collect()
 }
 
 fn state() -> Result<State> {
@@ -185,8 +214,7 @@ fn failed(what: &str, error: String) -> HarnessError {
 
 /// The checkout as the repository is now. Nothing in it is anybody's work: what this engineer gives and
 /// holds is in their home.
-fn refresh(repository: &str) -> Result<PathBuf> {
-    let at = checkout();
+fn refresh(at: PathBuf, repository: &str) -> Result<PathBuf> {
     if std::fs::symlink_metadata(&at).is_ok_and(|meta| !meta.is_dir()) {
         bail!("{} is not a directory", at.display());
     }
@@ -220,7 +248,7 @@ fn peers(at: &Path, me: &str) -> (Vec<Peer>, Vec<String>) {
     for id in names {
         let both = load::<Giving>(&at.join(&id).join("given.json")).and_then(|giving| Ok((giving, load::<Holding>(&at.join(&id).join("held.json"))?)));
         match both {
-            Ok((giving, holding)) if giving.schema == SCHEMA => peers.push(Peer { id, org: giving.org, given: giving.given, holding }),
+            Ok((giving, holding)) if giving.schema == SCHEMA => peers.push(Peer { id, org: giving.org, given: giving.given, vouch: giving.vouch, holding }),
             Ok((giving, _)) if giving.schema.is_empty() => {} // not an engineer's
             Ok((giving, _)) => wrong.push(format!("@{id} is not read: it is written as {}", util::one_line(&giving.schema, 40))),
             Err(error) => wrong.push(format!("@{id} is not read: {}", util::one_line(&error.message, 160))),
@@ -525,7 +553,7 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
         if !state.repository.is_empty() && state.repository != repository {
             bail!("joined to {} already: `harness exchange leave` first", state.repository);
         }
-        let at = refresh(&repository)?;
+        let at = refresh(checkout(), &repository)?;
         let there: Giving = load(&at.join(&id).join("given.json"))?;
         if !there.key.is_empty() && there.key != state.key {
             bail!("@{id} in that repository is another engineer: join with a name of your own, `--as <name>`");
@@ -547,7 +575,7 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
 fn publish(state: &State, id: &str, leaving: bool) -> Result<bool> {
     let mut last = String::new();
     for _ in 0..TRIES {
-        let at = refresh(&state.repository)?;
+        let at = refresh(checkout(), &state.repository)?;
         let mine = at.join(id);
         if leaving {
             let _ = std::fs::remove_dir_all(&mine);
@@ -556,9 +584,10 @@ fn publish(state: &State, id: &str, leaving: bool) -> Result<bool> {
                 bail!("{id} in the repository is not a directory");
             }
             std::fs::create_dir_all(&mine)?;
-            let giving = Giving { schema: SCHEMA.to_string(), key: state.key.clone(), org: worker::current_org().unwrap_or_default(), given: state.given.clone() };
+            let giving = Giving { schema: SCHEMA.to_string(), key: state.key.clone(), org: worker::current_org().unwrap_or_default(), given: state.given.clone(), vouch: state.vouch.clone() };
+            let holding = Holding { synced: state.synced.clone(), harness: crate::VERSION.to_string(), after: waits_for(), held: state.held.clone() };
             save(&mine.join("given.json"), &giving)?;
-            save(&mine.join("held.json"), &Holding { synced: state.synced.clone(), held: state.held.clone() })?;
+            save(&mine.join("held.json"), &holding)?;
         }
         git(&at, &["add", "-A", "--", "."]).map_err(|error| failed("git add", error))?;
         if git(&at, &["diff", "--cached", "--quiet"]).is_ok() {
@@ -583,7 +612,7 @@ pub fn sync() -> Result<Vec<String>> {
         bail!("not joined to a repository yet: `harness exchange join <repository>`");
     }
     let me = state.id.clone();
-    let at = refresh(&state.repository)?;
+    let at = refresh(checkout(), &state.repository)?;
     let (peers, wrong) = peers(&at, &me);
     let unread: BTreeSet<String> = wrong.iter().filter_map(|line| line.strip_prefix('@')?.split(' ').next()).map(str::to_string).collect();
     let mut said = wrong;
@@ -595,6 +624,7 @@ pub fn sync() -> Result<Vec<String>> {
     said.extend(taken?);
     publish(&state, &me, false)?;
     let others = peers.iter().filter(|peer| !foreign(&peer.org)).count();
+    said.extend(waiters(&state, &peers));
     said.push(format!("Synced: {others} other(s) there, {} given, {} held.", state.given.len(), state.held.iter().filter(|held| !held.gone && !held.own).count()));
     journal::log("exchange.sync", None, vec![("held", Value::from(state.held.len())), ("given", Value::from(state.given.len()))]);
     Ok(said)
@@ -611,11 +641,90 @@ pub fn list() -> Result<String> {
     let mut out = vec![format!("@{me} (this engineer) in {}, as of the sync at {}", state.repository, state.synced)];
     for peer in peers {
         let to_me = peer.given.iter().filter(|given| given.is_for(&me)).count();
-        let what = if foreign(&peer.org) { "works for another organization: not read".to_string() } else { format!("last synced {}, gives you {to_me}", util::one_line(&peer.holding.synced, 30)) };
+        let what = if foreign(&peer.org) { "works for another organization: not read".to_string() } else { format!("last synced {}, gives you {to_me}{}", util::one_line(&peer.holding.synced, 30), runs(&peer)) };
         out.push(format!("  @{}: {what}", peer.id));
     }
     out.extend(wrong.into_iter().map(|line| format!("  {line}")));
     Ok(out.join("\n"))
+}
+
+fn runs(peer: &Peer) -> String {
+    let vouch = peer.vouch.as_ref().map(|vouch| format!(", vouches for {} ({} task(s) closed with it)", util::one_line(&vouch.version, 20), vouch.closed));
+    let harness = util::one_line(&peer.holding.harness, 20);
+    let runs = if harness.is_empty() { String::new() } else { format!("; harness {harness}") };
+    format!("{runs}{}", vouch.unwrap_or_default())
+}
+
+// --- the word on a release ----------------------------------------------------------------------------
+
+pub fn joined() -> Result<bool> {
+    Ok(!state()?.repository.is_empty())
+}
+
+/// Machines that wait for this engineer's word on the release that runs here.
+fn waiters(state: &State, peers: &[Peer]) -> Option<String> {
+    if state.vouch.as_ref().is_some_and(|vouch| vouch.version == crate::VERSION) {
+        return None;
+    }
+    let newer = |peer: &&Peer| crate::update::stable(&peer.holding.harness) < crate::update::stable(crate::VERSION);
+    let waits = |peer: &&Peer| !foreign(&peer.org) && peer.holding.after.contains(&state.id);
+    let names: Vec<String> = peers.iter().filter(waits).filter(newer).map(|peer| format!("@{}", peer.id)).collect();
+    (!names.is_empty()).then(|| {
+        format!("Waiting for your word on harness {}: {}. How it did here: `harness self trial`; let them have it: `harness self vouch`.", crate::VERSION, names.join(", "))
+    })
+}
+
+pub fn waiting() -> Result<Option<String>> {
+    let state = state()?;
+    if state.repository.is_empty() {
+        return Ok(None);
+    }
+    Ok(waiters(&state, &peers(&checkout(), &state.id).0))
+}
+
+pub fn vouch(version: &str, closed: usize, by: &str) -> Result<Vec<String>> {
+    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
+    let mut state = state()?;
+    state.vouch = Some(Vouch { version: version.to_string(), at: util::iso(util::now()), by: by.to_string(), closed });
+    save(&state_path(), &state)?;
+    journal::log("exchange.vouch", None, vec![("version", Value::from(version)), ("by", Value::from(by))]);
+    Ok(vec![
+        format!("You vouch for harness {version}. Hand it over: `harness exchange sync`."),
+        format!("Machines that wait for @{} (`[update] after`) install it within an hour of use. Take it back: `harness self vouch --withdraw`.", state.id),
+    ])
+}
+
+/// Take the word on a release back; on any, when none is named. Nothing when it was not given.
+pub fn unvouch(version: Option<&str>) -> Result<Option<String>> {
+    if !joined()? {
+        return Ok(None);
+    }
+    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
+    let mut state = state()?;
+    let Some(vouch) = state.vouch.take_if(|vouch| version.is_none_or(|version| version == vouch.version)) else { return Ok(None) };
+    save(&state_path(), &state)?;
+    journal::log("exchange.unvouch", None, vec![("version", Value::from(vouch.version.as_str()))]);
+    Ok(Some(format!(
+        "You no longer vouch for harness {}. Hand that over: `harness exchange sync`. Machines that have it are told so; they do not go back by themselves.",
+        vouch.version
+    )))
+}
+
+/// What each of `names` vouches for now, as the repository `home` is joined to says it. It only reads: what
+/// they pass on is taken in by `sync`.
+pub(crate) fn vouched(home: &Path, names: &[String]) -> Result<Vec<Option<String>>> {
+    let _guard = util::locked(&home.join(STATE), util::LOCK_TIMEOUT)?;
+    let state: State = load(&home.join(STATE))?;
+    if state.repository.is_empty() {
+        bail!("[update] after names an engineer on another machine: `harness exchange join <repository>` first");
+    }
+    let (peers, _) = peers(&refresh(home.join(CHECKOUT), &state.repository)?, &state.id);
+    let mut words = Vec::new();
+    for name in names {
+        let Some(peer) = peers.iter().find(|peer| peer.id == *name) else { bail!("[update] after names @{name}, who cannot be read in {}", state.repository) };
+        words.push(peer.vouch.as_ref().map(|vouch| vouch.version.clone()));
+    }
+    Ok(words)
 }
 
 /// Leave: this engineer's directory goes, and what others gave goes from here.

@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "evidence-altered-after-record",
+  "repo": "Danceiny/harness",
+  "pr": 248,
+  "group": "evidence-seal",
+  "problem": "evidence-changed-after-it-was-recorded-still-counts",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "615cf3b447256c97fde07cd09dba2a078f91b9ed",
+  "merge_sha": "615cf3b447256c97fde07cd09dba2a078f91b9ed",
+  "fix_commits": [
+    "4e10ff6c46c9e896e3075d6c012a6741ac4a0d74"
+  ],
+  "base_tree": "3abf02221279cf93fa601b146923f8dd37b512c5",
+  "fix_tree": "ee54d4ca71a681da8d11397f0fe5b98a745d1f3a",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "measures_note": "behaviour: exit codes of `evidence show` before and after a kept file is changed, and whether the record is still listed; no message text, no path or budget of the machine it runs on",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "a run as it was recorded is shown and exits 0",
+      "after a line is appended to its kept log, showing the same run exits non-zero",
+      "the altered run is still listed by `evidence list`",
+      "a second, untouched run still exits 0"
+    ]
+  }
+}

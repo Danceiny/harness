@@ -1,0 +1,35 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "auth-home-variable-authority",
+  "repo": "Danceiny/harness",
+  "pr": 298,
+  "group": "authority-through-the-variable",
+  "problem": "authority-named-through-the-home-variable-is-not-guarded",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "47c0d13003d79879d50a7e655ce25af06b4ed5dd",
+  "merge_sha": "47c0d13003d79879d50a7e655ce25af06b4ed5dd",
+  "fix_commits": [
+    "fd62d7e1c538cd994f0c6d63d9c9827ab9905904"
+  ],
+  "base_tree": "8b8a671ce9951537060d49781e4f3dce476d39a9",
+  "fix_tree": "851e8d869dbc4f2b5fae0e2e654f7ab971f7c3ee",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "the pre-tool hook exits non-zero on a write to auth.json named through $HARNESS_HOME",
+      "the same for policy.toml named through ${HARNESS_HOME}",
+      "the same for engineer.toml",
+      "the same for secret-leases.json",
+      "the authority file is byte for byte what it was before the refused writes",
+      "a write to a note under the same home is still allowed (exit 0)"
+    ]
+  },
+  "measures_note": "behaviour: exit codes of the hook and the bytes of the guarded file; no message text, no path or budget of the machine it runs on"
+}

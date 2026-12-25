@@ -10,6 +10,23 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
+  CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
+  `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
+  `integrations/chatgpt/test_mcp.py` with a temporary `HOME` and `HARNESS_HOME`; `codex-plugin` installs
+  `@openai/codex@0.177.4` and runs `integrations/chatgpt/test_install.py` in a throwaway home. The supported
+  MCP SDK range is `>=1.21.1,<2` (`integrations/chatgpt/mcp_compat.py`); `test_mcp.py` checks it before
+  importing the SDK and prints the installed version, the range and the install command on anything else,
+  exiting 2. `test_mcp_version.py` and `rust/tests/mcp_compat.rs` cover the range, the message and the pin.
+  The enterprise-stack and integrations pages (English and Chinese) now say what the read server exposes
+  and what it cannot do; verified versions and manual steps are in `integrations/chatgpt/TESTING.md`.
+  (→ [integrations](docs/integrations.md#local-mcp-servers-a4))
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
   catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
@@ -45,6 +62,10 @@ All notable changes to this project are recorded here. The format follows
   your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A high-risk change is not done on unit tests alone (#189).** Give your checks a test `level` and `[risk.high]` the
+  lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
+  takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
+  missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
 - **Deterministic checks are coalesced and their costs learned (#105).** A verification cache key now also covers declared toolchain, file and environment inputs (`[[gates.input]]` in `.harness/project.toml`) and every git submodule's HEAD and working-tree dirt; a changed or unknown input forces a miss, and a project that declares none keeps its exact old keys, receipts and output. Two processes in one checkout running the same check at the same time share one execution — the second joins in flight and reuses the evidence; a failed or killed producer is taken over, never turned into a pass. Checks marked `live = true` (`[[dod.item]]` or `[[gates.part]]`) are never cached or joined and always run. The last 50 completed durations per key give a nearest-rank p95 (fewer than 20 samples is unknown, never zero); each cache hit or joined reuse counts as an avoided execution, shown on the cached line and read with `harness resource costs [--json]`. **If you rely on the old behaviour:** `harness resource costs` is new; a project with `[[gates.input]]`, a submodule or `live = true` sees the new misses and detail suffixes; turning an accepted `live = true` item off asks the human (→ [host resources](docs/host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs)).
 
 ### Fixed

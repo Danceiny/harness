@@ -186,11 +186,13 @@ after = ""                   # "@ada": wait until that engineer's human vouches 
 max_iterations = 6
 time_limit = "2h"
 
-# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
-# [tools.vpn-up]
-# run = "sudo wg-quick up office"
-# about = "Bring the office VPN up"
-# scenario = "infra"           # 0.5: maps to auth.policy scenario
+# --- operations: yours, and where the organization's are ----------------------------------------
+[org]
+tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+
+[tools.vpn-up]
+run = "sudo wg-quick up office"
+about = "Bring the office VPN up"
 ```
 
 The tiers are the token-efficiency lever. A tier is any agent CLI and any model: point `flash` at a local
@@ -247,6 +249,7 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+level = "integration"        # and a passing `[[dod.item]]` at this test level or above: unit, integration, api, e2e
 
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
@@ -267,6 +270,7 @@ megabytes = 5
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
+level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
@@ -306,6 +310,14 @@ reads = ["docs/**"]
 [tools.deploy-staging]
 run = "make deploy-staging"
 about = "Deploy the current commit to staging"
+kind = "release"             # logs | monitoring | release | rollback
+args = "[SERVICE=<name>]"    # what it takes, in words
+dry_run = "make deploy-staging DRY_RUN=1"   # `harness x --dry-run deploy-staging`: changes nothing, asks nothing
+rollback = "undo-staging"    # the operation that undoes it; a release without one is listed with a warning
+
+[tools.undo-staging]
+run = "make undo-staging"
+kind = "rollback"
 
 [tools.prod-migrate]
 run = "make migrate-prod"
@@ -376,6 +388,18 @@ and on the default branch alike. Without `when`, an item applies to every task.
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.
 
+The same table can stand in three files: the organization's (`[org] tools` in `engineer.toml` names it), the engineer's
+and the project's. What an entry runs comes from the nearest file that says it, the project's first. A `scenario` adds up:
+a nearer file can ask for more and never for less. `harness tools` shows where an entry comes from and what it stands in
+front of.
+
+A `scenario` holds for the command too, not only for `harness x`: an agent that types `make migrate-prod` itself is asked
+the same question. The exact `dry_run` is let through. The command is recognized by its beginning, as it was declared; with
+its options in another order it is not, and only the built-in rules still look at it. Several commands in one `run` are not
+recognized when typed, and `harness tools` says so: put them in a script. Taking a `scenario` out of `project.toml` asks
+you first. The organization's file changes in its own repository: an agent does not edit the copy in use, and when that
+copy cannot be read, the one last read stays in force.
+
 `[core]` names the paths whose dependencies are the human's to decide: a `path` is a glob from the
 repository's root, a `dependency` a regular expression tried against one line at a time. An edit that adds
 or removes a line matching one there is asked about like an action that cannot be undone — once per edit;
@@ -415,7 +439,8 @@ ladder in force, the session brief prints it with the gate-conflict rule, and `h
 first. → [Priority ladder and severity](concepts.md#task)
 
 `[risk.low]` and `[risk.high]` take a `path` (globs from the repository's root, `!` in front leaves files out
-again) and a `run` (commands), one or a list each. A level missing either is not declared.
+again) and a `run` (commands), one or a list each. A level missing either is not declared. `[risk.high]` can take a
+`level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
 
 ### The contract is accepted, not just read

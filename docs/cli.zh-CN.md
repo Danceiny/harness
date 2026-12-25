@@ -32,7 +32,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness setup` | 创建本机工程师：身份、策略、记忆。再次运行保留已有内容；`--force`（*人的*）重写身份 |
 | `harness engineer record` | 本机每位工程师在各领域、各层级做成过什么，来自已关闭的任务；用 `--area` 和 `--layer` 问谁做过这样的事 → [关闭记录](record.zh-CN.md#谁做过这样的事) |
 | `harness engineer as` | 这位工程师的角色；由*人*选择（Agent 要加 `--from M-n`） → [工程基本功](fundamentals.zh-CN.md#选择角色) |
-| `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`。`--accept`（*人的*）按现状接受被放松的项目契约 |
+| `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`；找到的测试级别写成注释草稿，缺失的列出来。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
@@ -122,8 +122,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
-| `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
-| `harness x` | 运行已登记的操作：经过授权、有记录 |
+| `harness tools` | 组织、工程师和项目的操作：各自执行什么、需要什么批准、怎么预演、怎么撤销（`--json`） |
+| `harness x` | 运行已登记的操作：经过授权、有记录。名称前加 `--dry-run` 则执行它声明的预演 |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 

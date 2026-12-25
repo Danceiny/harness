@@ -14,6 +14,17 @@
   新增测试把「拒绝」和「把同一个工作树的改动提交后即可回收」配成一对——单看任何一半都抓不到 `--force`
   重新溜回来——并新增 golden 用例 `leases/release-worktree-dirty`，这是 17 个 `leases/*`
   用例中第一个覆盖此行为的（Refs #182）。
+- **成本为 0 的检查，RSI-015 策略现在叫得出名字了。** `pilot` 前面的两道门都要求 token 数严格为正，于是「下一步有用的动作不花钱」
+  ——重放冻结语料、重算已发布的报告——在策略里没有合法形状：`budget_check` 判它 `pilot_invalid`，整次调度随后被归到
+  `missing_evidence`，也就是把一次免费的验证记成了「未验证」。两个真实决定撞上了它，并且都如实上报而不是绕过去
+  （`experiments/rsi-015/cases/rsi-002-round-2/`、`.../rsi-005-three-rounds/`）。现在两个上限同时为 `0` 就是「这次检查不花钱」的
+  登记形状：理由 `zero_spend_pilot`，不预留、计划里的任何一步都不在它下面跑，账本也完全不读——因为那之下的每一道门都是花钱的门。
+  0 在两条轴上意思相同，所以 `0` token 配 `500` micro-USD 会被拒：不许任何人从一次免费检查里读出一笔花钱的额度。
+  `plan.reserve_tokens >= 1` 原样保留，而且 issue 说它拦住了这两个案例是不对的：两个案例都为免费检查之后的那一轮登记了真实预留
+  （13,000,000 与 14,000,000 token），所以真正触发过的只有 `pilot.max_tokens >= 1`。`experiments/rsi-005/loop.py` 本来就不会在 0
+  上限下预留任何东西（0 里装不下任何预留），但它把这件事记成 `cap_would_be_exceeded`——读起来像「先试把额度用完了」，而不是
+  「从没要过额度」；现在记成 `zero_spend_pilot`。三份把这里称作策略缺口的记录都带上了日期补记，并且有一个测试断言这些补记在场，
+  因为写在 issue 里的指针没有任何东西会检查（Closes #365）。
 - **验收项可以声明签收人，Agent 不能代签。** `harness dod add "<item>" --signer "<谁>"`
   记下由哪个人或角色的话来关闭这一项。在 Agent 会话里对这样的项执行 `harness dod attest` 会以退出码 4
   被拒绝，并说明该找谁；同样能关掉它的另外两条路——`harness dod waive` 和 `harness dod rm`——一并拒绝，

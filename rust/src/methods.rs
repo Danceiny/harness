@@ -154,13 +154,7 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
         bail!("{name} came from {}: whoever wrote it passes it on, so that it can be taken back in one place", page.giver());
     }
     let (homes, there) = receivers(to)?;
-    if task.is_empty() {
-        bail!("name a closed task it was used on: `--task T-…`. A method nobody has used yet is not ready to pass on");
-    }
-    let used = tasks::resolve(task)?;
-    if used.state != "done" {
-        bail!("{} is {}: name a task that was closed with it", used.id, used.state);
-    }
+    let used = tasks::closed_with(task, "A method")?;
     if by.is_empty() {
         let names: Vec<String> = homes.iter().map(|(name, _)| name.clone()).chain(there.iter().map(|id| format!("@{id}"))).collect();
         return Err(HarnessError::refused(format!(

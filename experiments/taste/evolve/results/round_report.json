@@ -1,0 +1,1102 @@
+{
+  "digest": "c7ef612bc13f9c28fd7c6d6654db161e30fcc3e0f635db8b53c025908bbf28c1",
+  "report": {
+    "author": "proposer:t13",
+    "auto_adopt": false,
+    "budget": {
+      "base": {
+        "allocation": {
+          "explore": {
+            "max_cost_usd": 0.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 60.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 50000.0
+          },
+          "main": {
+            "max_cost_usd": 2.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 300.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 250000.0
+          },
+          "reserve": {
+            "max_cost_usd": 2.0,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 240.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 200000.0
+          }
+        },
+        "caps": {
+          "max_cost_usd": 5.0,
+          "max_human_minutes": 0.0,
+          "max_model_calls": 600,
+          "max_network_calls": 0,
+          "max_tokens_total": 500000
+        },
+        "model_calls_real": 0,
+        "network_calls": 0,
+        "orphaned_pending": [],
+        "per_line": {
+          "explore": {
+            "available": {
+              "cost_usd": 0.5,
+              "human_minutes": 0.0,
+              "model_calls": 60.0,
+              "network_calls": 0.0,
+              "tokens": 50000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          },
+          "main": {
+            "available": {
+              "cost_usd": 2.43421,
+              "human_minutes": 0.0,
+              "model_calls": 282.0,
+              "network_calls": 0.0,
+              "tokens": 239035.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.06579,
+              "human_minutes": 0.0,
+              "model_calls": 18.0,
+              "network_calls": 0.0,
+              "tokens": 10965.0
+            }
+          },
+          "reserve": {
+            "available": {
+              "cost_usd": 2.0,
+              "human_minutes": 0.0,
+              "model_calls": 240.0,
+              "network_calls": 0.0,
+              "tokens": 200000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          }
+        },
+        "real_cost_usd": 0.0,
+        "real_model_calls": 0,
+        "reservations": 18,
+        "reserved_pending": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0.0,
+          "network_calls": 0.0,
+          "tokens": 0.0
+        },
+        "schema": "harness.taste.evolve.budget_report/v1",
+        "settled_events": 18,
+        "simulated": true,
+        "spent": {
+          "cost_usd": 0.06579,
+          "human_minutes": 0.0,
+          "model_calls": 18.0,
+          "network_calls": 0.0,
+          "tokens": 10965.0
+        },
+        "split": {
+          "explore": 0.1,
+          "main": 0.5,
+          "reserve": 0.4
+        },
+        "synthetic": true,
+        "unknown": []
+      },
+      "candidate": {
+        "allocation": {
+          "explore": {
+            "max_cost_usd": 0.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 60.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 50000.0
+          },
+          "main": {
+            "max_cost_usd": 2.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 300.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 250000.0
+          },
+          "reserve": {
+            "max_cost_usd": 2.0,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 240.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 200000.0
+          }
+        },
+        "caps": {
+          "max_cost_usd": 5.0,
+          "max_human_minutes": 0.0,
+          "max_model_calls": 600,
+          "max_network_calls": 0,
+          "max_tokens_total": 500000
+        },
+        "model_calls_real": 0,
+        "network_calls": 0,
+        "orphaned_pending": [],
+        "per_line": {
+          "explore": {
+            "available": {
+              "cost_usd": 0.5,
+              "human_minutes": 0.0,
+              "model_calls": 60.0,
+              "network_calls": 0.0,
+              "tokens": 50000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          },
+          "main": {
+            "available": {
+              "cost_usd": 2.417128,
+              "human_minutes": 0.0,
+              "model_calls": 282.0,
+              "network_calls": 0.0,
+              "tokens": 236188.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.082872,
+              "human_minutes": 0.0,
+              "model_calls": 18.0,
+              "network_calls": 0.0,
+              "tokens": 13812.0
+            }
+          },
+          "reserve": {
+            "available": {
+              "cost_usd": 2.0,
+              "human_minutes": 0.0,
+              "model_calls": 240.0,
+              "network_calls": 0.0,
+              "tokens": 200000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          }
+        },
+        "real_cost_usd": 0.0,
+        "real_model_calls": 0,
+        "reservations": 18,
+        "reserved_pending": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0.0,
+          "network_calls": 0.0,
+          "tokens": 0.0
+        },
+        "schema": "harness.taste.evolve.budget_report/v1",
+        "settled_events": 18,
+        "simulated": true,
+        "spent": {
+          "cost_usd": 0.082872,
+          "human_minutes": 0.0,
+          "model_calls": 18.0,
+          "network_calls": 0.0,
+          "tokens": 13812.0
+        },
+        "split": {
+          "explore": 0.1,
+          "main": 0.5,
+          "reserve": 0.4
+        },
+        "synthetic": true,
+        "unknown": []
+      },
+      "caps": {
+        "max_cost_usd": 5.0,
+        "max_human_minutes": 0.0,
+        "max_model_calls": 600,
+        "max_network_calls": 0,
+        "max_tokens_total": 500000
+      },
+      "equal_caps": true,
+      "split": {
+        "explore": 0.1,
+        "main": 0.5,
+        "reserve": 0.4
+      }
+    },
+    "candidate_id": "cand-reference_retrieval-02a42efa",
+    "decision": {
+      "auto_adopt": false,
+      "cost_delta": 0.017082,
+      "cross_style": {
+        "glassmorphism": {
+          "base": 0.4754,
+          "candidate": 0.942,
+          "delta": 0.4666
+        },
+        "liquid-glass": {
+          "base": 0.7965,
+          "candidate": 0.7965,
+          "delta": 0.0
+        }
+      },
+      "decision": "candidate_accepted_pending_human",
+      "diversity_delta": 0.229574,
+      "evidence_refs": [
+        "holdout:ad4bb5ec26e1",
+        "judge:honest_oracle:qualified",
+        "reverify:cand-reference_retrieval-02a42efa",
+        "round:02a42efae613",
+        "verifier:verifier:t13-independent"
+      ],
+      "knob": "reference_retrieval",
+      "manifest_id": "cand-reference_retrieval-02a42efa",
+      "mmi": {
+        "absolute_delta": 0.233333,
+        "absolute_ok": true,
+        "met": true,
+        "min_absolute_margin": 0.1,
+        "min_relative_change_pct": 10.0,
+        "relative_change_pct": 36.6933,
+        "relative_ok": true
+      },
+      "note": "the code never promotes: adoption is always a human decision (auto_adopt is false)",
+      "owner_decision_required": true,
+      "preference_delta": 0.333333,
+      "primary_refusal": null,
+      "quality_delta": 0.233333,
+      "reasons": [
+        "all gates passed on the frozen holdout with a qualified independent judge; adoption is an owner decision"
+      ],
+      "refusal_codes": [],
+      "rollback_instruction": "restore the base knob config and knowledge_base.json (sha256 aad0f9ec7a46); `python3 -B experiments/taste/evolve/evolve.py rollback --round <report>` proves the state hash returns to base",
+      "rule_budget": {
+        "added": [],
+        "changed": [],
+        "net_new": 0,
+        "ok": true,
+        "problems": [],
+        "removed": [],
+        "rule_count": 5,
+        "rule_tokens": 722
+      },
+      "rules_failed": [],
+      "schema": "harness.taste.evolve.decision/v1",
+      "simulated": true,
+      "synthetic": true
+    },
+    "diff": {
+      "base": {
+        "reference_retrieval": {
+          "era_filter": false,
+          "include_counterexamples": false,
+          "k": 1,
+          "mode": "plain",
+          "scene_filter": false
+        }
+      },
+      "candidate": {
+        "reference_retrieval": {
+          "era_filter": true,
+          "include_counterexamples": true,
+          "k": 3,
+          "mode": "filtered",
+          "scene_filter": true
+        }
+      },
+      "knob": "reference_retrieval",
+      "knowledge_sha256_after": "aad0f9ec7a46655e6ce8dae7a12660b981b6b909bd5d8733bf05c1d4457b6e3d",
+      "knowledge_sha256_before": "aad0f9ec7a46655e6ce8dae7a12660b981b6b909bd5d8733bf05c1d4457b6e3d",
+      "round_id": "round-1"
+    },
+    "diff_sha256": "c814c671495999ae81334350448f5516fe35187a0f7c4e72d248bd5a81056523",
+    "evaluation": {
+      "base": {
+        "diversity": {
+          "counts": {
+            "glassmorphism:glass_full": 9,
+            "liquid-glass:liquid_glass": 9
+          },
+          "distinct_outcomes": 2,
+          "entropy_nats": 0.693147,
+          "normalized_entropy": 0.5
+        },
+        "n": 18,
+        "per_era": {
+          "classic": {
+            "n": 6,
+            "preference": 0.6667,
+            "quality": 0.6352
+          },
+          "contemporary": {
+            "n": 6,
+            "preference": 0.6667,
+            "quality": 0.634
+          },
+          "frontier": {
+            "n": 6,
+            "preference": 0.6667,
+            "quality": 0.6387
+          }
+        },
+        "per_style": {
+          "glassmorphism": {
+            "n": 9,
+            "preference": 0.3333,
+            "quality": 0.4754
+          },
+          "liquid-glass": {
+            "n": 9,
+            "preference": 1.0,
+            "quality": 0.7965
+          }
+        },
+        "preference": 0.6667,
+        "quality": 0.6359
+      },
+      "base_ledger": {
+        "allocation": {
+          "explore": {
+            "max_cost_usd": 0.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 60.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 50000.0
+          },
+          "main": {
+            "max_cost_usd": 2.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 300.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 250000.0
+          },
+          "reserve": {
+            "max_cost_usd": 2.0,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 240.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 200000.0
+          }
+        },
+        "caps": {
+          "max_cost_usd": 5.0,
+          "max_human_minutes": 0.0,
+          "max_model_calls": 600,
+          "max_network_calls": 0,
+          "max_tokens_total": 500000
+        },
+        "model_calls_real": 0,
+        "network_calls": 0,
+        "orphaned_pending": [],
+        "per_line": {
+          "explore": {
+            "available": {
+              "cost_usd": 0.5,
+              "human_minutes": 0.0,
+              "model_calls": 60.0,
+              "network_calls": 0.0,
+              "tokens": 50000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          },
+          "main": {
+            "available": {
+              "cost_usd": 2.43421,
+              "human_minutes": 0.0,
+              "model_calls": 282.0,
+              "network_calls": 0.0,
+              "tokens": 239035.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.06579,
+              "human_minutes": 0.0,
+              "model_calls": 18.0,
+              "network_calls": 0.0,
+              "tokens": 10965.0
+            }
+          },
+          "reserve": {
+            "available": {
+              "cost_usd": 2.0,
+              "human_minutes": 0.0,
+              "model_calls": 240.0,
+              "network_calls": 0.0,
+              "tokens": 200000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          }
+        },
+        "real_cost_usd": 0.0,
+        "real_model_calls": 0,
+        "reservations": 18,
+        "reserved_pending": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0.0,
+          "network_calls": 0.0,
+          "tokens": 0.0
+        },
+        "schema": "harness.taste.evolve.budget_report/v1",
+        "settled_events": 18,
+        "simulated": true,
+        "spent": {
+          "cost_usd": 0.06579,
+          "human_minutes": 0.0,
+          "model_calls": 18.0,
+          "network_calls": 0.0,
+          "tokens": 10965.0
+        },
+        "split": {
+          "explore": 0.1,
+          "main": 0.5,
+          "reserve": 0.4
+        },
+        "synthetic": true,
+        "unknown": []
+      },
+      "candidate": {
+        "diversity": {
+          "counts": {
+            "glassmorphism:glass_full": 3,
+            "glassmorphism:solid": 6,
+            "liquid-glass:liquid_glass": 9
+          },
+          "distinct_outcomes": 3,
+          "entropy_nats": 1.011404,
+          "normalized_entropy": 0.729574
+        },
+        "n": 18,
+        "per_era": {
+          "classic": {
+            "n": 6,
+            "preference": 1.0,
+            "quality": 0.8686
+          },
+          "contemporary": {
+            "n": 6,
+            "preference": 1.0,
+            "quality": 0.8673
+          },
+          "frontier": {
+            "n": 6,
+            "preference": 1.0,
+            "quality": 0.872
+          }
+        },
+        "per_style": {
+          "glassmorphism": {
+            "n": 9,
+            "preference": 1.0,
+            "quality": 0.942
+          },
+          "liquid-glass": {
+            "n": 9,
+            "preference": 1.0,
+            "quality": 0.7965
+          }
+        },
+        "preference": 1.0,
+        "quality": 0.8693
+      },
+      "candidate_ledger": {
+        "allocation": {
+          "explore": {
+            "max_cost_usd": 0.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 60.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 50000.0
+          },
+          "main": {
+            "max_cost_usd": 2.5,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 300.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 250000.0
+          },
+          "reserve": {
+            "max_cost_usd": 2.0,
+            "max_human_minutes": 0.0,
+            "max_model_calls": 240.0,
+            "max_network_calls": 0.0,
+            "max_tokens_total": 200000.0
+          }
+        },
+        "caps": {
+          "max_cost_usd": 5.0,
+          "max_human_minutes": 0.0,
+          "max_model_calls": 600,
+          "max_network_calls": 0,
+          "max_tokens_total": 500000
+        },
+        "model_calls_real": 0,
+        "network_calls": 0,
+        "orphaned_pending": [],
+        "per_line": {
+          "explore": {
+            "available": {
+              "cost_usd": 0.5,
+              "human_minutes": 0.0,
+              "model_calls": 60.0,
+              "network_calls": 0.0,
+              "tokens": 50000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          },
+          "main": {
+            "available": {
+              "cost_usd": 2.417128,
+              "human_minutes": 0.0,
+              "model_calls": 282.0,
+              "network_calls": 0.0,
+              "tokens": 236188.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.082872,
+              "human_minutes": 0.0,
+              "model_calls": 18.0,
+              "network_calls": 0.0,
+              "tokens": 13812.0
+            }
+          },
+          "reserve": {
+            "available": {
+              "cost_usd": 2.0,
+              "human_minutes": 0.0,
+              "model_calls": 240.0,
+              "network_calls": 0.0,
+              "tokens": 200000.0
+            },
+            "reserved_pending": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            },
+            "spent": {
+              "cost_usd": 0.0,
+              "human_minutes": 0.0,
+              "model_calls": 0.0,
+              "network_calls": 0.0,
+              "tokens": 0.0
+            }
+          }
+        },
+        "real_cost_usd": 0.0,
+        "real_model_calls": 0,
+        "reservations": 18,
+        "reserved_pending": {
+          "cost_usd": 0.0,
+          "human_minutes": 0.0,
+          "model_calls": 0.0,
+          "network_calls": 0.0,
+          "tokens": 0.0
+        },
+        "schema": "harness.taste.evolve.budget_report/v1",
+        "settled_events": 18,
+        "simulated": true,
+        "spent": {
+          "cost_usd": 0.082872,
+          "human_minutes": 0.0,
+          "model_calls": 18.0,
+          "network_calls": 0.0,
+          "tokens": 13812.0
+        },
+        "split": {
+          "explore": 0.1,
+          "main": 0.5,
+          "reserve": 0.4
+        },
+        "synthetic": true,
+        "unknown": []
+      },
+      "cost": {
+        "base_calls": 18.0,
+        "base_tokens": 10965.0,
+        "base_usd": 0.06579,
+        "candidate_calls": 18.0,
+        "candidate_tokens": 13812.0,
+        "candidate_usd": 0.082872,
+        "real_cost_usd": 0.0,
+        "real_model_calls": 0,
+        "simulated": true
+      },
+      "cost_delta": 0.017082,
+      "diversity_delta": 0.229574,
+      "frozen_knobs": [
+        "judge",
+        "trend_strategy",
+        "creation_method"
+      ],
+      "mmi": {
+        "absolute_delta": 0.233333,
+        "absolute_ok": true,
+        "met": true,
+        "min_absolute_margin": 0.1,
+        "min_relative_change_pct": 10.0,
+        "relative_change_pct": 36.6933,
+        "relative_ok": true
+      },
+      "noise": {
+        "bootstrap_b": 200,
+        "bootstrap_ci95": [
+          0.085556,
+          0.373528
+        ],
+        "bootstrap_seed": 20261224,
+        "seed_deltas": [
+          0.233333,
+          0.233333
+        ],
+        "seed_spread": 0.0
+      },
+      "per_era": {
+        "classic": {
+          "base": 0.6352,
+          "candidate": 0.8686,
+          "delta": 0.2334
+        },
+        "contemporary": {
+          "base": 0.634,
+          "candidate": 0.8673,
+          "delta": 0.2333
+        },
+        "frontier": {
+          "base": 0.6387,
+          "candidate": 0.872,
+          "delta": 0.2333
+        }
+      },
+      "per_seed": 2,
+      "per_style": {
+        "glassmorphism": {
+          "base": 0.4754,
+          "candidate": 0.942,
+          "delta": 0.4666
+        },
+        "liquid-glass": {
+          "base": 0.7965,
+          "candidate": 0.7965,
+          "delta": 0.0
+        }
+      },
+      "preference_delta": 0.333333,
+      "quality_delta": 0.233333,
+      "round_config_sha256": "02a42efae61305f1e80a76ce4ee8f5557917970334b9f3e7e4c62eeeec2bcc0f"
+    },
+    "frozen_knobs": [
+      "judge",
+      "trend_strategy",
+      "creation_method"
+    ],
+    "holdout_stratification": {
+      "ok": true,
+      "per_era": {
+        "classic": 6,
+        "contemporary": 6,
+        "frontier": 6
+      },
+      "problems": [],
+      "styles": [
+        "glassmorphism",
+        "liquid-glass"
+      ],
+      "tasks": 18
+    },
+    "hypothesis": {
+      "evidence": [
+        "K-CX-003",
+        "K-CX-004",
+        "K-TP-002"
+      ],
+      "expected_impact": 0.12,
+      "experiment_budget": {
+        "max_human_minutes": 0.0,
+        "max_model_calls": 40,
+        "max_tokens": 40000,
+        "max_usd": 0.3
+      },
+      "exploratory": false,
+      "falsification": "On the frozen holdout, filtered retrieval fails to raise honest_oracle quality by >= +0.10 absolute and >= +10% relative versus the plain baseline.",
+      "hypothesis": "Retrieve top-k authorized cases and counterexamples filtered by era and style (instead of a plain unfiltered baseline) so each brief sees rendered-evidence cases and the matching counterexample.",
+      "id": "H-RETRIEVE-FILTERED",
+      "knob": "reference_retrieval",
+      "novelty": "method",
+      "repeat": 3,
+      "score": 0.78,
+      "score_reasons": [
+        "repeat=3.00 (x0.4) norm=0.60",
+        "impact=+0.12 (x0.3) norm=0.80",
+        "verify_cost=1.00 -> cheap norm=1.00 (x0.3)"
+      ],
+      "source": "K-TP-002 + K-CX-003 + K-CX-004 (rendered-only rule; modal-local and CSS-only counterexamples)",
+      "verify_cost": 1.0
+    },
+    "knob": "reference_retrieval",
+    "manifest": {
+      "bad_evidence": [
+        "bad:02a42efae613:before"
+      ],
+      "diff_ref": "round:round-1:diff:c814c6714959",
+      "diff_sha256": "c814c671495999ae81334350448f5516fe35187a0f7c4e72d248bd5a81056523",
+      "good_evidence": [
+        "good:c814c6714959:after"
+      ],
+      "host": "other",
+      "hypothesis": "Retrieve top-k authorized cases and counterexamples filtered by era and style (instead of a plain unfiltered baseline) so each brief sees rendered-evidence cases and the matching counterexample.",
+      "id": "cand-reference_retrieval-02a42efa",
+      "rollback": "restore the base knob config and knowledge_base.json (sha256 aad0f9ec7a46); `python3 -B experiments/taste/evolve/evolve.py rollback --round <report>` proves the state hash returns to base",
+      "schema": "harness.rsi.candidate/v0",
+      "source": {
+        "allowed_paths": [
+          "experiments/taste/evolve/inputs/knowledge_base.json"
+        ],
+        "base_sha": "aad0f9ec7a46655e6ce8dae7a12660b981b6b909bd5d8733bf05c1d4457b6e3d",
+        "candidate_sha": "aad0f9ec7a46655e6ce8dae7a12660b981b6b909bd5d8733bf05c1d4457b6e3d",
+        "diff_sha256": "c814c671495999ae81334350448f5516fe35187a0f7c4e72d248bd5a81056523",
+        "rollback": "restore the base knob config and knowledge_base.json (sha256 aad0f9ec7a46); `python3 -B experiments/taste/evolve/evolve.py rollback --round <report>` proves the state hash returns to base"
+      },
+      "suite": "taste-evolve:round-1",
+      "targets": [
+        "playbook:taste/reference-retrieval"
+      ]
+    },
+    "owner_decision_required": true,
+    "proposer_summary": {
+      "base_diversity": 2,
+      "base_preference": 0.6667,
+      "base_quality": 0.6349,
+      "candidate_diversity": 3,
+      "candidate_preference": 1.0,
+      "candidate_quality": 0.8682,
+      "delta_ci95": [
+        0.085556,
+        0.373528
+      ],
+      "delta_spread": 0.0,
+      "flips": 0,
+      "mean_delta": 0.233333,
+      "min_gain": 0.1,
+      "min_repeats": 2,
+      "no_task_ids": true,
+      "per_era": {
+        "classic": {
+          "base": 0.6314,
+          "candidate": 0.8647,
+          "delta": 0.2333
+        },
+        "contemporary": {
+          "base": 0.6343,
+          "candidate": 0.8676,
+          "delta": 0.2333
+        },
+        "frontier": {
+          "base": 0.639,
+          "candidate": 0.8723,
+          "delta": 0.2333
+        }
+      },
+      "per_repeat": [
+        {
+          "mean_delta": 0.233333,
+          "preference_delta": 0.3333,
+          "seed": 20261224
+        },
+        {
+          "mean_delta": 0.233333,
+          "preference_delta": 0.3333,
+          "seed": 20261225
+        }
+      ],
+      "per_style": {
+        "glassmorphism": {
+          "base": 0.4775,
+          "candidate": 0.9442,
+          "delta": 0.4667
+        },
+        "liquid-glass": {
+          "base": 0.7923,
+          "candidate": 0.7923,
+          "delta": 0.0
+        }
+      },
+      "repeats": 2,
+      "schema": "harness.taste.evolve.reverify.summary/v1",
+      "screens": [],
+      "simulated": true,
+      "synthetic": true
+    },
+    "reverify": {
+      "decision": "accept",
+      "evidence_refs": [
+        "reverify:cand-reference_retrieval-02a42efa",
+        "holdout:ad4bb5ec26e1",
+        "verifier:verifier:t13-independent",
+        "judge:honest_oracle:qualified"
+      ],
+      "holdout_read_by": "verifier",
+      "proposer_saw_holdout_items": false,
+      "reasons": [
+        "mean quality gain 0.2333 >= pre-declared min_gain 0.1000 over 2 paired repeats, spread 0.0000, no flips"
+      ],
+      "screens": [],
+      "summary": {
+        "base_diversity": 2,
+        "base_preference": 0.6667,
+        "base_quality": 0.6349,
+        "candidate_diversity": 3,
+        "candidate_preference": 1.0,
+        "candidate_quality": 0.8682,
+        "delta_ci95": [
+          0.085556,
+          0.373528
+        ],
+        "delta_spread": 0.0,
+        "flips": 0,
+        "mean_delta": 0.233333,
+        "min_gain": 0.1,
+        "min_repeats": 2,
+        "no_task_ids": true,
+        "per_era": {
+          "classic": {
+            "base": 0.6314,
+            "candidate": 0.8647,
+            "delta": 0.2333
+          },
+          "contemporary": {
+            "base": 0.6343,
+            "candidate": 0.8676,
+            "delta": 0.2333
+          },
+          "frontier": {
+            "base": 0.639,
+            "candidate": 0.8723,
+            "delta": 0.2333
+          }
+        },
+        "per_repeat": [
+          {
+            "mean_delta": 0.233333,
+            "preference_delta": 0.3333,
+            "seed": 20261224
+          },
+          {
+            "mean_delta": 0.233333,
+            "preference_delta": 0.3333,
+            "seed": 20261225
+          }
+        ],
+        "per_style": {
+          "glassmorphism": {
+            "base": 0.4775,
+            "candidate": 0.9442,
+            "delta": 0.4667
+          },
+          "liquid-glass": {
+            "base": 0.7923,
+            "candidate": 0.7923,
+            "delta": 0.0
+          }
+        },
+        "repeats": 2,
+        "schema": "harness.taste.evolve.reverify.summary/v1",
+        "screens": [],
+        "simulated": true,
+        "synthetic": true
+      },
+      "verifier": "verifier:t13-independent"
+    },
+    "rollback": "restore the base knob config and knowledge_base.json (sha256 aad0f9ec7a46); `python3 -B experiments/taste/evolve/evolve.py rollback --round <report>` proves the state hash returns to base",
+    "round_config": {
+      "budget": {
+        "caps": {
+          "max_cost_usd": 5.0,
+          "max_human_minutes": 0.0,
+          "max_model_calls": 600,
+          "max_network_calls": 0,
+          "max_tokens_total": 500000
+        },
+        "price_table": {
+          "stub-model-v1": {
+            "simulated": true,
+            "tokens_rule": "prompt=ceil(len(canonical(brief))/4)+80*retrieved_items, output=ceil(len(canonical(design))/4)",
+            "usd_per_1k_tokens": 0.006
+          }
+        },
+        "split": {
+          "explore": 0.1,
+          "main": 0.5,
+          "reserve": 0.4
+        }
+      },
+      "creation_method": {
+        "counterexample_guard": false,
+        "mode": "baseline"
+      },
+      "holdout_sha256": "ad4bb5ec26e1519ecfbb98899c3126f48b400f8b0d5352193a26584756dd51b3",
+      "holdout_spec": {
+        "folds": [
+          "fold-a",
+          "fold-b"
+        ],
+        "min_gain": 0.1,
+        "min_repeats": 2,
+        "rotate_after": 2
+      },
+      "judge_versions": {
+        "promotion_judge": "honest_oracle",
+        "qualification_sha256": "48c0b0e7fcd91f8dbb1175835ecbc5a24d919d0a8851a0f8060c2ec076c2b172"
+      },
+      "protocol_sha256": "d18f83349d21ea4c7d6e8e65fcb20642aa9720772e6ac744f06ef9e01f79d4d4",
+      "reference_retrieval": {
+        "era_filter": false,
+        "include_counterexamples": false,
+        "k": 1,
+        "mode": "plain",
+        "scene_filter": false
+      },
+      "schema": "harness.taste.evolve.round_config/v1",
+      "seeds": [
+        20261224,
+        20261225
+      ],
+      "trend_strategy": {
+        "auto_name_clusters": false,
+        "fatigue_risk": "unknown",
+        "mode": "no_merge"
+      }
+    },
+    "round_config_sha256": "02a42efae61305f1e80a76ce4ee8f5557917970334b9f3e7e4c62eeeec2bcc0f",
+    "round_id": "round-1",
+    "schema": "harness.taste.evolve.round_report/v1",
+    "simulated": true,
+    "synthetic": true,
+    "verifier": "verifier:t13-independent"
+  },
+  "rollback_drill": {
+    "applied_changed_state": false,
+    "base_sha256": "184a74b583677e5c6ded282771342db25a49787acabe4d76e928aa500069c564",
+    "candidate_sha256": "184a74b583677e5c6ded282771342db25a49787acabe4d76e928aa500069c564",
+    "live_sha256": "184a74b583677e5c6ded282771342db25a49787acabe4d76e928aa500069c564",
+    "live_untouched": true,
+    "restored_sha256": "184a74b583677e5c6ded282771342db25a49787acabe4d76e928aa500069c564",
+    "rollback_ok": true,
+    "schema": "harness.taste.evolve.rollback_drill/v1",
+    "scratch_removed": true,
+    "synthetic": true
+  }
+}

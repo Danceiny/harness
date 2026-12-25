@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "evidence-altered-after-record",
+  "start_sha": "829a44c487b2b92d4ced27dd7966ac9d569b09ca",
+  "task": {
+    "title": "A recorded run still counts after its log was changed on disk",
+    "description": "`harness prove -- <command>` keeps a run's log and metadata in the engineer's evidence store, and the rest of harness cites that run as proof that something passed. Nothing notices when the kept files are edited afterwards: a log can be rewritten and the run is still shown, and still counted, as the pass it was. Make a recorded run carry a digest of what was kept, chained outside the record's own directory, so that a record whose files no longer match what was recorded is reported as such and stops counting — while staying on the record rather than disappearing, and while runs that were not touched keep counting."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the evidence store is under the engineer home, one directory per run."
+  }
+}

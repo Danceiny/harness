@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **过去的会话可以转成任务。** `harness task new "<标题>" --from-session <id>` 用旧会话里没做完的事建任务：交接写明来自哪个会话；没写 `--goal` 时，目标取会话的第一句需求，并去掉看起来像机密的内容。`harness session show` 会给出这条命令，会话属于别的仓库时连 `-C` 一起写好（→ [过去的会话](docs/sessions.zh-CN.md#转成任务)）。
+
 - **装 harness 之前做过的事，也归到 harness 名下。** `harness session import` 找出本机十个 Agent 工具留下的会话（Claude Code、Codex、Qoder、Trae CLI、WorkBuddy、Cursor、dsh、ZCode、Grok Build、Hermes），归到各自的仓库，并链接原文，工具删掉它那份之后仍然在。`harness session list` 查找，`harness session show` 给出接着做的办法，`harness session forget` 删掉。安装脚本会数出有多少并给出命令：不会自动收进来，内容也不会发往任何地方。`harness gc` 现在让会话记录和原文留得一样久，以前 30 天就删；`harness gc --all` 覆盖所有项目。它报告的回收空间不再计入别处还有链接的文件，例如工具还没删掉的原文（→ [过去的会话](docs/sessions.zh-CN.md)）。
 
 - **接着做一个旧会话时，不再把之前就在的工作树和容器算作它的。** 执行 `git worktree add` 或 `docker compose up -d` 之后，harness 会登记这条命令新建的东西，并在会话结束时删除。以前只要晚于会话开始就算这个会话新建的，于是隔了几周再接着做的会话，再执行一次这样的命令，就会把别人在这期间建好的工作树或容器登记到自己名下。现在只有在你最近一条消息之后新建的才算（→ [租约与回收](docs/concepts.zh-CN.md#租约与回收)）。

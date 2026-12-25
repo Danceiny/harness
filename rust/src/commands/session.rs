@@ -392,9 +392,7 @@ fn cmd_show(args: &Args) -> Result<i32> {
         }
     };
     say(&titled(&session));
-    let title = known(
-        sources::by_name(session.text("agent")).map_or(session.text("agent"), |tool| tool.title),
-    );
+    let title = known(sessions::title_of(session.text("agent")));
     let model = session.text("model");
     say(&format!(
         "  Tool        {title}{}",
@@ -466,6 +464,15 @@ fn cmd_show(args: &Args) -> Result<i32> {
         )),
         None => say("To go on with it, open it in its tool."),
     }
+    let title = sources::clean_title(session.text("title"));
+    say(&match sessions::task_command(&session, &title) {
+        Some(command) => format!("To make a task of it: `{command}`"),
+        None => format!(
+            "To make a task of it, run `harness task new \"<title>\" --from-session {}` in a checkout of {}.",
+            shell::quote(&session.id()),
+            session.project
+        ),
+    });
     Ok(EXIT_OK)
 }
 

@@ -154,6 +154,9 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
+    /// The past session the work began in, when the task was made from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_session: Option<SourceSession>,
     /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
     /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
     /// in `brief` and `archive` treat an empty layer as `task`; the evidence quote reads it as `module`,
@@ -231,6 +234,28 @@ pub struct Task {
 impl PartialEq for Task {
     fn eq(&self, other: &Self) -> bool {
         serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+    }
+}
+
+/// A past session as a task names it: enough to find it, and nothing of what was said in it, because a
+/// task's record may end up in Git.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourceSession {
+    /// The tool it was in, by the name `--agent` takes.
+    pub agent: String,
+    pub id: String,
+}
+
+impl SourceSession {
+    /// The session and how to read it: `Claude Code 3f2a… (harness session show 3f2a…)`.
+    pub fn line(&self) -> String {
+        format!(
+            "{} {} (`harness session show {}`)",
+            crate::sessions::title_of(&self.agent),
+            self.id,
+            crate::shell::quote(&self.id)
+        )
     }
 }
 
@@ -418,6 +443,7 @@ impl Default for Task {
             lineage_kind: None,
             related: Vec::new(),
             context_tasks: Vec::new(),
+            from_session: None,
             layer: String::new(),
             session: String::new(),
             checks_review: None,
@@ -2994,6 +3020,7 @@ fn spawn_lineage(
         ),
         related: Vec::new(),
         context_tasks: Vec::new(),
+        from_session: None,
         layer: parent.layer.clone(),
         session: if take_focus {
             current_session()
@@ -3359,6 +3386,7 @@ pub fn create(
         lineage_kind: None,
         related: Vec::new(),
         context_tasks: Vec::new(),
+        from_session: None,
         layer: String::new(),
         session: if take_focus {
             current_session()

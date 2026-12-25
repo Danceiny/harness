@@ -44,6 +44,16 @@ Codex 和 Grok Build 能接管别的工具的会话。只要 harness 读得到�
 
 `harness session show` 会给出 Claude Code（`claude --resume`）和 Codex（`codex resume`）的命令，这两个工具的命令行都核对过。其他工具的会话，请在那个工具里打开。
 
+## 转成任务
+
+会话里有没做完的事，就把它变成任务：
+
+```sh
+harness task new "Round once" --from-session 3f2a91c0 --dod "one rounding, at the end"
+```
+
+`harness session show` 会直接给出这条命令，拿来就能运行。交接里写明来自哪个会话，接手的人能查到来历。没写 `--goal` 时，目标取会话里的第一句需求，压成一行，并去掉看起来像机密的内容：密钥、密码、邮箱、支付卡号，以及中国大陆的手机号和身份证号。这是一张网，不是保证：提交记录之前先读一遍目标。属于别的仓库的会话会被拒绝，并给出在当前位置能用的命令。
+
 ## 忘掉一个会话
 
 ```sh

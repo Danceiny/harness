@@ -106,6 +106,9 @@ pub fn render_meta(task: &Task) -> String {
                 .join(", ")
         ));
     }
+    if let Some(session) = &task.from_session {
+        lines.push(format!("| From session | {} |", session.line().replace('|', "\\|")));
+    }
     lines.push(format!(
         "| State | {} · {} |",
         task.state,

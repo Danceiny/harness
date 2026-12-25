@@ -988,6 +988,12 @@ pub fn describe(agent: &str, path: &Path) -> Option<Found> {
     Some(reading.found)
 }
 
+/// The person's first request, whole.
+pub fn first_request(agent: &str, path: &Path) -> Option<String> {
+    let reading = read_transcript(by_name(agent)?, path).ok()?;
+    (!reading.first.is_empty()).then_some(reading.first)
+}
+
 fn read_grok(path: &Path) -> Result<Found, String> {
     let meta = fs::read(path)
         .ok()
@@ -1684,6 +1690,11 @@ mod tests {
             found.seen.map(util::iso).as_deref(),
             Some("2026-12-03T08:00:00Z")
         );
+        assert_eq!(
+            first_request("claude", &path).as_deref(),
+            Some("Late first words")
+        );
+        assert_eq!(first_request("nobody", &path), None);
         // Its last line alone is longer than what is read of the end at first.
         line(
             &mut file,

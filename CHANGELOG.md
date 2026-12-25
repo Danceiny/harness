@@ -27,6 +27,20 @@ All notable changes to this project are recorded here. The format follows
   [Authorization](docs/authorization.md#what-it-does-not-catch): it makes an agent say so instead of doing it
   quietly, and it is not proof that the person signed. Each check was deleted in turn and the test went red for
   each (Refs #234).
+- **The brief's upkeep look gets 3s, and a look that ran out of time is no longer the day's look.**
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` fell silent because
+  `upkeep::brief_line` ran its look on a 300ms budget covering three git invocations, and under contention
+  three of them do not fit. Measured over 2736 looks on a loaded machine: one invocation runs to a median of
+  51ms and a 99th percentile of 167ms, the three together to an observed worst of 462ms, and the budget ran out
+  on 53 of them (1.9%) — whereupon the look reports nothing due and the brief says nothing about a lockfile
+  that `harness upkeep` names in the same instant. Every one of those 54 refusals was the deadline and none was
+  a git of any other kind, so the earlier probe that cleared the budget, 60 git invocations with a maximum of
+  71ms, was a median-sized margin held against a tail-sized failure. The budget is now 3s: about six times the
+  observed worst, a twentieth of `PATIENT`, and a cap rather than a cost, since the three invocations take
+  about 20ms on an idle machine. Separately, a look that git was cut off from for want of time no longer counts
+  as the day's: `told.looked` is left as it was, so the next session looks again instead of one loaded moment
+  buying a day of silence about upkeep that is really due. An A/B at one load, 400 runs each: 13 failures at
+  300ms against 0 at 60s; 700 runs on the fixed tree across three load levels, 0 failures (Refs #371).
 - **`harness economics score` no longer fails a long task for being nearly due.** `clock_ok` picked its wall-clock
   budget from the time *left* on the task and then compared it with the time *spent* since the task was created —
   two different things. A three-day task entering its last hour was judged against the one-hour blitz budget and

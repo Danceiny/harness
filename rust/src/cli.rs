@@ -1498,7 +1498,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("whole", "run the whole command, whatever passed before"),
                 opt("workspace", "a mounted LayerFS workspace, on this computer or in a Sandbox: verify its Branch's head Commit there")
                     .with_value_name("SANDBOX:NAME"),
-                flag("publishable", "with --workspace: pass only when that Commit may be published to main now, and say the command"),
+                flag("publishable", "pass only when what was verified may be published to main now, and say the command"),
                 task_opt(),
             ],
             vec![],
@@ -1780,6 +1780,34 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("text", ""),
                 append("when", "GLOB", ""),
             ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson share",
+            "Pass a lesson on to other engineers on this machine, with the run that shows it works; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("run", "the run that shows the rule works").with_value_name("E-…"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson shared",
+            "The lessons you passed on: who holds them, and whether the mistake came back there.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lesson withdraw",
+            "Take a lesson you passed on back from everybody who got it.",
+            false,
+            vec![],
             vec![text("id", "")],
         );
         entry(

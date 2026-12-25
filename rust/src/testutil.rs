@@ -78,6 +78,11 @@ impl Home {
             ("HARNESS_ENGINEER", ""),
             // A hook sets it for its process, which here is every test's.
             ("HARNESS_SESSION", ""),
+            // A round bound in the shell that runs the tests must not meter their hooks.
+            ("HARNESS_ROUND", ""),
+            ("HARNESS_ROUND_POOL", ""),
+            ("HARNESS_ROUND_RUN", ""),
+            ("HARNESS_ROUND_TURN_TOKENS", ""),
         ];
         // Agent markers from the shell that started `cargo test` must not decide
         // whether a scratch engineer is the human.

@@ -19,6 +19,12 @@ All notable changes to this project are recorded here. The format follows
   exploration seed, so a verifier's rotation can swap the hidden seed; a holdout **variant** still needs an
   exploration seed for its problem. `harness rsi seeds --report` states the sample size in problems and how many
   held-out problems are independent of exploration (→ [replay seeds](rsi/README.md)).
+- **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
+  and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
+  it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
+  Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
+  against recorded transcript fixtures, not a live session; Codex is not read yet
+  (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
 - **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
   hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
   keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
@@ -50,6 +56,15 @@ All notable changes to this project are recorded here. The format follows
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
+- **An agent's push to `main` has to carry a verified commit.** Where the project states `[gates] verify`, the hook now
+  refuses a push to a protected branch when the commit was not verified as it stands, the contract was weakened, or the
+  command does not name the commit. `harness verify --publishable` checks and prints the command to run. An approval no
+  longer gets an unverified push through (→ [a push to a protected branch](docs/authorization.md#a-push-to-a-protected-branch)).
+  **If you relied on it:** switch the check off, and the question with it, with
+  `disable = ["shared-change.protected-push"]`.
+- **Pass a lesson on.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
+  them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
+  mistake came back there, and `harness lesson withdraw` takes it back (→ [concepts](docs/concepts.md#passing-a-lesson-on)).
 
 ### Changed
 

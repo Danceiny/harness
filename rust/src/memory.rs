@@ -371,13 +371,34 @@ pub struct Lesson {
     pub promoted: String,
     /// The task it was learned on, when there was one.
     pub task: String,
+    /// Who learned it, when another engineer on this machine passed it on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Origin>,
+}
+
+/// Where a lesson that was passed on comes from ([`crate::share`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Origin {
+    /// What the engineer who learned it is called on this machine, and the lesson's id there.
+    pub engineer: String,
+    pub lesson: String,
+    /// The run that showed the rule works.
+    pub run: String,
+    /// The human's message that said to pass it on.
+    pub by: String,
 }
 
 /// The lessons `lessons.jsonl` replays to, in the order they were learned. Additions create, a second
 /// sighting counts, a promotion names its check, a removal forgets.
 fn lessons_replay() -> Vec<Lesson> {
+    lessons_in(&paths::home())
+}
+
+/// The lessons one engineer's home holds, in the order they were learned, read-only.
+pub fn lessons_in(home: &Path) -> Vec<Lesson> {
     let mut lessons: Vec<Lesson> = Vec::new();
-    for event in util::read_jsonl(&paths::lessons_file()) {
+    for event in util::read_jsonl(&home.join(paths::LESSONS)) {
         let ident = event
             .get("id")
             .and_then(Value::as_str)
@@ -416,6 +437,7 @@ fn lessons_replay() -> Vec<Lesson> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
+                from: event.get("from").and_then(|from| serde_json::from_value(from.clone()).ok()),
             }),
             "again" => {
                 if let Some(lesson) = lessons.iter_mut().find(|lesson| lesson.id == ident) {
@@ -447,6 +469,32 @@ fn lesson_digest(text: &str) -> String {
         .get_or_init(|| Regex::new(r"[\W_]+").expect("lesson digest pattern"))
         .replace_all(&lowered, " ");
     util::digest(spaced.trim(), 16)
+}
+
+/// The next free lesson id of the file.
+pub(crate) fn next_lesson(path: &Path, lessons: &[Lesson]) -> String {
+    let mut number = 1 + lessons
+        .iter()
+        // any id shaped `<prefix>-<digits>` takes part, as in the Python
+        .filter_map(|lesson| lesson.id.split_once('-'))
+        .map(|(_, suffix)| suffix.split('-').next().unwrap_or(""))
+        .filter(|suffix| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
+        .filter_map(|suffix| suffix.parse::<i64>().ok())
+        .max()
+        .unwrap_or(0);
+    // ids are never reused, even after a removal
+    for event in util::read_jsonl(path) {
+        if let Some(ident) = event.get("id").and_then(Value::as_str) {
+            if let Some(rest) = ident.strip_prefix("L-") {
+                if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                    if let Ok(value) = rest.parse::<i64>() {
+                        number = number.max(value + 1);
+                    }
+                }
+            }
+        }
+    }
+    format!("L-{number}")
 }
 
 /// Record a lesson (Python defaults: `project_id="*"`, `same=""`, `task=""`). Returns the lesson and
@@ -499,28 +547,7 @@ pub fn learn(text: &str, project_id: &str, same: &str, task: &str) -> Result<(Le
         if text.is_empty() {
             bail!("a lesson needs text: what went wrong and the rule that prevents it");
         }
-        let mut number = 1 + lessons
-            .iter()
-            // any id shaped `<prefix>-<digits>` takes part, as in the Python
-            .filter_map(|lesson| lesson.id.split_once('-'))
-            .map(|(_, suffix)| suffix.split('-').next().unwrap_or(""))
-            .filter(|suffix| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
-            .filter_map(|suffix| suffix.parse::<i64>().ok())
-            .max()
-            .unwrap_or(0);
-        // ids are never reused, even after a removal
-        for event in util::read_jsonl(&path) {
-            if let Some(ident) = event.get("id").and_then(Value::as_str) {
-                if let Some(rest) = ident.strip_prefix("L-") {
-                    if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-                        if let Ok(value) = rest.parse::<i64>() {
-                            number = number.max(value + 1);
-                        }
-                    }
-                }
-            }
-        }
-        fresh = format!("L-{}", number);
+        fresh = next_lesson(&path, &lessons);
         util::append_jsonl(
             &path,
             &util::object(vec![
@@ -757,8 +784,9 @@ pub fn for_brief_lessons(project_id: &str, limit: usize) -> Vec<String> {
             } else {
                 String::new()
             };
+            let from = lesson.from.map(|from| format!(", from {}", from.engineer)).unwrap_or_default();
             format!(
-                "{}{} ({})",
+                "{}{} ({}{from})",
                 util::one_line(&lesson.text, 140),
                 seen,
                 lesson.id

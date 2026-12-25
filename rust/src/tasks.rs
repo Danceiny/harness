@@ -5297,6 +5297,11 @@ pub fn prove_on(
 /// Run the verification gate, recorded as evidence and remembered for this tree. `whole` runs the whole
 /// command, whatever was remembered.
 pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemResult> {
+    gate_verdict(root, task, whole, true)
+}
+
+/// [`run_verify`], or with `run` off what it already answered for exactly this tree.
+fn gate_verdict(root: &Path, task: Option<&Task>, whole: bool, run: bool) -> Result<ItemResult> {
     let command = gate_for(root)?;
     if command.is_empty() {
         bail!("no verification command: set [gates] verify in .harness/project.toml");
@@ -5314,7 +5319,7 @@ pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemR
             &stand_in
         }
     };
-    let mut ev = Evaluation::new(root, task, true)?;
+    let mut ev = Evaluation::new(root, task, run)?;
     ev.whole = whole;
     // Without a task nothing says where the change began.
     let risk = if whole || task.id.is_empty() {
@@ -5325,6 +5330,90 @@ pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemR
     let outcome = ev.verify(&project, "verify", &command, minutes, risk.as_ref())?;
     ev.finish(root)?;
     Ok(outcome)
+}
+
+/// Whether `branch` of `remote` holds `commit` already, going by the last fetch.
+pub fn on_remote(root: &Path, remote: &str, branch: &str, commit: &str) -> bool {
+    let tracked = format!("refs/remotes/{remote}/{branch}");
+    util::git(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
+}
+
+/// The commit a push of `source` would put on a protected branch, when it may go there: checked out here
+/// with nothing beside it, verified as it stands, under the accepted contract, with what the branch gained
+/// taken in. `None` when nothing holds this push to that: no verification command is stated, or the branch
+/// has the commit already. git holds the push to a fast-forward, so a branch that moved since is refused there.
+pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> Result<Option<String>> {
+    let Some(project) = paths::find_project(Some(directory)) else {
+        return Ok(None);
+    };
+    // Read afresh and strictly: what the hook holds may be the defaults of a file it could not read.
+    let project = Project::new(&project.root);
+    let root = &project.root;
+    let gate = stated_gate(root);
+    // A contract taken out of the tree is a weakened one, not a project without one.
+    if gate.is_none() && !project.initialized() && contract::dispute(&project).is_empty() {
+        return Ok(None);
+    }
+    let (code, commit, _) = util::git(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
+    if code != 0 {
+        bail!("harness cannot read which commit `{source}` is: write it out");
+    }
+    if on_remote(root, remote, branch, &commit) {
+        return Ok(None);
+    }
+    let focus = get_focus_in(root);
+    let verdict = contract::review(&project, &focus, &current_session())?;
+    if verdict.get("state").and_then(Value::as_str) != Some("ok") {
+        bail!("{}", contract::describe(&verdict));
+    }
+    if gate.is_none() {
+        return Ok(None);
+    }
+    let short = util::truncate(&commit, 12);
+    if util::git_head(root) != commit {
+        bail!("{short} is not what is checked out in {}: check it out, then run `harness verify` there", root.display());
+    }
+    let clean = committed_result("committed", "", root);
+    if clean.status != "pass" {
+        bail!("{}: a verification of these files says nothing about {short}. Commit or remove them", clean.detail);
+    }
+    let tracked = format!("refs/remotes/{remote}/{branch}");
+    if util::git(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
+        && util::git(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
+    {
+        bail!("{branch} on {remote} has commits {short} does not: merge {remote}/{branch}, then verify the result");
+    }
+    let task = resolve(&focus).ok().filter(|task| !focus.is_empty() && in_checkout(task, root));
+    let outcome = gate_verdict(root, task.as_ref(), false, false)?;
+    if outcome.status != "pass" {
+        bail!("no verification of {short} passed in {} ({}): run `harness verify` there", root.display(), outcome.detail);
+    }
+    Ok(Some(commit))
+}
+
+/// The branch of `origin` a project publishes to: the remote's default, else `main` or `master`.
+fn published_branch(root: &Path) -> String {
+    let (code, default, _) = util::git(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    if let Some(branch) = default.strip_prefix("origin/").filter(|_| code == 0) {
+        return branch.to_string();
+    }
+    let master = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
+    let main = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
+    if master && !main { "master" } else { "main" }.to_string()
+}
+
+/// Whether the commit checked out at `root`, just verified, may be pushed to the branch the project
+/// publishes to: the command that does it, or why not.
+pub fn push_command(root: &Path) -> Result<String> {
+    let branch = published_branch(root);
+    let head = util::git_head(root);
+    if on_remote(root, "origin", &branch, &head) {
+        bail!("{branch} on origin has {} already: there is nothing to push", util::truncate(&head, 12));
+    }
+    match pushable(root, "origin", &branch, "HEAD")? {
+        Some(commit) => Ok(format!("git push origin {commit}:refs/heads/{branch}")),
+        None => bail!("no verification command is stated: set [gates] verify in .harness/project.toml"),
+    }
 }
 
 /// What a run of the gate on a LayerFS tree answers for, wherever it ran.

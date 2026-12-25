@@ -5,14 +5,16 @@
 //! engine: goals, todos, heartbeats, quota. Where it is installed, a harness task
 //! can be pushed into a LoopX goal as a todo whose completion is validated by the
 //! task's own Definition of Done — so LoopX keeps waking an agent on the task, and
-//! cannot mark it complete until `harness dod check` passes.
+//! refuses to complete it until `harness dod check` passes. The agent holding the claim
+//! can replace that command in LoopX, so harness's own answer stays the authoritative one.
 //!
 //! The bridge is deliberately one-way: harness adds the todo; claiming, updating
 //! and completing it stay with LoopX's own lease protocol.
 //!
-//! Verified against loopx 2.3.0: `todo add` with `--validation-command` and
-//! `--task-repository`, JSON output. The supported version matrix is
-//! [`SUPPORTED`]; optional [`status_pull`] reads todo state without claiming.
+//! Verified against loopx 2.3.0, 2.4.0 and 2.4.5: `todo add` with `--validation-command`
+//! and `--task-repository`, the exact read `todo list --todo-id`, JSON output. The
+//! supported version matrix is [`SUPPORTED`]; optional [`status_pull`] reads todo state
+//! without claiming.
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
@@ -74,7 +76,8 @@ pub struct TodoStatus {
 
 /// Optional status pull: ask LoopX how a mirrored todo looks, without taking a lease.
 ///
-/// Uses `todo --todo-id <id> show` when the CLI speaks it; a refusal from LoopX is
+/// Uses `todo list` with the todo's id, in the goal the task was pushed to (the project may be
+/// bound to another one since). A refusal from LoopX, or a goal without that todo, is
 /// returned as an error and never changes the harness task.
 pub fn status_pull(project: &Project, task: &Task) -> Result<TodoStatus> {
     let link = link_of(task).ok_or_else(|| {
@@ -84,12 +87,15 @@ pub fn status_pull(project: &Project, task: &Task) -> Result<TodoStatus> {
     if bound.goal_id.is_empty() {
         bail!("no LoopX goal is bound to this project: `harness loopx bind <goal-id>`");
     }
-    let args = harness_bridge::todo_show_args(&link.todo);
+    let args = harness_bridge::todo_read_args(&link.goal, &link.todo);
     let data = call(&bound, &args, CALL_TIMEOUT)?;
+    let Some(status) = harness_bridge::status_from_response(&data, &link.todo) else {
+        bail!("LoopX goal {} has no todo {}", link.goal, link.todo);
+    };
     Ok(TodoStatus {
         goal: link.goal,
         todo: link.todo,
-        status: harness_bridge::status_from_response(&data),
+        status,
         raw: data,
     })
 }
@@ -651,10 +657,11 @@ mod tests {
     fn version_matrix_accepts_supported_minor_line() {
         assert!(version_ok("loopx 2.3.0"));
         assert!(version_ok("loopx 2.3.9"));
+        assert!(version_ok("loopx 2.4.5"));
         assert!(!version_ok("loopx 2.2.9"));
         assert!(!version_ok("loopx 9.9.9-standin"));
         assert!(!version_ok("not a version"));
-        assert_eq!(SUPPORTED, &["2.3.0"]);
+        assert_eq!(SUPPORTED, &["2.3.0", "2.4.0"]);
     }
 
     #[test]
@@ -665,15 +672,33 @@ mod tests {
         push(&world.project, &mut task, "").unwrap();
         world.home.set_more(
             "STANDIN_REPLY",
-            "{\"ok\": true, \"status\": \"open\", \"todo_id\": \"todo_abc123\"}",
+            "{\"ok\": true, \"matched\": true, \"todo\": {\"todo_id\": \"todo_abc123\", \"status\": \"open\"}}",
         );
+        // Bound elsewhere since: the todo is still in the goal it was pushed to.
+        world.bind("goal-other");
         let status = status_pull(&world.project, &task).unwrap();
         assert_eq!(status.todo, "todo_abc123");
         assert_eq!(status.goal, "goal-shop");
         assert_eq!(status.status, "open");
         let args = world.real_calls().last().unwrap().clone();
-        assert!(args.iter().any(|a| a == "show"), "{args:?}");
-        assert!(args.iter().any(|a| a == "--todo-id"), "{args:?}");
+        assert_eq!(args.last().unwrap(), "list", "{args:?}");
+        assert_eq!(World::option(&args, "--goal-id"), "goal-shop");
+        assert_eq!(World::option(&args, "--todo-id"), "todo_abc123");
+    }
+
+    #[test]
+    fn a_todo_loopx_does_not_have_is_an_error_not_an_empty_status() {
+        let mut world = World::new("loopx-status-gone-");
+        world.bind("goal-shop");
+        let mut task = world.new_task("Add retry", "", &["x"], true, true);
+        push(&world.project, &mut task, "").unwrap();
+        // What LoopX answers for an id it does not know: `ok`, and nothing matched.
+        world.home.set_more(
+            "STANDIN_REPLY",
+            "{\"ok\": true, \"matched\": false, \"todo_count\": 0}",
+        );
+        let error = status_pull(&world.project, &task).unwrap_err();
+        assert_eq!(error.message, "LoopX goal goal-shop has no todo todo_abc123");
     }
 
     impl World {

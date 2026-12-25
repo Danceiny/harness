@@ -22,6 +22,23 @@ All notable changes to this project are recorded here. The format follows
   as the day's: `told.looked` is left as it was, so the next session looks again instead of one loaded moment
   buying a day of silence about upkeep that is really due. An A/B at one load, 400 runs each: 13 failures at
   300ms against 0 at 60s; 700 runs on the fixed tree across three load levels, 0 failures (Refs #371).
+- **`harness economics score` no longer fails a long task for being nearly due.** `clock_ok` picked its wall-clock
+  budget from the time *left* on the task and then compared it with the time *spent* since the task was created —
+  two different things. A three-day task entering its last hour was judged against the one-hour blitz budget and
+  scored `clock=FAIL` however well it was going, and a task already closed kept picking its mode from the current
+  moment, so its score drifted as the clock ran on past it. The budget's mode now comes from the whole span the
+  task was planned for, `deadline − started`, which is fixed when the task is created and holds the verdict still
+  as the deadline approaches; running past the deadline is its own failure, which the span alone would not catch;
+  and everything time-shaped is measured at the task's close, so a closed task's score is settled and reads the
+  same a year later. The Score gains `wall.budget_mode`, `wall.overdue` and `wall.clock_basis`, and
+  `harness economics diff` leaves `clock_ok` out of the comparison — saying so on its own line — when a baseline
+  was saved under the old rule, rather than reading a change of rule as a trend in the task (Closes #271).
+- **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
+  LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
+  when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds
+  the bridge's arguments to commands LoopX has. The documentation now states a limit: the agent holding the claim can
+  replace the todo's validation command and close it, so `harness dod check` is the answer that counts
+  (→ [integrations](docs/integrations.md#loopx--bridge)).
 - **The testing playbook says how to read a test that only fails sometimes.** Step 6 already said to run
   concurrency tests ten times and treat one failure as a bug; it did not say what the result looks like. A rate is
   a race, but every time — or only under your own launcher — is the measuring harness, and a detached launcher or
@@ -102,6 +119,13 @@ All notable changes to this project are recorded here. The format follows
   longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
   also leaves the follow-up of a waiver that ran out after its task was closed
   (→ [basics](docs/fundamentals.md#something-left-for-later)).
+
+- **A report is judged for the reader you name (#192).** `audience` under `[report]` in `engineer.toml` names the usual one;
+  `harness task new --for` or `harness task edit --for` another for one task, a first line `For: quality` for one message.
+  The stop check and `harness report lint` use that reader's length, say what they need that is missing, and name the
+  reader. `harness report --for lead,quality` starts several versions from one record, and linting them together compares
+  their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
+  (→ [concepts](docs/concepts.md#reports)).
 
 ## [0.2.10] - 2026-12-25
 

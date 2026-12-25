@@ -219,6 +219,19 @@ timeout_minutes = 30
 interrogate_layers = []      # optional high-bar layers (e.g. ["system", "cross_org", "platform"] or ["2-2", "3-1", "3-2"]) requiring `harness interrogate`
 require_block_recommendation = false  # require `--recommend` on `harness task block` so escalations carry options/defaults
 
+# 验证缓存键的额外输入（#105）：任一输入变化就强制重新运行检查。
+[[gates.input]]
+kind = "toolchain"           # "toolchain" 或 "command"：在仓库根目录运行 value，对退出码和 stdout 取哈希
+value = "rustc --version"
+
+[[gates.input]]
+kind = "file"                # 对文件内容取哈希；缺失是独立状态，不是空
+value = "Cargo.lock"
+
+[[gates.input]]
+kind = "env"                 # 对环境变量值取哈希（未设置是独立状态）；像密钥的名字会被忽略
+value = "RUSTFLAGS"
+
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
@@ -289,6 +302,31 @@ read = { "data.rows" = "sh e2e/count_rates.sh" }
 "ext.supplier" = { equals = "sandbox" }
 "client.app" = { one_of = ["oldest-supported", "latest"] }   # 每格跑一次：$HARNESS_TESTBED_CLIENT_APP
 "observe.order" = { within_s = 300, until = "addon present" }
+# 绝不能缓存的检查：会访问网络、需要密钥或依赖会变化的接口，或者有副作用。
+[[dod.item]]
+id = "smoke"
+text = "Staging smoke test passes"
+run = "make smoke"
+live = true                       # 从不缓存、从不记忆、从不合并运行：每次都运行
+
+# 验证门禁的分片：所读文件不变时按片缓存。
+[[gates.part]]
+id = "docs"
+run = "make docs-check"
+reads = ["docs/**"]
+# live = true                     # 在线的片每次都运行；非在线的片仍按片缓存
+
+# 没人提也会到期的事：`harness upkeep` 会列出来，但从不执行（见 docs/fundamentals.zh-CN.md）。
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                # days or weeks; due when no passing run of `check` is on record within it
+check = "scripts/restore-rehearsal.sh"
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"         # in place of `every` and `check`
+before = "30d"               # due this long before the date (the default)
+who = "the platform team"    # optional, with either form: whom to ask
 
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
@@ -411,7 +449,7 @@ compensate = "shared-change"
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线或归属区域、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或 `[[upkeep]]` 项、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 

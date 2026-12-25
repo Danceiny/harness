@@ -6,12 +6,34 @@
 
 ## [Unreleased]
 
-### Added
-
 - **桥接器编写指南，附一个达到 L3 的模板（Refs #316）。** [docs/bridge-guide.zh-CN.md](docs/bridge-guide.zh-CN.md) 带企业团队走完全程：把系统映射到模型、如实读取、不加锁的写入、带防护令牌的认领、任何进程都能执行的撤销、用对拒绝错误码，直到发布清单并在 CI 里验收桥接器。模板 `examples/testbed-config-centre` 是一个用 POSIX sh 写的配置中心桥接器，只通过五个待替换的函数访问系统；有测试对它运行一致性测试套件。
 - **测试环境提供方协议成文（Refs #316）。** [docs/testbed-protocol.zh-CN.md](docs/testbed-protocol.zh-CN.md) 是企业编写自己桥接器所依据的契约：传输、清单、每个字段、各个操作、事实与版本号、不加锁的并发、封闭的错误码列表、安全和版本规则。JSON Schema 编进了二进制（`harness testbed schema request|response|manifest`），并有测试把它和代码对齐。请求现在带 `id` 和 `actor`，拒绝带 `code`，清单带 `protocol`。违反规则的响应会被 harness 拒收；一致性测试套件的 L1 现在还检查：未知操作和协议 2 以 `unsupported` 拒绝，不认识的字段被忽略。
 - **k8s 泳道桥接器（Refs #316）。** `harness testbed serve k8s-lane` 是以 Kubernetes 命名空间为泳道的提供方（`harness.dev/lane`、`harness.dev/task`）：它读的是从任务泳道发出的请求实际打到哪里——泳道里的 Deployment，没有就是基线的——发布没完成的会单独标出；写入只通过先测 `resourceVersion` 的 JSON Patch，由 API Server 在任意机器上的写入方之间裁决。`bound = "task"` 现在绑定工作区里任务改过的每个仓库，接受七位及以上的缩写提交，未提交的改动永远对不上。清单的 `command` 可以带参数，其中的 `harness` 就是调用它的那个二进制。只对集群快照文件（`--cluster`）跑过，没有接过真实集群。
 - **可验证环境第一版（Refs #316）。** 项目的 `[[dod.item]]` 可以带 `[dod.item.env]`：按事实写约束（`equals`、`one_of`、`at_least_version`、`bound = "task"`、带新鲜度的 `at_least`、`isolate = "task"`、`claim = true`、`within_s` 加 `until`），由 `read` 命令和 `provider` 读出。提供方是在 `.harness/providers/<名字>.toml` 里声明、通过标准输入输出说带版本 JSON 协议的可执行文件。运行前先读取并核对事实，不符就不运行；不加任何锁：运行后再读一次，运行期间有值变了，这次运行作废。`one_of` 每格跑一次。观测窗口通过提供方读取，"还没生效"和"失败"分开。规格、指纹、校验和窗口都封印进证据。`harness testbed` 能列出提供方、识别实例、跑一致性测试（L0–L4），并在授权下认领、操作和补偿；有未撤销的副作用或未退回的认领，任务不能关闭。改 `env` 或 `provider` 要等人同意。用本地命令和一个模拟提供方测试过，还没有接过真实的泳道、配置中心、设备农场或供应商沙箱（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
+
+- **确定性检查被合并运行，并学习其耗时（#105）。** 验证缓存键现在还覆盖声明的工具链、文件和环境输入（`.harness/project.toml` 里的 `[[gates.input]]`），以及每个 git 子模块的 HEAD 与工作树脏状态；输入变化或无法回答会强制未命中，不声明任何输入的项目保持原有的键、回执和输出。同一检出里两个进程同时运行同一检查时共享一次执行——第二个加入运行并复用证据；失败或中途死亡的产出者会被等待者接管，绝不会变成通过。标为 `live = true` 的检查（`[[dod.item]]` 或 `[[gates.part]]`）从不缓存、不合并，每次都运行。每个键最近 50 个完成耗时给出最近秩 p95（少于 20 个样本为未知，从不是 0）；每次缓存命中或加入复用都计为一次避免的执行，显示在缓存行上，并可用 `harness resource costs [--json]` 查看。**如果你依赖旧行为：** `harness resource costs` 是新命令；声明了 `[[gates.input]]`、含子模块或 `live = true` 的项目会看到新的未命中与详情后缀；把已接受的 `live = true` 项改成关闭会先问人（→ [主机资源管理](docs/host-resources.zh-CN.md#使用-p2-1合并确定性检查并学习命令耗时)）。
+
+- **本仓自身的并行交付实测（Refs #9 #14）。** 用 git 与 GitHub API 复盘两轮并行会话的 13 次合格交付：每次交付的
+
+- **采用判定现在会说清是哪一种证据库撑住的（Refs #19 #21）。** 上一轮那道「判定必须有留存运行支撑」的闸门，是可以在
+
+- **场景规则包：SaaS、国内云、客户现场和硬件（Refs #233）。** 二进制自带四个可读 TOML 规则包（`rust/data/packs/`），共 26 条普通 `[[auth.rule]]`，每条都带官方文档备注和至少一条应询问、一条应放行的样例（`samples.json`）：`saas`（Vercel、Wrangler、Supabase、Stripe live、Netlify、Firebase、Fly、Heroku）、`cn-cloud`（`aliyun` 删除/停机、`odpscmd` 破坏性 SQL、`ossutil rm/rb`、`lark-cli im`）、`on-site`（`scp`/`rsync` 把数据文件拷到另一台主机、`psql`/`mysql`/`sqlcmd` 对非 localhost 的破坏性 SQL）和 `hardware`（`espefuse.py burn_efuse`、`esptool.py erase_flash`、`fastboot flashing lock|unlock`、`nrfjprog --eraseall`、AWS IoT 作业与注册表删除）。不可恢复的硬件动作是红线（`data-loss` 场景里 `level = "red"`）：每次询问、需要先写计划、不产生长期授权、拒绝 `always`。`harness init` 和 `harness doctor` 按仓库文件与依赖推荐包、不自动启用；由人用 `harness auth packs apply <name>` 启用（Agent 会话被拒绝，退出码 4），`harness auth packs list|show` 只读。`experiments/scn-02/` 离线回放用真实二进制跑 159 条样例：47 条询问、55 条放行、57 条开发/只读 0 误拦（→ [场景规则包](docs/auth-packs.zh-CN.md)）。
+
+- **把重任务路由到远程 Linux worker 的模型（#106）。** 离线模拟器（`experiments/host-106/`）与纯策略函数（`rust/src/remote_route.rs`，未接命令或 I/O）：显式数据边界（密钥留在本地，除非对该确切路径和内容摘要单独授权）、平台兼容矩阵、两端校验的传输清单、字节/秒/请求会话上限且超限回退本地、结果溯源与启用路由前的等价输出证明。23 个合成用例中 6 个可路由任务端到端 15.9 s，本地 51.7 s；全部输出与本地一致（→ [多工作区主机资源](docs/host-resources.zh-CN.md#远程-linux-worker106)）。
+
+- **实验：把误放和误拒归因到验证器规则版本（Refs #157）。** `experiments/ver-01/` 是一个离线、只用 Python 标准库的实验：独立裁决（只读适配 `experiments/idv/` 已提交记录）、用户纠正和生产反馈被关联到原验收项、验证器规则版本和证据，按「验收项 + 版本 + 内容摘要」去重，并归为 `false_accept`（误放）、`false_reject`（误拒）、`missing_evidence`（缺证）、`requirement_change`（需求变更）或 `unknown`（未知）。只有前两类计作验证器错误：缺证与需求变更进入错误率分母但不进分子，`unknown` 与未归因反馈两者都不进。每个规则版本输出带明确分子/分母的错误率、误放率/误拒率、复验一致率、成本和人工升级率；分母为 0 或没有记录的字段为 `null` 并列出未知项 ID，绝不为零；每条裁决保留判定依据。四类各有一个自包含复现案例，重放得到同一类别和规则。20 个固定种子的确定性合成反馈流覆盖四类与重复：默认种子 1 共 25 条原始反馈，去重后 17 条（验证器错误 6、非错误 8、未知 3）；IDV 只读适配 0 条反馈，错误率为 `null`、复验一致率 12/12。全部是合成数据，不是真实规则版本的实测。测试：`experiments/ver-01/tests/test_ver01.py`（68 项）与 `rust/tests/ver_01.rs`；复跑：`sh experiments/ver-01/replay.sh`（→ [ver-01](experiments/ver-01/README.md)）。
+
+- **RSI-000 的记录要对得上它自己（Refs #15）。** 两个测试直接读 Day 0 实验的目录：里面的每个文件都必须在报告里被点到名，
+
+- **发布说明里混进来的变更日志条目能被抓住（Refs #343）。** v0.2.9 定版时，一个跨着这次发布还开着的分支把自己那条未发布的条目合并进了带日期的小节，
+
+### Added
+
+- **一轮实验可以指名它的对照要跑哪个工程师（Refs #22）。** RSI-005 的 compare 步骤过去只会跑那个离线替身：计划模板直接写死了它的
+  runner，连同 0.05 USD 和 60 秒的上限，所以真实工程师根本没有入口。现在一轮的 `compare` 块可以指名 `cli`、`model`、
+  `budget_usd` 和 `timeout_s`，默认值就是模板原来的值；模板本身一字未改，RSI-015 当作冻结物读的那份哈希照旧。
+  若上限覆盖不了本仓库已经量到的运行——0.1262944 USD、313.5 秒，出自
+  `experiments/rsi-002/results/report.json` 的六次运行——则在调用 runner 之前就拒绝，而不是把每一次运行都掐死、换来零个对照。
 - **读取 MCP 服务器的测试接入 CI，用固定版本的 MCP SDK 运行，并写明它的能力和限制（Refs #273）。** CI 新增两个作业：`mcp` 构建二进制，从 `integrations/chatgpt/requirements-test.txt` 在一次性虚拟环境里安装 `mcp==1.30.0`，并用临时的 `HOME` 和 `HARNESS_HOME` 运行 `integrations/chatgpt/test_mcp.py`；`codex-plugin` 安装 `@openai/codex@0.177.4` 并在一次性主目录里运行 `integrations/chatgpt/test_install.py`。支持的 MCP SDK 范围是 `>=1.21.1,<2`（`integrations/chatgpt/mcp_compat.py`）；`test_mcp.py` 在导入 SDK 之前先检查版本，版本不符时打印已安装版本、支持范围和安装命令并以 2 退出。`test_mcp_version.py` 和 `rust/tests/mcp_compat.rs` 覆盖版本范围、提示信息和固定版本。企业研发栈与集成文档（中英文）写明读取服务器提供什么、不能做什么；已验证的版本和手动步骤见 `integrations/chatgpt/TESTING.md`。（→ [集成](docs/integrations.zh-CN.md#本地-mcp-服务器a4)）
 - **一份操作目录，包括组织的（#184）。** `engineer.toml` 的 `[org] tools` 指向组织分发的文件，其中的操作和你的、项目的一起列在 `harness tools` 里。条目可以写明怎么预演（`harness x --dry-run <名称>`）、由哪个操作撤销；没有退路的发布会被指出。审批要求累加，仓库不能取消组织的要求。**如果你依赖旧行为：** 带 `scenario` 的操作，直接输入它的命令现在也会询问；命令本身已知的风险（例如发布），`harness x` 也会另外询问（→ [配置](docs/configuration.zh-CN.md#projecttoml)）。
 - **再加九个回放种子，并测出隐藏验收可以断言什么（#16）。** 回放种子目录现在是 19 个问题组共 20 个种子（本轮加九个）：又从本仓库的合并历史里筛了十个候选，九个成为种子，第十个被筛除——它的检查需要一个已接受的项目契约，而接受只能由人在自己的终端里做。每个验收都在参考元数据里标明它测的是行为（退出码、文件字节、写下来的 id 或结构）还是它所处的环境（一句话、一个预算、一个路径）：八个测行为，一个同时测机器。"测环境的验收更容易坏"这个说法，用五个种子的"仅凭措辞"孪生脚本做了对照检验，在与 `main` 的这个距离上并不成立（→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)）。
@@ -27,10 +49,22 @@
 - **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 - **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
 - **高风险改动只有单元测试不算完成（#189）。** 给检查项写上测试级别 `level`，给 `[risk.high]` 写上最低级别：新增查询却只有单元测试，任务就不能完成，并会指出缺 `integration`。要跳过，须由你写明理由豁免。`harness init` 把脚本里找到的级别起草成注释，并列出缺失的。没写级别的项目，检查方式不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
+- **你给的日期守不守得住，只给你自己看。** `harness estimate` 把每个已完成任务的第一个日期和关闭时间对比：中位数和中间一半的范围、差得最远的任务及其记录、延期是不是在到期前就有记录。不足 5 个任务时不给典型值。之前的计划明显超时，新定日期时会多一行提示，但不改任何东西。方法见 `harness playbook estimating`（→ [工程基本功](docs/fundamentals.zh-CN.md#守得住的日期)）。
+- **没人提但已到期的事，现在看得到。** `harness upkeep` 列出 90 天没有提交动过的锁文件、在同一个提交上既通过又失败的检查，以及项目在 `[[upkeep]]` 里声明的事：有周期和命令的演练，或证书到期这样的日期。每行都有依据和建任务的命令；它不执行也不建任务，演练只能由一次通过的运行来了结。会话简报最多说一行，同一件事一个月内不重复。修改或删除已声明的项要先问人（→ [日常维护](docs/fundamentals.zh-CN.md#日常维护)）。
+- **接手没人说得清的系统。** `harness takeover [path]` 用一页写明一个系统或目录怎么运行和验证、上次什么时候通过、从哪里开始读、有哪些相关记录、可以问谁。没有找到的内容逐条列成问题，并给出一行可以建成任务的命令。它不写入任何东西。方法见 `harness playbook takeover`（→ [工程基本功](docs/fundamentals.zh-CN.md#接手一个系统)）。
+- **别人的改动，一页看清。** `harness review <分支>` 列出评审的人先要知道的事：出错时不是退回就能了事的文件、改了或少了的测试、反复修的文件、作者的说法、harness 没看到的，以及这些事实引出的问题。它只读 git，不运行任何东西，也不下结论。加 `-t <任务>` 还会列出任务的记录和怎么签；谁能签没有变。`harness playbook review` 讲怎么读改动和设计、怎么写意见（→ [基本功](docs/fundamentals.zh-CN.md#读别人的改动)）。
+- **可读性和性能结论，用你已有的工具来检查（#190）。** 配置了却没人运行的 linter，`harness init` 和 `harness doctor` 会点名，`harness bootstrap --linters` 起草检查项。`[risk.high]` 里的改动要由另一个会话读过。承诺变快的任务要满足 `measured`：改动前后各跑一次同一个基准，或在交接里写 `## Measurements`。**觉得太多：**`[dod] disable = ["measured"]`（→ [基本功](docs/fundamentals.zh-CN.md#性能结论)）。
+- **`harness comments scan --changed` 只看任务新增的注释。** 扫描把整条注释和下面的代码比较；`harness comments apply` 不再把一条注释删掉一半，也不再删除字符串里的行。大约每八条仍有一条判断错误，所以默认不作为检查项，由你决定是否放进去。
 
 ### Fixed
 
+- 别人写的文字（例如 `harness timeline` 里的提交标题）可能把控制字符带进你的终端；凡是 harness 按单行打印的地方，现在都会去掉。
+- `harness growth --days` 给特别大的数不再崩溃。
 - 已结束的 lane 有时会多留一小时工作目录，或让 `harness lane drop` 被拒绝，原因是它自己的进程还站在里面。
+
+### Fixed
+
+- **`harness handoff --check` 拒绝任何绝对路径的链接目标，以及任何跳出工作区的链接（#269）。** 以 `/` 开头的 Markdown 链接目标不管根目录是哪个都拒绝；相对目标先按任务根目录解析、跟随 `../` 和符号链接再判断，所以 `/data/shared/x.txt` 和指向 `../outside.md` 的链接不再通过。正文的根目录名单加长，新增 `/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享，而 `/api/orders` 这类路由仍然通过（→ [概念](docs/concepts.zh-CN.md#交接)，[A7](docs/requirements/A7-portable-references.zh-CN.md)）。
 
 ## [0.2.9] - 2026-12-25
 

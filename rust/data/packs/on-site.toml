@@ -1,0 +1,41 @@
+# harness rule pack: on-site — Customer on-site: customer data copied off site, hand-run SQL (psql, mysql, sqlcmd)
+# Customer on-site work: moving customer data off the site, and hand-run SQL against the
+# customer's database with psql, mysql or sqlcmd.
+#
+# Add these rules to .harness/project.toml with `harness auth packs apply on-site` (run it
+# yourself, in your own terminal: adding rules tightens the contract, and nothing is enabled by
+# itself). Each rule uses the existing [[auth.rule]] format; `note` is for people reading this file
+# and is ignored by harness. Official documentation was checked on 2026-12-25 where a URL says so;
+# a version is named only where the page named one.
+#
+# What is NOT here because the built-in policy already asks: a destructive statement sent to a
+# database with an explicit remote host (`psql -h db.example.com -c 'DROP TABLE …'`,
+# data-loss.sql-drop-remote), and `mysql -h prod -e 'update …'` (shared-change.sql-production).
+
+[[auth.rule]]
+id = "on-site.copy.data-out"
+scenario = "exposure"
+level = "red"
+scope = "on-site-data-out"
+reason = "Copying a data file (csv, dump, sql, xlsx, parquet ...) to another machine takes customer data off this one."
+command = '^(?:scp|rsync)(?=\s|$)(?=.*\.(?:csv|xlsx|xls|tsv|parquet|jsonl|ndjson|sql|dump|bak|db|sqlite3?)\b)(?=.*\s(?:[\w.-]+@)?[\w.-]+:\S*$)'
+unless = '\s(?:--dry-run|-n)\b|\s(?:--help|-h)\b'
+note = "scp source user@host:dest; rsync source user@host:dest (remote destination last). Docs: OpenSSH scp(1) https://man.openbsd.org/scp.1 and rsync https://rsync.samba.org/ftp/rsync/rsync.1.html (not fetched: unverified; syntax is stable)."
+
+[[auth.rule]]
+id = "on-site.sql.destructive"
+scenario = "data-loss"
+scope = "on-site-sql"
+reason = "DROP, TRUNCATE or an unfiltered DELETE run by hand through psql or mysql against a database that is not localhost."
+command = '(?i)^(?:psql|pgcli|mysql|mariadb|mycli)(?=\s|$)(?=.*\b(?:drop\s+(?:database|schema|table|view|materialized\s+view|index|user|role|keyspace)\b|truncate\s+(?:table\s+)?[\w`"]|delete\s+from\s+[\w`".\[\]]+\s*(?:;|\x27|$)|alter\s+table\s+\S+\s+drop\b|update\s+\S+\s+set\b(?![^;]*\bwhere\b)))'
+unless = '(?:^|\s)(?:-h|--host)[=\s]+(?:localhost|127\.0\.0\.1|::1)(?=\s|$|:)|(?:^|\s)-h(?:localhost|127\.0\.0\.1)(?=\s|$)|(?:postgres(?:ql)?|mysql|mariadb)://[^\s/]*@?(?:localhost|127\.0\.0\.1)\b|\s--help\b|\s--dry-run\b'
+note = "psql -c 'DROP TABLE …', mysql -e 'delete from …'. Docs: PostgreSQL psql https://www.postgresql.org/docs/current/app-psql.html and MySQL mysql client https://dev.mysql.com/doc/refman/8.4/en/mysql.html (not fetched: unverified). Local hosts are exempt: a local database is undoable dev work."
+
+[[auth.rule]]
+id = "on-site.sqlcmd.destructive"
+scenario = "data-loss"
+scope = "on-site-sqlcmd"
+reason = "DROP, TRUNCATE or an unfiltered DELETE run through sqlcmd (SQL Server) against a server that is not localhost."
+command = '(?i)^(?:sqlcmd|osql)(?=\s|$)(?=.*\b(?:drop\s+(?:database|schema|table|view|index|user|login|procedure)\b|truncate\s+table\b|delete\s+from\s+[\w."\[\]]+\s*(?:;|\x27|$)|alter\s+table\s+\S+\s+drop\b|update\s+\S+\s+set\b(?![^;]*\bwhere\b)))'
+unless = '(?:^|\s)-S[=\s]*(?:localhost|127\.0\.0\.1|\.|\(local\)|\(localdb\))(?=\s|$|;|\\)|\s--help\b|\s-\?\b'
+note = "sqlcmd -Q \"DELETE FROM …\". Docs: https://learn.microsoft.com/en-us/sql/tools/sqlcmd/sqlcmd-utility (fetched 2026-12-25; -Q \"cmdline query\" (and exit) is listed in its syntax)."

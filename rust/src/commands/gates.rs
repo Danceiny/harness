@@ -1093,6 +1093,64 @@ fn shlex_split(text: &str) -> Vec<String> {
     words
 }
 
+/// `harness auth packs list|show|apply`: scenario rule packs (issue #233). Listing and showing
+/// write nothing; applying is the human's decision and only tightens `.harness/project.toml`.
+pub fn cmd_auth_packs(args: &Args) -> Result<i32> {
+    let action = args.positionals.first().cloned().unwrap_or_else(|| "list".to_string());
+    match action.as_str() {
+        "list" | "" => {
+            let project = maybe_project();
+            let root = project.as_ref().map(|project| project.root.clone());
+            let suggestions = root.as_deref().map(crate::packs::recommend).unwrap_or_default();
+            say("Rule packs (readable TOML of [[auth.rule]]; nothing is enabled until you run `harness auth packs apply <name>` yourself in your own terminal):");
+            for pack in crate::packs::all() {
+                let red = pack.rules.iter().filter(|rule| rule.level == auth::RED).count();
+                say(&format!(
+                    "  {:<9} {} rule(s), {} red line(s) — {}",
+                    pack.name,
+                    pack.rules.len(),
+                    red,
+                    pack.title
+                ));
+                if let Some(found) = suggestions.iter().find(|found| found.pack == pack.name) {
+                    say(&format!("            {}", found.line()));
+                }
+            }
+            say("");
+            say("  `harness auth packs show <name>` prints the rules; `harness auth packs apply <name>` adds them (human only).");
+            Ok(EXIT_OK)
+        }
+        "show" => {
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let Some(text) = crate::packs::render(&name) else {
+                bail!(
+                    "no rule pack named {} (have: {})",
+                    if name.is_empty() { "''" } else { name.as_str() },
+                    crate::packs::PACKS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+                );
+            };
+            say(&text.trim_end().to_string());
+            Ok(EXIT_OK)
+        }
+        "apply" => {
+            crate::commands::human("Adding rule pack rules to .harness/project.toml")?;
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let project = crate::commands::maybe_project().ok_or_else(|| {
+                crate::util::HarnessError::new(
+                    "not inside an adopted repository: cd into one and run `harness init` first",
+                )
+            })?;
+            let (added, message) = crate::packs::apply(&project, &name)?;
+            say(&message);
+            if !added.is_empty() {
+                say("Next: review .harness/project.toml and commit it; `harness auth check -- <command>` shows what now asks.");
+            }
+            Ok(EXIT_OK)
+        }
+        other => bail!("unknown action '{other}' (use list, show <name> or apply <name>)"),
+    }
+}
+
 pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
     let mut code = 0;
     if args.flag("edit") {
@@ -2090,6 +2148,11 @@ pub fn cmd_growth(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_estimate(args: &Args) -> Result<i32> {
+    say(&crate::estimate::page(args.number("days").map_or(crate::estimate::DAYS, |days| days as i64))?);
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
         say(&crate::lifecycle::retro(&tasks::resolve(args.opt("task"))?)?);
@@ -2175,13 +2238,24 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH]");
+        bail!(
+            "usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH] \
+             [--store DIR] [--require-independent-store] [--json]"
+        );
     }
     let project = project()?;
     let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
     let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
     let reverify = args.given("reverify").filter(|path| !path.is_empty()).map(Path::new);
-    let report = rsi::adopt_checked(&project, &checked, baseline, reverify)?;
+    let gate = rsi::StoreGate {
+        store: args.given("store").filter(|path| !path.is_empty()).map(Path::new),
+        require_independent: args.flag("require_independent_store"),
+    };
+    let report = rsi::adopt_checked(&project, &checked, baseline, reverify, &gate)?;
+    if args.flag("json") {
+        say(&auth::python_json(&adopt_json(&report), false, false, Some(2)));
+        return Ok(if report.needs_owner { EXIT_NOT_DONE } else { EXIT_OK });
+    }
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
         say(&format!("  · {step}"));
@@ -2195,6 +2269,56 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
         return Ok(EXIT_NOT_DONE);
     }
     Ok(EXIT_OK)
+}
+
+/// What `harness rsi adopt --json` prints: the steps, and — for a source candidate — the accept
+/// it rests on, down to the kind of store that held the measurement up.
+fn adopt_json(report: &rsi::AdoptReport) -> Value {
+    let mut out = serde_json::Map::new();
+    out.insert("schema".to_string(), Value::String(rsi::ADOPT_SCHEMA.to_string()));
+    out.insert("candidate".to_string(), Value::String(report.candidate_id.clone()));
+    out.insert("needs_owner".to_string(), Value::Bool(report.needs_owner));
+    out.insert(
+        "steps".to_string(),
+        Value::Array(report.steps.iter().cloned().map(Value::String).collect()),
+    );
+    if let Some(accepted) = report.accepted.as_ref() {
+        let store = &accepted.backing.store;
+        out.insert(
+            "reverify".to_string(),
+            json!({
+                "report": accepted.path,
+                "verifier": accepted.verifier,
+                "author": accepted.author,
+                "fold": accepted.fold,
+                "repeats": accepted.repeats,
+                "min_gain": accepted.min_gain,
+                "mean_delta": accepted.mean_delta,
+                "rollback_restored": accepted.rollback_restored,
+                "evidence": accepted.evidence,
+            }),
+        );
+        out.insert(
+            "backing".to_string(),
+            json!({
+                "home": accepted.backing.home,
+                "records": accepted.backing.records,
+                "points": accepted.backing.points,
+                "repeats": accepted.backing.repeats,
+                "mean_delta": accepted.backing.mean_delta,
+                "store": {
+                    "kind": store.kind(),
+                    "found": store.found,
+                    "writable": store.writable,
+                    "opening": store.opening,
+                    "refused": store.refused,
+                    "probed": store.probed,
+                    "owned_here": store.owned_here,
+                },
+            }),
+        );
+    }
+    Value::Object(out)
 }
 
 pub fn cmd_rsi_sample(args: &Args) -> Result<i32> {
@@ -3490,6 +3614,13 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
         say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
         return Ok(EXIT_OK);
     }
+    if args.flag("linters") {
+        let project = crate::paths::Project::new(&root);
+        let items = project.config().map(|config| config.dod.item.clone()).unwrap_or_default();
+        let commands: Vec<String> = std::iter::once(crate::tasks::gate_for(&root)?).chain(items.into_iter().map(|item| item.run)).collect();
+        say(&crate::linters::render(&root, &commands));
+        return Ok(EXIT_OK);
+    }
     if args.flag("boundaries") {
         let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
         say(&crate::boundaries::render(&root, &owners));
@@ -3531,6 +3662,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth channel" => cmd_auth_channel,
         "auth policy" => cmd_auth_policy,
         "auth check" => cmd_auth_check,
+        "auth packs" => cmd_auth_packs,
         "verify" => cmd_verify,
         "prove" => cmd_prove,
         "evidence list" => cmd_evidence_list,
@@ -3540,6 +3672,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "report" => cmd_report,
         "retro" => cmd_retro,
         "growth" => cmd_growth,
+        "estimate" => cmd_estimate,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

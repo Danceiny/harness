@@ -424,12 +424,12 @@ pub fn truncate(text: &str, limit: usize) -> String {
 
 pub const DEFAULT_LINE: usize = 200;
 
-/// Whitespace collapsed, then truncated.
+/// Whitespace collapsed, then truncated. Much of what goes through here was written by somebody else, so what a
+/// terminal would obey (escape codes, a change of reading direction) counts as whitespace too.
 pub fn one_line(text: &str, limit: usize) -> String {
-    truncate(
-        &text.split_whitespace().collect::<Vec<_>>().join(" "),
-        limit,
-    )
+    let obeyed = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || obeyed(c)).filter(|word| !word.is_empty()).collect();
+    truncate(&words.join(" "), limit)
 }
 
 /// Display units: a CJK character counts two, so a budget means the same in any language.
@@ -988,6 +988,17 @@ pub fn git_is_pushed(root: &Path) -> bool {
 
 /// The commit a task's change is measured from: merge-base with the default branch.
 pub fn git_base(root: &Path, configured: &str) -> String {
+    for reference in git_default_branches(root, configured) {
+        let (code, out, _) = git(root, &["merge-base", "HEAD", &reference]);
+        if code == 0 && !out.is_empty() {
+            return out;
+        }
+    }
+    String::new()
+}
+
+/// The names the default branch may have here, the likeliest first. Not every one need exist.
+pub fn git_default_branches(root: &Path, configured: &str) -> Vec<String> {
     let mut candidates: Vec<String> = Vec::new();
     if !configured.is_empty() {
         candidates.push(configured.to_string());
@@ -1004,13 +1015,7 @@ pub fn git_base(root: &Path, configured: &str) -> String {
             .iter()
             .map(|s| s.to_string()),
     );
-    for reference in candidates {
-        let (code, out, _) = git(root, &["merge-base", "HEAD", &reference]);
-        if code == 0 && !out.is_empty() {
-            return out;
-        }
-    }
-    String::new()
+    candidates
 }
 
 /// Paths that differ from ``base`` including uncommitted and untracked ones.
@@ -1244,6 +1249,7 @@ mod tests {
         assert_eq!(truncate("abc", 4), "abc");
         assert_eq!(truncate("ab c ", 4), "ab…");
         assert_eq!(one_line("  a\n b  ", DEFAULT_LINE), "a b");
+        assert_eq!(one_line("a\u{1b}[31mb\u{202e}c\u{7}", DEFAULT_LINE), "a [31mb c", "nothing a terminal obeys");
         assert!(new_id("E").unwrap().starts_with("E-"));
         assert_eq!(display_width("ab支付"), 6);
     }

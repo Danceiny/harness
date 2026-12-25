@@ -699,6 +699,29 @@ pub struct Gates {
     /// Parts of the gate that need not run again while the files they read stay the same.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<GatePart>,
+    /// Inputs beyond the tree that decide whether a remembered verification result still holds:
+    /// a toolchain command, a dependency file, an environment variable (#105). Empty keeps the
+    /// cache key exactly what it was before these existed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub input: Vec<CacheInput>,
+}
+
+/// One declared input of the verification cache key: `kind = "command" | "toolchain" | "file" | "env"`.
+/// `command` and `toolchain` run `value` in the repository root and hash its exit code and stdout;
+/// `file` hashes the content of the file at `value` (or an explicit "absent" token); `env` hashes
+/// the value of the environment variable `value` (never the value itself).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CacheInput {
+    pub kind: String,
+    pub value: String,
+}
+
+impl CacheInput {
+    pub fn is_usable(&self) -> bool {
+        matches!(self.kind.trim(), "command" | "toolchain" | "file" | "env")
+            && !self.value.trim().is_empty()
+    }
 }
 
 /// One part of the verification gate: a command, and every tracked or untracked file that can change
@@ -710,6 +733,9 @@ pub struct GatePart {
     pub run: String,
     /// Globs; `!` in front leaves files out again.
     pub reads: Vec<String>,
+    /// A live check: never cached, never remembered, never joined in flight — it always runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
 }
 
 impl GatePart {
@@ -747,6 +773,7 @@ impl Default for Gates {
             interrogate_layers: Vec::new(),
             require_block_recommendation: false,
             part: Vec::new(),
+            input: Vec::new(),
         }
     }
 }
@@ -779,6 +806,9 @@ pub struct ProjectItem {
     /// of its manifest.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub provider: String,
+    /// A live check: never cached, never remembered, never joined in flight — it always runs.
+    #[serde(default)]
+    pub live: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -795,6 +825,7 @@ impl Default for ProjectItem {
             read: BTreeMap::new(),
             env: Map::new(),
             provider: String::new(),
+            live: false,
             rest: Map::new(),
         }
     }
@@ -1178,6 +1209,9 @@ pub struct ProjectConfig {
     pub secrets: SecretsConfig,
     #[serde(default, skip_serializing_if = "AuditConfig::unset")]
     pub audit: AuditConfig,
+    /// `[[upkeep]]` as written: a wrong item is told by name there and spoils nothing else ([`crate::upkeep`]).
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub upkeep: Value,
 }
 
 /// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
@@ -1266,6 +1300,7 @@ impl Default for ProjectConfig {
             lanes: LanesConfig::default(),
             secrets: SecretsConfig::default(),
             audit: AuditConfig::default(),
+            upkeep: Value::Null,
         }
     }
 }

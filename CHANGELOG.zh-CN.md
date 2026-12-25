@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+- **一条测试声称「垃圾条目随清理一起出局」，而它根本无从察觉条目是否还在。**
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` 里的检查写的是 `all(Value::is_object)`，可它埋下的垃圾条目
+  `{"not-an-object": true}` 本身就是一个对象，所以无论清理有没有把它丢掉，这条断言都通过。`note_agent` 只保留 `pid` 读得出
+  活进程号的条目，而这正是该条目缺的东西，于是检查改问这件事：不留下任何没有数字 `pid` 的条目。两个方向都验过——在垃圾条目
+  存活的状态下，旧检查通过，新检查带着它一直写着的那句消息失败。
 - **通过的安装器测试不再打印 `fatal:`。** `tests/installer.sh` 会建一个临时远端，把当前检出推进去；如果这次运行自己的 git 配置打开了 push negotiation，
   这个探测在还没有任何引用的远端上会失败，git 就先打印 ``fatal: expected 'acknowledgments', received 'packfile'``，然后退回普通方式照常推送。
   推送一直是成功的，代价是一个通过的测试旁边出现了那个词——下一个排查真实安装器故障的人正是搜它。现在这条推送加了 `-c push.negotiate=false`，

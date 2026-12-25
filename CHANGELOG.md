@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A changelog line merged into a release's notes is caught (Refs #343).** v0.2.9 was dated and a branch open
+
 ### Added
 
 - **A round can name the engineer its comparison runs (Refs #22).** RSI-005's compare step always ran the offline

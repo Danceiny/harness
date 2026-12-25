@@ -8,6 +8,13 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A passing installer test no longer prints `fatal:`.** `tests/installer.sh` builds a scratch remote and pushes the
+  checkout into it; where a run's own git config turns push negotiation on, that probe fails against a remote with no
+  refs and git prints ``fatal: expected 'acknowledgments', received 'packfile'`` before falling back and pushing
+  anyway. The push always worked; the word beside a passing test is the cost, because the next person reading a real
+  installer failure greps for it. The fixture push now sets `-c push.negotiate=false`, which is the form git 2.43
+  knows — `--no-use-push-negotiation` is not an option there.
+
 - **A check acts on its environment, and undoes what it did (Refs #316).** A project item takes `claim = [...]`, claimed all or none (two of three devices claimed gives both back), `prepare = { key = value }` and `act = { ... }`, all through its provider. Every operation is authorized at once, without asking at the keyboard, and a yes is spent only when all have one; everything is undone and given back after the run, whether it passed, failed or never started, and what cannot be stays on the task's ledger and holds the task. `harness testbed claim` and `unclaim` take several resources, all or none. Changing `claim`, `prepare` or `act` is a weakening of the contract.
 
 - **Resolve first (Refs #316).** `harness task new` reads what each project check needs of its environment before any work, and drafts an ask for every `needs_human` a provider answers, so a missing account is asked about in the first minute; `harness testbed resolve` reads it again. A provider's `needs_human`, a refusal by the protocol, used to be reported as a failure to read instead of drafting the ask: it now drafts it.

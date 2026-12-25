@@ -341,7 +341,12 @@ else
   git init -q --bare "$D/remote.git"
   (cd "$D/tree" && git init -q && git add -A &&
     GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid \
-    git commit -qm "the tree" && git push -q "$D/remote.git" HEAD:refs/heads/main)
+    git commit -qm "the tree" &&
+    # push.negotiate, which a run's own git config may set, probes a remote that has no refs yet and
+    # prints `fatal: expected 'acknowledgments', received 'packfile'` before falling back and pushing.
+    # The push works; the word next to a passing test does not. `-c` and not the flag form, which
+    # git 2.43 does not know.
+    git -c push.negotiate=false push -q "$D/remote.git" HEAD:refs/heads/main)
   # shellcheck disable=SC2086 # each of the toolchain's homes is one `NAME=directory` word
   (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off $TOOLCHAIN \
     sh -s -- --source --repo "file://$D/remote.git" --ref main --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate \

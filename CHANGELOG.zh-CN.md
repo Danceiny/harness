@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+- **通过的安装器测试不再打印 `fatal:`。** `tests/installer.sh` 会建一个临时远端，把当前检出推进去；如果这次运行自己的 git 配置打开了 push negotiation，
+  这个探测在还没有任何引用的远端上会失败，git 就先打印 ``fatal: expected 'acknowledgments', received 'packfile'``，然后退回普通方式照常推送。
+  推送一直是成功的，代价是一个通过的测试旁边出现了那个词——下一个排查真实安装器故障的人正是搜它。现在这条推送加了 `-c push.negotiate=false`，
+  这是 git 2.43 认识的写法：`--no-use-push-negotiation` 在那个版本里不是一个选项。
+
 - **检查项可以对环境动手，并撤销自己做过的事（Refs #316）。** 项目检查项接受 `claim = [...]`（全部认领或一个都不占：三台设备只认领到两台就都退回）、`prepare = { key = value }` 和 `act = { ... }`，都经由它的提供方。所有操作一次性请示授权，不在键盘前提问，全部批准后才用掉批准；运行之后无论通过、失败还是根本没跑，一切都撤销、退回，撤销不了的留在任务台账上挡住任务关闭。`harness testbed claim` 和 `unclaim` 可以一次处理多个资源，要么全成要么全不做。改动 `claim`、`prepare` 或 `act` 算放宽契约。
 
 - **先解析（Refs #316）。** `harness task new` 在开工前就读出每个项目检查项对环境的要求，对提供方回答的每个 `needs_human` 起草请示，缺账号这类事第一分钟就问出来；`harness testbed resolve` 可以再读一遍。提供方的 `needs_human` 按协议是一种拒绝，过去被当成读取失败报告而没有起草请示，现在会起草。

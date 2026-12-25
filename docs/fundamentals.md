@@ -29,6 +29,7 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `accepted` | only for [`field`](#what-you-work-as) | `## Acceptance` in the handoff: who confirmed which version, where and when |
 | `versions` | only for [`device`](#what-you-work-as) | `## Versions` in the handoff: what was tried together, and what was not |
 | `timeline` | on an incident | `## Timeline` in the handoff |
+| `cause` | when the handoff states a root cause, on an incident or a task with hypotheses | `## Root cause` in the handoff cites a [confirmed hypothesis](concepts.md#what-happened-and-why), or says `Unknown:` |
 | `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task with a date that owns the cause |
 
 The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollout`, `rollback`, `observed`, `adoption`, `accepted` or `versions`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident

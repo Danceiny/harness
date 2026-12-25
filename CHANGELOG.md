@@ -87,6 +87,12 @@ All notable changes to this project are recorded here. The format follows
   a graph, and `harness chain --from <file.py>:<function>` drafts it from Python code. **If your project declares
   `[core]`:** this applies from the next task; `[dod] disable = ["chain"]` turns it off
   (→ [configuration](docs/configuration.md)).
+- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
+  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
+  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
+  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
+  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
+  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
 - **What one engineer knows reaches other machines.** `harness exchange join <repository>` joins a private git repository
   you share; then `--to @bob` passes a lesson, memory or playbook on to bob's machine, and `harness exchange sync` on
   each side hands over, updates, takes back and reports what came of it (→ [concepts](docs/concepts.md#on-another-machine)).

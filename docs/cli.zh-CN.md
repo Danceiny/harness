@@ -114,6 +114,11 @@ harness [-C <dir>] <command> [<args>]
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 最近运行（`--json`） |
 | `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
+| `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
+| `harness hypothesis add` | 写下一个可能的原因，以及它预测什么（`--predicts`） |
+| `harness hypothesis confirm` | 用两次结果不同的运行证实：一次有这个原因（`--with`），一次没有（`--without`） |
+| `harness hypothesis refute` | 用一次运行或一条记录（`--by`）证伪 |
+| `harness hypothesis list` | 列出所有假设、各自的预测，以及由什么得出结论 |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
@@ -169,7 +174,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lane stop` | 结束通道，保留它的工作 |
 | `harness lane resume` | 从交接继续停下或中断的通道 |
 | `harness lane drop` | 取消通道并归还工作树；里面有未提交的内容时拒绝 |
-| `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿 |
+| `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿，并核对根因引用的是已证实的假设 |
 
 ## 记忆
 

@@ -10,6 +10,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A changelog line merged into a release's notes is caught (Refs #343).** v0.2.9 was dated and a branch open
+  across it merged its own unreleased entry *inside* the dated section, where it read as something that version
+  shipped; both existing checks stayed green, because the entry sat there once and nowhere else. No reading of the
+  file can see that, so a test now reads what the release commit itself wrote under that heading and reports anything
+  standing there today that the release did not put there — in both changelogs. **If you build from a shallow clone:**
+  it is refused rather than answered, because a shallow clone's oldest commit appears to add every file whole, so the
+  search would find that commit and compare the changelog with itself; run `git fetch --unshallow`. CI's two
+  `make verify` jobs now check out with `fetch-depth: 0`. The limits: only the newest dated section is re-checked, it
+  being the one an open branch conflicts against, and an edited released entry reads as an addition, which is the same
+  finding (→ [contributing](CONTRIBUTING.md#making-a-change)).
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
   catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is

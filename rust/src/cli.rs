@@ -2425,6 +2425,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "testbed schema",
+            "Print a JSON Schema of the provider protocol: request, response or manifest.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
             "testbed serve",
             "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane).",
             false,
@@ -3440,7 +3448,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
-  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate · serve — verifiable environments
+  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   hypothesis   what may have caused it: list · add · confirm · refute

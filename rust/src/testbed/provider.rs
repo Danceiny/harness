@@ -45,6 +45,8 @@ pub struct Manifest {
     pub owner: String,
     pub timeout_s: u64,
     pub scenario: BTreeMap<String, String>,
+    /// The protocol version the provider speaks; 0 (not written) means 1.
+    pub protocol: u32,
     /// Where the manifest was read from; not in the file.
     #[serde(skip)]
     pub path: PathBuf,
@@ -71,6 +73,9 @@ impl Manifest {
     fn check(&self) -> Result<()> {
         if self.name.is_empty() || !self.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
             crate::bail!("`{}` is not a provider name: letters, digits, `-` and `_` only", self.name);
+        }
+        if self.protocol != 0 && self.protocol != VERSION {
+            crate::bail!("provider {} speaks protocol {}; this harness speaks {VERSION}", self.name, self.protocol);
         }
         if self.command.trim().is_empty() {
             crate::bail!("provider {} names no command", self.name);
@@ -172,7 +177,27 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
     if request.deadline_s == 0 {
         request.deadline_s = timeout;
     }
-    let mut line = serde_json::to_string(&request).expect("a request is always JSON");
+    if request.id.is_empty() {
+        request.id = util::random_hex(8)?;
+    }
+    if request.actor.is_empty() {
+        request.actor = crate::config::load_engineer().map(|engineer| engineer.engineer.id).unwrap_or_default();
+    }
+    let line = serde_json::to_value(&request).expect("a request is always JSON");
+    let response = exchange(manifest, what, &line)?;
+    let broken = response.violations(op);
+    if !broken.is_empty() {
+        crate::bail!("provider {name}, {what}: breaks protocol v{VERSION}: {}", broken.join("; "));
+    }
+    Ok(response)
+}
+
+/// Send one request, as it is, and read one response, without holding it to the rules: the
+/// conformance kit sends what [`call`] never would (an unknown operation, another version).
+fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response> {
+    let name = &manifest.name;
+    let timeout = manifest.timeout();
+    let mut line = request.to_string();
     line.push('\n');
 
     let (program, words) = program_of(manifest);
@@ -408,6 +433,7 @@ fn level1(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
         probe.note("discover: not listed; identify without an instance".to_string());
     }
     probe.instance = instances.first().cloned().unwrap_or_default();
+    protocol_rules(manifest, probe)?;
     let shown = |instance: &str| if instance.is_empty() { "the default instance".to_string() } else { format!("instance {instance}") };
 
     let first = ask(manifest, Op::Identify, probe.request())?;
@@ -457,6 +483,47 @@ fn level1(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
         return Err(format!("instances {} and {other} read the same facts", probe.instance));
     }
     probe.note(format!("instance {other} differs"));
+    Ok(())
+}
+
+/// What every provider owes the protocol before any operation: an operation it does not know and a
+/// version it does not speak are refused as `unsupported`, never guessed at; a field it does not know
+/// is ignored, so version 1 can grow without breaking it.
+fn protocol_rules(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), String> {
+    let raw = |request: Value| exchange(manifest, "conformance", &request).map_err(|error| error.message);
+    let instance = probe.instance.clone();
+    let base = || {
+        json!({"v": VERSION, "id": util::random_hex(8).unwrap_or_default(), "provider": manifest.name,
+               "instance": instance, "deadline_s": manifest.timeout()})
+    };
+    let refused_as_unsupported = |answer: &Response| !answer.ok && answer.code.as_deref() == Some("unsupported");
+    let mut unknown = base();
+    unknown["op"] = json!("frobnicate");
+    let answer = raw(unknown)?;
+    if !refused_as_unsupported(&answer) {
+        return Err(format!("an unknown operation was not refused with code unsupported (ok {}, code {:?})", answer.ok, answer.code));
+    }
+    probe.note("an unknown operation: refused, unsupported".to_string());
+    let mut later = base();
+    later["op"] = json!("identify");
+    later["v"] = json!(VERSION + 1);
+    let answer = raw(later)?;
+    if !refused_as_unsupported(&answer) {
+        return Err(format!("a request of protocol {} was not refused with code unsupported (ok {}, code {:?})", VERSION + 1, answer.ok, answer.code));
+    }
+    probe.note(format!("protocol {}: refused, unsupported", VERSION + 1));
+    let mut grown = base();
+    grown["op"] = json!("identify");
+    grown["x_future"] = json!({"a field": "version 1 may add"});
+    let answer = raw(grown)?;
+    if !answer.ok {
+        return Err(format!("a request with a field the provider does not know was refused: {}", answer.error.unwrap_or_default()));
+    }
+    let broken = answer.violations(Op::Identify);
+    if !broken.is_empty() {
+        return Err(format!("identify breaks the protocol: {}", broken.join("; ")));
+    }
+    probe.note("a field it does not know: ignored".to_string());
     Ok(())
 }
 
@@ -920,6 +987,15 @@ mod tests {
         let levels = conform(&fake(dir.path(), Some("L2")));
         assert_eq!(reached(&levels), vec![("L0", true), ("L1", true), ("L2", false)]);
         assert!(levels[2].notes.last().is_some_and(|note| note.contains("not refused with a conflict")), "{:?}", levels[2].notes);
+    }
+
+    #[test]
+    fn a_provider_that_guesses_at_an_operation_it_does_not_know_fails_l1() {
+        let dir = scratch();
+        let levels = conform(&fake(dir.path(), Some("PROTOCOL")));
+        assert_eq!(reached(&levels), vec![("L0", true), ("L1", false)]);
+        let notes = levels[1].notes.join("\n");
+        assert!(notes.contains("an unknown operation was not refused with code unsupported"), "{notes}");
     }
 
     #[test]

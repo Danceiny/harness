@@ -245,6 +245,24 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// The protocol's JSON Schemas, for a team writing its own bridge.
+fn cmd_schema(args: &Args) -> Result<i32> {
+    use crate::testbed::protocol::{SCHEMAS, VERSION};
+    let name = args.first("");
+    match SCHEMAS.iter().find(|(known, _)| *known == name) {
+        Some((_, text)) => {
+            print!("{text}");
+            Ok(EXIT_OK)
+        }
+        None => {
+            let names: Vec<&str> = SCHEMAS.iter().map(|(known, _)| *known).collect();
+            say(&format!("Protocol {VERSION} has a schema for: {}. `harness testbed schema request` prints one.", names.join(", ")));
+            say("The rules they cannot say are in docs/testbed-protocol.md; `harness testbed conform <provider>` checks them.");
+            Ok(if name.is_empty() { EXIT_OK } else { EXIT_ERROR })
+        }
+    }
+}
+
 /// A built-in bridge, run as the provider executable a manifest names
 /// (`command = "harness testbed serve k8s-lane --baseline staging"`).
 fn cmd_serve(args: &Args) -> Result<i32> {
@@ -282,6 +300,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "testbed act" => cmd_act,
         "testbed compensate" => cmd_compensate,
         "testbed serve" => cmd_serve,
+        "testbed schema" => cmd_schema,
         _ => return None,
     };
     Some(run(args))

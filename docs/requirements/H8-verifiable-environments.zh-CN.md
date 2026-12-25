@@ -167,7 +167,8 @@ run = "sh e2e/book_with_addon.sh"
 ### 桥接协议
 
 提供方是一个可执行文件：从标准输入读一个 JSON 请求，往标准输出写一个 JSON 响应，协议带版本号。LoopX 桥现在
-就是这么工作的：内核仍然是一个没有运行时依赖的二进制，桥接器用什么语言写都行，可以放进组织包分发。
+就是这么工作的：内核仍然是一个没有运行时依赖的二进制，桥接器用什么语言写都行，可以放进组织包分发。企业编写桥接器
+所依据的规范是[测试环境提供方协议](../testbed-protocol.zh-CN.md)。
 
 | 操作 | 作用 | 可撤销 | harness 怎么对待 |
 |---|---|---|---|
@@ -286,8 +287,8 @@ run = "sh e2e/book_with_addon.sh"
 | 先读后跑的项目检查项；带规格的项目检查项 | [tasks.rs](../../rust/src/tasks.rs) | `command_on`、`command_env` |
 | 维度、带提供方/时间/版本号的事实、指纹、封印的记录 | [testbed/mod.rs](../../rust/src/testbed/mod.rs) | `DIMENSIONS`、`Fact`、`Fingerprint`、`Record`、`under_test_of` |
 | 规格：八种约束、矩阵、核对 | [testbed/spec.rs](../../rust/src/testbed/spec.rs) | `Constraint`、`parse`、`expand`、`check`、`describe` |
-| 协议第 1 版 | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`、`Request`、`Response`、`Claim`、`Effect`、`NeedsHuman` |
-| 清单、目录、调用提供方、本地提供方、一致性测试套件 | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`、`catalogue`、`call`、`identify_local`、`conform` |
+| 协议第 1 版及其错误码、Schema 和响应规则（[规范](../testbed-protocol.zh-CN.md)） | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`、`Request`、`Response`、`Claim`、`Effect`、`NeedsHuman`、`CODES`、`SCHEMAS`、`violations` |
+| 清单、目录、调用提供方、本地提供方、含协议规则的一致性测试套件 | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`、`catalogue`、`call`、`identify_local`、`conform`、`protocol_rules` |
 | 乐观校验和观测窗口 | [testbed/validate.rs](../../rust/src/testbed/validate.rs) | `compare`、`Validation`、`observe`、`Window` |
 | 任务的认领和副作用账本 | [testbed/ledger.rs](../../rust/src/testbed/ledger.rs) | `Ledger`、`holds_task` |
 | 从命令和提供方读出指纹；把代码绑定到任务 | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`、`binding` |

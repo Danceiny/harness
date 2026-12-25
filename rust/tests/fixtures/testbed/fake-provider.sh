@@ -23,6 +23,11 @@ IFS= read -r request || [ -n "$request" ]
 field() { printf '%s' "$request" | sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p"; }
 
 op=$(field op)
+v=$(printf '%s' "$request" | sed -n 's/.*"v":\([0-9]*\).*/\1/p')
+if [ "$v" != 1 ] && [ "$broken" != PROTOCOL ]; then
+    printf '{"ok":false,"code":"unsupported","error":"protocol %s: this provider speaks 1"}\n' "$v"
+    exit 0
+fi
 instance=$(field instance)
 [ -n "$instance" ] || instance=a
 token=$(field token)
@@ -73,7 +78,7 @@ case $op in
     claim)
         resource=$(field resource)
         if [ -f "$state/claim.$resource" ]; then
-            printf '{"ok":false,"error":"%s is claimed"}\n' "$resource"
+            printf '{"ok":false,"code":"held","error":"%s is claimed"}\n' "$resource"
             exit 0
         fi
         fence=$(cat "$state/fence.$resource" 2>/dev/null || echo 0)
@@ -88,7 +93,7 @@ case $op in
             rm -f "$state/claim.$resource"
             echo '{"ok":true}'
         else
-            echo '{"ok":false,"error":"not the holder"}'
+            echo '{"ok":false,"code":"conflict","conflict":{"claim":"held"},"error":"not the holder"}'
         fi
         ;;
     prepare)
@@ -98,7 +103,7 @@ case $op in
                 [ -f "$fence" ] && [ "$(cat "$fence")" = "$token" ] && current=yes
             done
             if [ $current = no ]; then
-                printf '{"ok":false,"error":"stale token %s"}\n' "$token"
+                printf '{"ok":false,"code":"conflict","conflict":{"token":"stale"},"error":"stale token %s"}\n' "$token"
                 exit 0
             fi
         fi
@@ -106,7 +111,7 @@ case $op in
             set -- $expected
             now=$(version_of "$1")
             if [ "$now" != "$2" ]; then
-                printf '{"ok":false,"conflict":{"%s":"%s"}}\n' "$1" "$now"
+                printf '{"ok":false,"code":"conflict","conflict":{"%s":"%s"},"error":"%s moved"}\n' "$1" "$now" "$1"
                 exit 0
             fi
         fi
@@ -141,5 +146,8 @@ case $op in
             echo '{"ok":true}'
         fi
         ;;
-    *) printf '{"ok":false,"error":"unknown operation %s"}\n' "$op" ;;
+    *)
+        if [ "$broken" = PROTOCOL ]; then echo '{"ok":true}'; exit 0; fi
+        printf '{"ok":false,"code":"unsupported","error":"unknown operation %s"}\n' "$op"
+        ;;
 esac

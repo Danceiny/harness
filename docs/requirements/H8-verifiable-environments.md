@@ -181,7 +181,8 @@ and a changed tree runs again, as project items with `on` do today.
 
 A provider is an executable. It reads one JSON request on stdin and writes one JSON response on stdout. The
 protocol is versioned. This is how the LoopX bridge already works: the kernel stays one binary with no
-runtime, and a bridge can be written in any language and shipped in an org pack.
+runtime, and a bridge can be written in any language and shipped in an org pack. The normative contract a
+company writes its bridges against is [the testbed provider protocol](../testbed-protocol.md).
 
 | Operation | Does | Reversible | How harness treats it |
 |---|---|---|---|
@@ -306,8 +307,8 @@ A provider states the level its conformance run reached, not the level it claims
 | A project item that reads before it runs; one with a spec | [tasks.rs](../../rust/src/tasks.rs) | `command_on`, `command_env` |
 | Dimensions, facts with provider, time and version, the fingerprint, the sealed record | [testbed/mod.rs](../../rust/src/testbed/mod.rs) | `DIMENSIONS`, `Fact`, `Fingerprint`, `Record`, `under_test_of` |
 | Specs: eight constraint kinds, the matrix, the check | [testbed/spec.rs](../../rust/src/testbed/spec.rs) | `Constraint`, `parse`, `expand`, `check`, `describe` |
-| The protocol, version 1 | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`, `Request`, `Response`, `Claim`, `Effect`, `NeedsHuman` |
-| Manifests, the catalogue, calling a provider, the local provider, the conformance kit | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`, `catalogue`, `call`, `identify_local`, `conform` |
+| The protocol, version 1, its codes, schemas and response rules ([spec](../testbed-protocol.md)) | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`, `Request`, `Response`, `Claim`, `Effect`, `NeedsHuman`, `CODES`, `SCHEMAS`, `violations` |
+| Manifests, the catalogue, calling a provider, the local provider, the conformance kit with the protocol rules | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`, `catalogue`, `call`, `identify_local`, `conform`, `protocol_rules` |
 | Optimistic validation and windows | [testbed/validate.rs](../../rust/src/testbed/validate.rs) | `compare`, `Validation`, `observe`, `Window` |
 | The task's ledger of claims and effects | [testbed/ledger.rs](../../rust/src/testbed/ledger.rs) | `Ledger`, `holds_task` |
 | Reading a fingerprint from commands and a provider; binding code to the task | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`, `binding` |

@@ -55,6 +55,10 @@ pub trait Kube {
 /// The bridge's answer to one request, as a protocol v1 response.
 pub fn serve(request: &Value, config: &Config, kube: &mut dyn Kube) -> Value {
     let op = text(request, "op");
+    let version = request.get("v").and_then(Value::as_u64).unwrap_or(0);
+    if version != 1 {
+        return json!({"ok": false, "code": "unsupported", "error": format!("protocol {version}: the k8s lane bridge speaks 1")});
+    }
     let answer = match op.as_str() {
         "discover" => discover(kube),
         "identify" | "observe" => identify(request, config, kube),
@@ -63,9 +67,22 @@ pub fn serve(request: &Value, config: &Config, kube: &mut dyn Kube) -> Value {
         "claim" => claim(request, config, kube),
         "unclaim" => unclaim(request, config, kube),
         "compensate" => compensate(request, kube),
-        other => Err(format!("the k8s lane bridge does not offer `{other}`")),
+        other => Err(Failure { code: "unsupported", error: format!("the k8s lane bridge does not offer `{other}`") }),
     };
-    answer.unwrap_or_else(|error| json!({"ok": false, "error": error}))
+    answer.unwrap_or_else(|failure| json!({"ok": false, "code": failure.code, "error": failure.error}))
+}
+
+/// Why an operation failed, as the protocol's `code` and a sentence. A cluster that cannot be read
+/// is `unavailable`: the same request may succeed later.
+struct Failure {
+    code: &'static str,
+    error: String,
+}
+
+impl From<String> for Failure {
+    fn from(error: String) -> Self {
+        Failure { code: "unavailable", error }
+    }
 }
 
 fn text(value: &Value, key: &str) -> String {
@@ -91,7 +108,7 @@ fn name_of(object: &Value) -> String {
     at(object, &["metadata", "name"]).as_str().unwrap_or_default().to_string()
 }
 
-fn discover(kube: &mut dyn Kube) -> Result<Value, String> {
+fn discover(kube: &mut dyn Kube) -> Result<Value, Failure> {
     let mut lanes: Vec<String> = items(kube.get("namespace", None, None, Some(LANE_LABEL))?)
         .iter()
         .filter_map(|ns| at(ns, &["metadata", "labels", LANE_LABEL]).as_str().map(str::to_string))
@@ -101,15 +118,15 @@ fn discover(kube: &mut dyn Kube) -> Result<Value, String> {
     Ok(json!({"ok": true, "instances": lanes}))
 }
 
-fn health(config: &Config, kube: &mut dyn Kube) -> Result<Value, String> {
+fn health(config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
     kube.get("namespace", None, Some(&config.baseline), None)
         .map(|_| json!({"ok": true}))
-        .map_err(|error| format!("the baseline namespace {} cannot be read: {error}", config.baseline))
+        .map_err(|error| Failure::from(format!("the baseline namespace {} cannot be read: {error}", config.baseline)))
 }
 
 /// The lane's namespace: the one named by `instance`, else the one the task owns. `None` when there
 /// is neither.
-fn lane_namespace(request: &Value, kube: &mut dyn Kube) -> Result<Option<Value>, String> {
+fn lane_namespace(request: &Value, kube: &mut dyn Kube) -> Result<Option<Value>, Failure> {
     let instance = text(request, "instance");
     let selector = if !instance.is_empty() {
         format!("{LANE_LABEL}={instance}")
@@ -123,13 +140,13 @@ fn lane_namespace(request: &Value, kube: &mut dyn Kube) -> Result<Option<Value>,
     let mut found = items(kube.get("namespace", None, None, Some(&selector))?);
     found.sort_by_key(name_of);
     match found.len() {
-        0 if !instance.is_empty() => Err(format!("no lane {instance}: no namespace is labelled {selector}")),
+        0 if !instance.is_empty() => Err(Failure { code: "not_found", error: format!("no lane {instance}: no namespace is labelled {selector}") }),
         0 => Ok(None),
         1 => Ok(found.pop()),
-        _ => Err(format!(
-            "more than one namespace is labelled {selector}: {}",
-            found.iter().map(name_of).collect::<Vec<_>>().join(", ")
-        )),
+        _ => Err(Failure {
+            code: "invalid",
+            error: format!("more than one namespace is labelled {selector}: {}", found.iter().map(name_of).collect::<Vec<_>>().join(", ")),
+        }),
     }
 }
 
@@ -198,7 +215,7 @@ fn wanted(keys: &[String], key: &str) -> bool {
         || keys.iter().any(|asked| asked == key || asked.strip_suffix('*').is_some_and(|prefix| key.starts_with(prefix)))
 }
 
-fn identify(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, String> {
+fn identify(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
     let keys: Vec<String> = request
         .get("keys")
         .and_then(Value::as_array)
@@ -276,7 +293,7 @@ fn pointer(key: &str) -> String {
 }
 
 fn conflict(key: &str, now: &str) -> Value {
-    json!({"ok": false, "conflict": {key: now}, "error": format!("{key} changed: it is at version {now} now; read it again")})
+    json!({"ok": false, "code": "conflict", "conflict": {key: now}, "error": format!("{key} changed: it is at version {now} now; read it again")})
 }
 
 /// An undo effect carries what it restores, so `compensate` needs nothing kept elsewhere.
@@ -304,14 +321,14 @@ fn claim_of(namespace: &Value, resource: &str) -> Option<(String, String)> {
 }
 
 /// The namespace claims live on: the lane's, else the baseline's.
-fn claims_namespace(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, String> {
+fn claims_namespace(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
     match lane_namespace(request, kube)? {
         Some(namespace) => Ok(namespace),
-        None => kube.get("namespace", None, Some(&config.baseline), None),
+        None => Ok(kube.get("namespace", None, Some(&config.baseline), None)?),
     }
 }
 
-fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, String> {
+fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
     let params = request.get("params").cloned().unwrap_or(Value::Null);
     // A write under a claim names its token: a token that is not the claim's now is refused.
     let resource = text(&params, "resource");
@@ -320,7 +337,7 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
         let namespace = claims_namespace(request, config, kube)?;
         let held = claim_of(&namespace, &resource).map(|(_, token)| token).unwrap_or_default();
         if held != token {
-            return Ok(json!({"ok": false, "conflict": {format!("claim.{resource}"): held},
+            return Ok(json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): held},
                 "error": format!("token {token} is not the claim on {resource} (it is {})", if held.is_empty() { "unclaimed".to_string() } else { held })}));
         }
     }
@@ -348,11 +365,11 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
     let undo;
     let result = if let Some(repo) = key.strip_prefix("code.") {
         let Some(namespace) = lane_name.clone() else {
-            return Ok(json!({"ok": false, "error": "no lane to deploy into: name an instance, or label a lane for the task"}));
+            return Ok(json!({"ok": false, "code": "not_found", "error": "no lane to deploy into: name an instance, or label a lane for the task"}));
         };
         let lane_services = services(kube, &namespace)?;
         let Some(found) = lane_services.get(repo) else {
-            return Ok(json!({"ok": false, "error": format!("lane {namespace} does not run {repo}: deploying it there is the pipeline's job")}));
+            return Ok(json!({"ok": false, "code": "refused", "error": format!("lane {namespace} does not run {repo}: deploying it there is the pipeline's job")}));
         };
         let name = name_of(&found.deployment);
         let rv = version(&found.deployment);
@@ -373,7 +390,7 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
         apply(kube, "deployment", Some(&namespace), &name, &rv, vec![json!({"op": "replace", "path": path, "value": new})])?
     } else if key == "route.lane" {
         let Some(namespace) = lane.clone() else {
-            return Ok(json!({"ok": false, "error": "no lane to give: name an instance"}));
+            return Ok(json!({"ok": false, "code": "not_found", "error": "no lane to give: name an instance"}));
         };
         let name = name_of(&namespace);
         let old = at(&namespace, &["metadata", "labels", TASK_LABEL]).as_str().unwrap_or_default().to_string();
@@ -382,7 +399,7 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
         undo = json!({"kind": "namespace", "name": name, "path": path, "old": old, "new": value});
         apply(kube, "namespace", None, &name, &version(&namespace), vec![json!({"op": "add", "path": path, "value": value})])?
     } else {
-        return Ok(json!({"ok": false, "error": format!("the k8s lane bridge prepares code.<repo> and route.lane, not {key}")}));
+        return Ok(json!({"ok": false, "code": "unsupported", "error": format!("the k8s lane bridge prepares code.<repo> and route.lane, not {key}")}));
     };
     Ok(match result {
         Ok(_) => json!({"ok": true, "effects": [undo_effect(effect_what, undo)]}),
@@ -390,10 +407,10 @@ fn prepare(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
     })
 }
 
-fn compensate(request: &Value, kube: &mut dyn Kube) -> Result<Value, String> {
+fn compensate(request: &Value, kube: &mut dyn Kube) -> Result<Value, Failure> {
     let token = text(request, "token");
     let Some(undo) = token.strip_prefix(UNDO_PREFIX).and_then(unhex).and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
-        return Ok(json!({"ok": false, "error": format!("{token} is not an effect of the k8s lane bridge")}));
+        return Ok(json!({"ok": false, "code": "not_found", "error": format!("{token} is not an effect of the k8s lane bridge")}));
     };
     let kind = text(&undo, "kind");
     let namespace = text(&undo, "namespace");
@@ -408,7 +425,7 @@ fn compensate(request: &Value, kube: &mut dyn Kube) -> Result<Value, String> {
         return Ok(json!({"ok": true}));
     }
     if current != new {
-        return Ok(json!({"ok": false, "conflict": {path.clone(): current},
+        return Ok(json!({"ok": false, "code": "conflict", "conflict": {path.clone(): current},
             "error": format!("{name} {path} is {current} now, not {new}: someone changed it since; undoing would overwrite them")}));
     }
     let ops = vec![
@@ -421,14 +438,14 @@ fn compensate(request: &Value, kube: &mut dyn Kube) -> Result<Value, String> {
     })
 }
 
-fn claim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, String> {
+fn claim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
     let resource = text(request.get("params").unwrap_or(&Value::Null), "resource");
     if resource.is_empty() {
-        return Ok(json!({"ok": false, "error": "a claim names params.resource"}));
+        return Ok(json!({"ok": false, "code": "invalid", "error": "a claim names params.resource"}));
     }
     let namespace = claims_namespace(request, config, kube)?;
     if let Some((task, _)) = claim_of(&namespace, &resource) {
-        return Ok(json!({"ok": false, "error": format!("{resource} is claimed by {task}")}));
+        return Ok(json!({"ok": false, "code": "held", "error": format!("{resource} is claimed by {task}")}));
     }
     let fence_key = format!("{FENCE_PREFIX}{resource}");
     let fence = at(&namespace, &["metadata", "annotations", &fence_key]).as_str().and_then(|n| n.parse::<u64>().ok()).unwrap_or(0) + 1;
@@ -443,11 +460,11 @@ fn claim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value,
     let name = name_of(&namespace);
     Ok(match apply(kube, "namespace", None, &name, &version(&namespace), ops)? {
         Ok(_) => json!({"ok": true, "claim": {"resource": resource, "token": fence.to_string(), "expires": ""}}),
-        Err((now, _)) => json!({"ok": false, "conflict": {format!("claim.{resource}"): now}, "error": format!("{name} changed while claiming {resource}; claim again")}),
+        Err((now, _)) => json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): now}, "error": format!("{name} changed while claiming {resource}; claim again")}),
     })
 }
 
-fn unclaim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, String> {
+fn unclaim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Value, Failure> {
     let resource = text(request.get("params").unwrap_or(&Value::Null), "resource");
     let token = text(request, "token");
     let namespace = claims_namespace(request, config, kube)?;
@@ -455,13 +472,13 @@ fn unclaim(request: &Value, config: &Config, kube: &mut dyn Kube) -> Result<Valu
         return Ok(json!({"ok": true}));
     };
     if held != token {
-        return Ok(json!({"ok": false, "conflict": {format!("claim.{resource}"): held}, "error": format!("token {token} is not the claim on {resource} (it is {held})")}));
+        return Ok(json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): held}, "error": format!("token {token} is not the claim on {resource} (it is {held})")}));
     }
     let path = format!("/metadata/annotations/{}", pointer(&format!("{CLAIM_PREFIX}{resource}")));
     let name = name_of(&namespace);
     Ok(match apply(kube, "namespace", None, &name, &version(&namespace), vec![json!({"op": "remove", "path": path})])? {
         Ok(_) => json!({"ok": true}),
-        Err((now, _)) => json!({"ok": false, "conflict": {format!("claim.{resource}"): now}, "error": format!("{name} changed while unclaiming; read it again")}),
+        Err((now, _)) => json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): now}, "error": format!("{name} changed while unclaiming; read it again")}),
     })
 }
 
@@ -662,7 +679,7 @@ fn json_patch(document: &mut Value, op: &str, path: &str, value: Option<&Value>)
 pub fn serve_line(line: &str, config: &Config, kube: &mut dyn Kube) -> String {
     let response = match serde_json::from_str::<Value>(line.trim()) {
         Ok(request) => serve(&request, config, kube),
-        Err(error) => json!({"ok": false, "error": format!("not a protocol request: {error}")}),
+        Err(error) => json!({"ok": false, "code": "invalid", "error": format!("not a protocol request: {error}")}),
     };
     response.to_string()
 }
@@ -704,8 +721,22 @@ mod tests {
         (dir, Snapshot { path }, Config { baseline: "staging".to_string() })
     }
 
-    fn ask(kube: &mut Snapshot, config: &Config, request: Value) -> Value {
+    fn ask(kube: &mut Snapshot, config: &Config, mut request: Value) -> Value {
+        if request.get("v").is_none() {
+            request["v"] = json!(1);
+        }
         serve(&request, config, kube)
+    }
+
+    #[test]
+    fn another_protocol_version_or_an_unknown_operation_is_unsupported() {
+        let (_dir, mut kube, config) = world("version");
+        let later = ask(&mut kube, &config, json!({"v": 2, "op": "identify"}));
+        assert_eq!((later["ok"].clone(), later["code"].clone()), (json!(false), json!("unsupported")));
+        let unknown = ask(&mut kube, &config, json!({"op": "frobnicate", "x_future": 1}));
+        assert_eq!(unknown["code"], "unsupported");
+        let grown = ask(&mut kube, &config, json!({"op": "discover", "x_future": {"a": 1}}));
+        assert_eq!(grown["ok"], true, "a field it does not know is ignored");
     }
 
     #[test]
@@ -784,6 +815,7 @@ mod tests {
         let second = ask(&mut kube, &config, json!({"op": "claim", "instance": "t43", "task": "T-3", "params": {"resource": "device-1"}}));
         assert_eq!(second["ok"], false);
         assert!(second["error"].as_str().unwrap().contains("claimed by T-2"), "{second}");
+        assert_eq!(second["code"], "held");
         let fenced = ask(&mut kube, &config, json!({"op": "prepare", "instance": "t43", "token": "0", "params": {"resource": "device-1"}}));
         assert_eq!(fenced["ok"], false);
         assert_eq!(ask(&mut kube, &config, json!({"op": "unclaim", "instance": "t43", "token": "1", "params": {"resource": "device-1"}})), json!({"ok": true}));

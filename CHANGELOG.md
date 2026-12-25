@@ -24,6 +24,9 @@ All notable changes to this project are recorded here. The format follows
   and rename) and the step after it holds the content identical between two regenerations, so that reader cannot
   tell which regeneration it got. An `rm -rf` there, for tidiness, would turn a harmless overlap into an
   intermittent failure of `make verify` under load. Comment only.
+- **A release no longer waits for an Apple Silicon runner.** v0.2.10 was held up twice because GitHub had none to
+  give. The release workflow now builds that archive on the Intel macOS runner and checks its architecture and its
+  signature. It is no longer started before it is released: an Intel Mac cannot run it.
 - **The prune check now asks what the prune promises.** Yesterday's fix made
   `note_agent_remembers_the_runner_once_and_prunes_the_dead` ask that no entry is left without a numeric `pid`,
   which catches the planted junk entry but is weaker than `note_agent`'s own `retain`: that keeps an entry only
@@ -56,6 +59,13 @@ All notable changes to this project are recorded here. The format follows
 - **A changelog entry's continuation lines are no longer dropped when a branch's entry is replayed onto main's list.** Resolving twelve branches through the same `[Unreleased]` conflict took each branch's own entries by their first line, so the one entry written across several lines (#235's) landed on main as its opening clause alone. The twelve lines are restored; the mistake was a check whose subject was an entry's first line rather than the entry.
 
 - **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
+
+- **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
+  and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
+  Putting it off needs `--why`, from the second time the human's word. It closes when a commit took its marker out, no
+  longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
+  also leaves the follow-up of a waiver that ran out after its task was closed
+  (→ [basics](docs/fundamentals.md#something-left-for-later)).
 
 ## [0.2.10] - 2026-12-25
 

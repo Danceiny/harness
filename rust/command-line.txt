@@ -203,10 +203,10 @@ task
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
-task debt	--cost --in --task -t
+task debt	--check --cost --in --owner --task --when -t
 task depth	--from --task -t
 task detach	--session
-task due	--task -t
+task due	--said --task --why -t
 task edit	--from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
 task export	--allow-sensitive --out --with-logs

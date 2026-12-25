@@ -46,6 +46,21 @@ class FreezeTest(unittest.TestCase):
             self.assertEqual(sha256(os.path.join(ROOT, name)), want, name)
         self.assertFalse(freeze["holdout_seen_before_freeze"])
 
+    def test_every_amended_frozen_file_still_shows_its_frozen_hash(self):
+        # A frozen file may only differ from its freeze-time hash through a declared
+        # amendment that keeps the original hash visible with a reason. The hash check
+        # above is unchanged: nothing under FREEZE.json's sha256 can move silently.
+        with open(os.path.join(ROOT, "FREEZE.json"), encoding="utf-8") as fh:
+            freeze = json.load(fh)
+        for entry in freeze.get("amendments", []):
+            name = entry["file"]
+            self.assertIn(name, freeze["sha256"], name)
+            self.assertEqual(freeze["sha256"][name], entry["amended_sha256"], name)
+            self.assertEqual(sha256(os.path.join(ROOT, name)), entry["amended_sha256"], name)
+            self.assertNotEqual(entry["frozen_sha256"], entry["amended_sha256"], name)
+            self.assertTrue(entry["reason"].strip(), name)
+            self.assertTrue(entry["amended_at_utc"].strip(), name)
+
     def test_the_frozen_scenarios_and_splits_are_whole(self):
         with open(os.path.join(ROOT, "scenarios.json"), encoding="utf-8") as fh:
             data = json.load(fh)

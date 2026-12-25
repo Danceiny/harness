@@ -67,6 +67,10 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `cli`, `commands` | Argument parsing; one function per command; exit codes |
 | `paths`, `config` | Where things live; the three TOML files and their defaults |
 | `tasks` | Task records, states, priority, the Definition of Done and its evaluation |
+| `order` | The board's order: harm, the human's own order, priority, and what moved |
+| `audit` | What ran without a question, written down for the projects that ask |
+| `secrets` | Credentials by name: reading them, how long a yes holds, taking them out of the output |
+| `risk` | The least a change is checked by, from its risk |
 | `clock` | Time modes, wait budgets, presence |
 | `auth` | Policy, requests, streaks, standing grants, who is answering, self-protection |
 | `shell`, `tripwires` | Reading a command line as the simple commands it runs; the detectors a pattern cannot express |
@@ -76,11 +80,15 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
+| `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
+| `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
+| `timeline`, `hypotheses` | Merges commits, runs, events and imported files on one clock; the ledger of possible causes, and the check on a stated root cause |
 | `brief` | The session brief and the per-message line |
 | `snapshot` | The versioned, read-only JSON a panel or an app reads |
 | `hooks` | The event handlers behind `harness hook` |
 | `route` | Tiers, work orders, `delegate`, `drive` |
 | `memory` | Memory files, lessons and their promotion |
+| `lanes` | Tasks worked on in the background, one worktree each: turn, process, standing, news |
 | `leases`, `reclaim` | What tasks start, finding it, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
 | `bridge::{loopx,openviking}`, `notify` | Bridges (module boundary for Wave-5 extraction; see [landscape](integrations-landscape.md)) |
@@ -221,6 +229,18 @@ ignores, so a pass cannot outlive a dependency it read. One path for both kinds 
 **Cost.** Evidence is about a Commit, so work is committed before it is verified, and an agent in a Sandbox has
 no hooks. In a mounted Workspace, every new Commit runs the gate once more, because which ignored files it
 changed is not known.
+
+### A LayerFS publish is refused, not asked about
+
+**Decision.** `layerfs branch publish` without a passing verification, on a weakened contract or behind main is
+refused by the hook, whatever was approved. harness checks and LayerFS publishes: the command has to name the
+Commit and the main it was verified against, and LayerFS holds main to that name.
+
+**Why.** An approval says that publishing is wanted. It cannot make an unverified Commit verified. Naming both
+ends closes the gap between the check and the publish without a lock.
+
+**Cost.** Seven or so `layerfs` commands before a publish, about a tenth of a second on a local Store. Only agents
+with harness's hooks are held to it; holding everyone needs a check inside LayerFS.
 
 ### The task in hand belongs to a checkout
 

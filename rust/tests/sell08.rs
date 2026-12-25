@@ -1,8 +1,11 @@
-//! The SELL-08 trial-window sample (`experiments/sell-08/`, issue #89): the 20 engine tests, the
-//! offline replay (five decisions, one queue entry, three closed windows), and the committed
+//! The SELL-08 trial-window sample (`experiments/sell-08/`, issue #89): the engine tests, the
+//! offline replay (five decisions, one queue entry, three closed windows), the committed
 //! queue entry read as a `harness::evolve::queue::Entry` — with every unknown estimate kept
-//! unknown and the score null, never 0. Python 3 standard library only; skipped with a message
-//! when no python3 is on PATH. Nothing here touches the network or the real home.
+//! unknown and the score null, never 0 — and the committed RSI-014 deferral record. Python 3
+//! standard library only; skipped with a message when no python3 is on PATH. The upstream-change
+//! rule is checked against a fixture repository built offline in a temporary directory, so this
+//! needs git but no network, and never fetches into or locks this checkout's `.git`. Nothing here
+//! touches the real home.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -75,6 +78,8 @@ fn the_sell08_trial_window_tests_hold() {
         "ok - test_enqueue_dedupes_the_same_opportunity_once",
         "ok - test_close_saves_missed_on_time_unknown_with_schedule_change",
         "ok - test_deferral_clock_names_gaps_and_expires_to_the_owner",
+        "ok - test_deferral_is_an_rsi014_record_its_validator_reads",
+        "ok - test_declared_upstream_commit_in_this_checkout_read_only",
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
     }
@@ -101,6 +106,8 @@ fn the_sell08_replay_holds() {
         .arg(&results)
         .arg("--bin")
         .arg(env!("CARGO_BIN_EXE_harness"))
+        .arg("--upstream")
+        .arg("fixture")
         .env("PATH", std::env::var("PATH").unwrap_or_default())
         .output()
         .expect("sh runs");
@@ -124,6 +131,7 @@ fn the_sell08_replay_holds() {
         "outcomes=missed:hand_to_owner/on_time:defer_full_build/unknown:defer_full_build",
         "wait_minutes_if_missed=13860",
         "timing=6/6",
+        "upstream=fixture",
     ] {
         assert!(stdout.contains(needle), "missing {needle:?} in:\n{stdout}");
     }
@@ -188,4 +196,19 @@ fn the_sell08_queue_entry_reads_as_an_evolve_entry_and_unknowns_stay_unknown() {
     assert_eq!(unknown["result"], "unknown");
     assert!(unknown["observed_wait_loss"]["value"].get("unknown").is_some(), "unknown loss stays unknown, never 0");
     assert_eq!(unknown["changed_next_schedule"], false);
+
+    // The deferring decision's #88 clock as an RSI-014 record: the review count is known, the money
+    // budget SELL-08 never recorded stays unknown (RSI-014 names those three fields as gaps).
+    let deferral: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.join("experiments/sell-08/results/rsi014-deferral-same-need-slack.json"))
+            .expect("rsi014-deferral-same-need-slack.json"),
+    )
+    .expect("the RSI-014 record is JSON");
+    assert_eq!(deferral["schema"], "harness.rsi014.deferral/v1");
+    assert_eq!(deferral["candidate_id"], "Q-aefc97d3");
+    assert_eq!(deferral["wait_cap_at"], "2027-01-08T17:10:00+08:00");
+    assert_eq!(deferral["review_budget"]["max_reviews"], 4);
+    for key in ["max_cost_micro", "per_review_micro", "wait_per_hour_micro"] {
+        assert!(deferral["review_budget"][key].get("unknown").is_some(), "{key} stays unknown, never 0");
+    }
 }

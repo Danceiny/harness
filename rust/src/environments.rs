@@ -544,7 +544,7 @@ fn address(remote: &str, directory: &str, context: &Context) -> String {
     context.git(directory, &["remote", "get-url", "--push", remote])
 }
 
-fn rehearsed_push(segment: &Segment) -> bool {
+pub(crate) fn rehearsed_push(segment: &Segment) -> bool {
     git_command(segment)
         .args
         .iter()

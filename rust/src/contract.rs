@@ -4,7 +4,7 @@
 //! to the project's gates can edit it. This engineer therefore remembers the
 //! contract it last accepted for each checkout, and a change that *weakens* it — a
 //! different verification command, a Definition-of-Done item switched off, a
-//! project check or tripwire removed or rewritten — is not in force until the human
+//! project check or tripwire removed or rewritten, an operation's approval dropped — is not in force until the human
 //! says yes. The question is an ordinary authorization request (scenario
 //! `owner-decision`): `approve R-…` in the chat, `harness auth approve R-…`
 //! or `harness init --accept` in a terminal. Changes that only add or tighten
@@ -17,13 +17,14 @@
 //! LayerFS Workspace that cannot be named has no place to compare with, so its first contract
 //! is a question too. A project file that cannot be read changes nothing — the accepted
 //! contract stays in force until the file is repaired.
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
 use serde_json::{Map, Value};
 
 use crate::bail;
-use crate::config::{self, ProjectConfig};
+use crate::config::{self, Approval, ProjectConfig};
 use crate::journal;
 use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
@@ -31,7 +32,7 @@ use crate::util::{self, HarnessError, Result};
 /// The contract terms as plain, comparable JSON: verify, disable, items, rules —
 /// keys sorted, the way the Python oracle stores and compares them — and `core`, the
 /// paths whose dependencies are the human's to decide (H7), which the Python does not have
-/// and ignores.
+/// and ignores. `tools`, the approvals the project's operations need, is there only when one needs any.
 pub type Terms = Value;
 
 pub const SCENARIO: &str = "owner-decision";
@@ -48,6 +49,7 @@ fn empty_terms() -> Map<String, Value> {
     terms.insert("rules".to_string(), Value::Object(Map::new()));
     terms.insert("core".to_string(), empty_core());
     terms.insert("parts".to_string(), Value::Array(Vec::new()));
+    terms.insert("risk".to_string(), serde_json::json!(config::RiskConfig::default()));
     terms
 }
 
@@ -153,6 +155,28 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     // Unusable parts are no parts: the whole gate runs.
     let parts = config.gates.parts().unwrap_or_default();
     terms.insert("parts".to_string(), serde_json::json!(parts));
+    // Left out when no operation asks: such a contract reads as it did before these were kept, and a
+    // question already open or refused about it stays the same question.
+    let tools: Map<String, Value> = config
+        .tools
+        .iter()
+        .filter_map(|(name, tool)| Some((name.clone(), serde_json::json!([tool.approval(name)?]))))
+        .collect();
+    if !tools.is_empty() {
+        terms.insert("tools".to_string(), Value::Object(tools));
+    }
+    // Left out when none is declared, for the same reason.
+    if !config.owners.areas.is_empty() {
+        terms.insert("owners".to_string(), serde_json::json!(config.owners.areas));
+    }
+    let risk = config::RiskConfig {
+        low: config.risk.low.neat(),
+        high: config.risk.high.neat(),
+    };
+    terms.insert("risk".to_string(), serde_json::json!(risk));
+    if config.audit.on {
+        terms.insert("audit".to_string(), Value::Bool(true));
+    }
     sort_keys(Value::Object(terms))
 }
 
@@ -444,6 +468,30 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             told.join("; ")
         ));
     }
+    // Low-risk paths leave the gate out, so any new or rewritten set is asked about; high-risk ones
+    // add to it, so what is taken away is.
+    let (was, is) = (risk_of(old), risk_of(new));
+    if !old_verify.is_empty() && !is.low.run.is_empty() && is.low != was.low {
+        out.push(format!(
+            "a change to only {} is verified by `{}` instead of the gate",
+            is.low.path.join(", "),
+            is.low.run.join("`, `")
+        ));
+    }
+    for command in was.high.run.iter().filter(|command| !is.high.run.contains(command)) {
+        out.push(format!("high-risk check `{command}` removed"));
+    }
+    for path in was.high.path.iter().filter(|path| !path.starts_with('!') && !is.high.path.contains(path)) {
+        out.push(format!("high-risk path `{path}` removed"));
+    }
+    if !was.high.path.is_empty() {
+        for path in is.high.path.iter().filter(|path| path.starts_with('!') && !was.high.path.contains(path)) {
+            out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
+        }
+    }
+    if audit_of(old) && !audit_of(new) {
+        out.push("the audit of what ran without a question switched off".to_string());
+    }
     for name in new
         .get("disable")
         .and_then(Value::as_array)
@@ -479,7 +527,8 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             ));
             continue;
         };
-        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about.
+        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about,
+        // what it must run on and how that is read included.
         let was_live = item.get("live").and_then(Value::as_bool).unwrap_or(false);
         let is_live = now.get("live").and_then(Value::as_bool).unwrap_or(false);
         if was_live && !is_live {
@@ -490,7 +539,14 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         }
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
-        if !same_option(was, is) {
+        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
+            out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
+        // The samples are what shows that a rule catches anything.
+        let proof = ["path", "bad", "good"].iter().all(|key| item.get(key) == now.get(key) || item.get(key).is_none());
+        if same_option(was, is) && !proof {
+            out.push(format!("the path or the samples of project check `{ident}` changed"));
+        } else if !same_option(was, is) {
             out.push(format!(
                 "project check `{}` changed (`{}` -> `{}`)",
                 ident,
@@ -518,6 +574,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             out.push(format!("project tripwire `{}` changed", ident));
         }
     }
+    // Whether two globs are narrower or wider cannot be told either.
+    for area in owners_of(old) {
+        if !owners_of(new).contains(&area) {
+            out.push(format!("owner area of `{}` ({}) removed or changed", area.owner, area.path.join(", ")));
+        }
+    }
     // What a core path may depend on is the human's decision: a path or a pattern taken away
     // takes the question away with it.
     for (key, what) in [("paths", "core path"), ("patterns", "core dependency pattern")] {
@@ -535,11 +597,70 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             }
         }
     }
+    // The whole operation gone counts too: it could come back, or under another name, without asking.
+    let now = approvals_of(new);
+    for (name, needed) in approvals_of(old) {
+        for approval in needed {
+            if !now.get(&name).is_some_and(|kept| kept.contains(&approval)) {
+                out.push(format!(
+                    "operation `{}` no longer needs approval ({} / {})",
+                    name, approval.scenario, approval.scope
+                ));
+            }
+        }
+    }
     out
+}
+
+/// The approvals each operation of the project needs, by its name.
+fn approvals_of(terms: &Value) -> BTreeMap<String, Vec<Approval>> {
+    terms
+        .get("tools")
+        .and_then(|tools| serde_json::from_value(tools.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// The approvals in force for the project's operations: what the file asks for, and what it asked for
+/// when it was accepted, until the human lets that go.
+pub fn operation_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>> {
+    approvals_of(&in_force(project))
+}
+
+fn owners_of(terms: &Value) -> Vec<config::OwnerArea> {
+    let areas = terms.get("owners").cloned().unwrap_or_default();
+    serde_json::from_value(areas).unwrap_or_default()
+}
+
+/// Who owns what, as the human accepted it.
+pub fn owners(terms: &Value) -> config::OwnersConfig {
+    config::OwnersConfig { areas: owners_of(terms) }
 }
 
 fn parts_of(terms: &Value) -> Vec<Value> {
     terms.get("parts").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// Absent in a record means off: most projects never switch it on.
+fn audit_of(terms: &Value) -> bool {
+    terms.get("audit") == Some(&Value::Bool(true))
+}
+
+fn risk_of(terms: &Value) -> config::RiskConfig {
+    terms
+        .get("risk")
+        .and_then(|risk| serde_json::from_value(risk.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// Whether the project writes down what ran without a question, as accepted.
+pub fn audited(project: &Project) -> bool {
+    audit_of(&in_force(project))
+}
+
+/// The low and high risk levels, as accepted.
+pub fn risk(project: &Project) -> (config::RiskLevel, config::RiskLevel) {
+    let risk = risk_of(&in_force(project));
+    (risk.low, risk.high)
 }
 
 /// The parts the gate `command` may be verified by, as accepted. Empty when another command is the
@@ -649,6 +770,49 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     let (was, is) = (parts_of(old), parts_of(new));
     let parts = if old_verify.is_empty() || is.is_empty() { is } else { was };
     put(&mut terms, "parts", Value::Array(parts));
+    let mut tools = approvals_of(old);
+    for (name, needed) in approvals_of(new) {
+        let kept = tools.entry(name).or_default();
+        for approval in needed {
+            if !kept.contains(&approval) {
+                kept.push(approval);
+            }
+        }
+    }
+    if !tools.is_empty() {
+        put(&mut terms, "tools", serde_json::json!(tools));
+    }
+    let mut areas = owners_of(old);
+    for area in owners_of(new) {
+        if !areas.contains(&area) {
+            areas.push(area);
+        }
+    }
+    if !areas.is_empty() {
+        put(&mut terms, "owners", serde_json::json!(areas));
+    }
+    let (was, is) = (risk_of(old), risk_of(new));
+    let mut high = was.high.clone();
+    if high.run.is_empty() {
+        high = is.high;
+    } else {
+        // A `!` the file adds takes something away, so it waits for the human with the rest.
+        for path in is.high.path.iter().filter(|path| !path.starts_with('!')) {
+            if !high.path.contains(path) {
+                high.path.push(path.clone());
+            }
+        }
+        for command in is.high.run {
+            if !high.run.contains(&command) {
+                high.run.push(command);
+            }
+        }
+    }
+    let low = if old_verify.is_empty() || is.low.run.is_empty() { is.low } else { was.low };
+    put(&mut terms, "risk", serde_json::json!(config::RiskConfig { low, high }));
+    if audit_of(old) || audit_of(new) {
+        put(&mut terms, "audit", Value::Bool(true));
+    }
     Value::Object(terms)
 }
 
@@ -1145,6 +1309,34 @@ mod tests {
     }
 
     #[test]
+    fn owner_areas_and_the_samples_of_a_rule_are_part_of_the_contract() {
+        let _home = Home::new("contract-owners-");
+        let (_dir, repo) = repo_dir("contract-owners-");
+        let project = project_with(&repo, "true");
+        let bare = std::fs::read_to_string(project.config_path()).unwrap();
+        let write = |areas: &[(&str, &str)], bad: &str| {
+            let areas: String =
+                areas.iter().map(|(owner, path)| format!("[[owners.area]]\nowner = \"{owner}\"\npath = \"{path}\"\n")).collect();
+            let rule = format!("[[dod.item]]\nid = \"r\"\nrun = \"x {{path}}\"\npath = \"src\"\nbad = \"{bad}\"\ngood = \"g\"\n");
+            std::fs::write(project.config_path(), format!("{bare}\n{areas}{rule}")).unwrap();
+            Project::new(&repo)
+        };
+        let both = [("payments", "payments/**"), ("platform", "infra/**")];
+        review(&project, "", "").unwrap();
+        // Adding is nobody's question.
+        assert_eq!(state_of(&review(&write(&both[..1], "b"), "", "").unwrap()), "ok");
+        assert_eq!(state_of(&review(&write(&both, "b"), "", "").unwrap()), "ok");
+        let (moved, gone) = ([both[0], ("platform", "ops/**")], &both[..1]);
+        for (areas, bad, told) in [(&moved[..], "b", "platform"), (gone, "b", "platform"), (&both[..], "c", "samples of project check `r` changed")] {
+            let now = write(areas, bad);
+            assert!(dispute(&now).join(";").contains(told), "{:?}", dispute(&now));
+            let kept = owners(&in_force(&now)).areas;
+            assert!(kept.iter().any(|area| area.path == ["infra/**"]), "the accepted area still holds");
+        }
+        assert_eq!(state_of(&review(&write(gone, "b"), "", "").unwrap()), "pending");
+    }
+
+    #[test]
     fn three_approved_changes_do_not_make_weakening_automatic() {
         let _home = Home::new("contract-three-");
         let (_dir, repo) = repo_dir("contract-three-");
@@ -1623,6 +1815,27 @@ mod tests {
     }
 
     #[test]
+    fn what_a_project_check_must_run_on_is_held_like_its_command() {
+        let old = serde_json::json!({
+            "verify": "make test",
+            "items": {"hil": {"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"}}},
+        });
+        for changed in [
+            serde_json::json!({"id": "hil", "run": "make hil"}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+        ] {
+            let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
+            assert_eq!(
+                weakenings(&old, &new),
+                vec!["project check `hil` changed what it must run on, or how that is read".to_string()],
+                "{changed}"
+            );
+        }
+        assert_eq!(weakenings(&old, &old), Vec::<String>::new());
+    }
+
+    #[test]
     fn in_force_blends_the_file_with_what_was_accepted() {
         let _home = Home::new("contract-blend-");
         let (_dir, repo) = repo_dir("contract-blend-");
@@ -1658,6 +1871,51 @@ mod tests {
                 .is_some(),
             "the accepted tripwire is still demanded"
         );
+    }
+
+    #[test]
+    fn an_operation_that_stops_asking_is_a_weakening_and_keeps_asking() {
+        let _home = Home::new("contract-tools-");
+        let (_dir, repo) = repo_dir("contract-tools-");
+        let base = "[project]\nid = \"demo\"\n\n[tools.wipe]\nrun = \"echo wiping\"\n";
+        let asks = format!("{base}scenario = \"data-loss\"\nscope = \"cache\"\n");
+        let path = repo.join(".harness/project.toml");
+        let now = |text: &str| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+            Project::new(&repo)
+        };
+        // Accepted without an approval, as a contract from before these were kept reads: asking for one
+        // is a tightening.
+        assert_eq!(state_of(&review(&now(base), "", "").unwrap()), "ok");
+        assert!(record_on_disk(&repo)["contract"].get("tools").is_none());
+        assert_eq!(state_of(&review(&now(&asks), "", "").unwrap()), "ok");
+        let accepted = |project: &Project| operation_approvals(project)["wipe"].clone();
+        let cache = accepted(&now(&asks));
+        assert_eq!(cache.len(), 1);
+        // Another command is no weakening: the human reads the command each time.
+        let project = now(&asks.replace("wiping", "gone"));
+        assert_eq!(dispute(&project), Vec::<String>::new());
+        for loosened in [
+            base.to_string(),
+            "[project]\nid = \"demo\"\n".to_string(),
+            base.replace("tools.wipe", "tools.wipe2"),
+            asks.replace("data-loss", "shared-change"),
+            asks.replace("\"cache\"", "\"scratch\""),
+        ] {
+            let project = now(&loosened);
+            assert_eq!(
+                dispute(&project),
+                ["operation `wipe` no longer needs approval (data-loss / cache)"],
+                "{loosened}"
+            );
+            assert_eq!(state_of(&review(&project, "", "").unwrap()), "pending");
+            assert!(accepted(&project).contains(&cache[0]), "{loosened}");
+        }
+        // The human lets it go.
+        let project = now(base);
+        accept(&project, "test").unwrap();
+        assert!(operation_approvals(&project).is_empty());
     }
 
     #[test]

@@ -8,6 +8,8 @@ accept; `harness doctor` shows what each tier resolves to.
 
 | File | What it shows |
 |---|---|
+| [`architecture`](architecture) | Two architecture rules, one for layers and one for who writes a table, each with a sample that breaks it and one that keeps it |
+| [`incident`](incident) | A real incident of this repository, replayed: the records, the timeline, one refuted and one confirmed hypothesis |
 | [`project-monorepo.toml`](project-monorepo.toml) | A project contract for a repository with a backend and a frontend: the testing ladder as Definition-of-Done items that apply only to the paths they cover, operations behind `harness x`, and project tripwires |
 | [`engineer-backend.toml`](engineer-backend.toml) | A backend engineer: flagship for design and review, a fast tier for execution |
 | [`engineer-sre.toml`](engineer-sre.toml) | A second engineer with a different role, stricter authorization and a longer evidence retention — two homes, two engineers |

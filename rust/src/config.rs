@@ -38,6 +38,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "archive",
     "retention",
     "resources",
+    "lanes",
     "auth",
     "stop",
     "memory",
@@ -50,8 +51,8 @@ const ENGINEER_TABLES: &[&str] = &[
     "profiles",
 ];
 const PROJECT_TABLES: &[&str] = &[
-    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority", "delivery",
+    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks",
+    "org", "packs", "owners", "priority", "delivery", "risk", "lanes", "secrets", "audit",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -94,6 +95,8 @@ pub struct Identity {
     pub name: String,
     /// backend, frontend, fullstack, sre, qa, data, mobile, architect … any role you can name
     pub role: String,
+    /// One of `position::POSITIONS`, or empty: which basics are asked earlier, and who reads reports.
+    pub works_as: String,
     /// What this engineer is strongest at.
     pub focus: Vec<String>,
     /// Display shorthand (e.g. `P5`); structured grade lives in [`IdentityLevel`] / profiles.
@@ -113,6 +116,7 @@ impl Default for Identity {
             id: String::new(),
             name: String::new(),
             role: "fullstack".to_string(),
+            works_as: String::new(),
             focus: Vec::new(),
             level: String::new(),
             grade: IdentityLevel::default(),
@@ -256,6 +260,22 @@ impl Default for Retention {
     }
 }
 
+/// Tasks worked on in the background, each in its own worktree ([`crate::lanes`]).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Lanes {
+    /// How many work at once on this machine; 0 goes by the time mode of the task.
+    pub most: usize,
+    /// Let Orca make the worktree and show the lane, when the front session runs in Orca.
+    pub orca: bool,
+}
+
+impl Default for Lanes {
+    fn default() -> Self {
+        Self { most: 0, orca: true }
+    }
+}
+
 /// What sessions leave behind, and when the machine is short of something ([`crate::reclaim`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -279,11 +299,13 @@ impl Default for Resources {
 #[serde(default)]
 pub struct UpdateConfig {
     pub auto: bool,
+    /// Engineers on other machines (`@ada`) who try a release first: this machine waits for their word.
+    pub after: String,
 }
 
 impl Default for UpdateConfig {
     fn default() -> Self {
-        Self { auto: true }
+        Self { auto: true, after: String::new() }
     }
 }
 
@@ -501,7 +523,7 @@ pub struct BriefConfig {
 impl Default for BriefConfig {
     fn default() -> Self {
         Self {
-            max_chars: 2000,
+            max_chars: crate::brief::DEFAULT_MAX_CHARS as i64,
             mode: "default".to_string(),
         }
     }
@@ -549,6 +571,7 @@ pub struct EngineerConfig {
     pub task_recall: TaskRecallConfig,
     pub update: UpdateConfig,
     pub resources: Resources,
+    pub lanes: Lanes,
     /// Channel grades by domain × stack (P5–P9 profiles).
     #[serde(default)]
     pub profiles: Vec<GradeProfile>,
@@ -625,6 +648,7 @@ impl Default for EngineerConfig {
             environments: Environments::default(),
             update: UpdateConfig::default(),
             resources: Resources::default(),
+            lanes: Lanes::default(),
             stop: StopConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty
@@ -716,9 +740,7 @@ pub struct GatePart {
 
 impl GatePart {
     pub fn covers(&self, path: &str) -> bool {
-        let matches = |pattern: &str| util::glob_match(path, pattern);
-        self.reads.iter().any(|glob| !glob.starts_with('!') && matches(glob))
-            && !self.reads.iter().any(|glob| glob.strip_prefix('!').is_some_and(matches))
+        covers(&self.reads, path)
     }
 }
 
@@ -767,7 +789,14 @@ pub struct ProjectItem {
     /// Limits the item to changes that touch matching paths; empty is every task.
     #[serde(rename = "when")]
     pub when: Vec<String>,
+    /// What the run must be about, `hw` → `B` (#236). The check is not started on anything else.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub on: BTreeMap<String, String>,
+    /// For each key of `on`, the command that prints what the run is about now.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub read: BTreeMap<String, String>,
     /// A live check: never cached, never remembered, never joined in flight — it always runs.
+    #[serde(default)]
     pub live: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -780,6 +809,8 @@ impl Default for ProjectItem {
             text: String::new(),
             run: String::new(),
             when: Vec::new(),
+            on: BTreeMap::new(),
+            read: BTreeMap::new(),
             live: false,
             rest: Map::new(),
         }
@@ -825,6 +856,30 @@ impl Default for Tool {
             scope: String::new(),
             rest: Map::new(),
         }
+    }
+}
+
+/// A yes an operation needs before it runs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Approval {
+    pub scenario: String,
+    /// The operation's name when the file gives none.
+    pub scope: String,
+}
+
+impl Approval {
+    pub fn new(name: &str, scenario: &str, scope: &str) -> Option<Approval> {
+        (!scenario.is_empty()).then(|| Approval {
+            scenario: scenario.to_string(),
+            scope: if scope.is_empty() { name } else { scope }.to_string(),
+        })
+    }
+}
+
+impl Tool {
+    /// The approval this entry asks for, when it asks for one.
+    pub fn approval(&self, name: &str) -> Option<Approval> {
+        Approval::new(name, &self.scenario, &self.scope)
     }
 }
 
@@ -951,6 +1006,48 @@ impl Default for OrgConfig {
     }
 }
 
+/// `[risk.low]` and `[risk.high]`: the checks a change owes by what it touches (M2).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RiskConfig {
+    pub low: RiskLevel,
+    pub high: RiskLevel,
+}
+
+/// One risk level: the paths that put a change there, and the commands it owes. A level without
+/// both is not declared.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RiskLevel {
+    /// Globs against a file's path from the repository's root; `!` in front leaves files out again.
+    #[serde(deserialize_with = "crate::rules::one_or_many::deserialize")]
+    pub path: Vec<String>,
+    #[serde(deserialize_with = "crate::rules::one_or_many::deserialize")]
+    pub run: Vec<String>,
+}
+
+impl RiskLevel {
+    pub fn covers(&self, path: &str) -> bool {
+        covers(&self.path, path)
+    }
+
+    /// As it is compared and used: trimmed, no blanks; nothing at all when half of it is missing.
+    pub fn neat(&self) -> Self {
+        let neat = |values: &[String]| -> Vec<String> {
+            values.iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect()
+        };
+        let level = Self { path: neat(&self.path), run: neat(&self.run) };
+        if level.path.is_empty() || level.run.is_empty() { Self::default() } else { level }
+    }
+}
+
+/// Whether one of `globs` matches `path` and none with a `!` in front does.
+fn covers(globs: &[String], path: &str) -> bool {
+    let matches = |pattern: &str| util::glob_match(path, pattern);
+    globs.iter().any(|glob| !glob.starts_with('!') && matches(glob))
+        && !globs.iter().any(|glob| glob.strip_prefix('!').is_some_and(matches))
+}
+
 /// The project's precedence classes for task severity (`[priority] ladder`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -1063,6 +1160,76 @@ pub struct ProjectConfig {
     pub owners: OwnersConfig,
     #[serde(default)]
     pub priority: PriorityConfig,
+    pub risk: RiskConfig,
+    #[serde(default, skip_serializing_if = "LanesConfig::unset")]
+    pub lanes: LanesConfig,
+    #[serde(default, skip_serializing_if = "SecretsConfig::unset")]
+    pub secrets: SecretsConfig,
+    #[serde(default, skip_serializing_if = "AuditConfig::unset")]
+    pub audit: AuditConfig,
+}
+
+/// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuditConfig {
+    pub on: bool,
+    pub days: i64,
+    pub megabytes: i64,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            days: 30,
+            megabytes: 5,
+        }
+    }
+}
+
+impl AuditConfig {
+    fn unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `[secrets]`: the project's baseline for what a yes to a credential is good for (`harness secret run`). The
+/// human sees the terms in every request, and changes them there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SecretsConfig {
+    /// `once`, `task`, `today`, a duration or a time.
+    #[serde(rename = "for")]
+    pub lasts: String,
+    /// `one` or `any` command of the task.
+    pub commands: String,
+}
+
+impl Default for SecretsConfig {
+    fn default() -> Self {
+        Self { lasts: "task".to_string(), commands: "one".to_string() }
+    }
+}
+
+impl SecretsConfig {
+    fn unset(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// `[lanes]` of a project: its own baseline for work in the background ([`crate::lanes`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LanesConfig {
+    /// Fewer at once than the time mode or the engineer allows; 0 states nothing.
+    pub limit: i64,
+}
+
+impl LanesConfig {
+    fn unset(&self) -> bool {
+        self.limit == 0
+    }
 }
 
 impl Default for ProjectConfig {
@@ -1084,6 +1251,10 @@ impl Default for ProjectConfig {
             packs: PacksConfig::default(),
             owners: OwnersConfig::default(),
             priority: PriorityConfig::default(),
+            risk: RiskConfig::default(),
+            lanes: LanesConfig::default(),
+            secrets: SecretsConfig::default(),
+            audit: AuditConfig::default(),
         }
     }
 }
@@ -1298,21 +1469,7 @@ fn login_name() -> String {
 }
 
 fn hostname() -> String {
-    let mut buffer = [0u8; 256];
-    // SAFETY: the buffer is writable for its whole length, and gethostname terminates what it writes.
-    let code = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if code != 0 {
-        return String::new();
-    }
-    let end = buffer
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..end])
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .to_string()
+    crate::machine::host_name()
 }
 
 /// `<repo>/.harness/project.toml` of one project, with every default filled in.
@@ -1468,6 +1625,8 @@ pub fn engineer_toml(identity: &Identity) -> String {
         format!("name = {}", value(&identity.name)),
         "# backend, frontend, fullstack, sre, qa, data, mobile, architect ... any role you can name".to_string(),
         format!("role = {}", value(if identity.role.is_empty() { "fullstack" } else { &identity.role })),
+        "# founder, ic, owner, lead, field, cio or device: `harness engineer as` says what each changes".to_string(),
+        format!("works_as = {}", value(&identity.works_as)),
         "# what this engineer is strongest at".to_string(),
         format!("focus = {}", focus),
         "# language for reports to people; empty follows the person".to_string(),

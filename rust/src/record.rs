@@ -260,6 +260,7 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
     if !waived_by_class.is_empty() {
         fields.push(("waived", json!(waived_by_class)));
     }
+    fields.extend(crate::track::at_close(project, task));
     journal::log("closure", Some(project), fields)
 }
 
@@ -1203,6 +1204,7 @@ mod tests {
             },
         ];
         task.result = Some(tasks::CloseResult {
+            files: Vec::new(),
             head: "deadbeef".to_string(),
             at: "2026-12-20T10:00:00Z".to_string(),
             items: Vec::new(),
@@ -1263,6 +1265,8 @@ mod tests {
         assert_eq!(line["auth"]["denials"], 0);
         assert_eq!(line["signals"]["hand-fix"], 0);
         assert_eq!(line["signals"]["claim"], 0);
+        assert_eq!(line["harness"], crate::VERSION);
+        assert_eq!(line["knows"]["lessons"], 0);
 
         // It is in the journal and read back as a closure.
         let read = closures();
@@ -1301,6 +1305,7 @@ mod tests {
             ..Task::default()
         };
         task.result = Some(tasks::CloseResult {
+            files: Vec::new(),
             head: "feed".to_string(),
             at: "2026-12-20T10:00:00Z".to_string(),
             items: Vec::new(),
@@ -1321,6 +1326,7 @@ mod tests {
             root: project.root.to_string_lossy().into_owned(),
             state: "done".to_string(),
             result: Some(tasks::CloseResult {
+                files: Vec::new(),
                 head: "aa".to_string(),
                 at: "2026-12-15T10:00:00Z".to_string(),
                 items: Vec::new(),
@@ -1383,6 +1389,7 @@ mod tests {
             root: project.root.to_string_lossy().into_owned(),
             state: "done".to_string(),
             result: Some(tasks::CloseResult {
+                files: Vec::new(),
                 head: "aa".to_string(),
                 at: "2026-12-16T10:00:00Z".to_string(),
                 items: Vec::new(),

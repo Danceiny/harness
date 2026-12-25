@@ -159,6 +159,15 @@ pub struct Task {
     /// somebody did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checks_review: Option<crate::loosened::Looked>,
+    /// The parent's acceptance items this part carries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<String>,
+    /// Tasks that have to be done first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// Somebody else read the change itself, as it stood then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub change_review: Option<crate::loosened::Looked>,
     /// The task's class on the project's priority ladder (`[priority] ladder` in
     /// `.harness/project.toml`; the default is `incident > exposure > gate > hygiene`). Empty means
     /// not stated, and is kept out of the record so older records stay byte for byte as they were.
@@ -168,6 +177,20 @@ pub struct Task {
     /// impact, a failing check. Required for every class but the ladder's lowest (`hygiene`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub severity_evidence: String,
+    /// Why the task cannot wait, and why it matters, in the words of whoever set it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why_urgent: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why_important: String,
+    /// `now` when the damage is under way, `possible` when it is only a risk; empty when not stated.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub harm: String,
+    /// The human's word that this change's high-risk checks need not run ([`crate::risk`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk_waiver: Option<crate::risk::Waiver>,
+    /// How deep this task is verified when somebody moved it off the project's levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depth: Option<crate::risk::Depth>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -356,9 +379,17 @@ impl Default for Task {
             layer: String::new(),
             session: String::new(),
             checks_review: None,
+            change_review: None,
+            carries: Vec::new(),
+            needs: Vec::new(),
             escalation: None,
             severity: String::new(),
             severity_evidence: String::new(),
+            why_urgent: String::new(),
+            why_important: String::new(),
+            harm: String::new(),
+            risk_waiver: None,
+            depth: None,
             rest: Map::new(),
             loaded: None,
         }
@@ -442,6 +473,10 @@ pub struct Item {
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub waive_because: String,
+    /// What the run that attests it must have been about, `hw` → `B` (#236): a run about anything
+    /// else, or about nothing named, does not attest it. Omitted when empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub on: BTreeMap<String, String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -462,6 +497,7 @@ impl Default for Item {
             waived_until: String::new(),
             waive_compensate: String::new(),
             waive_because: String::new(),
+            on: BTreeMap::new(),
             rest: Map::new(),
         }
     }
@@ -556,6 +592,9 @@ pub struct CloseResult {
     pub head: String,
     pub at: String,
     pub items: Vec<ClosedItem>,
+    /// The files it changed, so that a later defect in them leads back here.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -566,6 +605,7 @@ impl Default for CloseResult {
             head: String::new(),
             at: String::new(),
             items: Vec::new(),
+            files: Vec::new(),
             rest: Map::new(),
         }
     }
@@ -1343,6 +1383,26 @@ fn clear_focus_for(task: &Task) -> Result<()> {
     Ok(())
 }
 
+/// Give the task to the checkout at `root`, waiting to be taken up there and in hand nowhere else.
+pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
+    let mut task = load(&task.id)?;
+    clear_focus_for(&task)?;
+    if util::realpath(Path::new(&task.root)) != util::realpath(root) {
+        task.root = root.to_string_lossy().into_owned();
+        task.branch = util::git_branch(root);
+        if task.started.is_none() {
+            // Nothing was done yet: what counts as changed starts here.
+            task.base = util::git_head(root);
+            task.baselines = baselines(root);
+        }
+    }
+    task.session = String::new();
+    if task.state == "active" {
+        return set_state(&mut task, "paused", "handed to a lane", None);
+    }
+    save(&mut task)
+}
+
 /// A task by id, by a unique fragment of its id or title, or the focus task.
 pub fn resolve(reference: &str) -> Result<Task> {
     if reference.is_empty() {
@@ -1414,6 +1474,68 @@ pub fn priority(task: &Task, moment: Option<DateTime<Utc>>) -> &'static str {
         (true, false) => "P2",
         (false, false) => "P3",
     }
+}
+
+/// Why the task is as urgent as it is: what was said, else its deadline.
+pub fn urgency_reason(task: &Task, moment: Option<DateTime<Utc>>) -> String {
+    if !task.why_urgent.is_empty() {
+        task.why_urgent.clone()
+    } else if task.urgent.is_none() && is_urgent(task, moment) {
+        "it is due within 24h".to_string()
+    } else if !task.why_important.is_empty() {
+        task.why_important.clone()
+    } else {
+        "somebody set it so".to_string()
+    }
+}
+
+/// The reasons behind the priority, for whoever reads it; what was claimed without one is named.
+/// Not urgent and not important need no reason: they are what is left.
+pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
+    let mut parts = Vec::new();
+    let mut missing = Vec::new();
+    match task.harm.as_str() {
+        "now" => parts.push("harm under way".to_string()),
+        "possible" => parts.push("harm possible, not under way".to_string()),
+        _ => {}
+    }
+    if is_urgent(task, moment) {
+        if !task.why_urgent.is_empty() {
+            parts.push(format!("urgent: {}", task.why_urgent));
+        } else if task.urgent == Some(true) {
+            missing.push("urgent");
+        }
+    }
+    if task.important {
+        if !task.why_important.is_empty() {
+            parts.push(format!("important: {}", task.why_important));
+        } else if task.severity_evidence.is_empty() {
+            missing.push("important");
+        }
+    }
+    if !missing.is_empty() {
+        parts.push(format!("no reason given for {}", missing.join(" or ")));
+    }
+    parts.join("; ")
+}
+
+/// Check a stated harm: `now`, `possible`, or empty (`none`). Harm that is under way is a fact, so it
+/// comes with one: why the task cannot wait, or the evidence of its severity.
+pub fn normalize_harm(raw: &str, facts: &[&str]) -> Result<String> {
+    let harm = raw.trim().to_lowercase();
+    match harm.as_str() {
+        "" | "none" => Ok(String::new()),
+        "possible" => Ok(harm),
+        "now" if facts.iter().any(|fact| !fact.trim().is_empty()) => Ok(harm),
+        "now" => bail!("harm under way needs a fact: pass --why-urgent \"<what is failing or being lost now>\""),
+        _ => bail!("unknown harm `{}`: use now, possible or none", raw.trim()),
+    }
+}
+
+/// Whether damage is under way: stated as such, or the task is in the ladder's highest class
+/// (`incident` by default), which means the same.
+pub fn harm_under_way(task: &Task, ladder: &[String]) -> bool {
+    task.harm == "now" || (ladder.len() > 1 && !task.severity.is_empty() && severity_rank(&task.severity, ladder) == 0)
 }
 
 /// The precedence ladder in force for a project: `[priority] ladder` from `.harness/project.toml`
@@ -1820,6 +1942,25 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
     Ok(task)
 }
 
+/// A task that owns something left for later: it closes when the marker that names it is gone from the code.
+pub fn debt(from: &Task, what: &str, cost: &str, when: &str) -> Result<Task> {
+    let what = util::one_line(what, 140);
+    let cost = util::one_line(cost, 240);
+    if what.is_empty() || cost.is_empty() {
+        bail!("say what is left and what it costs meanwhile: `harness task debt \"retry is a fixed sleep\" --cost \"slow under load\" --in 30d`");
+    }
+    let title = format!("{}{}", crate::fundamentals::DEBT, what);
+    let mut task = create(
+        Path::new(&from.root), Some(Path::new(&from.root)), &title, &cost, when, Some(false), true,
+        &[&what], &[], &[], Some(false),
+    )?;
+    let check = format!("! git grep -qF {}", task.id);
+    add_item(&mut task, "Its marker is gone from the code", &check, &[])?;
+    save(&mut task)?;
+    relate(&mut task, &from.id)?;
+    Ok(task)
+}
+
 /// Ordered task ids whose conclusions and inquiry archives feed an inquire prefix.
 pub fn inquiry_context_ids(parent: &Task, extra: &[&str]) -> Result<Vec<String>> {
     let mut ids = Vec::new();
@@ -2006,8 +2147,16 @@ fn spawn_lineage(
         },
         escalation: None,
         checks_review: None,
+        change_review: None,
+        carries: Vec::new(),
+        needs: Vec::new(),
         severity: String::new(),
         severity_evidence: String::new(),
+        why_urgent: String::new(),
+        why_important: String::new(),
+        harm: String::new(),
+        risk_waiver: None,
+        depth: None,
         rest: Map::new(),
         loaded: None,
     };
@@ -2167,7 +2316,7 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
     Ok(())
 }
 
-/// Severity class first (a higher class outranks a lower one whatever the quadrant — an `incident`
+/// Harm under way first ([`harm_under_way`]), then severity class (a higher class outranks a lower one whatever the quadrant — an `incident`
 /// P1 sorts before a `hygiene` P0; a task that states no severity sits with the ladder's lowest
 /// class, so a board where no task states a severity sorts exactly as it did before severities
 /// existed), then priority, then deadline (none last), then age — and the id last, so that two
@@ -2176,7 +2325,7 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
 pub fn sort_key(
     task: &Task,
     moment: Option<DateTime<Utc>>,
-) -> (usize, String, DateTime<Utc>, String, String) {
+) -> (bool, usize, String, DateTime<Utc>, String, String) {
     let ladder = ladder_of(task);
     sort_key_in(task, moment, &ladder)
 }
@@ -2187,9 +2336,10 @@ pub fn sort_key_in(
     task: &Task,
     moment: Option<DateTime<Utc>>,
     ladder: &[String],
-) -> (usize, String, DateTime<Utc>, String, String) {
+) -> (bool, usize, String, DateTime<Utc>, String, String) {
     let rank = severity_rank(&task.severity, ladder);
     (
+        !harm_under_way(task, ladder),
         rank,
         priority(task, moment).to_string(),
         deadline_of(task).unwrap_or(DateTime::<Utc>::MAX_UTC),
@@ -2204,7 +2354,7 @@ pub fn sort_key_cached(
     task: &Task,
     moment: Option<DateTime<Utc>>,
     ladders: &mut std::collections::HashMap<String, Vec<String>>,
-) -> (usize, String, DateTime<Utc>, String, String) {
+) -> (bool, usize, String, DateTime<Utc>, String, String) {
     let ladder = ladders
         .entry(task.root.clone())
         .or_insert_with(|| ladder_of(task));
@@ -2213,7 +2363,19 @@ pub fn sort_key_cached(
 
 // --- lifecycle -------------------------------------------------------------------------------------------
 
-fn me() -> Result<String> {
+/// The closed task that shows something was used before it is passed on.
+pub fn closed_with(task: &str, what: &str) -> Result<Task> {
+    if task.is_empty() {
+        bail!("name a closed task it was used on: `--task T-…`. {what} nobody has used yet is not ready to pass on");
+    }
+    let used = resolve(task)?;
+    if used.state != "done" {
+        bail!("{} is {}: name a task that was closed with it", used.id, used.state);
+    }
+    Ok(used)
+}
+
+pub fn me() -> Result<String> {
     Ok(config::load_engineer()?.engineer.id)
 }
 
@@ -2336,8 +2498,16 @@ pub fn create(
         },
         escalation: None,
         checks_review: None,
+        change_review: None,
+        carries: Vec::new(),
+        needs: Vec::new(),
         severity: String::new(),
         severity_evidence: String::new(),
+        why_urgent: String::new(),
+        why_important: String::new(),
+        harm: String::new(),
+        risk_waiver: None,
+        depth: None,
         rest: Map::new(),
         loaded: None,
     };
@@ -2435,6 +2605,7 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         waived_until: String::new(),
         waive_compensate: String::new(),
         waive_because: String::new(),
+        on: BTreeMap::new(),
         rest: Map::new(),
     };
     task.dod.push(item.clone());
@@ -2442,7 +2613,30 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
 }
 
 pub fn dod_add(task: &mut Task, text: &str, command: &str, when: &[String]) -> Result<Item> {
-    let item = add_item(task, text, command, when)?;
+    dod_add_on(task, text, command, when, &[])
+}
+
+/// [`dod_add`] for an item that names what its run must be about: `--on hw=B` (#236). Such an item is
+/// attested with a run that recorded those values, so it takes no check command.
+pub fn dod_add_on(task: &mut Task, text: &str, command: &str, when: &[String], on: &[String]) -> Result<Item> {
+    let mut wanted = BTreeMap::new();
+    for pair in on {
+        let (key, value) = evidence::split_pair(pair)?;
+        if wanted.insert(key.clone(), value).is_some() {
+            bail!("{key} is given twice");
+        }
+    }
+    if !wanted.is_empty() && !command.trim().is_empty() {
+        bail!(
+            "an item that names what it runs on is attested with a run that recorded it: drop --check, run              `harness prove --on-read KEY=COMMAND -- <check>` and attest with the id it prints"
+        );
+    }
+    let mut item = add_item(task, text, command, when)?;
+    if !wanted.is_empty() {
+        let at = item_index(task, &item.id)?;
+        task.dod[at].on = wanted;
+        item = task.dod[at].clone();
+    }
     note(task, &format!("dod.add {}: {}", item.id, item.text));
     save(task)?;
     Ok(item)
@@ -2926,6 +3120,18 @@ pub fn attest_review(
             task.dod[at].id
         );
     }
+    let wanted = task.dod[at].on.clone();
+    if !wanted.is_empty() {
+        let wrong = crate::claims::not_about(&wanted, evidence_text, task);
+        if !wrong.is_empty() {
+            bail!(
+                "{} must be attested by a passing run about {}: {}",
+                task.dod[at].id,
+                wanted_text(&wanted),
+                wrong.join("; ")
+            );
+        }
+    }
     let root = PathBuf::from(&task.root);
     let item = &mut task.dod[at];
     if let Some(review) = &mut item.review {
@@ -2950,6 +3156,15 @@ pub fn attest_review(
     note(task, &format!("dod.attest {}", item.id));
     save(task)?;
     Ok(item)
+}
+
+/// `hw=B, fw=2.1`: what an item's run must be about.
+pub fn wanted_text(wanted: &BTreeMap<String, String>) -> String {
+    wanted
+        .iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn project_of(task: &Task) -> Option<Project> {
@@ -3818,6 +4033,69 @@ impl<'a> Evaluation<'a> {
             .unwrap_or_default()
     }
 
+    /// What one repository changed, by path from its own root. None when git cannot say.
+    fn changed_in(&self, repo: &Path) -> Option<Vec<String>> {
+        util::git_changed_files(repo, &change_base(repo, self.task))
+    }
+
+    /// The `verify` item at the depth the change's risk asks for: the checks of a low-risk change stand in
+    /// for the gate, unless the gate already passed on this tree.
+    #[allow(clippy::too_many_arguments)]
+    fn verify(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        command: &str,
+        minutes: f64,
+        risk: Option<&crate::risk::Verdict>,
+    ) -> Result<ItemResult> {
+        let known = self.command_key(command);
+        self.distrust(project, &known);
+        let low = risk.filter(|risk| risk.level == crate::risk::Level::Low);
+        if let Some(risk) = low.filter(|_| !self.whole && !self.cache.contains_key(&known)) {
+            return self.checks(project, item_id, crate::risk::LOW_TEXT, risk, "low risk", minutes);
+        }
+        let text = "The project's verification passes on this tree";
+        let mut outcome = self.gate(project, item_id, text, "generic", command, Some(minutes))?;
+        if let Some(risk) = risk.filter(|risk| risk.level == crate::risk::Level::Normal && !risk.why.is_empty()) {
+            if outcome.status == "pass" {
+                outcome.detail.push_str(&format!("; the gate ran: {}", risk.why));
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// Every check a risk level names, as one verdict. A red one hides no other.
+    fn checks(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        risk: &crate::risk::Verdict,
+        level: &str,
+        minutes: f64,
+    ) -> Result<ItemResult> {
+        let mut last = String::new();
+        let mut failed: Option<ItemResult> = None;
+        for command in &risk.run {
+            let outcome = self.command(project, item_id, text, "generic", command, Some(minutes), false, false)?;
+            if outcome.status == "pass" {
+                last = outcome.evidence;
+            } else if failed.is_none() {
+                let detail = if outcome.evidence.is_empty() {
+                    format!("`{}`: {}", util::one_line(command, 120), outcome.detail)
+                } else {
+                    outcome.detail.clone()
+                };
+                failed = Some(ItemResult { detail: format!("{level} ({}): {detail}", risk.why), ..outcome });
+            }
+        }
+        Ok(failed.unwrap_or_else(|| {
+            let detail = format!("{level} ({}): `{}` passed", risk.why, risk.run.join("`, `"));
+            result(item_id, text, "generic", "pass", &detail, &last)
+        }))
+    }
+
     /// The verification gate: the whole command, or only the parts whose files changed since each
     /// passed. Nothing remembered for any part, or a changed file no part reads, runs the whole command.
     fn gate(
@@ -3938,6 +4216,7 @@ impl<'a> Evaluation<'a> {
                             &part.run,
                             timeout_minutes,
                             &env,
+                            &BTreeMap::new(),
                         )?;
                         slot = Some(guard);
                         ran.push(part.id.trim().to_string());
@@ -3970,8 +4249,16 @@ impl<'a> Evaluation<'a> {
                 None => crate::place_slots::admit(&project.root, command, &self.task.id)?,
             };
             let env = guard.child_env();
-            let (outcome, _) =
-                self.execute(project, &label, text, source, &part.run, timeout_minutes, &env)?;
+            let (outcome, _) = self.execute(
+                project,
+                &label,
+                text,
+                source,
+                &part.run,
+                timeout_minutes,
+                &env,
+                &BTreeMap::new(),
+            )?;
             slot = Some(guard);
             ran.push(part.id.trim().to_string());
             evidence = outcome.evidence.clone();
@@ -4294,6 +4581,7 @@ impl<'a> Evaluation<'a> {
             command,
             timeout_minutes,
             &slot_env,
+            &BTreeMap::new(),
         )?;
         drop(slot);
         if !key.is_empty() {
@@ -4305,6 +4593,164 @@ impl<'a> Evaluation<'a> {
                 if let Some((sealed, _claim)) = claim {
                     if sealed_key == sealed {
                         self.publish(&project.root, &sealed, &receipt);
+                    }
+                }
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// A project check that must run on something named (#236): `on = { hw = "B" }`, with
+    /// `read = { hw = "<command>" }` printing what it runs on now. The values are read first; a run on
+    /// anything else is not started, since it would prove nothing. A pass is remembered for the tree
+    /// and the values wanted together: the tree was shown on B, whatever is plugged in later.
+    #[allow(clippy::too_many_arguments)]
+    fn command_on(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        timeout_minutes: Option<f64>,
+        wanted: &BTreeMap<String, String>,
+        reads: &BTreeMap<String, String>,
+        live: bool,
+        force: bool,
+    ) -> Result<ItemResult> {
+        let unread: Vec<String> = wanted
+            .keys()
+            .filter(|key| reads.get(*key).is_none_or(|command| command.trim().is_empty()))
+            .map(|key| format!("read.{key}"))
+            .collect();
+        if !unread.is_empty() {
+            return Ok(result(
+                item_id,
+                text,
+                source,
+                "fail",
+                &format!(
+                    "on {} needs {} in .harness/project.toml: a command that prints the value, so it is read and not stated",
+                    wanted_text(wanted),
+                    unread.join(", ")
+                ),
+                "",
+            ));
+        }
+        // A live check is never cached, never remembered and never joined in flight: it always runs.
+        let key = if live {
+            String::new()
+        } else {
+            self.command_key(&format!("{command}\0on {}", wanted_text(wanted)))
+        };
+        if !key.is_empty() {
+            self.distrust(project, &key);
+        }
+        if !key.is_empty() && !force {
+            if let Some(hit) = self.receipt(&key).cloned() {
+                self.answered.insert(key.clone(), hit.clone());
+                let at = hit.get("at").and_then(Value::as_str).unwrap_or("").to_string();
+                let evidence = hit
+                    .get("evidence")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "pass",
+                    &format!("cached: unchanged since {at}, on {}{suffix}", wanted_text(wanted)),
+                    &evidence,
+                ));
+            }
+        }
+        if !self.run {
+            if live {
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "skip",
+                    "live check: always runs, never cached — run the check",
+                    "",
+                ));
+            }
+            return Ok(result(item_id, text, source, "fail", "not run on this tree yet", ""));
+        }
+        let mut under_test = BTreeMap::new();
+        for name in wanted.keys() {
+            match evidence::UnderTest::read(&project.root, name, &reads[name]) {
+                Ok(value) => {
+                    under_test.insert(name.clone(), value);
+                }
+                Err(error) => {
+                    return Ok(result(item_id, text, source, "fail", &format!("{}; not run", error.message), ""));
+                }
+            }
+        }
+        let wrong: Vec<String> = wanted
+            .iter()
+            .filter(|(name, value)| under_test[*name].value != **value)
+            .map(|(name, value)| format!("{name}={value} wanted, found {}", under_test[name].describe(name)))
+            .collect();
+        if !wrong.is_empty() {
+            return Ok(result(
+                item_id,
+                text,
+                source,
+                "fail",
+                &format!("{}; not run: a pass there would not show this", wrong.join("; ")),
+                "",
+            ));
+        }
+        let timeout_s = timeout_seconds(timeout_minutes);
+        let claim = if !key.is_empty() && !live && !force {
+            match self.join_check(
+                &key,
+                item_id,
+                text,
+                source,
+                command,
+                item_id,
+                timeout_s,
+                false,
+            )? {
+                JoinedCheck::Reused(outcome, _) => return Ok(outcome),
+                JoinedCheck::Producer(claim) => claim,
+            }
+        } else {
+            None
+        };
+        let slot = if item_id == "verify" {
+            Some(crate::place_slots::admit(&project.root, command, &self.task.id)?)
+        } else {
+            None
+        };
+        let slot_env = slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default();
+        let (mut outcome, duration) = self.execute(
+            project,
+            item_id,
+            text,
+            source,
+            command,
+            timeout_minutes,
+            &slot_env,
+            &under_test,
+        )?;
+        drop(slot);
+        if !key.is_empty() {
+            self.record(&key, command, item_id, duration);
+        }
+        if outcome.status == "pass" {
+            outcome.detail.push_str(&format!(", on {}", wanted_text(wanted)));
+            if !key.is_empty() {
+                if let Some((sealed_key, receipt)) = self.remember(&key, &outcome.evidence, item_id) {
+                    if let Some((sealed, _claim)) = claim {
+                        if sealed_key == sealed {
+                            self.publish(&project.root, &sealed, &receipt);
+                        }
                     }
                 }
             }
@@ -4324,11 +4770,12 @@ impl<'a> Evaluation<'a> {
         command: &str,
         timeout_minutes: Option<f64>,
         env: &[(String, String)],
+        under_test: &BTreeMap<String, evidence::UnderTest>,
     ) -> Result<(ItemResult, f64)> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
-        let meta = evidence::run_recorded_env(
+        let meta = evidence::run_recorded_on(
             project,
             &CommandSpec::Shell(command.to_string()),
             item_id,
@@ -4338,6 +4785,8 @@ impl<'a> Evaluation<'a> {
             false,
             None,
             env,
+            None,
+            under_test,
         )?;
         let duration = meta.duration_s;
         if meta.exit_code == 0 {
@@ -4362,7 +4811,8 @@ impl<'a> Evaluation<'a> {
         let detail = format!(
             "{} — `{}`\n{}",
             reason,
-            util::one_line(command, 120),
+            // A rule that proves itself is a script; its first line says what it runs.
+            util::one_line(command.strip_prefix("# ").and_then(|script| script.lines().next()).unwrap_or(command), 120),
             meta.tail.unwrap_or_default()
         );
         Ok((
@@ -4413,6 +4863,11 @@ impl<'a> Evaluation<'a> {
 const APPEARED_NOTE: &str = "the repository appeared under the root after the task began; everything in it is this task's work";
 
 /// The work is committed check for one repository.
+/// The files the task changed, over all its repositories; None when that cannot be told.
+pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
+    Ok(Evaluation::new(root, task, false)?.changed())
+}
+
 fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
     let entries = match util::git_status(repo) {
         None => {
@@ -4662,14 +5117,31 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     // one that declares them under `[[owners.area]]` demands an owner map in the handoff when the
     // change crosses two owners or more — the system mirrors the organization, so a change that
     // crosses an owner boundary is agreed, not stumbled across.
-    if !disabled.contains(&"owners".to_string()) && !cfg.owners.areas.is_empty() {
-        results.push(owners_result(task, &cfg.owners, ev.changed()));
+    let owners = contract::owners(&terms);
+    if !disabled.contains(&"owners".to_string()) && !owners.areas.is_empty() {
+        results.push(owners_result(task, &owners, ev.changed()));
+    }
+
+    // A change on a request path shows the path (M6): a project that declares no core path is asked nothing.
+    if !disabled.contains(&crate::chain::ITEM.to_string()) {
+        let files = crate::core::touched(task);
+        if !files.is_empty() {
+            let (status, detail) = crate::chain::judge(task, &files);
+            results.push(result(crate::chain::ITEM, crate::chain::TEXT, "generic", status, &detail, ""));
+        }
+    }
+
+    // A root cause that is stated is one that was confirmed (M7).
+    if !disabled.contains(&crate::hypotheses::ITEM.to_string()) {
+        if let Some((status, detail)) = crate::hypotheses::judge(task) {
+            results.push(result(crate::hypotheses::ITEM, crate::hypotheses::TEXT, "generic", status, &detail, ""));
+        }
     }
 
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
-    results.extend(crate::fundamentals::results(task, &changed, &others));
+    results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
 
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the
@@ -4678,6 +5150,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     let repos = ev.repos.clone();
     if repos.is_empty() {
         let command = gate_for(root)?;
+        // Without git nothing says what changed: the gate runs, whatever the risk levels are.
         if command.is_empty() {
             results.push(result(
                 "verify",
@@ -4738,6 +5211,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             .map(|config| config.gates.timeout_minutes as f64)
             .unwrap_or(30.0);
         let command = gate_for(&repo.path)?;
+        let risk = crate::risk::of(&repo_project, task, || ev.changed_in(&repo.path));
         if command.is_empty() {
             results.push(result(
                 &format!("verify{}", suffix),
@@ -4748,14 +5222,22 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "",
             ));
         } else {
-            results.push(ev.gate(
-                &repo_project,
-                &format!("verify{}", suffix),
-                text_of("verify"),
-                "generic",
-                &command,
-                Some(minutes),
-            )?);
+            let id = format!("verify{}", suffix);
+            results.push(ev.verify(&repo_project, &id, &command, minutes, risk.as_ref())?);
+        }
+        if let Some(risk) = risk.filter(|risk| risk.level == crate::risk::Level::High) {
+            let id = format!("{}{}", crate::risk::ITEM, suffix);
+            let waiver = task
+                .risk_waiver
+                .as_ref()
+                .filter(|waiver| waiver.digest.split(' ').any(|digest| digest == risk.digest));
+            results.push(match waiver {
+                Some(waiver) => {
+                    let detail = format!("high risk ({}): {} [{}]", risk.why, waiver.why, waiver.by);
+                    result(&id, crate::risk::TEXT, "generic", "waived", &detail, "")
+                }
+                None => ev.checks(&repo_project, &id, crate::risk::TEXT, &risk, "high risk", minutes)?,
+            });
         }
         let mut committed = committed_result(
             &format!("committed{}", suffix),
@@ -4877,8 +5359,36 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             .and_then(Value::as_f64)
             .filter(|minutes| *minutes != 0.0)
             .unwrap_or(cfg.gates.timeout_minutes as f64);
+        let command = match crate::boundaries::proven(item_id, extra) {
+            None => command,
+            Some(Ok(proof)) => proof,
+            Some(Err(why)) => {
+                results.push(result(item_id, &text, "project", "fail", &why, ""));
+                continue;
+            }
+        };
+        let table = |name: &str| -> BTreeMap<String, String> {
+            extra
+                .get(name)
+                .and_then(Value::as_object)
+                .map(|pairs| {
+                    pairs
+                        .iter()
+                        .map(|(key, value)| {
+                            let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+                            (key.clone(), value)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
         let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
-        results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?);
+        let wanted = table("on");
+        results.push(if wanted.is_empty() {
+            ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?
+        } else {
+            ev.command_on(&project, item_id, &text, "project", &command, Some(minutes), &wanted, &table("read"), live, false)?
+        });
     }
 
     let moment = util::now();
@@ -4938,8 +5448,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             let since = changes.get_or_insert_with(|| crate::requirements::changes(task));
             let (status, detail) = if let Some(change) = crate::requirements::changed_since(&item.at, since) {
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
+            } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
+                ("fail", format!(
+                    "attested, but no cited run is about {}: {}",
+                    wanted_text(&item.on),
+                    crate::claims::not_about(&item.on, &item.evidence, task).join("; ")
+                ))
             } else if changed.is_empty() {
-                ("pass", format!("attested: {}", util::one_line(&item.evidence, 140)))
+                let on = if item.on.is_empty() { String::new() } else { format!(" (on {})", wanted_text(&item.on)) };
+                ("pass", format!("attested{on}: {}", util::one_line(&item.evidence, 140)))
             } else {
                 ("fail", format!("attested, but it {}", changed.join("; ")))
             };
@@ -4973,8 +5490,11 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .iter()
         .map(|(id, _)| id.to_string())
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
+        .chain(std::iter::once(crate::chain::ITEM.to_string()))
+        .chain(std::iter::once(crate::hypotheses::ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
+        .chain(std::iter::once(crate::risk::ITEM.to_string()))
         .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))
         .collect();
     results.retain(|item| {
@@ -5016,6 +5536,22 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     Ok(results)
 }
 
+/// What a waiver of the high-risk checks has to stand for: the digests of the changes that owe them now.
+/// Empty when no repository of the task does.
+pub fn high_risk(task: &Task) -> Result<String> {
+    let root = PathBuf::from(&task.root);
+    let ev = Evaluation::new(&root, task, false)?;
+    Ok(ev
+        .repos
+        .iter()
+        .filter(|repo| repo.moved)
+        .filter_map(|repo| crate::risk::of(&Project::new(&repo.path), task, || ev.changed_in(&repo.path)))
+        .filter(|risk| risk.level == crate::risk::Level::High)
+        .map(|risk| risk.digest)
+        .collect::<Vec<_>>()
+        .join(" "))
+}
+
 /// The Definition-of-Done item id of the owner map: `owners`.
 pub const OWNERS_ITEM: &str = "owners";
 /// What the item demands.
@@ -5044,6 +5580,11 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "",
         );
     };
+    let unowned = match crate::boundaries::uncovered(owners, &changed).as_slice() {
+        [] => String::new(),
+        [first] => format!("; no area covers {first}"),
+        [first, rest @ ..] => format!("; no area covers {first} and {} more", rest.len()),
+    };
     // In the order the project declared them, whatever order the files came in.
     let touched: Vec<&str> = owners
         .areas
@@ -5065,7 +5606,7 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             text,
             "generic",
             "pass",
-            &format!("this change {}", what),
+            &format!("this change {}{}", what, unowned),
             "",
         );
     }
@@ -5075,13 +5616,30 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         .copied()
         .filter(|owner| !named.iter().any(|name| name.eq_ignore_ascii_case(owner)))
         .collect();
-    if missing.is_empty() {
+    let gaps: Vec<String> = handoff::owner_map_gaps(task)
+        .into_iter()
+        .filter(|(owner, _)| touched.iter().any(|name| name.eq_ignore_ascii_case(owner)))
+        .map(|(owner, cells)| format!("{owner} ({})", cells.join(", ")))
+        .collect();
+    if missing.is_empty() && !gaps.is_empty() {
+        result(
+            OWNERS_ITEM,
+            text,
+            "generic",
+            "fail",
+            &format!(
+                "the owner map leaves cells open: {}. Fill them; what nobody knows yet is `unknown:` and how to find out",
+                gaps.join("; ")
+            ),
+            "",
+        )
+    } else if missing.is_empty() {
         result(
             OWNERS_ITEM,
             text,
             "generic",
             "pass",
-            &format!("owner map names {}", touched.join(", ")),
+            &format!("owner map names {}{}", touched.join(", "), unowned),
             "",
         )
     } else {
@@ -5194,11 +5752,24 @@ pub fn prove(
     timeout: Option<f64>,
     artifacts: &[&str],
 ) -> Result<evidence::Evidence> {
+    prove_on(project, spec, label, task_id, timeout, artifacts, &BTreeMap::new())
+}
+
+/// [`prove`] for a run that names what it was about beyond the commit (#236).
+pub fn prove_on(
+    project: &Project,
+    spec: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    under_test: &BTreeMap<String, evidence::UnderTest>,
+) -> Result<evidence::Evidence> {
     let root = &project.root;
     let command = gate_for(root).unwrap_or_default();
     if command.is_empty() || evidence::shown_command(spec) != command {
-        return evidence::run_recorded(
-            project, spec, label, task_id, timeout, artifacts, true, None,
+        return evidence::run_recorded_on(
+            project, spec, label, task_id, timeout, artifacts, true, None, &[], None, under_test,
         );
     }
     let slot = crate::place_slots::admit(root, &command, task_id)?;
@@ -5212,7 +5783,7 @@ pub fn prove(
     } else {
         timeout
     };
-    let meta = evidence::run_recorded_env(
+    let meta = evidence::run_recorded_on(
         project,
         spec,
         label,
@@ -5222,6 +5793,8 @@ pub fn prove(
         true,
         None,
         &slot.child_env(),
+        None,
+        under_test,
     )?;
     if !ev.content.is_empty() && !head.is_empty() {
         let parts = contract::gate_parts(project, &command);
@@ -5247,6 +5820,11 @@ pub fn prove(
 /// Run the verification gate, recorded as evidence and remembered for this tree. `whole` runs the whole
 /// command, whatever was remembered.
 pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemResult> {
+    gate_verdict(root, task, whole, true)
+}
+
+/// [`run_verify`], or with `run` off what it already answered for exactly this tree.
+fn gate_verdict(root: &Path, task: Option<&Task>, whole: bool, run: bool) -> Result<ItemResult> {
     let command = gate_for(root)?;
     if command.is_empty() {
         bail!("no verification command: set [gates] verify in .harness/project.toml");
@@ -5264,18 +5842,154 @@ pub fn run_verify(root: &Path, task: Option<&Task>, whole: bool) -> Result<ItemR
             &stand_in
         }
     };
-    let mut ev = Evaluation::new(root, task, true)?;
+    let mut ev = Evaluation::new(root, task, run)?;
     ev.whole = whole;
-    let outcome = ev.gate(
-        &project,
-        "verify",
-        "The project's verification passes on this tree",
-        "generic",
-        &command,
-        Some(minutes),
-    )?;
+    // Without a task nothing says where the change began.
+    let risk = if whole || task.id.is_empty() {
+        None
+    } else {
+        crate::risk::of(&project, task, || ev.changed_in(root))
+    };
+    let outcome = ev.verify(&project, "verify", &command, minutes, risk.as_ref())?;
     ev.finish(root)?;
     Ok(outcome)
+}
+
+/// Whether `branch` of `remote` holds `commit` already, going by the last fetch.
+pub fn on_remote(root: &Path, remote: &str, branch: &str, commit: &str) -> bool {
+    let tracked = format!("refs/remotes/{remote}/{branch}");
+    util::git(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
+}
+
+/// The commit a push of `source` would put on a protected branch, when it may go there: checked out here
+/// with nothing beside it, verified as it stands, under the accepted contract, with what the branch gained
+/// taken in. `None` when nothing holds this push to that: no verification command is stated, or the branch
+/// has the commit already. git holds the push to a fast-forward, so a branch that moved since is refused there.
+pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> Result<Option<String>> {
+    let Some(project) = paths::find_project(Some(directory)) else {
+        return Ok(None);
+    };
+    // Read afresh and strictly: what the hook holds may be the defaults of a file it could not read.
+    let project = Project::new(&project.root);
+    let root = &project.root;
+    let gate = stated_gate(root);
+    // A contract taken out of the tree is a weakened one, not a project without one.
+    if gate.is_none() && !project.initialized() && contract::dispute(&project).is_empty() {
+        return Ok(None);
+    }
+    let (code, commit, _) = util::git(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
+    if code != 0 {
+        bail!("harness cannot read which commit `{source}` is: write it out");
+    }
+    if on_remote(root, remote, branch, &commit) {
+        return Ok(None);
+    }
+    let focus = get_focus_in(root);
+    let verdict = contract::review(&project, &focus, &current_session())?;
+    if verdict.get("state").and_then(Value::as_str) != Some("ok") {
+        bail!("{}", contract::describe(&verdict));
+    }
+    if gate.is_none() {
+        return Ok(None);
+    }
+    let short = util::truncate(&commit, 12);
+    if util::git_head(root) != commit {
+        bail!("{short} is not what is checked out in {}: check it out, then run `harness verify` there", root.display());
+    }
+    let clean = committed_result("committed", "", root);
+    if clean.status != "pass" {
+        bail!("{}: a verification of these files says nothing about {short}. Commit or remove them", clean.detail);
+    }
+    let tracked = format!("refs/remotes/{remote}/{branch}");
+    if util::git(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
+        && util::git(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
+    {
+        bail!("{branch} on {remote} has commits {short} does not: merge {remote}/{branch}, then verify the result");
+    }
+    let task = resolve(&focus).ok().filter(|task| !focus.is_empty() && in_checkout(task, root));
+    let outcome = gate_verdict(root, task.as_ref(), false, false)?;
+    if outcome.status != "pass" {
+        bail!("no verification of {short} passed in {} ({}): run `harness verify` there", root.display(), outcome.detail);
+    }
+    Ok(Some(commit))
+}
+
+/// The branch of `origin` a project publishes to: the remote's default, else `main` or `master`.
+fn published_branch(root: &Path) -> String {
+    let (code, default, _) = util::git(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    if let Some(branch) = default.strip_prefix("origin/").filter(|_| code == 0) {
+        return branch.to_string();
+    }
+    let master = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
+    let main = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
+    if master && !main { "master" } else { "main" }.to_string()
+}
+
+/// Whether the commit checked out at `root`, just verified, may be pushed to the branch the project
+/// publishes to: the command that does it, or why not.
+pub fn push_command(root: &Path) -> Result<String> {
+    let branch = published_branch(root);
+    let head = util::git_head(root);
+    if on_remote(root, "origin", &branch, &head) {
+        bail!("{branch} on origin has {} already: there is nothing to push", util::truncate(&head, 12));
+    }
+    match pushable(root, "origin", &branch, "HEAD")? {
+        Some(commit) => Ok(format!("git push origin {commit}:refs/heads/{branch}")),
+        None => bail!("no verification command is stated: set [gates] verify in .harness/project.toml"),
+    }
+}
+
+/// What a run of the gate on a LayerFS tree answers for, wherever it ran.
+fn tree_key(root: &Path, command: &str, tree: &str, terms: &str) -> String {
+    util::digest(&[command, &paths::place(root), tree, terms].join("\0"), 24)
+}
+
+/// What `publish` has to say to publish exactly what was verified, or why nothing may be. The last run on
+/// the tree has to have passed, under the accepted contract, with main as the Branch took it in. LayerFS
+/// holds main to `--expected` when it publishes, so nothing slips in after this looked.
+pub fn publishable(publish: &crate::layerfs::Publish) -> Result<crate::layerfs::Publish> {
+    let (project, branch) = (&publish.project, &publish.branch);
+    if [project, branch, &publish.at, &publish.expected].iter().any(|word| word.contains(['$', '`'])) {
+        bail!("write the project, the Branch and the Commits out: harness cannot read what the shell fills in");
+    }
+    let Some(found) = crate::layerfs::candidate(project, branch, &publish.at)? else {
+        return Ok(publish.clone());
+    };
+    if found.commit == found.main {
+        bail!("{} is main's head already: there is nothing to publish", found.commit);
+    }
+    let root = found.dir();
+    let here = Project::new(&root);
+    let verdict = contract::review(&here, &get_focus_in(&root), &current_session())?;
+    if verdict.get("state").and_then(Value::as_str) != Some("ok") {
+        bail!("{}", contract::describe(&verdict));
+    }
+    let Some(command) = stated_gate(&root) else {
+        bail!("{project} says no verification command: set [gates] verify in .harness/project.toml");
+    };
+    let terms = util::digest(&contract::in_force(&here).to_string(), 16);
+    let key = tree_key(&root, &command, &found.root, &terms);
+    if evidence::passed_for(&here, &key).is_none() {
+        bail!(
+            "the last verification of Commit {} did not pass, or there is none: run \
+             `harness verify --workspace <sandbox>:<name> --whole` where {branch} is mounted",
+            found.commit
+        );
+    }
+    if !publish.force && found.base != found.main {
+        bail!(
+            "main has moved to {} since {branch} took it in: `layerfs branch merge {project} {branch} main`, \
+             mount it again, then verify the new Commit",
+            found.main
+        );
+    }
+    Ok(crate::layerfs::Publish {
+        project: project.clone(),
+        branch: branch.clone(),
+        at: found.commit.clone(),
+        expected: found.main.clone(),
+        force: publish.force,
+    })
 }
 
 /// Run the verification gate on the head Commit of a LayerFS Workspace, in that Workspace: on this computer
@@ -5288,7 +6002,43 @@ pub fn verify_workspace(
     task_id: Option<&str>,
     whole: bool,
 ) -> Result<(ItemResult, String)> {
+    verify_subject(&crate::layerfs::subject(workspace)?, task_id, whole)
+}
+
+/// [`verify_workspace`], and then whether that Commit may become main's next head: the note is the command
+/// that publishes it.
+pub fn verify_publishable(
+    workspace: &str,
+    task_id: Option<&str>,
+    whole: bool,
+) -> Result<(ItemResult, String)> {
     let subject = crate::layerfs::subject(workspace)?;
+    let (mut outcome, note) = verify_subject(&subject, task_id, whole)?;
+    if outcome.status != "pass" {
+        return Ok((outcome, note));
+    }
+    let wanted = crate::layerfs::Publish {
+        project: subject.project.clone(),
+        branch: subject.branch.clone(),
+        at: subject.commit.clone(),
+        ..Default::default()
+    };
+    match publishable(&wanted) {
+        Ok(exact) => Ok((outcome, format!("to publish it: {}", exact.command()))),
+        Err(why) => {
+            outcome.status = "fail".to_string();
+            outcome.detail = format!("verified, and cannot be published: {}", why.message);
+            Ok((outcome, note))
+        }
+    }
+}
+
+fn verify_subject(
+    subject: &crate::layerfs::Subject,
+    task_id: Option<&str>,
+    whole: bool,
+) -> Result<(ItemResult, String)> {
+    let workspace = subject.workspace.as_str();
     let root = subject.dir();
     let project = Project::new(&root);
     let task_id = match task_id {
@@ -5313,12 +6063,8 @@ pub fn verify_workspace(
         );
     };
     let terms = util::digest(&contract::in_force(&project).to_string(), 16);
-    let key = util::digest(
-        &[&command, &paths::place(&root), &subject.root, &subject.environment, &terms]
-            .map(String::as_str)
-            .join("\0"),
-        24,
-    );
+    let anywhere = tree_key(&root, &command, &subject.root, &terms);
+    let key = util::digest(&format!("{anywhere}\0{}", subject.environment), 24);
     let rest = subject.at_rest()?;
     if !whole {
         if let Some(last) = evidence::passed_for(&project, &key) {
@@ -5357,6 +6103,7 @@ pub fn verify_workspace(
         return Ok((answer("fail", &detail, &meta.id), String::new()));
     }
     evidence::answers_for(&project, &key, &meta.id)?;
+    evidence::answers_for(&project, &anywhere, &meta.id)?;
     let tail = meta.tail.clone().unwrap_or_default();
     if meta.exit_code != 0 {
         let why = if meta.timed_out { "timed out".to_string() } else { format!("exit {}", meta.exit_code) };
@@ -5514,7 +6261,10 @@ pub fn summarize(results: &[ItemResult]) -> String {
 /// Mark a task done. The caller has already seen every item pass.
 pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]) -> Result<()> {
     task.summary = util::one_line(summary, 200);
+    let mut files = changed_files(root, task).ok().flatten().unwrap_or_default();
+    files.truncate(500);
     task.result = Some(CloseResult {
+        files,
         head: util::git_head(root),
         at: util::iso(util::now()),
         items: results
@@ -7304,6 +8054,105 @@ mod tests {
     }
 
     #[test]
+    fn a_change_on_a_request_path_needs_its_call_chain() {
+        let (home, _root) = sandbox("tasks-chain-");
+        let root = home.dir.path().join("orders");
+        crate::testutil::repository(&root);
+        std::fs::create_dir_all(root.join(".harness")).unwrap();
+        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"orders\"\n[core]\npath = [\"order/**\"]\n").unwrap();
+        let put = |path: &str| {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), "x\n").unwrap();
+        };
+        let task = new_task(&root, "Reserve stock", NewTask::default());
+        let chain = |task: &Task| evaluate(&root, task, true).unwrap().into_iter().find(|item| item.id == crate::chain::ITEM);
+        for beside in ["web/a.ts", "order/README.md", "order/tests/test_create.py"] {
+            put(beside);
+        }
+        assert!(chain(&task).is_none());
+        put("order/create.go");
+        let none = chain(&task).unwrap();
+        assert!(none.status == "fail" && none.detail.starts_with("order/create.go is on a request path"), "{}", none.detail);
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(&task, crate::chain::HEADING, "Entry: POST /orders, limit 3 s\n\n\
+             | 1 | api → stock | | strong | 500 ms | 0 | fail | order/create.go:1 |\n\
+             | 2 | api → points | | weak | 200 ms | 0 | leave out | order/gone.go |\n\
+             | 3 | api → tax | | weak | 200 ms | 0 | leave out | E-20260101-abcdef |\n");
+        let wrong = chain(&task).unwrap();
+        assert_eq!(wrong.status, "fail");
+        assert!(wrong.detail.contains("hop 2 (api → points): order/gone.go is not there"), "{}", wrong.detail);
+        assert!(wrong.detail.contains("hop 3 (api → tax): no run E-20260101-abcdef"), "{}", wrong.detail);
+        put("order/gone.go");
+        let project = Project::new(&root);
+        let run = |command: &[&str]| evidence::run_recorded(&project, &evidence::CommandSpec::Args(util::strings(command)), "", &task.id, None, &[], false, None).unwrap().id;
+        let (real, empty) = (run(&["git", "status"]), run(&["true"]));
+        let path = handoff::path_for(&task);
+        let text = std::fs::read_to_string(&path).unwrap().replace("E-20260101-abcdef", &real);
+        std::fs::write(&path, &text).unwrap();
+        let right = chain(&task).unwrap();
+        assert_eq!((right.status.as_str(), right.detail.as_str()), ("pass", "3 hop(s) for order/create.go and 1 more; inferred, no run shows them: 1, 2"));
+        // A run that passes whatever the work is shows no hop.
+        std::fs::write(&path, text.replace(&real, &empty)).unwrap();
+        assert!(chain(&task).unwrap().detail.ends_with("1, 2, 3"));
+    }
+
+    #[test]
+    fn an_owner_map_with_open_cells_is_no_map_and_uncovered_files_are_named() {
+        let (home, _root) = sandbox("tasks-owners-cells-");
+        let root = owners_repo(&home, "");
+        let task = new_task(&root, "Charge through the platform", NewTask::default());
+        for path in ["payments/charge.go", "infra/queue.go", "web/a.ts", "web/b.ts"] {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), "x\n").unwrap();
+        }
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(
+            &task,
+            handoff::OWNER_MAP,
+            "| behavior | owner | consumers | decider | evidence |\n|---|---|---|---|---|\n\
+             | charge | payments | platform | lead | E-1 |\n| | platform | unknown | lead | |\n",
+        );
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), OWNERS_ITEM).detail.clone();
+        assert!(open.contains("platform (behavior, consumers, evidence)") && !open.contains("payments ("), "{open}");
+        let text = std::fs::read_to_string(handoff::path_for(&task)).unwrap();
+        let filled = text.replace("| | platform | unknown | lead | |", "| queue | platform | unknown: ask the platform lead | lead | E-2 |");
+        std::fs::write(handoff::path_for(&task), filled).unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        let mapped = verdicts(&results, OWNERS_ITEM);
+        assert_eq!(mapped.status, "pass", "{}", mapped.detail);
+        assert!(mapped.detail.contains("no area covers"), "{}", mapped.detail);
+    }
+
+    #[test]
+    fn an_architecture_rule_proves_itself_and_names_the_file() {
+        let (home, _root) = sandbox("tasks-rule-");
+        let rule = |bad: &str| format!(
+            "\n[[dod.item]]\nid = \"layer\"\ntext = \"No infrastructure in the domain\"\n\
+             run = \"test -d {{path}} && ! grep -rn infra {{path}}\"\npath = \"domain\"\nbad = \"{bad}\"\ngood = \"samples/good\"\n\
+             when = [\"domain/**\"]\n"
+        );
+        let root = repo(&home, "root", &rule("samples/bad"));
+        for (path, text) in [("samples/bad/a", "infra\n"), ("samples/good/a", "ok\n")] {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), text).unwrap();
+        }
+        let task = new_task(&root, "Domain", NewTask::default());
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status, "skip");
+        std::fs::create_dir_all(root.join("domain")).unwrap();
+        std::fs::write(root.join("domain/order"), "x\nuse infra\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        let broken = verdicts(&results, "layer");
+        assert_eq!(broken.status, "fail");
+        assert!(broken.detail.contains("domain/order:2:") && broken.detail.contains("rule layer is broken"), "{}", broken.detail);
+        std::fs::write(root.join("domain/order"), "x\n").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "layer").status, "pass");
+        // A sample that no longer breaks the rule: the rule says nothing about the code any more.
+        std::fs::write(root.join("samples/bad/a"), "ok\n").unwrap();
+        let results = evaluate(&root, &task, true).unwrap();
+        assert!(verdicts(&results, "layer").detail.contains("not proven"), "{}", verdicts(&results, "layer").detail);
+    }
+
+    #[test]
     fn a_project_can_switch_the_owner_map_item_off() {
         let (home, _root) = sandbox("tasks-owners-off-");
         let root = owners_repo(&home, "\n[dod]\ndisable = [\"owners\"]\n");
@@ -7395,6 +8244,64 @@ mod tests {
             verdicts(&evaluate(&root, &task, true).unwrap(), "api-docs").status,
             "pass"
         );
+    }
+
+    #[test]
+    fn a_project_item_on_hardware_b_reads_the_board_first_and_is_not_run_on_a() {
+        let (home, _root) = sandbox("tasks-item-on-");
+        let board = home.dir.path().join("board");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"hil\"\ntext = \"Passes on revision B\"\nrun = \"test -d .\"\n\
+             on = {{ hw = \"B\" }}\nread = {{ hw = \"cat {}\" }}\n",
+            board.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "On the board", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+
+        std::fs::write(&board, "A\n").unwrap();
+        let on_a = verdicts(&evaluate(&root, &task, true).unwrap(), "hil").clone();
+        assert_eq!(on_a.status, "fail");
+        assert!(on_a.detail.contains("hw=B wanted, found hw=A (read by `cat "), "{}", on_a.detail);
+        assert!(on_a.detail.contains("not run"), "{}", on_a.detail);
+        assert_eq!(on_a.evidence, "", "nothing ran, so nothing was recorded");
+
+        std::fs::write(&board, "B\n").unwrap();
+        let on_b = verdicts(&evaluate(&root, &task, true).unwrap(), "hil").clone();
+        assert_eq!(on_b.status, "pass", "{}", on_b.detail);
+        assert!(on_b.detail.contains("on hw=B"), "{}", on_b.detail);
+        let meta = evidence::load(&Project::new(&root), &on_b.evidence).unwrap();
+        assert_eq!(meta.under_test["hw"].value, "B");
+        assert_eq!(meta.under_test["hw"].source, "read");
+
+        // The tree was shown on B: swapping the board does not undo that, and nothing runs again.
+        std::fs::write(&board, "A\n").unwrap();
+        let again = verdicts(&evaluate(&root, &task, true).unwrap(), "hil").clone();
+        assert_eq!(again.status, "pass", "{}", again.detail);
+        assert!(again.detail.starts_with("cached"), "{}", again.detail);
+        assert_eq!(again.evidence, on_b.evidence);
+        // A changed tree is shown again, on what is plugged in now.
+        std::fs::write(root.join("new.txt"), "x\n").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "hil").status, "fail");
+    }
+
+    #[test]
+    fn a_project_item_on_something_it_cannot_read_fails_without_running() {
+        let (home, _root) = sandbox("tasks-item-on-unread-");
+        let root = repo(
+            &home,
+            "root",
+            "\n[[dod.item]]\nid = \"stated\"\nrun = \"test -d .\"\non = { env = \"staging\" }\n\
+             \n[[dod.item]]\nid = \"broken\"\nrun = \"test -d .\"\non = { env = \"staging\" }\nread = { env = \"false\" }\n",
+        );
+        let task = new_task(&root, "Unread", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let results = evaluate(&root, &task, true).unwrap();
+        let stated = verdicts(&results, "stated");
+        assert_eq!(stated.status, "fail");
+        assert!(stated.detail.contains("needs read.env"), "{}", stated.detail);
+        let broken = verdicts(&results, "broken");
+        assert_eq!(broken.status, "fail");
+        assert!(broken.detail.contains("cannot read env: `false` failed"), "{}", broken.detail);
+        assert_eq!(broken.evidence, "");
     }
 
     #[test]
@@ -8832,6 +9739,72 @@ mod tests {
         let request = request.split(' ').next().unwrap();
         crate::auth::approve_as_human(request);
         assert_eq!(verify().unwrap().0.status, "pass");
+    }
+
+    #[test]
+    fn only_a_verified_commit_on_an_accepted_contract_and_a_current_main_is_publishable() {
+        let mut home = Home::new("tasks-layerfs-publish-");
+        let computer = crate::layerfs::fake::Computer::new();
+        home.set_more("PATH", &computer.path());
+        computer.mount_in_sandbox("shop/api", "b");
+        computer.say("sandbox-get", json!({"image": "sha256:one"}));
+        computer.say("file_.git_HEAD", json!({"text": "ref: x"}));
+        computer.gate("test -f dep");
+        computer.stand("c1", &[]);
+        let there = computer.dir.path().join("there");
+        let wanted = |force: bool| crate::layerfs::Publish {
+            project: "shop/api".into(),
+            branch: "b".into(),
+            force,
+            ..Default::default()
+        };
+        let refused = |force: bool| publishable(&wanted(force)).unwrap_err().message;
+
+        // A Commit that lost its contract is refused; a project that never had one is not harness's to hold.
+        let contract = computer.dir.path().join("file_.harness_project.toml");
+        std::fs::rename(&contract, computer.dir.path().join("main_.harness_project.toml")).unwrap();
+        assert!(refused(false).contains("has no .harness/project.toml"));
+        std::fs::remove_file(computer.dir.path().join("main_.harness_project.toml")).unwrap();
+        assert_eq!(publishable(&wanted(false)).unwrap(), wanted(false));
+        computer.gate("test -f dep");
+
+        assert!(refused(false).contains("there is none"));
+        assert_eq!(verify_workspace("box:b", None, false).unwrap().0.status, "fail");
+        assert!(refused(false).contains("did not pass"));
+        std::fs::write(there.join("dep"), "").unwrap();
+        let (passed, note) = verify_publishable("box:b", None, false).unwrap();
+        assert_eq!(passed.status, "pass", "{}", passed.detail);
+        assert_eq!(note, "to publish it: layerfs branch publish shop/api b --at c1 --expected m1");
+        assert_eq!(publishable(&wanted(false)).unwrap().expected, "m1");
+
+        computer.say("main", json!({"commit": "c1"}));
+        assert!(refused(false).contains("nothing to publish"));
+
+        // Main moved: merging it in and verifying again is the way, and only --force goes past it.
+        computer.say("main", json!({"commit": "m2"}));
+        assert!(refused(false).contains("main has moved to m2"));
+        assert!(publishable(&wanted(true)).is_ok());
+        let (held, _) = verify_publishable("box:b", None, false).unwrap();
+        assert_eq!(held.status, "fail");
+        assert!(held.detail.contains("cannot be published"), "{}", held.detail);
+        computer.say("main", json!({"commit": "m1"}));
+
+        // A failure in another environment is the last word on the tree, whatever passed before.
+        computer.say("sandbox-get", json!({"image": "sha256:two"}));
+        std::fs::remove_file(there.join("dep")).unwrap();
+        assert_eq!(verify_workspace("box:b", None, false).unwrap().0.status, "fail");
+        assert!(refused(true).contains("did not pass"));
+        std::fs::write(there.join("dep"), "").unwrap();
+        assert_eq!(verify_workspace("box:b", None, true).unwrap().0.status, "pass");
+        assert!(publishable(&wanted(false)).is_ok());
+
+        // A looser contract is held even when the same tree passed under it, and with --force too.
+        computer.gate("true");
+        for force in [false, true] {
+            assert!(refused(force).contains("weakens the accepted contract"), "{}", refused(force));
+        }
+        let unread = crate::layerfs::Publish { at: "$C".into(), ..wanted(false) };
+        assert!(publishable(&unread).unwrap_err().message.contains("write the project"));
     }
 
     #[test]

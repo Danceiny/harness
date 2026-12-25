@@ -84,7 +84,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 - 真实 Claude Code 客户端（2.1）针对脚本化的替身模型端点运行，一次把 hook 放在设置里，一次把本仓库作为插件加载（`claude --plugin-dir`）：简报进入模型的上下文；`git push --force origin main` 在运行前被拒绝并提交请求；带着未完成项结束回合被拒绝，会话继续；无进展的重复停止以 `stalled` 加通知结束而非死循环；可撤销命令无需提示即运行；作为插件，skill 提供给了模型；
 - `claude plugin validate .` 通过。上面的客户端运行针对的是 Python 版 harness；使用二进制时，同一契约通过插件启动器回放，客户端运行尚未重做。通过上面 marketplace 一行安装未经演练：需要客户端能访问该仓库。
 
-当你在交互式会话中时，不可撤销操作会变成 Claude Code 自己的权限提示；在那里允许即算批准。在无头运行中，或你离开时，操作被拒绝并提交请求——没人会点的提示会挂住整个运行。
+当你在交互式会话中时，不属于[红线](authorization.zh-CN.md#红线)的不可撤销操作会变成 Claude Code 自己的权限提示；在那里允许即算批准。红线无论你在不在都不会变成这个提示：它被拒绝，请求一直等到 Agent 提交 `harness auth plan`，然后你通过写出目标名来批准。在无头运行中，或你离开时，这类操作都被拒绝并提交请求——没人会点的提示会挂住整个运行。
 
 **`disableAllHooks`。** 若 Claude Code 能在设置里读到 `disableAllHooks: true`，它不运行 hook，包括 harness 装上的那些。从 Claude Code 2.1.353 起，用户设置里的 `true` 优先于项目的 `.claude/settings.json`；`settings.local.json` 仍可覆盖。`harness doctor` 在能读到用户设置、用户 `settings.local.json` 或本仓库 Claude 设置中的该键时报告它。hook 已安装却被这项关掉时，并没有在强制。
 
@@ -92,14 +92,15 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 ## Codex CLI — `documented`
 
-**安装**（user 范围）：六个 hook 写入 `~/.codex/hooks.json`，约定写入 `~/.codex/AGENTS.md`，skill 放在 `~/.codex/skills/harness`。
+**安装**（user 范围）：七个 hook 写入 `~/.codex/hooks.json`，约定写入 `~/.codex/AGENTS.md`，skill 放在 `~/.codex/skills/harness`。
 
-需要知道两件事：
+需要知道三件事：
 
 - Codex 在运行 hook 前会审查它们：打开 Codex，运行 `/hooks`，信任 harness 条目——每次 `harness integrate codex` 后都要重做，因为信任绑定文件内容。
 - Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复，红线还要写上目标名。
+- 第七个 hook 是 `PostModelRequest`，Codex 在那里上报一次模型请求花了多少。它是为轮次计量准备的（[economics](economics.zh-CN.md#把-agent-会话计入轮次)），会话没有指明轮次时立刻返回；它不拒绝任何事情——Codex 把模型请求 hook 的输出当作诊断信息。
 
-**已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
+**已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中，`PostModelRequest` 载荷也在内。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
 
 ## ZCode — `documented`
 
@@ -235,15 +236,41 @@ harness verify --workspace box:b        # 挂载在 Sandbox `box` 里
 - **总是运行整条命令。** 这里不使用 `[[gates.part]]`。
 - `--task` 把证据记到任务名下，但不会勾掉任务的 `verify` 条目；那一条要在本机挂载着任务文件的地方检查。
 
+### 发布前检查
+
+```sh
+harness verify --workspace box:b --publishable
+```
+
+只有这个 Commit 可以成为 main 的下一个头时才通过，并给出要运行的命令：
+
+- 这棵文件树最近一次验证是通过的，不论在哪里运行；
+- 项目契约没有比已接受的更松；
+- 分支已合入 main 的头。如果 main 已前进：`layerfs branch merge <project> <branch> main`，重新挂载，再验证。
+
+命令写明两端：`layerfs branch publish <project> <branch> --at <Commit> --expected <main>`。分支上后来的 Commit 不会被顺带发布；检查之后 main 又前进时，LayerFS 会拒绝。
+
+在有 harness 钩子的地方，Agent 自己运行 `layerfs branch publish` 也要过同样的检查，批准也不能绕过。通过检查后，每个项目会询问你，直到[连续三次批准](authorization.zh-CN.md#持续授权连续三次)变为长期授权。`--force` 只跳过“main 是否前进”这一项，并且每次都询问；`layerfs store remove` 和 `layerfs project delete` 也是每次都询问。分支和 main 上都没有 `.harness/project.toml` 的项目只询问，不检查。
+
+Agent 通过 `layerfs workspace exec` 运行的内容，按与本机命令相同的规则读取。没有写明分支的 push 会询问，因为 harness 看不到里面检出的是哪个分支。服务端名称包含 `layerfs` 时，LayerFS 的 MCP 工具 `branch_publish`、`store_remove`、`project_delete` 和 `workspace_exec` 会当作对应的命令。
+
+**这是协作式检查，不是 main 上的锁。** LayerFS 不知道它的存在：脚本、SDK、终端前的人，或没有 harness 钩子的 Agent，照样可以发布。
+
+### git 忽略的文件
+
 在本机挂载的 Workspace 里，普通的 `harness verify`、`harness dod check` 和停止钩子也会看到 git 忽略的文件：这类文件变了就重新运行门禁，有新的 LayerFS Commit 也会。门禁自己写出的文件不会触发重跑。门禁运行期间如果别人改了被忽略的文件，harness 无法把它和门禁自己的写入区分开。
 
-**跑过什么。** 从源码构建的 LayerFS 2.0.0，Linux，`host` 挂载和 namespaces 后端的 Sandbox：两边走同样的步骤（通过、复用、改坏被忽略的依赖、提交、修好、放宽契约）；在 Sandbox 里还跑了一次超时的门禁，它被停止，Agent 自己的命令继续运行。身份部分：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试）、其他 Sandbox 后端、PostgreSQL 存储和多台机器。Sandbox 里的 Agent 没有 harness 钩子：没有绊线，也没有停止闸门。LayerFS 自己的破坏性命令也还没有绊线。
+### 跑过什么
+
+从源码构建的 LayerFS 2.0.0，Linux，`host` 挂载和 namespaces 后端的 Sandbox：两边走同样的步骤（通过、复用、改坏被忽略的依赖、提交、修好、放宽契约）；在 Sandbox 里还跑了一次超时的门禁，它被停止，Agent 自己的命令继续运行。发布检查也在两边跑过，用手写事件经由本程序的 Claude Code 钩子：无证据、契约被放宽、main 已前进都被拒绝，LayerFS 自己也拒绝了那条过期命令；合并并重新验证后，给出的命令发布成功。身份部分：同一项目的两个分支同时挂载，其中一个换到另一路径，第三个挂载到它空出的路径，以及一个读不到记录的挂载。**没跑过：** macOS（那段代码未经测试）、其他 Sandbox 后端、PostgreSQL 存储、多台机器、真实的 Agent 会话，以及 LayerFS 的 MCP 服务端。Sandbox 里的 Agent 没有 harness 钩子：没有绊线，也没有停止闸门。
 
 ## Orca 与 CC Switch — `coexist`
 
 **Orca** 在面板里运行 Agent，并安装它自己的 hook。harness 把自己的 hook 合并到旁边，卸载时保持它们不动，并记录会话在哪个面板运行。
 
 2026-12-20，本机运行着 Orca `1.4.315`。Claude Code 的设置里同时有 harness hook 和 Orca 状态 hook（7 条 harness 命令，16 条 Orca 命令）。harness 工作树里的探测终端能看到 `ORCA_PANE_KEY` 和 `ORCA_WORKTREE_ID`。在该面板下、隔离的 `HARNESS_HOME` 中运行 `harness hook session-start --agent claude`，把面板键写入了会话文件。工作树 id 是 `<repo-id>::<checkout-path>`；该检出的 harness 任务位于工程师主目录（任务记录唯一存放的地方），不在仓库里。Orca 面板内的真实 Claude Code 会话未启动。完成仍由 `harness dod check` 决定；Orca 的 working/waiting/done 是 UI 状态。
+
+**在 Orca 里运行通道。** 设置了 `ORCA_WORKTREE_ID` 且 `PATH` 上有 Orca 命令行时，`harness lane start` 请 Orca 建工作树（`orca worktree create`），并在里面打开运行通道的终端（`orca terminal create`）。harness 只认 git 列出的工作树和通道进程自己写下的记录，不认 Orca 的回答；缺了哪个，就自己建工作树或启动进程，并说明原因。`[lanes] orca = false` 从不找 Orca。目前只对着接受文档所列命令的替身跑过，没有对真实的 Orca 跑过。
 
 **CC Switch** 决定某个模型别名背后是哪个 provider 和模型。harness 按别名（`opus`、`haiku`、……）路由，从不写 CC Switch 的文件——所以在那里切换 provider 会改变各层级运行的模型，而不用碰 harness。`harness doctor` 显示别名当前指向什么，因为 "flash" 悄悄指向旗舰（或反过来）是值得知道的事。
 

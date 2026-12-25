@@ -17,7 +17,7 @@ Stop the harm first and find the cause later. Take only steps that can be undone
 7. **What cannot be taken back needs another lever.** Firmware on devices, an app in a store, a message sent: stop the rollout, switch the server side off, hold the next batch. Produces: the spread, stopped.
 8. **Tell people on a rhythm**: who is affected, what is being done, when the next word comes; also when nothing changed. A message to a real person asks first. Produces: `harness report --for business`.
 9. **Restored is a number**, read from the users' side and steady for a while, not a deploy that went through. Record it with `harness prove`, then leave a look for tomorrow: `harness task watch "<the number>" --in 1d`. Produces: an evidence id and a follow-up.
-10. **Afterwards**: put back every step taken by hand, write the timeline, and give the cause a task of its own (`harness playbook timeline-rca`). Produces: `## Timeline` and `## Temporary changes` in the handoff, and a related task.
+10. **Afterwards**: put back every step taken by hand, write the timeline, find the cause (`harness playbook timeline-rca`), and leave what will be different with a date: `harness task improve "<what>" --in 14d`. `harness retro -t <task>` shows what the records say. Produces: `## Timeline` and `## Temporary changes` in the handoff, and a related task.
 
 ## In quiet times
 - For each service: how it is taken back, tried once on something that is not production.

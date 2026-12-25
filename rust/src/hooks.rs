@@ -63,7 +63,7 @@ use crate::tripwires;
 use crate::util::{self, HarnessError, Result};
 
 /// The events `harness hook` serves; `auto` lets a tool send only its own payload.
-pub const EVENTS: [&str; 9] = [
+pub const EVENTS: [&str; 10] = [
     "session-start",
     "prompt",
     "pre-tool",
@@ -73,6 +73,7 @@ pub const EVENTS: [&str; 9] = [
     "stop",
     "pre-compact",
     "session-end",
+    "post-model",
 ];
 
 /// A refusal: the agent tool takes exit 2 as "do not run it", with stderr as the reason.
@@ -91,6 +92,7 @@ fn native_event(event_name: &str) -> &str {
         "stop" => "stop",
         "precompact" => "pre-compact",
         "sessionend" => "session-end",
+        "postmodelrequest" => "post-model",
         _ => "",
     }
 }
@@ -106,6 +108,7 @@ fn native_name(event: &str) -> &'static str {
         "post-tool-failure" => "PostToolUseFailure",
         "stop" => "Stop",
         "pre-compact" => "PreCompact",
+        "post-model" => "PostModelRequest",
         _ => "SessionEnd",
     }
 }
@@ -370,7 +373,20 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             Ok(())
         });
     }
-    let result = if run.event == "pre-tool" {
+    // One model request that has already been made (Codex). Settling it is all this hook does: it
+    // fires on every request of every turn, so it starts no other work.
+    if run.event == "post-model" {
+        meter(&mut run);
+        return Some(finish(run));
+    }
+    // A session bound to a round: the turn is reserved before the prompt reaches the model, and a
+    // refused turn goes no further.
+    if run.event == "prompt" {
+        meter(&mut run);
+    }
+    let result = if run.code == BLOCK && run.event == "prompt" {
+        Ok(())
+    } else if run.event == "pre-tool" {
         pre_tool(&mut run) // finds for itself where the action lands
     } else {
         run.project = Some(adopted(&run));
@@ -381,6 +397,9 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
     }
+    if matches!(run.event.as_str(), "stop" | "session-end") {
+        meter(&mut run);
+    }
     if matches!(run.event.as_str(), "session-start" | "prompt" | "stop" | "session-end") {
         let root = run.project.as_ref().map(|project| project.root.clone());
         quiet("reclaim", || crate::reclaim::kick(root.as_deref()));
@@ -388,6 +407,13 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     if matches!(run.event.as_str(), "session-start" | "prompt") && !run.delegated() {
         if let Some(notice) = crate::reclaim::take_notice() {
             run.say(&format!("{MARK} {notice}"));
+        }
+    }
+    if matches!(run.event.as_str(), "session-start" | "prompt") && !run.delegated() && !run.driven() {
+        if let Some(project) = run.project.as_ref() {
+            for line in quiet("lanes", || crate::lanes::news(&project.root)).unwrap_or_default() {
+                run.say(&format!("{MARK} Lane {line}. Tell the human."));
+            }
         }
     }
     if run.event == "session-start" && !run.delegated() && !run.driven() {
@@ -406,6 +432,91 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     Some(finish(run))
 }
 
+/// The tools whose model calls harness can read, and so can meter: Claude Code from the transcript
+/// it names on every hook event, Codex from its `PostModelRequest` hook. Any other tool's turn is
+/// refused rather than spent unmetered.
+const METERED: [&str; 2] = ["claude", "codex"];
+
+/// Round metering (`economics::meter`), for a session whose environment names `HARNESS_ROUND`.
+/// Before a turn it reserves the turn and refuses the prompt when the round cannot hold it — a budget
+/// gate, so a round that cannot be read refuses too. Settling fails open (journaled), and keeps the
+/// turn hold while the stop gate holds the turn open. What is settled, and when, depends on the tool:
+/// Claude Code's transcript is read after the turn, a Codex model request as the request ends.
+fn meter(run: &mut Run) {
+    use crate::economics::meter;
+    let Some(binding) = meter::binding_from_env(&run.agent, &run.session) else {
+        return;
+    };
+    // Only Claude Code's transcript is a record of its calls. Codex names its rollout file here too,
+    // but its calls are settled from `PostModelRequest`, so there is nothing to read in it.
+    let transcript = match run.agent.as_str() {
+        "claude" => PathBuf::from(run.text("transcript_path")),
+        _ => PathBuf::new(),
+    };
+    if run.event == "prompt" {
+        if !METERED.contains(&run.agent.as_str()) {
+            run.refuse(&format!(
+                "harness: HARNESS_ROUND={} is set, but harness can read model usage only from Claude Code \
+                 and Codex; this {} session's calls would go unmetered. Unset HARNESS_ROUND, or run the \
+                 round under one of those.",
+                binding.round, run.agent
+            ));
+            return;
+        }
+        match meter::before_turn(&binding, &transcript, None) {
+            Ok(None) => {}
+            Ok(Some(reason)) => run.refuse(&reason),
+            Err(error) => run.refuse(&format!(
+                "harness: round {} cannot be checked, so this turn is not dispatched: {}",
+                binding.round, error.message
+            )),
+        }
+        return;
+    }
+    if !METERED.contains(&run.agent.as_str()) {
+        return;
+    }
+    // One Codex model request, with the provider's own figures on the event.
+    if run.event == "post-model" {
+        let Some(call) = meter::read_codex_post_model(&run.payload) else {
+            return;
+        };
+        let pass = quiet("economics.meter", || meter::settle_call(&binding, &call, None));
+        if let Some(pass) = pass {
+            metered(run, &binding.round, &pass);
+        }
+        return;
+    }
+    let release = run.code != BLOCK && run.zc.is_none();
+    // Codex settled each call as it was made; there is only the hold to give back.
+    let pass = quiet("economics.meter", || match run.agent.as_str() {
+        "codex" if release => meter::end_turn(&binding, None),
+        "codex" => Ok(meter::Pass::default()),
+        _ => meter::settle_transcript(&binding, &transcript, release, None),
+    });
+    if let Some(pass) = pass {
+        metered(run, &binding.round, &pass);
+    }
+}
+
+/// Journal what one metering pass settled, when it settled anything.
+fn metered(run: &Run, round: &str, pass: &crate::economics::meter::Pass) {
+    if pass.settled == 0 && !pass.over_cap {
+        return;
+    }
+    journal::log(
+        "economics.meter",
+        run.project.as_ref(),
+        vec![
+            ("round", Value::String(round.to_string())),
+            ("settled", json!(pass.settled)),
+            ("unknown", json!(pass.unknown)),
+            ("duplicates", json!(pass.duplicates)),
+            ("over_cap", Value::Bool(pass.over_cap)),
+        ],
+    );
+}
+
 fn dispatch(run: &mut Run) -> Result<()> {
     match run.event.as_str() {
         "session-start" => session_start(run),
@@ -413,7 +524,11 @@ fn dispatch(run: &mut Run) -> Result<()> {
         "permission-request" => permission_request(run),
         "post-tool" => post_tool(run),
         "post-tool-failure" => post_tool_failure(run),
-        "stop" => stop(run),
+        "stop" => {
+            stop(run)?;
+            quiet("housekeeping", || turn_over(run));
+            Ok(())
+        }
         "pre-compact" => pre_compact(run),
         "session-end" => session_end(run),
         _ => Ok(()),
@@ -746,6 +861,9 @@ struct SessionState {
     pending_outputs: Vec<String>,
     id: String,
     tools: i64,
+    /// When the turn under way began; empty once it was let end.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    turn: String,
     stop: StopState,
     mode: String,
     agent: String,
@@ -1210,7 +1328,11 @@ fn prompt(run: &mut Run) -> Result<()> {
             }
         }
     }
+    if let Ok(moved) = crate::order::moved(task.as_ref().map_or("", |task| task.id.as_str())) {
+        notes.extend(moved.into_iter().take(3));
+    }
     let spoke = util::iso(util::now());
+    state.turn = spoke.clone();
     state.stop = StopState {
         prompted: spoke,
         ..StopState::default()
@@ -1326,6 +1448,14 @@ fn lead_of(decision: &auth::Decision) -> String {
     }
 }
 
+/// The command line and path of a tool call; a LayerFS tool reads as its command.
+fn acted(tool: &str, tool_input: Option<&Value>) -> (String, String) {
+    match crate::connectors::layerfs(tool, tool_input) {
+        Some(command) => (command, String::new()),
+        None => auth::tool_fields(tool_input),
+    }
+}
+
 /// What a tool call weighs before anything is filed: the wires, and then — when none of them asks —
 /// what an edit of a core path changes (H7). One question at a time: a wire's own question comes
 /// first, and the edit is weighed again when it is run again after the answer.
@@ -1337,6 +1467,12 @@ fn weighed(
     tool_input: Option<&Value>,
     segments: &[Segment],
 ) -> auth::Decision {
+    if let Some(refused) = auth::unpublishable(run.project.as_ref(), segments) {
+        return refused;
+    }
+    if let Some(refused) = auth::unpushable(run.project.as_ref(), segments, &run.cwd) {
+        return refused;
+    }
     let preview = auth::inspect(
         run.project.as_ref(),
         tool,
@@ -1376,7 +1512,7 @@ fn core_path_edit(
 fn pre_tool(run: &mut Run) -> Result<()> {
     let tool = run.text("tool_name");
     let tool_input = run.payload.get("tool_input").cloned();
-    let (command, path) = auth::tool_fields(tool_input.as_ref());
+    let (command, path) = acted(&tool, tool_input.as_ref());
     if command.is_empty() && path.is_empty() && tool.is_empty() {
         return Ok(());
     }
@@ -1407,8 +1543,10 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
-    // The ordinary case: nothing irreversible, nothing to record.
-    if preview.action == auth::ALLOW && preview.grants.is_empty() {
+    let audited = run.project.as_ref().is_some_and(crate::audit::on);
+    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
+    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
+    if ordinary && !audited {
         return Ok(());
     }
     let task = if is_adopted(run) {
@@ -1417,6 +1555,24 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     } else {
         None
     };
+    let note = |run: &Run, decision: &auth::Decision| {
+        if let Some(project) = run.project.as_ref().filter(|_| audited) {
+            let task = task.as_ref().map(|task| task.id.as_str()).unwrap_or("");
+            let passed = crate::audit::Passed {
+                task,
+                tool: &tool,
+                command: &command,
+                path: &path,
+                segments: &segments,
+                decision,
+            };
+            crate::audit::note(project, &passed);
+        }
+    };
+    if ordinary {
+        note(run, &preview);
+        return Ok(());
+    }
     // One click in the tool's own prompt is too little for a red line: that is answered in words.
     let native =
         preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
@@ -1435,6 +1591,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         Some(preview),
     )?;
     if decision.action == auth::ALLOW {
+        note(run, &decision);
         return Ok(());
     }
     if decision.action == auth::DENY {
@@ -1899,11 +2056,7 @@ fn next_in_queue(
         })
         .collect();
     let moment = util::now();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    runnable.sort_by(|a, b| {
-        tasks::sort_key_cached(a, Some(moment), &mut ladders)
-            .cmp(&tasks::sort_key_cached(b, Some(moment), &mut ladders))
-    });
+    crate::order::sort(&mut runnable, moment);
     let first = runnable.first().cloned();
     Ok((runnable, first))
 }
@@ -2608,6 +2761,23 @@ fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
     )
 }
 
+/// Put on record how long a turn took, once it is over: what [`crate::retro`] measures the time
+/// spent on verification against.
+fn turn_over(run: &Run) -> Result<()> {
+    if run.code != 0 || run.zc.is_some() || run.delegated() {
+        return Ok(());
+    }
+    let mut state = load_session(run);
+    let prompted = std::mem::take(&mut state.turn);
+    if prompted.is_empty() {
+        return Ok(());
+    }
+    save_session(run, &mut state)?;
+    let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
+    journal::log("turn", run.project.as_ref(), vec![("duration_s", Value::from(took))]);
+    Ok(())
+}
+
 /// The background work this session is woken by, as one digest of its ids; empty when there is none.
 ///
 /// An agent, a workflow or a remote session reports when it ends. A shell command counts only when
@@ -2877,7 +3047,7 @@ fn extension_of(path: &str) -> String {
 fn permission_request(run: &mut Run) -> Result<()> {
     let tool = run.text("tool_name");
     let tool_input = run.payload.get("tool_input").cloned();
-    let (command, path) = auth::tool_fields(tool_input.as_ref());
+    let (command, path) = acted(&tool, tool_input.as_ref());
     let segments = auth::read(&command, &run.cwd);
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
         journal::log(
@@ -2985,7 +3155,7 @@ fn when_broken(run: &mut Run, error: &str) {
             "pre-tool" => {
                 let tool = run.text("tool_name");
                 let tool_input = run.payload.get("tool_input").cloned();
-                let (command, path) = auth::tool_fields(tool_input.as_ref());
+                let (command, path) = acted(&tool, tool_input.as_ref());
                 let decision = auth::failsafe(
                     &tool,
                     &command,
@@ -3693,6 +3863,149 @@ mod tests {
         assert_eq!(outcome.stdout, "");
         let project = Project::new(world.repo());
         assert!(inbox::messages(&project).is_empty());
+    }
+
+    #[test]
+    fn a_layerfs_publish_without_a_verified_commit_does_not_run_whoever_approves() {
+        let mut world = world();
+        let computer = crate::layerfs::fake::Computer::new();
+        world.home.set_more("PATH", &computer.path());
+        computer.mount_in_sandbox("shop/api", "b");
+        computer.say("sandbox-get", json!({"image": "sha256:one"}));
+        computer.say("file_.git_HEAD", json!({"text": "ref: x"}));
+        computer.gate("test -f dep");
+        computer.stand("c1", &[]);
+        let exact = "layerfs branch publish shop/api b --at c1 --expected m1";
+        let mut run = |input: Value| {
+            let outcome = world.hook_as("pre-tool", input, "codex", &[]);
+            format!("{}{}", outcome.stdout, outcome.stderr)
+        };
+        let bash = |command: &str| json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "t1"});
+
+        for command in [exact.to_string(), format!("{exact} --force"), format!("sudo bash -c '{exact}'")] {
+            let said = run(bash(&command));
+            assert!(said.contains("cannot be published"), "{command}: {said}");
+            assert!(said.contains("did not pass, or there is none"), "{said}");
+        }
+        let said = run(json!({"tool_name": "mcp__layerfs__branch_publish", "tool_use_id": "t1",
+            "tool_input": {"project": "shop/api", "branch": "b", "at": "c1", "expected": "m1"}}));
+        assert!(said.contains("cannot be published"), "{said}");
+        let said = run(bash(&format!("LAYERFS_ROOT=/elsewhere {exact}")));
+        assert!(said.contains("another LAYERFS_ROOT"), "{said}");
+        let said = run(bash(&format!("ssh build '{exact}'")));
+        assert!(said.contains("another computer"), "{said}");
+        assert_eq!(run(bash("layerfs branch publish --help")), "");
+        assert_eq!(run(bash("layerfs workspace exec box:b 'make test'")), "");
+
+        std::fs::write(computer.dir.path().join("there/dep"), "").unwrap();
+        assert_eq!(crate::tasks::verify_workspace("box:b", None, false).unwrap().0.status, "pass");
+        // Verified: what is left is the human's yes, for the Commit that was verified and nothing looser.
+        let said = run(bash("layerfs branch publish shop/api b"));
+        assert!(said.contains(exact), "{said}");
+        let said = run(bash(exact));
+        assert!(!said.contains("cannot be published"), "{said}");
+        assert!(said.contains("R-"), "it is asked about: {said}");
+        let said = run(bash("layerfs store remove shop"));
+        assert!(said.contains("whole history"), "{said}");
+        let said = run(json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
+            "tool_input": {"workspace": "box:b", "command": "git push --force", "cwd": "web"}}));
+        assert!(said.contains("R-"), "its branch cannot be seen from here: {said}");
+        assert_eq!(run(json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
+            "tool_input": {"workspace": "box:b", "command": "make test"}})), "");
+        let said = run(json!({"tool_name": "mcp__layerfs__project_delete", "tool_use_id": "t1",
+            "tool_input": {"project": "shop/api"}}));
+        assert!(said.contains("whole history"), "{said}");
+    }
+
+    #[test]
+    fn a_push_to_main_carries_a_verified_commit_or_does_not_run_whoever_approves() {
+        let mut world = world();
+        let repo = world.repo();
+        let git = |dir: &Path, args: &[&str]| {
+            let who = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+            testutil::git(dir, &[&who[..], args].concat());
+        };
+        let origin = world.dir.path().join("origin.git");
+        git(world.dir.path(), &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+        git(&repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+        let contract = repo.join(".harness/project.toml");
+        let stated = |verify: &str| format!("[project]\nid = \"repo\"\n\n[gates]\nverify = \"{verify}\"\n");
+        let commit = |message: &str| {
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-qm", message]);
+            crate::util::git_head(&repo)
+        };
+        git(&repo, &["checkout", "-q", "-B", "main"]);
+        let mut run = |command: &str| {
+            let input = json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "t1"});
+            let outcome = world.hook_as("pre-tool", input, "codex", &[]);
+            format!("{}{}", outcome.stdout, outcome.stderr)
+        };
+        let verify = || crate::tasks::run_verify(&repo, None, false).unwrap().status;
+        let exact = |commit: &str| format!("git push origin {commit}:refs/heads/main");
+
+        fs::write(&contract, "[project]\nid = \"repo\"\n").unwrap();
+        commit("no gate");
+        assert_eq!(run("git push origin main"), "", "nothing says how to verify it");
+
+        fs::write(&contract, stated("test -f good")).unwrap();
+        fs::write(repo.join("good"), "").unwrap();
+        let first = commit("a gate");
+        for command in ["git push origin main", "git push", "git push origin HEAD:main", "git push --all origin",
+                        &format!("bash -c '{}'", exact(&first))] {
+            let said = run(command);
+            assert!(said.contains("cannot be pushed to"), "{command}: {said}");
+        }
+        assert!(run(&exact(&first)).contains("run `harness verify` there"));
+        assert_eq!(run("git push origin HEAD:topic"), "", "a branch nobody protects");
+        assert_eq!(run("git push --dry-run origin main"), "");
+
+        // A pass is about the files as they were; what is not in the commit is not published by it.
+        assert_eq!(verify(), "pass");
+        assert_eq!(crate::tasks::push_command(&repo).unwrap(), exact(&first));
+        assert_eq!(run(&exact(&first)), "");
+        assert_eq!(run(&exact(&first[..12])), "");
+        let said = run("git commit --allow-empty -qm more && git push origin main");
+        assert!(said.contains(&exact(&first)), "the commit to push is named: {said}");
+        fs::write(repo.join("left-out"), "").unwrap();
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&first)).contains("uncommitted: left-out"));
+        fs::remove_file(repo.join("left-out")).unwrap();
+
+        // What the remote has already is no question.
+        git(&repo, &["push", "-q", "origin", "main"]);
+        assert_eq!(run("git push origin main"), "");
+        assert!(crate::tasks::push_command(&repo).unwrap_err().message.contains("nothing to push"));
+
+        fs::remove_file(repo.join("good")).unwrap();
+        let broken = commit("breaks it");
+        assert_eq!(verify(), "fail");
+        assert!(run(&exact(&broken)).contains("no verification of"));
+        assert!(run(&exact(&broken)).contains("cannot be pushed to main"));
+
+        // Another commit than the one checked out, and a branch that went on without this one.
+        git(&repo, &["checkout", "-q", "-b", "aside", &first]);
+        assert!(run(&exact(&broken)).contains("not what is checked out"));
+        git(&repo, &["update-ref", "refs/remotes/origin/main", &broken]);
+        fs::write(repo.join("other"), "").unwrap();
+        let aside = commit("beside it");
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&aside)).contains("merge origin/main"));
+        git(&repo, &["update-ref", "refs/remotes/origin/main", &first]);
+        assert_eq!(run(&exact(&aside)), "");
+
+        // A weaker contract, or none any more, passes its own gate and is not published.
+        fs::write(&contract, stated("true")).unwrap();
+        let weak = commit("weaken");
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&weak)).contains("weakens the accepted contract"));
+        fs::remove_file(&contract).unwrap();
+        let gone = commit("no contract");
+        assert!(run(&exact(&gone)).contains("cannot be pushed to main"));
+
+        // Rewriting main stays the red line's question.
+        let said = run(&format!("git push --force origin {first}:main"));
+        assert!(said.contains("R-") && !said.contains("cannot be pushed"), "{said}");
     }
 
     #[test]
@@ -4988,11 +5301,11 @@ mod tests {
     #[test]
     fn short_answers_require_named_apis() {
         let mut world = world();
-        let bad = world.hook("stop", json!({"last_assistant_message": "接口 1000373"}));
-        assert!(bad.stderr.contains("1000373"), "{}", bad.stderr);
+        let bad = world.hook("stop", json!({"last_assistant_message": "接口 7004218"}));
+        assert!(bad.stderr.contains("7004218"), "{}", bad.stderr);
         let good = world.hook(
             "stop",
-            json!({"last_assistant_message": "酒店报价接口（**`1000373`**）"}),
+            json!({"last_assistant_message": "房型报价接口（**`7004218`**）"}),
         );
         assert_eq!(good.code, 0);
     }

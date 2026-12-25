@@ -391,6 +391,11 @@ fn random_bytes(count: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Random bytes as hex: twice `count` characters.
+pub fn random_hex(count: usize) -> Result<String> {
+    Ok(hex(&random_bytes(count)?))
+}
+
 /// ``E-20261217-ab12cd``: sortable by day, unique without a shared counter.
 pub fn new_id(prefix: &str) -> Result<String> {
     Ok(format!(
@@ -846,7 +851,7 @@ fn drain(mut stream: Option<impl Read>) -> Vec<u8> {
     bytes
 }
 
-fn exit_code(status: &std::process::ExitStatus) -> i32 {
+pub(crate) fn exit_code(status: &std::process::ExitStatus) -> i32 {
     match (status.code(), signal_of(status)) {
         (Some(code), _) => code,
         (None, Some(signal)) => -signal,
@@ -872,7 +877,12 @@ fn git_raw(
 ) -> Captured {
     let mut argv = strings(&["git", "-C", &root.to_string_lossy()]);
     argv.extend(strings(args));
-    capture_raw(&argv, root, timeout, extra_env)
+    // What harness reads must not lock what others write: `git status` would otherwise take `index.lock`
+    // to write a refreshed index, and an agent's or a lane worker's `git add` or `git commit` that meets
+    // it fails. Writes take their own locks all the same.
+    let mut env = vec![("GIT_OPTIONAL_LOCKS".to_string(), "0".to_string())];
+    env.extend_from_slice(extra_env);
+    capture_raw(&argv, root, timeout, &env)
 }
 
 /// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.
@@ -924,12 +934,13 @@ pub struct StatusEntry {
 /// Read from ``--porcelain -z``: paths arrive unquoted, a rename names its new path, and the leading
 /// blank of a status code is not lost to trimming.
 pub fn git_status(root: &Path) -> Option<Vec<StatusEntry>> {
-    let captured = git_raw(
-        root,
-        &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
-        GIT_TIMEOUT,
-        &[],
-    );
+    status_with(root, &[])
+}
+
+fn status_with(root: &Path, options: &[&str]) -> Option<Vec<StatusEntry>> {
+    let mut words = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
+    words.extend(options);
+    let captured = git_raw(root, &words, GIT_TIMEOUT, &[]);
     if captured.code != 0 {
         return None;
     }
@@ -1009,7 +1020,8 @@ pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
     }
     let captured = git_raw(
         root,
-        &["diff", "--name-only", "-z", &format!("{}...HEAD", base)],
+        // A file that moved changed both places.
+        &["diff", "--name-only", "--no-renames", "-z", &format!("{}...HEAD", base)],
         GIT_TIMEOUT,
         &[],
     );
@@ -1021,7 +1033,7 @@ pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
         .filter(|path| !path.is_empty())
         .map(|path| path.to_string())
         .collect();
-    files.extend(git_status(root)?.into_iter().map(|entry| entry.path));
+    files.extend(status_with(root, &["--no-renames"])?.into_iter().map(|entry| entry.path));
     files.sort();
     files.dedup();
     Some(files)

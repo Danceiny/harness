@@ -12,17 +12,70 @@
 |---|---|---|
 | `scope` | `module`（P6）及以上 | 交接里的 `## Scope`：给谁用、怎样算有效、这次不做什么 |
 | `reproduced` | 标题表明在修缺陷，且改动了代码 | 同一条命令先失败、后通过，或交接里的 `## Reproduction` |
-| `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件时，任何层级都要求 | 交接里的 `## Rollback` |
-| `decided` | `system`（P7）及以上 | 有答复的疑问，或交接里的 `## Decisions` |
-| `observed` | `system`（P7）及以上 | 用 `harness task watch` 留下的任务 |
+| `tested` | `module`（P6）及以上改动了代码；[分量重的改动](#分量重的改动)在任何层级都要求，基础设施除外 | 新增或修改了测试；改数据结构时，要有名字带 `integration`、`e2e`、`api` 或 `migrate` 的通过记录；或交接里的 `## Tests` |
+| `reviewed` | `system`（P7）及以上；分量重的改动在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
+| `debt` | 改动新增了 `TODO`、`FIXME`、`HACK` 或 `XXX`，却没写对应的任务或 issue | 标记里写明任务或 issue，或已删掉标记 |
+| `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件，或者是[发布版本](#发布版本)时，任何层级都要求 | 交接里的 `## Rollback` |
+| `rollout` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 交接里的 `## Rollout`：版本、放量步骤、先后顺序、通知谁 |
+| `decided` | `system`（P7）及以上；改数据结构或接口契约时，任何层级都要求 | 有答复的疑问，或交接里的 `## Decisions` |
+| `observed` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 用 `harness task watch` 留下的任务 |
 | `agreed` | `cross_org`（P8）及以上 | 交接里的 `## Owner map` |
 | `adoption` | `platform`（P9） | 交接里的 `## Adoption` |
+| `worth` | `platform`（P9） | 交接里的 `## Worth`：带来什么、花多少、因此不做什么、什么情况下停 |
+| `parts` | 任务[拆成了几块](#拆解) | 每个验收项都有人承接、有命令检查或已签收，且每一块都已完成 |
+| `accepted` | 只对 [`field`](#选择角色) | 交接里的 `## Acceptance`：谁在何时、什么环境确认了哪个版本 |
+| `versions` | 只对 [`device`](#选择角色) | 交接里的 `## Versions`：哪些版本一起试过、哪些没试 |
 | `timeline` | 事故 | 交接里的 `## Timeline` |
-| `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因的关联任务 |
+| `cause` | 事故，或记了假设的任务，且交接里写了根因 | 交接里的 `## Root cause` 引用[已证实的假设](concepts.zh-CN.md#发生了什么为什么)，或写明 `Unknown:` |
+| `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因、有期限的关联任务 |
 
-按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`rollback`、`observed` 和 `adoption`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
+按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollout`、`rollback`、`observed`、`adoption`、`accepted` 和 `versions`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
 
 harness 只能看到这一节写了内容，判断不了方案是否可行。请在评审时读一遍，或者真的演练一次回滚，用 `harness prove` 记录。
+
+### 层级是角度，不是大小
+
+层级是一个人站在什么高度想这件事。它跟改了多少文件、多少行没有关系，也跟改了哪些文件没有关系：改一行可以是 P8 的工作，写几千行也可以只是 P5。所以 harness 从不根据改动推断层级。改动碰了什么，说明的是风险：[分量重的改动](#分量重的改动)和[发布版本](#发布版本)在任何层级都会问。
+
+Agent 可以调高层级；要调低，必须写明人在哪条消息里同意：`harness task edit --layer task --from M-4`。
+
+### 发布版本
+
+改动里包的版本号变了，就算一次发布。无论哪个层级，都要有 `rollout`、`rollback` 和 `observed`：怎么发、怎么退、之后谁来看。harness 从这些文件读取版本号：`Cargo.toml`、`pyproject.toml`、`package.json`、`plugin.json`、`manifest.json`、`composer.json`、`pubspec.yaml`、`Chart.yaml`、`setup.cfg`、`gradle.properties`、`build.gradle` 和 `VERSION`。依赖的版本、`-SNAPSHOT` 或 `dev` 版本，以及测试和示例里的包都不算发布。只打 Git tag 的发布、写在 `pom.xml` 里的版本，识别不到。
+
+## 选择角色
+
+```sh
+harness engineer as            # the seven, and what each changes
+harness engineer as founder    # human: choose one; an agent adds --from M-n
+```
+
+也可以一开始就用 `harness setup --as founder` 选好。角色会改变三件事：某些条目从哪一层开始要求，`harness report` 没写 `--for` 时写给谁看，以及你最高负责到哪一层。
+
+| 角色 | 适合 | 更早要求 | 不按层级要求 | 报告读者 |
+|---|---|---|---|---|
+| `founder` | 五人以内团队的创始工程师 | `observed` P6 | `reviewed`、`agreed`；`rollout` 到 P8 才要求 | business |
+| `ic` | 大团队里的工程师 | | | lead |
+| `owner` | 方向负责人 | `decided`、`observed` P6 | | lead |
+| `lead` | 团队 leader | `decided` P6、`agreed` P7 | | business |
+| `field` | 在客户现场交付的工程师 | `accepted` P6 | | business |
+| `cio` | 对整个组织的技术负责的人 | `decided` P6、`worth` P7 | | business |
+| `device` | 软件运行在设备上的研发 | `versions`、`rollout`、`observed` P6 | | quality |
+
+改动本身触发的要求对所有人都一样：创始工程师改表结构，照样要另一个会话读过。没有哪个角色会去掉 `tested`。角色不是职级，也不用来排名。
+
+## 拆解
+
+```sh
+harness task fork "Refund service" --carries D1 --due 2d --no-focus
+harness task needs refund-service -t ledger-export
+harness task plan
+harness task plan --all
+```
+
+每一块写明自己承接整体的哪些验收项。它一开始没有层级，只按自己的改动来要求。`harness task plan` 显示各块、互相等待的最长一串、哪里有风险、等谁答复，以及没人承接的验收项。各块完成之前，整体不能关闭。没拆过的任务不受影响。
+
+有风险是指：已经延期、没有日期、比整体还晚、比它要等的那块还早，或时间过半却没有一个验收项有结论。`--all` 只列出你所有未关闭任务里的风险和待答复的问题，其余只报数量。harness 不估算工作量：最长一串按块数算，不按天数算。
 
 ## 从提出疑问到签收
 
@@ -51,6 +104,49 @@ harness ask answer Q-20260301-a1b2c3 "Yes, rounded down" --from M-4
 
 修之前用 `harness prove` 运行能暴露缺陷的命令，修好后再运行同一条命令。如果已经改完，用 `git stash` 暂时撤掉改动，再运行一次。错别字、文案和格式类的修正不要求。harness 分不清失败是由缺陷引起的，还是你中途改坏的。
 
+## 设计、评审和测试
+
+### 分量重的改动
+
+改了什么决定要多谨慎，与任务写的层级无关。以下路径分量更重：
+
+| 改动对象 | 识别方式 |
+|---|---|
+| 数据结构 | 迁移目录、带版本号的 `.sql`、`schema.sql`、`schema.prisma` |
+| 供他人调用的契约 | `.proto`、`.thrift`、`.avsc`、`.graphql`，以及名字带 `openapi` 或 `swagger` 的文件 |
+| 生产运行环境 | Terraform、Helm、Kubernetes |
+| 钱或权限 | 路径中有 `payment`、`billing`、`refund`、`auth`、`permission` 等单词的代码 |
+| 项目自己的核心路径 | [`[core] path`](configuration.zh-CN.md) |
+
+换个名字就识别不出来，请在 `[core]` 里声明。测试和文档不算。
+
+### 由别人评审
+
+`harness dod check` 会给出这次改动的摘要。由另一个 agent 会话读 diff，或由人在对话里同意。做这项工作的会话不能给自己签字。
+
+```sh
+harness dod add "The refund is not locked against a second request" -t T-20260301-refund    # each finding is an item
+harness dod attest reviewed -t T-20260301-refund --review 3f9c2a1b77de0412 --evidence "read the diff for races and rounding"
+```
+
+每条评审意见（包括 PR 上的评论）都变成一个验收项，因此必须解决、豁免，或写明理由后删除。harness 不会自己读取 GitHub 上的评论。评审后又改了代码，需要重新评审；只改测试不需要。
+
+### 留到以后的事
+
+```sh
+harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
+```
+
+它会新建一个有期限的任务。把任务编号写进注释：`TODO(T-…)`。代码里没有这个编号了，任务才能关闭。原来就有的标记不追究。
+
+## 上线之前
+
+```sh
+harness task rollout
+```
+
+它在发布前给出一页：这次发什么、哪些[分量重](#分量重的改动)、放量步骤、怎么退、上线后谁来看、哪些只是假设、还缺什么。它只读记录，不会执行发布。
+
 ## 上线之后
 
 ```sh
@@ -58,6 +154,35 @@ harness task watch "refund complaints stay under 5 a day" --in 7d
 ```
 
 它留下一个一周后到期的任务，并关联到这次上线的任务。关闭原任务不会关掉它。
+
+## 复盘
+
+```sh
+harness retro -t T-20260301-refund
+harness task improve "Refunds are rehearsed on staging" --in 14d -t T-20260301-refund
+```
+
+`harness retro -t` 把一个任务汇成一页：计划和实际用时、等别人的时间、需求中途改了什么、哪些条目重新签收过、失败的运行、上线后的观察、之后的修复，以及带负责人和期限的改进项。不需要另外填写。
+
+如果修缺陷的任务和之前的任务在 90 天内改过同一份代码，或用 `harness task relate` 关联过，就会连到一起。关闭修复任务时，`harness done` 会写出之前的任务。改过同一个文件只是线索，不等于原因。这个版本之前关闭的任务没有记录改动文件，只能靠关联连上。
+
+`harness task improve` 留下一个有负责人、有期限的任务。过期后会出现在看板和复盘里。事故需要有一个这样的任务，或者另一个负责根因、有期限的任务。
+
+## 只给你自己看的成果
+
+```sh
+harness growth                       # a draft from the last 180 days
+harness growth --gaps --layer P7     # what the record does not show yet
+harness growth --out ~/half-year.md
+```
+
+`harness growth` 把平时的记录整理成草稿，用于述职或晋升。每件事列出：要解决什么问题、谁做了什么决定、做成了什么、结果如何、之后有没有返修、学到什么。每一行末尾都写明出处：任务、疑问、运行记录或教训。没人记录的内容会列为未记录，缺结果就空着，不会替你补。日常小事只报数量。过期删除的证据日志会标出来，所以请提前设置 `[retention] evidence_days`。
+
+`--gaps` 拿记录和某一层级对照，默认是你负责层级的上一层。它列出哪类经历有记录（附最近的任务），哪类没有。不打分，也没有百分比。没有记录，也可能是做了但没写下来。
+
+- 只读你自己目录里你自己的任务。没有查看别人的选项，也不会发送到任何地方。但能读你文件的人，仍然能读到这些记录。
+- `--out` 写出的文件只有你能读，并且拒绝写进 git 仓库。
+- 记录分不清哪些是你做的、哪些是 Agent 或同事做的。请自己写明你的贡献，并检查有没有不能外传的人名和数字。
 
 ## 事故期间
 

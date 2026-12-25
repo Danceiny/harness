@@ -35,6 +35,8 @@ belongs to *who is working* rather than *what is being worked on*:
 | `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
+| `playbooks/*.md` | The engineer's own playbooks, one page each |
+| `exchange.json`, `exchange/` | The repository shared with other machines, what is passed on through it and taken in; and its checkout |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
 | `leases.json` | What tasks started and have not yet given back |
 | `journal/` | An append-only log of what happened |
@@ -74,7 +76,7 @@ key. It is how the same work continues when the executing tool changes (→ [wor
 
 A session starts (or resumes, or is compacted) with the brief: who you are, the time, the task in hand,
 and what in the brief changes what you do next. `harness brief` prints it; the session-start hook injects
-the same text. The budget is `[brief] max_chars` characters (2000 by default).
+the same text. The budget is `[brief] max_chars` characters (2400 by default).
 
 Two layouts exist, chosen by `[brief] mode` in `engineer.toml` or one run with `harness brief --mode`:
 
@@ -99,8 +101,10 @@ A repository joins with `harness init`, which writes `.harness/project.toml` —
 - `[gates] verify` — the one command that says "this tree is good". `init` finds it (`make verify`,
   `npm run test`, `cargo test`, `go test ./...`, `pytest`, …) and you can change it.
 - `[[gates.part]]` — a part of that command, and the files it reads: see below.
+- `[risk.low]`, `[risk.high]` — which changes owe less than the gate, and which owe more: see below.
 - `[[dod.item]]` — extra Definition-of-Done items for every task here.
-- `[tools.<name>]` — the project's operations, runnable with `harness x <name>`.
+- `[tools.<name>]` — the project's operations, runnable with `harness x <name>`. An entry of the same name in
+  `engineer.toml` gives way to it, except for the approval it asks for: that is kept.
 - `[[auth.rule]]` — project-specific irreversible actions.
 
 Until a repository has this file, harness is silent there: no hook says or blocks anything.
@@ -134,10 +138,38 @@ runs again only when a file it reads differs from the tree it last passed on. `h
   `harness verify --whole` runs everything, and if it fails, what was remembered for this tree is dropped. Keep the whole command in CI.
 - Adding or changing parts lets the gate skip work, so it is a question for the human like any other weakening.
 
+**Verify as deeply as the change is risky.** Name the paths of each level, and the checks it owes at least:
+
+```toml
+[risk.low]
+path = ["docs/**", "*.md"]          # when nothing else changed,
+run = "make docs-check"             # this runs instead of the gate
+
+[risk.high]
+path = ["payments/**", "migrations/**"]   # when any of these changed,
+run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
+```
+
+The level comes from what changed since the task began, committed or not. One file outside `low` and the gate
+runs; one file in `high` and the task has a `risk` item. What is at stake counts too: a task whose severity is
+above the ladder's lowest class is never low-risk, and one at layer `system` or above is high-risk. A project
+that declares no level is verified as before.
+
+- **The levels are a baseline; one task can leave it while it runs.** When you say "just the quick checks" or "test this
+  one thoroughly", the agent records it: `harness task depth light|full|deep --from M-n`, and `auto` goes back. An agent may
+  ask for more on its own. Less takes your message, and even then a high-risk file keeps its checks.
+- Only the human waives the high-risk checks: `harness dod waive risk --why "<why>"` in their own terminal, or by an
+  agent that names their message (`M-…`) in `--why`. The waiver is on the record, and ends when the change
+  touches another high-risk file.
+- Adding or changing `low`, and taking a path or a check out of `high`, is a question for the human. More
+  `high` applies at once. A script behind any of these checks is watched like the gate's own.
+- `harness retro` shows the share of working time that went to checks. It needs a tool whose hooks report the end
+  of a turn.
+
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
 is ignored and reported. And it cannot quietly loosen itself: the engineer remembers the contract it accepted
-for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, a
-generic item switched off — is a question for the human, not in force until they say yes
+for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, an
+operation's approval dropped, a generic item switched off — is a question for the human, not in force until they say yes
 (→ [the project contract](authorization.md#the-project-contract)).
 
 ## Task
@@ -153,6 +185,17 @@ harness task new "Add retry to the payment client" --due 3h \
 **Priority** is the urgent/important quadrant, not a number someone made up: urgent and important is P0,
 important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
 you say `--not-urgent`. `harness board` lists everything open in that order.
+
+**Say why.** `--why-urgent` and `--why-important` record the reason, on `harness task new` and `harness task edit`; the
+board shows it, and names what was claimed without one. `--harm now` says damage is under way (it needs a
+fact: `--why-urgent`), `--harm possible` that it is a risk.
+
+**What goes first.** Harm under way: `--harm now`, or the ladder's highest class. Then the order the human stated:
+`harness task order <id> <id>` (an agent names the message, `--from M-n`) puts those tasks in that order, in the places
+they hold on the board, until it is replaced or taken back with `--clear`. The rest goes by severity, priority and
+deadline, and between equals the task the human spoke about last. When a message, a deadline or stated harm
+moves a task up, the next prompt says which and why. When the human's order holds back a task that became more
+pressing, it says that too.
 
 **Priority ladder and `severity`.** The quadrant says when; a `severity` says what kind of harm is already
 happening. Every project has a precedence ladder in `.harness/project.toml` (`[priority] ladder`); the default
@@ -192,7 +235,8 @@ this rule.
 
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
 `task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
-stored as the name; empty means not stated. It is shown in `harness task show`, the session brief and the
+stored as the name; empty means not stated. An agent can raise a stated layer; lowering it takes the human's
+message (`--from M-n`). It is shown in `harness task show`, the session brief and the
 handoff; `harness task escalate --layer <above> --why "<the root cause>"` records a root cause above the
 task's layer, and the `escalation` Definition-of-Done item refuses a fix below it until the task is
 raised to that layer or an ask carries it to that layer's owner
@@ -521,8 +565,77 @@ agent on the task in hand, checks the Definition of Done when the agent stops, a
 open items until the task is done, blocked, or the iteration and time budgets are spent — then it marks the
 task `stalled` and notifies the human.
 
+### Lanes: several tasks in the background
+
+One session can keep talking to you while other tasks are worked on:
+
+```sh
+harness task new "Export as CSV" --no-focus --check "exports :: make test-export"
+harness lane start T-export T-retry     # a worktree, a branch and a headless agent for each
+harness lane list                       # how each stands
+harness lane wait                       # returns when one has something to tell; run it in the background
+harness lane stop T-retry               # ends the worker, keeps its work
+harness lane resume T-retry             # goes on from the handoff
+harness lane limit 1                    # fewer at once from now on
+```
+
+- **Apart.** Each lane has a worktree on its own branch, in `<repository>-lanes/` beside the checkout, and its own
+  agent sessions and handoff. It starts from the last commit: what is not committed here is not in it.
+- **Limited.** The task's time mode sets how many work at once: 2 without a deadline, 4 beyond a day, otherwise 3
+  (`[lanes] most` in the [configuration](configuration.md#engineertoml) fixes the number). Elevated machine
+  pressure takes one away, critical pressure starts none. The rest queue in the board's order, and `harness lane list`
+  says why. `[lanes] limit` in `.harness/project.toml` lowers the number for one project.
+- **Changed in a sentence.** Say "run five" or "one at a time": the agent records it with
+  `harness lane limit <n> --from M-n`. It holds at once, for this repository, until you say otherwise; `auto` goes back.
+  On its own an agent can only lower the number.
+- **Reported from the record.** The next prompt or session start in the checkout says once what became of each lane:
+  done, not done, blocked, interrupted, or a question that waits. *Done* means that the task was closed and its
+  Definition of Done passed again on the final tree; a worker's word changes nothing.
+- **Continued.** A lane whose process died is shown as interrupted. `harness lane resume` goes on in the same worktree,
+  from the handoff. It refuses while anything the last run started is alive, so two agents never share a worktree.
+- **Merged by you or the front session.** harness merges nothing. It names files that more than one lane changed.
+  The worktree of a finished lane is given back and its branch stays; one with uncommitted work is kept.
+  `harness lane drop` gives up a lane that is not finished, by the same rule. Files git ignores go with a worktree.
+- **In a worktree you made.** `--worktree <path>` works in one that exists, and never removes it.
+
+When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
+([integrations](integrations.md#orca-and-cc-switch--coexist)).
+
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.
+
+## What happened, and why
+
+Start with the order of things, on one clock:
+
+```sh
+harness timeline --since 2027-01-10T09:00:00Z --until 2027-01-10T11:00:00Z \
+  --import deploy=deploys.csv --zone deploy=+08:00 --import logs=app.log --match 'logs=ERROR|timeout'
+```
+
+It merges commits, recorded runs and events with files you exported: one line per event, text, CSV or JSON, each with an
+ISO 8601 time. Each row says where it comes from. Three things are said rather than guessed:
+
+- **`no data`**: nobody recorded this stretch. It never means that nothing happened.
+- **A time without a zone**: the file is refused until `--zone <track>=<offset>` states it.
+- **`~`**: the clocks cannot tell which came first. Give the known difference with `--skew logs=5s`.
+
+Then write down what may have caused it. That one thing came before another proves nothing:
+
+```sh
+harness hypothesis add "retry=3 floods the bank" --predicts "errors only with retry=3"
+harness hypothesis refute H1 --by "app.log:3, the first error is older than the deploy"
+harness hypothesis confirm H2 --with E-… --without E-…
+```
+
+Confirming takes two runs of this task, one with the cause and one without it, whose outcomes differ. They must also differ
+in something on record: the command, the commit, or `harness prove --on <what>=<value>`. A check that passes once and
+fails once with nothing changed is unstable, which is the symptom and not the cause.
+
+A root cause then cites a confirmed hypothesis (`H2`), or says `Unknown:`. `harness report lint` checks a report and the
+item `cause` checks `## Root cause` in the handoff. harness checks that the cited hypothesis was confirmed. Whether the
+two runs test the right thing is for whoever reviews it.
+→ [an incident of this repository, replayed](../examples/incident/README.md)
 
 ## Memory and lessons
 
@@ -549,6 +662,105 @@ harness lesson promote L-1 --check "make docs-check" --text "API docs regenerate
 turns it into a Definition-of-Done item that every later task in the project must pass. That is the
 self-improvement loop: mistakes become checks, not reminders. `harness retro` reads the journal and shows
 where time went — which items the stop gate caught most, how often tasks stalled, what was waived.
+
+### Passing on what you know
+
+A lesson stays with the engineer who learned it until the human says to pass it on:
+
+```sh
+harness lesson share L-3 --to bob --run E-20261225-1a2b3c --from M-12   # or --to all
+harness lesson shared                # who holds it, and whether the mistake came back there
+harness lesson withdraw L-3          # take it back from everybody who got it
+```
+
+- **It comes with proof.** `--run` names a run that passed and shows the rule works. A run that failed is refused.
+- **The human decides.** An agent names the human's message. Without one, nothing goes over, and harness prints the
+  lesson, who would get it and the run, to ask with. It does not check that the message is about this lesson.
+- **It applies where it was learned.** A lesson of one project shows up only in that project. One noted with
+  `--everywhere` applies in every project.
+- **The receiver sees where it is from**, in the session brief and in `harness lesson list`. If it happens to them too,
+  `harness lesson add --same` counts it, and `harness lesson shared` says that words did not help: make it a check.
+  "Not noted again" is no proof that the lesson worked.
+- **Knowledge goes over, a layer does not.** What an engineer can take on still shows only in
+  [what they closed](record.md#who-has-done-such-work-before).
+
+**A memory** goes the same way, on the human's word:
+
+```sh
+harness memory share staging-reset --to bob --from M-12   # again, after you changed it: brings the copy up to date
+harness memory shared                                     # who holds it, and whether it is still what you know
+harness memory withdraw staging-reset
+```
+
+A memory is a fact, so it goes with where it is from instead of a run, and facts go out of date: `harness memory shared`
+says when you changed or forgot yours. It never replaces a memory of the receiver's, and one the receiver rewrites
+is theirs from then on. Memories about a person (`--type user`) are refused. Copies are not sent to OpenViking.
+
+**A playbook** is how you do a kind of work, on one page. harness ships its own; yours stand beside them:
+
+```sh
+harness playbook add money --file money.md --title "Moving money" --when "refunds, payouts"
+harness playbook                                                     # the ones that ship, yours, and what others gave you
+harness playbook share money --to bob --task T-20261224-refunds --from M-12
+harness playbook shared                                              # who holds it, and how often it was opened there
+harness playbook withdraw money
+```
+
+It goes with a closed task it was used on. harness does not check that the page was followed there. `harness playbook
+shared` counts how often it was opened, because a page nobody reads changes nothing. The receiver finds it in
+`harness playbook`, by the work it is for; the session brief does not print it. As with a memory, sharing again brings
+the copy up to date, and nothing of the receiver's is replaced. A page is at most 12,000 characters, and cannot take
+the name of one that ships.
+
+None of them goes to an engineer who works for another organization. Knowledge that belongs to the team goes into the
+[organization's repository](data-organization.md), and a check goes with the project. harness does not look for private
+details in the text, so read it before you say yes.
+
+#### On another machine
+
+Engineers on different machines share a git repository, a private one for this alone. Each joins it once:
+
+```sh
+harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
+harness memory share staging-reset --to @bob --from M-13    # @ is an engineer on another machine; @all is everybody there
+harness exchange sync                                       # hand over and take in; bob's machine does the same
+harness exchange list                                       # who is there, and when each last synced
+harness exchange leave
+```
+
+- **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
+  `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
+- **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
+- **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
+  after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
+- **Whoever can push to the repository can put text in front of your agents.** Joining it is the human's to say. What
+  comes in is kept as somebody else's and never replaces what is yours. harness does not check who pushed a directory.
+- **What you remove or rewrite stays that way**: a sync does not put it back.
+
+**A skill** of your agent tools (`~/.claude/skills/<name>` and the like) goes this way too, and only this way: engineers of
+one user on one machine share their tools' skills already.
+
+```sh
+harness skill share pdf --to @bob --task T-20261224-forms --from M-12   # then `harness exchange sync`
+harness skill list                               # on bob's machine: what waits for a yes
+harness skill show ada/pdf@1a2b3c4d5e6f7081      # every file of it
+harness skill accept ada/pdf@1a2b3c4d5e6f7081 --from M-7
+harness skill shared                             # who installed it; `harness skill withdraw pdf` takes it back
+```
+
+- **A sync installs none.** A skill acts: a tool loads it by itself, it can bring programs, and it can ask to use tools
+  without a question. So the human over there says yes, to exactly the content they saw. A change waits for a new yes.
+- **Before each yes harness says what it holds**: the files, which of them are programs, what else its `SKILL.md` sets, such
+  as `allowed-tools`. It does not judge whether that is safe. Read it.
+- **It is installed for the tools harness is wired to**, under another name where that one is taken. One that is rewritten
+  there is theirs: no update or withdrawal touches it. A withdrawal removes only the files harness wrote.
+- **Text only**, at most 50 files and 200,000 bytes, without links. Hidden files (`.env`) and `__pycache__` are left out.
+  Files with secrets under other names are not found out. `harness skill shared` does not know whether a skill is used.
+- A project's skills go with its repository, and a plugin's with the plugin.
+
+A lesson or memory of one project shows up where the project has the same id. This was tested with two homes on one
+Linux machine and a repository on its disk, not yet between real machines or through a hosting service.
 
 ## Leases and reclamation
 

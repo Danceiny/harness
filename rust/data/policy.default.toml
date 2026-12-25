@@ -155,6 +155,23 @@ scope = "repository"
 reason = "Deleting a hosted repository."
 command = '^gh\s+repo\s+delete\b|^gh\s+api\b.*(?:-X|--method)[=\s]*DELETE\b.*\s/?repos/[\w.-]+/[\w.-]+(?:\s|$)|^glab\s+repo\s+delete\b'
 
+[[rule]]
+id = "data-loss.layerfs-delete"
+scenario = "data-loss"
+scope = "layerfs"
+reason = "Deleting a LayerFS Store or project with its whole history."
+command = '^layerfs\s+(?:store\s+remove|project\s+delete)(?=\s|$)'
+unless = '\s(?:--help|-h)(?=\s|$)'
+target = ['\s(?:remove|delete)\s+([^\s-]\S*)']
+
+[[rule]]
+id = "data-loss.layerfs-force-publish"
+scenario = "data-loss"
+scope = "layerfs-main"
+reason = "Publishing over what a LayerFS project's main gained since the Branch forked."
+command = '^layerfs\s+branch\s+publish\b.*\s--force(?=\s|$)'
+unless = '\s(?:--help|-h)(?=\s|$)'
+
 # --- exposure ----------------------------------------------------------------
 
 [[rule]]
@@ -306,6 +323,14 @@ detect = "pull-request-merge"
 tool = '(?i)^mcp__.*[_.-](?:(?:merge|accept)[_.-]?(?:pull[_.-]?request|merge[_.-]?request|pr|mr)|enable[_.-]?(?:pull[_.-]?request|pr)[_.-]?auto[_.-]?merge)$'
 standing = "target"
 target_input = ["owner", "workspace", "repo", "repo_slug", "repository", "project_id"]
+
+[[rule]]
+id = "shared-change.layerfs-publish"
+scenario = "shared-change"
+scope = "layerfs-publish"
+reason = "Publishing to a LayerFS project's main."
+detect = "layerfs-publish"
+standing = "target"
 
 # --- external-message --------------------------------------------------------
 

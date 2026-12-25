@@ -1,6 +1,7 @@
-//! Independent reverification (RSI-011): the shipped holdout spec stays valid, and `harness rsi
-//! reverify` runs end to end on a tiny two-commit repository: accept, reject, counterexample
-//! screen, insufficient evidence, rotation and the proposer-side summary.
+//! Independent reverification (RSI-011): the shipped holdout spec stays valid, every check in it
+//! still passes against the binary this build produced, and `harness rsi reverify` runs end to end
+//! on a tiny two-commit repository: accept, reject, counterexample screen, insufficient evidence,
+//! rotation and the proposer-side summary.
 //!
 //! Every run gets its own scratch `HOME` and `HARNESS_HOME`; nothing touches the real home.
 
@@ -140,14 +141,28 @@ impl Toy {
     }
 
     fn run(&self, name: &str, candidate: &Path, spec: &Path, extra: &[&str]) -> (i32, String, String) {
+        let home = self.dir.join("home").join(name);
+        self.run_as(name, candidate, spec, extra, &home, "")
+    }
+
+    /// [`Toy::run`] in a named machine home, as a named engineer: the verifier's side of a
+    /// machine that hosts both parties.
+    fn run_as(
+        &self,
+        name: &str,
+        candidate: &Path,
+        spec: &Path,
+        extra: &[&str],
+        home: &Path,
+        engineer: &str,
+    ) -> (i32, String, String) {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let cargo_dir = Path::new(&cargo)
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_default();
         let out = self.dir.join("results").join(name);
-        let home = self.dir.join("home").join(name);
-        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(home).unwrap();
         let path = format!("{}:/usr/bin:/bin", cargo_dir.display());
         let rsi = root().join("rsi");
         let mut args: Vec<String> = vec![
@@ -172,7 +187,8 @@ impl Toy {
             .env("PATH", path)
             .env("CARGO", &cargo)
             .env("HOME", self.dir.join("user"))
-            .env("HARNESS_HOME", &home)
+            .env("HARNESS_HOME", home)
+            .env("HARNESS_ENGINEER", engineer)
             .env("LANG", "en_US.UTF-8")
             .env("TZ", "UTC")
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -185,6 +201,15 @@ impl Toy {
             String::from_utf8_lossy(&output.stderr).into_owned(),
         )
     }
+}
+
+/// The check script one spec check runs, relative to the holdout directory.
+fn check_script(fold: &str, check_id: &str, run: &str) -> String {
+    run.split('"')
+        .find(|part| part.starts_with("$HOLDOUT_DIR/checks/"))
+        .and_then(|part| part.strip_prefix("$HOLDOUT_DIR/"))
+        .unwrap_or_else(|| panic!("{fold}: check {check_id} runs no script under $HOLDOUT_DIR"))
+        .to_string()
 }
 
 #[test]
@@ -209,14 +234,9 @@ fn the_shipped_holdout_spec_is_frozen_and_every_script_exists() {
             );
         }
         for check in &fold.checks {
-            let script = check
-                .run
-                .split('"')
-                .find(|part| part.starts_with("$HOLDOUT_DIR/checks/"))
-                .and_then(|part| part.strip_prefix("$HOLDOUT_DIR/"))
-                .unwrap_or_else(|| panic!("{}: check {} runs no script under $HOLDOUT_DIR", fold.id, check.id));
+            let script = check_script(&fold.id, &check.id, &check.run);
             assert!(
-                holdout_dir.join(script).is_file(),
+                holdout_dir.join(&script).is_file(),
                 "{}: check {} script {} is missing",
                 fold.id,
                 check.id,
@@ -224,6 +244,44 @@ fn the_shipped_holdout_spec_is_frozen_and_every_script_exists() {
             );
         }
     }
+}
+
+/// The frozen fold only measures the product while its checks still pass on today's binary: a
+/// product change that drops what a check looks for has to fail here, not quietly stop measuring.
+/// (Found by the #14 re-verification on 2026-12-24: five checks had been failing on main because
+/// the brief's closing line fell outside its budget, and nothing in `make verify` noticed.)
+#[test]
+fn every_shipped_holdout_check_still_measures_the_built_binary() {
+    let spec_path = root().join("experiments/rsi-011/holdout/holdout.json");
+    let spec = rsi_reverify::load_spec(&spec_path)
+        .unwrap_or_else(|error| panic!("the shipped holdout spec is invalid: {}", error.message));
+    let holdout_dir = spec_path.parent().expect("the holdout directory");
+    let mut ran: Vec<String> = Vec::new();
+    for fold in &spec.folds {
+        for check in &fold.checks {
+            let script = check_script(&fold.id, &check.id, &check.run);
+            if ran.contains(&script) {
+                continue; // the same check serves both folds
+            }
+            ran.push(script.clone());
+            let output = Command::new("sh")
+                .arg(holdout_dir.join(&script))
+                .arg(env!("CARGO_BIN_EXE_harness"))
+                .env("HOLDOUT_DIR", holdout_dir)
+                .current_dir(root())
+                .output()
+                .expect("sh runs the holdout check");
+            assert!(
+                output.status.success(),
+                "{}: holdout check {} fails against the built binary ({script}):\n{}\n{}",
+                fold.id,
+                check.id,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+    assert!(ran.len() >= 10, "expected the whole shipped fold, ran {ran:?}");
 }
 
 #[test]
@@ -250,6 +308,14 @@ fn the_cli_accepts_the_fix_rejects_the_three_counterexamples_and_needs_repeats()
         evidence.iter().all(|id| id.as_str().is_some_and(|id| id.starts_with("E-"))),
         "{evidence:?}"
     );
+
+    // The rollback demonstration is part of the decision record the verifier reads.
+    assert_eq!(report["rollback"]["restored"], true, "{report}");
+    assert_eq!(report["rollback"]["problem"], "", "{report}");
+    // Who proposed and who verified: the manifest's host, and the verifier's own home identity.
+    assert_eq!(report["parties"]["author"], "test", "{report}");
+    let verifier = report["parties"]["verifier"].as_str().unwrap_or("");
+    assert!(!verifier.is_empty() && verifier != "test", "verifier: {verifier:?}");
 
     // Proposer-side summary: no check id, no evidence id, no assertion text.
     let summary_path = toy.dir.join("results/accept/proposer-summary.json");
@@ -399,4 +465,150 @@ fn the_fold_rotates_after_the_declared_uses() {
         .unwrap();
     let text = String::from_utf8_lossy(&help.stdout);
     assert!(!text.contains("--min-gain"), "pre-declared gain is not overridable: {text}");
+}
+
+/// The stitch RSI-004 and RSI-011 were missing: the verifier's own report is what lets
+/// `harness rsi adopt` file the owner-decision ask, and nothing else does.
+#[test]
+fn only_the_verifiers_accept_report_lets_adopt_file_the_owner_ask() {
+    let toy = Toy::new("adopt");
+    let spec = toy.spec(2, 2);
+    let fixed = toy.candidate("fixed", "fixed", "let _ = \"a plain fix\";");
+
+    // One machine, two engineers: `gear` proposes and adopts, `owl` verifies. The adoption gate
+    // reads the verdict against the records in the verifier's own store, so the two sides have to
+    // share a machine — a report whose verifier is nobody here backs nothing.
+    let machine = toy.dir.join("home").join("shared");
+    fs::create_dir_all(&machine).unwrap();
+    let as_engineer = |engineer: &str, args: &[&str]| -> (i32, String, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .args(args)
+            .current_dir(&toy.repo)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", toy.dir.join("user"))
+            .env("HARNESS_HOME", &machine)
+            .env("HARNESS_ENGINEER", engineer)
+            .env("LANG", "en_US.UTF-8")
+            .env("TZ", "UTC")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .expect("the harness binary runs");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    for name in ["gear", "owl"] {
+        let (code, out, err) = as_engineer("", &["engineer", "add", name]);
+        assert_eq!(code, 0, "engineer add {name}\n{out}\n{err}");
+    }
+
+    let (code, stdout, stderr) = toy.run_as("accept", &fixed, &spec, &[], &machine, "owl");
+    assert_eq!(code, 0, "accept exit\nstdout: {stdout}\nstderr: {stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("report JSON on stdout");
+    assert_eq!(report["verdict"]["decision"], "accept");
+    let report_path = toy.dir.join("results/accept/report.json");
+    assert!(report_path.is_file(), "the verifier report is written to --out");
+
+    // The verifier's report carries the fold's inventory and cites one kept run per point per arm
+    // per repeat; those runs are in the verifier's own store, not the proposer's.
+    let coverage = report["coverage"]["points"].as_array().expect("coverage.points");
+    assert_eq!(coverage.len(), 1, "fold-a names one check: {coverage:?}");
+    let cited = report["verdict"]["evidence"].as_array().expect("verdict.evidence");
+    assert_eq!(cited.len(), 4, "two arms x two repeats: {cited:?}");
+
+    // A harness project in the toy repository, with a task to hang the owner decision on.
+    fs::create_dir_all(toy.repo.join(".harness")).unwrap();
+    fs::write(
+        toy.repo.join(".harness/project.toml"),
+        "[project]\nid = \"toy\"\nname = \"Toy\"\n",
+    )
+    .unwrap();
+    let cmd = |args: &[&str]| -> (i32, String, String) { as_engineer("gear", args) };
+    let (code, out, err) = cmd(&["task", "new", "Review the toy candidate", "--due", "2h", "--dod", "reviewed"]);
+    assert_eq!(code, 0, "task new\n{out}\n{err}");
+
+    let candidate = fixed.to_string_lossy().into_owned();
+    // Without a report at all: refused, and the refusal names what it looked for.
+    let (code, out, err) = cmd(&["rsi", "adopt", &candidate]);
+    assert_ne!(code, 0, "adoption without a report must be refused\n{out}\n{err}");
+    let said = format!("{out}{err}");
+    assert!(said.contains("needs an independent reverification report"), "{said}");
+    assert!(said.contains("reverify/report.json"), "{said}");
+
+    // A hand-written accept, in exactly the shape the gate used to take: the real binding, the
+    // real parties, a plausible gain — and no kept run anywhere behind it.
+    let forged = toy.dir.join("forged.json");
+    let handwritten = serde_json::json!({
+        "schema": rsi_reverify::REPORT_SCHEMA,
+        "candidate": report["candidate"],
+        "parties": report["parties"],
+        "base_sha": report["base_sha"],
+        "candidate_sha": report["candidate_sha"],
+        "diff_sha256": report["diff_sha256"],
+        "fold": report["fold"],
+        "repeats": 2,
+        "min_gain": 1.0,
+        "quality": {"mean_delta": 1.0, "min_gain": 1.0},
+        "rollback": {"restored": true, "problem": ""},
+        "verdict": {"decision": "accept", "reasons": ["looks good to me"], "evidence": []},
+    });
+    fs::write(&forged, serde_json::to_string_pretty(&handwritten).unwrap()).unwrap();
+    let forged_arg = forged.to_string_lossy().into_owned();
+    let (code, out, err) = cmd(&["rsi", "adopt", &candidate, "--reverify", &forged_arg]);
+    assert_ne!(code, 0, "a hand-written accept must be refused\n{out}\n{err}");
+    let said = format!("{out}{err}");
+    assert!(said.contains("names no holdout coverage"), "{said}");
+
+    // The real report with its evidence ids swapped for ones nobody kept.
+    let invented = toy.dir.join("invented.json");
+    let mut rewritten = report.clone();
+    let mut fake = Vec::new();
+    for pair in rewritten["pairs"].as_array_mut().unwrap().iter_mut() {
+        for arm in ["base", "candidate"] {
+            for (index, point) in pair[arm].as_array_mut().unwrap().iter_mut().enumerate() {
+                let id = format!("E-20261224-fake{index:02}");
+                point["evidence"] = serde_json::json!(id);
+                fake.push(id);
+            }
+        }
+    }
+    fake.sort();
+    fake.dedup();
+    rewritten["verdict"]["evidence"] = serde_json::json!(fake);
+    fs::write(&invented, serde_json::to_string_pretty(&rewritten).unwrap()).unwrap();
+    let invented_arg = invented.to_string_lossy().into_owned();
+    let (code, out, err) = cmd(&["rsi", "adopt", &candidate, "--reverify", &invented_arg]);
+    assert_ne!(code, 0, "invented evidence must be refused\n{out}\n{err}");
+    let said = format!("{out}{err}");
+    assert!(said.contains("does not hold it up"), "{said}");
+    assert!(said.contains("no evidence E-20261224-fake"), "{said}");
+
+    // Nothing was filed by either refusal.
+    let (code, asks, err) = cmd(&["ask", "list"]);
+    assert_eq!(code, 0, "{asks}\n{err}");
+    assert!(!asks.contains("reverified accept by"), "no ask may be filed yet: {asks}");
+
+    // With the verifier's accept report: the owner-decision ask is filed and cites the verifier.
+    let report_arg = report_path.to_string_lossy().into_owned();
+    let (code, out, err) = cmd(&["rsi", "adopt", &candidate, "--reverify", &report_arg]);
+    assert_eq!(code, 2, "owner decision still required\n{out}\n{err}");
+    assert!(out.contains("independent reverification"), "{out}");
+    assert!(out.contains("owner decision still required"), "{out}");
+    assert!(out.contains("evidence backing: 4 kept run(s)"), "{out}");
+    let (code, asks, err) = cmd(&["ask", "list"]);
+    assert_eq!(code, 0, "{asks}\n{err}");
+    assert!(asks.contains("reverified accept by"), "{asks}");
+
+    // main never moved and the candidate was never merged.
+    assert_eq!(git(&toy.repo, &["rev-parse", "HEAD"]), toy.base);
+    let merged = Command::new("git")
+        .args(["merge-base", "--is-ancestor", report["candidate_sha"].as_str().unwrap(), "main"])
+        .current_dir(&toy.repo)
+        .output()
+        .expect("git runs");
+    assert!(!merged.status.success(), "the candidate must not be reachable from main");
 }

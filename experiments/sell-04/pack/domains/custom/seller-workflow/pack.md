@@ -26,9 +26,10 @@ keeps channel logic out of the Rust core.
   separately. A simulated trial is listed separately and never counts as user validation.
 - **Internal refactors may skip the market steps.** `kind = "internal_refactor"` may set user and paid
   validation to `not_applicable`; an external opportunity may not.
-- **A pending measurement is a placeholder, not a result.** The four #18 metrics stay `pending` with
-  `value: null` and a note `待 #18 实测` until measured; only a numeric value backed by recorded evidence
-  makes a metric `recorded`.
+- **A pending measurement is a placeholder, not a result.** A metric not measured yet stays `pending` with
+  `value: null` and a note `待 #18 实测`; only a numeric value backed by recorded evidence makes a metric
+  `recorded`. (The worked example's four #18 metrics were pending until 2026-12-24 and are now recorded
+  from `experiments/rsi-006/results/full-gate-metrics.json`, each with its evidence ids.)
 - **Re-running creates no duplicate record.** A task whose title already exists for the same
   opportunity is reused; the run reports it instead of calling `harness task new` again.
 

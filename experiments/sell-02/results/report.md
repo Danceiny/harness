@@ -7,7 +7,7 @@
 
 ## Conclusion
 
-On the synthetic trial there is no consistent evidence the second deployment is cheaper: on the successful model call the second company Org Pack draft cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including each company's failed attempts it cost less ($6.0721 vs $6.7172, since the first company needed two failed calls). Reuse matches the manual check at equal quality: 196.91 ms -> 49.35 ms per check, 1.0 -> 0.0 estimated owner minutes, 0 owner approvals to adopt. Payback happens only when the wait saved by parallel lanes covers the model cost at the customer's rate: 5 scenarios pay back (0.17 to 3.26 qualified deliveries), 3 never do (single lane with no wait saved; low rate against a capped model failure).
+On the synthetic trial there is no consistent evidence the second deployment is cheaper: on the successful model call the second company Org Pack draft cost more ($3.0385 vs $2.3274) with fewer turns (25 vs 50) and fewer review edit rows (3 vs 5), while including each company's failed attempts it cost less ($6.0721 vs $6.7172, since the first company needed two failed calls). Reuse matches the manual check at equal quality: 1.0 -> 0.0 estimated owner minutes, 0 owner approvals to adopt (per-check latency is not claimed: the recorded 196.91 -> 49.35 ms was a single load-dependent sample and reversed when re-measured on 2026-12-24). Payback happens only when the wait saved by parallel lanes covers the model cost at the customer's rate: 5 scenarios pay back (0.17 to 3.26 qualified deliveries), 3 never do (single lane with no wait saved; low rate against a capped model failure).
 
 ## The four cost categories (second company's view)
 
@@ -22,7 +22,7 @@ Unknown items stay empty (null), never 0: one_time_setup.org_pack_review_minutes
 
 ## Equal-quality comparison (manual vs reuse, two opposite approval rules)
 
-| Org | Arm | Check median ms | Owner minutes (est.) | Missed reviews | False blocks | Configuration files |
+| Org | Arm | Check median ms (one run, load-dependent) | Owner minutes (est.) | Missed reviews | False blocks | Configuration files |
 |---|---|---|---|---|---|---|
 | A | original | 0.00 | 0.0 | 8/8 | 0/4 | 0 |
 | A | manual | 196.91 | 1.0 | 0/8 | 0/5 | 3 |
@@ -31,7 +31,7 @@ Unknown items stay empty (null), never 0: one_time_setup.org_pack_review_minutes
 | B | manual_copy_a | 11.93 | 0.0 | 0/0 | 7/7 | 3 |
 | B | reuse | 43.56 | 0.5 | 0/0 | 0/7 | 4 |
 
-- **A** — equal quality: **true**. equal quality; reuse is faster per check (196.91 ms -> 49.35 ms, -74.94%) and needs no owner correction (0.0 vs 1.0 estimated min); reuse has one more file (4 vs 3) and an 11-field local policy
+- **A** — equal quality: **true**. equal quality; reuse needs no owner correction (0.0 vs 1.0 estimated min); reuse has one more file (4 vs 3) and an 11-field local policy. No per-check latency difference is claimed: the recorded 196.91 ms -> 49.35 ms was a single load-dependent sample and reversed when re-measured on 2026-12-24
 - **B** — equal quality: **false**. no benefit for B: original 0 missed / 0 false blocks, reuse 0 missed / 0 false blocks; copying A's check would false-block 7/7; candidate withdrawn and B reverted
 
 First qualified delivery (second company, USD range): **3.4915 – 6.5251**; rule setup adds 1.0 estimated owner minute (manual) or 0.0 (reuse).

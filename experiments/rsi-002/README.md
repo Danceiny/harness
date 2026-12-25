@@ -112,3 +112,31 @@ python3 experiments/rsi-002/sanitize_report.py /tmp/rsi-002-run/report.json expe
 在 A/A 跑 3–5 次/臂、预算 2.50 USD 与超时 600 s 下，退化臂会至少出现一次 `timed_out`，且 `known-fix` 的
 成本差超出噪声带；可证伪方式：重跑 `sh experiments/rsi-002/run.sh`，若 `degraded` 的 `timed_out` 仍为 0
 或 `known-fix` 的 `cost_usd` 仍为 `within-noise`，则该假设不成立。
+
+## 2026-12-25 复核 · 在为第 2 轮预留预算之前（issue #90 / RSI-015）
+
+> 这一节说的是**本实验（issue #20）**下一笔钱。路线图 #14 给 #90 点名的是 **#22 / RSI-005** 的三轮循环，
+> 那笔钱另有一份决定：[`experiments/rsi-015/cases/rsi-005-three-rounds/README.md`](../rsi-015/cases/rsi-005-three-rounds/README.md)。
+
+**先别按上面“下一条假设”里的参数预留 7.5–12.5 USD。** 上面那条假设（每臂 3–5 次、预算 2.50 USD、
+超时 600 s）被原样送进 RSI-015 的时机策略，在预留预算之前裁了一次；**本节不改写上面的任何结论或数字**，
+冻结结果 `results/report.json` 一字未动（`plan_sha256 c320a2b195077cce`，sha256
+`44f04d9235f98baaa506c0bb245c7014fe7245996814965d4b7f839493587e2c`，由 `experiments/rsi-015/case.py` 在运行前后比对）。
+
+- **决定：先试**（真实 `harness evolve queue --timing FILE --json` 给出 `pilot`，
+  `authorization: required`）。这次先试**零成本**：对本报告逐项重算，0 token / 0 USD。
+- **分句 a（更高预算下退化臂出现 `timed_out`）：可达，但 2.50 USD 给低了。** 两次退化运行是撞预算停的
+  （392.8 s / 563.4 s），燃烧速率 0.003967 / 0.002665 USD/s；活到 600 s 最费的一次需要 **2.3802 USD**，
+  2.50 USD 只留 **5.0%** 余量，而这个速率只有两次观测。建议 **≥ 3.00 USD**（26% 余量），超时仍留 600 s。
+- **分句 b（每臂多跑几次把 `known-fix` 的成本差推出噪声带）：加次数做不到，这一分句应当停止。**
+  噪声带是 A/A 臂的**样本极差**（`rust/src/rsi_compare.rs` 的 `range_of()`，`max - min`），
+  运行次数增加只会让它不变或变宽；分句 b 需要带宽从 **1.2578 USD 降到 0.5540 USD 以下**（现宽度的 44.0%）。
+  要动它得换判据（例如两均值之差的置信区间）或让基线波动变小——**都不花模型钱**。
+- **费用比报价高。** 7.5–12.5 USD 是按本轮每次实耗估的，而本轮退化臂被 1.50 USD **截断**；
+  抬到 2.50 USD 后退化臂改为跑到超时，每次约 1.9895 USD，同参数的完整对跑是
+  **8.84 USD（每臂 3 次）/ 14.73 USD（每臂 5 次）**。分句 a 不需要 A/A 估计，
+  `harness rsi compare --plan <plan> --bins <dir> --out <dir> --only degraded` 两臂各 2 次约 **5.49 USD**。
+
+决定、证据、证伪条件与策略判不了的部分：
+[`experiments/rsi-015/cases/rsi-002-round-2/README.md`](../rsi-015/cases/rsi-002-round-2/README.md)。
+**预留与花钱仍由负责人决定**：这次调度的结果是 `authorization_required`，一笔都没预留。

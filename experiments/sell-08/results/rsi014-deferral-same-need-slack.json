@@ -1,0 +1,51 @@
+{
+  "schema": "harness.rsi014.deferral/v1",
+  "id": "D-sell08-aefc97d3-same-need-slack",
+  "org": "harness",
+  "candidate_id": "Q-aefc97d3",
+  "hypothesis_version": "1",
+  "owner": "Seller (trial window)",
+  "status": "strategic_wait",
+  "started_at": "2026-12-22T12:00:00+08:00",
+  "waiting_for": "the trial team's window to open and the upstream private-seat change to stay on main",
+  "trigger": "The upstream private-seat change leaves main, a new AGENTS.md or verification change lands, or the trial window moves earlier than 2026-12-28T09:00:00+08:00.",
+  "next_review_at": "2026-12-28T09:00:00+08:00",
+  "wait_cap_at": "2027-01-08T17:10:00+08:00",
+  "cadence_days": 7,
+  "reviews_used": 0,
+  "review_budget": {
+    "max_reviews": 4,
+    "max_cost_micro": {
+      "unknown": "SELL-08 caps this deferral in reviews (review_limit 4) and human minutes (cost_limit_minutes 120), not money; no micro-USD figure was recorded"
+    },
+    "per_review_micro": {
+      "unknown": "SELL-08 caps this deferral in reviews (review_limit 4) and human minutes (cost_limit_minutes 120), not money; no micro-USD figure was recorded"
+    },
+    "wait_per_hour_micro": {
+      "unknown": "SELL-08 caps this deferral in reviews (review_limit 4) and human minutes (cost_limit_minutes 120), not money; no micro-USD figure was recorded"
+    }
+  },
+  "fallback": "Run the reversible trial inside the window and hand the window decision to the owner; stop waiting on the full build.",
+  "fallback_executor": "Seller (trial window)",
+  "commitment": {
+    "delivery_at": "2027-01-08T18:00:00+08:00",
+    "implementation_hours": 0.5,
+    "reverify_hours": 0.3333333333333333,
+    "rollback_hours": 0.0
+  },
+  "sell08": {
+    "source": "experiments/sell-08/samples/requests/same-need-slack.json need.deferral",
+    "cost_limit_minutes": 120,
+    "cost_used_minutes": 0,
+    "window": {
+      "start": "2027-01-04T09:00:00+08:00",
+      "end": "2027-01-08T18:00:00+08:00",
+      "timezone": "Asia/Shanghai"
+    },
+    "notes": [
+      "fallback_executor: the deferral's owner; SELL-08 hands an expired deferral to its owner (hand_to_owner)",
+      "commitment.delivery_at is the window end; no window_start_at because the reversible trial runs inside the window, so SELL-08's latest start is the window end minus prep, re-verify and rollback",
+      "review_budget money fields are unknown: SELL-08 caps this deferral in reviews (review_limit 4) and human minutes (cost_limit_minutes 120), not money; no micro-USD figure was recorded"
+    ]
+  }
+}

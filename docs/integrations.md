@@ -143,9 +143,12 @@ To check a change, run `claude plugin validate .` and `claude plugin test` on a 
   made again. Installing from the marketplace line above was not exercised: it needs the repository to be
   reachable by the client.
 
-When you are present in an interactive session, an irreversible action becomes Claude Code's own permission
-prompt; allowing it there counts as the approval. In headless runs, or when you have been away, it is refused
-and a request is filed instead — a prompt nobody will click would hang the run.
+When you are present in an interactive session, an irreversible action that is not a
+[red line](authorization.md#red-lines) becomes Claude Code's own permission prompt; allowing it there counts as
+the approval. A red line never becomes that prompt, present or not: it is refused, and its request waits until
+the agent files `harness auth plan`; you then approve it by naming its target. In headless runs, or when you
+have been away, any such action is refused and a request is filed instead — a prompt nobody will click would
+hang the run.
 
 **`disableAllHooks`.** If Claude Code can read `disableAllHooks: true` in its settings, it does not run
 hooks, including the ones harness installed. From Claude Code 2.1.353, a user `true` wins over a project
@@ -161,19 +164,23 @@ place. A directory with no CLI binary is still listed as present.
 
 ## Codex CLI — `documented`
 
-**Installs** (user scope): six hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
+**Installs** (user scope): seven hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
 skill at `~/.codex/skills/harness`.
 
-Two things to know:
+Three things to know:
 
 - Codex reviews hooks before it runs them: open Codex, run `/hooks`, and trust the harness entries — again
   after each `harness integrate codex`, because trust is tied to the file's content.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
   answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
+- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It is there for
+  round metering ([economics](economics.md#metering-an-agent-session-into-a-round)) and returns at once when
+  the session names no round; it refuses nothing — Codex treats a model-request hook's output as diagnostic.
 
-**Verified:** the hook dialect with the Codex event shapes, in the test suite. **Not verified:** a live Codex
-session end to end. Treat it as built to the published contract until you have seen it work on your machine;
-`harness doctor` tells you whether the hooks file is in place and current.
+**Verified:** the hook dialect with the Codex event shapes, in the test suite, the `PostModelRequest`
+payload among them. **Not verified:** a live Codex session end to end. Treat it as built to the published
+contract until you have seen it work on your machine; `harness doctor` tells you whether the hooks file is
+in place and current.
 
 ## ZCode — `documented`
 
@@ -360,18 +367,55 @@ environment: the Sandbox's image, or this computer.
 - `--task` files the evidence under a task. It does not tick the task's `verify` item, which is checked where
   the task's files are mounted on this computer.
 
+### Check before a publish
+
+```sh
+harness verify --workspace box:b --publishable
+```
+
+It passes, and prints the command to run, only when that Commit may become main's next head:
+
+- the last verification of this tree passed, wherever it ran;
+- the project's contract is not weaker than the accepted one;
+- the Branch has taken in main's head. If main moved: `layerfs branch merge <project> <branch> main`, mount
+  again, verify again.
+
+The command names both ends: `layerfs branch publish <project> <branch> --at <Commit> --expected <main>`. A
+later Commit on the Branch does not go along, and LayerFS refuses when main moved after the check.
+
+Where harness's hooks run, the agent's own `layerfs branch publish` meets the same check, and no approval gets
+past it. After the check you are asked once per project, until
+[three approvals](authorization.md#continuous-authorization-three-in-a-row) make it standing. `--force` skips only the
+question whether main moved, and asks every time, as `layerfs store remove` and `layerfs project delete` do. A
+project with no `.harness/project.toml`, on the Branch or on main, is only asked about.
+
+What the agent runs through `layerfs workspace exec` is read by the same rules as a command here. A push that
+does not name its branch asks, because harness cannot see which branch is checked out in there. LayerFS's MCP
+tools `branch_publish`, `store_remove`, `project_delete` and `workspace_exec` are read as their commands when the
+server's name contains `layerfs`.
+
+**This is a check agents cooperate with, not a lock on main.** LayerFS does not know about it: a script, the
+SDK, a person at a terminal or an agent without harness's hooks publishes as before.
+
+### Files git ignores
+
 Inside a Workspace mounted on this computer, plain `harness verify`, `harness dod check` and the stop hook also
 see the files git ignores: a changed one runs the gate again, and so does a new LayerFS Commit. What the gate
 itself writes does not. Someone else's write to an ignored file while the gate runs cannot be told from the
 gate's own.
 
-**What was run.** LayerFS 2.0.0 built from source, on Linux, with `host` mounts and a Sandbox of the namespaces
+### What was run
+
+LayerFS 2.0.0 built from source, on Linux, with `host` mounts and a Sandbox of the namespaces
 backend: the same steps in both (pass, reuse, break an ignored dependency, commit it, repair it, weaken the
 contract), and in the Sandbox a gate that times out, which is stopped while the agent's own command goes on.
+The publish check ran in both too, through the binary's Claude Code hook with written events: no evidence, a
+weakened contract and a main that moved were refused, LayerFS refused the outdated command as well, and after a
+merge and a new verification the printed command published.
 For identity: two Branches of one project mounted at once, one moved to another path, a third mounted at the
 path it left, and a mount whose records could not be read. **Not run:** macOS (the code there is untested),
-other Sandbox backends, PostgreSQL stores and more than one machine. An agent inside a Sandbox has no harness
-hooks: no tripwires, and no stop gate. LayerFS's own destructive commands have no tripwires either.
+other Sandbox backends, PostgreSQL stores, more than one machine, a live agent session and LayerFS's MCP server.
+An agent inside a Sandbox has no harness hooks: no tripwires, and no stop gate.
 
 ## Orca and CC Switch — `coexist`
 
@@ -386,6 +430,12 @@ id was `<repo-id>::<checkout-path>`; the harness task for that checkout lives in
 (the only place task records live), not in the repository.
 A live Claude Code session inside an Orca pane was not started. Completion stays with
 `harness dod check`; Orca's working/waiting/done is UI state.
+
+**Lanes in Orca.** When `ORCA_WORKTREE_ID` is set and Orca's command line is on `PATH`, `harness lane start` asks Orca for
+the worktree (`orca worktree create`) and for a terminal in it that runs the lane (`orca terminal create`). harness
+believes what git lists and what the lane's own process writes down, not Orca's answer; when either is missing it makes the
+worktree or starts the process itself and says why. `[lanes] orca = false` never asks Orca. This was run against a stand-in
+that takes the documented commands, not against a real Orca.
 
 **CC Switch** decides which provider and model sit behind a model alias. harness routes by alias (`opus`,
 `haiku`, …) and never writes CC Switch's files — so switching providers there changes what the tiers run on

@@ -1,0 +1,187 @@
+{
+  "capture_ms": 308,
+  "captured_with": {
+    "browser": "chrome-headless-shell",
+    "browser_version": "Google Chrome for Testing 149.0.7827.55",
+    "captured_at": "2026-12-24T15:05:29Z",
+    "headless": "new",
+    "note": "Captured once on the author's machine; the offline probe and tests read the recorded descriptors only and never launch a browser.",
+    "os": "Darwin arm64",
+    "tool": "experiments/taste/render/capture_chrome.py",
+    "viewport": {
+      "dpr": 1,
+      "height": 800,
+      "width": 1280
+    }
+  },
+  "descriptor_digest": "f117af3623ed2ed6",
+  "document": {
+    "inner_height": 800,
+    "inner_width": 1280,
+    "scroll_height": 800,
+    "scroll_width": 1280,
+    "supports_backdrop_filter": true
+  },
+  "elements": [
+    {
+      "classes": [
+        "opaque"
+      ],
+      "computed": {
+        "backdrop-filter": "none",
+        "background-color": "rgb(245, 245, 245)",
+        "background-image": "none",
+        "border": "0px none rgb(0, 0, 0)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "display": "block",
+        "opacity": "1",
+        "overflow": "visible",
+        "position": "absolute",
+        "visibility": "visible",
+        "z-index": "auto"
+      },
+      "dom_backdrop": {
+        "below": [],
+        "gradient_below": false,
+        "has_scrim": false
+      },
+      "id": "flat",
+      "parent_probe": null,
+      "pixel_evidence": {
+        "alpha_delta": 2.7,
+        "backdrop_mean": [
+          245.0,
+          245.0,
+          245.0
+        ],
+        "backdrop_stddev": 0.0,
+        "blur_changed_fraction": 0.0,
+        "in_viewport_fraction": 1.0,
+        "sample_pixels": [
+          {
+            "rgb": [
+              255,
+              255,
+              255
+            ],
+            "x": 320,
+            "y": 200
+          },
+          {
+            "rgb": [
+              247,
+              247,
+              247
+            ],
+            "x": 640,
+            "y": 400
+          },
+          {
+            "rgb": [
+              247,
+              247,
+              247
+            ],
+            "x": 960,
+            "y": 600
+          }
+        ],
+        "samples": 96
+      },
+      "probe": "cover",
+      "rect": {
+        "height": 800,
+        "width": 1280,
+        "x": 0,
+        "y": 0
+      },
+      "tag": "div"
+    },
+    {
+      "classes": [
+        "glass"
+      ],
+      "computed": {
+        "backdrop-filter": "blur(18px) saturate(1.8)",
+        "background-color": "rgba(255, 255, 255, 0.18)",
+        "background-image": "none",
+        "border": "1px solid rgba(255, 255, 255, 0.35)",
+        "border-radius": "0px",
+        "box-shadow": "none",
+        "display": "block",
+        "opacity": "1",
+        "overflow": "visible",
+        "position": "absolute",
+        "visibility": "visible",
+        "z-index": "auto"
+      },
+      "dom_backdrop": {
+        "below": [],
+        "gradient_below": false,
+        "has_scrim": false
+      },
+      "id": "surface",
+      "parent_probe": null,
+      "pixel_evidence": {
+        "alpha_delta": 7.76,
+        "backdrop_mean": [
+          245.0,
+          245.0,
+          245.0
+        ],
+        "backdrop_stddev": 0.0,
+        "blur_changed_fraction": 0.0,
+        "in_viewport_fraction": 1.0,
+        "sample_pixels": [
+          {
+            "rgb": [
+              247,
+              247,
+              247
+            ],
+            "x": 400,
+            "y": 265
+          },
+          {
+            "rgb": [
+              247,
+              247,
+              247
+            ],
+            "x": 601,
+            "y": 381
+          },
+          {
+            "rgb": [
+              247,
+              247,
+              247
+            ],
+            "x": 801,
+            "y": 496
+          }
+        ],
+        "samples": 96
+      },
+      "probe": "surface",
+      "rect": {
+        "height": 462,
+        "width": 802,
+        "x": 200,
+        "y": 150
+      },
+      "tag": "main"
+    }
+  ],
+  "file_digest": "08b3a82d43e145d1",
+  "page_id": "fx-css-005",
+  "schema": "harness.taste.render.descriptor/v1",
+  "source": "real_headless_chrome",
+  "synthetic": true,
+  "viewport": {
+    "dpr": 1,
+    "height": 800,
+    "width": 1280
+  }
+}

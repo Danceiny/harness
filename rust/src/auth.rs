@@ -910,6 +910,23 @@ impl Policy {
         self.level_of(field("scenario"), "", field("scope")) != RED
     }
 
+    /// Whether any rule in force asks about some use of this program.
+    pub fn knows(&self, program: &str) -> bool {
+        tripwires::DETECTED_PROGRAMS.contains(&program)
+            || self
+                .rules
+                .iter()
+                .filter(|rule| rule.decision != ALLOW)
+                .any(|rule| {
+                    rule.command.as_ref().is_some_and(|command| {
+                        let openings = command.openings.get_or_init(|| openings(&command.text));
+                        openings.as_ref().is_some_and(|openings| {
+                            openings.iter().any(|opening| opening == program)
+                        })
+                    })
+                })
+    }
+
     pub fn scenario(&self, name: &str) -> Option<&Map<String, Value>> {
         self.scenarios.get(name).and_then(Value::as_object)
     }
@@ -951,7 +968,7 @@ fn scenario_title(policy: &Policy, name: &str) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
-fn read_policy_file(path: &Path, problems: &mut Vec<String>) -> Map<String, Value> {
+pub(crate) fn read_policy_file(path: &Path, problems: &mut Vec<String>) -> Map<String, Value> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Map::new(),
@@ -1121,6 +1138,8 @@ fn build_policy(project: Option<&Project>) -> Policy {
     };
     let builtin = builtin_policy();
     let user = read_policy_file(&paths::policy_file(), &mut policy.problems);
+    let (credentials, wrong) = crate::secrets::parse(&Value::Object(user.clone()));
+    policy.problems.extend(wrong);
     let settings: AuthConfig = match config::load_engineer() {
         Ok(config) => {
             policy.environments = config.environments;
@@ -1263,6 +1282,7 @@ fn build_policy(project: Option<&Project>) -> Policy {
         }
         red
     });
+    add_rules(&mut policy, Some(&crate::secrets::rules(&credentials)), "policy.toml", &mut user_rules, false);
     // Asked about in this order: the human's own rules, the built-ins, then the project's.
     let mut rules = user_rules;
     rules.extend(builtin_rules);
@@ -1471,10 +1491,21 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
-const AUTHORITY_FILES: [&str; 3] = ["auth.json", "policy.toml", "engineer.toml"];
-const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
-const HUMAN_VERBS: [(&str, &str); 8] = [
+// `phones.json` is the desktop app's: a phone listed there may pass on the human's answers.
+// `exchange.json` says which repository this engineer passes knowledge on through, and what the human let out.
+const AUTHORITY_FILES: [&str; 7] = [
+    "auth.json",
+    "policy.toml",
+    "engineer.toml",
+    "secret-leases.json",
+    "audit-switch.json",
+    "phones.json",
+    "exchange.json",
+];
+const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
+const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
+    ("auth", "channel"),
     ("auth", "codex-reply"),
     ("auth", "deny"),
     ("auth", "grant"),
@@ -1594,7 +1625,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -1602,7 +1633,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|phones\.json|exchange\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -1836,6 +1867,8 @@ pub fn runs_a_check(command: &str, cwd: &str) -> bool {
             match verbs.next().map(String::as_str) {
                 Some("verify" | "prove" | "done") => true,
                 Some("dod") => verbs.next().map(String::as_str) == Some("check"),
+                // Ends when a lane has something to tell.
+                Some("lane") => verbs.next().map(String::as_str) == Some("wait"),
                 _ => false,
             }
         })
@@ -2274,8 +2307,8 @@ pub fn project_name(key: &str) -> String {
 
 /// Which kind of question a request is: a tripwire's (the native prompt included), the agent's own, the contract's.
 fn kind_of(origin: &str) -> String {
-    if origin == INCIDENT {
-        "contract".to_string() // answered each time: no count and no grant stands for a declaration
+    if origin == INCIDENT || origin == SECRET {
+        "contract".to_string() // answered each time: no count and no grant stands for it
     } else if origin == "declared" || origin == "contract" {
         origin.to_string()
     } else {
@@ -2320,6 +2353,8 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
 /// The origin of a request that asks the human to declare an incident, and of a grant that holds
 /// only during one: a harness that does not know the word matches neither.
 pub const INCIDENT: &str = "incident";
+/// The origin of a request to use a credential ([`crate::secrets`]), which keeps how long a yes holds.
+pub const SECRET: &str = "secret";
 const INCIDENT_HOURS: i64 = 4;
 
 /// The incident the human declared here, while its task is open and for at most four hours. Only the
@@ -2633,7 +2668,8 @@ pub fn read(command: &str, cwd: &str) -> Vec<Segment> {
     let mut variables = shell::Bindings::new();
     variables.insert(
         "HARNESS_HOME".to_string(),
-        Value::String(paths::home().to_string_lossy().into_owned()),
+        // What the shell has: the machine home, above the engineers.
+        Value::String(machine::machine_home().to_string_lossy().into_owned()),
     );
     shell::parse(command, cwd, Some(&variables))
 }
@@ -2696,6 +2732,95 @@ fn describe(
         _ => String::new(),
     };
     util::one_line(&format!("{} {}", tool, tail), 300)
+}
+
+/// Why a `layerfs branch publish` among these commands may not run, whoever approves it: the Commit has no
+/// passing evidence, its contract is not accepted, or main moved. Turning the rule off turns this off.
+pub fn unpublishable(project: Option<&Project>, segments: &[Segment]) -> Option<Decision> {
+    let rule_id = "shared-change.layerfs-publish";
+    let publishes: Vec<_> = segments
+        .iter()
+        .filter_map(|segment| Some((segment, crate::layerfs::Publish::of(segment)?)))
+        .collect();
+    if publishes.is_empty() || !load_policy(project, false).rules.iter().any(|rule| rule.id == rule_id) {
+        return None;
+    }
+    let why = publishes.iter().find_map(|(segment, publish)| {
+        if !crate::layerfs::asks_the_same(segment) {
+            return Some(
+                "it goes to another computer or another LAYERFS_ROOT, where harness cannot look: run it \
+                 on this computer, with LAYERFS_ROOT set for the whole session"
+                    .to_string(),
+            );
+        }
+        match crate::tasks::publishable(publish) {
+            Err(error) => Some(error.message),
+            Ok(exact) if exact != *publish => Some(format!(
+                "name what was verified, and the main it was verified against: `{}`",
+                exact.command()
+            )),
+            Ok(_) => None,
+        }
+    })?;
+    let mut decision = Decision::new(DENY);
+    decision.reason = format!("This cannot be published: {why}");
+    decision.scenario = SHARED_CHANGE.to_string();
+    decision.scope = "layerfs-publish".to_string();
+    decision.rule = rule_id.to_string();
+    Some(decision)
+}
+
+/// Why a `git push` among these commands may not put its commit on a protected branch, whoever approves it:
+/// no passing evidence, a contract that is not accepted, or a command that does not name the commit. A
+/// rewrite or a deletion is the red lines' question, and what another machine pushes is asked about: harness
+/// cannot look there. Turning the rule off turns this off.
+pub fn unpushable(project: Option<&Project>, segments: &[Segment], cwd: &str) -> Option<Decision> {
+    let rule_id = "shared-change.protected-push";
+    if !segments.iter().any(|segment| tripwires::git_command(segment).subcommand == "push") {
+        return None;
+    }
+    let policy = load_policy(project, false);
+    if !policy.rules.iter().any(|rule| rule.id == rule_id) {
+        return None;
+    }
+    let root = project.map(|project| project.root.to_string_lossy().into_owned()).unwrap_or_default();
+    let context = tripwires::Context::new(cwd, &root, policy.protected.clone());
+    let refused = |push: &tripwires::Pushed| -> Option<String> {
+        let place = Path::new(&push.directory);
+        if push.forced || push.removed || push.name == "?" || !place.is_dir() {
+            return None;
+        }
+        if push.name != "*" && !context.is_protected(&push.name, &push.directory) {
+            return None;
+        }
+        if push.name == "*" {
+            // Which branches that is, and at which commits, is nowhere on the line.
+            let held = crate::tasks::pushable(place, &push.remote, "*", "HEAD");
+            return (!matches!(held, Ok(None))).then(|| "it pushes every branch: push them by name".to_string());
+        }
+        match crate::tasks::pushable(place, &push.remote, &push.name, &push.source) {
+            Err(error) => Some(error.message),
+            Ok(None) => None,
+            // `git commit … && git push origin main` would push a commit that is not there yet.
+            Ok(Some(commit)) => {
+                let named = push.source.len() >= 7 && commit.starts_with(&push.source);
+                (!named).then(|| {
+                    format!("name what was verified: `git push {} {commit}:refs/heads/{}`", push.remote, push.name)
+                })
+            }
+        }
+    };
+    let why = segments
+        .iter()
+        .filter(|segment| segment.remote.is_empty() && !crate::environments::rehearsed_push(segment))
+        .flat_map(|segment| tripwires::pushed(segment, &context))
+        .find_map(|push| Some(format!("This cannot be pushed to {}: {}", push.name, refused(&push)?)))?;
+    let mut decision = Decision::new(DENY);
+    decision.reason = why;
+    decision.scenario = SHARED_CHANGE.to_string();
+    decision.scope = "protected-push".to_string();
+    decision.rule = rule_id.to_string();
+    Some(decision)
 }
 
 /// Classify without side effects: what would happen, and why.
@@ -3075,6 +3200,7 @@ pub fn gate(
         &decision.reason,
         &decision.mark,
         &decision.facts,
+        true,
     )?;
     decision.request = request.clone();
     if status == "approved" {
@@ -3199,7 +3325,26 @@ pub fn file_request(
 ) -> Result<(Value, String)> {
     file_with(
         project, scenario, scope, what, command, rule, origin, task, session, tool_use_id, reason,
-        mark, &[],
+        mark, &[], true,
+    )
+}
+
+/// [`file_request`] for an action that needs more than one yes: files what is missing, and leaves a yes
+/// that is already there unspent. Spending the first while the second is still open would ask for ever.
+#[allow(clippy::too_many_arguments)]
+pub fn file_unspent(
+    project: Option<&Project>,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    command: &str,
+    rule: &str,
+    origin: &str,
+    task: &str,
+    session: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        project, scenario, scope, what, command, rule, origin, task, session, "", "", "", &[], false,
     )
 }
 
@@ -3218,6 +3363,7 @@ fn file_with(
     reason: &str,
     mark: &str,
     facts: &[String],
+    spend: bool,
 ) -> Result<(Value, String)> {
     let policy = load_policy(project, false);
     if !policy.scenarios.contains_key(scenario) {
@@ -3282,7 +3428,9 @@ fn file_with(
             |state| {
                 normalise(state)?;
                 if let Some(grant) = find_grant(state, level, &scenario, &scope, &key, &kind) {
-                    count_use(state, &grant)?;
+                    if spend {
+                        count_use(state, &grant)?;
+                    }
                     grant_id = grant.get("id").and_then(Value::as_str).map(str::to_string);
                 } else {
                     let idents: Vec<String> = state
@@ -3340,6 +3488,7 @@ fn file_with(
                                 .get_mut("requests")
                                 .and_then(Value::as_object_mut)
                                 .and_then(|requests| requests.get_mut(&ident))
+                                .filter(|_| spend)
                             {
                                 stored["state"] = Value::String("used".into());
                                 stored["used"] = Value::String(util::iso(util::now()));
@@ -3437,16 +3586,18 @@ fn file_with(
         )?;
     }
     if let Some(grant_id) = grant_id {
-        journal::log(
-            "auth.auto",
-            project,
-            vec![
-                ("grant", Value::String(grant_id.clone())),
-                ("scenario", Value::String(scenario.to_string())),
-                ("scope", Value::String(scope.clone())),
-                ("what", Value::String(what.to_string())),
-            ],
-        );
+        if spend {
+            journal::log(
+                "auth.auto",
+                project,
+                vec![
+                    ("grant", Value::String(grant_id.clone())),
+                    ("scenario", Value::String(scenario.to_string())),
+                    ("scope", Value::String(scope.clone())),
+                    ("what", Value::String(what.to_string())),
+                ],
+            );
+        }
         return Ok((
             util::object(vec![
                 ("id", Value::String(String::new())),
@@ -3458,21 +3609,23 @@ fn file_with(
         ));
     }
     if let Some(spent) = spent {
-        journal::log(
-            "auth.use",
-            project,
-            vec![
-                (
-                    "request",
-                    spent
-                        .get("id")
-                        .cloned()
-                        .unwrap_or(Value::String(String::new())),
-                ),
-                ("scenario", Value::String(scenario.to_string())),
-                ("scope", Value::String(scope.clone())),
-            ],
-        );
+        if spend {
+            journal::log(
+                "auth.use",
+                project,
+                vec![
+                    (
+                        "request",
+                        spent
+                            .get("id")
+                            .cloned()
+                            .unwrap_or(Value::String(String::new())),
+                    ),
+                    ("scenario", Value::String(scenario.to_string())),
+                    ("scope", Value::String(scope.clone())),
+                ],
+            );
+        }
         return Ok((spent, "approved".to_string()));
     }
     let mut fresh = fresh.expect("a request was filed");
@@ -4768,6 +4921,34 @@ fn agent_origin_above(lookup: impl Fn(u32) -> Option<(u32, String, String)>) -> 
     if noted.is_empty() {
         return String::new();
     }
+    let (found, stop) = noted_agent_above(noted, lookup);
+    if let Some((pid, name, entry)) = found {
+        let agent = entry.get("agent").and_then(Value::as_str).unwrap_or("");
+        return format!(
+            "this shell was started by an agent session ({}, process {})",
+            if agent.is_empty() { &name } else { agent },
+            pid
+        );
+    }
+    match stop {
+        lineage::Stop::Top => String::new(),
+        lineage::Stop::Depth => format!(
+            "this shell sits more than {} processes deep and the top of that was not read, so it is not taken for the human's",
+            lineage::MAX_DEPTH
+        ),
+        lineage::Stop::Unread(pid) => format!(
+            "the processes above this shell could not be read (process {pid} would not answer), so it is not taken for the human's"
+        ),
+    }
+}
+
+/// The nearest process above this one that a session-start hook noted as an agent's
+/// ([`note_agent`]): (pid, name, the noted entry), and what stopped the walk. The same process
+/// number started at another time is another process.
+fn noted_agent_above(
+    noted: Vec<Value>,
+    lookup: impl Fn(u32) -> Option<(u32, String, String)>,
+) -> (Option<(u32, String, Value)>, lineage::Stop) {
     let mut known: HashMap<(u32, String), Value> = HashMap::new();
     for entry in noted {
         let pid = entry.get("pid").and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -4780,25 +4961,43 @@ fn agent_origin_above(lookup: impl Fn(u32) -> Option<(u32, String, String)>) -> 
     }
     let (above, stop) = lineage::walk(None, lookup);
     for (pid, started, name) in above {
-        if let Some(entry) = known.get(&(pid, started)) {
-            let agent = entry.get("agent").and_then(Value::as_str).unwrap_or("");
-            return format!(
-                "this shell was started by an agent session ({}, process {})",
-                if agent.is_empty() { &name } else { agent },
-                pid
-            );
+        if let Some(entry) = known.remove(&(pid, started)) {
+            return (Some((pid, name, entry)), stop);
         }
     }
-    match stop {
-        lineage::Stop::Top => String::new(),
-        lineage::Stop::Depth => format!(
-            "this shell sits more than {} processes deep and the top of that was not read, so it is not taken for the human's",
-            lineage::MAX_DEPTH
-        ),
-        lineage::Stop::Unread(pid) => format!(
-            "the processes above this shell could not be read (process {pid} would not answer), so it is not taken for the human's"
-        ),
+    (None, stop)
+}
+
+/// The agent session this process runs inside, as its session-start hook noted it: `(agent,
+/// session)` of the nearest noted agent process above this one, or `None` when no noted agent is
+/// above it (a human's shell, a tool whose hooks never ran, a table that could not be read) or the
+/// note names no session. For a command an agent runs itself where `HARNESS_SESSION` is not
+/// exported (only Claude Code's env file carries it into later shells).
+pub fn noted_session() -> Option<(String, String)> {
+    noted_session_above(lineage::describe)
+}
+
+fn noted_session_above(lookup: impl Fn(u32) -> Option<(u32, String, String)>) -> Option<(String, String)> {
+    let noted: Vec<Value> = read_state()
+        .ok()?
+        .get("agents")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(Value::is_object)
+        .collect();
+    if noted.is_empty() {
+        return None;
     }
+    let (found, _stop) = noted_agent_above(noted, lookup);
+    let (_pid, name, entry) = found?;
+    let session = entry.get("session").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if session.is_empty() {
+        return None;
+    }
+    let agent = entry.get("agent").and_then(Value::as_str).unwrap_or("").to_string();
+    Some((if agent.is_empty() { name } else { agent }, crate::tasks::normalize_session(&session)))
 }
 
 /// The chat bridge that vouches for this process (`channel:<name>`), or ''.
@@ -5262,6 +5461,9 @@ mod tests {
             "data-loss.block-device",
             "data-loss.sql-drop-remote",
             "data-loss.redis-flush-remote",
+            "data-loss.layerfs-delete",
+            "data-loss.layerfs-force-publish",
+            "shared-change.layerfs-publish",
             "data-loss.infra-destroy",
             "data-loss.cloud-delete",
             "data-loss.repo-delete",
@@ -5843,6 +6045,41 @@ mod tests {
     }
 
     #[test]
+    fn reading_a_registered_credential_asks_and_using_it_by_name_does_not() {
+        let home = Home::new("auth-credentials-");
+        let (_dir, work) = work_dir("auth-credentials-");
+        write_policy(
+            &home,
+            "[secret.db]\nfrom = \"keychain:harness/db\"\n[secret.api]\nfrom = \"command:op read op://team/api/key\"\n\
+             [secret.live]\nfrom = \"command:vault kv get -field=key secret/live\"\nproduction = true\n",
+        );
+        for (command, rule) in [
+            ("security find-generic-password -s harness -a db -w", "secret.db"),
+            ("security find-generic-password -ws harness -a db", "secret.db"),
+            ("security find-generic-password -s harness -a db", ""),
+            ("security find-generic-password -s other -a db -w", ""),
+            ("DB=$(secret-tool lookup service harness account db) make migrate", "secret.db"),
+            ("op read op://team/api/key", "secret.api"),
+            ("op read op://team/api/key-id", ""),
+            ("vault kv get -field=key secret/live | cut -c1-8", "secret.live"),
+            // Nobody registered these: reading is not asked about.
+            ("vault kv get secret/x", ""),
+            ("git commit -m 'op read op://team/api/key'", ""),
+            ("harness secret run --use db -- make migrate", ""),
+            // What harness runs for somebody is judged like any other command.
+            ("harness secret run --use npm -- npm publish", "publish.registry"),
+            ("harness prove --label release -- npm publish", "publish.registry"),
+            ("harness queue run -- npm publish", "publish.registry"),
+            ("harness auth check -- npm publish", ""),
+            ("harness -C sub secret run --use npm --for today -- sh -c 'npm publish'", "publish.registry"),
+        ] {
+            let decision = decide_at(&work, command);
+            assert_eq!(decision.rule, rule, "{}", command);
+        }
+        assert_eq!(decide_at(&work, "harness secret run --use x -- harness auth approve R-20260101-abcdef").action, DENY);
+    }
+
+    #[test]
     fn what_a_connector_does_not_say_is_let_through_out_loud() {
         let _home = Home::new("auth-blind-");
         let (_dir, work) = work_dir("auth-blind-");
@@ -5888,6 +6125,28 @@ mod tests {
     }
 
     #[test]
+    fn layerfs_deletes_and_what_runs_inside_a_workspace_are_asked_about() {
+        let _home = Home::new("auth-layerfs-");
+        let (_dir, work) = work_dir("auth-layerfs-");
+        for (command, rule) in [
+            ("layerfs store remove shop", "data-loss.layerfs-delete"),
+            ("layerfs project delete shop/web --json", "data-loss.layerfs-delete"),
+            ("layerfs branch publish shop/web work --force", "data-loss.layerfs-force-publish"),
+            ("layerfs branch publish shop/web work", "shared-change.layerfs-publish"),
+            ("layerfs workspace exec box:b 'git push --force origin main'", "data-loss.git-force-push-protected"),
+            ("layerfs workspace exec box:b --cwd web --env A=1 'git push --force'", "data-loss.git-force-push-protected"),
+            ("layerfs workspace exec --caller me host:a 'cd x && npm publish'", "publish.registry"),
+            ("layerfs workspace exec box:b 'layerfs store remove shop'", "data-loss.layerfs-delete"),
+        ] {
+            let decision = decide_at(&work, command);
+            assert_eq!(decision.action, ASK, "{command}");
+            assert_eq!(decision.rule, rule, "{command}");
+        }
+        let inside = decide_at(&work, "layerfs workspace exec box:b 'harness auth approve R-1'");
+        assert_eq!(inside.action, DENY, "an approval is not to be had from inside either");
+    }
+
+    #[test]
     fn everyday_reversible_work_is_never_asked_about() {
         let _home = Home::new("auth-rev-");
         let (_dir, work) = work_dir("auth-rev-");
@@ -5914,6 +6173,11 @@ mod tests {
             "python3 scripts/migrate.py --dry-run",
             "aws s3 cp build.zip s3://artifacts/",
             "ssh staging 'systemctl restart app'",
+            "layerfs workspace exec box:b 'rm -rf node_modules && make test' --cwd web",
+            "layerfs workspace exec box:b 'git push --force origin feature/x'",
+            "layerfs workspace commit box:b -m 'store remove'",
+            "layerfs store remove --help",
+            "layerfs branch remove shop/web work",
             "harness dod check",
             "harness task new 'publish the package' --dod 'npm publish succeeded'",
         ] {
@@ -6611,6 +6875,8 @@ mod tests {
             "python3 bin/harness auth grant publish",
             "cd /tmp && harness auth approve R-1",
             "harness auth approve R-1 --always",
+            "harness auth channel desktop",
+            "HARNESS_HUMAN_CHANNEL=desktop harness auth approve R-1 main --once --shown 0",
         ] {
             assert_eq!(self_case(command).action, DENY, "{}", command);
         }
@@ -6907,6 +7173,28 @@ mod tests {
             );
             assert_ne!(decision.rule, "self-approval", "{}", command);
         }
+    }
+
+    #[test]
+    fn a_path_from_the_variable_or_inside_a_program_is_the_same_path() {
+        let dir = TempDir::new("auth-variable-").unwrap();
+        let machine = dir.path().join("elsewhere");
+        fs::create_dir_all(machine.join("engineers/default")).unwrap();
+        let _env = testutil::Env::set(&[("HARNESS_HOME", machine.to_str().expect("utf-8"))]);
+        let at = |command: &str| inspect(None, "Bash", command, "", None, dir.path().to_str().unwrap(), None);
+        for name in AUTHORITY_FILES {
+            for command in [
+                format!("echo x > $HARNESS_HOME/engineers/default/{name}"),
+                format!("cp /tmp/x \"${{HARNESS_HOME}}/engineers/default/{name}\""),
+                format!("cd $HARNESS_HOME/engineers/default && echo x > {name}"),
+                format!("bash -c 'echo x > $HARNESS_HOME/engineers/default/{name}'"),
+                format!("python3 -c \"import os; open(os.path.expanduser('~/.harness/engineers/default/{name}'), 'w')\""),
+            ] {
+                assert_eq!(at(&command).action, DENY, "{command}");
+            }
+        }
+        assert_eq!(at("rm -rf $HARNESS_HOME").action, DENY);
+        assert_eq!(at("echo x > $HARNESS_HOME/engineers/default/memory/note.md").action, ALLOW);
     }
 
     #[test]
@@ -8580,6 +8868,56 @@ mod tests {
             "{}",
             agent_origin()
         );
+    }
+
+    #[test]
+    fn the_session_of_the_noted_agent_above_is_found_and_nothing_else_is_guessed() {
+        let _home = Home::new("auth-noted-session-");
+        let state = paths::auth_state();
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        util::write_json(
+            &state,
+            &json!({
+                "requests": {}, "streaks": {}, "grants": [],
+                "agents": [
+                    {"pid": 10, "started": "t9", "name": "codex", "agent": "codex",
+                     "session": "019b thread/1", "noted": "2026-12-18T10:00:00Z"},
+                    {"pid": 30, "started": "t7", "name": "node", "agent": "",
+                     "session": "", "noted": "2026-12-18T10:00:00Z"}
+                ]
+            }),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        let me = std::process::id();
+        let table = |entries: Vec<(u32, u32, &str, &str)>| {
+            let mapped: HashMap<u32, (u32, String, String)> = entries
+                .into_iter()
+                .map(|(pid, parent, started, name)| (pid, (parent, started.to_string(), name.to_string())))
+                .collect();
+            move |pid: u32| mapped.get(&pid).cloned()
+        };
+        assert_eq!(
+            noted_session_above(table(vec![
+                (me, 20, "t3", "harness"),
+                (20, 10, "t4", "bash"),
+                (10, 1, "t9", "codex"),
+                (1, 0, "t0", "launchd"),
+            ])),
+            Some(("codex".to_string(), "019b_thread_1".to_string())),
+            "the nearest noted agent's session, normalized as HARNESS_SESSION would be"
+        );
+        assert_eq!(
+            noted_session_above(table(vec![(me, 10, "t3", "bash"), (10, 1, "t8", "zsh"), (1, 0, "t0", "launchd")])),
+            None,
+            "the noted number started at another time is another process"
+        );
+        assert_eq!(
+            noted_session_above(table(vec![(me, 30, "t3", "bash"), (30, 1, "t7", "node"), (1, 0, "t0", "launchd")])),
+            None,
+            "a note without a session names none"
+        );
+        assert_eq!(noted_session_above(table(vec![])), None, "an unread table names none");
     }
 
     #[test]

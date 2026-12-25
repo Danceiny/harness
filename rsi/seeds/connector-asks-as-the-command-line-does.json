@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "connector-asks-as-the-command-line-does",
+  "start_sha": "d2daa84b2b5e5477c0fec6460553d9e4317bbe8d",
+  "task": {
+    "title": "A connector does what the command line is stopped for",
+    "description": "harness stops an agent before it sends a message to real people or merges somebody else's branch, and asks the human — but only when the agent does it with a shell command. The same acts through a connector tool go through unasked, because the rules match the tool names of a few servers only, and because a recipient written inside a nested object is not found where the rules look for it. Widen the rules so that the connector tools that really send and really merge are asked about, under the same scenarios as the command line, with the recipient read out of a nested object when that is where the server puts it. Reading, searching and drafting are not sending, and opening a branch's request is not merging it: those still go through."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; `harness hook pre-tool` reads the tool's JSON event on stdin and answers with an exit code. No connector is called."
+  }
+}

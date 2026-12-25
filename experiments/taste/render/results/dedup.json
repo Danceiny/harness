@@ -1,0 +1,133 @@
+{
+  "after": {
+    "any_glass_count": 10,
+    "any_glass_pct": 38.4615,
+    "css_only_not_rendered": {
+      "count": 6,
+      "pct": 23.0769
+    },
+    "full_page_glass": {
+      "count": 2,
+      "pct": 7.6923
+    },
+    "modal_local_glass": {
+      "count": 2,
+      "pct": 7.6923
+    },
+    "not_glass": {
+      "count": 10,
+      "pct": 38.4615
+    },
+    "partial_glass": {
+      "count": 6,
+      "pct": 23.0769
+    },
+    "total": 26
+  },
+  "before": {
+    "any_glass_count": 17,
+    "any_glass_pct": 47.2222,
+    "css_only_not_rendered": {
+      "count": 7,
+      "pct": 19.4444
+    },
+    "full_page_glass": {
+      "count": 3,
+      "pct": 8.3333
+    },
+    "modal_local_glass": {
+      "count": 3,
+      "pct": 8.3333
+    },
+    "not_glass": {
+      "count": 12,
+      "pct": 33.3333
+    },
+    "partial_glass": {
+      "count": 11,
+      "pct": 30.5556
+    },
+    "total": 36
+  },
+  "collapsed_pages": 10,
+  "dedup_digest": "4916d358f10ca3f8",
+  "denominator": "rendered_ok pages before; distinct works after",
+  "rule": "template_key = explicit template_id or sha256(DOM skeleton); dedup_key = work:<first page_id>; text (brand name) ignored",
+  "schema": "harness.taste.render.dedup/v1",
+  "template_families": [
+    {
+      "copy_count": 1,
+      "dedup_key": "work:fx-css-005",
+      "members": [
+        "fx-css-005",
+        "fx-css-005-p2"
+      ],
+      "pages_in_family": 2,
+      "probe_page_class": "css_only_not_rendered"
+    },
+    {
+      "copy_count": 1,
+      "dedup_key": "work:fx-full-001",
+      "members": [
+        "fx-full-001",
+        "fx-full-001-p2"
+      ],
+      "pages_in_family": 2,
+      "probe_page_class": "full_page_glass"
+    },
+    {
+      "copy_count": 1,
+      "dedup_key": "work:fx-modal-001",
+      "members": [
+        "fx-modal-001",
+        "fx-modal-001-p2"
+      ],
+      "pages_in_family": 2,
+      "probe_page_class": "modal_local_glass"
+    },
+    {
+      "copy_count": 1,
+      "dedup_key": "work:fx-none-001",
+      "members": [
+        "fx-none-001",
+        "fx-none-001-p2"
+      ],
+      "pages_in_family": 2,
+      "probe_page_class": "not_glass"
+    },
+    {
+      "copy_count": 1,
+      "dedup_key": "work:fx-partial-001",
+      "members": [
+        "fx-partial-001",
+        "fx-partial-001-p2"
+      ],
+      "pages_in_family": 2,
+      "probe_page_class": "partial_glass"
+    },
+    {
+      "copy_count": 1,
+      "dedup_key": "work:fx-rand-001",
+      "members": [
+        "fx-rand-001",
+        "fx-rand-001-p2"
+      ],
+      "pages_in_family": 2,
+      "probe_page_class": "not_glass"
+    },
+    {
+      "copy_count": 4,
+      "dedup_key": "work:fx-tpl-001",
+      "members": [
+        "fx-tpl-001",
+        "fx-tpl-002",
+        "fx-tpl-003",
+        "fx-tpl-004",
+        "fx-tpl-005"
+      ],
+      "pages_in_family": 5,
+      "probe_page_class": "partial_glass"
+    }
+  ],
+  "template_family_count": 7
+}

@@ -11,8 +11,8 @@
 
 **An operation can be registered, found, authorized and recorded, for one engineer or one repository. The
 organization has no place in it yet.** An entry's approval requirement holds when it is run through `harness x`, not
-when its command is typed directly. How requirements combine across scopes has to be settled before an organization's
-catalogue rests on this.
+when its command is typed directly. Requirements of the engineer and the repository add up: a repository entry cannot
+lift one that the engineer declared.
 
 ## Requirement and scope
 
@@ -20,7 +20,8 @@ Logs, monitoring, release and rollback are reached through one command that any 
 it touches, so the approval comes from the declaration and not from a guess at the command text.
 
 Out of scope: replacing the organization's own command line, holding its credentials
-([#198](https://github.com/Danceiny/harness/issues/198)), and gates on remote execution
+(harness only [hands them over by name](../authorization.md#credentials-by-name),
+[#198](https://github.com/Danceiny/harness/issues/198)), and gates on remote execution
 ([#197](https://github.com/Danceiny/harness/issues/197)).
 
 ## Design
@@ -31,6 +32,10 @@ Out of scope: replacing the organization's own command line, holding its credent
   `about`, `scenario` and `scope`. `harness tools` lists them.
 - `harness x <name>` runs an entry, keeps the output as evidence and returns its exit code. With a `scenario` it files a
   request and waits for the human first. Without one, the command text goes through the usual rules.
+- When both files declare the same name, the repository's `run` and `about` are used, and the `scenario` of both is kept.
+  Different requirements are asked together, and no approval is spent until all of them are there.
+- The approvals a repository's entries ask for are part of the contract the engineer accepted. Dropping or changing one,
+  or removing the entry, is a question for the human. Until the answer, the accepted approval stays in force.
 - An approval requirement binds only `harness x`. The pre-tool hook does not know the catalogue.
 - `harness tools` shows which entries need approval. It does not show which file an entry came from.
 - Any other key in an entry is accepted and ignored. A misspelled `scenario` value gives an error when it is run, not
@@ -80,15 +85,15 @@ rollback = "rollback-api"   # the name of another entry
 |---|---|---|
 | List, merge, run | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`, `cmd_x`, `tools_of`, `engineer_tools` |
 | The entry | [config.rs](../../rust/src/config.rs) | `pub struct Tool`, `scenario`, `scope` |
-| The request and the general gate | [auth.rs](../../rust/src/auth.rs) | `file_request`, `gate` |
+| The request and the general gate | [auth.rs](../../rust/src/auth.rs) | `file_request`, `file_unspent`, `gate` |
+| The accepted approvals | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`, `weakenings` |
 | Method | [environment.md](../../rust/data/playbooks/environment.md) | `harness tools` |
 
 ### What is left
 
-1. Settle how the entries of the scopes combine, as the target says. Done when the two overlap cases below pass.
-2. Let the hook recognize a declared `run` line. Done when the direct command files the same request.
-3. The organization scope, the new fields and the warnings, as #184 lists them.
-4. One sample with an existing command line: read logs, rehearse a release, rehearse a rollback, all against a stand-in.
+1. Let the hook recognize a declared `run` line. Done when the direct command files the same request.
+2. The organization scope, which adds up the same way, the new fields and the warnings, as #184 lists them.
+3. One sample with an existing command line: read logs, rehearse a release, rehearse a rollback, all against a stand-in.
    Done when a second agent tool lists the same catalogue.
 
 ## Evaluation
@@ -105,10 +110,11 @@ rollback = "rollback-api"   # the name of another entry
 
 | Case | Expected |
 |---|---|
-| Two scopes declare `rotate` and only one gives it a `scenario` | Asked |
-| Two scopes declare `rotate` with different scenarios | Asked for each |
+| Two scopes declare `rotate` and only one gives it a `scenario` | Asked (works today) |
+| Two scopes declare `rotate` with different scenarios | Asked for each (works today) |
 | `./rotate.sh` typed directly, declared with `data-loss` | Asked (today it runs) |
 | `harness x rotate` with the declaration in force | Waits for a plan and an approval (works today) |
+| A repository drops the `scenario` of its own entry | Still asked, until the human accepts the change (works today) |
 | A release entry without `rollback` | Listed with a warning |
 | Negative: an entry for reading logs, no `scenario` | Runs at once and is recorded |
 
@@ -120,6 +126,12 @@ On 2026-12-24 at `0491cb0`, on Linux, four unit tests of the operations passed, 
 The built binary was run in a scratch home and repository, with a harmless script declared as `data-loss`. `harness x` asked
 and did not run it. The pre-tool hook let the same script through when it was typed directly. A command with a
 name the built-in rules know (`make migrate-prod`) was still stopped when typed directly.
+
+Later the same day, on the change that made requirements add up, three more unit tests passed on Linux:
+`a_repository_entry_cannot_lift_the_approval_the_engineer_asked_for`, `a_repository_entry_can_add_an_approval` and
+`different_requirements_are_each_asked_and_none_is_spent_early`. Two more passed on the change that keeps accepted
+approvals: `a_repository_cannot_drop_its_own_approval_without_the_human` and
+`an_operation_that_stops_asking_is_a_weakening_and_keeps_asking`.
 
 ### What this cannot show
 

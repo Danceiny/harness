@@ -157,14 +157,29 @@ def default_deferral(**over):
     return d
 
 
+UNDECLARED = object()  # sentinel: ask the policy to treat the declared case ids as unknown
+
+
+def declared_cases(queue):
+    """The case ids a `--timing` file would declare for every row this queue doc carries.
+
+    `queue_doc` fabricates one timing row per candidate, as a file with an explicit #86 case for
+    each of them produces. A test that wants a row the file did NOT declare (the default the
+    binary synthesizes) passes a narrower `timing_cases`.
+    """
+    return [row.get("id") for row in ((queue.get("timing") or {}).get("decisions") or [])]
+
+
 def select(queue, mapping, *, now=NOW, reconcile=None, pause=None, parent=None,
-           started=None, state=None, events=None, mapping_gaps=None, timing_error="", model="sonnet"):
+           started=None, state=None, events=None, mapping_gaps=None, timing_error="", model="sonnet",
+           timing_cases=UNDECLARED):
     result = policy.select(
         queue, timing_error, mapping,
         mapping_gaps if mapping_gaps is not None else (policy.validate_mapping(mapping) if mapping else ["no mapping"]),
         {}, reconcile if reconcile is not None else reconcile_doc(), pause or {"paused": False},
         parent or {"match": True}, started or {}, state if state is not None else policy.empty_deferral_state(),
         events or [], now, model=model,
+        timing_cases=declared_cases(queue) if timing_cases is UNDECLARED else timing_cases,
     )
     return result
 
@@ -260,6 +275,85 @@ class SelectionTest(unittest.TestCase):
         d4 = select(q4, m3)
         self.assertIsNone(d4["selected"])
         self.assertIn(d4["outcome"], ("missing_mapping", "missing_evidence"))
+
+    def test_a_mapping_cannot_borrow_another_candidates_timing_decision(self):
+        # Candidate A waits, candidate B may start now. A's mapping points its timing_case_id at
+        # B's case: that is B's #86 decision, not A's, and it must not start A.
+        q = queue_doc([
+            ("Q-1", "wait", "ranked", wait_case()),
+            ("Q-2", "now", "exploration", {}),
+        ])
+        borrow = mapping_doc(candidate_entry("cand_a", "Q-1", deferral=default_deferral()))
+        borrow["candidates"][0]["timing_case_id"] = "Q-2"
+        gaps = policy.validate_mapping(borrow)
+        self.assertTrue(any("timing_case_id" in g for g in gaps), gaps)
+        d = select(q, borrow)
+        self.assertNotEqual(d["outcome"], "selected")
+        self.assertIsNone(d["selected"])
+        # Even with the mapping gaps suppressed, the policy itself refuses the borrowed case.
+        d2 = select(q, borrow, mapping_gaps=[])
+        self.assertIsNone(d2["selected"])
+        self.assertEqual(by_id(d2, "cand_a")["reason"], "borrowed_timing_case")
+        self.assertEqual(d2["outcome"], "missing_evidence")
+        # A timing_case_id equal to the candidate's own queue id is fine.
+        same = mapping_doc(candidate_entry("cand_b", "Q-2"))
+        same["candidates"][0]["timing_case_id"] = "Q-2"
+        self.assertEqual(policy.validate_mapping(same), [])
+        self.assertEqual(select(q, same)["selected"]["candidate_id"], "cand_b")
+        # A standalone external:* case may differ from the queue id, but never be another mapped
+        # candidate's queue id.
+        ext = mapping_doc(candidate_entry("cand_b", "Q-2"), candidate_entry("cand_c", "external:study-1"))
+        ext["candidates"][1]["timing_case_id"] = "external:study-1"
+        self.assertEqual(policy.validate_mapping(ext), [])
+        stolen = mapping_doc(candidate_entry("cand_b", "external:study-1"),
+                             candidate_entry("cand_c", "external:study-2"))
+        stolen["candidates"][1]["timing_case_id"] = "external:study-1"
+        self.assertTrue(any("another mapped candidate" in g for g in policy.validate_mapping(stolen)))
+
+    def test_a_default_decision_synthesized_by_the_binary_is_not_evidence(self):
+        # `evolve queue --timing FILE --json` prints a row for every queue entry; for an entry
+        # with no case in the file the binary synthesizes `Case::default()` (owner_review / "no
+        # demonstrated advantage"). The policy refuses it by name instead of reading it.
+        q = queue_doc([("Q-1", "now", "ranked", {}), ("Q-2", "owner_review", "ranked",
+                                                      {"reason": "no demonstrated advantage",
+                                                       "authorization": "unknown"})])
+        m = mapping_doc(candidate_entry("cand_a", "Q-1"), candidate_entry("cand_b", "Q-2"))
+        d = select(q, m, timing_cases=["Q-1"])
+        row = by_id(d, "cand_b")
+        self.assertEqual(row["reason"], "missing_timing_case")
+        self.assertEqual(row["decision"], "refuse")
+        self.assertEqual(row["timing_case_source"], "synthesized_default")
+        self.assertIn("no explicit #86 case", row["detail"])
+        self.assertEqual(d["checks"]["timing_cases_declared"], ["Q-1"])
+        # The candidate with a real case still starts; the synthesized one never does.
+        self.assertEqual(d["selected"]["candidate_id"], "cand_a")
+        # With only the synthesized row mapped, nothing is selected and nothing defaults to allow
+        # or to owner_review.
+        only = select(q, mapping_doc(candidate_entry("cand_b", "Q-2")), timing_cases=["Q-1"])
+        self.assertIsNone(only["selected"])
+        self.assertEqual(only["outcome"], "missing_evidence")
+        self.assertEqual(by_id(only, "cand_b")["reason"], "missing_timing_case")
+        # A caller that cannot say which cases are explicit is warned, never silently trusted.
+        unknown = select(q, m, timing_cases=policy.explicit_case_ids({"as_of": NOW}))
+        self.assertIn("timing_cases_not_declared", unknown["warnings"])
+        self.assertIsNone(unknown["checks"]["timing_cases_declared"])
+
+    def test_an_unreadable_ledger_is_missing_key_evidence_not_replay_only(self):
+        q = queue_doc([("Q-1", "now", "ranked", {})])
+        m = mapping_doc(candidate_entry("cand_a", "Q-1"))
+        for broken in ({"error": "exit 2"}, {"error": "economics reconcile: unknown round"}):
+            d = select(q, m, reconcile=broken)
+            row = by_id(d, "cand_a")
+            self.assertIsNone(d["selected"], broken)
+            self.assertEqual(row["reason"], "missing_key_evidence", broken)
+            self.assertIn(broken["error"], row["detail"])
+            self.assertEqual(d["outcome"], "missing_evidence")
+            self.assertNotIn("replay-only", row["detail"])
+            self.assertEqual(d["checks"]["budget"]["reconcile_error"], broken["error"])
+        # A round that really declares no caps is still the replay-only condition.
+        d = select(q, m, reconcile=reconcile_doc(capped=False))
+        self.assertEqual(d["outcome"], "offline_only")
+        self.assertEqual(d["checks"]["budget"]["reconcile_error"], "")
 
     def test_timing_error_is_reported_and_never_defaults_to_allow(self):
         q = queue_doc([])
@@ -400,6 +494,56 @@ class SelectionTest(unittest.TestCase):
         self.assertEqual(row["fallback"]["executor"], "tech-lead")
         self.assertEqual(row["next_review"]["owner"], "rsi-owner")
         self.assertEqual(row["next_review"]["fallback_executor"], "tech-lead")
+        # An expired deferral has no next review: the hand-off is reported instead, and no
+        # reported review time is ever before `now`.
+        self.assertIsNone(row["next_review"]["at"])
+        self.assertIsNone(row["deferral"]["next_review_at"])
+        self.assertEqual(row["next_review"]["expired_at"], "2026-12-23T12:00:00Z")
+        self.assertEqual(row["next_review"]["overdue_by_seconds"], 3600)
+        self.assertEqual(row["next_review"]["stale_review_at"], "2026-12-23T09:00:00Z")
+        self.assert_no_past_review_time(d, "2026-12-23T13:00:00Z")
+
+    def assert_no_past_review_time(self, decision, now):
+        """No review time a scheduling reports may be before `now` (an expired one is a hand-off)."""
+        times = []
+        for row in decision.get("evaluated", []) + decision.get("skipped", []):
+            times.append(((row.get("next_review") or {}).get("at"), row.get("candidate_id")))
+            times.append(((row.get("deferral") or {}).get("next_review_at"), row.get("candidate_id")))
+            times.append(((row.get("review") or {}).get("next_review_at"), row.get("candidate_id")))
+        times.append(((decision.get("next_review") or {}).get("at"), "decision"))
+        for at, who in times:
+            if at is None:
+                continue
+            self.assertGreaterEqual(at, now, "%s reports a review time in the past: %s" % (who, at))
+
+    def test_an_expired_deferral_reports_the_handoff_not_a_stale_review_time(self):
+        # The auditor's probe: A is deferred on 2026-12-22 with a review on 12-23 and a wait cap
+        # on 12-25, then re-evaluated days and weeks later with no new trigger event. The
+        # scheduling must never hold out a review date that has gone by.
+        q = queue_doc([("Q-1", "wait", "ranked", wait_case(review_at="2026-12-23T09:00:00Z"))])
+        m = mapping_doc(candidate_entry("cand_a", "Q-1", deferral=default_deferral(
+            wait_cap_at="2026-12-25T00:00:00Z", max_reviews=9, max_cost_micro=1000000)))
+        state = policy.empty_deferral_state()
+        first = select(q, m, now="2026-12-22T10:00:00Z", state=state)
+        self.assertEqual(first["outcome"], "deferred_this_round")
+        self.assertEqual(first["next_review"]["at"], "2026-12-23T09:00:00Z")
+        for now, overdue in (("2026-12-26T10:00:00Z", 34 * 3600),  # since the 12-25 wait cap
+                             ("2027-02-01T10:00:00Z", None)):
+            later = copy.deepcopy(state)
+            d = select(q, m, now=now, state=later)
+            self.assertEqual(d["outcome"], "expired_requires_owner", now)
+            self.assertIsNone(d["selected"], now)
+            row = by_id(d, "cand_a")
+            self.assertEqual(row["reason"], "expired_overdue", now)
+            self.assertTrue(row["deferral"]["expired"], now)
+            self.assertEqual(row["next_review"]["expired_at"], "2026-12-25T00:00:00Z", now)
+            if overdue is not None:
+                self.assertEqual(row["next_review"]["overdue_by_seconds"], overdue)
+            self.assertIn("no next review", row["detail"])
+            # The whole scheduling report, including its top-level next review, is clean.
+            self.assertIsNone(d["next_review"]["at"], now)
+            self.assertEqual(d["next_review"]["fallback_executor"], "tech-lead")
+            self.assert_no_past_review_time(d, now)
 
     def test_review_allowance_exhausted_expires(self):
         q = queue_doc([("Q-1", "wait", "ranked", wait_case(review_at="2026-12-23T09:00:00Z"))])
@@ -645,6 +789,15 @@ class LoopPolicyTest(unittest.TestCase):
         path.write_text(json.dumps(doc, indent=2))
         return path
 
+    def write_timing(self, queue, *, name="timing.json", as_of=NOW):
+        """A `--timing` file that declares an explicit #86 case for every row in `queue`.
+
+        The stub prints the `queue_timing` snapshot whatever the file holds, but the policy reads
+        the file for the case ids the operator actually decided: a row with no case there is a
+        default the binary synthesized, and is refused instead of read as a decision.
+        """
+        return self.write_json(name, {"as_of": as_of, "cases": [{"id": qid} for qid in declared_cases(queue)]})
+
     def make_candidate_queue(self, *spec):
         """A stub queue snapshot + mapping for candidates with the local fixture patch."""
         cases, entries = [], []
@@ -697,7 +850,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now"})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         # Via round definition `timing_policy: on`.
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1", timing_policy="on",
@@ -722,7 +875,7 @@ class LoopPolicyTest(unittest.TestCase):
             {"candidate_id": "cand_b", "queue_id": "Q-2", "decision": "now", "slot": "exploration"},
         )
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
@@ -756,7 +909,7 @@ class LoopPolicyTest(unittest.TestCase):
              "deferral": default_deferral(owner="bob"), "case": wait_case(owner="bob")},
         )
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
@@ -786,7 +939,7 @@ class LoopPolicyTest(unittest.TestCase):
         q_empty = queue_doc([])
         self.configure_stub(queue_timing=q_empty)
         m = mapping_doc(candidate_entry("cand_a", "Q-1", patch=str(self.patch_path)))
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q_empty)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
@@ -798,9 +951,10 @@ class LoopPolicyTest(unittest.TestCase):
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now", "reserve_tokens": 15000})
         self.configure_stub(queue_timing=q)
         mp2 = self.write_json("map2.json", m2)
+        timing_q1 = self.write_timing(q, name="timing-q1.json")  # an explicit #86 case for Q-1
         tight = {"tokens": 20000, "cost_usd": 0.2}  # rsi share 10,000 tokens < 15,000
         config = self.write_rounds([self.round_entry("r2", hypothesis="h1", budget=tight)])
-        code, out, err = self.run_loop(config, "r2", "--timing-policy", "on", "--timing", str(timing),
+        code, out, err = self.run_loop(config, "r2", "--timing-policy", "on", "--timing", str(timing_q1),
                                        "--timing-map", str(mp2), "--now", NOW)
         self.assertEqual(code, 0, out + err)
         state = self.state("r2")
@@ -812,7 +966,7 @@ class LoopPolicyTest(unittest.TestCase):
         config = self.write_rounds([self.round_entry("r3", hypothesis="h1")])
         m3 = mapping_doc(candidate_entry("cand_a", "Q-1", patch=str(self.patch_path)))
         mp3 = self.write_json("map3.json", m3)
-        code, out, err = self.run_loop(config, "r3", "--timing-policy", "on", "--timing", str(timing),
+        code, out, err = self.run_loop(config, "r3", "--timing-policy", "on", "--timing", str(timing_q1),
                                        "--timing-map", str(mp3), "--now", NOW)
         self.assertEqual(code, 2, out + err)
         state2 = self.state("r3")
@@ -824,7 +978,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now"})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         # No --timing-map at all.
         code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
@@ -844,12 +998,28 @@ class LoopPolicyTest(unittest.TestCase):
         state2 = self.state("r2")
         self.assertIn(state2["status"], ("scheduled_missing_evidence", "scheduled_no_candidate"))
         self.assertEqual(self.reserves("r2"), [])
+        # A --timing file that declares no case for this queue entry: the queue output still
+        # carries a decision (the binary synthesizes a default), but the loop refuses it and
+        # reserves nothing.
+        empty = self.write_json("timing-empty.json", {"as_of": NOW, "cases": []})
+        config = self.write_rounds([self.round_entry("r3", hypothesis="h1")])
+        code, out, err = self.run_loop(config, "r3", "--timing-policy", "on", "--timing", str(empty),
+                                       "--timing-map", str(mp), "--now", NOW)
+        self.assertEqual(code, 0, out + err)
+        state3 = self.state("r3")
+        self.assertEqual(state3["status"], "scheduled_missing_evidence")
+        self.assertEqual(
+            {x["candidate_id"]: x["reason"] for x in state3["timing_decision"]["skipped"]},
+            {"cand_a": "missing_timing_case"})
+        self.assertIn("no explicit #86 case", json.dumps(state3["timing_decision"]))
+        self.assertEqual(self.reserves("r3"), [])
+        self.assertEqual(self.store()["calls"].get("econ-r3", {}), {})
 
     def test_authorization_required_ends_scheduling_without_dispatch(self):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now", "auth": "required"})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
@@ -864,7 +1034,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now"})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         # An uncapped round budget: plan creates a replay-only economics round.
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1", budget={"tokens": 0, "cost_usd": 0})])
@@ -884,7 +1054,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now"})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         # Parent state with a different next_hypothesis.
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -908,7 +1078,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now"})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         extra = ["--timing-policy", "on", "--timing", str(timing), "--timing-map", str(mp), "--now", NOW]
@@ -939,7 +1109,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_a", "queue_id": "Q-1", "decision": "now"})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         extra = ["--timing-policy", "on", "--timing", str(timing), "--timing-map", str(mp), "--now", NOW]
@@ -962,7 +1132,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_pilot", "queue_id": "Q-1", "decision": "pilot", "pilot": pilot})
         self.configure_stub(queue_timing=q, compare={"cand_pilot": "candidate-better"})
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
@@ -996,7 +1166,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_pilot", "queue_id": "Q-1", "decision": "pilot", "pilot": pilot})
         self.configure_stub(queue_timing=q, compare={"cand_pilot": compare})
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         config = self.write_rounds([self.round_entry(
             "r1", hypothesis="h1", budget={"tokens": 300000, "cost_usd": 3.0},
             next_hypothesis={"accepted": "yes", "rejected": "no"})])
@@ -1051,7 +1221,7 @@ class LoopPolicyTest(unittest.TestCase):
         q, m = self.make_candidate_queue(
             {"candidate_id": "cand_pilot", "queue_id": "Q-1", "decision": "pilot", "pilot": pilot})
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
         code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
@@ -1080,7 +1250,7 @@ class LoopPolicyTest(unittest.TestCase):
             candidate_entry("cand_b", "Q-b", patch=str(self.patch_path)),
         )
         self.configure_stub(queue_timing=q)
-        timing = self.write_json("timing.json", {"as_of": NOW, "cases": []})
+        timing = self.write_timing(q)
         mp = self.write_json("map.json", m)
         rounds = [
             self.round_entry("s1", hypothesis="h1", candidate_id="cand_a", number=1),
@@ -1124,7 +1294,7 @@ class LoopPolicyTest(unittest.TestCase):
         # the timing decision with a case that now says "now" (evidence arrived): use a second
         # timing snapshot with the same id and a relevant signal, as the real `evolve queue`
         # would after the signal.
-        timing2 = self.write_json("timing2.json", {"as_of": "2026-12-23T08:05:00Z", "cases": []})
+        timing2 = self.write_timing(q, name="timing2.json", as_of="2026-12-23T08:05:00Z")
         code, out, err = self.run_loop(config, "s3", "--timing-policy", "on", "--timing", str(timing2),
                                        "--timing-map", str(mp), "--events", str(events),
                                        "--now", "2026-12-23T08:05:00Z")
@@ -1200,19 +1370,19 @@ class RealBinaryTest(unittest.TestCase):
             explore = exploration_ids[0]
             self.assertNotIn(top, exploration_ids)
 
+            top_case = {"id": top, "version": "v1", "evidence": ["journal:stall:claims:alpha"],
+                        "reconsider_if": "the wall stops appearing", "authorization": "granted",
+                        "signal": "none", "costs": {"human_minutes": {"save": 60, "delay": 5, "review": 5,
+                                                                      "basis": "sample wait estimate"}},
+                        "wait": {"owner": "rsi-owner", "trigger": "upstream note",
+                                 "review_at": "2026-12-23T09:00:00Z", "fallback": "start now"}}
+            explore_case = {"id": explore, "version": "v1", "evidence": ["journal:stall:claims:gamma"],
+                            "reconsider_if": "the wall stops appearing", "authorization": "granted",
+                            "signal": "none", "costs": {"human_minutes": {"save": 5, "delay": 20, "review": 5,
+                                                                          "basis": "sample wait estimate"}}}
             timing = tmp / "timing.json"
-            timing.write_text(json.dumps({"as_of": "2026-12-22T09:50:00Z", "cases": [
-                {"id": top, "version": "v1", "evidence": ["journal:stall:claims:alpha"],
-                 "reconsider_if": "the wall stops appearing", "authorization": "granted",
-                 "signal": "none", "costs": {"human_minutes": {"save": 60, "delay": 5, "review": 5,
-                                                               "basis": "sample wait estimate"}},
-                 "wait": {"owner": "rsi-owner", "trigger": "upstream note",
-                          "review_at": "2026-12-23T09:00:00Z", "fallback": "start now"}},
-                {"id": explore, "version": "v1", "evidence": ["journal:stall:claims:gamma"],
-                 "reconsider_if": "the wall stops appearing", "authorization": "granted",
-                 "signal": "none", "costs": {"human_minutes": {"save": 5, "delay": 20, "review": 5,
-                                                               "basis": "sample wait estimate"}}},
-            ]}))
+            timing.write_text(json.dumps({"as_of": "2026-12-22T09:50:00Z",
+                                          "cases": [top_case, explore_case]}))
             code, out, err = run("evolve", "queue", "--timing", str(timing), "--json")
             self.assertEqual(code, 0, out + err)
             qdoc = json.loads(out)
@@ -1235,6 +1405,37 @@ class RealBinaryTest(unittest.TestCase):
             self.assertEqual(skipped["cand_top"]["reason"], "wait")
             self.assertEqual(skipped["cand_top"]["next_review"]["owner"], "rsi-owner")
             self.assertEqual(skipped["cand_top"]["next_review"]["signal"], "upstream note")
+
+            # Drop the exploration entry's case: the real binary still prints a decision for it,
+            # because it synthesizes a default for a queue entry nobody decided about
+            # (`rust/src/evolve/timing.rs`). The policy refuses that row by name; it never reads
+            # it as a decision and never starts on it.
+            partial = tmp / "timing-partial.json"
+            partial.write_text(json.dumps({"as_of": "2026-12-22T09:50:00Z", "cases": [top_case]}))
+            code, out, err = run("evolve", "queue", "--timing", str(partial), "--json")
+            self.assertEqual(code, 0, out + err)
+            qpartial = json.loads(out)
+            synth = {row["id"]: row for row in qpartial["timing"]["decisions"]}
+            self.assertIn(explore, synth, synth)
+            self.assertEqual(synth[explore]["decision"], "owner_review", synth[explore])
+            dp = select(qpartial, m, now="2026-12-22T10:00:00Z",
+                        timing_cases=policy.explicit_case_ids(partial))
+            self.assertIsNone(dp["selected"])
+            row = next(r for r in dp["evaluated"] if r.get("candidate_id") == "cand_explore")
+            self.assertEqual(row["reason"], "missing_timing_case")
+            self.assertEqual(row["timing_case_source"], "synthesized_default")
+
+            # A mapping may not borrow the other candidate's decision: cand_top's own case says
+            # wait, so pointing its timing_case_id at the exploration entry's `now` must not start it.
+            borrow = mapping_doc(candidate_entry("cand_top", top, deferral=default_deferral()))
+            borrow["candidates"][0]["timing_case_id"] = explore
+            self.assertTrue(any("timing_case_id" in g for g in policy.validate_mapping(borrow)))
+            db = select(qdoc, borrow, now="2026-12-22T10:00:00Z", mapping_gaps=[])
+            self.assertIsNone(db["selected"])
+            self.assertEqual(
+                next(r for r in db["evaluated"] if r.get("candidate_id") == "cand_top")["reason"],
+                "borrowed_timing_case")
+
             # And the timing report is read-only: the store/queue files did not change.
             before = sorted(str(p.relative_to(home)) for p in home.rglob("*") if p.is_file())
             code, out, err = run("evolve", "queue", "--timing", str(timing), "--json")
@@ -1243,6 +1444,195 @@ class RealBinaryTest(unittest.TestCase):
             self.assertEqual(before, after)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class RealCaseTest(unittest.TestCase):
+    """The real pending case under `cases/`: #22's next spend, put through the policy as it stands.
+
+    Not a fixture of the policy: the facts come from the frozen RSI-002 round-1 report and the
+    decision comes from the real binary's `evolve queue --timing` and the real ledger.
+    """
+
+    CASE = ROOT / "cases" / "rsi-002-round-2"
+    LOOP_CASE = ROOT / "cases" / "rsi-005-three-rounds"
+
+    def cases(self):
+        return sorted(d for d in (ROOT / "cases").iterdir() if (d / "protocol.json").is_file())
+
+    def test_every_case_mapping_and_its_timing_file_declare_the_same_one_real_case(self):
+        directories = self.cases()
+        # Both the spend #14 names (#22) and the one the brief misnamed (#20) are present.
+        self.assertEqual([d.name for d in directories], ["rsi-002-round-2", "rsi-005-three-rounds"])
+        for directory in directories:
+            mapping = load(directory / "mapping.json")
+            timing = load(directory / "timing.json")
+            protocol = load(directory / "protocol.json")
+            self.assertEqual(policy.validate_mapping(mapping), [], directory.name)
+            self.assertEqual(protocol["kind"], "real", directory.name)
+            self.assertIn(protocol["evidence_kind"], ("rsi002-rerun-parameters", "rsi005-real-proposal-arm"))
+            self.assertEqual(len(mapping["candidates"]), 1, directory.name)
+            candidate = mapping["candidates"][0]
+            self.assertEqual(policy.explicit_case_ids(timing), {candidate["queue_id"]}, directory.name)
+            self.assertEqual(candidate["timing_case_id"], candidate["queue_id"], directory.name)
+            self.assertEqual(candidate["authorization"]["status"], "required", directory.name)
+            # No case may claim a latest start it cannot compute: neither spend has a delivery date.
+            self.assertIsNone(timing["cases"][0].get("latest_start"), directory.name)
+            self.assertIsNone(timing["cases"][0].get("wait"), directory.name)
+            # The patch the candidate would apply is in the tree and touches only the declared path.
+            patch = (REPO / candidate["plan"]["patch"]).read_text(encoding="utf-8")
+            for path in candidate["plan"]["allowed_paths"]:
+                self.assertIn(path, patch, directory.name)
+        # Each case names the issue it is really about, and the mislabelled one says so.
+        self.assertEqual(load(self.CASE / "protocol.json")["issue_short"], "#20")
+        self.assertEqual(load(self.LOOP_CASE / "protocol.json")["issue_short"], "#22")
+        self.assertIn("#22 是 RSI-005", (self.CASE / "README.md").read_text(encoding="utf-8"))
+        patch = (REPO / load(self.CASE / "mapping.json")["candidates"][0]["plan"]["patch"]).read_text(encoding="utf-8")
+        self.assertIn('"budget_usd": 2.5,', patch)
+        self.assertIn('"runs": 3,', patch)
+
+    def run_case(self, directory, tmp):
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "case.py"), "--case", str(directory),
+             "--out", str(tmp / "out"), "--binary", BINARY],
+            capture_output=True, text=True, cwd=str(REPO))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("rsi015-case-ok", proc.stdout)
+        return load(tmp / "out" / "decision.json"), proc.stdout
+
+    def test_every_real_case_decides_pilot_and_reserves_nothing(self):
+        if not os.path.isfile(BINARY) or not os.access(BINARY, os.X_OK):
+            self.skipTest("harness binary not built at %s" % BINARY)
+        for directory in self.cases():
+            tmp = Path(tempfile.mkdtemp(prefix="rsi015-case-test-"))
+            try:
+                result, _ = self.run_case(directory, tmp)
+                name = directory.name
+                # The four-way answer comes from the product, not from the case file.
+                self.assertEqual(result["timing_decision"]["decision"], "pilot", name)
+                self.assertEqual(result["table_decision"]["zh"], "先试", name)
+                self.assertEqual(result["timing_decision"]["authorization"], "required", name)
+                self.assertIsNone(result["timing_decision"]["latest_start"], name)
+                # Nothing is reserved or dispatched, and two gates say so independently.
+                self.assertEqual(result["policy_outcome"], "authorization_required", name)
+                self.assertEqual(result["reserved_or_dispatched"], 0, name)
+                self.assertTrue(result["decision"]["checks"]["budget"]["caps_absent"], name)
+                self.assertEqual(result["decision"]["checks"]["budget"]["reconcile_error"], "", name)
+                self.assertEqual(result["reconcile"]["calls"], [], name)
+                self.assertIsNone(result["decision"]["selected"], name)
+                # The live queue really is empty: the candidate is the standalone external:* study.
+                self.assertEqual(result["live_queue"]["ranked"], [], name)
+                row = result["decision"]["evaluated"][0]
+                self.assertEqual(row["slot"], "external", name)
+                self.assertEqual(row["reason"], "authorization_required", name)
+                # The same gap in both: the deciding check costs nothing and cannot be expressed.
+                limits = result["policy_limits"]
+                self.assertEqual(limits["pilot_as_the_binary_reports_it"]["max_tokens"], 0, name)
+                self.assertEqual(limits["against_a_capped_round_of_the_same_shape"]["reason"],
+                                 "pilot_invalid", name)
+                # The shipped decision is the one a fresh run produces.
+                shipped = ROOT / "results" / "cases" / name / "decision.json"
+                if shipped.is_file():
+                    self.assertEqual(load(shipped), result, name)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+    def case_module(self):
+        sys.path.insert(0, str(ROOT))
+        import case as module  # noqa: E402
+
+        return module
+
+    def frozen_of(self, directory, module):
+        protocol = load(directory / "protocol.json")
+        return protocol, {path: module.load(REPO / path) for path in protocol["frozen"]}
+
+    def test_the_rsi002_case_evidence_is_the_frozen_reports_own_arithmetic(self):
+        module = self.case_module()
+        protocol, frozen = self.frozen_of(self.CASE, module)
+        evidence = module.rsi002_rerun_parameters(frozen, protocol)
+        # Clause a: the degraded arm stopped on the budget, not the clock, so a timeout needs a
+        # budget above the worst observed burn rate over the whole 600 s.
+        clause_a = evidence["clause_a_timeout"]
+        self.assertEqual([row["timed_out"] for row in clause_a["runs"]], [False, False])
+        self.assertEqual(clause_a["budget_needed_for_timeout_usd"], 2.3802)
+        self.assertEqual(clause_a["margin_at_proposed_budget"], 1.05)
+        self.assertEqual(clause_a["verdict"], "reachable but under-specified")
+        # Clause b: the band is a sample range, so more runs per arm cannot narrow it.
+        clause_b = evidence["clause_b_noise_band"]
+        self.assertEqual(clause_b["aa_band_usd"], {"min": 0.1263, "max": 1.3841, "width": 1.2578})
+        self.assertEqual(clause_b["band_must_fall_below_usd"], 0.554)
+        self.assertEqual(clause_b["required_shrink_ratio"], 0.4405)
+        self.assertEqual(clause_b["verdict"], "unreachable by adding runs")
+        # Cost: the raised budget makes the degraded arm spend more than the quote assumed.
+        cost = evidence["cost"]
+        self.assertEqual(cost["full_rerun_usd_by_runs_per_arm"], {"3": 8.84, "5": 14.73})
+        self.assertEqual(cost["only_degraded_probe_usd"], 5.49)
+        self.assertGreater(cost["full_rerun_usd_by_runs_per_arm"]["3"], protocol["quoted_cost_usd"][0])
+        self.assertGreater(cost["full_rerun_usd_by_runs_per_arm"]["5"], protocol["quoted_cost_usd"][1])
+
+    def test_the_rsi005_case_prices_both_halves_from_what_the_repo_already_measured(self):
+        """#22's own next hypothesis is two halves with very different prices.
+
+        The cheap half (a real proposal call) is priced with the product's own built-in table, the
+        same one `economics reserve/settle` uses. The dear half (a real engineer in the comparison)
+        is priced from the only real headless-engineer runs in this checkout, and is blocked first
+        by the comparison plan's own caps, which were set for the fake engineer.
+        """
+        module = self.case_module()
+        protocol, frozen = self.frozen_of(self.LOOP_CASE, module)
+        evidence = module.rsi005_real_proposal_arm(frozen, protocol)
+
+        # Round 1 bought no model call at all: that is why this decision exists.
+        self.assertIn("real model spend 0", evidence["round_1_was_free"]["ledger_total_round_1"])
+        self.assertEqual(evidence["round_1_was_free"]["proposal_usage_is_fixture_declared"],
+                         {"input": 12000, "output": 2000, "cache_read": 0, "cache_write": 0})
+
+        # Priced with rust/src/economics/ledger.rs DEFAULT_PRICING (builtin-2026-12-20).
+        cheap = evidence["cheap_half_real_proposal_call"]
+        self.assertEqual(cheap["by_model_usd"], {"haiku": 0.0528, "opus": 0.99, "sonnet": 0.198})
+        self.assertEqual(cheap["at_round_model_usd"], 0.198)
+        self.assertEqual(cheap["verdict"], "affordable now")
+
+        # 3 rounds x 2 runs x 2 arms, priced from RSI-002's six measured real runs.
+        dear = evidence["dear_half_real_engineer_runs"]
+        self.assertEqual(dear["compare_runs"], 12)
+        self.assertEqual(dear["measured_real_engineer"]["cost_usd"],
+                         {"min": 0.1263, "mean": 0.8287, "max": 1.5584})
+        self.assertEqual(dear["three_rounds_usd"], {"min": 1.52, "mean": 9.94, "max": 18.7})
+        # The plan still carries the fake engineer's caps, and they bind first.
+        self.assertEqual(dear["plan_caps_today"]["budget_usd"], 0.05)
+        self.assertEqual(dear["plan_caps_today"]["timeout_s"], 60.0)
+        self.assertTrue(dear["budget_cap_binds_below_every_measured_run"])
+        self.assertEqual(dear["cheapest_measured_run_over_cap"], 2.5)
+        self.assertEqual(dear["runs_the_timeout_would_cut_short"], 5)
+        self.assertEqual(dear["verdict"], "blocked before it is a question of money")
+        # The half the hypothesis names is a rounding error next to the half it does not.
+        self.assertLess(evidence["split"]["proposal_share_of_mean_total"], 0.05)
+
+    def test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy(self):
+        """The gap the real case found: the deciding check costs 0 and the policy cannot run it.
+
+        `pilot` is the table's "先试", and here the check that settles the case is an offline
+        recomputation: 0 tokens, 0 micro-USD. The mapping schema wants `plan.reserve_tokens >= 1`
+        and `budget_check` wants `pilot.max_tokens >= 1`, so the cheapest decision-changing action
+        in the table is refused rather than taken. Reported, not worked around.
+        """
+        free = {"question": "recompute the frozen report", "max_tokens": 0, "max_cost_micro": 0,
+                "stop_if": "the parameters cannot produce the outcome"}
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=free)
+        self.assertFalse(ok)
+        self.assertEqual(why, "pilot_invalid")
+        self.assertIn("positive integer max_tokens", detail)
+        # Even one token is not free: the built-in table prices it above a zero cost ceiling.
+        priced = dict(free, max_tokens=1)
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=priced)
+        self.assertFalse(ok)
+        self.assertEqual(why, "budget_insufficient")
+        self.assertIn("exceeds the pilot cap 0 micro-USD", detail)
+        # A mapping cannot declare the free pilot either: the schema requires a positive cap.
+        mapping = load(self.CASE / "mapping.json")
+        mapping["candidates"][0]["plan"]["reserve_tokens"] = 0
+        self.assertTrue(any("reserve_tokens" in gap for gap in policy.validate_mapping(mapping)))
 
 
 def main():

@@ -622,6 +622,63 @@ pub fn altered(text: &str, task: &Task) -> Vec<String> {
         .collect()
 }
 
+/// Whether a run that `text` cites shows what it is cited for. `None` when it cites none; an error when the
+/// run does not exist, did not pass or was altered; `false` when it says nothing about this task's work.
+pub fn observed(text: &str, task: &Task) -> Option<Result<bool, String>> {
+    let ids = found(&rules().evidence, text);
+    let mut seen = false;
+    for id in &ids {
+        let Some((_, meta)) = find(task, id) else {
+            return Some(Err(format!("no run {id} is recorded for this task's repositories")));
+        };
+        if meta.timed_out || meta.exit_code != 0 {
+            return Some(Err(format!("{id} did not pass")));
+        }
+        if let Some(why) = crate::seal::altered(&meta) {
+            return Some(Err(changed(id, &why)));
+        }
+        let since = util::parse_iso(&meta.started).ok() >= util::parse_iso(&task.created).ok();
+        seen |= since && !proves_nothing(&meta.command);
+    }
+    (!ids.is_empty()).then_some(Ok(seen))
+}
+
+/// The run with this id in one of the task's repositories.
+pub(crate) fn run_of(id: &str, task: &Task) -> Option<Evidence> {
+    find(task, id).map(|(_, meta)| meta)
+}
+
+/// The runs `text` names, each once.
+pub(crate) fn cited(text: &str) -> Vec<String> {
+    found(&rules().evidence, text)
+}
+
+/// Why none of the runs `text` cites is a passing run about everything `wanted` names (#236): empty when
+/// one is.
+pub fn not_about(wanted: &std::collections::BTreeMap<String, String>, text: &str, task: &Task) -> Vec<String> {
+    let ids = found(&rules().evidence, text);
+    if ids.is_empty() {
+        return vec!["it cites no run (E-…)".to_string()];
+    }
+    let mut why = Vec::new();
+    for id in ids {
+        let Some((_, meta)) = find(task, &id) else {
+            why.push(format!("no run recorded for this task's repositories is {id}"));
+            continue;
+        };
+        if meta.exit_code != 0 || meta.timed_out {
+            why.push(format!("{id} did not pass"));
+            continue;
+        }
+        let missing = evidence::missing_under_test(wanted, &meta);
+        if missing.is_empty() {
+            return Vec::new();
+        }
+        why.extend(missing);
+    }
+    why
+}
+
 /// What is wrong with the claims of `message`, for `task`: empty when each is supported by a run
 /// that exists, passed, and was made on the tree as it stands.
 pub fn problems(message: &str, task: &Task) -> Vec<String> {

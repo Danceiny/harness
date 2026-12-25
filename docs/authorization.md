@@ -8,7 +8,7 @@ draws the line with a single question:
 > **Can this be undone?**
 
 If it can — edit a file, create a branch, run a test, restart a dev server, deploy to a sandbox — the agent
-acts. Nothing is asked, nothing is recorded as a request. The exception is what other people are using
+acts. Nothing is asked, and nothing is recorded unless the project [keeps an audit](#what-ran-without-a-question). The exception is what other people are using
 meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
 
 If it cannot, the action belongs to a **scenario** and needs the human's yes.
@@ -32,10 +32,10 @@ a sandbox: see [Tuning it](#tuning-it).
 ## Tripwires
 
 Each scenario has **tripwires**: rules that recognise the action in a command, a file being written or a tool
-call. Thirty-three are built in; `harness auth policy` lists the ones in force here.
+call. Thirty-eight are built in; `harness auth policy` lists the ones in force here.
 
 A command line is not matched as a string. It is first read the way a shell would run it — split at `;`,
-`&&`, `||`, `|` and line breaks, looked into `bash -c '…'`, `$(…)`, `ssh host '…'`, `xargs` and
+`&&`, `||`, `|` and line breaks, looked into `bash -c '…'`, `$(…)`, `ssh host '…'`, `layerfs workspace exec`, `xargs` and
 `find -exec`, with `sudo`, `env`, `timeout`, `npx`, `uv run` and the like taken off the front — and every
 rule is tried on each **simple command** that results. So:
 
@@ -47,7 +47,7 @@ rule is tried on each **simple command** that results. So:
 | `git commit -m "docs: how to npm publish"` | allow | the words are an argument of `git commit`, not a command |
 | `npm publish --dry-run` | allow | the rule's `unless` |
 
-Fifteen tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
+Eighteen tripwires are **detectors** — small programs rather than patterns — for what a pattern cannot tell:
 
 | Detector | What it decides |
 |---|---|
@@ -63,7 +63,32 @@ Fifteen tripwires are **detectors** — small programs rather than patterns — 
 | `cluster-secrets` | Whether a production pod's environment or a secret's contents would be printed into the session. |
 | `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
 | `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
-| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |
+| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. An unverified push is [refused first](#a-push-to-a-protected-branch). |
+| `layerfs-publish` | Which LayerFS project's main a publish changes. An unverified or outdated one is [refused first](integrations.md#check-before-a-publish). |
+
+### A push to a protected branch
+
+When the project states a verification command (`[gates] verify`), the hook refuses an agent's push to `main` or
+another protected branch, before anyone is asked, unless all of this holds:
+
+- the project's contract is not weaker than the accepted one;
+- the pushed commit is what is checked out, with nothing uncommitted beside it;
+- `harness verify` passed there on those files;
+- the commit contains what was last fetched of that branch;
+- the command names the commit. Otherwise `git commit … && git push origin main` would push one nobody verified.
+
+```sh
+harness verify --publishable
+```
+
+This verifies, then prints the command to run: `git push origin <commit>:refs/heads/main`. No approval gets past the
+check; after it you are asked as before. A remote on this machine is held to it too. Pushes to other branches, and
+projects that state no command, are not.
+
+Not covered: merging a pull request, writing files through a connector, and a push on another machine are asked
+about, not checked. Force-pushes and deletions stay [red lines](#red-lines). It holds agents that run harness's hooks,
+and is no lock on the branch: use the host's branch protection for that. Changing a file git ignores does not void a
+pass, because that file is not in the commit; `harness verify --whole` runs the command again.
 
 ### Connector tools
 
@@ -156,6 +181,10 @@ or, for what is not a red line, the native prompt. The last word is the target, 
 - **Through a bridge** you registered (`[auth] channels = ["…"]`): a chat bridge that relays your messages
   from a phone sets `HARNESS_HUMAN_CHANNEL=<name>` and may then decide on your behalf. None is registered by
   default.
+- **In the [desktop app](desktop.md)**, once you have run `harness auth channel desktop` in your own terminal: a
+  button approves once or denies. A red line still needs its target typed.
+- **In the [Android app](android.md)**, after `harness auth channel phone`: the same, and an approval also asks for the
+  phone's screen lock.
 
 An approval covers exactly that request and is spent when the same action runs again: the same command, from
 the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request
@@ -262,6 +291,90 @@ A red line takes no grant. A grant you write covers everything filed under its l
 in the project you are standing in unless you name another with `--project` or say `--all-projects`;
 `harness doctor` lists the grants that hold everywhere.
 
+### What ran without a question
+
+By default nothing is written about it. A project that wants to look back switches an audit on:
+
+```toml
+[audit]
+on = true        # default: false
+days = 30        # older entries go
+megabytes = 5    # so do the oldest beyond this
+```
+
+`harness auth audit` shows what was let through, `--task <id>` for one task, grouped by why:
+
+| Reason | Meaning |
+|---|---|
+| `unmatched` | No rule knows the program, or it was an edit no rule covers. Look here for what the rules miss |
+| `judged` | A rule knows the program and does not ask about this use |
+| `exempt` | A rule of yours lets it through |
+| `granted`, `approved` | A standing grant covered it, or you said yes to it |
+
+An entry holds the time, the task, the tool, the programs with their verb (`git push`), a digest of the whole command
+and the reason. Arguments and output are left out, because they can hold secrets; an edit names the file, inside the
+repository only. The audit changes no decision. When it cannot be written, the call runs anyway and `harness doctor`
+says so.
+
+`harness auth audit on` or `off` changes it while the work goes on, and `auto` goes back to the project's word. An agent
+may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
+any other weakening of the [contract](#the-project-contract).
+
+### Credentials by name
+
+A command sometimes needs a credential. The agent names it, and harness hands the value to that one command. The
+value does not enter the conversation, the evidence, the handoff or a task bundle. harness keeps no value itself: it
+reads yours where you already keep it. You register each one in `policy.toml` (`harness auth policy --edit`):
+
+```toml
+[secret.staging-db]
+from = "keychain:harness/staging-db"   # or env:NAME, or command:op read op://team/staging/url
+env = "DATABASE_URL"                   # the variable the command gets; without it, STAGING_DB
+purpose = "run migrations on staging"  # shown to you with every request
+
+[secret.live-api]
+from = "command:vault kv get -field=key secret/live"
+production = true                      # a red line: asks every time
+```
+
+| `from` | Where the value comes from |
+|---|---|
+| `keychain:<service>/<account>` | The system keychain: `security` on macOS, `secret-tool` on Linux |
+| `env:<NAME>` | A variable where the agent runs. The weakest: the agent can read it too |
+| `command:<command>` | What the command prints, for 1Password, Vault and the like |
+
+The agent then runs `harness secret run --use staging-db -- make migrate-staging`. The first time, that is a request
+like any other: `approve R-…`. What the yes is good for depends on the situation:
+
+| What decides | How |
+|---|---|
+| The project's baseline | `[secrets]` in `project.toml`; without it, this command only, until the task closes |
+| Your words | "Fine for everything today": the agent names the message (`--commands any --for today --from M-n`). Your latest word holds, and an `approve` alone widens nothing |
+| The task | Its deadline, its end, or a change that reaches a `[risk.high]` path ends the yes early |
+| `production = true` | One yes for one command, with a plan and the credential's name, whatever was said before |
+
+An agent can take less than you gave on its own word, never more. Before you say yes, the request shows how long and
+how wide it holds. `harness secret list` shows what is allowed now and who used what last, and `harness secret revoke
+<name>` ends it. Every use is in the journal with the task, the command and the yes it rests on, never the value.
+
+When a value is missing, the agent gets the command *you* run in your own terminal, and is told not to ask for the
+value. `harness secret check <name>`, in your terminal, tells you whether it can be read.
+
+What a command prints is cleaned before anybody sees it:
+
+| Case | Result |
+|---|---|
+| The value itself, in normal output or in an error | Replaced by `[secret:<name>]` |
+| In Base64, hexadecimal, URL or JSON form | Replaced |
+| The password inside a connection string, or one line of a key | Replaced |
+| Cut up, shortened, reversed, encrypted, or in Base64 broken over lines | **Not found** |
+| Written to a file or sent over the network by the command | **Not prevented.** The yes names the command: read it |
+| Shorter than 8 characters | **Not replaced**: it would take ordinary words with it. The run says so |
+| The agent reads a registered credential itself (`security … -w`, the `command` as registered) | Asks first. Spelled another way, it may pass |
+
+This guards against accidents. The agent runs as your user, so it does not stop one that sets out to get a value. For
+that, give it credentials that can do less, or run it under another account or in a sandbox.
+
 ## Tuning it
 
 `harness auth policy --edit` opens `policy.toml` in the engineer home. It is an overlay on the built-in
@@ -326,11 +439,11 @@ policy file does not load or contains something it had to ignore.
 ## The project contract
 
 What "done" means in a repository — the `verify` gate, the `[[dod.item]]` checks, the generic items it
-switches off, its own tripwires — is in `.harness/project.toml`, a file the agent can edit. So the engineer
+switches off, its own tripwires, the approvals its operations need — is in `.harness/project.toml`, a file the agent can edit. So the engineer
 remembers the contract it accepted for each checkout, and compares:
 
 - **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
-- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]`, removing or changing a check or a tripwire, disabling a generic item
+- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check or a tripwire, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
   — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
   dispute keeps the task from closing.
 - `harness init --accept`, run by you, takes the file as it stands.

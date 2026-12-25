@@ -59,6 +59,10 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `cli`, `commands` | 参数解析；每个命令一个函数；退出码 |
 | `paths`, `config` | 东西放在哪；三个 TOML 文件及其默认值 |
 | `tasks` | 任务记录、状态、优先级、完成标准及其评估 |
+| `order` | 看板的顺序：损害、人说过的顺序、优先级，以及什么变了 |
+| `audit` | 哪些操作没有询问就执行了，只为开启的项目记录 |
+| `secrets` | 按名字使用凭据：读取真值、同意管多久、从输出里换掉 |
+| `risk` | 按改动的风险决定最低检查 |
 | `clock` | 时间模式、等待预算、在场状态 |
 | `auth` | 策略、请求、连续批准、长期授权、谁在答复、自我保护 |
 | `shell`, `tripwires` | 按 shell 实际执行的方式读取命令行；模式无法表达的检测器 |
@@ -68,11 +72,15 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `evidence`、`seal` | 记录下来的运行、保留期，以及记录是否仍是当时的内容 |
 | `handoff` | 交接文档及其可移植性检查 |
 | `inbox` | 人的消息及其归类 |
+| `boundaries` | 起草归属区域和架构检查；让规则先在样例上运行 |
+| `chain`、`chain_python` | 检查交接里的调用链：缺格、时间、重试；画成依赖图，并从 Python 代码起草 |
+| `timeline`、`hypotheses` | 把提交、运行、事件和导入的文件放到同一个时钟下；可能原因的台账，以及对根因的检查 |
 | `brief` | 会话简报与每条消息上的时间行 |
 | `snapshot` | 面板或 app 读取的、带版本的只读 JSON |
 | `hooks` | `harness hook` 背后的事件处理器 |
 | `route` | 模型分层、工单、`delegate`、`drive` |
 | `memory` | 记忆文件、教训及其提升 |
+| `lanes` | 在后台做的任务，每个一个工作树：排队、进程、状态、汇报 |
 | `leases`、`reclaim` | 任务启动了什么，以及如何归还 |
 | `integrations`, `bootstrap`, `doctor` | 接入 Agent 工具；setup 与 init；健康检查 |
 | `bridge::{loopx,openviking}`, `notify` | 桥（第五波抽离的模块边界；见[全景](integrations-landscape.zh-CN.md)） |
@@ -154,6 +162,14 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 **为什么。** 把记录和批准挂进 Sandbox，Agent 就能改写它们。root 覆盖 git 忽略的文件，所以依赖变了，旧的通过结果就不再有效。两种 Workspace 走同一条路径，也就不需要安装任何东西。
 
 **代价。** 证据针对 Commit，所以要先提交再验证；Sandbox 里的 Agent 没有钩子。在本机挂载的 Workspace 里，每个新 Commit 都会让门禁多跑一次，因为不知道它改了哪些被忽略的文件。
+
+### LayerFS 发布不合格时直接拒绝，而不是询问
+
+**决定。** 没有通过的验证、契约被放宽或落后于 main 时，钩子拒绝 `layerfs branch publish`，不论批准过什么。harness 负责检查，LayerFS 负责发布：命令必须写明 Commit 和验证时的 main，LayerFS 按这个 main 把关。
+
+**为什么。** 批准表示愿意发布，不能让未验证的 Commit 变成已验证。写明两端，不用锁也能消除检查与发布之间的空档。
+
+**代价。** 发布前要运行七次左右 `layerfs` 命令，本地 Store 上约十分之一秒。只约束装有 harness 钩子的 Agent；要约束所有人，需要 LayerFS 自己检查。
 
 ### 手头任务属于一个检出
 

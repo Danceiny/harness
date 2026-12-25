@@ -2,7 +2,15 @@
 # RSI-015 (#90) offline replay: regenerate the three-scheduling demo results from the frozen
 # samples, run the whole test suite, and print one assertable last line.
 #
-#   sh experiments/rsi-015/replay.sh
+#   sh experiments/rsi-015/replay.sh                      # regenerate the shipped results/
+#   RSI015_OUT=<dir> sh experiments/rsi-015/replay.sh      # write there and compare with results/
+#
+# It also replays every real pending case in `cases/` through the policy (#22/RSI-005's three
+# rounds, the spend roadmap #14 names, and #20/RSI-002's round 2).
+#
+# With RSI015_OUT set the tracked `results/` is only read: the demo writes into that directory and
+# the replay fails if what it produced differs from the shipped results. That is how
+# `rust/tests/rsi_015.rs` runs it, so `make verify` never rewrites tracked files.
 #
 # No network, no model calls, no money, never the real ~/.harness. The demo and the real-binary
 # test call the local harness binary (HARNESS_BIN or target/debug/harness) in a scratch home.
@@ -11,6 +19,8 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd -P)"
 REPO="$(cd "$HERE/../.." && pwd -P)"
 BIN="${HARNESS_BIN:-$REPO/target/debug/harness}"
+RESULTS="$HERE/results"
+OUT="${RSI015_OUT:-$RESULTS}"
 if [ ! -x "$BIN" ]; then
   if command -v cargo >/dev/null 2>&1; then
     (cd "$REPO/rust" && cargo build --locked --offline --bin harness >/dev/null 2>&1) || true
@@ -22,7 +32,33 @@ fi
 
 python3 "$HERE/policy.py" check-mapping --mapping "$HERE/samples/mapping.json" >/dev/null
 
-python3 "$HERE/demo.py" --binary "$BIN" --out "$HERE/results" --samples "$HERE/samples" >/dev/null
+mkdir -p "$OUT"
+python3 "$HERE/demo.py" --binary "$BIN" --out "$OUT" --samples "$HERE/samples" >/dev/null
+
+# Every real pending case through the policy as it stands: #22/RSI-005's three rounds (the spend
+# roadmap #14 names) and #20/RSI-002's round 2. Each prints its own `ok - ` lines and a
+# `rsi015-case-ok ` line; nothing is reserved and nothing is spent.
+CASE_OUT="$(mktemp "${TMPDIR:-/tmp}/rsi015-case.XXXXXX")"
+python3 "$HERE/case.py" --binary "$BIN" --all --out "$OUT/cases" | tee "$CASE_OUT"
+CASES=0
+for case_id in rsi-005-three-rounds rsi-002-round-2; do
+  if grep -q "^rsi015-case-ok case=$case_id timing=pilot policy=authorization_required reserved=0$" "$CASE_OUT"; then
+    CASES=$((CASES + 1))
+  else
+    rm -f "$CASE_OUT"
+    echo "rsi015-replay-failed reason=case:$case_id" >&2
+    exit 1
+  fi
+done
+rm -f "$CASE_OUT"
+
+if [ "$OUT" != "$RESULTS" ]; then
+  if ! diff -ru "$RESULTS" "$OUT"; then
+    echo "rsi015-replay-failed reason=results-differ (regenerate with: python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results)" >&2
+    exit 1
+  fi
+  echo "ok - regenerated results match the shipped experiments/rsi-015/results byte for byte"
+fi
 
 TESTS_OUT="$(mktemp "${TMPDIR:-/tmp}/rsi015-tests.XXXXXX")"
 trap 'rm -f "$TESTS_OUT"' EXIT
@@ -33,10 +69,10 @@ if [ -z "$TESTS_LINE" ] || ! printf '%s' "$TESTS_LINE" | grep -qE 'rsi015 tests:
   exit 1
 fi
 
-python3 - "$HERE" <<'PY'
+python3 - "$OUT" <<'PY'
 import json, sys
-here = sys.argv[1]
-summary = json.load(open(here + "/results/summary.json", encoding="utf-8"))
+out = sys.argv[1]
+summary = json.load(open(out + "/summary.json", encoding="utf-8"))
 problems = []
 if summary.get("schema") != "harness.rsi015.demo/v1":
     problems.append("bad summary schema")
@@ -53,7 +89,7 @@ if not s3 or (s3.get("selected") or {}).get("candidate_id") != summary["protocol
 if not s4 or s4["decision_outcome"] == "selected":
     problems.append("s4: duplicate trigger started something")
 # Results are shipped text: no machine-specific absolute paths.
-for path in [here + "/results/summary.json"]:
+for path in [out + "/summary.json"]:
     text = open(path, encoding="utf-8").read()
     if "/Users/" in text or "/private/tmp/" in text:
         problems.append("absolute machine path in %s" % path)
@@ -73,4 +109,4 @@ print("ok - effective_deliveries=%s (measured from the ledger; no candidate reve
 PY
 
 TESTS_COUNT="$(printf '%s' "$TESTS_LINE" | sed -E 's/.*rsi015 tests: ([0-9]+)\/([0-9]+) passed/\1\/\2/')"
-echo "rsi015-replay-ok tests=$TESTS_COUNT schedulings=4 all_ok=true"
+echo "rsi015-replay-ok tests=$TESTS_COUNT schedulings=4 cases=$CASES all_ok=true"

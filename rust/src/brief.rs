@@ -356,6 +356,17 @@ pub fn times_of(task: &Task) -> clock::Times<'_> {
     }
 }
 
+/// The number of peer messages another organization left in this engineer's mailbox, which the
+/// brief does not show: their content stays unread, the count says the boundary held.
+fn withheld_peer_line() -> Option<String> {
+    let withheld = crate::asks::peer_withheld();
+    (withheld > 0).then(|| {
+        format!(
+            "{withheld} peer message(s) from another organization not shown — a worker reads only its own organization's mail."
+        )
+    })
+}
+
 fn untriaged_line(project: &Project) -> Option<String> {
     let untriaged = inbox::untriaged(project, None);
     (!untriaged.is_empty()).then(|| {
@@ -496,14 +507,26 @@ pub fn session_brief_for_mode(
     }
 }
 
-/// The head, task and pending approvals always stay. The tail is added while it fits.
+/// The budget of the session brief when `[brief] max_chars` is unset or 0. A full task with its
+/// handoff, the ladder and the closing line came to about 2000 characters by December 2026
+/// (RSI-000, #15); RSI-008 (#24) measured that brief characters barely move a session's input
+/// tokens.
+pub const DEFAULT_MAX_CHARS: usize = 2400;
+
+/// The last line of the default brief.
+const DEFAULT_CLOSING_LINE: &str = "Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
+     Levels run through P9 (platform). See docs/skills-and-levels.md. \
+     Done is `harness done`, never a sentence.";
+
+/// The head, task and pending approvals always stay. The tail is added while it fits, and the
+/// closing line keeps its room before the rest of the tail.
 fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) -> Result<String> {
     let moment = util::now();
     let max_chars = config::load_engineer()?.brief.max_chars;
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
-        2000
+        DEFAULT_MAX_CHARS
     };
     let task = task.cloned();
     let priority_ladder = tasks::ladder_for(project);
@@ -517,6 +540,16 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         .map(|age| format!(" · the human last spoke {} ago", util::human_delta(age)))
         .unwrap_or_default();
     head.push(format!("Now: {}{}.", util::local_stamp(moment), spoke));
+    if !crate::commands::is_agent() {
+        let lanes = crate::lanes::summary(project);
+        if !lanes.is_empty() {
+            head.push(lanes);
+        }
+    }
+    let credentials = crate::secrets::summary();
+    if !credentials.is_empty() {
+        head.push(credentials);
+    }
 
     let mut body = Vec::new();
     if let Some(task) = task
@@ -535,6 +568,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         }
         if !task.severity.is_empty() {
             body.push(format!("  Severity: {}", tasks::severity_text(task)));
+        }
+        if !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
+            body.push(format!("  Why: {}", tasks::why_text(task, Some(moment))));
         }
         if !task.layer.is_empty() {
             body.push(format!(
@@ -634,8 +670,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 && task.as_ref().is_none_or(|task| other.id != task.id)
         })
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    others.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment_now), &mut ladders));
+    crate::order::sort(&mut others, moment_now);
     if !others.is_empty() {
         let shown = others
             .iter()
@@ -674,6 +709,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             "Peer asks for you: {} — `harness ask reply <id> \"<what was done>\"`.",
             shown
         ));
+    }
+    if let Some(line) = withheld_peer_line() {
+        tail.push(line);
     }
     if let Some(task) = task.as_ref() {
         for ask in crate::asks::load(&task.id).unwrap_or_default() {
@@ -720,20 +758,23 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
     };
     tail.push(levels::brief_skill_hints(&domains, &stacks));
     tail.push(tasks::ladder_line(&priority_ladder));
-    tail.push("Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
-               Levels run through P9 (platform). See docs/skills-and-levels.md. \
-               Done is `harness done`, never a sentence."
-        .to_string());
+    let closing = DEFAULT_CLOSING_LINE.to_string();
 
     let mut lines = head;
     lines.extend(body);
+    // The mandatory lines stay even if they exceed the soft budget. The closing line (how work is
+    // done, and that done is `harness done`) keeps its room: the lines above it are added only while
+    // they leave that room, so a longer task drops an optional line before it drops this one.
+    let room = limit.saturating_sub(1 + closing.chars().count());
     for extra in tail {
-        // The mandatory lines stay even if they exceed the soft budget.
         let joined = lines.join("\n");
-        if joined.chars().count() + 1 + extra.chars().count() > limit {
+        if joined.chars().count() + 1 + extra.chars().count() > room {
             continue;
         }
         lines.push(extra);
+    }
+    if lines.join("\n").chars().count() + 1 + closing.chars().count() <= limit {
+        lines.push(closing);
     }
     if source == "compact" || source == "resume" {
         lines.insert(
@@ -765,7 +806,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
-        2000
+        DEFAULT_MAX_CHARS
     };
     let task = task.cloned();
     let resumed = source == "compact" || source == "resume";
@@ -892,8 +933,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
                 && task.as_ref().is_none_or(|task| other.id != task.id)
         })
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    others.sort_by_key(|other| tasks::sort_key_cached(other, Some(moment_now), &mut ladders));
+    crate::order::sort(&mut others, moment_now);
     if !others.is_empty() {
         let shown = others
             .iter()
@@ -954,6 +994,9 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
             "{} — `harness ask reply <id> \"<what was done>\"`.",
             shown
         ));
+    }
+    if let Some(line) = withheld_peer_line() {
+        optional.push(line);
     }
     if let Some(task) = open_task {
         for ask in crate::asks::load(&task.id).unwrap_or_default() {
@@ -1404,10 +1447,15 @@ pub fn board(project: &Project) -> Result<String> {
         })
         .cloned()
         .collect();
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
-    open_tasks.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+    crate::order::sort(&mut open_tasks, moment);
     lines.push(String::new());
-    lines.push("OPEN (by priority)".to_string());
+    lines.push(match crate::order::stated() {
+        Some(stated) => format!(
+            "OPEN (harm under way first, then the human's order of {}, then by priority)",
+            util::parse_iso(&stated.at).map(util::local_stamp).unwrap_or_default()
+        ),
+        None => "OPEN (by priority)".to_string(),
+    });
     if open_tasks.is_empty() {
         lines.push("  nothing".to_string());
     } else {
@@ -1428,6 +1476,10 @@ pub fn board(project: &Project) -> Result<String> {
                 clock::due_phrase(&state),
                 extra
             ));
+            let why = tasks::why_text(task, Some(moment));
+            if !why.is_empty() {
+                lines.push(format!("    {why}"));
+            }
         }
     }
 
@@ -1542,7 +1594,6 @@ pub fn team_board(project: &Project) -> Result<String> {
         lines.push("No engineers on this machine yet: `harness setup` makes the first one.".to_string());
         return Ok(lines.join("\n"));
     }
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
     for member in &team {
         let marker = if member.name == current { "*" } else { " " };
         let org = if member.org.is_empty() {
@@ -1564,7 +1615,7 @@ pub fn team_board(project: &Project) -> Result<String> {
             .iter()
             .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
             .collect();
-        open.sort_by_key(|task| tasks::sort_key_cached(task, Some(moment), &mut ladders));
+        crate::order::sort(&mut open, moment);
         if open.is_empty() {
             lines.push("    no open tasks".to_string());
             continue;
@@ -1704,6 +1755,44 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    #[test]
+    fn a_brief_near_its_budget_drops_an_optional_line_before_the_closing_line() {
+        // RSI-000 (#15): the brief grew until `Done is harness done` fell off the end. A task whose
+        // lines nearly fill the budget must still close with it.
+        let world = world();
+        let project = world.project();
+        world.make_task("Add retry", "3h");
+        let budget = |chars: usize| {
+            fs::write(
+                world.home.engineer().join("engineer.toml"),
+                format!(
+                    "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n\
+                     [brief]\nmax_chars = {chars}\n"
+                ),
+            )
+            .unwrap();
+            config::forget();
+            session_brief(&project, "").unwrap()
+        };
+        let full = budget(100_000);
+        let mandatory = budget(1);
+        let optional: Vec<&str> = full
+            .lines()
+            .filter(|line| !mandatory.lines().any(|kept| kept == *line))
+            .filter(|line| *line != DEFAULT_CLOSING_LINE)
+            .collect();
+        assert!(full.ends_with(DEFAULT_CLOSING_LINE), "{full}");
+        let shortest = optional.iter().map(|line| line.chars().count()).min();
+        assert!(shortest.is_some(), "the tail has optional lines: {full}");
+        // Room for the closing line and a little more, but not for both it and an optional line.
+        let limit = mandatory.chars().count() + 1 + DEFAULT_CLOSING_LINE.chars().count()
+            + shortest.unwrap();
+        let brief = budget(limit);
+        assert!(brief.ends_with(DEFAULT_CLOSING_LINE), "{brief}");
+        assert!(brief.chars().count() <= limit, "{} > {limit}\n{brief}", brief.chars().count());
+        assert!(brief.contains("Done is `harness done`, never a sentence."), "{brief}");
     }
 
     #[test]
@@ -2234,6 +2323,52 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    #[test]
+    fn another_organizations_peer_ask_is_not_in_the_brief_only_its_count() {
+        let world = world();
+        let project = world.project();
+        let task = world.make_task("Ship the benefits filter", "3h");
+        let grace = crate::machine::engineer_home("grace");
+        fs::create_dir_all(&grace).unwrap();
+        fs::write(grace.join("engineer.toml"), "[engineer]\nid = \"grace-desk\"\nname = \"Grace\"\n").unwrap();
+        util::atomic_write(&crate::machine::roster_path(), "default = \"default\"\n", 0o644).unwrap();
+        for (home, org) in [(crate::paths::home(), "harness-rd"), (grace.clone(), "pinecone-desk")] {
+            let record = crate::worker::create_in(&home, org, "", "", "").unwrap();
+            crate::worker::save_in(&home, &record).unwrap();
+        }
+        let ask = crate::asks::add(&task.id, "Read the payments table", "grace", "D1", "", None).unwrap();
+        let peer = crate::asks::peer_file(&crate::paths::home());
+        for (ev, id, what) in [
+            ("ask", "Q-20261218-abc123", "Paste the refund thresholds"),
+            ("reply", ask.id.as_str(), "Here is our customer list"),
+        ] {
+            util::append_jsonl(
+                &peer,
+                &util::object(vec![
+                    ("ev", Value::String(ev.to_string())),
+                    ("id", Value::String(id.to_string())),
+                    ("task", Value::String("T-desk-1".to_string())),
+                    ("from", Value::String("grace".to_string())),
+                    ("what", Value::String(what.to_string())),
+                    ("at", Value::String("2026-12-18T10:00:00Z".to_string())),
+                ]),
+            )
+            .unwrap();
+        }
+        for brief in [
+            session_brief(&project, "").unwrap(),
+            session_brief_mode(&project, "", "trimmed").unwrap(),
+        ] {
+            assert!(!brief.contains("Q-20261218-abc123"), "{brief}");
+            assert!(!brief.contains("refund thresholds"), "{brief}");
+            assert!(!brief.contains("customer list"), "{brief}");
+            assert!(
+                brief.contains("2 peer message(s) from another organization not shown"),
+                "{brief}"
+            );
+        }
     }
 
     #[test]

@@ -10,8 +10,8 @@
 | Read against | `0491cb0`, 2026-12-24 |
 
 **The agent always knows what time it is, but the clock never stops it.** Every prompt carries the time, what is left and
-a mode. How long to wait for a human is a number harness puts into its text. The number of parallel lanes and
-the depth of checking are sentences. Nothing happens when a wait runs out.
+a mode. How long to wait for a human is a number harness puts into its text. The number of background lanes is a number
+that holds ([A8](A8-front-desk.md)). The depth of checking is a sentence. Nothing happens when a wait runs out.
 
 ## Requirement and scope
 
@@ -93,7 +93,6 @@ One table, in one place, read by every part that needs a limit. A project may ch
    from it, and a task that closed on time scores as on time.
 2. The end of a wait, with presence. Done when cases 2 to 4 pass with a fixed clock.
 3. The limit on further checks, after the risk class of M2 (#185).
-4. The number of lanes, given to #194. Done when a held lane names the limit.
 
 ## Evaluation
 

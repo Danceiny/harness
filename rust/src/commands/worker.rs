@@ -112,7 +112,7 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
         .given("task")
         .map(str::to_string)
         .unwrap_or_else(|| crate::tasks::get_focus());
-    let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
+    let (session, session_source) = resolve_session();
     let outcome = worker::use_tool(
         &mut record,
         &home,
@@ -141,8 +141,36 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
         record.owner,
         record.org
     ));
+    match session_source {
+        SessionSource::Env => {}
+        SessionSource::Noted(agent) => say(&format!(
+            "  session {} — HARNESS_SESSION was empty; read from the {agent} session noted by its \
+             session-start hook for the agent process above this command",
+            step.session
+        )),
+        SessionSource::Unresolved => say(
+            "  session not recorded: HARNESS_SESSION is empty and no agent session was noted above this \
+             command (its session-start hook did not run here) — not guessed; run it inside the agent \
+             session, or with HARNESS_SESSION set",
+        ),
+    }
     if step.version == worker::UNKNOWN_VERSION {
         say("  version not given: recorded as \"unknown\" — pass --version so this step is traceable");
+    }
+    match (outcome.seen.here, step.evidence.as_str()) {
+        (Some(true), id) => {
+            say(&format!(
+                "  evidence {id} is in this machine's store ({}) — recorded with the step, so a check \
+                 elsewhere can say where the proof is",
+                step.evidence_store
+            ));
+            say(&format!("  {}", carried_proof(&outcome.seen, id)));
+        }
+        (Some(false), id) => say(&format!(
+            "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
+             later check cannot tell it from evidence that was never kept (`harness evidence list`)"
+        )),
+        (None, _) => {}
     }
     match (&outcome.previous_authority, outcome.authority_changed) {
         (Some(before), false) => say(&format!(
@@ -159,6 +187,55 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// What the record now carries about the state of that evidence, said where whoever recorded it
+/// can read it: what the store sealed over the run, nothing (an older store, no chain line), or
+/// that the kept run is not what was recorded.
+fn carried_proof(seen: &worker::Seen, id: &str) -> String {
+    if !seen.altered.is_empty() {
+        return format!(
+            "evidence {id} is not what was recorded ({}): recorded with no seal, so no check \
+             elsewhere will read it as proved — look at it with `harness evidence show {id}`",
+            seen.altered
+        );
+    }
+    if seen.seal.is_empty() {
+        return format!(
+            "no seal recorded with it: this store's chain says nothing about {id}, so a check \
+             elsewhere can say where the proof is, not that the record there is intact"
+        );
+    }
+    format!(
+        "seal {} recorded with it: what this store sealed over {id}, so a check elsewhere reads \
+         proof that was verified, not merely found",
+        seen.seal
+    )
+}
+
+/// Where `worker use` found the session it records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SessionSource {
+    /// `HARNESS_SESSION`, as hooks and Claude Code's env file export it.
+    Env,
+    /// The session the session-start hook noted for the agent process above this command.
+    Noted(String),
+    /// Neither: the step is recorded without a session rather than with a guessed one.
+    Unresolved,
+}
+
+/// The agent session a step runs in: `HARNESS_SESSION` when set, else the session the agent's
+/// session-start hook noted for the agent process this command runs under, else none. Never the
+/// session that claimed the task: after a tool switch that is the previous tool's session.
+fn resolve_session() -> (String, SessionSource) {
+    let from_env = crate::tasks::current_session();
+    if !from_env.is_empty() {
+        return (from_env, SessionSource::Env);
+    }
+    match auth::noted_session() {
+        Some((agent, session)) => (session, SessionSource::Noted(agent)),
+        None => (String::new(), SessionSource::Unresolved),
+    }
+}
+
 pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
     let home = paths::home();
     let mut record = existing()?;
@@ -170,6 +247,7 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
     let root = workspace_root(args, &task);
     let outcome = worker::deliver(
         &mut record,
+        &home,
         &root,
         Path::new(&file),
         &task,
@@ -180,25 +258,86 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
     )?;
     let item = &outcome.deliverable;
     let revision = item.versions.last().map(|v| v.revision).unwrap_or(1);
+    // The delivery is booked in the worker record and in the round ledger together: a round that
+    // cannot take the mark refuses the delivery before either is written.
+    let round = record.round.trim().to_string();
+    if !round.is_empty() {
+        crate::economics::ledger::load_budget(&round).map_err(|error| {
+            HarnessError::new(format!(
+                "{} — not delivered: this worker's round `{round}` must exist so the delivery is booked \
+                 in the record and the ledger together (`harness worker use --round <id>` names another)",
+                error.message
+            ))
+        })?;
+    }
     if outcome.already_recorded {
         say(&format!(
             "Already recorded {} {} · revision {} · sha256 {} · delivery {} — the same content, not added twice",
             item.id, item.path, revision, item.sha256, item.delivery
         ));
-        return Ok(EXIT_OK);
+    } else {
+        worker::save_in(&home, &record)?;
+        say(&format!(
+            "{} {} {} · revision {} · sha256 {} · {} byte(s) · delivery {}",
+            if outcome.new_revision { "Revised" } else { "Recorded" },
+            item.id,
+            item.path,
+            revision,
+            item.sha256,
+            item.bytes,
+            item.delivery
+        ));
     }
-    worker::save_in(&home, &record)?;
-    say(&format!(
-        "{} {} {} · revision {} · sha256 {} · {} byte(s) · delivery {}",
-        if outcome.new_revision { "Revised" } else { "Recorded" },
-        item.id,
-        item.path,
-        revision,
-        item.sha256,
-        item.bytes,
-        item.delivery
-    ));
+    match (outcome.seen.here, item.evidence.as_str()) {
+        (Some(true), id) => {
+            say(&format!(
+                "  evidence {id} is in this machine's store ({}) — the record says where the proof is",
+                item.evidence_store
+            ));
+            say(&format!("  {}", carried_proof(&outcome.seen, id)));
+        }
+        (Some(false), id) => say(&format!(
+            "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
+             later check cannot tell it from evidence that was never kept"
+        )),
+        (None, _) => {}
+    }
+    say(&workspace_line(item));
+    say(&effective_line(&round, &item.delivery)?);
     Ok(EXIT_OK)
+}
+
+/// What the record now says about the workspace this file came from, said where whoever delivered
+/// it can read it: the mark harness took of that tree, or that it could take none.
+fn workspace_line(item: &worker::Deliverable) -> String {
+    if item.workspace.is_empty() || item.workspace.ends_with(worker::UNMARKED) {
+        return format!(
+            "  workspace {} is no checkout: recorded with no mark, so a check on another machine \
+             cannot tell it from another tree at the same path",
+            item.root
+        );
+    }
+    format!(
+        "  workspace {} recorded as {} — a check on another machine can say whether the tree there \
+         is this one",
+        item.root, item.workspace
+    )
+}
+
+/// Mark a delivery effective in the worker's round, once, and say what happened: the same key
+/// `harness economics reconcile` counts, so a scheduler cannot book it in one place only.
+fn effective_line(round: &str, delivery: &str) -> Result<String> {
+    if round.is_empty() {
+        return Ok(format!(
+            "  delivery {delivery} not marked effective: this worker names no round (`harness worker use \
+             --round <id>`, or `harness economics round --id <id> --effective {delivery}`)"
+        ));
+    }
+    Ok(if crate::economics::ledger::mark_effective(round, delivery)? {
+        format!("  effective delivery {delivery} marked in round {round} — `harness economics reconcile --round {round}` counts it once")
+    } else {
+        format!("  delivery {delivery} already effective in round {round} — counted once")
+    })
 }
 
 /// The worker whose home a read-only command names: this engineer's, or `--worker <name>` on the
@@ -395,22 +534,17 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
     };
     let root = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let mut problems = worker::check_in(&home, &record, &root);
-    for step in &record.executions {
-        if !step.evidence.is_empty() && crate::evidence::locate_in_home(&home, &step.evidence).is_none() {
-            problems.push(format!(
-                "execution {} names evidence {} — not found in this home's evidence store",
-                step.seq, step.evidence
-            ));
-        }
+    // Where the proof of each deliverable and execution stands on this machine: proved here,
+    // proved elsewhere, or not proved. Evidence that is elsewhere is not a problem — this machine
+    // cannot read that store — but it is never silent either: every line is printed.
+    let proofs = worker::proofs_in(&home, &record);
+    for proof in proofs.iter().filter(|proof| proof.problem) {
+        problems.push(format!("{} {} — {}", proof.kind, proof.of, proof.detail));
     }
-    for item in &record.deliverables {
-        if !item.evidence.is_empty() && crate::evidence::locate_in_home(&home, &item.evidence).is_none() {
-            problems.push(format!(
-                "deliverable {} names evidence {} — not found in this home's evidence store",
-                item.id, item.evidence
-            ));
-        }
-    }
+    // Where each deliverable's workspace stands: here, elsewhere, or a path of that name holding
+    // another tree. `check_in` already listed the last as a problem — a workspace elsewhere is
+    // none, and a deliverable there is not called missing.
+    let places = worker::workspaces_in(&record, &root);
     if args.flag("json") {
         let payload = util::object(vec![
             ("ok", Value::Bool(problems.is_empty())),
@@ -420,9 +554,20 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
             ),
             ("worker", Value::String(record.id.clone())),
             ("org", Value::String(record.org.clone())),
+            ("store", Value::String(crate::evidence::store_id(&home))),
+            (
+                "proof",
+                serde_json::to_value(&proofs).map_err(|error| HarnessError::new(error.to_string()))?,
+            ),
+            (
+                "workspace",
+                serde_json::to_value(&places).map_err(|error| HarnessError::new(error.to_string()))?,
+            ),
         ]);
         say(&auth::python_json(&payload, false, false, Some(2)));
-    } else if problems.is_empty() {
+        return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+    }
+    if problems.is_empty() {
         say(&format!(
             "OK — worker {} (org {}): {} execution(s), {} deliverable(s), authority unchanged since execution {}",
             record.id,
@@ -435,9 +580,82 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
         for problem in &problems {
             say(&format!("- {problem}"));
         }
-        return Ok(EXIT_NOT_DONE);
     }
+    say_workspaces(&places);
+    say_proof(&home, &proofs);
     Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+/// Say where each deliverable's workspace stands, counted by state and then one line each. Every
+/// line is printed: a deliverable whose workspace is elsewhere must not pass for one checked here
+/// by going unmentioned.
+fn say_workspaces(places: &[worker::Workspace]) {
+    if places.is_empty() {
+        return;
+    }
+    let count = |state: &str| places.iter().filter(|place| place.state == state).count();
+    say(&format!(
+        "Workspace: {} here, {} elsewhere, {} another tree",
+        count(worker::WORKSPACE_HERE),
+        count(worker::WORKSPACE_ELSEWHERE),
+        count(worker::WORKSPACE_DIFFERS)
+    ));
+    for place in places {
+        say(&format!(
+            "  deliverable {} ({}) — {}: {}",
+            place.of,
+            place.path,
+            place.state.replace('_', " "),
+            place.detail
+        ));
+    }
+    // Only where a workspace read as here without being told apart: there the line means the path
+    // is here, nothing more. A workspace elsewhere has no tree to tell apart in the first place.
+    if places
+        .iter()
+        .any(|place| place.state == worker::WORKSPACE_HERE && !place.told_apart)
+    {
+        say(
+            "  A tree harness could not tell apart is recorded `unmarked`: there, the path being \
+             here is all the line says.",
+        );
+    }
+}
+
+/// Say where the proof of each deliverable and execution stands, counted by state and then one
+/// line each. Nothing may read as proved by saying nothing: a deliverable with no evidence is a
+/// line of its own.
+fn say_proof(home: &Path, proofs: &[worker::Proof]) {
+    if proofs.is_empty() {
+        return;
+    }
+    let count = |state: &str| proofs.iter().filter(|proof| proof.state == state).count();
+    say(&format!(
+        "Proof (store {}): {} proved here, {} proved elsewhere, {} not proved",
+        crate::evidence::store_id(home),
+        count(worker::PROVED_HERE),
+        count(worker::PROVED_ELSEWHERE),
+        count(worker::NOT_PROVED)
+    ));
+    for proof in proofs {
+        let what = if proof.path.is_empty() {
+            format!("{} {}", proof.kind, proof.of)
+        } else {
+            format!("{} {} ({})", proof.kind, proof.of, proof.path)
+        };
+        say(&format!(
+            "  {what} — {}: {}",
+            proof.state.replace('_', " "),
+            proof.detail
+        ));
+    }
+    // The limit of a seal, where whoever reads the states reads it too — not only in the docs.
+    if proofs.iter().any(|proof| !proof.seal.is_empty()) {
+        say(
+            "  A seal is the store's own: it says the record is unchanged since it was sealed, not \
+             that what it recorded was true when it was written.",
+        );
+    }
 }
 
 pub fn cmd_worker_migrate(args: &Args) -> Result<i32> {
@@ -684,6 +902,347 @@ mod tests {
         let (code, out, _err) = cli(&["worker", "check"]);
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
         assert!(out.contains("deliverable D1 (client.py) changed on disk"), "{out}");
+    }
+
+    #[test]
+    fn worker_use_records_the_noted_agent_session_when_harness_session_is_empty() {
+        let mut home = scratch_home("cmd-worker-session-");
+        home.set_more("HARNESS_SESSION", "");
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        // No session anywhere: recorded without one, and said so — never guessed.
+        let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("session not recorded: HARNESS_SESSION is empty"), "{out}");
+        assert_eq!(worker::load().unwrap().unwrap().executions[0].session, "");
+        // The agent process above this command was noted by its session-start hook (as
+        // `auth::note_agent` writes it): its session is the step's.
+        let parent = unsafe { libc::getppid() } as u32;
+        let (_, started, _) = crate::lineage::describe(parent).expect("the parent is alive");
+        let state = paths::auth_state();
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        util::write_json(
+            &state,
+            &serde_json::json!({
+                "requests": {}, "streaks": {}, "grants": [],
+                "agents": [{"pid": parent, "started": started, "name": "codex", "agent": "codex",
+                            "session": "S-codex-1", "noted": "2026-12-24T10:00:00Z"}]
+            }),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("session S-codex-1 — HARNESS_SESSION was empty; read from the codex session"), "{out}");
+        assert_eq!(worker::load().unwrap().unwrap().executions[1].session, "S-codex-1");
+        // HARNESS_SESSION, when set, is the session: the hooks and Claude Code's env file export it.
+        home.set_more("HARNESS_SESSION", "S-claude-9");
+        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(!out.contains("session not recorded") && !out.contains("HARNESS_SESSION was empty"), "{out}");
+        assert_eq!(worker::load().unwrap().unwrap().executions[2].session, "S-claude-9");
+    }
+
+    #[test]
+    fn worker_deliver_marks_the_delivery_effective_in_the_round_once() {
+        let home = scratch_home("cmd-worker-effective-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("reply.md"), "Refund approved.\n").unwrap();
+        let (code, _, err) = cli(&["worker", "init", "--org", "pinecone-desk", "--round", "org02-desk"]);
+        assert_eq!(code, 0, "{err}");
+        let root_text = root.to_string_lossy().into_owned();
+        let reply = root.join("reply.md").to_string_lossy().into_owned();
+        let deliver = || cli(&["worker", "deliver", &reply, "--delivery", "mainline:desk-run-1", "--root", &root_text]);
+        // The round does not exist yet: refused before anything is booked in either place.
+        let (code, out, err) = deliver();
+        assert_ne!(code, 0, "{out}");
+        assert!(err.contains("not delivered: this worker's round `org02-desk` must exist"), "{err}");
+        assert!(worker::load().unwrap().unwrap().deliverables.is_empty(), "nothing booked in the record");
+        let (code, out, err) = cli(&["economics", "round", "--id", "org02-desk", "--tokens", "100000", "--cost", "2.00"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let (code, out, err) = cli(&["economics", "reserve", "--round", "org02-desk", "--call", "c1", "--run",
+                  "desk-run-1", "--model", "haiku", "--session", "seller", "--tokens", "8000"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let (code, out, err) = cli(&["economics", "settle", "--round", "org02-desk", "--call", "c1", "--event-id",
+                  "e1", "--attempt", "1", "--input", "5000", "--output", "1000"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let reconcile = || {
+            let (code, out, err) = cli(&["economics", "reconcile", "--round", "org02-desk", "--json"]);
+            assert_eq!(code, 0, "{err}");
+            serde_json::from_str::<Value>(&out).unwrap()
+        };
+        assert_eq!(reconcile()["effective_deliveries"], 0, "spent, not yet delivered");
+        // Delivered: booked in the record and marked effective in the round's ledger.
+        let (code, out, err) = deliver();
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Recorded D1 reply.md"), "{out}");
+        assert!(out.contains("effective delivery mainline:desk-run-1 marked in round org02-desk"), "{out}");
+        let report = reconcile();
+        assert_eq!(report["effective_deliveries"], 1, "{report}");
+        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(report["deliveries"][0]["delivery"], "mainline:desk-run-1", "{report}");
+        assert_eq!(report["deliveries"][0]["effective"], true, "{report}");
+        // Delivered again (same content, then a revision), and marked by the scheduler too: still once.
+        let (code, out, _) = deliver();
+        assert_eq!(code, 0);
+        assert!(out.contains("not added twice") && out.contains("already effective in round org02-desk"), "{out}");
+        fs::write(root.join("reply.md"), "Refund approved within 5 days.\n").unwrap();
+        let (code, out, _) = deliver();
+        assert_eq!(code, 0);
+        assert!(out.contains("Revised D1 reply.md · revision 2") && out.contains("already effective"), "{out}");
+        let (code, out, err) = cli(&["economics", "round", "--id", "org02-desk", "--effective", "mainline:desk-run-1"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let marks = fs::read_to_string(home.engineer().join("rounds/org02-desk/effective.jsonl")).unwrap();
+        assert_eq!(marks.lines().count(), 1, "one mark, whichever place booked it: {marks}");
+        let report = reconcile();
+        assert_eq!(report["effective_deliveries"], 1, "{report}");
+        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(worker::load().unwrap().unwrap().deliverables.len(), 1);
+        // A worker without a round books the record only, and says the ledger was not marked.
+        let mut record = worker::load().unwrap().unwrap();
+        record.round.clear();
+        worker::save_in(&home.engineer(), &record).unwrap();
+        fs::write(root.join("faq.md"), "Q: refunds?\n").unwrap();
+        let faq = root.join("faq.md").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&["worker", "deliver", &faq, "--delivery", "mainline:desk-run-2", "--root", &root_text]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("not marked effective: this worker names no round"), "{out}");
+    }
+
+    /// A git repository whose first commit is `message`, so two of them are two repositories.
+    fn repo_named(path: &Path, message: &str) {
+        fs::create_dir_all(path).unwrap();
+        crate::testutil::git(path, &["git", "init", "-q", "-b", "main"]);
+        crate::testutil::git(
+            path,
+            &[
+                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                "commit", "-q", "--allow-empty", "-m", message,
+            ],
+        );
+    }
+
+    /// One evidence record in this home's store, as `harness prove` keeps it.
+    fn keep_evidence(home: &Path, id: &str) {
+        let dir = home.join("evidence/demo/2026-12-21").join(id);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("meta.json"),
+            format!("{{\"id\":\"{id}\",\"label\":\"gate\",\"exit_code\":0}}"),
+        )
+        .unwrap();
+        fs::write(dir.join("output.log"), "ok\n").unwrap();
+    }
+
+    #[test]
+    fn worker_check_tells_proof_here_from_proof_elsewhere_from_no_proof_at_all() {
+        let home = scratch_home("cmd-worker-proof-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        fs::write(root.join("notes.md"), "no gate was run\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        keep_evidence(&home.engineer(), "E-20261221-aaaaaa");
+        let mine = crate::evidence::store_id(&home.engineer());
+
+        // Recorded where the evidence is: the step and the deliverable both name this store.
+        let (code, out, err) = cli(&[
+            "worker", "use", "claude", "--version", "2.1.353", "--evidence", "E-20261221-aaaaaa",
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("evidence E-20261221-aaaaaa is in this machine's store"), "{out}");
+        let proved = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &proved, "--delivery", "mainline:run-1", "--evidence",
+            "E-20261221-aaaaaa", "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("evidence E-20261221-aaaaaa is in this machine's store"), "{out}");
+        let unproved = root.join("notes.md").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&["worker", "deliver", &unproved, "--delivery", "mainline:run-1", "--root", &root_text]);
+        assert_eq!(code, 0, "{out}\n{err}");
+
+        // Here: one deliverable proved here, one with no evidence at all — and the one with none
+        // is said out loud, never left to read as proved.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("Proof (store {mine}): 2 proved here, 0 proved elsewhere, 1 not proved")), "{out}");
+        assert!(out.contains("deliverable D1 (retry.py) — proved here"), "{out}");
+        assert!(out.contains("deliverable D2 (notes.md) — not proved: no evidence recorded"), "{out}");
+        assert!(out.contains("execution 1 — proved here"), "{out}");
+
+        // The same record continued on a second machine: the store it names is not this one, and
+        // the evidence is not here. Proved elsewhere — exit 0, and it says which store.
+        let elsewhere = "desk-2:default:0123abcd";
+        let mut record = worker::load().unwrap().unwrap();
+        record.deliverables[0].evidence_store = elsewhere.to_string();
+        record.executions[0].evidence_store = elsewhere.to_string();
+        worker::save_in(&home.engineer(), &record).unwrap();
+        fs::remove_dir_all(home.engineer().join("evidence/demo/2026-12-21/E-20261221-aaaaaa")).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("0 proved here, 2 proved elsewhere, 1 not proved"), "{out}");
+        assert!(out.contains(&format!("proved elsewhere: evidence E-20261221-aaaaaa was recorded in store {elsewhere}")), "{out}");
+        assert!(!out.contains("not found"), "an unreachable store is not a missing record: {out}");
+
+        // --json carries the three states, so a gate can require proof here without reading prose.
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, 0, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["store"], mine);
+        let proof = value["proof"].as_array().unwrap();
+        assert_eq!(proof.len(), 3, "{out}");
+        assert_eq!(proof[0]["of"], "D1");
+        assert_eq!(proof[0]["state"], "proved_elsewhere");
+        assert_eq!(proof[0]["store"], elsewhere);
+        assert_eq!(proof[1]["of"], "D2");
+        assert_eq!(proof[1]["state"], "not_proved");
+        assert_eq!(proof[2]["kind"], "execution");
+        assert_eq!(proof[2]["state"], "proved_elsewhere");
+
+        // Evidence that this very store recorded and no longer holds is a problem, as before: it
+        // is the one case where nothing says where else to look.
+        let mut record = worker::load().unwrap().unwrap();
+        record.deliverables[0].evidence_store = mine.clone();
+        record.executions[0].evidence_store = mine.clone();
+        worker::save_in(&home.engineer(), &record).unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{out}");
+        assert!(out.contains("deliverable D1 — evidence E-20261221-aaaaaa was recorded in this machine's own store"), "{out}");
+        assert!(out.contains("0 proved here, 0 proved elsewhere, 3 not proved"), "{out}");
+    }
+
+    /// ORG-02 H6: `worker check` tells a workspace that is here from one somewhere else from a
+    /// path of that name holding another tree — and never calls any of them a missing file.
+    #[test]
+    fn worker_check_tells_the_workspace_here_from_elsewhere_from_another_tree_at_that_path() {
+        let home = scratch_home("cmd-worker-workspace-");
+        let root = home.dir.path().join("repo");
+        repo_named(&root, "first project");
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let file = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let recorded = crate::worker::workspace_id(&root);
+        assert!(out.contains(&format!("workspace {root_text} recorded as {recorded}")), "{out}");
+
+        // Where it was recorded: here, and said as the tree it came from.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Workspace: 1 here, 0 elsewhere, 0 another tree"), "{out}");
+        assert!(out.contains("workspace here: ") && out.contains("is the tree the deliverable came from"), "{out}");
+
+        // The workspace is not on this machine: exit 0, and nothing is called missing.
+        let away = home.dir.path().join("repo-away");
+        fs::rename(&root, &away).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Workspace: 0 here, 1 elsewhere, 0 another tree"), "{out}");
+        assert!(out.contains("its workspace is elsewhere"), "{out}");
+        assert!(!out.contains("is missing at"), "a workspace left behind is not a missing file: {out}");
+
+        // A path of that name is here and is another tree, holding the same file with the same
+        // bytes. Before this, that read as the deliverable verified; it is a problem now.
+        repo_named(&root, "a different project");
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "a different tree is not this deliverable: {out}");
+        assert!(out.contains("Workspace: 0 here, 0 elsewhere, 1 another tree"), "{out}");
+        assert!(out.contains("is not the workspace the deliverable came from"), "{out}");
+        assert!(!out.contains("changed on disk"), "nothing changed — the tree is another one: {out}");
+
+        // --json carries the three states, so a gate can require the workspace here.
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        let places = value["workspace"].as_array().unwrap();
+        assert_eq!(places.len(), 1, "{out}");
+        assert_eq!(places[0]["of"], "D1");
+        assert_eq!(places[0]["state"], "workspace_differs");
+        assert_eq!(places[0]["recorded"], recorded);
+        assert_eq!(places[0]["found"], crate::worker::workspace_id(&root));
+        assert_eq!(places[0]["problem"], true);
+        assert_eq!(places[0]["told_apart"], true);
+    }
+
+    /// ORG-02 H7: `worker check` says whether proof was verified when it was carried, and refuses
+    /// a carried record that is not the one the seal covers.
+    #[test]
+    fn worker_check_says_carried_proof_was_verified_and_refuses_a_record_the_seal_does_not_cover() {
+        let home = scratch_home("cmd-worker-seal-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let id = "E-20261221-sealed";
+        keep_evidence(&home.engineer(), id);
+        let store = home.engineer().join("evidence/demo");
+        let record = store.join("2026-12-21").join(id);
+        crate::seal::add(&store, id, "2026-12-21T10:00:00Z", &record).unwrap();
+        let seal = crate::seal::carried_digest(&record).expect("the seal it carries");
+
+        // Recorded with the step and the delivery, and said where whoever records it reads it.
+        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353", "--evidence", id]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+        assert!(out.contains("verified, not merely found"), "{out}");
+        let file = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--evidence", id, "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+
+        // Here and unchanged: proved here, said as checked — and the limit of a seal is printed
+        // where the states are, not only in the docs.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("2 proved here, 0 proved elsewhere, 0 not proved"), "{out}");
+        assert!(out.contains("unchanged since it was sealed"), "{out}");
+        assert!(
+            out.contains("A seal is the store's own: it says the record is unchanged since it was sealed, not that what it recorded was true when it was written."),
+            "{out}"
+        );
+
+        // The record carried to a store that does not hold the evidence: proof elsewhere that was
+        // verified when it was recorded. Still not an error, and still not proof.
+        let elsewhere = "desk-2:default:0123abcd";
+        let mut saved = worker::load().unwrap().unwrap();
+        saved.deliverables[0].evidence_store = elsewhere.to_string();
+        saved.executions[0].evidence_store = elsewhere.to_string();
+        worker::save_in(&home.engineer(), &saved).unwrap();
+        fs::rename(&record, home.dir.path().join("carried")).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("0 proved here, 2 proved elsewhere, 0 not proved"), "{out}");
+        assert!(out.contains(&format!("sealed over it ({seal}), verified when it was recorded there")), "{out}");
+
+        // Carried back as something else: the id resolves, the record is not the one that was
+        // sealed. Refused — not proved, exit 2, and the seal both ways in the line.
+        fs::rename(home.dir.path().join("carried"), &record).unwrap();
+        fs::write(record.join("output.log"), "this is not what ran\n").unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{out}");
+        assert!(out.contains("0 proved here, 0 proved elsewhere, 2 not proved"), "{out}");
+        assert!(out.contains("is not the record that was sealed"), "{out}");
+        assert!(out.contains(&format!("the record says {seal} was sealed over it")), "{out}");
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["proof"][0]["state"], "not_proved", "{out}");
+        assert_eq!(value["proof"][0]["seal"], seal, "{out}");
+        assert_eq!(value["proof"][0]["problem"], true, "{out}");
     }
 
     #[test]

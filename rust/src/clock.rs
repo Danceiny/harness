@@ -98,6 +98,15 @@ pub fn guidance(mode: Mode) -> &'static [&'static str] {
     }
 }
 
+/// How many tasks may be worked on side by side in the background ([`crate::lanes`]).
+pub fn lanes(mode: Mode) -> usize {
+    match mode {
+        Mode::Overdue | Mode::Blitz | Mode::Sprint | Mode::Standard => 3,
+        Mode::Deep => 4,
+        Mode::Open => 2,
+    }
+}
+
 /// How long to wait for a human answer before taking the branch that can be undone.
 pub fn wait_budget(mode: Mode) -> TimeDelta {
     match mode {

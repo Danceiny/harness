@@ -203,6 +203,9 @@ pub fn add_in(
     store(project, lease)
 }
 
+/// What the `session` of a lease starts with when it is held for a lane ([`crate::lanes`]).
+pub(crate) const LANE: &str = "lane:";
+
 /// Register what a hook found a session has started: held until that session is over. `repository` is
 /// the one a worktree belongs to, which need not be the project's.
 #[allow(clippy::too_many_arguments)]
@@ -218,6 +221,10 @@ pub(crate) fn add_found(
 ) -> Result<Lease> {
     let mut lease = build(Some(project), kind, reference, "", task, "", note, "")?;
     lease.auto = true;
+    if session.starts_with(LANE) {
+        // Over with its lane, whenever that is.
+        lease.expires = util::iso(util::now() + chrono::TimeDelta::days(3650));
+    }
     lease.session = session.to_string();
     lease.agent = agent.to_string();
     if let Some(repository) = repository {
@@ -596,6 +603,10 @@ fn same(one: &(u32, String)) -> bool {
 }
 
 /// Stop the leased pid and what it started — unless the number has moved on to someone else.
+pub(crate) fn stop_family(pid: u32, started: &str) -> (bool, String) {
+    stop_process(&Lease { reference: pid.to_string(), started: Some(started.to_string()), ..Lease::default() })
+}
+
 fn stop_process(lease: &Lease) -> (bool, String) {
     let Ok(pid) = lease.reference.parse::<libc::pid_t>() else {
         return (false, format!("{} is not a process id", lease.reference));

@@ -43,6 +43,8 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 - `make verify` 必须通过；CI 会在 Linux 上运行它，并运行安装脚本的测试。
 - 在 `CHANGELOG.md` 和 `CHANGELOG.zh-CN.md` 的 `[Unreleased]` 下各加一行。
 - 发版提交把两个文件里 `[Unreleased]` 的条目移到该版本带日期的小节，并更新文末的比较链接。
+- 你的分支还开着时 `main` 上发了版，合并会让两个文件都冲突：以 main 的 `[Unreleased]` 列表为准，把自己那一行重新加回最前面。
+  保留冲突双方会把已发布的条目又抄回 `[Unreleased]`，变成重复一遍。
 
 ## 添加集成
 

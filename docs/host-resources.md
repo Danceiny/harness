@@ -381,13 +381,47 @@ match on each host. Node and compression library versions can change the bytes a
 in the same queue, with the same priorities, pressure levels and parent budget. Its load and memory estimate can
 only lower the number of heavy slots and workers further. Holders already running count against that lower number.
 Jobs that share a parent, such as one task, are still limited to `HARNESS_RESOURCE_PARENT_SLOTS` (default 2).
-The measurements below were taken before the two were combined and have not been repeated.
+Re-measured on 2026-12-24 after the merge, in
+[`experiments/host-138/`](../experiments/host-138/README.md): an explicit slot or worker ceiling caps even
+the adaptive plan, and elevated pressure holds a heavy adaptive job behind a holder on a two-slot ceiling
+until pressure recovers.
 
 ### Four-agent counterexample replay
 
-On 2026-12-23, direct execution used eight workers per build, fixed used two slots × two
-workers, and adaptive selected a single worker per build. Median seconds for the same batch
-of four builds across 12 rounds per host, with identical output within each host:
+The 2026-12-23 table below was taken before adaptive was combined with P1-2; it is kept as history.
+On 2026-12-24 the same command (`--rounds 12 --compare-adaptive`, four agents, two packages) was
+re-run on the current main build (`f10fc83`, v0.2.8 plus P1-2; Mac debug built with rustc 1.96.0,
+Linux debug built on a VPS with rustc 1.101.0). Direct used eight workers per build, fixed used
+two slots × two workers, and adaptive stayed within its default ceilings (4 slots × 1 worker on Mac
+in every round, 4 slots in 6 and 2 slots in 6 rounds on Linux `s4`, 4 in 4 and 2 in 8 on `s5`).
+Medians of the batch of four builds; output matched byte for byte within each host:
+
+| Host | Direct | Fixed | Adaptive | Adaptive wins vs fixed |
+| --- | ---: | ---: | ---: | ---: |
+| Mac arm64, 14 logical CPUs, Node 26.10.0 (load 13–21, memory warning) | 0.233 | 0.471 | 0.394 | 9/12 |
+| Linux x86_64 VPS `s4`, 4 CPUs, Node 22.22.2 (quiet) | 2.799 | 1.155 | 0.707 | 12/12 |
+| Linux x86_64 VPS `s5`, 4 CPUs, Node 22.22.2 (quiet, repeat) | 3.771 | 1.669 | 0.922 | 12/12 |
+
+Launch-to-script / admission / Node CPU / peak RSS medians on the same runs:
+
+| Host, mode | Launch ms | Admission ms | Node CPU s | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Mac, direct / fixed / adaptive | 98.0 / 243.5 / 219.0 | 0 / 126.0 / 87.5 | 1.442 / 0.904 / 0.735 | 111.2 / 67.2 / 57.6 |
+| Linux `s4`, direct / fixed / adaptive | 71.5 / 597.5 / 136.0 | 0 / 512.5 / 52.0 | 10.589 / 3.637 / 1.529 | 137.9 / 76.5 / 59.0 |
+| Linux `s5`, direct / fixed / adaptive | 81.0 / 683.5 / 165.0 | 0 / 595.0 / 5.5 | 13.133 / 4.408 / 1.695 | 127.8 / 74.9 / 57.7 |
+
+Adaptive was 1.20× faster than fixed on Mac (0.59× direct: the shared Mac was busy, so direct with
+eight workers per build still won) and 1.63× / 1.81× faster than fixed on the two VPS hosts (3.96× / 4.09×
+direct), with lower Node CPU and peak RSS. A six-round control with one worker everywhere and four
+fixed slots gave direct/fixed/adaptive medians of 0.347/0.717/0.852 s on Mac, 0.456/0.562/0.545 s on
+`s4` and 0.600/0.618/0.724 s on `s5`: much of the gain comes from fewer inner workers, and a tuned
+fixed budget can match or beat adaptive. The synthetic workload, background load, different Node
+versions across hosts and the limited rounds remain limits of these numbers; the full tables and
+raw rows are in [`experiments/host-138/`](../experiments/host-138/README.md).
+
+The 2026-12-23 table, measured before the P1-2 merge: direct execution used eight workers per build,
+fixed used two slots × two workers, and adaptive selected a single worker per build. Median seconds
+for the same batch of four builds across 12 rounds per host, with identical output within each host:
 
 | Host | Direct | Fixed | Adaptive | Adaptive wins vs fixed |
 | --- | ---: | ---: | ---: | ---: |

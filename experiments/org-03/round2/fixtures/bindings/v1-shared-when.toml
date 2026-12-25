@@ -1,7 +1,0 @@
-
-# Org Pack candidate 2026.12.25 (round 2) binding: the same text in every Helioscope Press repository.
-[[dod.item]]
-id = "release-second-review"
-text = "Every published note has a second-seat approval in reviews/<id>.md"
-run = "sh scripts/review-check.sh --subjects releases --subjects notes"
-when = ["releases/**", "notes/**", "reviews/**"]

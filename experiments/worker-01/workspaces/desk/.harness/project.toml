@@ -1,7 +1,0 @@
-# Site contract of the non-R&D task's workspace (task B): a helpdesk desk whose gate is verify.sh.
-[project]
-id = "pinecone-desk"
-name = "pinecone-desk helpdesk"
-
-[gates]
-verify = "sh verify.sh"

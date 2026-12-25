@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bail;
 use crate::evidence::{self, Evidence};
+use crate::levels::Layer;
 use crate::paths::Project;
 use crate::tasks::{self, Task};
 use crate::util::{self, HarnessError, Result};
@@ -182,7 +183,8 @@ pub fn required(task: &Task) -> bool {
 }
 
 /// Whether this task requires adversarial review by goal/DoD keywords or by the project's
-/// `[gates].interrogate_layers` high-bar gate (e.g. `["system", "cross_org", "platform"]`).
+/// `[gates].interrogate_layers` high-bar gate (e.g. `["system", "cross_org", "platform"]`). A project that
+/// names P9 asks P10 too: its list may be older than that layer.
 pub fn required_for(project: Option<&Project>, task: &Task) -> bool {
     if required(task) {
         return true;
@@ -190,7 +192,7 @@ pub fn required_for(project: Option<&Project>, task: &Task) -> bool {
     if task.layer.is_empty() {
         return false;
     }
-    let Ok(task_layer) = crate::levels::Layer::parse(&task.layer) else {
+    let Ok(task_layer) = Layer::parse(&task.layer) else {
         return false;
     };
     let Some(project) = project else {
@@ -200,8 +202,8 @@ pub fn required_for(project: Option<&Project>, task: &Task) -> bool {
         return false;
     };
     cfg.gates.interrogate_layers.iter().any(|entry| {
-        crate::levels::Layer::parse(entry)
-            .map(|configured| configured == task_layer)
+        Layer::parse(entry)
+            .map(|configured| configured == task_layer || (configured, task_layer) == (Layer::Platform, Layer::Company))
             .unwrap_or(false)
     })
 }
@@ -366,6 +368,9 @@ mod tests {
         task.layer = "module".into();
         assert!(!required_for(Some(&project), &task));
         assert!(gate_problems_for(Some(&project), &task).is_empty());
+
+        task.layer = "company".into();
+        assert!(required_for(Some(&project), &task), "a list that names P9 asks the layer above it too");
 
         task.layer = "system".into();
         assert!(required_for(Some(&project), &task));

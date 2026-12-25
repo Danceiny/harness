@@ -271,7 +271,7 @@ cross-organization refusals, the unchanged policy and the one-row-per-delivery r
 
 - [Concepts](concepts.md#engineer) — engineer, task, handoff, evidence
 - [Org](org.md) — seats, leaders, the org object
-- [Org layers](org-layers.md) — P5–P9, the collaboration surface across engineer homes
+- [Org layers](org-layers.md) — P5–P10, the collaboration surface across engineer homes
 - [Economics](economics.md#round-budgets-reserve-settle-reconcile-a3-accounting) — round budgets, reserve/settle, dedupe, reconciliation
 - [Authorization](authorization.md) — what an agent cannot do
 - [Meta harness](meta-harness.md) — org packs

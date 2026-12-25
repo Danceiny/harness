@@ -115,7 +115,7 @@ Four **reward indicators** (exit 0 only when all pass; otherwise exit 2, same ba
 | `attention_ok` | inbox messages with `kind=decision` on this task ≤ **5** |
 | `asks_hygiene_ok` | `asks::gate_problems` is empty (no stale draft; a blocked task has a sent ask) |
 
-**Layer scoreboard (`--layer`).** The task is the row; the ownership layer (P5–P9, `task.layer`) is
+**Layer scoreboard (`--layer`).** The task is the row; the ownership layer (P5–P10, `task.layer`) is
 the evaluation unit the reward section above calls `R_layer`. `harness economics score --layer system`
 reads every task at that layer from the engineers on this machine — read-only, no command run — and
 holds the same four indicators for the layer as a whole: `dod_ok` when every task is `done` with no

@@ -126,7 +126,7 @@ impl Default for Identity {
     }
 }
 
-/// Structured default grade for the engineer (ladder tops at P9 / `platform`).
+/// Structured default grade for the engineer (ladder tops at P10 / `company`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IdentityLevel {
@@ -572,7 +572,7 @@ pub struct EngineerConfig {
     pub update: UpdateConfig,
     pub resources: Resources,
     pub lanes: Lanes,
-    /// Channel grades by domain × stack (P5–P9 profiles).
+    /// Channel grades by domain × stack (P5–P10 profiles).
     #[serde(default)]
     pub profiles: Vec<GradeProfile>,
 }
@@ -691,7 +691,7 @@ pub struct Gates {
     /// The one command that says this tree is good; empty closes tasks without a verification run.
     pub verify: String,
     pub timeout_minutes: i64,
-    /// Ownership layers (e.g. `system`, `cross_org`, `platform`, `P7`–`P9`, `2-2`–`3-2`) that
+    /// Ownership layers (e.g. `system`, `cross_org`, `platform`, `P7`–`P10`, `2-2`–`4-1`) that
     /// automatically require an evidence-backed `harness interrogate` report before stopping.
     pub interrogate_layers: Vec<String>,
     /// Require `--recommend` on `harness task block` so escalations carry options and a recommendation.
@@ -1017,7 +1017,7 @@ impl Default for StacksConfig {
     }
 }
 
-/// Organization pack: ladder mapping through P9.
+/// Organization pack: ladder mapping through P10.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OrgConfig {

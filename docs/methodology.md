@@ -36,7 +36,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `verifiable-environment` | Deciding where a claim can be checked; setting up a test environment; the real check seems out of reach | Start from the claim: the cheapest place where it visibly fails, proof the check reached what you changed, and an early ask when that place is someone else's |
 | `expression` | Writing anything a person will read | Conclusion first, candid (no hedging, bad news up front), short, key points marked — for that reader |
 | `judgement` | Whether to do it at all; choosing what is hard to take back; stopping something | Find the assumption that carries the choice, write down what you expect before you know, and look again on the day |
-| `leadership` | Setting goals/strategy, delegating across seats, aligning P7–P9 (`2-2`–`3-2`) work, escalating or running retros | Context not control, high bar (`interrogate`), global optimality, candid escalation (`--recommend`), Day-1 hygiene |
+| `leadership` | Setting goals/strategy, delegating across seats, aligning P7–P10 (`2-2`–`4-1`) work, escalating or running retros | Context not control, high bar (`interrogate`), global optimality, candid escalation (`--recommend`), Day-1 hygiene |
 | `definition-of-done` | Creating a task; ending a turn; saying "done" | Done is a list decided by checks, not a feeling; passing checks is the floor, not the ceiling |
 | `token-efficiency` | Planning large work; choosing a model; delegating | Flagship thinks, flash does; a handoff any model can pick up — the session-tax playbook; see [Economics](economics.md) |
 | `super-agent` | Being the human's one conversation | Model every message, keep many tasks, switch without dropping one |
@@ -91,5 +91,5 @@ creator and a sync command are planned for 0.5 — [data organization](data-orga
 `AGENTS.md` for what cannot be checked.
 
 Playbooks here are **craft**. Language pits are **stack** packs; business invariants are **domain**
-packs; repo commands are **site**. Career layers run through **P9** (`platform`). See
+packs; repo commands are **site**. Career layers run through **P10** (`company`). See
 [Skills and levels](skills-and-levels.md).

@@ -386,7 +386,7 @@ pub struct LayerTask {
     pub asks_hygiene_ok: bool,
 }
 
-/// The layer scoreboard: every task at one ownership layer (P5–P9) across the engineers on this
+/// The layer scoreboard: every task at one ownership layer (P5–P10) across the engineers on this
 /// machine, read-only, with the four reward indicators held for the layer as a whole. This is the
 /// evaluation unit the economics page names `R_layer` — a task is a row, the layer is the score.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -488,7 +488,7 @@ pub fn layer_score(layer: &str, moment: Option<Moment>) -> Result<LayerScore> {
     let layer = tasks::normalize_layer(layer)?;
     if layer.is_empty() {
         bail!(
-            "name the layer to score: `harness economics score --layer <task|module|system|cross_org|platform>` (P5–P9)"
+            "name the layer to score: `harness economics score --layer <task|module|system|cross_org|platform|company>` (P5–P10)"
         );
     }
     let mut rows: Vec<LayerTask> = Vec::new();

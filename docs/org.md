@@ -67,7 +67,7 @@ The split is the product — governed by **Context, not Control** ([Operating Pr
 
 - carry a task to `harness done` with full ownership inside reversible boundaries;
 - prove with `harness prove` / `harness verify` and challenge high-bar work with `harness interrogate`;
-- load a playbook when the work calls for it (`harness playbook`, including `leadership` for P7–P9 / `2-2`–`3-2` seats);
+- load a playbook when the work calls for it (`harness playbook`, including `leadership` for P7–P10 / `2-2`–`4-1` seats);
 - ask peer owners early (`harness ask add`, `harness ask send --channel engineer`) and escalate blockers candidly with `--recommend`;
 - leave a portable handoff (`harness handoff --check`).
 
@@ -227,7 +227,7 @@ stays in a playbook.
 - [Concepts](concepts.md) — seat, work, DoD, evidence, clock, handoff
 - [Architecture](architecture.md) — files, two state roots, fail open
 - [Meta harness](meta-harness.md) — manage and create a company's institution
-- [Org layers](org-layers.md) — kind, scope, P5–P9
+- [Org layers](org-layers.md) — kind, scope, P5–P10
 - [Enterprise stack](enterprise-stack.md) — bridges to the company's own tools
 - [Design brief](design-brief.md) — the leader stays at the front desk
 - [Economics](economics.md) — session tax, maintenance tax, attention, coordination

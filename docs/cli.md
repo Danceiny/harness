@@ -64,7 +64,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
@@ -232,7 +232,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness estimate` | For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date; `--days`, default 90 → [engineering basics](fundamentals.md#dates-that-hold) |
 | `harness takeover` | Take on a system, a directory or a file: how it runs, where to read, what is on record, whom to ask, and what could not be found; `--days` sets how far back changes are counted (default 365) → [engineering basics](fundamentals.md#taking-on-a-system) |
 | `harness record` | The engineer's closure record, read-only: per project, the current period against the previous equal-length one (`--period`, default `7d`) — closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and decisions, kept-check hits, authorization usage; not comparable under 3 closed tasks; per model across a model change; `--project`, `--json` → [closure record](record.md) |
-| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
+| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform\|company>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
 | `harness economics round` | Start a capped round (`--id` with `--tokens`, `--cost`, optional `--pricing`), or `--uncapped` for replay-only; show one round; `--effective <run:candidate\|mainline:run>` marks a delivery that counted; `--list`; `--json` |
 | `harness economics reserve` | Hold a token and cost upper bound against a round's cap and the session's 50/10/40 share before dispatching a model call. Exit 2 and `REFUSED (reason)` when over budget, unpriced, already held, usage unknown, or replay-only; `--no-write` checks without writing |

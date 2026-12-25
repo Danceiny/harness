@@ -30,7 +30,7 @@
 | [工程基本功](fundamentals.zh-CN.md) · [English](fundamentals.md) | 想了解每个层级会被要求哪些基本功，以及事故怎么处理 |
 | [运营原则与领导力](principles.zh-CN.md) · [English](principles.md) | 六条运营原则、五条领导力原则、Context not Control，以及反官僚主义不变式 |
 | [元 harness](meta-harness.zh-CN.md) · [English](meta-harness.md) | 通用内核**管理 & 创造**非通用 harness（组织 pack、sync、creator、evolve） |
-| [组织分层](org-layers.zh-CN.md) · [English](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
+| [组织分层](org-layers.zh-CN.md) · [English](org-layers.md) | 组织分层：kind、shared/custom、pack 树、P5–P10、产品 pin 子集 |
 | [企业研发栈](enterprise-stack.zh-CN.md) · [English](enterprise-stack.md) | 打通完整内部栈：H1 运维、Agent、CI、IM、EKB、数据——轻量桥接 |
 | [技能与分层](skills-and-levels.zh-CN.md) · [English](skills-and-levels.md) | skill kind 与分区；domain shared/custom；阶梯指针 |
 | [EKB + lark-cli](ekb-lark-cli.zh-CN.md) · [English](ekb-lark-cli.md) | 关闭任务时发布到飞书/Lark 或自定义 `[archive] command` |

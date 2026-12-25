@@ -11,6 +11,12 @@ All notable changes to this project are recorded here. The format follows
 ### Added
 
 - **Experiments: attributing false accepts and false rejects to verifier rule versions (Refs #157).** `experiments/ver-01/` is an offline standard-library experiment with an attribution model: independent verdicts (adapted read-only from `experiments/idv/`), user corrections and production feedback are linked to the original acceptance item, verifier rule version and evidence, deduped by item + version + content digest, and classified as `false_accept`, `false_reject`, `missing_evidence`, `requirement_change` or `unknown`. Only the first two count as verifier errors: missing evidence and requirement changes enter the error-rate denominator but not its numerator, and `unknown`/unattributed stay out of both. Per rule version it reports error rate with explicit numerator and denominator, false-accept/false-reject rates, re-verification agreement, cost and human escalation rate; zero denominators and unrecorded fields are `null` with the unknown IDs listed, never zero. One self-contained reproduction case per kind replays to the same class and rule, and the committed decision basis is kept. A deterministic synthetic stream of 20 fixed seeds covers all four kinds and duplicates: on default seed 1, 25 raw feedback dedupe to 17 (6 verifier errors, 8 non-errors, 3 unknown); the read-only IDV adapter has 0 feedback, so its error rate is `null` and agreement is 12/12. Everything is synthetic, not a measurement of real rule versions. Tests: `experiments/ver-01/tests/test_ver01.py` (68) and `rust/tests/ver_01.rs`; replay: `sh experiments/ver-01/replay.sh`.
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
   catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
@@ -46,6 +52,10 @@ All notable changes to this project are recorded here. The format follows
   your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A high-risk change is not done on unit tests alone (#189).** Give your checks a test `level` and `[risk.high]` the
+  lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
+  takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
+  missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
 
 ### Fixed
 

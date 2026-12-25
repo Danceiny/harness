@@ -44,11 +44,11 @@ All stack touchpoints should be reachable as **named operations** under `harness
 | Scope | Config home | Examples |
 |-------|-------------|----------|
 | **Engineer** | `engineer.toml` | Personal notify, recall backends, deploy keys policy |
-| **Organization** | org pack manifest or `engineer.toml` `[org.tools]` (0.5) | Shared pipeline triggers, doc publish, internal registry |
+| **Organization** | `tools.toml` in the org pack, named by `engineer.toml` `[org] tools` | Shared pipeline triggers, doc publish, internal registry |
 | **Project** | `project.toml` `[tools.*]` | `make verify`, deploy to staging, API smoke |
 
-**Federation:** an existing org-wide CLI registers as a **catalogue source** (0.5): harness imports
-metadata (name, run line, scenario) and exposes `harness x <name>` — the external binary still runs;
+**Federation:** an existing org-wide CLI registers as entries of that file: name, run line, scenario,
+rehearsal, rollback. harness exposes `harness x <name>` — the external binary still runs;
 harness adds **recording, auth, and DoD linkage**.
 
 ```toml
@@ -56,7 +56,7 @@ harness adds **recording, auth, and DoD linkage**.
 [tools.deploy-staging]
 run = "./scripts/deploy-staging.sh"
 about = "Deploy this branch to staging"
-# scenario = "prod-adjacent"   # 0.5: ties to auth.policy
+scenario = "shared-change"
 ```
 
 Org pack `manifest.toml` may list **recommended tool ids** per domain; projects implement or inherit.
@@ -97,7 +97,7 @@ board). Same gates: brief, auth, DoD — not a second stop gate ([integrations](
 | Area | 0.2 | 0.5 |
 |------|-----|-----|
 | Agents | integrate + hooks | + MCP server |
-| Ops | per-project `[tools]` | org catalogue federation |
+| Ops | per-project `[tools]` | org catalogue (built); its distribution with the pack |
 | Knowledge | templates, embed playbooks | pack sync, archive adapters |
 | Planning | tasks, loopx | issue/goal sync ops (declared) |
 | Meta | evolve, economics, RSI | org rev roll-out, pack targets |

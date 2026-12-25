@@ -7,9 +7,19 @@
 //! already receive its path, it is written by the tool from the API's own response (no estimate), and
 //! the message id is a stable dedupe key across a resumed session. Nothing intercepts the API call.
 //!
+//! Codex reports the same thing through a hook instead of a file. Its `PostModelRequest` hook fires
+//! once per model request with the provider's own figures: `token_usage` (`input_tokens`, which
+//! includes `cached_input_tokens`, plus `cache_write_input_tokens`, `output_tokens`), `response_id`,
+//! `model`, `request_id` and `attempt_number` — `codex-rs/hooks/src/events/model_request.rs`
+//! (`ModelRequestHookInput`, `ModelRequestHookEvent::PostModelRequest`) and
+//! `codex-rs/protocol/src/protocol.rs` (`TokenUsage`, whose `non_cached_input` is
+//! `input_tokens - cached_input_tokens`). That is finer than a transcript: one event per call, with
+//! the provider's id to deduplicate by. It cannot refuse anything — a sampling hook observes the
+//! attempt, and its stdout is diagnostic — so the refusal still happens at the prompt.
+//!
 //! A session is bound to a round by its environment: `HARNESS_ROUND=<round id>` and
 //! `HARNESS_ROUND_POOL=<rsi|seller|org>` (the split's session it is charged to); `HARNESS_ROUND_RUN`
-//! names the run (default `claude-<session id>`). With no `HARNESS_ROUND`, nothing here runs.
+//! names the run (default `<tool>-<session id>`). With no `HARNESS_ROUND`, nothing here runs.
 //!
 //! - **Before a turn** (`UserPromptSubmit`): calls the transcript already holds are settled, a hold
 //!   left by a turn that never reached Stop is released, and a turn hold of `HARNESS_ROUND_TURN_TOKENS`
@@ -20,7 +30,18 @@
 //! - **After a turn** (`Stop`, `SessionEnd`): every new assistant message is settled as one call
 //!   (`claude:<message id>`), then the turn hold is released. A message with no readable usage is
 //!   settled as unknown and holds the turn bound — never zero. A call is recorded even when it takes
-//!   the round past its cap: the spend happened; the next prompt is refused.
+//!   the round past its cap: the spend happened; the next prompt is refused. Under Codex the calls
+//!   are already in the ledger when the turn ends (each `PostModelRequest` settled one), so `Stop`
+//!   only releases the hold.
+//!
+//! **Subagents.** A task agent's calls spend the same budget, and harness charges them to the round
+//! of the session that spawned it, as calls of their own, marked with the agent that made them.
+//! There is no child round: neither tool gives a subagent a budget, a cap or a session id of its
+//! own, so a round under it would be an invention. Claude Code writes a subagent's assistant
+//! messages into the same transcript with `isSidechain: true`, each with its own `message.id`, so
+//! they settle like any other message; Codex names the agent on the request itself (`agent_id`,
+//! `agent_type`). Dedupe is by the provider's id either way, so a subagent's usage is counted once
+//! and never twice with its parent's.
 //!
 //! Dedupe: a message written over several lines is one call (the larger figure stands); the event id
 //! carries the figure, so the same usage seen again — the hook fired twice, the session resumed into
@@ -52,16 +73,18 @@ pub struct Binding {
 }
 
 /// The binding the session's environment names, if any (`HARNESS_ROUND` unset or empty: none).
-pub fn binding_from_env(session: &str) -> Option<Binding> {
+/// `tool` is the agent tool the session runs under (`claude`, `codex`): it names the run.
+pub fn binding_from_env(tool: &str, session: &str) -> Option<Binding> {
     let var = |name: &str| std::env::var(name).unwrap_or_default().trim().to_string();
     let round = var("HARNESS_ROUND");
     if round.is_empty() {
         return None;
     }
+    let tool = if tool.is_empty() { "claude" } else { tool };
     let run = match var("HARNESS_ROUND_RUN") {
         named if !named.is_empty() => named,
-        _ if session.is_empty() => "claude".to_string(),
-        _ => format!("claude-{session}"),
+        _ if session.is_empty() => tool.to_string(),
+        _ => format!("{tool}-{session}"),
     };
     let turn_tokens = var("HARNESS_ROUND_TURN_TOKENS")
         .parse::<i64>()
@@ -77,13 +100,45 @@ pub fn binding_from_env(session: &str) -> Option<Binding> {
     })
 }
 
-/// One model call as the transcript shows it.
-#[derive(Debug, Clone, PartialEq)]
+/// One model call as the tool's own record of it shows: a transcript line, or a hook event.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Observed {
-    pub message_id: String,
+    /// The tool that made the call (`claude`, `codex`): the first part of the ledger's call id.
+    pub tool: String,
+    /// The tool's own id for the call, unique within that tool: a Claude Code `message.id`, a Codex
+    /// `response_id` (or `<request_id>#<attempt>` when the provider named no response).
+    pub id: String,
     pub model: String,
-    /// `None`: the line carried no readable usage.
+    /// 1 for the first attempt of a call, 2 for the first retry, …
+    pub attempt: i64,
+    /// Non-empty when a subagent, not the session's main thread, made the call: the agent as the
+    /// tool names it. Charged to the same round, marked so it can be told apart.
+    pub subagent: String,
+    /// `None`: the record carried no readable usage. Settled as unknown, never as zero.
     pub usage: Option<Usage>,
+    /// Why the usage is unknown, or anything else worth keeping with the call, in the tool's words.
+    pub note: String,
+}
+
+impl Observed {
+    fn call_id(&self) -> String {
+        format!("{}:{}", self.tool, self.id)
+    }
+
+    /// What is written with the call: the unknown-usage reason, and the subagent that made it.
+    fn ledger_note(&self) -> String {
+        let mut parts: Vec<String> = Vec::new();
+        if !self.note.is_empty() {
+            parts.push(self.note.clone());
+        }
+        if !self.subagent.is_empty() {
+            parts.push(format!(
+                "made by subagent {} of this session, charged to its round",
+                self.subagent
+            ));
+        }
+        parts.join("; ")
+    }
 }
 
 /// What one settlement pass did.
@@ -135,6 +190,11 @@ pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
             .find_map(|v| v.as_str().filter(|s| !s.is_empty()))
             .map(str::to_string);
         let Some(id) = id else { continue };
+        // A task agent's messages are written into the same transcript, marked `isSidechain`.
+        let subagent = match value.get("isSidechain").and_then(Value::as_bool) {
+            Some(true) => "task".to_string(),
+            _ => String::new(),
+        };
         let usage = message.get("usage").and_then(Value::as_object).and_then(|u| {
             let input = u.get("input_tokens").and_then(number);
             let output = u.get("output_tokens").and_then(number);
@@ -160,15 +220,98 @@ pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
                 };
                 if larger {
                     call.usage = usage;
+                    call.note.clear();
                 }
             }
             None => {
                 order.push(id.clone());
-                calls.insert(id.clone(), Observed { message_id: id, model, usage });
+                let note = match &usage {
+                    Some(_) => String::new(),
+                    None => "Claude Code transcript carried no usage for this message".to_string(),
+                };
+                calls.insert(
+                    id.clone(),
+                    Observed {
+                        tool: "claude".to_string(),
+                        id,
+                        model,
+                        attempt: 1,
+                        subagent,
+                        usage,
+                        note,
+                    },
+                );
             }
         }
     }
     order.into_iter().filter_map(|id| calls.remove(&id)).collect()
+}
+
+/// Read Codex's `PostModelRequest` hook event: one model request that has already been made.
+///
+/// The event names the call (`response_id`, else `request_id` and `attempt_number`, else the turn),
+/// the model, and `token_usage` as the provider reported it. `None` when the payload is not a
+/// `PostModelRequest`, or names the call by nothing at all — there would be no way to charge it once.
+/// An absent `token_usage` (a cancelled or failed request) is unknown usage, never zero.
+pub fn read_codex_post_model(payload: &Value) -> Option<Observed> {
+    let event = payload.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
+    if !event.eq_ignore_ascii_case("PostModelRequest") {
+        return None;
+    }
+    let text = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    let attempt = payload
+        .get("attempt_number")
+        .and_then(number)
+        .filter(|n| *n > 0)
+        .unwrap_or(1);
+    let id = match (text("response_id"), text("request_id"), text("turn_id")) {
+        (response, _, _) if !response.is_empty() => response.to_string(),
+        (_, request, _) if !request.is_empty() => format!("{request}#{attempt}"),
+        (_, _, turn) if !turn.is_empty() => format!("{turn}#{attempt}"),
+        _ => return None,
+    };
+    // `input_tokens` counts the cached input too; the ledger prices the two apart. An object that
+    // reports neither side of the call is no figure at all, and reads as unknown rather than as zero.
+    let usage = payload.get("token_usage").and_then(Value::as_object).and_then(|u| {
+        if u.get("input_tokens").and_then(number).is_none()
+            && u.get("output_tokens").and_then(number).is_none()
+        {
+            return None;
+        }
+        let read = |key: &str| u.get(key).and_then(number).unwrap_or(0).max(0);
+        let cache_read = read("cached_input_tokens");
+        Some(Usage {
+            input: (read("input_tokens") - cache_read).max(0),
+            output: read("output_tokens"),
+            cache_read,
+            cache_write: read("cache_write_input_tokens"),
+        })
+    });
+    let status = text("status");
+    let mut notes: Vec<String> = Vec::new();
+    if usage.is_none() {
+        notes.push(format!(
+            "Codex reported no usage for this model request (status {})",
+            if status.is_empty() { "unstated" } else { status }
+        ));
+    }
+    match text("kind") {
+        "" | "sampling" => {}
+        kind => notes.push(format!("Codex {kind}")),
+    }
+    Some(Observed {
+        tool: "codex".to_string(),
+        id,
+        model: text("model").to_string(),
+        attempt,
+        subagent: match (text("agent_type"), text("agent_id")) {
+            (kind, _) if !kind.is_empty() => kind.to_string(),
+            (_, id) if !id.is_empty() => id.to_string(),
+            _ => String::new(),
+        },
+        usage,
+        note: notes.join("; "),
+    })
 }
 
 /// The round's dearest per-token rate applied to `tokens`, in micro-USD: an upper bound whatever
@@ -265,20 +408,17 @@ pub fn settle_observed(
             .usage
             .as_ref()
             .map_or("unknown".to_string(), |usage| usage.total().to_string());
+        let call_id = call.call_id();
         let event = Event {
-            event_id: format!("claude:{}:{figure}", call.message_id),
-            call_id: format!("claude:{}", call.message_id),
+            event_id: format!("{call_id}:{figure}"),
+            call_id,
             run: binding.run.clone(),
             model: call.model.clone(),
             session: binding.pool.clone(),
-            attempt: 1,
+            attempt: call.attempt.max(1),
             usage: call.usage.clone(),
             usage_unknown: call.usage.is_none(),
-            note: if call.usage.is_none() {
-                "Claude Code transcript carried no usage for this message".to_string()
-            } else {
-                String::new()
-            },
+            note: call.ledger_note(),
             ..Event::default()
         };
         let outcome = ledger::observe(&binding.round, &event, hold, moment)?;
@@ -300,6 +440,22 @@ pub fn settle_observed(
         pass.released = release_turns(binding, moment)?;
     }
     Ok(pass)
+}
+
+/// Settle one call a hook event reported (Codex's `PostModelRequest`). Idempotent by the call's own
+/// id: the same event delivered twice writes nothing.
+pub fn settle_call(binding: &Binding, call: &Observed, moment: Option<Moment>) -> Result<Pass> {
+    let pricing = ledger::load_pricing(&binding.round)?;
+    settle_observed(binding, std::slice::from_ref(call), &pricing, false, moment)
+}
+
+/// End of a turn for a tool that settles each call as it happens: release the session's turn holds.
+/// There is nothing left to read — every call of the turn is already in the ledger.
+pub fn end_turn(binding: &Binding, moment: Option<Moment>) -> Result<Pass> {
+    Ok(Pass {
+        released: release_turns(binding, moment)?,
+        ..Pass::default()
+    })
 }
 
 /// Release the session's turn holds still reserved.

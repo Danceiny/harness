@@ -6,6 +6,8 @@
 //! **Non-universal** org skill bodies live in org pack git (managed by harness, not this repo).
 //! See `docs/data-organization.md`.
 
+use std::collections::BTreeMap;
+
 pub const POLICY_DEFAULT: &str = include_str!("../data/policy.default.toml");
 pub const CONTRACT: &str = include_str!("../data/contract.md");
 pub const SKILL: &str = include_str!("../data/skill/SKILL.md");
@@ -142,6 +144,28 @@ pub const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../data/templates/task-recall-bridge.md"),
     ),
 ];
+
+/// What stands between `---` lines at the top of a page, and the page without it.
+pub fn front_matter(text: &str) -> (BTreeMap<String, String>, String) {
+    let mut meta = BTreeMap::new();
+    if let Some(rest) = text.strip_prefix("---\n") {
+        if let Some((head, tail)) = rest.split_once("\n---") {
+            for line in head.lines() {
+                if let Some((key, value)) = line.split_once(':') {
+                    meta.insert(
+                        key.trim().to_string(),
+                        value
+                            .trim()
+                            .trim_matches(|c| c == '"' || c == '\'')
+                            .to_string(),
+                    );
+                }
+            }
+            return (meta, tail.trim_start_matches('\n').to_string());
+        }
+    }
+    (meta, text.to_string())
+}
 
 /// A playbook or template by name, without its extension: `harness playbook call-chain`.
 pub fn lookup(table: &[(&'static str, &'static str)], name: &str) -> Option<&'static str> {

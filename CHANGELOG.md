@@ -10,16 +10,28 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A requirement page for verifiable environments in OTA and IM (Refs #316).** H8 lists what makes those two kinds of product hard to verify (a supplier oracle, live data, an irreversible order, ten services in a lane, multi-party devices, old clients, external push, scale) and answers each with a dimension of the environment, a bridged system and a proof that the run reached its target. It proposes providers as executables speaking a versioned JSON protocol, isolation per task and optimistic validation instead of locks (developers on other machines never see a local lock), and the fingerprint sealed on the record. Only the page; nothing of the target is built (→ [H8](docs/requirements/H8-verifiable-environments.md)).
+- **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
+  groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
+  (`integrate-symlink-tracked`, `doctor-broken-cli-not-wired`, `brief-closing-line-room`, `zcode-process-hook-argv`,
+  `hooks-unadopted-directory-quiet`, `triage-task-needs-its-task` in exploration, `doctor-disabled-hooks-not-wired`
+  held out), each verified base-fails / fix-passes through `harness rsi seeds --verify`. The three screened out carry
+  their reason in `rsi/gaps.json`. The holdout split now holds a problem of its own, not only a variant of an
+  exploration seed, so a verifier's rotation can swap the hidden seed; a holdout **variant** still needs an
+  exploration seed for its problem. `harness rsi seeds --report` states the sample size in problems and how many
+  held-out problems are independent of exploration (→ [replay seeds](rsi/README.md)).
 - **An Android app, as a preview built from source.** `apps/android` shows on your phone what the desktop app shows, and
   approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
   Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in
   an emulator only, not on a phone (→ [Android app](docs/android.md)).
-- **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
+- **A Claude Code or Codex session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
   and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
-  it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
-  Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
-  against recorded transcript fixtures, not a live session; Codex is not read yet
-  (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
+  it — and each model call is settled with its model and tokens, read from the transcript Claude Code writes, or from
+  Codex's `PostModelRequest` hook as each request ends (a seventh hook, wired by `harness integrate codex`). A task
+  agent's calls go to the round of the session that spawned it, marked with the agent that made them: counted once,
+  never twice with its parent's. Usage that cannot be read is settled as unknown, never zero; the same usage seen
+  twice is charged once. Tested against fixtures in the shape each tool records, not a live session
+  (→ [metering an agent session](docs/economics.md#metering-an-agent-session-into-a-round)).
 - **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
   hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
   keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
@@ -58,9 +70,12 @@ All notable changes to this project are recorded here. The format follows
   longer gets an unverified push through (→ [a push to a protected branch](docs/authorization.md#a-push-to-a-protected-branch)).
   **If you relied on it:** switch the check off, and the question with it, with
   `disable = ["shared-change.protected-push"]`.
-- **Pass a lesson on.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
+- **Pass on what one engineer knows.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
   them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
-  mistake came back there, and `harness lesson withdraw` takes it back (→ [concepts](docs/concepts.md#passing-a-lesson-on)).
+  mistake came back there, and `harness lesson withdraw` takes it back. `harness memory share`,
+  `shared` and `withdraw` do the same for memories, and say when a copy is out of date. `harness playbook add` keeps a
+  playbook of your own beside those that ship, and `harness playbook share` passes it on and counts how often it is opened
+  (→ [concepts](docs/concepts.md#passing-on-what-you-know)).
 - **Boundaries are declared with help and cannot be dropped quietly (#186).** `harness bootstrap --boundaries` drafts who
   owns what from your CODEOWNERS file, and a check for the architecture tool you already use. A project check with
   `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before
@@ -72,9 +87,36 @@ All notable changes to this project are recorded here. The format follows
   a graph, and `harness chain --from <file.py>:<function>` drafts it from Python code. **If your project declares
   `[core]`:** this applies from the next task; `[dod] disable = ["chain"]` turns it off
   (→ [configuration](docs/configuration.md)).
+- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
+  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
+  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
+  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
+  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
+  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
+- **What one engineer knows reaches other machines.** `harness exchange join <repository>` joins a private git repository
+  you share; then `--to @bob` passes a lesson, memory or playbook on to bob's machine, and `harness exchange sync` on
+  each side hands over, updates, takes back and reports what came of it (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
+  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
+  `harness self vouch` lets the others have it, and taking it back tells them
+  (→ [updates](docs/updates.md#one-machine-first)).
+- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
+  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
+  for; `harness skill accept` installs exactly that, and a change waits for a new yes
+  (→ [concepts](docs/concepts.md#on-another-machine)).
 
 ### Changed
 
+- **A worker record says where its evidence lives, so a move does not read as a loss (#29, ORG-02).** Each evidence id in
+  the record now carries the evidence store it was found in (`evidence_store`: the machine's own name, the engineer home's
+  name and a digest of the store's path), written only when harness looked in that store itself. `harness worker check`
+  reports one of three states for every deliverable and every execution — **proved here** (the evidence resolves in this
+  machine's store), **proved elsewhere** (the record names a store this machine cannot read, and says which), **not
+  proved** (nothing at all, or recorded in this store and gone) — and prints all of them, so nothing reads as proved by
+  saying nothing. Continuing a worker on a second machine keeps the owner, budget, deliverables, open items and evidence
+  pointers; a store this machine cannot read is never called missing and never called proof. What a store id cannot
+  prove: a machine says its own name, so it points at where to look, nothing more
+  (→ [continuing on another machine](docs/worker-record.md#continuing-on-another-machine)).
 - **Another organization's peer mail stays out (#29, ORG-02).** A worker no longer sends an ask to, reads, replies to or
   is briefed with the peer mail of a worker in another organization: `harness ask send --channel engineer` to one is
   refused (exit 4, the ask stays a draft), mail another organization left in the mailbox is not listed, `harness brief`
@@ -91,6 +133,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **The benchmark case no longer names internal identifiers.** An interface number, a schema pair, a hotel count, the exact dates, an internal package path in a test, a vendor name in the identifier rule's word list and a real interface number in its tests and the expression playbook are replaced with neutral ones. The rule behaves the same. The repository's history still holds the old text.
+- **`harness worker show` reads back the open items it prints (#29).** A task in no layer made the text view exit 1 with
+  ``missing field `layer` ``: the view is serialized and read again to print it, and the fields that are left out
+  when empty (`layer`, `blocked`) had no default. `--json` was unaffected.
 - **`harness rsi reverify` no longer hangs on a commit dated after the clock (#32).** It fed `tar` the base and
   candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
   dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now
@@ -100,13 +146,19 @@ All notable changes to this project are recorded here. The format follows
   worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was
   lost, and the lane ran the agent once more on the same task: a second paid run. harness no longer takes that
   lock for any git command it only reads with. Agents' own commits in your checkout can no longer fail on it either.
+- **A lane that ends while you are looking at it is no longer reported as interrupted.** `harness lane list`, and
+  the front session's hooks that report lanes, read a lane's record and then looked for its process. A lane writes
+  down how it ended just before its process goes, so one that ended between the two read as `interrupted — its
+  process is gone`, and what it had recorded — `not done` with what the Definition of Done still lacked, or `done` —
+  was thrown away. The record is now read once more before that one answer stands; every other answer comes from the
+  record alone, as before. A lane whose process really left without a word is still `interrupted`.
 - **A blind seed bundle no longer hands out an answer as a diff (#16).** `harness rsi seeds --blind` bundled a task
   whose starting commit is another bundled task's fix, so diffing the two starting trees gave that fix away. It now
   holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the
   bundle's manifest too. The ZCode replay seed's hidden acceptance had been edited to follow main and failed on its
   own fix; it checks the wiring again, and `--verify` is 4 of 4.
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
-  catalog is 13 seeds in 12 problem groups: ten more candidates were screened from this repository's merged history
+  catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
   the human's to give. Each acceptance is classified in its reference as measuring behaviour (an exit code, a file's
   bytes, the ids or shape of what was written) or its environment (a sentence, a budget, a path); eight measure
@@ -237,6 +289,21 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **A reverification verdict now has to be backed by runs the verifier kept (Refs #19 #21).** The adoption gate
+  used to trust two strings in a file: anyone who could write `<dir>/reverify/report.json` could name themselves
+  the verifier and write `accept`. `harness rsi reverify` now declares the candidate binding on every recorded
+  point run (`rsi.candidate`, `rsi.base_sha`, `rsi.candidate_sha`, `rsi.diff_sha256`, `rsi.fold`, `rsi.arm`,
+  `rsi.point`) and carries the fold's inventory in `coverage.points`. `harness rsi adopt` reads the verdict back
+  against those records in the **verifier's own** engineer home — found through the machine's roster, never through
+  a path the report names — and refuses unless every point the spec names was measured on both arms of every
+  repeat by an intact record the verifier made about this candidate, whose exit code matches the outcome the
+  report prints and whose outcomes add up to the gain it claims. A hand-written accept, a report with invented
+  evidence ids, a half-measured fold and a report lifted from another candidate are each refused by name. This is
+  a bar, not a trust anchor: whoever can write the verifier's home can still record whatever they like there, and
+  reverification and adoption now have to run on one machine. **If you relied on it:** reports written by hand no
+  longer pass; produce them with `harness rsi reverify`, and give the verifier an engineer of their own on the
+  machine (`harness engineer add <name>`)
+  (→ [what holds the report up](docs/rsi-adapter.md#what-holds-the-report-up)).
 - **An RSI source candidate reaches an owner decision only behind an independent verifier (Refs #21 #19).**
   `harness rsi adopt <dir>` used to file the owner-decision ask for a source candidate on its own validation alone.
   It now refuses unless a reverification report accepts exactly that candidate: same `base_sha`, `candidate_sha` and

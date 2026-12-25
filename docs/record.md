@@ -22,7 +22,7 @@ authority list). The line carries:
 | `messages` | Human messages attributed to the task: `total`, `decision`, `feedback` (from the inbox) |
 | `auth` | Authorization requests filed for the task: `requests`, `approvals`, `denials` |
 | `layer`, `areas` | The layer the task stated, and the areas it changed files in (`[[owners.area]]`); left out when there is none |
-| `harness`, `knows` | The harness version, and how many lessons and memories the engineer held at the close |
+| `harness`, `knows` | The harness version, and how many lessons, memories and playbooks the engineer held at the close |
 
 The journal is append-only and the line is never rewritten. Old journals without closure lines
 still work: `harness record` derives a closure for each `task.state` done line from the records
@@ -74,7 +74,7 @@ area and have nothing on record in another.
 - "Without a correction" means that nobody gave feedback, corrected twice, sent a claim back or finished it by hand.
   Work nobody looked at also counts, so read it next to the reviews.
 - Tasks closed before this version show without a layer or an area, under their project.
-- An engineer of another organization is not read, and neither is another machine.
+- An engineer of another organization is not read, and neither is the record of another machine.
 
 ## What it does not do
 

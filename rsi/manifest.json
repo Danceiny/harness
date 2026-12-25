@@ -13,11 +13,18 @@
     "git-read-leaves-the-index-alone",
     "disk-watermark-and-existing-cargo",
     "engineer-approval-survives-the-project",
-    "core-change-owes-its-call-chain"
+    "core-change-owes-its-call-chain",
+    "integrate-symlink-tracked",
+    "doctor-broken-cli-not-wired",
+    "brief-closing-line-room",
+    "zcode-process-hook-argv",
+    "hooks-unadopted-directory-quiet",
+    "triage-task-needs-its-task"
   ],
   "filter": [],
   "holdout": [
-    "brief-resume-budget-fits-levels"
+    "brief-resume-budget-fits-levels",
+    "doctor-disabled-hooks-not-wired"
   ],
   "groups": [
     {
@@ -115,6 +122,48 @@
       "seeds": [
         "core-change-owes-its-call-chain"
       ],
+      "variants": false
+    },
+    {
+      "id": "integrate-symlink-write",
+      "problem": "integrate-rewrites-a-tracked-file-through-a-symlink",
+      "seeds": ["integrate-symlink-tracked"],
+      "variants": false
+    },
+    {
+      "id": "doctor-broken-cli",
+      "problem": "doctor-reports-an-unusable-cli-as-wired-in",
+      "seeds": ["doctor-broken-cli-not-wired"],
+      "variants": false
+    },
+    {
+      "id": "doctor-disabled-hooks",
+      "problem": "doctor-reports-silenced-hooks-as-wired-in",
+      "seeds": ["doctor-disabled-hooks-not-wired"],
+      "variants": false
+    },
+    {
+      "id": "brief-closing-line-room",
+      "problem": "brief-drops-its-closing-line-before-an-optional-line",
+      "seeds": ["brief-closing-line-room"],
+      "variants": false
+    },
+    {
+      "id": "zcode-process-hook-argv",
+      "problem": "process-hook-command-holds-a-whole-shell-line",
+      "seeds": ["zcode-process-hook-argv"],
+      "variants": false
+    },
+    {
+      "id": "hooks-unadopted-directory",
+      "problem": "hooks-inject-another-checkouts-work-into-an-unadopted-directory",
+      "seeds": ["hooks-unadopted-directory-quiet"],
+      "variants": false
+    },
+    {
+      "id": "triage-task-link",
+      "problem": "a-message-is-filed-as-work-with-no-work-behind-it",
+      "seeds": ["triage-task-needs-its-task"],
       "variants": false
     }
   ]

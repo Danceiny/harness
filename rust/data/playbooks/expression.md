@@ -50,9 +50,9 @@ Lead with the conclusion, then two to five key points, then the evidence, in the
 
 In replies, progress updates and table cells, lead with what the reader recognizes.
 Keep IDs needed for lookup or verification right beside the name, for example
-酒店报价接口（`/giftToken`，**`1000373`**） or Fix duplicate bookings (PR #42).
+房型报价接口（`/quote`，**`7004218`**） or Fix duplicate bookings (PR #42).
 Omit irrelevant internal IDs. Check the mapping against the source. If unavailable,
-say 接口名称未核实（`1000373`）. Preserve literal code, logs and requested raw data.
+say 接口名称未核实（`7004218`）. Preserve literal code, logs and requested raw data.
 
 Hide the identifiers and read the text again. Can the reader tell what changed,
 what was tested, and what needs approval? Use the task title, check label or command,

@@ -28,6 +28,7 @@ pub fn at_close(project: &Project, task: &Task) -> Vec<(&'static str, Value)> {
     let knows = serde_json::json!({
         "lessons": crate::memory::lessons(None, true).len(),
         "memories": crate::memory::memories(None, "").len(),
+        "playbooks": crate::methods::pages_in(&paths::home()).len(),
     });
     let mut said = vec![("harness", Value::String(crate::VERSION.to_string())), ("knows", knows)];
     if !task.layer.is_empty() {

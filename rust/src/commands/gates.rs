@@ -1973,7 +1973,9 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
                 .expect("audience() only returns known names");
             Some(audience.budget)
         };
-        let problems = crate::report::lint(&text, None, budget)?;
+        let mut problems = crate::report::lint(&text, None, budget)?;
+        let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
+        problems.extend(crate::hypotheses::problem(&text, task.as_ref()));
         if !problems.is_empty() {
             for problem in problems {
                 say(&format!("- {}", problem));
@@ -3259,6 +3261,28 @@ pub fn cmd_self(args: &Args) -> Result<i32> {
         }
         ("rollback", Some(install)) => {
             crate::update::rollback(install, &mut say)?;
+            // Whoever waits for this engineer should not go on to what was just taken off here.
+            if let Some(line) = crate::exchange::unvouch(Some(crate::VERSION))? {
+                say(&line);
+            }
+            Ok(EXIT_OK)
+        }
+        ("trial", _) => {
+            say(&crate::trial::page()?);
+            Ok(EXIT_OK)
+        }
+        ("vouch", _) if args.flag("withdraw") => {
+            match crate::exchange::unvouch(None)? {
+                Some(line) => say(&line),
+                None => bail!("you vouch for no release"),
+            }
+            Ok(EXIT_OK)
+        }
+        ("vouch", _) => {
+            let by = super::work::human_word(args)?;
+            for line in crate::trial::vouch(installed.as_ref().is_some_and(crate::update::Install::is_release), &by)? {
+                say(&line);
+            }
             Ok(EXIT_OK)
         }
         ("rollback", None) => {
@@ -5596,20 +5620,26 @@ mod command_tests {
         let manifest: Value =
             serde_json::from_str(&fs::read_to_string(sample_dir.join("manifest.json")).unwrap())
                 .unwrap();
-        let accept = json!({
-            "schema": crate::rsi_reverify::REPORT_SCHEMA,
-            "candidate": "cand_sample_v1",
-            "parties": {"author": "example", "verifier": "owl"},
-            "base_sha": manifest["source"]["base_sha"],
-            "candidate_sha": manifest["source"]["candidate_sha"],
-            "diff_sha256": manifest["source"]["diff_sha256"],
-            "fold": "fold-a",
-            "repeats": 2,
-            "min_gain": 1.0,
-            "quality": {"mean_delta": 4.0, "min_gain": 1.0},
-            "rollback": {"restored": true, "problem": ""},
-            "verdict": {"decision": "accept", "reasons": ["gain 4.00 >= 1.00"], "evidence": ["E-1"]}
-        });
+        let binding = crate::rsi_reverify::Binding {
+            candidate_id: "cand_sample_v1".to_string(),
+            base_sha: manifest["source"]["base_sha"].as_str().unwrap().to_string(),
+            candidate_sha: manifest["source"]["candidate_sha"].as_str().unwrap().to_string(),
+            diff_sha256: manifest["source"]["diff_sha256"].as_str().unwrap().to_string(),
+            fold: "fold-a".to_string(),
+        };
+        // The verifier's runs are real: engineer `owl` keeps one record per point per arm per
+        // repeat in their own store, which is what the adoption gate reads the verdict against.
+        let candidate_repo_for_runs = candidate_repo.clone();
+        let accept = crate::rsi_reverify::backed_report(
+            &mut sandbox.home,
+            &candidate_repo_for_runs,
+            "owl",
+            "example",
+            &binding,
+            &[("prints-fixed", "check"), ("keeps-the-gate", "check")],
+            2,
+            1.0,
+        );
         let report_path = sample_dir.join("reverify").join("report.json");
         fs::create_dir_all(report_path.parent().unwrap()).unwrap();
         fs::write(&report_path, serde_json::to_string_pretty(&accept).unwrap()).unwrap();
@@ -5618,6 +5648,7 @@ mod command_tests {
             .ends_with("rsi adopt", EXIT_NOT_DONE)
             .says("adopted prep for cand_sample_v1")
             .says("independent reverification")
+            .says("evidence backing: 8 kept run(s)")
             .says("owner decision still required — harness did not write the base branch and did not merge");
         assert_eq!(util::git_head(&candidate_repo), main_sample_before, "adopt did not write main");
         assert_ne!(

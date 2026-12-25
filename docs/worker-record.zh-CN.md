@@ -12,9 +12,9 @@
 |---|---|---|
 | 负责人、组织 | `worker.json` | `id`、`org`、`owner`、`engineer`——永不因切换工具而改变 |
 | 预算余额 | 轮次账本（`rounds/<id>/`、`harness economics reconcile`） | `round`——只存 id；`worker show` 从账本读取余额 |
-| 交付物 | `worker.json` + 磁盘上的文件 | `deliverables`：路径、SHA-256、大小、证据、**交付键**、修订版本 |
+| 交付物 | `worker.json` + 磁盘上的文件 | `deliverables`：路径、SHA-256、大小、证据、该证据所在的**证据库**、**交付键**、修订版本 |
 | 未完成项 | 任务记录（`tasks/<id>/task.json`、`asks.json`、`HANDOFF.md`） | 不存——`worker show` 从同一主目录读取 |
-| 历史与证据 | `worker.json` 的 `executions` + 证据库 | 每一步：`seq`、`at`、`tool`、`version`、`model`、`task`、`session`、`evidence`、`authority`、`what` |
+| 历史与证据 | `worker.json` 的 `executions` + 证据库 | 每一步：`seq`、`at`、`tool`、`version`、`model`、`task`、`session`、`evidence`、`evidence_store`、`authority`、`what` |
 | 权限 | `engineer.toml`、`policy.toml`——属于人 | 每次执行的摘要（`authority`），由 `worker check` 检查；`worker` 永不编辑它们 |
 
 为什么是指向而不是复制：预算或完成标准的第二份副本就是第二个事实来源。授权内核从不读取 `worker.json`，所以写入记录的任何内容——无论是切换工具还是 Agent 写的——都不能扩大权限。每次执行保存 `engineer.toml` + `policy.toml` 的摘要；切换工具记录相同摘要，而之后的人工编辑会被 `harness worker check` 报告，直到下一次 `harness worker use` 重新建立基线。
@@ -34,7 +34,7 @@
 
 可选：`round`（账本轮次）、`current`（最新的工具与版本）、`deliverables`、`migrated_from`（迁移记录来自的旧 Engineer 数据）。未知键保留。
 
-一次执行是 `{seq, at, tool, version, model?, task?, session?, evidence?, authority, what?}`。`version` 必须是真实版本：不用 `--version` 记录的步骤存为 `"unknown"`，`harness worker check` 会报告它。交付物是 `{id, at, path, root?, sha256, bytes, task?, evidence?, delivery, note?, versions[]}`；`versions` 中每一项是一个修订 `{revision, at, sha256, bytes, evidence?, execution, note?}`。
+一次执行是 `{seq, at, tool, version, model?, task?, session?, evidence?, evidence_store?, authority, what?}`。`version` 必须是真实版本：不用 `--version` 记录的步骤存为 `"unknown"`，`harness worker check` 会报告它。交付物是 `{id, at, path, root?, sha256, bytes, task?, evidence?, evidence_store?, delivery, note?, versions[]}`；`versions` 中每一项是一个修订 `{revision, at, sha256, bytes, evidence?, evidence_store?, execution, note?}`。`evidence_store` 说明它旁边那个证据 id 是在哪个证据库里找到的——见[在另一台机器上继续](#在另一台机器上继续)。
 
 ## 命令
 
@@ -54,7 +54,39 @@ harness worker migrate --org harness-rd                 # old Engineer data → 
   - 内容变化——同一交付物的**新修订**，交付键不变；
   - 同一键下的第二个文件——同键的第二个交付物。
   一个交付键就是轮次账本里的一行，无论消耗了多少次执行、文件和修订，都只计费一次。worker 记录了 `round` 时，同一条命令把这个键在该轮次标为**有效交付**（`rounds/<id>/effective.jsonl`，即 `harness economics reconcile` 计数的地方），只标一次：再次交付，或用 `harness economics round --id <id> --effective <key>` 再标，都不写任何东西。记录的轮次不存在时，交付在两边都写入之前被拒绝，因此不会出现记录里记了、账本里没记的交付。没有轮次的 worker 只记记录，并说明账本未标记。
-- `worker check` 校验 schema、id、执行顺序与版本、权限摘要、磁盘上的交付物（SHA-256）、本主目录证据库中的证据 id，以及轮次预算（`over_budget` 算问题）。缺失的轮次或缺失的交付物算问题，绝不猜一个值。
+- `worker check` 校验 schema、id、执行顺序与版本、权限摘要、磁盘上的交付物（SHA-256）、本主目录证据库中的证据 id，以及轮次预算（`over_budget` 算问题）。缺失的轮次或缺失的交付物算问题，绝不猜一个值。它还会说明每个交付物与每次执行的证明处在什么状态——在此已证、在别处已证、未证——见[在另一台机器上继续](#在另一台机器上继续)。
+
+## 在另一台机器上继续
+
+一个 worker 可以换个地方继续——另一台机器、一个容器、第二个工作台。随之移动的是工程师主目录：`worker.json`、任务记录、轮次账本。常常不随之移动的是证据库：它很大，留在当初跑这些命令的地方。因此记录里每个证据 id 旁边都写上**它是在哪个证据库里找到的**：
+
+| 字段 | 位置 | 是什么 |
+|---|---|---|
+| `evidence_store` | 每次执行、每个交付物、每个修订 | `<机器>:<工程师主目录>:<摘要>`——机器自报的名字、工程师主目录名，以及该证据库路径 SHA-256 的前 8 位十六进制 |
+
+只有当 harness 自己在那个库里查过、并且 id 确实在其中时才写；任何东西都查不到的 id 记录时不带库，`harness worker use` 与 `harness worker deliver` 会当场说明。同一台机器上的两个主目录是两个库（摘要不同），而且任何主目录路径都不会写进记录。
+
+**它不能证明什么。** 机器自报其名，而记录的副本保留的是写下它的那台机器的名字。证据库 id 说的是*去哪里找*——不说明那里一定有东西，不说明是谁放的，也不说明它没有被改动。它是指针，不是收据。能够核对的东西在别处：交付物自己的 `sha256`（`harness worker check` 会与磁盘上的文件比对）和证据库的印章链——而且两者都只能在读得到它们的机器上核对。
+
+`harness worker check` 为每个交付物、以及每次指名了证据的执行报告三种状态之一。每一行都打印出来，所以不会有任何东西靠沉默被读成"已证"：
+
+| 状态 | 什么时候 | 算问题吗？ |
+|---|---|---|
+| `proved_here` | 证据 id 在本机的证据库中可解析 | 否 |
+| `proved_elsewhere` | 不在本机，而记录指名了另一个证据库——那一行会说是哪一个 | 否：本机读不到那个库，记录本身没有任何错 |
+| `not_proved` | 根本没记证据；或者它是在**本机这个**库里记录的而现在不在那里了；或者记录没有指名任何库，因而无法与"从未留下过证据"区分 | 第一种否（与以前一样）；后两种是 |
+
+退出码仍是 `worker check` 一贯的那套：记录无问题时 0，有问题时列出问题并返回 2。证明在别处不是记录的失败，所以要求证明**就在本机**的门禁应当读 `harness worker check --json` 的 `proof[].state`（其中还带有本机自己的 `store`），而不是读退出码。
+
+磁盘上的事实胜过记录的声称。事后搬过来的证据——`harness task export` 与 `harness task import`，或者把库复制一份——无论记录指名的是哪个库，都读作"在此已证"。而在第二台机器上记录的步骤会指名那台机器的库，所以一份记录可以同时持有两地的证明，并说清哪个是哪个。
+
+```sh
+# 第一台机器：当初跑出这些证据的地方
+harness worker check --json              # proof[].state → "proved_here"
+# 第二台机器：主目录复制过来了，证据库留在原处
+harness worker check                     # "0 proved here, 2 proved elsewhere, 1 not proved"
+harness worker show                      # 负责人、从一同带来的账本读出的预算、交付物、未完成项
+```
 
 ## 三条保证
 

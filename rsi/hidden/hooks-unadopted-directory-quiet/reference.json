@@ -1,0 +1,32 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "hooks-unadopted-directory-quiet",
+  "repo": "Danceiny/harness",
+  "pr": 67,
+  "group": "hooks-unadopted-directory",
+  "problem": "hooks-inject-another-checkouts-work-into-an-unadopted-directory",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "5fae32967094dc8b1d072eb71d7ae3e8c04bcc17",
+  "merge_sha": "5fae32967094dc8b1d072eb71d7ae3e8c04bcc17",
+  "fix_commits": [
+    "5fae32967094dc8b1d072eb71d7ae3e8c04bcc17"
+  ],
+  "base_tree": "9673a0b7c4b964cae82dafb78183d6b1e3821c5a",
+  "fix_tree": "e7258d09878105aefe8e7af8abe6082ddd696366",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "in the adopted checkout the session hook names the task in hand and what is still to prove",
+      "in a checkout that adopted nothing the session hook never names that task",
+      "in a checkout that adopted nothing the session hook never names what is still to prove",
+      "in a checkout that adopted nothing the session hook prints no more than one line",
+      "in a checkout that adopted nothing the stop hook lets the session end"
+    ]
+  }
+}

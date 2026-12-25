@@ -299,11 +299,13 @@ impl Default for Resources {
 #[serde(default)]
 pub struct UpdateConfig {
     pub auto: bool,
+    /// Engineers on other machines (`@ada`) who try a release first: this machine waits for their word.
+    pub after: String,
 }
 
 impl Default for UpdateConfig {
     fn default() -> Self {
-        Self { auto: true }
+        Self { auto: true, after: String::new() }
     }
 }
 
@@ -1436,21 +1438,7 @@ fn login_name() -> String {
 }
 
 fn hostname() -> String {
-    let mut buffer = [0u8; 256];
-    // SAFETY: the buffer is writable for its whole length, and gethostname terminates what it writes.
-    let code = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if code != 0 {
-        return String::new();
-    }
-    let end = buffer
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..end])
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .to_string()
+    crate::machine::host_name()
 }
 
 /// `<repo>/.harness/project.toml` of one project, with every default filled in.

@@ -1536,6 +1536,15 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
             Standing::Verified(seal) => integrity["seal"] = json!(seal),
             Standing::Altered(wrong) => integrity["problems"] = json!(wrong),
             Standing::Unverified => {}
+            Standing::Omitted => {
+                if let Some(omitted) = &meta.log_omitted {
+                    integrity["log_omitted"] = json!({
+                        "sha256": omitted.sha256,
+                        "size": omitted.size,
+                        "reason": omitted.reason,
+                    });
+                }
+            }
         }
         say_json(
             snapshot::EVIDENCE,
@@ -1618,6 +1627,15 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     match &standing {
         Standing::Verified(seal) => say(&format!("unchanged since it was recorded; seal: {seal}")),
         Standing::Unverified => say("not verified: recorded before harness kept digests"),
+        Standing::Omitted => match &meta.log_omitted {
+            Some(omitted) => say(&format!(
+                "raw output not carried ({}): log sha256 {} ({} byte(s)) — omitted, not verified",
+                if omitted.reason.is_empty() { "bundle exported without logs" } else { &omitted.reason },
+                omitted.sha256,
+                omitted.size
+            )),
+            None => say("raw output not carried: omitted, not verified"),
+        },
         Standing::Altered(_) => {}
     }
     let directory = meta
@@ -1627,6 +1645,10 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     say(&format!("kept in: {}", directory));
     let log = Path::new(&directory).join("output.log");
     say("");
+    if matches!(standing, Standing::Omitted) || !log.is_file() && meta.log_omitted.is_some() {
+        say("(the raw output is not carried with this record; only its SHA-256 and size are)");
+        return Ok(code);
+    }
     if args.flag("log") {
         match std::fs::read_to_string(&log) {
             Ok(text) => say(text.trim_end_matches('\n')),

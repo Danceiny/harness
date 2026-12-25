@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- **任务包默认不带原始日志，导出前检查敏感内容（#235）。** `harness task export` 现在先列出将带走的每个文件及大小。原始 `output.log` 默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数；导入不带日志的任务包时，记录写为「原文未附带」、不算已核对（`harness evidence show` 显示 `raw output not carried`）。写入前，导出会读取任务记录、交接、请示，以及将带走的每条证据记录（其 `meta.json` 与日志，含解码后的 base64 片段），检查常见敏感内容——中国大陆手机号、18 位身份证号、PEM 私钥、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JWT）与高熵 token——命中即拒绝（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。人在自己的终端可用 `--allow-sensitive S-…` 按编号逐项放行，放行记入任务包；Agent 会话不能做这个决定。没有新字段的旧任务包仍能导入并通过校验（→ [检查能找到与找不到什么](docs/cli.zh-CN.md#配方)）。**如果你依赖旧行为：** 默认导出不再携带 `output.log`，要像以前一样带上请加 `--with-logs`。
+
 - **桥接器编写指南，附一个达到 L3 的模板（Refs #316）。** [docs/bridge-guide.zh-CN.md](docs/bridge-guide.zh-CN.md) 带企业团队走完全程：把系统映射到模型、如实读取、不加锁的写入、带防护令牌的认领、任何进程都能执行的撤销、用对拒绝错误码，直到发布清单并在 CI 里验收桥接器。模板 `examples/testbed-config-centre` 是一个用 POSIX sh 写的配置中心桥接器，只通过五个待替换的函数访问系统；有测试对它运行一致性测试套件。
 - **测试环境提供方协议成文（Refs #316）。** [docs/testbed-protocol.zh-CN.md](docs/testbed-protocol.zh-CN.md) 是企业编写自己桥接器所依据的契约：传输、清单、每个字段、各个操作、事实与版本号、不加锁的并发、封闭的错误码列表、安全和版本规则。JSON Schema 编进了二进制（`harness testbed schema request|response|manifest`），并有测试把它和代码对齐。请求现在带 `id` 和 `actor`，拒绝带 `code`，清单带 `protocol`。违反规则的响应会被 harness 拒收；一致性测试套件的 L1 现在还检查：未知操作和协议 2 以 `unsupported` 拒绝，不认识的字段被忽略。
 - **k8s 泳道桥接器（Refs #316）。** `harness testbed serve k8s-lane` 是以 Kubernetes 命名空间为泳道的提供方（`harness.dev/lane`、`harness.dev/task`）：它读的是从任务泳道发出的请求实际打到哪里——泳道里的 Deployment，没有就是基线的——发布没完成的会单独标出；写入只通过先测 `resourceVersion` 的 JSON Patch，由 API Server 在任意机器上的写入方之间裁决。`bound = "task"` 现在绑定工作区里任务改过的每个仓库，接受七位及以上的缩写提交，未提交的改动永远对不上。清单的 `command` 可以带参数，其中的 `harness` 就是调用它的那个二进制。只对集群快照文件（`--cluster`）跑过，没有接过真实集群。

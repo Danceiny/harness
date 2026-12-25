@@ -209,7 +209,7 @@ task detach	--session
 task due	--task -t
 task edit	--from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
-task export	--out
+task export	--allow-sensitive --out --with-logs
 task focus	--from
 task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to

@@ -832,9 +832,13 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "task export",
-            "Write one task as a portable bundle (schema harness.task.bundle/v1): task record, handoff, asks and the evidence records it references, each file bound by SHA-256. Does not carry leases, auth grants, the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy.",
+            "Write one task as a portable bundle (schema harness.task.bundle/v1): task record, handoff, asks and the evidence records it references, each file bound by SHA-256. Lists the files it will carry with their sizes first; refuses on sensitive content (phone numbers, ID numbers, keys, high-entropy tokens) unless a person allows each finding by id. Raw logs are not carried unless --with-logs is given: every record still carries its command, exit code, commit, log SHA-256 and size, and an import marks it omitted, not verified. Does not carry leases, auth grants, the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy.",
             false,
-            vec![opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE")],
+            vec![
+                opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE"),
+                flag("with_logs", "carry each evidence record's raw output.log in the bundle (default: not carried; its SHA-256 and size still are)"),
+                append("allow_sensitive", "S-…", "a person's allowance for one sensitive finding by id (repeatable; recorded in the bundle)"),
+            ],
             vec![text("task", "task id or a unique part of it")],
         );
         entry(

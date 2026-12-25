@@ -80,8 +80,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task depth` | Verify one task `light`, `full` or `deep`, whatever the project's risk levels say; `auto` goes back. Verifying less needs the human's message: `--from M-n` |
 | `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
-| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
-| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content |
+| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Lists every file it will carry with its size first; refuses on common sensitive content and names where it is, never the value; a person allows each finding by id with `--allow-sensitive S-…` (recorded in the bundle). Raw logs are **not** carried unless `--with-logs` is given: each record still carries its command, exit code, commit and the log's SHA-256 and size. Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
+| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content. A record whose log the bundle did not carry is written as omitted, not verified: `harness evidence show` says `raw output not carried` |
 | `harness dod list` | What done means for the task |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
@@ -318,6 +318,7 @@ harness done --summary "Export endpoint is limited to 60 requests a minute per a
 
 ```sh
 harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task export T-payments-20260301-add-retry --out retry.task.json --with-logs   # carry raw output too
 harness task import retry.task.json                 # into this engineer's home, root re-pointed here
 harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
 ```
@@ -330,6 +331,32 @@ the engineer's identity and policy. Import validates the whole bundle before wri
 a tampered digest, a missing required file, an unknown schema, an existing task id, or an evidence id
 that already exists with different content; a second import of the same bundle reports the task
 exists and changes nothing.
+
+**What leaves, and what the check finds.** Before writing, `harness task export` lists every file the
+bundle would carry with its size and whether it travels. Raw logs (`output.log`) are **not** carried
+unless `--with-logs` is given: each evidence record still carries its command, exit code, commit and the
+log's SHA-256 and byte count (`log_sha256`, `log_size`, `log_included`), so the receiver can tell what ran
+and can compare a log later; a record imported without its log is marked omitted (`omitted` in
+`harness evidence show --json`, "raw output not carried"), is not treated as verified, and a check that
+needs an intact record refuses it until it is run again. `--allow-sensitive S-…` lets a person allow a
+finding by id; the allowance (engineer, channel, time, place) is written into the bundle's
+`sensitive_allowances`, and an agent session cannot make it.
+
+The check reads the task record, the handoff, the asks, every evidence record's `meta.json` as the
+bundle carries it (`label`, `command`, `under_test` and any other field) and every log (decoded base64
+runs included) for: a mainland China mobile number, an 18-digit mainland China resident ID with a
+plausible birth date, a PEM private key (`-----BEGIN … PRIVATE KEY-----`), keys with a known prefix
+(`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JSON Web Token), and a high-entropy token
+(32+ characters of letters, digits and `+ / = _ -`, mixed case with a digit, not hex, not a path, 4.5
+bits of entropy per character under 40 characters and 4.2 from 40 up). A hit refuses the export (exit 1)
+and names the kind, the place and a finding id, never the value.
+
+What the check does **not** find, and the reader should not assume it does: names, addresses and e-mail
+addresses; bank card numbers; phone numbers, national IDs and other identifiers outside mainland China;
+legacy 15-digit Chinese ID numbers; passwords and secrets that match no shape (a password in a sentence,
+a key split across lines); encrypted or compressed data; images and other binary artifacts; anything the
+bundle does not carry (leases, inbox, memory, the journal, artifacts, other tasks). A clean export means
+only that none of the listed shapes was seen.
 
 **Something that cannot be undone**
 

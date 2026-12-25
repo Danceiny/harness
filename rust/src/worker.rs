@@ -299,6 +299,9 @@ pub struct Seen {
     /// What differs, when the record is here and this store's chain says it is not what was
     /// recorded; empty otherwise.
     pub altered: String,
+    /// The record is here but arrived without its raw output (a bundle exported without logs):
+    /// omitted, not verified. No seal is recorded over it.
+    pub omitted: bool,
 }
 
 /// What one deliverable record did: a new deliverable, a new revision of one, or the same
@@ -646,6 +649,7 @@ fn seen_evidence(home: &Path, evidence: &str) -> Seen {
     match standing_of(&directory) {
         Standing::Verified(_) => seen.seal = crate::seal::carried_digest(&directory).unwrap_or_default(),
         Standing::Unverified => {}
+        Standing::Omitted => seen.omitted = true,
         Standing::Altered(wrong) => seen.altered = wrong.join("; "),
     }
     seen
@@ -1236,6 +1240,14 @@ fn proof_of(
                      is proof found here, not proof carried and checked"
                 ),
                 false,
+            ),
+            Standing::Omitted => proof(
+                NOT_PROVED,
+                format!(
+                    "{here} but arrived without its raw output (omitted, not verified): an omitted \
+                     record cannot stand as proof here"
+                ),
+                true,
             ),
             Standing::Altered(wrong) => proof(
                 NOT_PROVED,
@@ -1917,6 +1929,45 @@ mod tests {
         assert_eq!(altered[0].state, NOT_PROVED, "{}", altered[0].detail);
         assert!(altered[0].problem);
         assert!(altered[0].detail.contains("output.log was changed"), "{}", altered[0].detail);
+    }
+
+    /// #235: an evidence record imported from a bundle exported without logs is omitted, not
+    /// verified. It is never recorded as sealed, and it never reads as proof here.
+    #[test]
+    fn an_omitted_evidence_record_is_never_sealed_as_proof() {
+        let home = setup_home("worker-omitted-", "harness-rd");
+        let engineer = home.engineer();
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("retry.py");
+        fs::write(&file, "def retry(): return 1\n").unwrap();
+        let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
+        let mut worker = create("harness-rd", "", "", "").unwrap();
+        // An omitted record: meta.json says the log was omitted, there is no output.log, and the
+        // store's chain covers what is there.
+        let dir = engineer.join("evidence/demo/2026-12-21/E-omitted");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("meta.json"),
+            r#"{"id":"E-omitted","label":"gate","exit_code":0,"sealed":true,"log_omitted":{"sha256":"00","size":3,"reason":"bundle exported without logs"}}"#,
+        )
+        .unwrap();
+        crate::seal::add(&engineer.join("evidence/demo"), "E-omitted", "2026-12-21T10:00:00Z", &dir).unwrap();
+
+        let step = use_tool(
+            &mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-omitted", "", moment,
+        )
+        .unwrap();
+        assert!(step.seen.omitted, "the record is seen as omitted");
+        assert!(step.seen.seal.is_empty(), "an omitted record carries no seal");
+        assert!(step.seen.altered.is_empty());
+        deliver(&mut worker, &engineer, &root, &file, "T-1", "E-omitted", "run-1:cand-1", "", moment).unwrap();
+        assert!(worker.deliverables[0].evidence_seal.is_empty());
+
+        let proofs = proofs_in(&engineer, &worker);
+        assert_eq!(proofs[0].state, NOT_PROVED, "{}", proofs[0].detail);
+        assert!(proofs[0].problem, "{}", proofs[0].detail);
+        assert!(proofs[0].detail.contains("omitted, not verified"), "{}", proofs[0].detail);
     }
 
     /// A git repository at `path` whose first commit is `message`, so two of them are two

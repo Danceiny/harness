@@ -97,6 +97,7 @@ pub mod rules;
 pub mod scripts;
 pub mod seal;
 pub mod secrets;
+pub mod sensitive;
 pub mod shell;
 pub mod snapshot;
 pub mod task_recall;

@@ -111,7 +111,7 @@ Four **reward indicators** (exit 0 only when all pass; otherwise exit 2, same ba
 | Indicator | Pass when |
 |---|---|
 | `dod_ok` | `evaluate(..., run=false)` has no failing items |
-| `clock_ok` | reachable wall clock ≤ mode budget (blitz 1h, sprint 4h, standard 24h; deep/open uncapped) |
+| `clock_ok` | the task did not run past its deadline, **and** its reachable wall clock ≤ the budget for the span it was planned for (blitz 1h, sprint 4h, standard 24h; deep/open uncapped) |
 | `attention_ok` | inbox messages with `kind=decision` on this task ≤ **5** |
 | `asks_hygiene_ok` | `asks::gate_problems` is empty (no stale draft; a blocked task has a sent ask) |
 
@@ -119,7 +119,7 @@ Four **reward indicators** (exit 0 only when all pass; otherwise exit 2, same ba
 the evaluation unit the reward section above calls `R_layer`. `harness economics score --layer system`
 reads every task at that layer from the engineers on this machine — read-only, no command run — and
 holds the same four indicators for the layer as a whole: `dod_ok` when every task is `done` with no
-failing closing item, `clock_ok` when every task's reachable wall clock is inside its mode budget,
+failing closing item, `clock_ok` when every task is inside both its deadline and its span's budget,
 `attention_ok` when each task is inside its decision budget, `asks_hygiene_ok` when no task has a
 stale draft or a block nobody was asked about. A layer with no task yet does not pass. Session and
 maintenance tax stay unmetered here too.
@@ -127,10 +127,40 @@ maintenance tax stay unmetered here too.
 Reachable wall clock (coordination not double-counted):
 
 ```text
-wall_total      = now_or_closed − created
+end             = task.closed, or now while the task is open
+wall_total      = end − created
 ask_open_sum    = union of sent-ask open spans (`asks::waiting`)
 wall_reachable  = max(0, wall_total − ask_open_sum)
 ```
+
+#### Which budget, and measured when
+
+The budget's mode is read from the **whole span the task was planned for** — `deadline − started`
+(`created` when work never began) — and never from the time left in it:
+
+```text
+span            = deadline − (started or created)
+budget          = mode_wall_budget(mode_for(span))
+clock_ok        = end ≤ deadline  and  wall_reachable ≤ budget
+```
+
+Reading it from the time left compared two different things, time *spent* against the budget for the
+time *remaining*, so a three-day task scored `clock=FAIL` the moment it entered its last hour whether
+or not it was on time. The span is fixed when the task is created, which is what holds the verdict
+still while the deadline approaches. The deadline itself is the other half of the test: a task that
+ran past it fails whatever its budget, which the span alone would not catch.
+
+Everything time-shaped in a Score is measured at `end`, so a **closed task is judged at the moment it
+closed** and its score is settled — re-scoring it a year later reads exactly what it read the day it
+closed, mode included. `wall.mode` is still the urgency mode `harness clock` prints, frozen at the
+close; `wall.budget_mode` is the span's mode, the one the budget comes from, and the two answer
+different questions about the same task.
+
+**Old baselines.** A Score saved before this rule carries no `wall.clock_basis`, and its `clock_ok`
+was read off the time left. `harness economics diff` leaves `clock_ok` out of the comparison when the
+two sides disagree on the basis and says so on its own line, rather than reading a change of rule as
+a trend in the task; the other three indicators compare as they always did. Re-baseline with
+`harness economics score --json` to get it back.
 
 Ledger lines today: human attention (messages / decisions / nudges), coordination (draft/asked/answered
 + waiting seconds). **Session tax** is metered per round by the [round budget ledger](#round-budgets-reserve-settle-reconcile-a3-accounting),

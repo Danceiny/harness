@@ -186,7 +186,7 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let writer = std::thread::spawn(move || {
         // A provider that does not read its request is not an error here; what it prints decides.
-        let _ = stdin.write_all(line.as_bytes());
+        let _ = crate::util::feed(&mut stdin, line.as_bytes());
     });
     let mut stdout = child.stdout.take().expect("stdout is piped");
     let out = std::thread::spawn(move || {

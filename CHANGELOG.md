@@ -8,6 +8,15 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
+  and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
+  Putting it off needs `--why`, from the second time the human's word. It closes when a commit took its marker out, no
+  longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
+  also leaves the follow-up of a waiver that ran out after its task was closed
+  (→ [basics](docs/fundamentals.md#something-left-for-later)).
+
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
@@ -125,12 +134,6 @@ All notable changes to this project are recorded here. The format follows
 - **`harness comments scan --changed` reads only the comments a task added.** The scanner compares a whole comment with the
   code below, and `harness comments apply` no longer cuts a comment in half or deletes lines inside strings. About one
   finding in eight is still wrong, so it is off as a check until you put it in.
-- **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
-  and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
-  Putting it off needs `--why`, from the second time the human's word. It closes when a commit took its marker out, no
-  longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
-  also leaves the follow-up of a waiver that ran out after its task was closed
-  (→ [basics](docs/fundamentals.md#something-left-for-later)).
 
 ### Fixed
 

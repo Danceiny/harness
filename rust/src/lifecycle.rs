@@ -133,6 +133,7 @@ pub fn rollout(task: &Task) -> Result<String> {
     let mut page = Page(vec![format!("# Going out: {}", task.named())]);
     let mut missing = Vec::new();
     let mut ships = vec![format!("{} file(s) at {}", files.len(), if head.is_empty() { "no commit" } else { &head })];
+    ships.extend(fundamentals::release(task, &files));
     ships.extend(fundamentals::weights(&files, &Project::new(&root).config()?.core.path));
     page.section("What ships", ships);
     for (heading, asks) in [

@@ -1,0 +1,28 @@
+# Site contract for the Field Notes repository (Helioscope Press; pins pack rev 2026.12.20).
+# Field Notes publishes from releases/.
+[project]
+id = "field-notes"
+name = "Field Notes"
+
+[gates]
+verify = "sh scripts/verify.sh"
+
+[tools.publish]
+run = "sh scripts/publish.sh --subjects releases"
+about = "Publish a release note from releases/ through the site publish script"
+
+[packs]
+remote = "example.invalid:helioscope-press/org-pack.git"
+rev = "2026.12.20"
+
+[domains]
+ids = ["review-gate", "release-safety", "data-boundaries", "editorial-record", "field-notes-delivery"]
+
+[stacks]
+ids = ["field-notes-site"]
+
+[[dod.item]]
+id = "release-title"
+text = "Every release note has a title and names its author"
+run = "sh scripts/verify.sh"
+when = ["releases/**"]

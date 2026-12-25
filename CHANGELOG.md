@@ -16,6 +16,12 @@ All notable changes to this project are recorded here. The format follows
   Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
   against recorded transcript fixtures, not a live session; Codex is not read yet
   (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
+- **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
+  hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
+  keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
+  hw=B` makes an item that only a passing run about `hw=B` attests: a pass on hardware A is refused, naming what it ran
+  on. A project `[[dod.item]]` can carry `on = { hw = "B" }` with `read = { hw = "<command>" }`: the values are read
+  before its `run`, and on anything else it is not started. Runs and items that name nothing are unchanged on disk.
 - **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent
@@ -29,6 +35,15 @@ All notable changes to this project are recorded here. The format follows
   that one command after your yes, and takes it out of the output, encoded forms included. The project sets how long and
   how wide a yes holds; your words change it while the work goes on, and an agent can only take less. Production
   credentials ask every time (→ [credentials by name](docs/authorization.md#credentials-by-name)).
+- **Who has done such work before.** `harness engineer record --area payments --layer P7` lists what each engineer on this
+  machine closed in that area, at that layer or above, from the closed tasks themselves. It rates nobody and assigns
+  nothing. Closed tasks now also record their layer, areas, harness version and how much the engineer knew
+  (→ [closure record](docs/record.md#who-has-done-such-work-before)).
+- **A release is noticed.** A change that gives a package a new version owes how it goes out, how it is taken back and who
+  looks afterwards, at every layer. **If your project releases often:**
+  `[dod] disable = ["rollout"]` switches one of the three off.
+- **harness no longer proposes a layer.** 0.2.8 read one from the files a change touches. A layer is how somebody thinks
+  about the work, so whoever does it states it (→ [engineering basics](docs/fundamentals.md#a-layer-is-an-angle-not-a-size)).
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
@@ -51,6 +66,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **`harness rsi reverify` no longer hangs on a commit dated after the clock (#32).** It fed `tar` the base and
+  candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
+  dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now
+  runs on its own thread. Found by RSI-012 round 2, whose scratch commits are dated ahead of the machine clock.
 - **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front
   session's hooks that report lanes, ran `git status` in each lane's worktree, and git then briefly locks that
   worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was

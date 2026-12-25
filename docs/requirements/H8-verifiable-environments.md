@@ -332,8 +332,8 @@ A provider states the level its conformance run reached, not the level it claims
 2. **The local compose bridge, and the k8s lane bridge on a real cluster.** The k8s lane bridge exists
    (`harness testbed serve k8s-lane`): `bound = "task"` binds every repository of the workspace the task changed,
    a lane at another commit, or a service the lane leaves to the baseline, stops the run, and a lane that is not
-   the task's fails `isolate`. It has been run against a cluster snapshot file only. Done when it reaches L3 against
-   a real lane, and the compose bridge does the same for a laptop.
+   the task's fails `isolate`. It reaches L3 against a real API server with no nodes (see What was run). Done when it
+   reaches L3 against a real lane, with pods that roll out, and the compose bridge does the same for a laptop.
 3. **Parties.** Claiming a set of resources all or nothing: claiming two of three devices unclaims both. Today
    `harness testbed claim` claims one resource at a time.
 4. **Compensation driven by the item.** `act` and `compensate` exist as commands under authorization, and an open
@@ -394,8 +394,19 @@ fake provider in `rust/tests/fixtures/testbed`, it shows that:
   `resourceVersion` refused as a conflict, one claim winning with a token that only grows, and an undo over
   someone else's change refused.
 
-No real cluster, config centre, supplier sandbox, device farm or push channel has been connected: `kubectl` is
-called by the bridge but was not run here.
+On 2026-12-25 the k8s lane bridge ran through `kubectl` against a real API server: kube-apiserver,
+kube-controller-manager (deployment and replicaset controllers) and kubectl v1.38.0, etcd v3.7.5, started on one
+machine by [k8s-real.sh](../../rust/tests/fixtures/testbed/k8s-real.sh). `harness testbed conform` reached L3 on
+lanes seeded there, and left them as it found them but for the fence annotation, which only grows. That server
+refused what the snapshot had let through, and the bridge was fixed for each: a claim on a resource whose name
+cannot be in an annotation key (`device/1`), and a task id longer than the 63 characters of a label value, as a
+forked task's is, which failed even to identify. Four writers racing one `if_version`: one won, three got
+`conflict`. With the controller manager paused, `identify` read `(rolling out: …)` until it ran again. There is
+no kubelet and no scheduler, so no pod ran: its Deployments have `replicas: 0`, and the rollouts that completed
+had nothing to start. Conformance's target is written in the pod template's annotation there; written in an
+image tag on a cluster with nodes, it names an image that does not exist, and the rollout stays incomplete.
+
+No real cluster with nodes, config centre, supplier sandbox, device farm or push channel has been connected.
 
 ### What this cannot show
 

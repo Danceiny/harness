@@ -505,6 +505,26 @@ compensate = "shared-change"
 repositories the task changed, an abbreviated commit of seven or more digits counting as the commit; uncommitted
 changes are never deployed, so they never match. Every write is a JSON Patch whose first operation tests the
 object's `resourceVersion`: the API server is the arbiter, and of two writers on any machines one gets `conflict`.
+A task id longer than a label value may be (63 characters, as a forked task's is) is labelled by its digest and
+written whole in the annotation `harness.dev/task`. `prepare` and `compensate` of `code.<repo>` wait for the rollout,
+up to half the provider's `timeout_s`.
+
+To try it against a real API server without a cluster,
+[k8s-real.sh](../rust/tests/fixtures/testbed/k8s-real.sh) downloads etcd, `kube-apiserver`,
+`kube-controller-manager` and `kubectl` into a directory, starts them on this machine, seeds a baseline and two
+lanes, and writes a kubeconfig and a manifest there:
+
+```sh
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s       # prints the kubeconfig and the manifest
+cp /tmp/k8s/lane.toml .harness/providers/lane.toml
+KUBECONFIG=/tmp/k8s/kubeconfig harness testbed conform lane
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s stop
+```
+
+There is no kubelet: no pod ever runs, so its Deployments have `replicas: 0`, whose rollout the controller manager
+completes. On a cluster with nodes, `conform` sets the first service of the first lane to `conformance-target`:
+give that service its commit in the pod template's `harness.dev/commit`, so the rollout restarts an image that
+exists. Written in the image tag, it asks for an image that does not, and stays `rolling out`.
 
 ### The contract is accepted, not just read
 

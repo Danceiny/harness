@@ -310,8 +310,8 @@ run = "sh e2e/book_with_addon.sh"
    `command_on`。完成标准：`command_on` 删除，所有现有测试和 golden 用例不改一字照样通过。
 2. **本地 compose 桥接器，以及 k8s 泳道桥接器接真实集群。** k8s 泳道桥接器已经有了（`harness testbed serve k8s-lane`）：
    `bound = "task"` 绑定工作区里任务改过的每个仓库；泳道跑的是别的提交，或者某个服务泳道没部署、落到了基线，
-   运行都会被拦下；不属于本任务的泳道过不了 `isolate`。它只对集群快照文件跑过。完成标准：对真实泳道达到 L3，
-   compose 桥接器在笔记本上做到同样的事。
+   运行都会被拦下；不属于本任务的泳道过不了 `isolate`。它对一个没有节点的真实 API Server 达到了 L3（见"已经跑过什么"）。
+   完成标准：对真实泳道、有 Pod 真正发布时达到 L3，compose 桥接器在笔记本上做到同样的事。
 3. **参与方。** 一组资源要么全认领、要么全不认领：三台设备只认领到两台时，两台都退回。今天
    `harness testbed claim` 一次只认领一个资源。
 4. **由检查项驱动补偿。** `act` 和 `compensate` 已经是需要授权的命令，未撤销的副作用会挡住任务关闭；但检查项
@@ -367,7 +367,17 @@ run = "sh e2e/book_with_addon.sh"
   不运行；泳道属于别的任务时失败；桥接器达到 L3，并把快照恢复原样。它自己的测试还证明：在已经变了的
   `resourceVersion` 上写入会被当作冲突拒绝；同一资源只有一次认领成功，令牌只增不减；覆盖别人改动的撤销会被拒绝。
 
-还没有接过任何真实集群、配置中心、供应商沙箱、设备农场或推送通道：桥接器会调用 `kubectl`，但这里没有运行过。
+2026-12-25，k8s 泳道桥接器通过 `kubectl` 对一个真实 API Server 跑过：kube-apiserver、kube-controller-manager
+（只开 deployment 和 replicaset 控制器）和 kubectl 都是 v1.38.0，etcd 是 v3.7.5，由
+[k8s-real.sh](../../rust/tests/fixtures/testbed/k8s-real.sh) 在一台机器上启动。`harness testbed conform` 在其中写入的
+泳道上达到 L3，跑完后泳道恢复原样，只多了只增不减的防护注解。这个服务器拒绝了快照放过的东西，桥接器逐一修好了：
+资源名放不进注解键的认领（`device/1`）；任务 id 超过标签值的 63 个字符（派生任务的 id 就会这样），连 identify 都会失败。
+四个写入方用同一个 `if_version` 竞争：一个成功，三个得到 `conflict`。暂停 controller manager 时，`identify` 读到
+`(rolling out: …)`，直到它恢复运行。这里没有 kubelet 和调度器，没有任何 Pod 运行过：其中的 Deployment 都是
+`replicas: 0`，完成的发布并没有东西要启动。一致性测试的目标值在那里写进 Pod 模板的注解；在有节点的集群上如果写进镜像
+标签，它指向一个不存在的镜像，发布就一直完成不了。
+
+还没有接过任何有节点的真实集群、配置中心、供应商沙箱、设备农场或推送通道。
 
 ### 说明不了什么
 

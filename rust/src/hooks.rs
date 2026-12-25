@@ -2271,6 +2271,12 @@ fn stop(run: &mut Run) -> Result<()> {
         let task = &task;
         // Nothing is executed at a stop; command items pass only from receipts for this tree.
         let root = PathBuf::from(&task.root);
+        // A note the work has moved past is a remark here, never a refusal: the agent is still
+        // working, and a note per edit is noise (A5). It is a refusal only where the work is put
+        // down — `harness done`, `task pause`, `task block` (#267).
+        for remark in crate::handoff::put_down_problems(&root, task) {
+            run.say(&format!("Note: {remark}"));
+        }
         let results = tasks::evaluate(&root, task, false)?;
         let open_items = tasks::gaps(&results);
         if !open_items.is_empty() {

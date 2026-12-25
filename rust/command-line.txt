@@ -30,7 +30,7 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--environments --write
+bootstrap	--boundaries --environments --write
 brief	--mode --resume --source
 channel	
 checkpoint	--message --sync --task -m -t

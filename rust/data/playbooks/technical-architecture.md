@@ -18,7 +18,8 @@ Place every change by answering four scopes in order: domain, repository, servic
 8. **Treat data moves as entities.** Move data only when its current place is broken, not merely untidy; first answer "what breaks if it stays?". Produces: a reason to move, or no move.
 9. **Blast radius.** List every caller of each changed symbol, endpoint, table or event: all repos, jobs, reports, and live traffic from access logs (calls per day). Before calling anything "existing" or "reusable", find its production caller. Produces: caller list marked breaks / behavior change / unaffected.
 10. **Contracts.** Write the input, output and error semantics at each changed boundary; keep changes additive (new optional fields), or plan the ordered rollout of every consumer. Produces: contract delta.
-11. **Decide and record.** Choose the smallest design that passes steps 1–10; write the decision and the strongest rejected alternative, one line each, with `harness checkpoint -m`. When a premise is later disproven, delete everything built on it. Produces: design note.
+11. **Hold a boundary with a check.** A boundary that matters becomes a `[[dod.item]]` that runs the project's own architecture tool (`harness bootstrap --boundaries` drafts it). Give it `path`, `bad` and `good`, with `{path}` in `run`: it then has to fail on the violating sample and pass on the clean one before it counts. Produces: a proven rule, or none.
+12. **Decide and record.** Choose the smallest design that passes steps 1–11; write the decision and the strongest rejected alternative, one line each, with `harness checkpoint -m`. When a premise is later disproven, delete everything built on it. Produces: design note.
 
 ## Checks
 - Can I name the bounded context, the module, the running service and the single writer?

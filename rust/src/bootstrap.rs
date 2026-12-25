@@ -551,6 +551,13 @@ pub fn init(
         }
     ));
 
+    if let Some(file) = crate::boundaries::ownership_file(&project.root) {
+        done.push(format!("owners: {file} can be drafted into areas with `harness bootstrap --boundaries`"));
+    }
+    for tool in crate::boundaries::tools(&project.root) {
+        done.push(format!("architecture: {} is configured; `harness bootstrap --boundaries` drafts its check", tool.name));
+    }
+
     let ignore = project.dir().join(".gitignore");
     let mut wanted = vec!["local/".to_string()];
     if local_state {

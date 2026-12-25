@@ -546,43 +546,48 @@ fn replace_section_placeholder(text: &str, heading: &str, body: &str, eol: &str)
 /// with who consumes it, who decides and the evidence (`behavior | owner | consumers | decider | evidence`).
 pub const OWNER_MAP: &str = "## Owner map";
 
-/// The owners a handoff's owner map names, or `None` when the handoff has no such section.
-///
-/// Each table row is `behavior | owner | consumers | decider | evidence`; the owner is the second
-/// cell. A row that is not a table row is read as the first cell, so a map written as a list still
-/// names its owner.
-pub fn owner_map_names(task: &Task) -> Option<Vec<String>> {
+/// The columns of an owner map.
+const OWNER_MAP_CELLS: [&str; 5] = ["behavior", "owner", "consumers", "decider", "evidence"];
+
+/// The rows of a handoff's owner map, or `None` when the handoff has no such section. Only a table is a map.
+fn owner_map(task: &Task) -> Option<Vec<Vec<String>>> {
     let text = fs::read_to_string(path_for(task)).ok()?;
     let (_, body) = text.split_once(OWNER_MAP)?;
-    let mut found = Vec::new();
-    for line in body.lines() {
-        if line.starts_with("## ") {
-            break;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('_') || trimmed.starts_with("|-") {
+    let mut rows = Vec::new();
+    for line in body.lines().take_while(|line| !line.starts_with("## ")).map(str::trim) {
+        let inner = line.strip_prefix('|').unwrap_or(line);
+        let inner = inner.strip_suffix('|').unwrap_or(inner);
+        let cells: Vec<String> = inner.split('|').map(|cell| cell.trim().to_string()).collect();
+        let rule = cells.iter().all(|cell| cell.chars().all(|c| matches!(c, '-' | ':')));
+        if cells.len() < 2 || rule || cells[1].is_empty() || cells[1].eq_ignore_ascii_case("owner") {
             continue;
         }
-        let cells: Vec<&str> = trimmed
-            .trim_matches('|')
-            .split('|')
-            .map(str::trim)
-            .collect();
-        // Skip the header row and the separator row of a table.
-        if cells.len() >= 2
-            && cells
-                .iter()
-                .all(|cell| cell.is_empty() || cell.chars().all(|c| c == '-' || c == ':' || c == ' '))
-        {
-            continue;
-        }
-        let owner = if cells.len() >= 2 { cells[1] } else { cells[0] };
-        if owner.is_empty() || owner.eq_ignore_ascii_case("owner") {
-            continue;
-        }
-        found.push(owner.to_string());
+        rows.push(cells);
     }
-    Some(found)
+    Some(rows)
+}
+
+/// The owners a handoff's owner map names, or `None` when the handoff has no such section.
+pub fn owner_map_names(task: &Task) -> Option<Vec<String>> {
+    Some(owner_map(task)?.into_iter().map(|mut row| row.swap_remove(1)).collect())
+}
+
+/// The rows of the owner map that say too little: the owner, and the cells left open.
+pub fn owner_map_gaps(task: &Task) -> Vec<(String, Vec<&'static str>)> {
+    let open = |cell: &str| {
+        let bare = cell.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+        matches!(bare.as_str(), "" | "unknown" | "tbd" | "todo" | "未知" | "待定")
+    };
+    let gaps = |row: &Vec<String>| {
+        OWNER_MAP_CELLS
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| row.get(*at).is_none_or(|cell| open(cell)))
+            .map(|(_, name)| *name)
+            .collect::<Vec<_>>()
+    };
+    let rows = owner_map(task).unwrap_or_default();
+    rows.iter().map(|row| (row[1].clone(), gaps(row))).filter(|(_, cells)| !cells.is_empty()).collect()
 }
 
 /// The prose under one `##` heading until the next heading (or end of file).

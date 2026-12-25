@@ -299,6 +299,9 @@ pub struct Seen {
     /// What differs, when the record is here and this store's chain says it is not what was
     /// recorded; empty otherwise.
     pub altered: String,
+    /// The record is here but arrived without its raw output (a bundle exported without logs):
+    /// omitted, not verified. No seal is recorded over it.
+    pub omitted: bool,
 }
 
 /// What one deliverable record did: a new deliverable, a new revision of one, or the same
@@ -646,6 +649,7 @@ fn seen_evidence(home: &Path, evidence: &str) -> Seen {
     match standing_of(&directory) {
         Standing::Verified(_) => seen.seal = crate::seal::carried_digest(&directory).unwrap_or_default(),
         Standing::Unverified => {}
+        Standing::Omitted => seen.omitted = true,
         Standing::Altered(wrong) => seen.altered = wrong.join("; "),
     }
     seen
@@ -1236,6 +1240,14 @@ fn proof_of(
                      is proof found here, not proof carried and checked"
                 ),
                 false,
+            ),
+            Standing::Omitted => proof(
+                NOT_PROVED,
+                format!(
+                    "{here} but arrived without its raw output (omitted, not verified): an omitted \
+                     record cannot stand as proof here"
+                ),
+                true,
             ),
             Standing::Altered(wrong) => proof(
                 NOT_PROVED,

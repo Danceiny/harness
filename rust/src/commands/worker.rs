@@ -198,6 +198,13 @@ fn carried_proof(seen: &worker::Seen, id: &str) -> String {
             seen.altered
         );
     }
+    if seen.omitted {
+        return format!(
+            "evidence {id} arrived without its raw output (omitted, not verified): recorded with no \
+             seal, so no check elsewhere will read it as proved — look at it with `harness evidence \
+             show {id}`"
+        );
+    }
     if seen.seal.is_empty() {
         return format!(
             "no seal recorded with it: this store's chain says nothing about {id}, so a check \

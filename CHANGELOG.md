@@ -45,6 +45,19 @@ All notable changes to this project are recorded here. The format follows
   your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
+  every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
+  evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
+  bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
+  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
+  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
+  mainland China mobile number, an 18-digit resident ID, a PEM private key,
+  keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
+  — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
+  allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session
+  cannot make it. Older bundles without the new fields still import and verify (→ [what the check finds and does
+  not](docs/cli.md#recipes)). **If you relied on it:** a default export no longer carries `output.log`; pass
+  `--with-logs` to carry it as before.
 
 ### Fixed
 
@@ -161,19 +174,6 @@ All notable changes to this project are recorded here. The format follows
   worker's round, which `harness economics reconcile` counts, and refuses when that round does not exist. A key is marked
   once, whichever of `worker deliver` and `harness economics round --effective` came first
   (→ [economics](docs/economics.md#round-budgets-reserve-settle-reconcile-a3-accounting)).
-- **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
-  every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
-  evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
-  bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
-  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
-  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
-  mainland China mobile number, an 18-digit resident ID, a PEM private key,
-  keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
-  — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
-  allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session
-  cannot make it. Older bundles without the new fields still import and verify (→ [what the check finds and does
-  not](docs/cli.md#recipes)). **If you relied on it:** a default export no longer carries `output.log`; pass
-  `--with-logs` to carry it as before.
 
 ### Fixed
 

@@ -741,6 +741,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             expired
         ));
     }
+    let upkeep = crate::upkeep::brief_line(project);
+    tail.extend(upkeep.as_ref().map(|line| line.text.clone()));
     tail.push(crate::tools::line(&project.root)?);
     let lessons = crate::memory::for_brief_lessons(&project.id(), 3);
     if !lessons.is_empty() {
@@ -773,6 +775,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         }
         lines.push(extra);
     }
+    upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
     if lines.join("\n").chars().count() + 1 + closing.chars().count() <= limit {
         lines.push(closing);
     }
@@ -1026,6 +1029,8 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
             expired
         ));
     }
+    let upkeep = crate::upkeep::brief_line(project);
+    optional.extend(upkeep.as_ref().map(|line| line.text.clone()));
     let lessons = crate::memory::for_brief_lessons(&project.id(), 3);
     if !lessons.is_empty() {
         optional.push(format!("Lessons: {}", lessons.join(" | ")));
@@ -1061,6 +1066,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         }
         lines.push(extra);
     }
+    upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
     if resumed {
         lines.insert(
             1,

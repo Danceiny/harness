@@ -63,6 +63,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **`harness rsi reverify` no longer hangs on a commit dated after the clock (#32).** It fed `tar` the base and
+  candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
+  dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now
+  runs on its own thread. Found by RSI-012 round 2, whose scratch commits are dated ahead of the machine clock.
 - **Looking at your lanes no longer costs a lane a second agent run.** `harness lane list`, and the front
   session's hooks that report lanes, ran `git status` in each lane's worktree, and git then briefly locks that
   worktree's index to update it. A worker whose `git add` or `git commit` met that lock failed. Its pass was

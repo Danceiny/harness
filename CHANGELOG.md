@@ -8,9 +8,25 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A changelog entry's continuation lines are no longer dropped when a branch's entry is replayed onto main's list.** Resolving twelve branches through the same `[Unreleased]` conflict took each branch's own entries by their first line, so the one entry written across several lines (#235's) landed on main as its opening clause alone. The twelve lines are restored; the mistake was a check whose subject was an entry's first line rather than the entry.
+
+- **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
+
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
+  every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
+  evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
+  bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
+  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
+  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
+  mainland China mobile number, an 18-digit resident ID, a PEM private key,
+  keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
+  — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
+  allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session
+  cannot make it. Older bundles without the new fields still import and verify (→ [what the check finds and does
+  not](docs/cli.md#recipes)). **If you relied on it:** a default export no longer carries `output.log`; pass
+  `--with-logs` to carry it as before.
 
 - **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.
 - **The testbed provider protocol, written down (Refs #316).** [docs/testbed-protocol.md](docs/testbed-protocol.md) is the contract a company writes its own bridges against: transport, manifest, every field, the operations, facts and versions, concurrency without locks, a closed list of error codes, security and versioning. The JSON Schemas are compiled in (`harness testbed schema request|response|manifest`) and a test holds them to the code. Requests now carry `id` and `actor`, refusals a `code`, manifests a `protocol`. Harness refuses a response that breaks the rules, and the conformance kit's L1 now checks that an unknown operation and protocol 2 are refused as `unsupported` and an unknown field is ignored.

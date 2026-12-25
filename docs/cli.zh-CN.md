@@ -115,6 +115,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness evidence list` | 最近运行（`--json`） |
 | `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
 | `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
+| `harness review` | 把别人的改动放到一页上：`harness review <分支>`、`<base>..<tip>`，或 `-t <任务>`。列出分量重的文件、改了或少了的测试、作者的说法、还不知道的事，以及由此产生的问题。不运行，也不检出 → [读别人的改动](fundamentals.zh-CN.md#读别人的改动) |
 | `harness hypothesis add` | 写下一个可能的原因，以及它预测什么（`--predicts`） |
 | `harness hypothesis confirm` | 用两次结果不同的运行证实：一次有这个原因（`--with`），一次没有（`--without`） |
 | `harness hypothesis refute` | 用一次运行或一条记录（`--by`）证伪 |

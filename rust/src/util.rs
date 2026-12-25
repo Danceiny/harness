@@ -988,6 +988,17 @@ pub fn git_is_pushed(root: &Path) -> bool {
 
 /// The commit a task's change is measured from: merge-base with the default branch.
 pub fn git_base(root: &Path, configured: &str) -> String {
+    for reference in git_default_branches(root, configured) {
+        let (code, out, _) = git(root, &["merge-base", "HEAD", &reference]);
+        if code == 0 && !out.is_empty() {
+            return out;
+        }
+    }
+    String::new()
+}
+
+/// The names the default branch may have here, the likeliest first. Not every one need exist.
+pub fn git_default_branches(root: &Path, configured: &str) -> Vec<String> {
     let mut candidates: Vec<String> = Vec::new();
     if !configured.is_empty() {
         candidates.push(configured.to_string());
@@ -1004,13 +1015,7 @@ pub fn git_base(root: &Path, configured: &str) -> String {
             .iter()
             .map(|s| s.to_string()),
     );
-    for reference in candidates {
-        let (code, out, _) = git(root, &["merge-base", "HEAD", &reference]);
-        if code == 0 && !out.is_empty() {
-            return out;
-        }
-    }
-    String::new()
+    candidates
 }
 
 /// Paths that differ from ``base`` including uncommitted and untracked ones.

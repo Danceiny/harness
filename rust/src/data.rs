@@ -63,6 +63,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/priority.md"),
     ),
     (
+        "review.md",
+        include_str!("../data/playbooks/review.md"),
+    ),
+    (
         "super-agent.md",
         include_str!("../data/playbooks/super-agent.md"),
     ),

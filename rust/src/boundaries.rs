@@ -116,6 +116,16 @@ fn draft(root: &Path) -> Option<Draft> {
     Some(draft)
 }
 
+/// The areas the project declared; without any, the ones its ownership file suggests. With where they are from.
+pub fn areas(root: &Path, declared: &OwnersConfig) -> Option<(String, OwnersConfig)> {
+    if !declared.areas.is_empty() {
+        return Some((".harness/project.toml".to_string(), declared.clone()));
+    }
+    let draft = draft(root)?;
+    let areas = draft.areas.into_iter().map(|(owner, path)| crate::config::OwnerArea { owner, path }).collect();
+    Some((draft.source, OwnersConfig { areas }))
+}
+
 /// Of these changed files, the ones no area covers.
 pub fn uncovered<'a>(owners: &OwnersConfig, changed: &'a [String]) -> Vec<&'a str> {
     changed

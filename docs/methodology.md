@@ -27,6 +27,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `timeline-rca` | An incident, a regression, a flaky test, "why did this happen" | Build the timeline first; correlation is a lead, not a cause; stop at the cause you can prove |
 | `testing` | Planning or reviewing tests; before claiming something works | Climb the ladder: unit → integration → API → end to end, each rung proving what the one below cannot |
 | `coding` | Writing or reviewing code; optimising | Readable first — faithful, expressive, elegant; performance as habit, measured not guessed |
+| `review` | Reading somebody else's change or design; answering a review | The right thing first, then whether it holds, then whether it can be read; a finding says where, what happens and how bad |
 | `long-term` | Tempted by a shortcut; the same correction twice; work that outlives a session | Maintain rather than support; a short-term fix is a declared exception with an expiry; learn once |
 | `authorization` | Before anything that might not be undoable | Undoable: act. Not undoable: ask, by scenario |
 | `environment` | Running operations; verifying; creating anything that stays behind | One entry point for operations; keep the evidence; give back what you took |

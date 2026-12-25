@@ -169,6 +169,7 @@ resource reclaim	--apply --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene --task -a -t
+review	--task -t
 route	
 rsi	
 rsi adopt	--baseline --manifest --reverify

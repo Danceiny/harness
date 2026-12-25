@@ -35,9 +35,11 @@ pub const START: [&str; 3] = ["worth", "budget", "who"];
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
-    /// Names the case in the tests and in a review of the texts; the page does not show it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// `p7-option-move`: layer, fork, and the name it is asked for by.
     pub id: String,
+    /// The situation in a few words, for a reader who sees better than the words of the title what the work is.
+    #[serde(default)]
+    pub scene: String,
     pub fork: String,
     /// Words of the work that call for this case, English and Chinese. Empty: it fits any work.
     #[serde(default)]
@@ -66,6 +68,13 @@ const FILES: [&str; LAYERS.len()] = [
     include_str!("../../data/judgement/p9.toml"),
     include_str!("../../data/judgement/p10.toml"),
 ];
+
+impl Case {
+    /// The name it is asked for by: `move` in `p7-option-move`; empty for the case that fits any work.
+    fn name(&self) -> &str {
+        self.id.splitn(3, '-').nth(2).unwrap_or("")
+    }
+}
 
 /// The cases of a layer; an empty layer is P5.
 pub fn cases(layer: &str) -> &'static [Case] {
@@ -117,14 +126,30 @@ fn fork(name: &str) -> Result<&'static str> {
 /// Calls of one fork on the page; the ones before them are counted.
 const CALLS: usize = 4;
 
-/// The page: the forks asked for, or those met before the work starts, from one layer.
-pub fn page(task: Option<&Task>, asked: &str, layer: &str) -> Result<String> {
+/// The scenes of a layer at a fork, beside the one shown. The words of a title often miss; whoever reads the page knows.
+fn others(layer: &str, fork: &str, shown: &Case) -> String {
+    let others: Vec<String> = cases(layer).iter().filter(|case| case.fork == fork && !case.when.is_empty() && case.id != shown.id).map(|case| format!("{} ({})", case.name(), case.scene)).collect();
+    others.join(" · ")
+}
+
+/// The page: the forks asked for, or those met before the work starts, from one layer. A `scene` is the reader's own
+/// pick of the case, at every fork that has it.
+pub fn page(task: Option<&Task>, asked: &str, layer: &str, scene: &str) -> Result<String> {
     if !asked.is_empty() {
         fork(asked)?;
     }
     let given = tasks::normalize_layer(layer)?;
     let height = if given.is_empty() { task.map(|task| task.layer.clone()).filter(|layer| !layer.is_empty()).unwrap_or_else(|| "task".to_string()) } else { given };
-    let forks: Vec<&str> = if asked.is_empty() { START.to_vec() } else { vec![asked] };
+    let named = |fork: &str| cases(&height).iter().find(|case| case.fork == fork && !case.when.is_empty() && case.name() == scene);
+    let mut forks: Vec<&str> = if asked.is_empty() { START.to_vec() } else { vec![asked] };
+    if !scene.is_empty() {
+        let having: Vec<&str> = FORKS.iter().map(|(name, _)| *name).filter(|name| (asked.is_empty() || *name == asked) && named(name).is_some()).collect();
+        if having.is_empty() {
+            let known: Vec<String> = cases(&height).iter().filter(|case| !case.when.is_empty() && (asked.is_empty() || case.fork == asked)).map(|case| format!("{} ({})", case.name(), case.scene)).collect();
+            bail!("no scene `{}` for {}{}: {}", crate::util::one_line(scene, 40), layer_code(&height), if asked.is_empty() { String::new() } else { format!(" at `{asked}`") }, known.join(" · "));
+        }
+        forks = having;
+    }
     let known = facts::Known::new(task, &height);
     let taken = task.map(|task| calls::of(&task.id)).unwrap_or_default();
     let mut lines = vec![match task {
@@ -133,7 +158,7 @@ pub fn page(task: Option<&Task>, asked: &str, layer: &str) -> Result<String> {
     }];
     lines.push("Answer each in a line, with the fact it rests on, and say what you would do. The human changes what they see otherwise.".to_string());
     for name in forks {
-        let Some(case) = pick(&height, name, &about(task)) else { continue };
+        let Some(case) = named(name).or_else(|| pick(&height, name, &about(task))) else { continue };
         lines.push(format!("\n## {}\n{}", fork(name)?, case.ask));
         lines.extend(known.at(name).into_iter().map(|fact| format!("- Known: {fact}")));
         let here: Vec<&calls::Call> = taken.iter().filter(|call| call.fork == name).collect();
@@ -146,6 +171,10 @@ pub fn page(task: Option<&Task>, asked: &str, layer: &str) -> Result<String> {
         lines.push(format!("- Look: {}\n- Good: {}", case.look, case.good));
         if !case.up.is_empty() {
             lines.push(format!("- Not yours to decide: {}", case.up));
+        }
+        let others = others(&height, name, case);
+        if scene.is_empty() && !others.is_empty() {
+            lines.push(format!("- Rather one of these? `--scene <name>`: {others}"));
         }
     }
     let later: Vec<&str> = FORKS.iter().map(|(name, _)| *name).filter(|name| !START.contains(name)).collect();
@@ -198,10 +227,28 @@ mod tests {
                     assert!(size <= limit && !text.contains('\n') && (what == "up" || size > 0), "{}: {what} has {size} of {limit}", case.id);
                 }
                 assert!(case.ask.contains('?'), "{}: `ask` asks", case.id);
+                assert_eq!(case.when.is_empty(), case.scene.is_empty(), "{}: a case with words has a scene to be asked for by, and only that", case.id);
+                assert_eq!(case.when.is_empty(), case.name().is_empty(), "{}: the third part of an id is the scene's name", case.id);
+                assert!(case.id.starts_with(&format!("{code}-{}", case.fork)) && case.scene.chars().count() <= 48, "{}: named after its fork, its scene in a few words", case.id);
             }
             let asked: BTreeSet<&String> = cases.iter().map(|case| &case.ask).collect();
             assert_eq!(asked.len(), cases.len(), "{layer}: the same question twice");
         }
+    }
+
+    /// The words of a title miss often; the reader can then name the scene.
+    #[test]
+    fn a_scene_is_offered_and_can_be_named() {
+        let (some, layer) = LAYERS.iter().flat_map(|layer| cases(layer).iter().map(move |case| (case, *layer))).find(|(case, _)| !case.when.is_empty()).unwrap();
+        let page = |asked: &str, scene: &str| super::page(None, asked, layer, scene);
+        let plain = page(&some.fork, "").unwrap();
+        assert!(!plain.contains(&some.ask) && plain.contains(&format!("{} ({})", some.name(), some.scene)), "{plain}");
+        for asked in [some.fork.as_str(), ""] {
+            let named = page(asked, some.name()).unwrap();
+            assert!(named.contains(&some.ask) && !named.contains("Rather one of these"), "{named}");
+        }
+        let error = page("", "nothing-like-it").unwrap_err();
+        assert!(error.message.contains(&some.scene), "{}", error.message);
     }
 
     /// A question that two layers share says nothing about the height.

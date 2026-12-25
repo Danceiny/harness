@@ -14,6 +14,7 @@ good = "One team named, with the cost in their words: hours a week, an incident,
 
 [[case]]
 id = "p8-worth-shared"
+scene = "something several teams should share"
 fork = "worth"
 when = [
   "shared library", "common library", "shared component", "shared sdk", "internal platform", "self-service platform", "unified platform", "common platform",
@@ -28,6 +29,7 @@ good = "A named team that gives a person for it now, and a second one that is wa
 
 [[case]]
 id = "p8-worth-half"
+scene = "planning with fewer people than asks"
 fork = "worth"
 when = [
   "half-year plan", "h1 plan", "h2 plan", "h1 planning", "h2 planning", "quarterly plan", "quarterly planning", "quarter planning", "okr", "roadmap", "plan for next quarter", "plan the next half",
@@ -42,6 +44,7 @@ up = "If two results that both have a promise behind them cannot fit, whoever ma
 
 [[case]]
 id = "p8-worth-no"
+scene = "saying no to a team or a boss"
 fork = "worth"
 when = [
   "say no to", "saying no", "push back on", "turn down the request", "decline the request", "decline to build", "boss wants", "vp wants", "director wants", "boss asked",
@@ -55,6 +58,7 @@ up = "What to swap out of a promised plan is for whoever the plan was promised t
 
 [[case]]
 id = "p8-worth-report"
+scene = "reporting up"
 fork = "worth"
 when = [
   "report to the boss", "report to the vp", "report to leadership", "status for leadership", "update for leadership", "leadership update", "executive summary", "one-pager", "one pager", "exec review", "report up", "steering committee",
@@ -77,6 +81,7 @@ up = "A lead who says no is not yours to overrule. Make it cheaper for them, or 
 
 [[case]]
 id = "p8-budget-people"
+scene = "asking for people or money"
 fork = "budget"
 when = [
   "headcount", "more people", "more engineers", "hire two", "hire a", "hiring for", "budget request", "ask for budget", "business case",
@@ -90,6 +95,7 @@ up = "Whoever holds the budget decides. Yours is to let them say no cheaply: two
 
 [[case]]
 id = "p8-budget-callers"
+scene = "many callers have to move"
 fork = "budget"
 when = [
   "all callers", "every caller", "remaining callers", "consumers off", "consumers to", "callers to", "callers off", "services off", "services to the new", "teams to the new", "teams off", "move everyone",
@@ -113,6 +119,7 @@ good = "A name, and the one fact or limit you give them so they can. Keep what i
 
 [[case]]
 id = "p8-who-dispute"
+scene = "two teams disagree"
 fork = "who"
 when = [
   "disagree", "disagreement", "dispute between", "conflict between teams", "cannot agree", "can't agree", "escalate to", "who owns", "boundary between teams",
@@ -127,6 +134,7 @@ up = "If it is still open after a week, both leads go up together, to the neares
 
 [[case]]
 id = "p8-who-followup"
+scene = "what follows from an incident"
 fork = "who"
 when = [
   "postmortem", "postmortem of", "postmortem of the", "post-mortem", "incident review", "incident follow-up", "follow-up actions", "follow-ups from", "action items", "root cause across",
@@ -139,6 +147,7 @@ up = "An action a lead refuses is a risk somebody keeps. Say to the person over 
 
 [[case]]
 id = "p8-who-incident"
+scene = "an incident across teams, now"
 fork = "who"
 when = [
   "outage", "sev1", "sev-1", "incident:", "major incident", "production is down", "is down in production", "cascading failure",
@@ -152,6 +161,7 @@ up = "Cutting off a customer or a paid service is for the person who answers for
 
 [[case]]
 id = "p8-who-delegate"
+scene = "handing a system to somebody"
 fork = "who"
 when = [
   "delegate the", "delegate our", "delegate it", "delegating", "hand over", "handing over", "handover", "new owner for", "take over from me", "let go of",
@@ -173,6 +183,7 @@ up = "If the best way for the whole leaves one team worse off for good, the pers
 
 [[case]]
 id = "p8-option-contract"
+scene = "a contract between teams changes"
 fork = "option"
 when = [
   "data contract", "api contract", "shared contract", "contract between", "api version", "breaking change", "shared schema", "event schema", "event format", "public api", "protobuf", "wire format",
@@ -187,6 +198,7 @@ good = "\"Nothing\" is the answer to aim for: add beside, never change in place,
 
 [[case]]
 id = "p8-option-duplicate"
+scene = "two systems do the same"
 fork = "option"
 when = [
   "duplicate system", "duplicated service", "two systems for", "consolidate", "consolidating", "consolidation", "merge the two", "two of the same", "reinvent",
@@ -200,6 +212,7 @@ up = "Which team keeps the field is for the person over both. You bring the fact
 
 [[case]]
 id = "p8-option-grow"
+scene = "growing somebody into the next level"
 fork = "option"
 when = [
   "mentor", "mentoring", "grow an engineer", "grow a p6", "growing a", "promotion to", "promotion case", "succession", "coach", "coaching", "to p7", "towards p7", "tech lead",
@@ -222,6 +235,7 @@ good = "One real request or record followed through all the teams, failure inclu
 
 [[case]]
 id = "p8-test-joint"
+scene = "a joint test or release"
 fork = "test"
 when = [
   "integration test between", "integration environment", "end-to-end test", "end-to-end testing", "e2e test", "joint release", "joint test", "joint testing", "release train", "coordinated release", "cross-team release", "go-live",
@@ -234,6 +248,7 @@ good = "Three to five paths, no more, run every day, with one owner who sends a 
 
 [[case]]
 id = "p8-test-retire"
+scene = "the old system is switched off"
 fork = "test"
 when = [
   "sunset", "deprecate", "deprecating", "retire", "retiring", "decommission", "decommissioning", "switch off the old", "turn off the old", "shut down the old", "kill the old",
@@ -256,6 +271,7 @@ up = "Take it up only when you know the price of a yes and can propose who pays 
 
 [[case]]
 id = "p8-turn-takeback"
+scene = "what you handed over goes differently"
 fork = "turn"
 when = [
   "take it back", "taking it back", "take back", "i step in", "to step in", "stepping in", "delegate the", "delegated to", "hand over", "handover", "mentor", "mentoring",

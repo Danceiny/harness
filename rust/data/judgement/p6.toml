@@ -11,6 +11,7 @@ up = "What two modules both claim, or neither wants. The system's owner draws th
 
 [[case]]
 id = "p6-worth-request"
+scene = "a caller or a customer asks for an option"
 fork = "worth"
 when = ["add an option", "add a flag", "a flag for", "option to", "option for", "for one customer", "加个参数", "加一个参数", "加参数", "加个开关", "加一个开关", "加开关", "定制", "特殊处理", "customer wants"]
 ask = "What is this caller trying to get done, and could they do it on their side with what the module already gives?"
@@ -26,6 +27,7 @@ good = "A short list of what is left out, each with the sign that would bring it
 
 [[case]]
 id = "p6-budget-date"
+scene = "a date is promised to somebody"
 fork = "budget"
 when = ["promised", "delivery date", "交付时间", "交付日期", "排期", "工期", "承诺", "答应", "deadline for", "estimate the work", "how long will", "什么时候能给"]
 ask = "What can the team that waits for you start on before you are done, and from which date would a slip hurt them?"
@@ -35,6 +37,7 @@ up = "Moving a date that other teams have planned on. Tell its owner early, with
 
 [[case]]
 id = "p6-budget-debt"
+scene = "clean-up or a refactor"
 fork = "budget"
 when = ["tech debt", "technical debt", "refactor", "refactoring", "技术债", "重构", "clean up the", "tidy up", "清理旧", "清理代码", "清理历史代码"]
 ask = "Which changes of the last three months did this mess slow down or break, and which planned one will meet it next?"
@@ -51,6 +54,7 @@ up = "Whatever makes another module change its design, or moves who owns a piece
 
 [[case]]
 id = "p6-who-split"
+scene = "parts of it go to others"
 fork = "who"
 when = ["split the work", "between me and", "junior", "new engineer", "new hire", "intern", "delegate", "拆给", "分给", "让新人", "带新人", "分工", "安排给"]
 ask = "Which piece can somebody finish without asking you every day, and which would you have to live with for years if it came out wrong?"
@@ -59,6 +63,7 @@ good = "Cut where an interface is, not by files or front and back. Write that in
 
 [[case]]
 id = "p6-who-removal"
+scene = "something callers use goes away"
 fork = "who"
 when = ["remove the old", "deprecate", "deprecation", "breaking change", "delete the old", "retire", "废弃", "不兼容", "删除旧", "删掉旧", "下线旧", "下线老", "接口下线", "下线接口"]
 ask = "Who still called this in the last full month, according to the log and not the code search, and what do they use instead?"
@@ -68,6 +73,7 @@ up = "A caller who will not move, or a customer with a contract on it: whoever o
 
 [[case]]
 id = "p6-who-takeover"
+scene = "taking over the module"
 fork = "who"
 when = ["take over", "taking over", "takeover", "handover", "hand over", "接手", "交接", "接管"]
 ask = "Who can still tell you why it was built this way, and which three things would you never learn from the code?"
@@ -76,6 +82,7 @@ good = "While they are still here, ask what broke at night, what was tried and d
 
 [[case]]
 id = "p6-who-newpart"
+scene = "a new service, queue or cache to run"
 fork = "who"
 when = ["new service", "separate service", "own service", "microservice", "introduce kafka", "introduce redis", "introduce a queue", "introduce a cache", "独立服务", "微服务", "新服务", "引入消息队列", "引入缓存", "引入 kafka", "引入 redis"]
 ask = "Once this runs on its own, who is woken when it stops, and have they agreed to that?"
@@ -92,6 +99,7 @@ good = "Spend the thought on what leaves; inside, take the simplest that works. 
 
 [[case]]
 id = "p6-option-schema"
+scene = "a table changes"
 fork = "option"
 when = ["schema change", "database schema", "schema migration", "data migration", "db migration", "database migration", "backfill", "add a column", "new column", "drop a column", "drop the column", "加字段", "加一列", "删字段", "表结构", "数据迁移", "回填"]
 ask = "Can the old code and the new code both work on this table at the same time, and after which step is there no way back?"
@@ -101,6 +109,7 @@ up = "A table that other modules read or write: its shape is not yours alone. Ag
 
 [[case]]
 id = "p6-option-interface"
+scene = "an interface others will call"
 fork = "option"
 when = ["design the interface", "new api", "public api", "api for", "api design", "design the api", "client library", "设计接口", "接口设计", "对外接口", "开放接口", "新接口", "interface between", "interface of the module", "module interface", "publish an sdk", "sdk for", "提供接口", "定接口"]
 ask = "Write the few lines a caller would write, the failure included: what do they have to know about your inside to get it right?"
@@ -109,6 +118,7 @@ good = "The caller names what they want, not your steps, and can tell \"try late
 
 [[case]]
 id = "p6-option-abstraction"
+scene = "one thing made general for many"
 fork = "option"
 when = ["abstract", "abstraction", "extract a shared", "shared library", "common library", "reusable", "pluggable", "plugin system", "rule engine", "workflow engine", "code generic", "make it generic", "抽象", "抽成", "可复用", "插件化", "规则引擎", "流程引擎", "公共组件", "公共库", "通用流程", "通用组件", "通用模块", "做成通用", "通用的"]
 ask = "Who is the second real user today, and did the two ever have to change together?"
@@ -117,6 +127,7 @@ good = "One user: write it plainly. Two copies that drift apart are two things; 
 
 [[case]]
 id = "p6-option-rewrite"
+scene = "repair it, go around it or write it anew"
 fork = "option"
 when = ["rewrite", "rewriting", "replace the old", "from scratch", "start over", "重写", "推倒重来", "重做"]
 ask = "What does the old one do that nobody wrote down, and can the new one take over a single caller first?"
@@ -133,6 +144,7 @@ good = "Five to ten promises, each held once, at the lowest level that can see i
 
 [[case]]
 id = "p6-test-strategy"
+scene = "how the module as a whole is tested"
 fork = "test"
 when = ["test strategy", "test plan", "test suite", "coverage", "flaky", "slow tests", "测试策略", "测试方案", "测试体系", "覆盖率", "补测试", "测试太慢"]
 ask = "If you change only the inside, how many tests go red, and which real bugs of the last half year would none of them have caught?"
@@ -141,6 +153,7 @@ good = "Red after a change that alters no behaviour: the test follows the code; 
 
 [[case]]
 id = "p6-test-device"
+scene = "code that runs on a device"
 fork = "test"
 when = ["firmware", "bootloader", "device driver", "over the air", "固件", "嵌入式", "烧录", "单片机", "embedded device"]
 ask = "What can be seen only on the real board, and is everything else cut off from the hardware so that it runs on your desk?"
@@ -157,6 +170,7 @@ good = "Cut what crept in, or say the new date. A third special case means that 
 
 [[case]]
 id = "p6-turn-release"
+scene = "it is going out"
 fork = "turn"
 when = ["roll out", "rollout", "rolling out", "canary", "go live", "staged release", "release to", "上线", "灰度", "发版", "放量", "全量发布", "全量放开"]
 ask = "At which figure do you take it back, who is watching for it and until when, and have you tried the way back once?"
@@ -166,6 +180,7 @@ up = "A release that cannot be taken back, or one that callers have to join on t
 
 [[case]]
 id = "p6-turn-repeat"
+scene = "the same kind of bug again"
 fork = "turn"
 when = ["wrong again", "broken again", "breaks again", "broke again", "fails again", "failing again", "happened again", "back again", "keeps", "recurring", "same bug", "third time", "又出", "又坏", "又挂", "又错", "反复", "再次出现", "老是"]
 ask = "Put the last bugs of this kind side by side: what lets them all in, and what would make the next one impossible?"
@@ -174,6 +189,7 @@ good = "Stop what hurts today with a patch. From about the third with one cause,
 
 [[case]]
 id = "p6-turn-halfway"
+scene = "old and new way side by side"
 fork = "turn"
 when = ["remaining callers", "finish the migration", "finish migrating", "half migrated", "双写", "新旧两套", "新旧并存", "完成迁移", "迁移收尾", "没切", "still on the old", "still use the old"]
 ask = "What do you pay each month for keeping the old way and the new one, and on which day is the old one gone?"

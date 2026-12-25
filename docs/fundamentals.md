@@ -331,6 +331,9 @@ Most of an engineer's judgement is not one big decision. It is the everyday fork
 At each fork `harness judge` prints one question, the one that fits the title and goal of the work, with where to look and
 what a good answer looks like. It gives no verdict and no score, and nothing refuses to go on without an answer.
 
+The situation is found by the words of the title and goal, and those often miss. So the page also lists the other
+situations it knows at that fork, and whoever reads it names the right one: `harness judge option --scene contract`.
+
 **The layer changes the question, not the size of the work.** Take an import that failed twice this month because of one
 bad row. Seen from P5, the question is which row broke it, and which test fails without the fix. Seen from P7, it is why one
 bad row can stop a whole night's work, and who notices before the customer does. The change may be the same ten lines; what

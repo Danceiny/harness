@@ -118,7 +118,7 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
-judge	--layer --task -t
+judge	--layer --scene --task -t
 judge take	--from --stop-at --task --why -t
 lane	
 lane drop	

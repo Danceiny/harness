@@ -11,6 +11,7 @@ up = "Entering or leaving a market, or changing what the company sells: the comp
 
 [[case]]
 id = "p9-worth-strategy"
+scene = "setting goals or a strategy"
 fork = "worth"
 when = ["technology strategy", "tech strategy", "engineering strategy", "platform strategy", "okr", "roadmap", "annual plan", "yearly plan", "our priorities", "ten priorities", "技术战略", "技术规划", "年度规划", "路线图", "重点工作"]
 ask = "For which of these goals could a sensible person in our place choose the opposite?"
@@ -19,6 +20,7 @@ good = "\"Better quality\" has no sensible opposite, so it decides nothing. \"No
 
 [[case]]
 id = "p9-worth-debt"
+scene = "debt across all systems"
 fork = "worth"
 when = ["tech debt", "technical debt", "quality debt", "security debt", "legacy systems", "legacy estate", "技术债", "历史包袱", "质量治理", "架构治理"]
 ask = "Which plan of the business for the next two years fails or comes late if this debt stays?"
@@ -27,6 +29,7 @@ good = "A few systems, each with a launch, an audit or a customer behind it. Pay
 
 [[case]]
 id = "p9-worth-custom"
+scene = "a version for one customer"
 fork = "worth"
 when = ["one customer", "biggest customer", "customer-specific", "bespoke", "on-premise", "on-prem", "white label", "大客户", "私有化", "定制开发", "定制版", "定制需求", "客户定制"]
 ask = "If no second customer ever wants this, do we still want to be running it in three years?"
@@ -44,6 +47,7 @@ up = "Money beyond the agreed yearly sum: whoever holds that budget."
 
 [[case]]
 id = "p9-budget-allocation"
+scene = "handing out people and money"
 fork = "budget"
 when = ["headcount", "annual budget", "yearly budget", "year's budget", "engineering budget", "budget across", "staffing plan", "portfolio", "三个方向", "四个方向", "几个方向", "预算分配", "年度预算", "要编制", "编制怎么", "编制分配", "人力分配", "人力怎么", "资源分配"]
 ask = "If everybody were handed out again from zero today, which team would get fewer people than it has now?"
@@ -52,6 +56,7 @@ good = "At least one team shrinks, by name. If every share moves by the same few
 
 [[case]]
 id = "p9-budget-migration"
+scene = "the case for a large move"
 fork = "budget"
 when = ["all services", "every service", "all our services", "all systems", "business case", "after the acquisition", "收购后", "mainframe", "replace the core", "rewrite of", "rewrite the core", "company-wide migration", "migration programme", "migration program", "所有服务", "所有系统", "全部迁移", "整体迁移", "全面迁移", "核心系统重写", "核心系统替换", "替换核心", "换掉核心", "重写核心", "整体上云"]
 ask = "If the money stops when half of it has moved, are we better off than today?"
@@ -60,6 +65,7 @@ good = "Each step pays by itself, and the old side is switched off piece by piec
 
 [[case]]
 id = "p9-budget-cost"
+scene = "cutting cost"
 fork = "budget"
 when = ["cost cut", "cost cutting", "cost reduction", "cut cost", "cut cloud cost", "cloud cost", "cloud bill", "reduce spending", "savings target", "降本", "成本优化", "云成本", "削减成本", "节省成本"]
 ask = "What do we stop offering to reach this figure, instead of asking every team for the same share?"
@@ -77,6 +83,7 @@ up = "People's jobs, or a promise made outside the company: its leadership, with
 
 [[case]]
 id = "p9-who-leader"
+scene = "choosing who leads it"
 fork = "who"
 when = ["who should lead", "who leads", "pick a leader", "choose a leader", "choose the leader", "successor for", "successor to", "new head of", "appoint a", "选负责人", "定负责人", "负责人人选", "谁来牵头", "谁来带", "谁来负责", "接班"]
 ask = "What has this person once stopped or turned round on their own judgement, and what will you take off them now?"
@@ -85,6 +92,7 @@ good = "A real case of changing course, told by others. Knowing the technology b
 
 [[case]]
 id = "p9-who-reorg"
+scene = "splitting or merging teams"
 fork = "who"
 when = ["reorg", "reorganise", "reorganize", "reorganisation", "reorganization", "split the team", "merge the team", "merge the two teams", "merge two teams", "team structure", "team boundaries", "组织调整", "组织架构", "拆分团队", "拆团队", "团队拆分", "团队合并", "合并团队"]
 ask = "Which decision takes weeks today because of where the line between the teams runs, and who would take it alone afterwards?"
@@ -94,6 +102,7 @@ up = "Reporting lines and jobs: whoever heads both sides, with HR, before any te
 
 [[case]]
 id = "p9-who-stop"
+scene = "ending a project"
 fork = "who"
 when = ["sunset", "wind down", "kill the project", "kill the program", "kill the programme", "stop the project", "stop the internal", "shut down the project", "shut down the internal", "stop the program", "stop the programme", "cancel the project", "cancel the program", "叫停", "关停", "止损", "停掉项目", "终止项目"]
 ask = "What do its people do on the Monday after, and who tells them, and everybody else, why it ends?"
@@ -102,6 +111,7 @@ good = "A next job for each that they would choose, and the one who approved it 
 
 [[case]]
 id = "p9-who-report"
+scene = "reporting to the business"
 fork = "who"
 when = ["business review", "steering committee", "steering group", "report to the business", "report to the board", "report to the ceo", "for the ceo", "汇报", "述职", "经营分析会"]
 ask = "What can the people in that room decide that you cannot, and is it in your first sentence?"
@@ -117,6 +127,7 @@ good = "An ability, not a feature: \"open a country in a month\". If both leave 
 
 [[case]]
 id = "p9-option-platform"
+scene = "one platform or each team its own"
 fork = "option"
 when = ["shared platform", "common platform", "internal platform", "one platform", "platform team", "single platform", "unified platform", "build its own", "build their own", "做中台", "建中台", "中台要不要", "中台战略", "统一平台", "要不要做统一", "公共平台", "平台化", "重复造轮子", "重复建设"]
 ask = "Which two teams would move to it this quarter if nobody made them?"
@@ -125,6 +136,7 @@ good = "Two names, and what they delete once they are on it. Rule of thumb: afte
 
 [[case]]
 id = "p9-option-buy"
+scene = "build, buy or a partner"
 fork = "option"
 when = ["build or buy", "buy or build", "build vs buy", "outsource", "outsourcing", "vendor contract", "new vendor", "switch vendor", "choose a vendor", "vendor selection", "自研还是", "自建还是", "买还是", "外购", "外包还是", "外包出去", "外包给", "换供应商", "选供应商", "供应商选型"]
 ask = "If the price doubles or the supplier is gone in two years, what does it take us to get out?"
@@ -141,6 +153,7 @@ good = "A sign that comes long before the result, such as nobody asking for the 
 
 [[case]]
 id = "p9-test-goals"
+scene = "numbers to steer by"
 fork = "test"
 when = ["okr", "kpi", "engineering metric", "success metric", "success metrics", "dora metric", "north star", "developer productivity", "engineering productivity", "coverage target", "coverage goal", "效能指标", "研发效能", "人效", "考核指标", "北极星", "覆盖率目标"]
 ask = "How would a clever team reach this number without anybody being better off?"
@@ -149,6 +162,7 @@ good = "You found the trick, and there is a second number that it would make wor
 
 [[case]]
 id = "p9-test-incident"
+scene = "an incident the whole company felt"
 fork = "test"
 when = ["company-wide incident", "company-wide outage", "site-wide outage", "major incident", "major outage", "全站故障", "重大故障", "重大事故", "大故障"]
 ask = "Who knew of this weakness before it broke, and where did their warning end?"
@@ -157,6 +171,7 @@ good = "The place where the warning stopped: no owner, no time, no one to tell. 
 
 [[case]]
 id = "p9-test-ai"
+scene = "working with AI agents"
 fork = "test"
 when = ["ai coding", "coding agents", "ai-written", "ai adoption", "ai tools", "adopt ai", "roll out ai", "agents to every", "agents to all", "ai 编程", "ai编程", "ai 写代码", "ai 工具", "引入智能体", "推广智能体", "让智能体", "编程智能体"]
 ask = "Which number gets worse first if more is written than we can check, and what was it before we began?"
@@ -166,6 +181,7 @@ up = "What code or customer data may go to an outside model: security and legal.
 
 [[case]]
 id = "p9-test-security"
+scene = "security across all systems"
 fork = "test"
 when = ["security debt", "security posture", "security programme", "security program", "vulnerability management", "supply chain security", "安全治理", "安全债", "漏洞治理", "高危漏洞", "供应链安全"]
 ask = "When the next bad hole is published, how many days until the last system we run is patched, and which one is last?"

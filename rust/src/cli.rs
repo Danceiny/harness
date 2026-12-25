@@ -3026,7 +3026,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "judge",
             "The question to answer at a fork of the work, seen from its layer or from another.",
             false,
-            vec![opt("layer", "see it from here instead: P5 to P10"), task_opt()],
+            vec![opt("layer", "see it from here instead: P5 to P10"), opt("scene", "the situation it is about, by a name from the page").with_value_name("NAME"), task_opt()],
             vec![text_opt("fork", "worth, budget, who, option, test or turn (default: the first three)")],
         );
         entry(

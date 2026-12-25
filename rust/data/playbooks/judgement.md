@@ -28,6 +28,9 @@ A layer is where you think from, not how big the work is.
 | P7, the system | Which assumption carries this design, and what will show that it was wrong while we can still turn? |
 | P8, several teams | Is it best for the whole or only for us? Who pays for it, and have they said so? |
 | P9, the platform | Is this the right problem now? What do we not do because of it, and what would make us stop? |
+| P10, the company | What will be true in five years whether we act or not, and which door here closes behind us? |
+
+These are the short form. `harness judge` asks at each fork what fits the work in hand, seen from its layer: worth, budget, who, then `harness judge option`, `harness judge test`, `harness judge turn`. It lists the scenes it knows; name the one that fits, `--scene <name>`, when the title did not find it. Look once from another height with `--layer P8`.
 
 ## Checks
 - Can the choice be said in one sentence, with what lost?

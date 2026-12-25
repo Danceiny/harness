@@ -2103,7 +2103,7 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
 
 pub fn cmd_judge(args: &Args) -> Result<i32> {
     let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
-    say(&crate::judge::page(task.as_ref(), &args.first(""), args.opt("layer"))?);
+    say(&crate::judge::page(task.as_ref(), &args.first(""), args.opt("layer"), args.opt("scene"))?);
     Ok(EXIT_OK)
 }
 

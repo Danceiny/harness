@@ -12,6 +12,7 @@ good = "One rough figure a month and where it came from. If a small patch twice 
 
 [[case]]
 id = "p7-worth-rewrite"
+scene = "writing the system anew"
 fork = "worth"
 when = ["rewrite", "rewriting", "from scratch", "重写", "推倒重来", "推倒重做"]
 ask = "Which incidents and delays of the last half year would a rewrite have prevented that a change in place would not?"
@@ -21,6 +22,7 @@ up = "A stop on new features while it is rewritten: whoever promised those featu
 
 [[case]]
 id = "p7-worth-reliability"
+scene = "making it more reliable"
 fork = "worth"
 when = ["slo", "sla", "uptime", "99.9", "99.99", "raise availability", "high availability", "multi-region", "active-active", "高可用", "多活", "几个9", "几个 9"]
 ask = "What does an hour of this system being down cost, and which parts of it may be down for a day without anybody losing anything?"
@@ -30,6 +32,7 @@ up = "The target itself, when customers are promised it: whoever signs the contr
 
 [[case]]
 id = "p7-worth-takeover"
+scene = "taking over a system"
 fork = "worth"
 when = ["take over", "taking over", "takeover", "we inherited", "inherited system", "接手", "接管"]
 ask = "If nobody changed this system for three months, what would break first, and who would find out?"
@@ -49,6 +52,7 @@ up = "A new monthly bill or a new on-call duty: whoever pays it, before the buil
 
 [[case]]
 id = "p7-budget-capacity"
+scene = "growth and capacity"
 fork = "budget"
 when = ["capacity plan", "capacity planning", "10x", "peak traffic", "scale out", "running out of", "almost full", "快满了", "容量评估", "容量规划", "扩容", "大促", "峰值流量"]
 ask = "Which part is full first as the load grows, at what load, and how long before that must you start in order to be in time?"
@@ -68,6 +72,7 @@ up = "Work for another team, a date promised outside, customers' data kept in a 
 
 [[case]]
 id = "p7-who-callers"
+scene = "callers you cannot deploy yourself"
 fork = "who"
 when = ["breaking change", "deprecate", "deprecating", "deprecation", "public api", "old firmware", "old clients", "sunset", "retire the", "下线老", "下线旧", "废弃", "不兼容", "旧接口", "老接口", "老固件", "旧固件", "旧版客户端"]
 ask = "Which callers that you cannot deploy yourself still use the old form, how much, and who tells each of them by when?"
@@ -77,6 +82,7 @@ up = "Breaking a paying customer or a signed contract: whoever holds that contra
 
 [[case]]
 id = "p7-who-elsewhere"
+scene = "the cause is in another team's system"
 fork = "who"
 when = ["upstream", "workaround", "another team", "other team", "third-party", "上游", "对方团队", "别的团队", "其他团队", "第三方"]
 ask = "What can you hand the owner of the cause that fails in their system without yours, and what do you do on your side until it is fixed?"
@@ -86,6 +92,7 @@ up = "The fix and its date are the other owner's. If they refuse and it keeps co
 
 [[case]]
 id = "p7-who-review"
+scene = "judging somebody else's design"
 fork = "who"
 when = ["design review", "review the design", "review the rfc", "rfc review", "review the proposal", "方案评审", "设计评审", "架构评审", "方案设计", "评审"]
 ask = "For which one thing would you stop this design, and which of your other remarks are only how you would have done it?"
@@ -104,6 +111,7 @@ good = "One sentence that could be false, such as \"events of one order come in 
 
 [[case]]
 id = "p7-option-buy"
+scene = "build it or buy it"
 fork = "option"
 when = ["build or buy", "buy or build", "build vs buy", "managed service", "self-hosted", "self-host", "off the shelf", "vendor for", "switch vendor", "change vendor", "换供应商", "自研", "自建", "采购还是", "买还是"]
 ask = "Which part of this would a user choose you for, and if you buy the rest, what does it take to leave the seller in two years?"
@@ -113,6 +121,7 @@ up = "The contract, and personal data going to an outside firm: whoever signs, w
 
 [[case]]
 id = "p7-option-shape"
+scene = "architecture or a new technology"
 fork = "option"
 when = ["microservice", "monolith", "adopt kafka", "adopt kubernetes", "move to kafka", "move to kubernetes", "which database", "message broker", "event sourcing", "target architecture", "选型", "微服务", "单体", "引入 kafka", "引入消息队列", "引入mq", "架构方案", "目标架构"]
 ask = "What must the system do that what you run today cannot, measured, and which new way of failing do you take on to get it?"
@@ -122,6 +131,7 @@ up = "A technology that other teams would have to learn or run: agree on it with
 
 [[case]]
 id = "p7-option-move"
+scene = "data moves to another store"
 fork = "option"
 when = ["data migration", "database migration", "migrate the data", "migrate data", "cutover", "dual write", "dual-write", "backfill", "mysql to", "upgrade postgres", "upgrade mysql", "数据库升级", "oracle to", "postgres to", "mongodb to", "数据迁移", "双写", "割接", "迁移到新库", "迁库"]
 ask = "Once the new side has taken writes for a day, how do you go back without losing that day?"
@@ -131,6 +141,7 @@ up = "The hour of standstill, or the point of no return: whoever answers to the 
 
 [[case]]
 id = "p7-option-cure"
+scene = "a lasting cure after an incident"
 fork = "option"
 when = ["incident", "outage", "postmortem", "post-mortem", "recurring failure", "recurring crash", "recurring deadlock", "keeps crashing", "keeps failing", "root cause", "事故", "线上故障", "故障复盘", "反复", "第三次", "third time", "根治", "根因"]
 ask = "What change would make this whole kind of failure impossible, or harmless, and what does it cost against the next two of them?"
@@ -140,6 +151,7 @@ up = "If the cure sits in another system: `harness task escalate --layer P8 --wh
 
 [[case]]
 id = "p7-option-bottleneck"
+scene = "too slow or too dear"
 fork = "option"
 when = ["slow", "latency", "throughput", "p99", "p95", "caching", "add a cache", "cloud bill", "cloud cost", "cloud spend", "infrastructure cost", "storage cost", "hosting cost", "太慢", "变慢", "很慢", "性能", "高延迟", "吞吐", "缓存", "降本", "云资源", "云成本", "云账单"]
 ask = "Which single part takes most of the time or the money on real traffic, and how much is gained at best if that part cost nothing?"
@@ -157,6 +169,7 @@ good = "Named failures, each with the cheapest place that shows it. Use the real
 
 [[case]]
 id = "p7-test-move"
+scene = "data moves to another store"
 fork = "test"
 when = ["data migration", "database migration", "migrate the data", "migrate data", "cutover", "dual write", "dual-write", "backfill", "mysql to", "upgrade postgres", "upgrade mysql", "数据库升级", "oracle to", "postgres to", "mongodb to", "数据迁移", "双写", "割接", "迁移到新库", "迁库"]
 ask = "What compares every record on both sides while both are live, and which differences have you decided to accept?"
@@ -165,6 +178,7 @@ good = "All rows, or sums that must agree such as money by day, not a sample. Di
 
 [[case]]
 id = "p7-test-load"
+scene = "more load than today"
 fork = "test"
 when = ["load test", "load testing", "stress test", "capacity plan", "capacity planning", "10x", "peak traffic", "压测", "负载测试", "性能测试", "容量评估", "容量规划", "大促"]
 ask = "In what does your test load differ from the real one: size of the data, a few very busy keys, sudden bursts, one dependency gone slow?"
@@ -174,6 +188,7 @@ up = "Load on a shared or live system, or on an outside service: its owner agree
 
 [[case]]
 id = "p7-test-failure"
+scene = "switching over, restoring, losing a part"
 fork = "test"
 when = ["failover", "single point of failure", "单点故障", "的单点", "fail over", "backup", "disaster recovery", "fault injection", "chaos", "multi-region", "active-active", "high availability", "备份", "主备", "容灾", "灾备", "故障注入", "故障演练", "故障切换", "高可用", "多活"]
 ask = "When did you last really switch over or restore, how long did it take, and how much data was missing afterwards?"
@@ -193,6 +208,7 @@ up = "Dropping something others already build on: tell them first, and let them 
 
 [[case]]
 id = "p7-turn-move"
+scene = "a move or a rewrite under way"
 fork = "turn"
 when = ["data migration", "database migration", "rewrite", "cutover", "dual write", "dual-write", "数据迁移", "重写", "双写", "割接", "新旧系统"]
 ask = "How much real traffic no longer touches the old system, and on which day is the old one switched off?"

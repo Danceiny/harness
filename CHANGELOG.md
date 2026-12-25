@@ -8,6 +8,31 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **The brief's upkeep look gets 3s, and a look that ran out of time is no longer the day's look.**
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` fell silent because
+  `upkeep::brief_line` ran its look on a 300ms budget covering three git invocations, and under contention
+  three of them do not fit. Measured over 2736 looks on a loaded machine: one invocation runs to a median of
+  51ms and a 99th percentile of 167ms, the three together to an observed worst of 462ms, and the budget ran out
+  on 53 of them (1.9%) — whereupon the look reports nothing due and the brief says nothing about a lockfile
+  that `harness upkeep` names in the same instant. Every one of those 54 refusals was the deadline and none was
+  a git of any other kind, so the earlier probe that cleared the budget, 60 git invocations with a maximum of
+  71ms, was a median-sized margin held against a tail-sized failure. The budget is now 3s: about six times the
+  observed worst, a twentieth of `PATIENT`, and a cap rather than a cost, since the three invocations take
+  about 20ms on an idle machine. Separately, a look that git was cut off from for want of time no longer counts
+  as the day's: `told.looked` is left as it was, so the next session looks again instead of one loaded moment
+  buying a day of silence about upkeep that is really due. An A/B at one load, 400 runs each: 13 failures at
+  300ms against 0 at 60s; 700 runs on the fixed tree across three load levels, 0 failures (Refs #371).
+- **`harness economics score` no longer fails a long task for being nearly due.** `clock_ok` picked its wall-clock
+  budget from the time *left* on the task and then compared it with the time *spent* since the task was created —
+  two different things. A three-day task entering its last hour was judged against the one-hour blitz budget and
+  scored `clock=FAIL` however well it was going, and a task already closed kept picking its mode from the current
+  moment, so its score drifted as the clock ran on past it. The budget's mode now comes from the whole span the
+  task was planned for, `deadline − started`, which is fixed when the task is created and holds the verdict still
+  as the deadline approaches; running past the deadline is its own failure, which the span alone would not catch;
+  and everything time-shaped is measured at the task's close, so a closed task's score is settled and reads the
+  same a year later. The Score gains `wall.budget_mode`, `wall.overdue` and `wall.clock_basis`, and
+  `harness economics diff` leaves `clock_ok` out of the comparison — saying so on its own line — when a baseline
+  was saved under the old rule, rather than reading a change of rule as a trend in the task (Closes #271).
 - **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
   LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
   when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds

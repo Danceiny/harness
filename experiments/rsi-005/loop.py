@@ -1484,13 +1484,16 @@ def _compare_once(ctx):
     fixture_path = Path(fixture) if Path(fixture).is_absolute() else (ctx.repo / fixture)
     runner_def = compare_def.get("runner") or {}
     fake_agent = str((ctx.repo / "experiments/rsi-005/scripts/fake_agent.sh").resolve())
-    runner_cli = str(runner_def.get("cli") or fake_agent)
-    if not Path(runner_cli).is_absolute():
-        runner_cli = str((ctx.repo / runner_cli).resolve())
-    runner_model = str(runner_def.get("model") or "simulated-offline")
-    budget_usd = float(runner_def.get("budget_usd", 0.05))
-    timeout_s = int(runner_def.get("timeout_s", 60))
-    _check_runner_caps(runner_cli, fake_agent, budget_usd, timeout_s)
+    chosen = {}
+    if runner_def.get("cli"):
+        cli = str(runner_def["cli"])
+        chosen["cli"] = cli if Path(cli).is_absolute() else str((ctx.repo / cli).resolve())
+    if runner_def.get("model"):
+        chosen["model"] = str(runner_def["model"])
+    if "budget_usd" in runner_def:
+        chosen["budget_usd"] = float(runner_def["budget_usd"])
+    if "timeout_s" in runner_def:
+        chosen["timeout_s"] = int(runner_def["timeout_s"])
     replacements = {
         "__PLAN_ID__": json.dumps(f"rsi005-{round_id}")[1:-1],
         "__HYPOTHESIS__": json.dumps(ctx.round_def["hypothesis"])[1:-1],
@@ -1511,9 +1514,17 @@ def _compare_once(ctx):
         raise LoopError("generated compare plan is not valid JSON")
     # The template keeps the stand-in's runner literally, so it stays the one-placeholder JSON that
     # experiments/rsi-015/case.py reads as a frozen artefact. A round that names its own runner
-    # overrides it here, after the parse, rather than through placeholders of its own.
-    plan.setdefault("runner", {}).update({"cli": runner_cli, "model": runner_model,
-                           "budget_usd": budget_usd, "timeout_s": timeout_s})
+    # overrides it here, after the parse, rather than through placeholders of its own. Only the keys
+    # the round actually names are overridden: the template's own values still decide the rest, so
+    # editing them there is not silently ignored.
+    runner = plan.setdefault("runner", {})
+    runner.update(chosen)
+    _check_runner_caps(
+        str(runner.get("cli") or fake_agent),
+        fake_agent,
+        float(runner.get("budget_usd", 0.0)),
+        int(runner.get("timeout_s", 0)),
+    )
     write_json(plan_path, plan)
 
     started = time.monotonic()

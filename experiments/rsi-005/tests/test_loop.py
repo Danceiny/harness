@@ -137,7 +137,7 @@ class LoopTest(unittest.TestCase):
         }, indent=2))
         return path
 
-    def run_loop(self, rounds_config, round_id, *extra, state_dir=None):
+    def run_loop(self, rounds_config, round_id, *extra, state_dir=None, loop=None):
         env = os.environ.copy()
         env["HARNESS_HOME"] = str(self.harness_home)
         env["RSI005_STUB_ARMS"] = "1"
@@ -145,7 +145,7 @@ class LoopTest(unittest.TestCase):
         env.pop("HARNESS_NOW", None)
         proc = subprocess.run(
             [
-                sys.executable, str(LOOP), "run",
+                sys.executable, str(loop or LOOP), "run",
                 "--round", round_id,
                 "--config", str(rounds_config),
                 "--state-dir", str(state_dir or self.state_dir),
@@ -214,6 +214,27 @@ class LoopTest(unittest.TestCase):
 
     def compare_plan(self, round_id):
         return json.loads((self.state_dir / "artifacts" / round_id / "compare-plan.json").read_text())
+
+    def test_the_plan_template_still_decides_when_a_round_names_no_runner(self):
+        # The template's own runner values must reach the generated plan. Defaults hardcoded in the
+        # loop would pass the test above — they happen to equal the template's — while making the
+        # file dead: edit it and nothing changes, with no error. So this runs a copy of the
+        # experiment whose template holds values nothing else in the tree does.
+        copied = Path(tempfile.mkdtemp(dir=self.dir, prefix="experiment-"))
+        shutil.copytree(EXPERIMENT, copied / "rsi-005")
+        template = copied / "rsi-005" / "compare" / "plan-template.json"
+        text = template.read_text(encoding="utf-8")
+        text = text.replace('"budget_usd": 0.05', '"budget_usd": 7.25')
+        text = text.replace('"timeout_s": 60', '"timeout_s": 999')
+        template.write_text(text, encoding="utf-8")
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"}),
+        ])
+        code, out, err = self.run_loop(config, "r1", loop=copied / "rsi-005" / "loop.py")
+        self.assertEqual(code, 0, out + err)
+        runner = self.compare_plan("r1")["runner"]
+        self.assertEqual(runner["budget_usd"], 7.25, "the template's budget never reached the plan")
+        self.assertEqual(runner["timeout_s"], 999, "the template's timeout never reached the plan")
 
     def test_the_compare_runner_defaults_to_the_offline_stand_in(self):
         config = self.write_rounds([

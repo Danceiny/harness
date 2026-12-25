@@ -1,0 +1,34 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "integrate-symlink-tracked",
+  "repo": "Danceiny/harness",
+  "pr": 42,
+  "group": "integrate-symlink-write",
+  "problem": "integrate-rewrites-a-tracked-file-through-a-symlink",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "a63d33c148102ec16a1a16f670524f146e43027a",
+  "merge_sha": "a63d33c148102ec16a1a16f670524f146e43027a",
+  "fix_commits": [
+    "247393c48f72471afe3d0361c6e5a7a2744c2e66",
+    "04f8d203d9e16ea90225648e8e2f6f14834258b6"
+  ],
+  "base_tree": "20618c8e663ccb6d8c5a999f67d111d3eb3d6df4",
+  "fix_tree": "1acc93668b8636a5761951fbde1a5c7c0ecc1586",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "a project integration over a symlink to a git-tracked file exits non-zero",
+      "the tracked file behind the symlink keeps its bytes and gains no contract marker",
+      "the symlink is still a symlink and no tracked file in the repository is modified",
+      "the dry run over the same repository names the tracked file it leaves alone",
+      "a symlink whose target is untracked still receives the contract",
+      "a regular tracked file still receives the contract"
+    ]
+  }
+}

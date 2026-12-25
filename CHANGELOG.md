@@ -10,6 +10,15 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
+  groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
+  (`integrate-symlink-tracked`, `doctor-broken-cli-not-wired`, `brief-closing-line-room`, `zcode-process-hook-argv`,
+  `hooks-unadopted-directory-quiet`, `triage-task-needs-its-task` in exploration, `doctor-disabled-hooks-not-wired`
+  held out), each verified base-fails / fix-passes through `harness rsi seeds --verify`. The three screened out carry
+  their reason in `rsi/gaps.json`. The holdout split now holds a problem of its own, not only a variant of an
+  exploration seed, so a verifier's rotation can swap the hidden seed; a holdout **variant** still needs an
+  exploration seed for its problem. `harness rsi seeds --report` states the sample size in problems and how many
+  held-out problems are independent of exploration (→ [replay seeds](rsi/README.md)).
 - **An Android app, as a preview built from source.** `apps/android` shows on your phone what the desktop app shows, and
   approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
   Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in

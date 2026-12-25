@@ -8,6 +8,13 @@
 
 ### Added
 
+- **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
+  10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、
+  `zcode-process-hook-argv`、`hooks-unadopted-directory-quiet`、`triage-task-needs-its-task`；留出：
+  `doctor-disabled-hooks-not-wired`），每个都经 `harness rsi seeds --verify` 验证旧版失败、修复通过。被淘汰的 3 个在
+  `rsi/gaps.json` 中记录原因。留出折现在包含一个独立问题，而不只是探索种子的变体，复验端轮换因此能换掉隐藏种子；留出**变体**仍要求
+  同一问题在探索中有种子。`harness rsi seeds --report` 以问题数报告样本规模，并说明有多少留出问题独立于探索
+  （→ [回放种子](rsi/README.md)）。
 - **Android app 预览版，需从源码构建。** `apps/android` 在手机上显示桌面 app 的内容，也能批准一次或拒绝。它直接连桌面 app，
   没有服务器，不需要账号，扫码配对。运行 `harness auth channel phone` 之后才有按钮，批准时要通过手机的锁屏验证。只在模拟器里
   运行过，没有在真手机上运行（→ [Android app](docs/android.zh-CN.md)）。

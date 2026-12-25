@@ -1467,3 +1467,114 @@ fn the_taste_backtest_replay_runs_end_to_end() {
         assert!(stdout.contains(marker), "missing {marker:?} in:\n{stdout}");
     }
 }
+
+#[test]
+fn the_taste_evolve_tests_hold() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T13 evolve tests");
+        return;
+    };
+    let script = root().join("experiments/taste/evolve/tests/test_evolve.py");
+    let output = Command::new(&python)
+        .arg("-B")
+        .arg(&script)
+        .current_dir(root())
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .output()
+        .expect("python3 runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/evolve/tests/test_evolve.py failed:\n{stdout}\n{stderr}"
+    );
+    let summary = stdout
+        .lines()
+        .rev()
+        .find(|line| line.starts_with("taste evolve tests:"))
+        .unwrap_or_else(|| panic!("no evolve summary line in:\n{stdout}"));
+    let counts = summary.trim_start_matches("taste evolve tests: ").trim();
+    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
+    let total = total.trim_end_matches(" passed");
+    assert_eq!(passed, total, "not every Taste T13 evolve test passed: {summary}");
+    let passed: usize = passed.parse().unwrap_or(0);
+    assert!(
+        passed >= 46,
+        "expected at least 46 Taste T13 evolve tests, got {passed}:\n{stdout}"
+    );
+    for name in [
+        "test_knowledge_base_sealed_and_sha256_pinned",
+        "test_only_authorized_items_are_retrieved",
+        "test_retrieve_returns_top_k_ranked_and_separates_styles",
+        "test_hypotheses_have_required_fields_and_falsification",
+        "test_rejected_hypothesis_requeues_only_with_new_evidence",
+        "test_top3_ranking_with_reasons",
+        "test_exploration_quota_and_common_practice_refused",
+        "test_human_adjustment_quota_and_manual_score",
+        "test_50_10_40_settlement_hand_checked",
+        "test_parallel_reserve_first_never_overdispatches",
+        "test_unknown_usage_is_listed_not_filled_as_zero",
+        "test_retry_and_duplicate_events_dedupe_and_split_accounting",
+        "test_cost_per_effective_delivery_and_zero_delivery",
+        "test_one_variable_per_round_refuses_multiple_variables_changed",
+        "test_common_practice_exploration_control_refused",
+        "test_holdout_stratified_by_era_disjoint_from_train",
+        "test_proposer_cannot_read_holdout",
+        "test_fixed_budget_equal_for_base_and_candidate",
+        "test_self_promotion_refused",
+        "test_three_counterexamples_rejected",
+        "test_no_gain_keeps_original",
+        "test_cross_style_regression_refused",
+        "test_rule_bloat_refused",
+        "test_auto_adopt_true_refused_and_manifest_validation",
+        "test_adopt_decision_always_owner_decision_required",
+        "test_rollback_restores_base_hash",
+        "test_replay_determinism_and_digest",
+        "test_no_network_imports_in_evolve_package",
+        "test_synthetic_labels_everywhere",
+    ] {
+        assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
+    }
+}
+
+#[test]
+fn the_taste_evolve_replay_runs_end_to_end() {
+    let Some(python) = python() else {
+        eprintln!("python3 not found on PATH: skipping the Taste T13 evolve replay");
+        return;
+    };
+    let root = root();
+    let script = root.join("experiments/taste/evolve/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
+    cmd.env("PYTHON", &python);
+    let output = cmd.output().expect("sh runs");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "experiments/taste/evolve/replay.sh failed:\n{stdout}\n{stderr}"
+    );
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
+    assert!(
+        last.starts_with("taste-evolve-ok "),
+        "the evolve replay's last line must be assertable: {last:?}\n{stdout}"
+    );
+    assert!(last.contains("tests=46/46"), "unexpected test count: {last}");
+    assert!(last.contains("rounds=1"), "unexpected round count: {last}");
+    assert!(last.contains("knob=reference_retrieval"), "unexpected knob: {last}");
+    assert!(last.contains("auto_adopt=false"), "auto_adopt must be false: {last}");
+    assert!(last.contains("real_model_calls=0"), "real model calls must be 0: {last}");
+    assert!(last.contains("rollback_ok=true"), "rollback must succeed: {last}");
+    assert!(last.contains("digest="), "missing digest: {last}");
+    assert!(
+        stdout.contains("ok - round digest=") && stdout.contains("real_model_calls=0"),
+        "missing replay digest line:\n{stdout}"
+    );
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "harness.rsi015.case/v1",
+  "case_id": "rsi-005-three-rounds",
+  "kind": "real",
+  "issue": "#90 (the scheduling), #22 / RSI-005 (the three-round loop whose budget this decision comes before)",
+  "issue_short": "#22",
+  "evidence_kind": "rsi005-real-proposal-arm",
+  "now": "2026-12-25T00:00:00Z",
+  "parent": "rsi-005-r3",
+  "economics_round": "econ-rsi005-next",
+  "round_caps": "none: the owner has set no absolute token or cost cap for this work, so the round is started with --uncapped and the ledger reports capped=false",
+  "model": "sonnet",
+  "frozen": [
+    "experiments/rsi-005/rounds.json",
+    "experiments/rsi-005/compare/plan-template.json",
+    "experiments/rsi-002/results/report.json"
+  ],
+  "loop_rounds": ["rsi-005-r1", "rsi-005-r2", "rsi-005-r3"],
+  "compare_arms": ["baseline", "candidate"],
+  "owner": "rsi-owner",
+  "expect": {
+    "timing_decision": "pilot",
+    "policy_outcome": "authorization_required",
+    "caps_absent": true,
+    "reserved_calls": 0
+  }
+}

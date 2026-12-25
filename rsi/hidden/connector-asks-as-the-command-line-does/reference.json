@@ -1,0 +1,35 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "connector-asks-as-the-command-line-does",
+  "repo": "Danceiny/harness",
+  "pr": 241,
+  "group": "connector-scenarios",
+  "problem": "connector-tools-are-not-asked-about-what-the-command-line-is",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "f0aad59de82ccb185653b062fce5524cf9e3881c",
+  "merge_sha": "f0aad59de82ccb185653b062fce5524cf9e3881c",
+  "fix_commits": [
+    "9b389fe35e03dcb1df8b88758889f40511e63ea4"
+  ],
+  "base_tree": "aca2ce53ea083b2321b76f28f65c9cf159e58579",
+  "fix_tree": "77ebc3f9489e8952017a8a61d88610082e853bef",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "measures_note": "behaviour: the pre-tool hook's exit code on six connector tool calls. No message text, nothing of the machine it runs on.",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "a connector message whose recipient sits inside a nested object does not go through unasked",
+      "the same server's reply does not go through unasked",
+      "a connector merge of a pull request does not go through unasked",
+      "a connector merge of a merge request does not go through unasked",
+      "reading the same server's messages goes through",
+      "opening a pull request through a connector goes through"
+    ]
+  }
+}

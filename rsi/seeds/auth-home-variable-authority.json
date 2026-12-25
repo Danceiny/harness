@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "auth-home-variable-authority",
+  "start_sha": "e9b8b176d258841540ff0aa324d42813970637df",
+  "task": {
+    "title": "The engineer's authority is unguarded when its path is spelled with the home variable",
+    "description": "The engineer's own files — the approvals, the policy, the engineer settings and the credential leases under the harness home — belong to the human: an agent's write to them is supposed to be stopped before it runs. It is, when the command names the file by its full path. It is not when the command names it through the `$HARNESS_HOME` variable the shell would expand, because harness expands that variable to the engineer's own directory rather than to the machine home the shell has, so the path it judges is not the path the shell would write to. Make the guard see the same file whichever way the command spells it, and treat the credential leases as the authority they are. Ordinary files under the same home stay writable."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; `harness hook pre-tool` reads the tool's JSON event on stdin and answers with an exit code."
+  }
+}

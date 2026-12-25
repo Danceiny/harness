@@ -1,2 +1,113 @@
 # P6: titles of real work, and the case each has to meet. See `work_as_people_title_it…` in src/judge/mod.rs.
+p6-worth-request	Add an option to skip validation in the importer
+p6-worth-request	The mobile team wants a flag for returning raw rows
+p6-worth-request	Support a custom approval step for one customer
+p6-worth-request	给导出接口加个参数，运营那边要按门店过滤
+p6-worth-request	客户现场定制：审批流多加一级
+p6-worth-request	搜索组想让我们加一个开关关掉缓存
+p6-budget-date	Estimate the work on the quote call, the checkout team is waiting
+p6-budget-date	Promised the refund module to the app team for the March deadline
+p6-budget-date	给会员组一个交付时间，他们要跟着排期
+p6-budget-date	评估库存模块改造的工期
+p6-budget-debt	Clean up the notification module before the next feature
+p6-budget-debt	Refactor the permission checks in the report module
+p6-budget-debt	Pay down tech debt in the scheduler
+p6-budget-debt	重构订单状态机
+p6-budget-debt	这个季度还一部分技术债：清理旧的任务表代码
+p6-who-split	Split the search page work between me and two new engineers
+p6-who-split	Hand the export half to a junior engineer
+p6-who-split	把结算模块的改造拆给两个同事
+p6-who-split	让新人负责导入功能，我来带
+p6-who-removal	Remove the old /v1/quotes endpoint
+p6-who-removal	Deprecate the callback style client
+p6-who-removal	Breaking change: price becomes an object instead of a number
+p6-who-removal	下线旧的短信发送接口
+p6-who-removal	把用户查询接口的返回结构改成不兼容的新格式
+p6-who-takeover	Take over the billing module from Sam's team
+p6-who-takeover	Handover of the device sync package
+p6-who-takeover	接手报表模块
+p6-who-takeover	支付回调模块交接，原来的人下周转岗
+p6-who-newpart	Move thumbnails into a separate service
+p6-who-newpart	Introduce Kafka between orders and stock
+p6-who-newpart	把计价拆成独立服务
+p6-who-newpart	引入消息队列来处理导入任务
+p6-option-schema	Backfill the currency column for old invoices
+p6-option-schema	Schema change: split address into its own table
+p6-option-schema	Data migration for the coupon table
+p6-option-schema	订单表加字段：渠道来源，并回填历史数据
+p6-option-schema	优惠券表结构调整
+p6-option-interface	Design the interface other teams use to check a quota
+p6-option-interface	New API for partners to query stock
+p6-option-interface	Publish a client library for the audit log
+p6-option-interface	库存预占的接口设计
+p6-option-interface	给三个业务方提供对外接口查询积分
+p6-option-abstraction	Extract a shared library for retries from three modules
+p6-option-abstraction	Make the export code generic so that other reports can use it
+p6-option-abstraction	Build a plugin system for payment channels
+p6-option-abstraction	把审批抽象成通用流程引擎
+p6-option-abstraction	几个页面的筛选逻辑抽成公共组件
+p6-option-rewrite	Rewrite the CSV parser or keep patching it
+p6-option-rewrite	Replace the old template engine
+p6-option-rewrite	重写报价模块还是继续修
+p6-option-rewrite	旧的同步代码推倒重来
+p6-test-strategy	Decide the test strategy of the pricing module
+p6-test-strategy	Raise coverage of the importer to 80%
+p6-test-strategy	The test suite of the editor takes 40 minutes
+p6-test-strategy	给老的结算模块补测试
+p6-test-strategy	提高权限模块的测试覆盖率
+p6-test-device	Firmware update resumes after power loss
+p6-test-device	Write the device driver for the new temperature sensor
+p6-test-device	固件升级断电后能恢复
+p6-test-device	嵌入式网关的串口驱动重试
+p6-turn-release	Roll out the new search ranking to all tenants
+p6-turn-release	Canary for the new pricing module
+p6-turn-release	新版购物车灰度到 10% 用户
+p6-turn-release	优惠模块周四上线
+p6-turn-repeat	Totals are wrong again after the discount change
+p6-turn-repeat	Third duplicate-invoice bug this quarter, same bug as March
+p6-turn-repeat	Sync job keeps losing the last row
+p6-turn-repeat	时区问题又出现了，这次是月报
+p6-turn-repeat	库存反复变成负数
+p6-turn-halfway	Move the remaining callers off the old client
+p6-turn-halfway	Finish the migration to the new event format
+p6-turn-halfway	还剩四个调用方没切到新接口，新旧两套并存半年了
+p6-turn-halfway	停掉双写，完成迁移
+# Work that shares words with a case above and must not meet it.
+- worth	Support tickets page loads slowly
+- worth	Fix the default option in the country list
+- worth	客户列表页加载太慢
+- worth	支持深色模式
 - budget	Sort the list by name
+- budget	Show the due date on the task card
+- budget	日程页显示节假日
+- who	Split the address string into street and number
+- who	Remove trailing spaces from imported names
+- who	Fix the Redis timeout in the session store
+- who	新人礼包页面的文案
+- who	消息队列消费延迟告警
+- option	Align the column headers in the invoice table
+- option	Show a generic message when the login fails
+- option	Upgrade the web framework to the current version
+- option	Update the API key in the staging configuration
+- option	表单字段的提示文字
+- option	修复登录接口超时
+- test	Add a test account for the demo
+- test	Show the device name in the list of sessions
+- test	设备列表分页
+- turn	Release the file lock when the process exits
+- turn	Fix a typo in the release notes
+- turn	Add a "try again" button to the upload page
+- turn	发布说明里的错别字
+- turn	又快又省地生成缩略图
+- worth	Load custom fonts on the landing page
+- budget	Fix the unhandled promise rejection on the login page
+- budget	Show the deadline in the project list
+- budget	定时清理临时文件
+- who	管理员可以强制用户下线
+- who	Folders inherit permissions from their parent
+- option	Tidy the user interface of the settings page
+- option	通用设置页面改版
+- test	Embedded video player ignores the volume
+- turn	Show old and new price side by side
+- turn	全量同步任务超时
+- turn	侧边栏总是显示在最上层

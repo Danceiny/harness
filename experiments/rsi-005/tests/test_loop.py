@@ -12,6 +12,7 @@ Prints `ok - test_<name>` lines and a final `loop tests: N/N passed` summary.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -224,8 +225,14 @@ class LoopTest(unittest.TestCase):
         shutil.copytree(EXPERIMENT, copied / "rsi-005")
         template = copied / "rsi-005" / "compare" / "plan-template.json"
         text = template.read_text(encoding="utf-8")
-        text = text.replace('"budget_usd": 0.05', '"budget_usd": 7.25')
-        text = text.replace('"timeout_s": 60', '"timeout_s": 999')
+        # Substitute by shape, not by the value the template happens to hold today, and check each
+        # substitution landed: a setup that quietly matches nothing would make this test report the
+        # loop ignoring the template when in truth the copy was never changed — the very no-op it
+        # exists to catch.
+        text, budget_subs = re.subn(r'"budget_usd":\s*[0-9.]+', '"budget_usd": 7.25', text)
+        text, timeout_subs = re.subn(r'"timeout_s":\s*[0-9]+', '"timeout_s": 999', text)
+        self.assertEqual(budget_subs, 1, "the copied template's budget_usd was not replaced")
+        self.assertEqual(timeout_subs, 1, "the copied template's timeout_s was not replaced")
         template.write_text(text, encoding="utf-8")
         config = self.write_rounds([
             round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"}),
@@ -243,12 +250,18 @@ class LoopTest(unittest.TestCase):
         code, out, err = self.run_loop(config, "r1")
         self.assertEqual(code, 0, out + err)
         runner = self.compare_plan("r1")["runner"]
-        # A round that says nothing about its runner gets exactly what it got before: the offline
-        # stand-in, whose caps are its own and cost nothing.
+        # A round that says nothing about its runner gets the template's runner, whatever the
+        # template holds. Asserting today's literals instead would turn a legitimate edit of the
+        # template — such as the patch experiments/rsi-015 recommends — into a failing gate that
+        # only restates the old values.
+        template = json.loads(
+            (EXPERIMENT / "compare" / "plan-template.json").read_text(encoding="utf-8")
+            .replace("__RUNS__", "0")
+        )["runner"]
         self.assertTrue(runner["cli"].endswith("scripts/fake_agent.sh"), runner["cli"])
-        self.assertEqual(runner["model"], "simulated-offline")
-        self.assertEqual(runner["budget_usd"], 0.05)
-        self.assertEqual(runner["timeout_s"], 60)
+        self.assertEqual(runner["model"], template["model"])
+        self.assertEqual(runner["budget_usd"], template["budget_usd"])
+        self.assertEqual(runner["timeout_s"], template["timeout_s"])
 
     def test_a_round_can_name_a_real_runner_and_its_caps(self):
         config = self.write_rounds([

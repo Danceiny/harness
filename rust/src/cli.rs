@@ -1784,6 +1784,34 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "lesson share",
+            "Pass a lesson on to other engineers on this machine, with the run that shows it works; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("run", "the run that shows the rule works").with_value_name("E-…"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson shared",
+            "The lessons you passed on: who holds them, and whether the mistake came back there.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lesson withdraw",
+            "Take a lesson you passed on back from everybody who got it.",
+            false,
+            vec![],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
             "lesson rm",
             "Remove a lesson.",
             false,

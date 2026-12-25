@@ -175,6 +175,9 @@ harness [-C <dir>] <command> [<args>]
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
+| `harness lesson share` | 把教训传给本机其他工程师：`--to` 写给谁，`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把教训传给别人](concepts.zh-CN.md#把教训传给别人) |
+| `harness lesson shared` | 你传出的教训在谁手里，那边有没有再犯 |
+| `harness lesson withdraw` | 把传出的教训从所有接收方收回 |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |

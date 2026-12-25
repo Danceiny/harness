@@ -2064,7 +2064,8 @@ pub fn cmd_lesson_list(args: &Args) -> Result<i32> {
         } else {
             format!("seen {}×", lesson.count)
         };
-        say(&format!("{:<5} {:<16} {}", lesson.id, state, lesson.text));
+        let from = lesson.from.as_ref().map(|from| format!(" (from {}, shown by {})", from.engineer, from.run)).unwrap_or_default();
+        say(&format!("{:<5} {:<16} {}{from}", lesson.id, state, lesson.text));
     }
     Ok(EXIT_OK)
 }
@@ -2087,6 +2088,27 @@ pub fn cmd_lesson_promote(args: &Args) -> Result<i32> {
         item.run
     ));
     say("Commit the project contract so every engineer here runs the check.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_share(args: &Args) -> Result<i32> {
+    let by = super::work::human_word(args)?;
+    let project = maybe_project().unwrap_or_else(|| Project::new(std::env::current_dir().unwrap_or_else(|_| ".".into())));
+    for line in crate::share::share(&project, &args.first(""), args.opt("to"), args.opt("run"), &by)? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_shared(_args: &Args) -> Result<i32> {
+    say(&crate::share::page()?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_withdraw(args: &Args) -> Result<i32> {
+    for line in crate::share::withdraw(&args.first(""))? {
+        say(&line);
+    }
     Ok(EXIT_OK)
 }
 
@@ -3556,6 +3578,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,
+        "lesson share" => cmd_lesson_share,
+        "lesson shared" => cmd_lesson_shared,
+        "lesson withdraw" => cmd_lesson_withdraw,
         "lesson rm" => cmd_lesson_rm,
         "lease add" => cmd_lease_add,
         "lease list" => cmd_lease_list,

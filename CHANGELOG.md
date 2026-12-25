@@ -53,6 +53,9 @@ All notable changes to this project are recorded here. The format follows
   longer gets an unverified push through (→ [a push to a protected branch](docs/authorization.md#a-push-to-a-protected-branch)).
   **If you relied on it:** switch the check off, and the question with it, with
   `disable = ["shared-change.protected-push"]`.
+- **Pass a lesson on.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
+  them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
+  mistake came back there, and `harness lesson withdraw` takes it back (→ [concepts](docs/concepts.md#passing-a-lesson-on)).
 
 ### Changed
 

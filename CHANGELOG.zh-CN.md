@@ -23,6 +23,7 @@
 - **harness 不再建议层级。** 0.2.8 会根据改动的文件推断。层级是思考的角度，应该由做事的人写明（→ [工程基本功](docs/fundamentals.zh-CN.md#层级是角度不是大小)）。
 - **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
 - **Agent 推送到 `main` 的提交必须验证过。** 项目写明了 `[gates] verify` 时，提交没有按原样验证通过、契约被放松，或命令没有写明提交号，钩子都会拒绝推送到受保护分支。`harness verify --publishable` 做检查并给出要运行的命令。你的批准不再能放行未验证的推送（→ [推送到受保护分支](docs/authorization.zh-CN.md#推送到受保护分支)）。**如果你依赖旧行为：** 用 `disable = ["shared-change.protected-push"]` 关闭这项检查，询问也会一起关闭。
+- **把教训传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回（→ [概念](docs/concepts.zh-CN.md#把教训传给别人)）。
 
 ### Changed
 

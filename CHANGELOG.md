@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Experiments: adaptive admission re-measured after the P1-2 merge (Refs #138).** `experiments/host-138/` re-runs direct, fixed and adaptive on the current build with the 4-agent, 2-package, 12-round balanced benchmark and a single-worker control: Mac (14 CPUs, Node 26; adaptive 0.394 s vs fixed 0.471 s, direct 0.233 s, 9/12 wins), and two quiet 4-CPU Linux VPS hosts (Node 22; adaptive 0.707/0.922 s vs fixed 1.155/1.669 s and direct 2.799/3.771 s, 12/12 wins each), with launch, admission, Node CPU, peak RSS and identical output sha256 recorded. An explicit `HARNESS_RESOURCE_SLOTS`/`HARNESS_RESOURCE_JOBS` ceiling caps the adaptive plan, and pressure stacks on top of it; a new integration test holds both.
 - **See what ran without a question (#183).** Off by default. With `[audit]` in `.harness/project.toml`, every call the
   authorization gate lets through leaves one line: which program, for which task and why. No arguments and no output,
   since they can hold secrets. `harness auth audit` reads it by reason, so you see which programs no rule knows. An agent

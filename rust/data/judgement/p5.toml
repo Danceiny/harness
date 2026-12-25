@@ -1,43 +1,196 @@
-# How P5 sees the forks on the way. Written from that height; see src/judge/mod.rs for the fields.
+# How P5 sees the forks on the way: the ask is given, and the judgement is in doing it well.
+# Written from that height; see src/judge/mod.rs for the fields. Where two cases fit equally well, the first one wins.
+
+# --- worth ---
 
 [[case]]
 id = "p5-worth"
 fork = "worth"
-ask = "PLACEHOLDER P5: What does the person who asked get from it, and what happens if it waits a month?"
-look = "the message or issue it came from"
-good = "PLACEHOLDER"
+ask = "If you do exactly what the words say, what will the person who asked still not be able to do?"
+look = "the message or issue it came from, and what they were doing when they wrote it"
+good = "Nothing: start, no more questions. Something: the words name a remedy and the need is another. Say so in two sentences, with the smaller or better thing you would do instead."
+up = "whether the need is worth meeting at all: the person who asked, once they know what it costs"
+
+[[case]]
+id = "p5-symptom"
+fork = "worth"
+when = ["null check", "nil check", "workaround", "swallow", "suppress the error", "suppress the warning", "ignore the error", "catch the exception", "catch the error", "retry on", "retry when", "retry if", "判空", "空指针", "加兜底", "加个兜底", "兜底一下", "失败加重试", "失败加个重试", "失败后重试", "失败就重试", "重试机制", "先绕过", "屏蔽报错", "捕获异常"]
+ask = "This guards the place where it hurts. Which earlier step let the bad value or the failure in?"
+look = "the stack trace, then one caller further up at a time; `git log -S` for the line that began it"
+good = "You can name the step, and mend it there. Guard here only when the bad value comes from outside, or as a stopgap that logs what it hides. A retry is right only if doing it twice is harmless."
+
+[[case]]
+id = "p5-vague"
+fork = "worth"
+when = ["improve", "enhance", "polish", "better", "nicer", "friendlier", "user-friendly", "optimize", "optimise", "revamp", "优化", "完善", "改进", "改善", "更友好", "更好用", "用户体验", "体验差", "体验太差", "体验不好"]
+ask = "Which one screen, command or number will the person look at to say that it is better, and what does it show today?"
+look = "a real example from the person who asked: their data, their screen, their last complaint"
+good = "One example, before and after, in five lines or a sketch, agreed before you write code. If they are slow to answer and it is under half a day, build that one example and show it."
+up = "which of several readings is meant: the person who asked. Bring them your reading, not an open question"
+
+[[case]]
+id = "p5-refactor"
+fork = "worth"
+when = ["refactor", "refactoring", "restructure", "tidy up the code", "clean up the code", "code cleanup", "重构", "整理代码", "代码整理", "拆分函数", "抽公共"]
+ask = "Which change that somebody has asked for gets shorter once this is refactored?"
+look = "the open tasks, `harness task list`, and `git log` of the file: code that nobody touches costs nobody anything"
+good = "Name that change, and refactor only its path, in a commit of its own where no test's expectation changes. No such change: leave the code and note it, `harness inbox add`."
+up = "a refactor that is longer than the task it helps: ask whoever gave you the task"
+
+# --- budget ---
 
 [[case]]
 id = "p5-budget"
 fork = "budget"
-ask = "PLACEHOLDER P5: How long may it take before you stop and say so?"
-look = "`harness estimate`"
-good = "PLACEHOLDER"
+ask = "What is the smallest version the person could already use, and how long is that one alone?"
+look = "`harness estimate` for how your last ones came out; the one part you have never done before"
+good = "A range, and what would double it. Try the unknown part first, for an hour or so. If it will take twice what you said, tell them that day, with what they can have in the time. Under an hour: just do it."
+up = "more time, or less in it: the person who waits for it picks"
+
+[[case]]
+id = "p5-cannot-reproduce"
+fork = "budget"
+when = ["cannot reproduce", "can't reproduce", "could not reproduce", "not reproducible", "intermittent", "intermittently", "sometimes", "occasionally", "only in production", "only happens in production", "无法复现", "不能复现", "复现不了", "复现不出", "偶发", "偶现", "偶尔", "有时候"]
+ask = "What do the cases that fail have in common that your own try does not: account, data, version, time, load?"
+look = "the logs of two or three failing cases next to one that went well; `harness timeline` lines them up"
+good = "One difference tried at a time. After half a day or so without it, stop trying: ship a log line that names the cause next time, and tell the reporter. \"Works for me\" does not close it, nor does a guessed fix."
+
+[[case]]
+id = "p5-slow"
+fork = "budget"
+when = ["slow", "slowly", "slowness", "improve performance", "performance issue", "performance problem", "poor performance", "performance of", "latency", "speed up", "faster", "takes too long", "laggy", "慢", "性能", "卡顿", "耗时太", "耗时长", "耗时高", "提速", "加载速度"]
+ask = "Which single step takes most of the time, measured on data as big as that of the person who complains?"
+look = "a profile, a trace or the query plan of their case, kept with `harness prove -- <command>`"
+good = "Mend that step only: one that takes a tenth of the time can win a tenth at most. Look first for a query in a loop or a missing index; a cache comes last. Stop when the person no longer notices the wait."
+
+# --- who ---
 
 [[case]]
 id = "p5-who"
 fork = "who"
-ask = "PLACEHOLDER P5: Can you undo it yourself; if not, who says yes?"
-look = "`harness auth check -- <command>`"
-good = "PLACEHOLDER"
+ask = "Which guess about what is wanted have you made without saying so, and how much would you redo if it is wrong?"
+look = "the names, limits and defaults you made up; the code and older tasks may answer it: `harness memory search`"
+good = "Under an hour to redo: pick, and say so in the report. More, or no way back: ask now, one question with your pick, and work on the rest. `harness ask add \"<question>\" --who \"<who>\" --default \"<your pick>\"`"
+
+[[case]]
+id = "p5-alert"
+fork = "who"
+when = ["alert fired", "alert firing", "alert is firing", "alerts firing", "alert went off", "got paged", "paged for", "paged at", "paged about", "on-call alert", "first on-call", "收到告警", "触发告警", "告警触发", "在告警", "一直告警", "线上告警", "在报警", "报警了", "一直报警", "值班时", "值班遇到"]
+ask = "Are users hurt right now, and what have you seen yourself that says so?"
+look = "the number a user would feel, errors or waiting time, not the alert's text; then what changed last; `harness playbook incident`"
+good = "Hurt, or still unsure after about ten minutes: call the next person, with what you see and what you tried. Nobody minds one call too many. Not hurt: write down what set it off, and mend it by day."
+up = "taking a release back or touching live data: whoever leads the incident, unless the runbook gives you that step"
+
+[[case]]
+id = "p5-review"
+fork = "who"
+when = ["review comment", "review feedback", "pr comment", "pr feedback", "reviewer wants", "reviewer asks", "reviewer asked", "reviewer says", "address review", "评审意见", "评审反馈", "review 意见", "review意见", "评审建议", "审查意见", "cr 意见"]
+ask = "Take the comment you like least: which input or which later change would go wrong if you did it their way?"
+look = "the comment and the lines it is on; try their way for ten minutes before you argue"
+good = "You can name one: answer with it, once. You cannot: it is taste, so do it their way. Two rounds without agreement: talk. A comment that asks for more than the task becomes a task of its own."
+up = "a disagreement about how this code should be built: whoever keeps the code has the last word"
+
+[[case]]
+id = "p5-data"
+fork = "who"
+when = ["backfill", "data fix", "fix the data", "fix up the data", "one-off script", "bad rows", "duplicate rows", "orphaned rows", "回填", "刷数据", "补数据", "订正", "脏数据", "数据修复", "修数据", "重复数据"]
+ask = "If your script picks the wrong rows, where do the old values come back from?"
+look = "the same condition as a count, next to the count you expected; `harness auth check -- <command>`"
+good = "The old rows are saved first, the count fits, one row is done and looked at, then the rest in batches. It can run twice without harm. A backup of the whole database is no way back for forty rows."
+up = "running it on live data: whoever answers for that data says yes, to the exact command and the count"
+
+# --- option ---
 
 [[case]]
 id = "p5-option"
 fork = "option"
-ask = "PLACEHOLDER P5: Which way is the simplest that meets what was asked, and what would make it fail?"
-look = "the code that already does something like it"
-good = "PLACEHOLDER"
+ask = "Where does this code already do something like it, and why would yours look different?"
+look = "a search for the nearest feature, and the commit that added it: it shows every file that has to change"
+good = "It reads like its neighbours. In code new to you, follow one such feature from end to end first. A layer, option or helper with one caller goes out again; two alike may stay two. If yours differs, the reason fits in a line."
+up = "a new pattern beside the old one: whoever keeps this code"
+
+[[case]]
+id = "p5-dependency"
+fork = "option"
+when = ["new dependency", "add a dependency on", "add a dependency to", "add a dependency for", "use a library", "a library for", "a library to", "npm package", "python package", "third-party library", "third-party package", "第三方库", "第三方包", "依赖包", "依赖库", "新依赖", "引入第三方", "加个库", "npm 包", "开源库"]
+ask = "How long would the part you really use be if you wrote it yourself, and what is hard in it?"
+look = "the standard library and what the project already has; then its last release, its licence and what it pulls in"
+good = "A screen of plain code: write it. Dates and time zones, encryption, parsing of other people's formats: take the library, however small your use. Then call it from one place, so that it can go again."
+up = "a licence the project does not have yet, or a package that runs at install or calls out: whoever keeps the project"
+
+[[case]]
+id = "p5-field"
+fork = "option"
+when = ["new field", "add a field", "add field", "extra field", "new column", "add a column", "add column", "加字段", "加个字段", "加一个字段", "新字段", "新增字段", "增加字段", "加一列", "新增一列", "增加一列"]
+ask = "What do the old rows and the callers that do not know this field get, and is that true of them?"
+look = "every place that reads or writes the record: exports, reports and jobs too; `harness playbook call-chain`"
+good = "Empty means \"not known\", and a default is used only where it is true for the old ones. The code now running works with the field there, and the new code without it, since a release is never at one moment."
+up = "giving a field that exists another meaning: whoever reads it today"
+
+# --- test ---
 
 [[case]]
 id = "p5-test"
 fork = "test"
-ask = "PLACEHOLDER P5: Which test fails if this is wrong, and have you seen it fail?"
-look = "`harness playbook testing`"
-good = "PLACEHOLDER"
+ask = "Which line of your change are you least sure of, and which one test goes red if it is wrong?"
+look = "the edges: none, one, many, twice, the wrong user, the other side not answering; `harness playbook testing`"
+good = "One test there, seen red first: break the line and run it. It is worth more than five of the case you tried by hand. If the doubt is in a query or a call, a mock cannot show it. Nothing you doubt: run what is there."
+
+[[case]]
+id = "p5-flaky"
+fork = "test"
+when = ["flaky", "flake", "test fails randomly", "test sometimes fails", "test fails sometimes", "pass locally", "passes locally", "本地能过", "tests fail intermittently", "不稳定的测试", "测试不稳定", "用例不稳定", "测试偶尔失败", "测试偶发失败", "用例偶发失败", "用例偶尔失败", "时过时不过"]
+ask = "Can you make it fail when you want to, and is it then the test that is wrong or the product?"
+look = "alone against after the others, a slow machine, another clock, a shared port, file or row"
+good = "It fails on purpose before the fix and passes 50 or so runs after it. A longer wait or a rerun hides it. Suspect the product first: a race that hits the test hits users. If it must be skipped, then with a task and a date."
+
+[[case]]
+id = "p5-copy"
+fork = "test"
+when = ["typo", "wording", "copy change", "button text", "help text", "error text", "misspelled", "spelling mistake", "spelling error", "文案", "错别字", "错字", "措辞", "按钮文字", "提示语"]
+ask = "Where else does the same text stand: another language, an e-mail, a test, the help page?"
+look = "a search for the old words over the whole repository, then the screen itself with the new ones"
+good = "Search, change, look at it once, at the narrowest width too. Ten minutes and no new test. Take care when a program reads the text: a log line somebody searches for, or a message a client compares."
+
+[[case]]
+id = "p5-config"
+fork = "test"
+when = ["config", "config value", "configuration", "env var", "environment variable", "feature flag", "timeout to", "timeout from", "改配置", "的配置", "配置项", "配置文件", "环境变量", "功能开关", "打开开关", "超时时间", "阈值"]
+ask = "How will you see that the running program uses the new value, and not only that the file has it?"
+look = "the program itself, its start-up log or a request that behaves otherwise; and what overrides the file in each environment"
+good = "One thing seen that only the new value explains, in the environment it is for. Know the old value and how it goes back before you change it. Tell-tales: seconds taken for milliseconds, a restart nobody did."
+
+[[case]]
+id = "p5-device"
+fork = "test"
+when = ["firmware", "bootloader", "microcontroller", "mcu", "ota", "固件", "单片机", "烧录", "开发板", "断电"]
+ask = "What can go wrong here that only shows on the real board, and on which board will you run it?"
+look = "the board and its revision, its log over the cable; `harness testbed list` for what can be reached from here"
+good = "Logic is tested on your own machine; timing, memory and power on the board. Pull the power once in the middle of a write. No board at hand: say \"built, not run on a device\", and who can run it."
+
+[[case]]
+id = "p5-bug"
+fork = "test"
+when = ["fix", "bug", "crash", "crashing", "is broken", "is wrong", "are wrong", "wrong total", "wrong amount", "wrong date", "wrong result", "shows the wrong", "regression", "doesn't work", "does not work", "not working", "修复", "报错", "崩溃", "闪退", "不对", "乱码", "丢数据", "returns 500", "returns a 500"]
+ask = "Which input makes the code of today fail in just the way the report says?"
+look = "the report's own data, not data you made up to fit your idea; `harness prove --label red-before -- <command>`"
+good = "That input is a test, red before the fix for the reason you give, and green after. Green on the old code: you have not found it yet. Then search once for the same mistake elsewhere, and say what you found."
+
+# --- turn ---
 
 [[case]]
 id = "p5-turn"
 fork = "turn"
-ask = "PLACEHOLDER P5: What did you learn since you started that you would have wanted to know then?"
-look = "`harness clock`"
-good = "PLACEHOLDER"
+ask = "What did the last hour teach you that you did not know before it?"
+look = "`git diff --stat` for what nobody asked for; `harness hypothesis list` for what you have ruled out"
+good = "Something new: go on. Nothing: change the method or ask, do not try harder. Show what you know, what you tried and what you suspect. What you met on the way and nobody asked for goes to `harness inbox add`, not into the change."
+up = "the ask itself turns out wrong: stop and tell the person who asked, with what you found, before you build on"
+
+[[case]]
+id = "p5-stuck"
+fork = "turn"
+when = ["still fails", "still failing", "still broken", "still not", "still happening", "still crashes", "second attempt at", "third attempt at", "another attempt at", "tried everything", "stuck on this", "还是不行", "还是失败", "还是报错", "仍然失败", "仍然报错", "依然报错", "又失败", "没修好", "修了还", "试了很多", "卡了一天", "卡了两天", "卡了半天"]
+ask = "Which thing have you taken for certain and never looked at?"
+look = "is it your build that runs, on the right branch, server, account and data? Put in an error on purpose and see it appear"
+good = "One certainty checked every few minutes, dullest first. Then halve it: the last place where it is right, the first where it is wrong. A second fix that did not hold means the cause is a guess: take both out first."
+up = "half a day gone and nothing ruled out: show your notes to somebody who knows this code. That is the job, not a failure"

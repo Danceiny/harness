@@ -539,10 +539,15 @@ def one_case(case_dir, out, binary):
             "pilot_as_the_binary_reports_it": pilot,
             "against_the_real_uncapped_round": {"ok": ok_uncapped, "reason": why_uncapped, "detail": detail_uncapped},
             "against_a_capped_round_of_the_same_shape": {"ok": ok_capped, "reason": why_capped, "detail": detail_capped},
-            "finding": "the zero-cost offline pilot this case needs cannot be expressed: "
-                       "harness.rsi015.policy/v1 requires plan.reserve_tokens >= 1 and budget_check "
-                       "requires pilot.max_tokens >= 1, so a pilot that spends nothing is refused as "
-                       "pilot_invalid even on a capped round. A gap in the policy, not missing evidence.",
+            "finding": "the zero-cost offline pilot this case needs is now a registered shape "
+                       "(issue #365, closed 2026-12-25): both pilot caps at 0 mean the check spends "
+                       "nothing, so budget_check allows it as zero_spend_pilot, nothing is reserved "
+                       "and no step of the plan runs under it. Of the two requirements this case "
+                       "reported, only pilot.max_tokens >= 1 ever fired here: plan.reserve_tokens "
+                       "is what the round costs once the check answers (%d tokens), it is still "
+                       "required to be positive, and it was never the gate that refused this "
+                       "pilot. The remaining uncertainty is the owner's authorization, which is "
+                       "missing evidence, not a gap in the policy." % reserve_tokens,
         }
 
         reserved = len(reconcile.get("calls") or []) + int(reconcile.get("reserved_calls") or 0)

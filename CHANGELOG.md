@@ -27,6 +27,17 @@ All notable changes to this project are recorded here. The format follows
   [Authorization](docs/authorization.md#what-it-does-not-catch): it makes an agent say so instead of doing it
   quietly, and it is not proof that the person signed. Each check was deleted in turn and the test went red for
   each (Refs #234).
+- **`harness economics score` no longer fails a long task for being nearly due.** `clock_ok` picked its wall-clock
+  budget from the time *left* on the task and then compared it with the time *spent* since the task was created —
+  two different things. A three-day task entering its last hour was judged against the one-hour blitz budget and
+  scored `clock=FAIL` however well it was going, and a task already closed kept picking its mode from the current
+  moment, so its score drifted as the clock ran on past it. The budget's mode now comes from the whole span the
+  task was planned for, `deadline − started`, which is fixed when the task is created and holds the verdict still
+  as the deadline approaches; running past the deadline is its own failure, which the span alone would not catch;
+  and everything time-shaped is measured at the task's close, so a closed task's score is settled and reads the
+  same a year later. The Score gains `wall.budget_mode`, `wall.overdue` and `wall.clock_basis`, and
+  `harness economics diff` leaves `clock_ok` out of the comparison — saying so on its own line — when a baseline
+  was saved under the old rule, rather than reading a change of rule as a trend in the task (Closes #271).
 - **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
   LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
   when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds

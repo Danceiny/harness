@@ -22,6 +22,7 @@ auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
+auth packs	
 auth plan	--evidence --impact --no-rollback --rollback
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t
@@ -34,7 +35,7 @@ bet add	--expect --from --in --over --task -t
 bet list	--all
 bet settle	--held --missed --saw --unclear
 board	--json --team
-bootstrap	--boundaries --environments --write
+bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
 chain	--from
 channel	
@@ -42,7 +43,7 @@ checkpoint	--message --sync --task -m -t
 clock	--task -t
 comments	
 comments apply	
-comments scan	
+comments scan	--changed
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict
@@ -168,6 +169,7 @@ record	--json --period --project
 report	--for --task -t
 resource	
 resource archive	--apply --restore
+resource costs	--json
 resource disk	--apply --path
 resource prune	--apply --go --ts
 resource reclaim	--apply --path
@@ -177,7 +179,7 @@ retro	--all --days --hygiene --task -a -t
 review	--task -t
 route	
 rsi	
-rsi adopt	--baseline --manifest --reverify
+rsi adopt	--baseline --json --manifest --require-independent-store --reverify --store
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
@@ -211,7 +213,7 @@ task detach	--session
 task due	--task -t
 task edit	--from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
-task export	--out
+task export	--allow-sensitive --out --with-logs
 task focus	--from
 task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
@@ -235,6 +237,18 @@ task writeback	--task -t
 task-recall	
 task-recall bridge	
 template	
+testbed	
+testbed act	--param --task -t
+testbed claim	--key --task -t
+testbed compensate	--task -t
+testbed conform	
+testbed discover	
+testbed identify	--instance --key
+testbed ledger	--task -t
+testbed list	
+testbed schema	
+testbed serve	--baseline --cluster --context --kubectl
+testbed unclaim	--task -t
 timeline	--import --match --since --skew --until --zone
 tool	
 tool check	

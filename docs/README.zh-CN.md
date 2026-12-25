@@ -13,11 +13,14 @@
 | [任务脉络](task-lineage.zh-CN.md) · [English](task-lineage.md) | 分叉子任务、无限线程、回写父任务交接 |
 | [任务召回桥](task-recall-bridge.zh-CN.md) · [English](task-recall-bridge.md) | 面向多任务语义上下文的运行时 hook（JSON 子进程） |
 | [授权](authorization.zh-CN.md) · [English](authorization.md) | 想了解什么会问、什么不问、长期授权如何呈现，以及如何调整策略 |
+| [场景规则包](auth-packs.zh-CN.md) · [English](auth-packs.md) | 现成的 `[[auth.rule]]` 规则包：SaaS、国内云、客户现场、硬件；样例、推荐与红线 |
 | [集成](integrations.zh-CN.md) · [English](integrations.md) | 使用某个 Agent 工具，想确切知道 harness 在那里的行为以及验证了什么 |
 | [生态能力矩阵](ecosystem-capability-matrix.zh-CN.md) · [English](ecosystem-capability-matrix.md) | CC Switch 的 19 个工具：发现、调用、停止、证据、卸载，以及实际跑了什么 |
 | [桌面 app](desktop.zh-CN.md) · [English](desktop.md) | 想在一个窗口里看到什么在等你决定、什么真的做完了——预览版，需从源码构建 |
 | [Android app](android.zh-CN.md) · [English](android.md) | 想在手机上看到同样的内容，直接连你的电脑——预览版，需从源码构建 |
 | [配置](configuration.zh-CN.md) · [English](configuration.md) | 正在编辑 `engineer.toml`、`project.toml` 或通知渠道 |
+| [测试环境提供方协议](testbed-protocol.zh-CN.md) · [English](testbed-protocol.md) | 正在写从 harness 到公司泳道、配置中心、设备或沙箱的桥接器 |
+| [编写桥接器](bridge-guide.zh-CN.md) · [English](bridge-guide.md) | 想一步步从空文件写到能通过一致性测试的桥接器 |
 | [命令参考](cli.zh-CN.md) · [English](cli.md) | 需要一条命令、一个退出码或一个配方 |
 | [工程方法](methodology.zh-CN.md) · [English](methodology.md) | 想了解手册，以及方法如何变成检查 |
 | [经济学](economics.zh-CN.md) · [English](economics.md) | 想了解为什么有时钟、模型分层、交接和小约定——按谁付钱划分的四本成本账，用 hotel-benefits 案例定价；外层 RSI 适应度见 [rsi-adapter](rsi-adapter.zh-CN.md) · [English](rsi-adapter.md) |

@@ -76,8 +76,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness task depth` | 单个任务按 `light`、`full` 或 `deep` 验证，不受项目风险等级限制；`auto` 恢复。少验需要人的消息：`--from M-n` |
 | `harness task escalate` | 记录根因位于该任务层级之上（`--layer <above> --why "<the root cause>"`）；在任务提升到该层级或向该层 owner 发送请示之前不能关闭 |
 | `harness task transfer` | 把未关闭任务移交给本机另一位工程师：记录移到对方主目录，owner 改变 |
-| `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
-| `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据 |
+| `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。先列出将带走的每个文件及大小；发现常见敏感内容时拒绝导出并指出位置，绝不回显内容；人可用 `--allow-sensitive S-…` 逐项放行（记入任务包）。默认**不**带原始日志，需要 `--with-logs`：每条记录仍带命令、退出码、提交以及日志的 SHA-256 与大小。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
+| `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据。任务包未携带原始日志的记录写为「原文未附带」，不算已核对：`harness evidence show` 会显示 `raw output not carried` |
 | `harness dod list` | 该任务的完成含义 |
 | `harness dod add` | 添加验收项，可选带 `--check <command>` |
 | `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
@@ -108,7 +108,7 @@ harness [-C <dir>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位 |
+| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位 |
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
@@ -129,6 +129,17 @@ harness [-C <dir>] <command> [<args>]
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
 | `harness tools` | 组织、工程师和项目的操作：各自执行什么、需要什么批准、怎么预演、怎么撤销（`--json`） |
 | `harness x` | 运行已登记的操作：经过授权、有记录。名称前加 `--dry-run` 则执行它声明的预演 |
+| `harness testbed list` | 本项目和本工程师可用的可验证环境提供方 → [H8](requirements/H8-verifiable-environments.zh-CN.md) |
+| `harness testbed discover` | 提供方有哪些实例 |
+| `harness testbed identify` | 提供方读出的实例取值，带版本号（`--key`、`--instance`） |
+| `harness testbed conform` | 对提供方跑一致性测试，输出它达到的级别（L0 到 L4） |
+| `harness testbed ledger` | 任务还占着哪些认领、还有哪些副作用没撤销；两者都清空才能关闭 |
+| `harness testbed claim` | 在资源自己的系统里认领单用资源，拿到防护令牌（先请示） |
+| `harness testbed unclaim` | 退回认领 |
+| `harness testbed act` | 通过提供方驱动业务场景（先请示）；它报告的每个副作用都会挡住任务关闭 |
+| `harness testbed compensate` | 通过提供方撤销一个副作用（先请示） |
+| `harness testbed schema` | 输出提供方协议的 JSON Schema：`request`、`response` 或 `manifest` → [协议](testbed-protocol.zh-CN.md) |
+| `harness testbed serve` | 作为内置桥接器充当提供方，写在清单的 `command` 里：`harness testbed serve k8s-lane --baseline staging` 用 `kubectl` 读泳道（`--context`、`--kubectl`），加 `--cluster` 则读写一个集群快照文件 |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 
@@ -260,6 +271,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness resource status` | 以 JSON 显示主机容量、压力、活跃命令持有者、优先级与等待队列 |
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |
+| `harness resource costs` | 本检出中每条缓存检查学习到的 p95 耗时，以及缓存命中和运行中合并避免的执行（`--json`）；见[主机资源管理](host-resources.zh-CN.md#使用-p2-1合并确定性检查并学习命令耗时) |
 
 ## 桥
 
@@ -278,7 +290,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness rsi seeds` | 验证回放种子目录与拆分；`--blind`、`--verify`、`--report`、`--json` |
 | `harness rsi compare` | 在隔离环境中用同一任务运行两个 harness 二进制；逐项 JSON diff、A/A 噪声、不稳定结果标为待复验、永不采用 |
 | `harness rsi reverify` | 在验证方一侧的冻结 holdout 折上独立复验源码候选 |
-| `harness comments scan` | 列出文件中的复述性注释（Comment Sicko） |
+| `harness comments scan` | 列出文件中只复述下一行代码的注释。`--changed`：只看手头任务在各文件里新增的 |
 | `harness comments apply` | 删除文件中整行的复述性注释 |
 | `harness formal init` | 在 `.harness/formal/<name>/` 下写 TLA+ 骨架 |
 | `harness formal check` | 存在时对形式化骨架运行 `tlc` |
@@ -305,11 +317,18 @@ harness done --summary "Export endpoint is limited to 60 requests a minute per a
 
 ```sh
 harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task export T-payments-20260301-add-retry --out retry.task.json --with-logs   # carry raw output too
 harness task import retry.task.json                 # into this engineer's home, root re-pointed here
 harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
 ```
 
 任务包（schema `harness.task.bundle/v1`）包含 `task.json`、`HANDOFF.md`、`asks.json` 以及任务引用的证据记录，每个文件带大小与 SHA-256。它**不**包含租约、授权请求或授权、焦点指针、其他任务、记忆与教训、收件箱消息、日志、证据产物或会话记录、微变更账本、EKB 发布记录，或工程师的身份与策略。导入会在写入任何东西前校验整个任务包，拒绝被篡改的摘要、缺失的必需文件、未知 schema、已存在的任务 id，或已存在但内容不同的证据 id；同一任务包第二次导入会报告任务已存在且不做任何更改。
+
+**带走什么，以及检查能找到什么。** 写入前，`harness task export` 会先列出将带走的每个文件、大小以及是否真的带走。原始日志（`output.log`）默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数（`log_sha256`、`log_size`、`log_included`），接收方据此知道跑了什么，之后也能比对日志；未带原始日志导入的记录标为「原文未附带」（`harness evidence show --json` 的 `omitted`，文本显示 `raw output not carried`），不算已核对，需要完整记录的检查会拒绝它，直到重新运行。`--allow-sensitive S-…` 由人按编号逐项放行；放行记录（工程师、通道、时间、位置）写入任务包的 `sensitive_allowances`，Agent 会话不能做这个决定。
+
+检查会读取任务记录、交接、请示、任务包携带的每条证据记录的 `meta.json`（`label`、`command`、`under_test` 及其他字段）与每份日志（包括解码后的 base64 片段），寻找：中国大陆手机号、带合理出生日期的 18 位中国大陆身份证号、PEM 私钥（`-----BEGIN … PRIVATE KEY-----`）、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JSON Web Token），以及高熵 token（32 个以上字母、数字与 `+ / = _ -`，同时含大小写和数字，非十六进制、非路径，40 字符以下每字符熵 ≥ 4.5，40 及以上 ≥ 4.2）。命中时拒绝导出（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。
+
+检查**找不到**的类型（读者不要假定它能找到）：姓名、住址与邮箱；银行卡号；中国大陆以外的手机号、身份证号等标识；旧版 15 位身份证号；没有固定形态的口令与密钥（一句话里的密码、跨行的密钥）；加密或压缩过的数据；图片与其他二进制产物；任务包不携带的内容（租约、收件箱、记忆、日志、产物、其他任务）。导出通过只表示没有发现上述形态。
 
 **不可撤销的操作**
 

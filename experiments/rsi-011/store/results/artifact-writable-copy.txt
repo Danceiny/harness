@@ -1,0 +1,2 @@
+harness: adoption of cand_sample_v1 was asked for an independent evidence store, and /tmp/rsi-004-store/artifact/unpacked-writable is one this process can write: it created /tmp/rsi-004-store/artifact/unpacked-writable while reading the records behind /tmp/rsi-004-store/artifact/cand/reverify/report.json. A verdict whose store the proposing side can write is a bar, not a trust anchor — publish the verification's store from somewhere this side cannot write (a build's artifact, a home kept read-only) and pass it with --store
+exit=1

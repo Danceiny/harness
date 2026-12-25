@@ -179,6 +179,7 @@ orca = true                  # let Orca make the worktree and show the lane, whe
 # --- updates -----------------------------------------------------------------------------------
 [update]
 auto = true                  # false on any engineer of this machine stops it for the one binary they share
+after = ""                   # "@ada": wait until that engineer's human vouches for a release (docs/updates.md)
 
 # --- harness drive -----------------------------------------------------------------------------
 [run]

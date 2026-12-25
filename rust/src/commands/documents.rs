@@ -6,6 +6,7 @@ use crate::bail;
 use crate::cli::Args;
 use crate::commands::{say, EXIT_OK};
 use crate::data::{self, front_matter};
+use crate::exchange;
 use crate::methods;
 use crate::paths;
 use crate::util::{self, Result};
@@ -113,6 +114,33 @@ pub fn cmd_playbook_withdraw(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_exchange_join(args: &Args) -> Result<i32> {
+    let by = super::work::human_word(args)?;
+    for line in exchange::join(&args.first(""), args.opt("as"), &by)? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_exchange_sync(_args: &Args) -> Result<i32> {
+    for line in exchange::sync()? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_exchange_list(_args: &Args) -> Result<i32> {
+    say(&exchange::list()?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_exchange_leave(_args: &Args) -> Result<i32> {
+    for line in exchange::leave()? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_template(args: &Args) -> Result<i32> {
     let found = documents(data::TEMPLATES);
     let wanted = args.first("");
@@ -144,6 +172,10 @@ pub fn cmd_template(args: &Args) -> Result<i32> {
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "playbook" => cmd_playbook,
+        "exchange join" => cmd_exchange_join,
+        "exchange sync" => cmd_exchange_sync,
+        "exchange list" => cmd_exchange_list,
+        "exchange leave" => cmd_exchange_leave,
         "playbook add" => cmd_playbook_add,
         "playbook rm" => cmd_playbook_rm,
         "playbook share" => cmd_playbook_share,

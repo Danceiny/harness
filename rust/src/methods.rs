@@ -1,5 +1,5 @@
 //! An engineer's own playbooks: how they do a kind of work, beside the ones harness ships, and passed on to
-//! others on this machine once the human says so.
+//! others once the human says so.
 //!
 //! A method is only as good as the work it was used on, so it goes over with a task it closed. Over there it
 //! shows whether anybody opens it: a page nobody reads changes nothing.
@@ -12,14 +12,15 @@ use crate::data;
 use crate::journal;
 use crate::machine;
 use crate::paths::{self, Project};
-use crate::share::{self, homes, others};
+use crate::exchange::{self, Given, Kind};
+use crate::share::{self, others, receivers};
 use crate::tasks;
 use crate::util::{self, HarnessError, Result};
 
 /// Where an engineer's own playbooks are, in their home.
 pub const DIR: &str = "playbooks";
 /// A playbook is loaded whole into a session, so it is a page. The longest that ships is half of this.
-const LONGEST: usize = 12_000;
+pub(crate) const LONGEST: usize = 12_000;
 const OPENED: &str = "playbook.open";
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -64,7 +65,7 @@ pub fn pages_in(home: &Path) -> Vec<Page> {
     files.iter().filter_map(page).collect()
 }
 
-fn write(home: &Path, page: &Page) -> Result<()> {
+pub(crate) fn write(home: &Path, page: &Page) -> Result<()> {
     let mut head = String::new();
     for (key, value) in [("title", &page.title), ("load_when", &page.when), ("from", &page.from), ("since", &page.since)] {
         if !value.is_empty() {
@@ -79,11 +80,37 @@ fn mine(name: &str) -> Result<Page> {
     found.ok_or_else(|| HarnessError::new(format!("no playbook of your own named {name} (see `harness playbook`)")))
 }
 
+/// The names harness ships.
+pub(crate) fn shipped() -> impl Iterator<Item = String> {
+    data::PLAYBOOKS.iter().map(|(file, _)| file.trim_end_matches(".md").to_string())
+}
+
+fn given(page: &Page) -> Given {
+    Given {
+        kind: Kind::Playbook,
+        name: page.name.clone(),
+        text: page.text.clone(),
+        title: page.title.clone(),
+        when: page.when.clone(),
+        ..Default::default()
+    }
+}
+
+/// How often a page was opened since it came, by the journal's lines.
+pub(crate) fn opens(lines: &[Value], name: &str, since: &str) -> usize {
+    let word = |line: &Value, key: &str| line.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    lines.iter().filter(|line| word(line, "kind") == OPENED && word(line, "playbook") == name && word(line, "ts").as_str() >= since).count()
+}
+
+pub(crate) fn read_there(times: usize) -> String {
+    if times == 0 { "not opened yet".to_string() } else { format!("opened {times} time(s)") }
+}
+
 /// Keep a page as the engineer's own playbook. The title and when to load it come from the page's front
 /// matter, unless they are given.
 pub fn add(name: &str, text: &str, title: &str, when: &str) -> Result<Page> {
     let slug = util::slugify(name, 60);
-    if data::PLAYBOOKS.iter().any(|(file, _)| file.trim_end_matches(".md") == slug) {
+    if shipped().any(|name| name == slug) {
         bail!("harness ships a playbook {slug}: give yours another name");
     }
     let mut page = Page { from: String::new(), since: String::new(), ..read(&slug, text) };
@@ -126,7 +153,7 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
     if !page.from.is_empty() {
         bail!("{name} came from {}: whoever wrote it passes it on, so that it can be taken back in one place", page.giver());
     }
-    let homes = homes(to)?;
+    let (homes, there) = receivers(to)?;
     if task.is_empty() {
         bail!("name a closed task it was used on: `--task T-…`. A method nobody has used yet is not ready to pass on");
     }
@@ -135,15 +162,16 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
         bail!("{} is {}: name a task that was closed with it", used.id, used.state);
     }
     if by.is_empty() {
-        let names: Vec<&str> = homes.iter().map(|(name, _)| name.as_str()).collect();
+        let names: Vec<String> = homes.iter().map(|(name, _)| name.clone()).chain(there.iter().map(|id| format!("@{id}"))).collect();
         return Err(HarnessError::refused(format!(
             "passing a playbook on is the human's to say. Show them this and the page itself (`harness playbook {name}`), \
-             then name their message (--from M-n):\n  {name}: {}\n  for: {}\n  {} lines, to {}\n  used on {}",
+             then name their message (--from M-n):\n  {name}: {}\n  for: {}\n  {} lines, to {}\n  used on {}{}",
             page.title,
             page.when,
             page.text.lines().count(),
             names.join(", "),
-            used.named()
+            used.named(),
+            exchange::leaves(&there)
         )));
     }
     let me = machine::current()?;
@@ -165,6 +193,7 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
         said.push(format!("{engineer} {what} {as_name}."));
         share::note("playbook.share", name, engineer, by);
     }
+    said.extend(exchange::give(Given { to: there, proof: used.id.clone(), by: by.to_string(), ..given(&page) })?);
     said.push(format!("Whether it is read there: `harness playbook shared`. Take it back: `harness playbook withdraw {name}`."));
     Ok(said)
 }
@@ -183,6 +212,7 @@ pub fn withdraw(name: &str) -> Result<Vec<String>> {
         said.push(format!("Taken back from {engineer} ({}).", held.name));
         share::note("playbook.withdraw", name, &engineer, "");
     }
+    said.extend(exchange::take_back(Kind::Playbook, name)?);
     if said.is_empty() {
         bail!("nobody here holds {name} from {me}");
     }
@@ -199,12 +229,10 @@ pub fn shared() -> Result<String> {
         if held.is_empty() {
             continue;
         }
-        let word = |line: &Value, key: &str| line.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-        let opens: Vec<Value> = journal::all_in(&home).into_iter().filter(|line| word(line, "kind") == OPENED).collect();
+        let lines = journal::all_in(&home);
         for page in held {
             let name = page.from.split_once('/').map(|(_, name)| name).unwrap_or("");
-            let times = opens.iter().filter(|line| word(line, "playbook") == page.name && word(line, "ts") >= page.since).count();
-            let read = if times == 0 { "not opened yet".to_string() } else { format!("opened {times} time(s)") };
+            let read = read_there(opens(&lines, &page.name, &page.since));
             let now = match own.iter().find(|mine| mine.name == name) {
                 None => format!("; you no longer hold it: `harness playbook withdraw {name}`"),
                 Some(mine) if !mine.same(&page) => format!("; you changed yours since: share it with {engineer} again"),
@@ -214,6 +242,7 @@ pub fn shared() -> Result<String> {
             rows.entry(name.to_string()).or_default().push(format!("  {engineer} ({}, since {since}): {read}{now}", page.name));
         }
     }
+    exchange::merge(&mut rows, exchange::rows(Kind::Playbook, &|name| own.iter().find(|page| page.name == name).map(given))?);
     if rows.is_empty() {
         return Ok("Nothing passed on yet: `harness playbook share <name> --to <engineer> --task T-…`".to_string());
     }

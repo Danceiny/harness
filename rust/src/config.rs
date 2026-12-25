@@ -299,11 +299,13 @@ impl Default for Resources {
 #[serde(default)]
 pub struct UpdateConfig {
     pub auto: bool,
+    /// Engineers on other machines (`@ada`) who try a release first: this machine waits for their word.
+    pub after: String,
 }
 
 impl Default for UpdateConfig {
     fn default() -> Self {
-        Self { auto: true }
+        Self { auto: true, after: String::new() }
     }
 }
 

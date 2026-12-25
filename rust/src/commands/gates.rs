@@ -2008,7 +2008,9 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
                 .expect("audience() only returns known names");
             Some(audience.budget)
         };
-        let problems = crate::report::lint(&text, None, budget)?;
+        let mut problems = crate::report::lint(&text, None, budget)?;
+        let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
+        problems.extend(crate::hypotheses::problem(&text, task.as_ref()));
         if !problems.is_empty() {
             for problem in problems {
                 say(&format!("- {}", problem));
@@ -3294,6 +3296,28 @@ pub fn cmd_self(args: &Args) -> Result<i32> {
         }
         ("rollback", Some(install)) => {
             crate::update::rollback(install, &mut say)?;
+            // Whoever waits for this engineer should not go on to what was just taken off here.
+            if let Some(line) = crate::exchange::unvouch(Some(crate::VERSION))? {
+                say(&line);
+            }
+            Ok(EXIT_OK)
+        }
+        ("trial", _) => {
+            say(&crate::trial::page()?);
+            Ok(EXIT_OK)
+        }
+        ("vouch", _) if args.flag("withdraw") => {
+            match crate::exchange::unvouch(None)? {
+                Some(line) => say(&line),
+                None => bail!("you vouch for no release"),
+            }
+            Ok(EXIT_OK)
+        }
+        ("vouch", _) => {
+            let by = super::work::human_word(args)?;
+            for line in crate::trial::vouch(installed.as_ref().is_some_and(crate::update::Install::is_release), &by)? {
+                say(&line);
+            }
             Ok(EXIT_OK)
         }
         ("rollback", None) => {

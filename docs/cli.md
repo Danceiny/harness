@@ -46,6 +46,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness self update` | Update now. An installed release does this by itself while you use it → [updates](updates.md) |
 | `harness self changes` | What the last update changed; `--short` for the few lines it announced |
 | `harness self rollback` | Go back to the version before the last update; that update is not installed again by itself |
+| `harness self trial` | How work went with this release here, against the one before → [one machine first](updates.md#one-machine-first) |
+| `harness self vouch` | Let the machines that wait for this engineer have this release; *human* (an agent adds `--from M-n`). `--withdraw` takes it back |
 | `harness self refresh` | Bring the hooks, contract and skill already wired for you up to this version; every update runs it |
 
 ## Work
@@ -116,6 +118,11 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs (`--json`) |
 | `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
+| `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
+| `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
+| `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
+| `harness hypothesis refute` | Refute it, `--by` a run or a record |
+| `harness hypothesis list` | Every hypothesis, what it predicts and what settled it |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
@@ -166,7 +173,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness playbook` | Engineering method, one page each: the ones that ship, your own, and what others passed on to you |
 | `harness playbook add` | Keep a playbook of your own: `--file`, with `--title` and `--when` |
 | `harness playbook rm` | Remove a playbook of your own |
-| `harness playbook share` | Pass a playbook of your own on to other engineers on this machine: `--to`, and `--task` for a closed task it was used on; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness playbook share` | Pass a playbook of your own on to other engineers: `--to` (`@name` on another machine), and `--task` for a closed task it was used on; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
 | `harness playbook shared` | Who holds the playbooks you passed on, and how often they were opened there |
 | `harness playbook withdraw` | Take a playbook you passed on back from everybody who got it |
 | `harness template` | Task brief, context brief, design, ADR, RCA, test plan, status; **pack-repo**, **pack-domain**, **pack-stack** scaffolds |
@@ -180,7 +187,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lane stop` | End lanes and keep their work |
 | `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
 | `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
-| `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft |
+| `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft, and that its root cause cites a confirmed hypothesis |
 
 ## Remember
 
@@ -190,16 +197,20 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory list` | List memories |
 | `harness memory show` | Show one |
 | `harness memory rm` | Forget one that turned out wrong |
-| `harness memory share` | Pass a memory on to other engineers on this machine (`--to`), or bring their copies up to date; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness memory share` | Pass a memory on to other engineers (`--to`; `@name` on another machine), or bring their copies up to date; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
 | `harness memory shared` | Who holds the memories you passed on, and whether they are still what you know |
 | `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
-| `harness lesson share` | Pass a lesson on to other engineers on this machine: `--to`, and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness lesson share` | Pass a lesson on to other engineers: `--to` (`@name` on another machine), and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
 | `harness lesson shared` | Who holds the lessons you passed on, and whether the mistake came back there |
 | `harness lesson withdraw` | Take a lesson you passed on back from everybody who got it |
+| `harness exchange join` | Join the git repository through which engineers on other machines are reached; `--as` is your name there; *human* (an agent adds `--from M-n`) → [on another machine](concepts.md#on-another-machine) |
+| `harness exchange sync` | Take in what others pass on, hand over what you pass on, and what came of theirs |
+| `harness exchange list` | Who is in the repository, when each last synced, and which harness runs there |
+| `harness exchange leave` | Leave it: what others passed on goes from here, and yours from there |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |

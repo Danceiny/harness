@@ -164,19 +164,23 @@ place. A directory with no CLI binary is still listed as present.
 
 ## Codex CLI — `documented`
 
-**Installs** (user scope): six hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
+**Installs** (user scope): seven hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
 skill at `~/.codex/skills/harness`.
 
-Two things to know:
+Three things to know:
 
 - Codex reviews hooks before it runs them: open Codex, run `/hooks`, and trust the harness entries — again
   after each `harness integrate codex`, because trust is tied to the file's content.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
   answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
+- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It is there for
+  round metering ([economics](economics.md#metering-an-agent-session-into-a-round)) and returns at once when
+  the session names no round; it refuses nothing — Codex treats a model-request hook's output as diagnostic.
 
-**Verified:** the hook dialect with the Codex event shapes, in the test suite. **Not verified:** a live Codex
-session end to end. Treat it as built to the published contract until you have seen it work on your machine;
-`harness doctor` tells you whether the hooks file is in place and current.
+**Verified:** the hook dialect with the Codex event shapes, in the test suite, the `PostModelRequest`
+payload among them. **Not verified:** a live Codex session end to end. Treat it as built to the published
+contract until you have seen it work on your machine; `harness doctor` tells you whether the hooks file is
+in place and current.
 
 ## ZCode — `documented`
 

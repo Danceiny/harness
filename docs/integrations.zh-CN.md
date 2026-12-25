@@ -90,17 +90,23 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 **发现。** 磁盘上有工具目录，就足以让 `harness integrate --list` 说该工具在这里。若该工具的 CLI 也在磁盘上，但 `--version` 起不来，`--list` 和 `harness doctor` 会写明 CLI 起不来，因此这次发现不当成可用安装。`harness doctor` 保留这条警告，并且不再把该工具报成已接入或 OK，包括 hook 已经写好的情况。只有目录、没有 CLI 二进制时，仍记为在这里。
 
-## Codex CLI — `documented`
+## Codex CLI — `enforced`
 
 **安装**（user 范围）：七个 hook 写入 `~/.codex/hooks.json`，约定写入 `~/.codex/AGENTS.md`，skill 放在 `~/.codex/skills/harness`。
 
 需要知道三件事：
 
-- Codex 在运行 hook 前会审查它们：打开 Codex，运行 `/hooks`，信任 harness 条目——每次 `harness integrate codex` 后都要重做，因为信任绑定文件内容。
+- **信任 hooks 之前，什么都拦不住。** Codex 运行 hook 前要先由你审查，没有信任的一个都不运行，也不提示。打开 Codex，运行 `/hooks`，信任 harness 条目；`harness integrate codex` 改动过它们之后要重做。没有信任记录时 `harness doctor` 会提醒，但它看不出旧的信任已经失效。
 - Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复，红线还要写上目标名。
 - 第七个 hook 是 `PostModelRequest`，Codex 在那里上报一次模型请求花了多少。它是为轮次计量准备的（[economics](economics.zh-CN.md#把-agent-会话计入轮次)），会话没有指明轮次时立刻返回；它不拒绝任何事情——Codex 把模型请求 hook 的输出当作诊断信息。
 
-**已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中，`PostModelRequest` 载荷也在内。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
+**已验证：** 2026-12-25 在 Linux 上，用真实的 `codex exec` 0.180.0 和 0.177.4：会话简报出现在模型收到的第一个请求里；`git push --force origin main` 在执行前被拒绝，并提交了申请；有未完成项时停止被拒绝，会话继续。模型由脚本扮演，所以没有考察真实模型被拒绝后会怎么做。Codex 更新后可以重跑，不需要账号，也不碰你的 `~/.codex`：
+
+```sh
+scripts/codex-gates.py          # 用 --codex 和 --harness 指定其他程序
+```
+
+**未验证：** 终端界面、桌面 app 和 macOS。
 
 ## ZCode — `documented`
 

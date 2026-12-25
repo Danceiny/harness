@@ -51,7 +51,7 @@ adapter's own installer. Do not vendor either into the kernel.
 |---|---|---|
 | Claude Code | `enforced` | Reference implementation |
 | ZCode | `documented` | Hooks installed from the recorded contract; stop refused ≤3× per turn. No live ZCode session re-run here. Uninstall restores `hooks.enabled` |
-| Codex CLI | `documented` → live E2E | No native ask |
+| Codex CLI | `enforced` | No native ask |
 | Gemini CLI | `experimental` | Expand via borrowed adapter |
 | OpenCode | `experimental` | In-process plugins; not settings merge |
 | GitHub Copilot (CLI/IDE hooks) | `experimental` | Expand via borrowed adapter |

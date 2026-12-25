@@ -622,6 +622,13 @@ pub fn run(project: Option<&Project>) -> Report {
             }
         }
         let wired = integrations::wiring(item, &row.states);
+        if item.name == "codex" && wired.contains_key("user") && integrations::codex_hooks_untrusted() {
+            report.add(
+                WARN,
+                "Codex has not been told to trust harness's hooks: it runs none of them, and does not say so",
+                "open Codex, run `/hooks` and trust the harness entries",
+            );
+        }
         let named = |wanted: &str| -> Vec<String> {
             wired
                 .iter()
@@ -897,6 +904,34 @@ mod tests {
 
     fn lines(report: &Report) -> Vec<String> {
         report.lines.clone()
+    }
+
+    #[test]
+    fn codex_hooks_nobody_trusted_are_said_to_do_nothing() {
+        let mut home = Home::new("doctor-codex-");
+        let folder = home.dir.path().join("codex");
+        fs::create_dir_all(&folder).unwrap();
+        home.set_more("HOME", folder.parent().unwrap().to_str().unwrap());
+        home.set_more("CODEX_HOME", folder.to_str().unwrap());
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        let args = crate::integrations::IntegrateArgs { tools: vec!["codex".to_string()], ..Default::default() };
+        crate::integrations::cmd_integrate(&args, &mut |_| {}, &mut |_| {}).unwrap();
+        let trust = |gates: &[&str]| -> String {
+            let hooks = folder.join("hooks.json");
+            gates
+                .iter()
+                .map(|gate| format!("[hooks.state.\"{}:{gate}:0:0\"]\ntrusted_hash = \"sha256:00\"\n", hooks.display()))
+                .collect()
+        };
+        for (config, warned) in [
+            (String::new(), true),
+            (trust(&["session_start", "pre_tool_use"]), true),
+            (trust(&["pre_tool_use", "stop"]), false),
+        ] {
+            fs::write(folder.join("config.toml"), &config).unwrap();
+            let said = lines(&run(None)).join("\n");
+            assert_eq!(said.contains("Codex has not been told to trust"), warned, "{config}\n{said}");
+        }
     }
 
     #[test]

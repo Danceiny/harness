@@ -39,7 +39,7 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 |---|---|---|
 | Claude Code | `enforced` | 参考实现 |
 | ZCode | `documented` | 按已记录契约安装 hook；每回合拒绝停止 ≤3 次。此处没有重跑真实 ZCode 会话。卸载会还原 `hooks.enabled` |
-| Codex CLI | `documented` → 实时 E2E | 无原生 ask |
+| Codex CLI | `enforced` | 无原生 ask |
 | Gemini CLI | `experimental` | 通过借用的适配器扩展 |
 | OpenCode | `experimental` | 进程内插件；不是设置合并 |
 | GitHub Copilot (CLI/IDE hooks) | `experimental` | 通过借用的适配器扩展 |

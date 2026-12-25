@@ -21,12 +21,14 @@ Usage: python3 experiments/rsi-015/case.py [--case DIR] [--out DIR] [--binary PA
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import os
 import subprocess
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -71,6 +73,11 @@ class Harness:
         self.env = dict(os.environ)
         self.env.update({"HOME": str(user_home), "HARNESS_HOME": str(home), "HARNESS_NOW": now})
         self.env.pop("HARNESS_SESSION", None)
+
+    def at(self, now):
+        """Move the fixed clock; every call is explicit about the instant it asks about."""
+        self.env["HARNESS_NOW"] = now
+        return self
 
     def json_call(self, *args):
         proc = subprocess.run([self.binary, *[str(a) for a in args]], env=self.env,
@@ -317,6 +324,60 @@ def rsi005_real_proposal_arm(frozen, protocol):
     }
 
 
+def latest_start_of(commitment):
+    """Issue #14's rule, computed rather than asserted.
+
+    > 从承诺交付日倒扣实施、独立复验和回退所需时间，得到最晚开工点。
+
+    The delivery date minus implementation, independent re-verification and rollback. Each duration
+    carries its own `basis` (`measured` or `assumed`) and the source it came from, so a reader can
+    see which part of the subtraction is evidence and which is a stand-in.
+    """
+    parts = ("implementation_minutes", "reverify_minutes", "rollback_minutes")
+    total = sum(float(commitment[name]["value"]) for name in parts)
+    delivery = datetime.fromisoformat(commitment["delivery_at"].replace("Z", "+00:00"))
+    latest = delivery - timedelta(minutes=total)
+    return {
+        "delivery_at": commitment["delivery_at"],
+        "delivery_stated_as": commitment["delivery_stated_as"],
+        "delivery_provenance": commitment["delivery_provenance"],
+        "subtracted_minutes": {name: {"value": round(float(commitment[name]["value"]), 3),
+                                      "basis": commitment[name]["basis"],
+                                      "source": commitment[name]["source"]} for name in parts},
+        "total_minutes": round(total, 3),
+        "measured_minutes": round(sum(float(commitment[name]["value"]) for name in parts
+                                      if commitment[name]["basis"] == "measured"), 3),
+        "assumed_minutes": round(sum(float(commitment[name]["value"]) for name in parts
+                                     if commitment[name]["basis"] == "assumed"), 3),
+        "latest_start_at": latest.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+
+
+def commitment_view(commitment, now, timing_case):
+    """The latest start, whether it has passed at `now`, and the stricter reading of the day."""
+    view = latest_start_of(commitment)
+    at = datetime.fromisoformat(view["latest_start_at"].replace("Z", "+00:00"))
+    moment = datetime.fromisoformat(now.replace("Z", "+00:00"))
+    view["now"] = now
+    view["passed_at_now"] = moment >= at
+    view["slack_minutes_at_now"] = round((at - moment).total_seconds() / 60, 1)
+    # The owner said "today", not a time of day: the stricter reading is reported beside it so the
+    # end-of-day choice is visible rather than buried.
+    strict_delivery = view["delivery_at"].replace("23:59:59", "17:00:00")
+    strict = latest_start_of(dict(commitment, delivery_at=strict_delivery))
+    strict_at = datetime.fromisoformat(strict["latest_start_at"].replace("Z", "+00:00"))
+    view["business_hours_reading"] = {
+        "delivery_at": strict_delivery,
+        "latest_start_at": strict["latest_start_at"],
+        "passed_at_now": moment >= strict_at,
+        "slack_minutes_at_now": round((strict_at - moment).total_seconds() / 60, 1),
+    }
+    # The timing case must carry exactly the latest start this subtraction produces.
+    view["timing_case_latest_start"] = timing_case.get("latest_start")
+    view["timing_case_agrees"] = timing_case.get("latest_start") == view["latest_start_at"]
+    return view
+
+
 EVIDENCE = {
     "rsi002-rerun-parameters": rsi002_rerun_parameters,
     "rsi005-real-proposal-arm": rsi005_real_proposal_arm,
@@ -381,6 +442,11 @@ def one_case(case_dir, out, binary):
         # The real #86 decision, from the real binary, for the case this file declares.
         tpath = scratch / "timing.json"
         write_json(tpath, timing)
+        commitment = commitment_view(protocol["commitment"], now, timing["cases"][0])
+        if not commitment["timing_case_agrees"]:
+            raise SystemExit(
+                "the timing case's latest_start is %r but issue #14's subtraction gives %r"
+                % (commitment["timing_case_latest_start"], commitment["latest_start_at"]))
         code, queue_doc, err = kern.json_call("evolve", "queue", "--timing", str(tpath), "--json")
         if code != 0 or not isinstance(queue_doc, dict):
             raise SystemExit("evolve queue --timing failed: %s" % err.strip())
@@ -401,6 +467,58 @@ def one_case(case_dir, out, binary):
             {}, policy.empty_deferral_state(), [], now, model=model,
             timing_cases=policy.explicit_case_ids(timing),
         )
+
+        # A delivery date makes the latest start computable, but it does not by itself reach 等:
+        # `wait` needs Balance::Wait (savings above delay plus review), and the saving from waiting
+        # is still unknown. Measured against the real binary on this case's own timing file with the
+        # pilot removed and a full wait plan added — the most favourable shape 等 could have.
+        probe_case = copy.deepcopy(timing["cases"][0])
+        probe_case.pop("pilot", None)
+        probe_case["wait"] = {
+            "owner": protocol["owner"],
+            "trigger": "an upstream change that would make this measurement cheaper",
+            "review_at": protocol["wait_probe_review_at"],
+            "fallback": "start on the current plan",
+        }
+        probe_path = scratch / "timing-wait-probe.json"
+        write_json(probe_path, {"as_of": now, "cases": [probe_case]})
+        code, probe_doc, err = kern.json_call("evolve", "queue", "--timing", str(probe_path), "--json")
+        if code != 0 or not isinstance(probe_doc, dict):
+            raise SystemExit("evolve queue --timing (wait probe) failed: %s" % err.strip())
+        probe_row = ((probe_doc.get("timing") or {}).get("decisions") or [{}])[0]
+        wait_probe = {
+            "note": "the same case with the pilot removed and an owner, trigger, review time and "
+                    "fallback added: the most favourable shape 等 could take here",
+            "decision": probe_row.get("decision"),
+            "reason": probe_row.get("reason"),
+            "finding": "a delivery date does not reach 等. rust/src/evolve/timing.rs reaches the "
+                       "`wait` branch only on Balance::Wait, and balance() returns Uncertain when "
+                       "any of save, delay or review is unknown. The owner gave a delivery date, "
+                       "which prices delay; what waiting would save is still unknown, so the "
+                       "balance stays Uncertain and the decision falls to owner_review.",
+        }
+
+        # The deadline dates the decision: at the latest start the same case stops being `pilot`.
+        # Measured by asking the real binary the same case again at that instant, not asserted.
+        at_latest = commitment["latest_start_at"]
+        write_json(scratch / "timing-at-latest.json", {"as_of": at_latest, "cases": [timing["cases"][0]]})
+        code, latest_doc, err = kern.at(at_latest).json_call(
+            "evolve", "queue", "--timing", str(scratch / "timing-at-latest.json"), "--json")
+        kern.at(now)
+        if code != 0 or not isinstance(latest_doc, dict):
+            raise SystemExit("evolve queue --timing (latest-start probe) failed: %s" % err.strip())
+        latest_row = ((latest_doc.get("timing") or {}).get("decisions") or [{}])[0]
+        at_latest_probe = {
+            "note": "the same case, unchanged, asked at its own latest start",
+            "as_of": at_latest,
+            "decision": latest_row.get("decision"),
+            "reason": latest_row.get("reason"),
+            "next": latest_row.get("next"),
+            "finding": "the delivery date does not change today's decision, it dates it: the same "
+                       "case reads `pilot` now and `now` (现在做) from %s, where the product's rule "
+                       "fires on `latest start reached` and hands the fallback to the owner, who "
+                       "holds the money." % at_latest,
+        }
 
         # What the policy could not decide, measured rather than asserted: a second, capped round
         # of the same shape isolates the gates the authorization check returns before.
@@ -450,6 +568,9 @@ def one_case(case_dir, out, binary):
             "reserved_or_dispatched": reserved,
             "decision": decision,
             "reconcile": reconcile,
+            "commitment": commitment,
+            "wait_probe": wait_probe,
+            "at_latest_start_probe": at_latest_probe,
             "policy_limits": limits,
             "evidence": EVIDENCE[protocol["evidence_kind"]](frozen, protocol),
         }
@@ -474,6 +595,14 @@ def one_case(case_dir, out, binary):
         problems.append("caps_absent is %r" % decision["checks"]["budget"]["caps_absent"])
     if reserved != expect["reserved_calls"]:
         problems.append("%d call(s) reserved; this case must reserve nothing" % reserved)
+    if bool(result["commitment"]["passed_at_now"]) != bool(expect["latest_start_passed"]):
+        problems.append("latest start %s at %s, expected passed=%r" % (
+            result["commitment"]["latest_start_at"], now, expect["latest_start_passed"]))
+    if result["wait_probe"]["decision"] != "owner_review":
+        problems.append("the wait probe decided %r, not owner_review" % result["wait_probe"]["decision"])
+    if result["at_latest_start_probe"]["decision"] != "now":
+        problems.append("at the latest start the case decided %r, not now"
+                        % result["at_latest_start_probe"]["decision"])
     if problems:
         for problem in problems:
             print("not ok - %s" % problem)
@@ -485,6 +614,17 @@ def one_case(case_dir, out, binary):
         result["policy_outcome"], reserved))
     for line in headlines(result["evidence"], protocol):
         print("ok - %s" % line)
+    commitment = result["commitment"]
+    print("ok - latest start %s (delivery %s - %.1f min: %.1f measured + %.1f assumed) — %s at %s, slack %.0f min" % (
+        commitment["latest_start_at"], commitment["delivery_at"], commitment["total_minutes"],
+        commitment["measured_minutes"], commitment["assumed_minutes"],
+        "passed" if commitment["passed_at_now"] else "not passed", commitment["now"],
+        commitment["slack_minutes_at_now"]))
+    print("ok - a delivery date does not reach 等: with the pilot removed and a full wait plan the "
+          "real binary says %s (%s)" % (result["wait_probe"]["decision"], result["wait_probe"]["reason"]))
+    print("ok - at %s the same case reads %s (%s): the deadline dates the decision, it does not change today's" % (
+        result["at_latest_start_probe"]["as_of"], result["at_latest_start_probe"]["decision"],
+        result["at_latest_start_probe"]["reason"]))
     print("ok - %d frozen artefact(s) unchanged: %s" % (
         len(before), ", ".join("%s %s" % (path, was[:12]) for path, was in sorted(before.items()))))
     print("rsi015-case-ok case=%s timing=%s policy=%s reserved=%d" % (

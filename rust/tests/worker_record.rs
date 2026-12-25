@@ -190,6 +190,21 @@ fn repository(root: &Path) {
     }
 }
 
+/// A git repository whose first commit is `message`, so two of them are two repositories: the
+/// root commit is what tells one checkout from another at the same path.
+fn repository_named(root: &Path, message: &str) {
+    std::fs::create_dir_all(root).unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &["config", "user.email", "t@example.invalid"],
+        &["config", "user.name", "t"],
+        &["commit", "-qm", message, "--allow-empty"],
+    ] {
+        let status = Command::new("git").args(args).current_dir(root).status().expect("git");
+        assert!(status.success(), "git {args:?}");
+    }
+}
+
 /// Copy an engineer home the way a move to another machine does: everything but the evidence
 /// store, which can be large and stays where the runs were recorded.
 fn copy_home_without_evidence(from: &Path, to: &Path) {
@@ -398,6 +413,78 @@ fn a_worker_continued_on_a_second_machine_keeps_its_work_and_says_where_the_proo
     let first: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(first["store"], store_one);
     assert_eq!(states(&first), vec!["proved_here", "not_proved", "proved_here"], "{out}");
+}
+
+/// ORG-02 H6: the deliverable's workspace, read on a second machine home — here, somewhere else,
+/// or a path of that name holding another tree.
+///
+/// The two machines here are two scratch machine homes (`HARNESS_HOME`), not two hosts: that is
+/// what a test can build. What the record has to tell apart is a path, and a path that is not
+/// there — or is there and is another checkout — is the same on one host as on two.
+#[test]
+fn a_deliverable_says_which_workspace_it_came_from_and_another_tree_there_is_not_believed() {
+    let one = Scratch::new("worker-workspace-one-");
+    let two = Scratch::new("worker-workspace-two-");
+    let workspace = harness::util::TempDir::new("worker-tree-").expect("a workspace");
+    let repo = workspace.path().join("repo");
+    repository_named(&repo, "first project");
+    std::fs::write(repo.join("retry.py"), "def retry():\n    return 1\n").unwrap();
+
+    let (code, out, err) = one.run(&["setup", "--id", "ada", "--name", "Ada", "--role", "backend engineer"], &repo);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let (code, out, err) = one.run(&["worker", "init", "--org", "harness-rd"], &repo);
+    assert_eq!(code, 0, "{out}\n{err}");
+    let (code, out, err) = one.run(&["worker", "deliver", "retry.py", "--delivery", "mainline:tree-1"], &repo);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("workspace ") && out.contains(" recorded as "), "{out}");
+
+    // Where it was delivered: the workspace is here, and harness says which tree it is.
+    let (code, out, err) = one.run(&["worker", "check"], &repo);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("Workspace: 1 here, 0 elsewhere, 0 another tree"), "{out}");
+    let recorded = {
+        let (code, out, err) = one.run(&["worker", "check", "--json"], &repo);
+        assert_eq!(code, 0, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["workspace"][0]["state"], "workspace_here", "{out}");
+        assert_eq!(value["workspace"][0]["told_apart"], true, "{out}");
+        value["workspace"][0]["recorded"].as_str().expect("the workspace id").to_string()
+    };
+
+    // The move: the engineer home travels, the checkout does not.
+    copy_home_without_evidence(&one.engineer(), &two.engineer());
+    std::fs::copy(one.home.join("machine.toml"), two.home.join("machine.toml")).unwrap();
+    let elsewhere = workspace.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::rename(&repo, workspace.path().join("repo-away")).unwrap();
+    let (code, out, err) = two.run(&["worker", "check"], &elsewhere);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("Workspace: 0 here, 1 elsewhere, 0 another tree"), "{out}");
+    assert!(out.contains("its workspace is elsewhere"), "{out}");
+    assert!(!out.contains("is missing at"), "a workspace left behind is not a missing file: {out}");
+
+    // A path of the recorded name is here and is another checkout, holding a file of the same name
+    // with the same bytes: the case that used to read as the deliverable verified.
+    repository_named(&repo, "a different project");
+    std::fs::write(repo.join("retry.py"), "def retry():\n    return 1\n").unwrap();
+    let (code, out, err) = two.run(&["worker", "check"], &repo);
+    assert_eq!(code, 2, "another tree is not this deliverable: {out}\n{err}");
+    assert!(out.contains("Workspace: 0 here, 0 elsewhere, 1 another tree"), "{out}");
+    assert!(out.contains("is not the workspace the deliverable came from"), "{out}");
+    assert!(!out.contains("changed on disk"), "nothing changed — the tree is another one: {out}");
+    let (code, out, err) = two.run(&["worker", "check", "--json"], &repo);
+    assert_eq!(code, 2, "{err}");
+    let value: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(value["workspace"][0]["state"], "workspace_differs", "{out}");
+    assert_eq!(value["workspace"][0]["recorded"], recorded, "{out}");
+    assert_ne!(value["workspace"][0]["found"], recorded, "{out}");
+
+    // The checkout the deliverable came from, back at its path: here again, and sound.
+    std::fs::remove_dir_all(&repo).unwrap();
+    std::fs::rename(workspace.path().join("repo-away"), &repo).unwrap();
+    let (code, out, err) = two.run(&["worker", "check"], &repo);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("Workspace: 1 here, 0 elsewhere, 0 another tree"), "{out}");
 }
 
 #[test]

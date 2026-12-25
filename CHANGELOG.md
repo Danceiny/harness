@@ -10,6 +10,19 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A worker record says which workspace a deliverable came from, and carries the seal of the evidence it
+  names (Refs #29).** Two states that used to be one, each: a deliverable records `workspace`
+  (`<machine>:<mark>`, the mark being the repository's own first commit, or `unmarked` when nothing tells
+  that tree apart), and every evidence id records `evidence_seal` beside `evidence_store` — what that store
+  had sealed over the kept run, written only when harness read the record there and the store's chain
+  vouched for it. `harness worker check` now reports three workspace states per deliverable — here,
+  elsewhere, or a path of that name holding **another tree** (a problem) — and reads the file from disk only
+  where its workspace is, so a workspace left on the other machine is no longer called a missing file. Proof
+  read where that store cannot be reached says it was verified when it was recorded; proof carried here is
+  held to its seal, and a copy that is not the record the seal covered is refused rather than believed. A
+  seal is the store's own — it says the record is unchanged since it was sealed, not that what it recorded
+  was true — and `worker check` prints that with the states. Exit codes are unchanged; `--json` gains
+  `workspace[]` and `proof[].seal` (→ [worker record](docs/worker-record.md)).
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
   (`integrate-symlink-tracked`, `doctor-broken-cli-not-wired`, `brief-closing-line-room`, `zcode-process-hook-argv`,

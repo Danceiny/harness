@@ -302,8 +302,26 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
         )),
         (None, _) => {}
     }
+    say(&workspace_line(item));
     say(&effective_line(&round, &item.delivery)?);
     Ok(EXIT_OK)
+}
+
+/// What the record now says about the workspace this file came from, said where whoever delivered
+/// it can read it: the mark harness took of that tree, or that it could take none.
+fn workspace_line(item: &worker::Deliverable) -> String {
+    if item.workspace.is_empty() || item.workspace.ends_with(worker::UNMARKED) {
+        return format!(
+            "  workspace {} is no checkout: recorded with no mark, so a check on another machine \
+             cannot tell it from another tree at the same path",
+            item.root
+        );
+    }
+    format!(
+        "  workspace {} recorded as {} — a check on another machine can say whether the tree there \
+         is this one",
+        item.root, item.workspace
+    )
 }
 
 /// Mark a delivery effective in the worker's round, once, and say what happened: the same key
@@ -523,6 +541,10 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
     for proof in proofs.iter().filter(|proof| proof.problem) {
         problems.push(format!("{} {} — {}", proof.kind, proof.of, proof.detail));
     }
+    // Where each deliverable's workspace stands: here, elsewhere, or a path of that name holding
+    // another tree. `check_in` already listed the last as a problem — a workspace elsewhere is
+    // none, and a deliverable there is not called missing.
+    let places = worker::workspaces_in(&record, &root);
     if args.flag("json") {
         let payload = util::object(vec![
             ("ok", Value::Bool(problems.is_empty())),
@@ -536,6 +558,10 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
             (
                 "proof",
                 serde_json::to_value(&proofs).map_err(|error| HarnessError::new(error.to_string()))?,
+            ),
+            (
+                "workspace",
+                serde_json::to_value(&places).map_err(|error| HarnessError::new(error.to_string()))?,
             ),
         ]);
         say(&auth::python_json(&payload, false, false, Some(2)));
@@ -555,8 +581,45 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
             say(&format!("- {problem}"));
         }
     }
+    say_workspaces(&places);
     say_proof(&home, &proofs);
     Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+/// Say where each deliverable's workspace stands, counted by state and then one line each. Every
+/// line is printed: a deliverable whose workspace is elsewhere must not pass for one checked here
+/// by going unmentioned.
+fn say_workspaces(places: &[worker::Workspace]) {
+    if places.is_empty() {
+        return;
+    }
+    let count = |state: &str| places.iter().filter(|place| place.state == state).count();
+    say(&format!(
+        "Workspace: {} here, {} elsewhere, {} another tree",
+        count(worker::WORKSPACE_HERE),
+        count(worker::WORKSPACE_ELSEWHERE),
+        count(worker::WORKSPACE_DIFFERS)
+    ));
+    for place in places {
+        say(&format!(
+            "  deliverable {} ({}) — {}: {}",
+            place.of,
+            place.path,
+            place.state.replace('_', " "),
+            place.detail
+        ));
+    }
+    // Only where a workspace read as here without being told apart: there the line means the path
+    // is here, nothing more. A workspace elsewhere has no tree to tell apart in the first place.
+    if places
+        .iter()
+        .any(|place| place.state == worker::WORKSPACE_HERE && !place.told_apart)
+    {
+        say(
+            "  A tree harness could not tell apart is recorded `unmarked`: there, the path being \
+             here is all the line says.",
+        );
+    }
 }
 
 /// Say where the proof of each deliverable and execution stands, counted by state and then one
@@ -947,6 +1010,19 @@ mod tests {
         assert!(out.contains("not marked effective: this worker names no round"), "{out}");
     }
 
+    /// A git repository whose first commit is `message`, so two of them are two repositories.
+    fn repo_named(path: &Path, message: &str) {
+        fs::create_dir_all(path).unwrap();
+        crate::testutil::git(path, &["git", "init", "-q", "-b", "main"]);
+        crate::testutil::git(
+            path,
+            &[
+                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                "commit", "-q", "--allow-empty", "-m", message,
+            ],
+        );
+    }
+
     /// One evidence record in this home's store, as `harness prove` keeps it.
     fn keep_evidence(home: &Path, id: &str) {
         let dir = home.join("evidence/demo/2026-12-21").join(id);
@@ -1038,6 +1114,64 @@ mod tests {
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
         assert!(out.contains("deliverable D1 — evidence E-20261221-aaaaaa was recorded in this machine's own store"), "{out}");
         assert!(out.contains("0 proved here, 0 proved elsewhere, 3 not proved"), "{out}");
+    }
+
+    /// ORG-02 H6: `worker check` tells a workspace that is here from one somewhere else from a
+    /// path of that name holding another tree — and never calls any of them a missing file.
+    #[test]
+    fn worker_check_tells_the_workspace_here_from_elsewhere_from_another_tree_at_that_path() {
+        let home = scratch_home("cmd-worker-workspace-");
+        let root = home.dir.path().join("repo");
+        repo_named(&root, "first project");
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let file = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let recorded = crate::worker::workspace_id(&root);
+        assert!(out.contains(&format!("workspace {root_text} recorded as {recorded}")), "{out}");
+
+        // Where it was recorded: here, and said as the tree it came from.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Workspace: 1 here, 0 elsewhere, 0 another tree"), "{out}");
+        assert!(out.contains("workspace here: ") && out.contains("is the tree the deliverable came from"), "{out}");
+
+        // The workspace is not on this machine: exit 0, and nothing is called missing.
+        let away = home.dir.path().join("repo-away");
+        fs::rename(&root, &away).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Workspace: 0 here, 1 elsewhere, 0 another tree"), "{out}");
+        assert!(out.contains("its workspace is elsewhere"), "{out}");
+        assert!(!out.contains("is missing at"), "a workspace left behind is not a missing file: {out}");
+
+        // A path of that name is here and is another tree, holding the same file with the same
+        // bytes. Before this, that read as the deliverable verified; it is a problem now.
+        repo_named(&root, "a different project");
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "a different tree is not this deliverable: {out}");
+        assert!(out.contains("Workspace: 0 here, 0 elsewhere, 1 another tree"), "{out}");
+        assert!(out.contains("is not the workspace the deliverable came from"), "{out}");
+        assert!(!out.contains("changed on disk"), "nothing changed — the tree is another one: {out}");
+
+        // --json carries the three states, so a gate can require the workspace here.
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        let places = value["workspace"].as_array().unwrap();
+        assert_eq!(places.len(), 1, "{out}");
+        assert_eq!(places[0]["of"], "D1");
+        assert_eq!(places[0]["state"], "workspace_differs");
+        assert_eq!(places[0]["recorded"], recorded);
+        assert_eq!(places[0]["found"], crate::worker::workspace_id(&root));
+        assert_eq!(places[0]["problem"], true);
+        assert_eq!(places[0]["told_apart"], true);
     }
 
     /// ORG-02 H7: `worker check` says whether proof was verified when it was carried, and refuses

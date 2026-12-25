@@ -31,6 +31,22 @@
 //! cannot read never reads as missing, and never reads as proved: a machine names itself, so the
 //! store it names is a claim about where to look, never proof that anything is there.
 //!
+//! Beside the store, each evidence id carries what that store had **sealed** over the kept run
+//! ([`crate::seal::carried_digest`]), written only when harness read the record there and the
+//! store's own chain vouched for it then. A record carried here is held to it: the record and its
+//! output are the ones that were sealed, or the proof is refused — not proved, a problem, whatever
+//! the id resolves to. What a seal cannot say: it is the store's own, so it says the record is
+//! unchanged since it was sealed, never that what it recorded was true when it was written.
+//! `worker check` prints that limit with the states.
+//!
+//! A deliverable has the same gap one axis over: `root` is an absolute path, and on another machine
+//! that path is either not there or there and holding something else. So a deliverable records
+//! [`workspace_id`] — the machine and a mark of the tree that was at that path — and
+//! [`workspaces_in`] tells three states apart: the workspace is here, it is elsewhere (the file is
+//! not read, and never called missing), or a path of that name holds another tree (a problem, and
+//! never read as the deliverable verified). A tree harness cannot tell apart is recorded
+//! [`UNMARKED`], and the line says the path being here is all it means.
+//!
 //! Old Engineer data — a home with only `engineer.toml` and tasks — reads cleanly: [`load`] returns
 //! `None`, [`from_legacy`] derives a v1 record from `engineer.toml`, and every command falls back to
 //! the derived view. An organization boundary is enforced wherever another engineer's home is
@@ -149,6 +165,13 @@ pub struct Deliverable {
     /// The workspace root the relative path is against.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub root: String,
+    /// What named that workspace when the deliverable was recorded ([`workspace_id`]): the
+    /// machine's own name and a mark of the tree that was there. Written only from what harness saw
+    /// at that path itself; empty in a record written before harness recorded it. It is what lets
+    /// `harness worker check` tell a workspace that is **here** from one **elsewhere** from a path
+    /// of that name holding **another tree**.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub workspace: String,
     /// The SHA-256 of the latest revision.
     pub sha256: String,
     /// The byte size of the latest revision.
@@ -745,6 +768,7 @@ pub fn deliver(
         at,
         path: relative,
         root: root_real.to_string_lossy().into_owned(),
+        workspace: workspace_id(&root_real),
         sha256,
         bytes: meta.len() as i64,
         task: task.trim().to_string(),
@@ -836,6 +860,218 @@ fn open_item_of(home: &Path, task: &Task) -> OpenItem {
             format!("{} — needs: {}", blocked.reason, blocked.need)
         }),
     }
+}
+
+/// What a tree is recorded as when harness could see nothing that tells it from another at the
+/// same path: it is not a checkout, so there is no mark to take.
+pub const UNMARKED: &str = "unmarked";
+
+/// What names the workspace a deliverable's path is relative to, as harness saw it at the time:
+/// `<machine>:<mark>` — the machine's own name, and a mark of the tree that was at that path.
+///
+/// The mark is the repository's own first commit, digested: a checkout of the same repository is
+/// the same workspace wherever it sits and whatever branch it is on, and another project at the
+/// same path is another workspace. A directory that is no checkout is [`UNMARKED`] — harness has
+/// nothing that tells it from another tree of the same name, and says that rather than claim it
+/// has.
+///
+/// The path is not in the id; the record keeps it in `root`. Neither part is proof: a machine says
+/// its own name, and a copied record keeps the name of the machine it was written on. What the mark
+/// can do is catch a path of the recorded name holding something else.
+pub fn workspace_id(root: &Path) -> String {
+    format!("{}:{}", crate::machine::own_name(), tree_mark(root))
+}
+
+/// The mark of the tree at `root`: `git-<digest of its root commit(s)>`, or [`UNMARKED`] when
+/// nothing there tells it apart (no checkout, no commit yet, no git).
+pub fn tree_mark(root: &Path) -> String {
+    if !root.is_dir() {
+        return UNMARKED.to_string();
+    }
+    let (code, out, _) = util::git(root, &["rev-list", "--max-parents=0", "HEAD"]);
+    let mut roots: Vec<&str> = out
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    if code != 0 || roots.is_empty() {
+        return UNMARKED.to_string();
+    }
+    // A repository can have more than one root commit; the set of them is the repository, in
+    // whatever order git lists it.
+    roots.sort_unstable();
+    format!("git-{}", util::digest(&roots.join(","), 12))
+}
+
+/// The mark part of a workspace id — what two machines compare. The machine's own name is not
+/// compared: the same checkout at the same path on another machine is the same workspace, and a
+/// machine's name was never evidence of anything.
+fn mark_of(id: &str) -> &str {
+    id.rsplit(':').next().unwrap_or_default()
+}
+
+/// The workspace is a directory on this machine, and is the tree the deliverable came from as far
+/// as harness can tell (`told_apart` says whether it could tell at all).
+pub const WORKSPACE_HERE: &str = "workspace_here";
+/// The recorded workspace is not a directory on this machine. The deliverable is not missing: the
+/// workspace it belongs to is somewhere else, and nothing here can be read for it.
+pub const WORKSPACE_ELSEWHERE: &str = "workspace_elsewhere";
+/// A directory of the recorded name is here and is another tree. Whatever is in it is not this
+/// deliverable, however well the name and even the content match.
+pub const WORKSPACE_DIFFERS: &str = "workspace_differs";
+
+/// Where one deliverable's workspace stands, read on this machine. The same treatment the evidence
+/// store got ([`Proof`]), one axis over: a path is **here**, **elsewhere**, or **another tree**,
+/// and the three are never conflated into "missing".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Workspace {
+    /// The deliverable's id (`D1`).
+    pub of: String,
+    /// Its workspace-relative path.
+    pub path: String,
+    /// The workspace root the record names; empty when it names none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub root: String,
+    /// [`WORKSPACE_HERE`], [`WORKSPACE_ELSEWHERE`] or [`WORKSPACE_DIFFERS`].
+    pub state: String,
+    /// The workspace id the record carries; empty when it is older than the field.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub recorded: String,
+    /// The workspace id of what is at that path on this machine now; empty when nothing is.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub found: String,
+    /// Whether harness could tell this tree from another at the same path at all. False for a
+    /// directory that is no checkout, and for a record written before harness recorded a mark:
+    /// then `workspace_here` means the path is here, not that the tree was recognised.
+    pub told_apart: bool,
+    /// One sentence for the person, saying which of the three this is and why.
+    pub detail: String,
+    /// Whether this is a problem for `harness worker check`: a path of the recorded name holding
+    /// another tree is. A workspace that is elsewhere is not — this machine simply does not have
+    /// it, exactly as evidence proved elsewhere is not a problem.
+    pub problem: bool,
+}
+
+/// Where the workspace of every deliverable stands on this machine, in record order. `root` is
+/// what a deliverable that names no workspace of its own is resolved against (the task's root when
+/// there is one, else the current directory), as before.
+pub fn workspaces_in(worker: &Worker, root: &Path) -> Vec<Workspace> {
+    worker
+        .deliverables
+        .iter()
+        .map(|item| workspace_of(item, root))
+        .collect()
+}
+
+/// The directory a deliverable's relative path is resolved against: the workspace the record
+/// names, or `root` when it names none.
+fn base_of(item: &Deliverable, root: &Path) -> PathBuf {
+    if item.root.trim().is_empty() {
+        root.to_path_buf()
+    } else {
+        PathBuf::from(item.root.trim())
+    }
+}
+
+fn workspace_of(item: &Deliverable, root: &Path) -> Workspace {
+    let recorded = item.workspace.trim().to_string();
+    let base = base_of(item, root);
+    let place = |state: &str, found: String, told_apart: bool, detail: String, problem: bool| Workspace {
+        of: item.id.clone(),
+        path: item.path.clone(),
+        root: item.root.trim().to_string(),
+        state: state.to_string(),
+        recorded: recorded.clone(),
+        found,
+        told_apart,
+        detail,
+        problem,
+    };
+    if item.root.trim().is_empty() {
+        return place(
+            WORKSPACE_HERE,
+            String::new(),
+            false,
+            format!(
+                "the record names no workspace, so {} is read under the current directory ({}), as \
+                 before — nothing says which tree it came from",
+                item.path,
+                root.display()
+            ),
+            false,
+        );
+    }
+    if !base.is_dir() {
+        return place(
+            WORKSPACE_ELSEWHERE,
+            String::new(),
+            false,
+            format!(
+                "the workspace {} is not a directory on this machine{}: the deliverable is not \
+                 missing here, its workspace is elsewhere",
+                base.display(),
+                if recorded.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (recorded as {recorded})")
+                }
+            ),
+            false,
+        );
+    }
+    let found = workspace_id(&base);
+    if recorded.is_empty() {
+        return place(
+            WORKSPACE_HERE,
+            found,
+            false,
+            format!(
+                "a directory is at the workspace {}, and the record records no workspace of its \
+                 own — it is older than the mark, so nothing says this is the tree the deliverable \
+                 came from",
+                base.display()
+            ),
+            false,
+        );
+    }
+    if mark_of(&recorded) != mark_of(&found) {
+        return place(
+            WORKSPACE_DIFFERS,
+            found.clone(),
+            true,
+            format!(
+                "{} is a directory here, but is not the workspace the deliverable came from \
+                 (recorded {recorded}, here {found}): what is in it is not this deliverable, \
+                 whatever the name and even the content say",
+                base.display()
+            ),
+            true,
+        );
+    }
+    if mark_of(&recorded) == UNMARKED {
+        return place(
+            WORKSPACE_HERE,
+            found,
+            false,
+            format!(
+                "{} is a directory here, and harness cannot tell it from another tree at the same \
+                 path: it is no checkout, so there was no mark to record",
+                base.display()
+            ),
+            false,
+        );
+    }
+    let mark = mark_of(&recorded).to_string();
+    place(
+        WORKSPACE_HERE,
+        found,
+        true,
+        format!(
+            "{} is the tree the deliverable came from ({mark})",
+            base.display()
+        ),
+        false,
+    )
 }
 
 /// Evidence resolves in this machine's store: the proof is here to read.
@@ -1197,12 +1433,21 @@ pub fn check_in(home: &Path, worker: &Worker, root: &Path) -> Vec<String> {
                 ));
             }
         }
-        let base = if item.root.is_empty() {
-            root.to_path_buf()
-        } else {
-            PathBuf::from(&item.root)
-        };
-        let path = base.join(&item.path);
+        // The file on disk is only read where its workspace is: a path of the recorded name that
+        // holds another tree is not this deliverable, and a workspace that is somewhere else does
+        // not make the deliverable missing. Both are said by the workspace line instead.
+        let place = workspace_of(item, root);
+        if place.state == WORKSPACE_DIFFERS {
+            problems.push(format!(
+                "deliverable {} ({}) — {}",
+                item.id, item.path, place.detail
+            ));
+            continue;
+        }
+        if place.state == WORKSPACE_ELSEWHERE {
+            continue;
+        }
+        let path = base_of(item, root).join(&item.path);
         match fs::read(&path) {
             Ok(bytes) => {
                 let digest = sha256_bytes(&bytes);

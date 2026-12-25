@@ -11,9 +11,9 @@ Policies:
             per_item path; everything else waits for the next decision window and is listed in
             one digest. A digest merges *reminders*, never answers: each item is answered alone.
 
-CLI (read-only except `policy --set`, which writes only the given policy file):
+CLI (read-only except `policy --set` and `policy --rollback`, which write only the given policy file):
   python3 -B scheduler.py plan --state S --now 2026-12-24T09:00:00Z [--policy-file P]
-  python3 -B scheduler.py policy --policy-file P [--set per_item|batch]
+  python3 -B scheduler.py policy --policy-file P [--set per_item|batch | --rollback]
 """
 from __future__ import annotations
 
@@ -202,6 +202,28 @@ def save_policy(path, policy):
     os.replace(temporary, path)
 
 
+def _reads_as_per_item(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return isinstance(data, dict) and data.get("policy") == PER_ITEM
+    except (OSError, ValueError):
+        return False
+
+
+def rollback(path):
+    """One step back to the original policy: `per_item` is written to the switch file.
+
+    A missing switch file already means `per_item` and is left absent. Any other file that does
+    not read as `per_item` (including a damaged one) is rewritten as `per_item`, keeping its
+    settings when they are valid and the defaults when they are not. Held items are released on
+    the next `plan()`.
+    """
+    if os.path.exists(path) and not _reads_as_per_item(path):
+        save_policy(path, PER_ITEM)
+    return load_policy(path)[0]
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -210,12 +232,17 @@ def main(argv=None):
     planner.add_argument("--state", required=True, help="ATT-01 state file")
     planner.add_argument("--now", required=True, help="RFC3339 clock, or a number of minutes")
     planner.add_argument("--policy-file")
-    switch = sub.add_parser("policy", help="show or set the policy; per_item is the rollback")
+    switch = sub.add_parser("policy", help="show or set the policy; --rollback is the one step back")
     switch.add_argument("--policy-file", required=True)
-    switch.add_argument("--set", choices=(PER_ITEM, BATCH))
+    choice = switch.add_mutually_exclusive_group()
+    choice.add_argument("--set", choices=(PER_ITEM, BATCH))
+    choice.add_argument("--rollback", action="store_true", help="one step back to per_item")
     args = parser.parse_args(argv)
     try:
         if args.command == "policy":
+            if args.rollback:
+                print(rollback(args.policy_file))
+                return 0
             if args.set:
                 save_policy(args.policy_file, args.set)
             print(load_policy(args.policy_file)[0])

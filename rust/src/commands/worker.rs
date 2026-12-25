@@ -1140,7 +1140,9 @@ mod tests {
         ]);
         assert_eq!(code, 0, "{out}\n{err}");
         let recorded = crate::worker::workspace_id(&root);
-        assert!(out.contains(&format!("workspace {root_text} recorded as {recorded}")), "{out}");
+        // The record keeps the real path: on macOS the temporary directory is behind a link.
+        let real = fs::canonicalize(&root).unwrap();
+        assert!(out.contains(&format!("workspace {} recorded as {recorded}", real.display())), "{out}");
 
         // Where it was recorded: here, and said as the tree it came from.
         let (code, out, err) = cli(&["worker", "check"]);

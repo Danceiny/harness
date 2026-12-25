@@ -16,7 +16,7 @@
     "next": "Ask the owner before acting. Proposed step: What would a real-proposal arm cost for these three rounds, and is any part of it affordable before the comparison plan changes? Limit: 0 tokens, 0 micro-USD. Stop if: The recomputation shows one half is blocked by the plan itself or costs more than the round would cap: split the hypothesis and re-specify that half before any budget is reserved.",
     "authorization": "required",
     "signal": "none",
-    "latest_start": null
+    "latest_start": "2026-12-25T22:55:59Z"
   },
   "table_decision": {
     "zh": "先试",
@@ -131,6 +131,57 @@
       }
     ],
     "calls": []
+  },
+  "commitment": {
+    "delivery_at": "2026-12-25T23:59:59Z",
+    "delivery_stated_as": "today (2026-12-25), end of day; a business-hours reading (17:00Z) moves every latest start earlier by 6h59m59s",
+    "delivery_provenance": "stated by the owner as \"today\" (2026-12-25) and relayed to this session by the session that started it; not independently verifiable here, so the decision names its source",
+    "subtracted_minutes": {
+      "implementation_minutes": {
+        "value": 54.97,
+        "basis": "measured",
+        "source": "experiments/rsi-005/README.md run_demo.sh 475.7 s less its 71.9 s of fake-engineer compares, plus 12 real runs at experiments/rsi-002's measured all-run mean wall of 241.2 s; the per-run wall is transferred across fixtures, so this is a floor"
+      },
+      "reverify_minutes": {
+        "value": 4.014,
+        "basis": "measured",
+        "source": "experiments/rsi-005/README.md: four real `rsi reverify` calls at 75.5 / 72.0 / 83.1 / 90.5 s, mean 80.28 s, three rounds"
+      },
+      "rollback_minutes": {
+        "value": 5.0,
+        "basis": "assumed",
+        "source": "`harness rsi rollback`, demonstrated in RSI-005 as `restored (identical)` but with no duration recorded"
+      }
+    },
+    "total_minutes": 63.984,
+    "measured_minutes": 58.984,
+    "assumed_minutes": 5.0,
+    "latest_start_at": "2026-12-25T22:55:59Z",
+    "now": "2026-12-25T00:00:00Z",
+    "passed_at_now": false,
+    "slack_minutes_at_now": 1376.0,
+    "business_hours_reading": {
+      "delivery_at": "2026-12-25T17:00:00Z",
+      "latest_start_at": "2026-12-25T15:56:00Z",
+      "passed_at_now": false,
+      "slack_minutes_at_now": 956.0
+    },
+    "timing_case_latest_start": "2026-12-25T22:55:59Z",
+    "timing_case_agrees": true
+  },
+  "wait_probe": {
+    "note": "the same case with the pilot removed and an owner, trigger, review time and fallback added: the most favourable shape 等 could take here",
+    "decision": "owner_review",
+    "reason": "unknown costs or conflicting units",
+    "finding": "a delivery date does not reach 等. rust/src/evolve/timing.rs reaches the `wait` branch only on Balance::Wait, and balance() returns Uncertain when any of save, delay or review is unknown. The owner gave a delivery date, which prices delay; what waiting would save is still unknown, so the balance stays Uncertain and the decision falls to owner_review."
+  },
+  "at_latest_start_probe": {
+    "note": "the same case, unchanged, asked at its own latest start",
+    "as_of": "2026-12-25T22:55:59Z",
+    "decision": "now",
+    "reason": "latest start reached",
+    "next": "Ask the owner before acting. Proposed step: Use the current delivery path.",
+    "finding": "the delivery date does not change today's decision, it dates it: the same case reads `pilot` now and `now` (现在做) from 2026-12-25T22:55:59Z, where the product's rule fires on `latest start reached` and hands the fallback to the owner, who holds the money."
   },
   "policy_limits": {
     "note": "policy.budget_check called directly on real ledger output, to show what the authorization gate returns before the policy ever reaches",

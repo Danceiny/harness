@@ -4000,7 +4000,10 @@ impl<'a> Evaluation<'a> {
             }
         }
         Ok(failed.unwrap_or_else(|| {
-            let detail = format!("{level} ({}): `{}` passed", risk.why, risk.run.join("`, `"));
+            let detail = match risk.run.as_slice() {
+                [] => format!("{level} ({})", risk.why),
+                run => format!("{level} ({}): `{}` passed", risk.why, run.join("`, `")),
+            };
             result(item_id, text, "generic", "pass", &detail, &last)
         }))
     }
@@ -4741,6 +4744,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             "",
         ));
     }
+    // The verdicts on a high-risk change that also wait for a check at a test level.
+    let mut floors: Vec<(String, String)> = Vec::new();
     for repo in &repos {
         let suffix = if single {
             String::new()
@@ -4789,7 +4794,12 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     let detail = format!("high risk ({}): {} [{}]", risk.why, waiver.why, waiver.by);
                     result(&id, crate::risk::TEXT, "generic", "waived", &detail, "")
                 }
-                None => ev.checks(&repo_project, &id, crate::risk::TEXT, &risk, "high risk", minutes)?,
+                None => {
+                    if !risk.test.is_empty() {
+                        floors.push((id.clone(), risk.test.clone()));
+                    }
+                    ev.checks(&repo_project, &id, crate::risk::TEXT, &risk, "high risk", minutes)?
+                }
             });
         }
         let mut committed = committed_result(
@@ -4883,6 +4893,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             Some(text) if !text.is_empty() => text.to_string(),
             _ => item_id.clone(),
         };
+        let text = match extra.get("level").and_then(Value::as_str).filter(|level| !level.is_empty()) {
+            Some(level) => format!("{text} [{level}]"),
+            None => text,
+        };
         if command.is_empty() || disabled.contains(item_id) {
             continue;
         }
@@ -4941,6 +4955,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         } else {
             ev.command_on(&project, item_id, &text, "project", &command, Some(minutes), &wanted, &table("read"))?
         });
+    }
+
+    for (id, test) in &floors {
+        crate::risk::hold_to_level(id, test, terms.get("items").and_then(Value::as_object), &mut results);
     }
 
     let moment = util::now();

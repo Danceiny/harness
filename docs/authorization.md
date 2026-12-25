@@ -320,6 +320,12 @@ says so.
 may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
 any other weakening of the [contract](#the-project-contract).
 
+### Operations that say so themselves
+
+A `[tools.<name>]` entry with a `scenario` is a tripwire of its own: the approval comes from the declaration, not from a
+guess at the command text. It holds for `harness x <name>` and for the same command typed directly. The requirements of
+the organization, the engineer and the project add up ([configuration](configuration.md#projecttoml)).
+
 ### Credentials by name
 
 A command sometimes needs a credential. The agent names it, and harness hands the value to that one command. The

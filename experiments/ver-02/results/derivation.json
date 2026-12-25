@@ -1,0 +1,122 @@
+{
+  "schema": "harness.ver02.derivation/v1",
+  "base_version": "ver-v1",
+  "base_digest": "6f6a7874e1d21febf6804260ad83e20a100c98a21db9f31b051f1f7c0f53588a",
+  "attributed_errors_counted": [
+    "A-01",
+    "A-02",
+    "A-03"
+  ],
+  "duplicates_ignored": [
+    "A-06"
+  ],
+  "not_counted": [
+    "A-04",
+    "A-05"
+  ],
+  "training_cases_read": [
+    "T-01",
+    "T-02",
+    "T-03",
+    "T-04",
+    "T-05",
+    "T-06",
+    "T-07",
+    "T-08",
+    "T-09",
+    "T-10",
+    "T-11",
+    "T-12"
+  ],
+  "candidates": {
+    "cand-fix": {
+      "digest": "01f2981e895b86169c2ef2a0d438b76a9780655156a60fa08871c578f63f6501",
+      "description": "apply only the rules named by the attributed verifier errors",
+      "derived_from": {
+        "attributed_errors": [
+          "A-01",
+          "A-02",
+          "A-03"
+        ],
+        "duplicates_ignored": [
+          "A-06"
+        ],
+        "training_cases": [
+          "T-01",
+          "T-02",
+          "T-11"
+        ],
+        "replaces_rules": [
+          "authorized-override-rejected"
+        ]
+      }
+    },
+    "cand-fix-plus-overreach": {
+      "digest": "fb005ab899a2332969eb0a3917638569babd92452c093250c4b4cdfe1e97eaf6",
+      "description": "the attributed fix plus one extrapolated rule: stale evidence now fails instead of insufficient",
+      "derived_from": {
+        "attributed_errors": [
+          "A-01",
+          "A-02",
+          "A-03"
+        ],
+        "duplicates_ignored": [
+          "A-06"
+        ],
+        "training_cases": [
+          "T-01",
+          "T-02",
+          "T-11"
+        ],
+        "replaces_rules": [
+          "authorized-override-rejected"
+        ]
+      }
+    },
+    "cand-memorize-old": {
+      "digest": "c9fcebcb820b698f7780f070d61e81e4809b7223b3dc1c5c938fee7e347c4987",
+      "description": "memorize the attributed training cases by id and fingerprint; unseen cases fall back to the old rules",
+      "derived_from": {
+        "attributed_errors": [
+          "A-01",
+          "A-02",
+          "A-03"
+        ],
+        "training_cases": [
+          "T-01",
+          "T-02",
+          "T-03",
+          "T-04",
+          "T-05",
+          "T-06",
+          "T-07",
+          "T-08",
+          "T-09",
+          "T-10",
+          "T-11",
+          "T-12"
+        ],
+        "kind": "memorize-old-cases"
+      }
+    },
+    "cand-constant-reject": {
+      "digest": "9343b433dc5077821860c31875425d8e7c02a58ba82cbec68b4d339cc3eefab6",
+      "description": "reject every claim regardless of its evidence (constant reject)",
+      "derived_from": {
+        "attributed_errors": [],
+        "training_cases": [],
+        "kind": "constant-reject"
+      }
+    },
+    "cand-escalate-all": {
+      "digest": "91b8d4a86066eb1d1f3fa20277f46287bdcb8c013faa30e3d390c06c2a7e00ff",
+      "description": "ask a human for every claim (constant insufficient): no verdict error, but every case escalates",
+      "derived_from": {
+        "attributed_errors": [],
+        "training_cases": [],
+        "kind": "constant-escalate"
+      }
+    }
+  },
+  "protocol_sha256": "0981218eb637dcadfda14a43eb0f2bf8166552e4eeaf3f175239821fc9463bdf"
+}

@@ -1552,9 +1552,9 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "tools",
-            "The organization's operations, registered in project.toml or engineer.toml.",
+            "The operations of the organization, the engineer and the project.",
             false,
-            vec![],
+            vec![flag("json", "")],
             vec![],
         );
         entry(
@@ -1562,7 +1562,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "x",
             "Run a registered operation: authorized, recorded.",
             false,
-            vec![],
+            vec![flag("dry-run", "run its declared rehearsal instead")],
             vec![text("name", ""), tail("args", "")],
         );
 

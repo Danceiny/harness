@@ -366,11 +366,37 @@ is a benefit of having run this way. The open macOS race of §3.6 is still open.
   `snapshot.json` (taken `2026-12-25T07:46:53Z`) and this checkout's git history. Re-running it after main
   moves will change the "CI on the merge commits" rows as queued runs settle; the snapshot keeps what was
   true when this was written.
-- **Not verified here:** the macOS leg, which this container cannot run; the installer leg run by hand on
-  main (reported as 26 of 26) which appears nowhere in git or the API and is recorded on report only; and
-  every session's own working time, which no part of the record holds.
+- **`make verify` after merging the v0.2.9 release**, on tree `31dab58` (commit `872c5c6`): **exit 0, 1,455
+  of 1,455 unit tests across 63 parts, 0 failed.**
+- **`make install-test` on that same tree** — the installer run for real, in a home of its own, with the
+  source builds: **26 of 26 ok, exit 0.** (`git push` lines in its output go to a bare repository inside the
+  test's own sandbox, `$D/remote.git`.)
+- **Not verified here:** the macOS leg, which this container cannot run; the installer leg the owner reports
+  running by hand on main (26 of 26), which appears nowhere in git or the API and is recorded on report only
+  — the 26 of 26 above is this container's own run on this branch's merged tree, not that one; and every
+  session's own working time, which no part of the record holds.
 - This report's own branch has the same gap it measures. At the time of writing its base is `f9d25dd` and
   main has already moved on — `measure.py gap` would name it too.
+
+## Postscript, 2026-12-25 — this branch met the case it measures
+
+While this report sat open as a pull request, **main released v0.2.9** (`f1fe1e0`, merged as `44e4074`),
+which moved the thirty entries that were under `[Unreleased]` into `## [0.2.9] - 2026-12-25`. That is §3.7's
+shape exactly, on a fourteenth branch:
+
+- **Both changelogs conflicted, and nothing else did.** The resolution took main's file whole and put this
+  branch's one line on top of its short `[Unreleased]` list. Keeping both sides would have copied thirty
+  released entries back, where #309 copied ten.
+- **#328's check confirms the resolution**: `cargo test --test docs no_changelog_entry_is_listed_twice`
+  passes, and both languages carry 4 entries. One data point, but it is the point §4.2 turns on — the cheap
+  fix (a rule in CONTRIBUTING plus a test that names each duplicate) held on the first branch to meet a
+  release after it landed, which argues against adding `changelog.d/` as well.
+- **The gate was re-run on the merged tree**, not quoted from before it: see below.
+
+A second session reports that `sh tests/installer.sh` passed **26 of 26 on `6323f9d`**, and that main moved
+on while it ran. What this report can check is only the second half: `git rev-list 6323f9d..44e4074` is
+**2**, so that result is stale by exactly the mechanism of §3.1. The 26 of 26 itself is **taken on report**;
+the installer figure this report states as measured is its own, below.
 
 ## What would make the next round answer the question properly
 

@@ -1,0 +1,3 @@
+# The MCP Python SDK version the read server's test (test_mcp.py) is run with in CI and locally.
+# Supported range: >=1.21.1,<2 (stated in mcp_compat.py and TESTING.md). One pin keeps CI stable.
+mcp==1.30.0

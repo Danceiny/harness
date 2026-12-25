@@ -1475,9 +1475,19 @@ class RealCaseTest(unittest.TestCase):
             self.assertEqual(policy.explicit_case_ids(timing), {candidate["queue_id"]}, directory.name)
             self.assertEqual(candidate["timing_case_id"], candidate["queue_id"], directory.name)
             self.assertEqual(candidate["authorization"]["status"], "required", directory.name)
-            # No case may claim a latest start it cannot compute: neither spend has a delivery date.
-            self.assertIsNone(timing["cases"][0].get("latest_start"), directory.name)
+            # The owner gave a delivery date, so every case now carries the latest start issue #14's
+            # rule computes from it — and still no wait plan, because 等 is not reachable here.
+            module = self.case_module()
+            commitment = module.commitment_view(protocol["commitment"], protocol["now"], timing["cases"][0])
+            self.assertEqual(timing["cases"][0]["latest_start"], commitment["latest_start_at"], directory.name)
+            self.assertTrue(commitment["timing_case_agrees"], directory.name)
             self.assertIsNone(timing["cases"][0].get("wait"), directory.name)
+            # Every minute subtracted says whether it was measured or assumed, and where it came from.
+            for name, part in commitment["subtracted_minutes"].items():
+                self.assertIn(part["basis"], ("measured", "assumed"), (directory.name, name))
+                self.assertTrue(part["source"].strip(), (directory.name, name))
+            self.assertEqual(round(commitment["measured_minutes"] + commitment["assumed_minutes"], 3),
+                             commitment["total_minutes"], directory.name)
             # The patch the candidate would apply is in the tree and touches only the declared path.
             patch = (REPO / candidate["plan"]["patch"]).read_text(encoding="utf-8")
             for path in candidate["plan"]["allowed_paths"]:
@@ -1511,7 +1521,9 @@ class RealCaseTest(unittest.TestCase):
                 self.assertEqual(result["timing_decision"]["decision"], "pilot", name)
                 self.assertEqual(result["table_decision"]["zh"], "先试", name)
                 self.assertEqual(result["timing_decision"]["authorization"], "required", name)
-                self.assertIsNone(result["timing_decision"]["latest_start"], name)
+                # The latest start the binary read back is the one the #14 subtraction produced.
+                self.assertEqual(result["timing_decision"]["latest_start"],
+                                 result["commitment"]["latest_start_at"], name)
                 # Nothing is reserved or dispatched, and two gates say so independently.
                 self.assertEqual(result["policy_outcome"], "authorization_required", name)
                 self.assertEqual(result["reserved_or_dispatched"], 0, name)
@@ -1524,6 +1536,16 @@ class RealCaseTest(unittest.TestCase):
                 row = result["decision"]["evaluated"][0]
                 self.assertEqual(row["slot"], "external", name)
                 self.assertEqual(row["reason"], "authorization_required", name)
+                # The deadline is dated, not assumed: the latest start is the subtraction, it has
+                # not passed at the case clock, and the same case reads 现在做 once it is reached.
+                self.assertFalse(result["commitment"]["passed_at_now"], name)
+                self.assertGreater(result["commitment"]["slack_minutes_at_now"], 0, name)
+                self.assertFalse(result["commitment"]["business_hours_reading"]["passed_at_now"], name)
+                self.assertEqual(result["at_latest_start_probe"]["decision"], "now", name)
+                self.assertEqual(result["at_latest_start_probe"]["reason"], "latest start reached", name)
+                # A delivery date alone does not reach 等, even in the shape most favourable to it.
+                self.assertEqual(result["wait_probe"]["decision"], "owner_review", name)
+                self.assertEqual(result["wait_probe"]["reason"], "unknown costs or conflicting units", name)
                 # The same gap in both: the deciding check costs nothing and cannot be expressed.
                 limits = result["policy_limits"]
                 self.assertEqual(limits["pilot_as_the_binary_reports_it"]["max_tokens"], 0, name)
@@ -1608,6 +1630,41 @@ class RealCaseTest(unittest.TestCase):
         self.assertEqual(dear["verdict"], "blocked before it is a question of money")
         # The half the hypothesis names is a rounding error next to the half it does not.
         self.assertLess(evidence["split"]["proposal_share_of_mean_total"], 0.05)
+
+    def test_a_delivery_date_makes_the_latest_start_computable_but_does_not_reach_wait(self):
+        """The owner's delivery date closed one gap and not the other.
+
+        #14's 等 needs an observable external change whose saving beats delay plus review, *and* a
+        latest start. The delivery date supplies the latest start and prices delay. What waiting
+        would save is still unknown, and `rust/src/evolve/timing.rs` reaches its `wait` branch only
+        on `Balance::Wait`, while `balance()` returns `Uncertain` if any of save, delay or review is
+        unknown. So a deadline dates the decision; it does not turn it into 等.
+        """
+        module = self.case_module()
+        for directory in self.cases():
+            protocol = load(directory / "protocol.json")
+            timing = load(directory / "timing.json")
+            commitment = module.commitment_view(protocol["commitment"], protocol["now"], timing["cases"][0])
+            # The subtraction is delivery minus implementation, re-verification and rollback.
+            self.assertEqual(commitment["delivery_at"], "2026-12-25T23:59:59Z", directory.name)
+            self.assertEqual(sorted(commitment["subtracted_minutes"]),
+                             ["implementation_minutes", "reverify_minutes", "rollback_minutes"])
+            # Where the delivery date came from is recorded, because it cannot be checked here.
+            self.assertIn("relayed", commitment["delivery_provenance"])
+            # It has not passed, under either reading of "today".
+            self.assertFalse(commitment["passed_at_now"], directory.name)
+            self.assertFalse(commitment["business_hours_reading"]["passed_at_now"], directory.name)
+            self.assertLess(commitment["business_hours_reading"]["latest_start_at"],
+                            commitment["latest_start_at"], directory.name)
+            # The case still declares no wait plan and the saving from waiting is still unknown.
+            case = timing["cases"][0]
+            self.assertIsNone(case.get("wait"), directory.name)
+            self.assertIn("unknown", case["costs"]["cost_micro"]["save"], directory.name)
+        # Known values on every dimension would be needed for a wait: that is what is missing.
+        self.assertEqual(
+            {"implementation_minutes", "reverify_minutes", "rollback_minutes"},
+            set(load(self.LOOP_CASE / "protocol.json")["commitment"]) - {
+                "delivery_at", "delivery_stated_as", "delivery_provenance"})
 
     def test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy(self):
         """The gap the real case found: the deciding check costs 0 and the policy cannot run it.

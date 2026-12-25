@@ -16,7 +16,7 @@
     "next": "Ask the owner before acting. Proposed step: Can the parameters this hypothesis names (3-5 runs per arm, 2.50 USD budget, 600 s timeout) produce either of the two outcomes it claims, given the frozen round-1 per-run cost and wall time? Limit: 0 tokens, 0 micro-USD. Stop if: The recomputation shows the named parameters cannot produce an outcome: stop that clause and re-specify before any budget is reserved.",
     "authorization": "required",
     "signal": "none",
-    "latest_start": null
+    "latest_start": "2026-12-25T22:10:26Z"
   },
   "table_decision": {
     "zh": "先试",
@@ -131,6 +131,57 @@
       }
     ],
     "calls": []
+  },
+  "commitment": {
+    "delivery_at": "2026-12-25T23:59:59Z",
+    "delivery_stated_as": "today (2026-12-25), end of day; a business-hours reading (17:00Z) moves every latest start earlier by 6h59m59s",
+    "delivery_provenance": "stated by the owner as \"today\" (2026-12-25) and relayed to this session by the session that started it; not independently verifiable here, so the decision names its source",
+    "subtracted_minutes": {
+      "implementation_minutes": {
+        "value": 52.275,
+        "basis": "measured",
+        "source": "experiments/rsi-002/results/report.json per-run wall: 3 rounds of (baseline 178.8 s + candidate 66.7 s + degraded 600 s at the raised cap) plus the README's 10 min warm-cache arm build; the 600 s is the timeout the degraded arm would now reach instead of the budget it hit"
+      },
+      "reverify_minutes": {
+        "value": 52.275,
+        "basis": "assumed",
+        "source": "a second person re-running the same comparison; no measured figure exists for an independent re-run of `rsi compare`, so implementation's duration is assumed for it"
+      },
+      "rollback_minutes": {
+        "value": 5.0,
+        "basis": "assumed",
+        "source": "reverting a two-line plan patch; RSI-005's `rsi rollback` demo restored an identical tree but recorded no duration"
+      }
+    },
+    "total_minutes": 109.55,
+    "measured_minutes": 52.275,
+    "assumed_minutes": 57.275,
+    "latest_start_at": "2026-12-25T22:10:26Z",
+    "now": "2026-12-25T00:00:00Z",
+    "passed_at_now": false,
+    "slack_minutes_at_now": 1330.4,
+    "business_hours_reading": {
+      "delivery_at": "2026-12-25T17:00:00Z",
+      "latest_start_at": "2026-12-25T15:10:27Z",
+      "passed_at_now": false,
+      "slack_minutes_at_now": 910.5
+    },
+    "timing_case_latest_start": "2026-12-25T22:10:26Z",
+    "timing_case_agrees": true
+  },
+  "wait_probe": {
+    "note": "the same case with the pilot removed and an owner, trigger, review time and fallback added: the most favourable shape 等 could take here",
+    "decision": "owner_review",
+    "reason": "unknown costs or conflicting units",
+    "finding": "a delivery date does not reach 等. rust/src/evolve/timing.rs reaches the `wait` branch only on Balance::Wait, and balance() returns Uncertain when any of save, delay or review is unknown. The owner gave a delivery date, which prices delay; what waiting would save is still unknown, so the balance stays Uncertain and the decision falls to owner_review."
+  },
+  "at_latest_start_probe": {
+    "note": "the same case, unchanged, asked at its own latest start",
+    "as_of": "2026-12-25T22:10:26Z",
+    "decision": "now",
+    "reason": "latest start reached",
+    "next": "Ask the owner before acting. Proposed step: Use the current delivery path.",
+    "finding": "the delivery date does not change today's decision, it dates it: the same case reads `pilot` now and `now` (现在做) from 2026-12-25T22:10:26Z, where the product's rule fires on `latest start reached` and hands the fallback to the owner, who holds the money."
   },
   "policy_limits": {
     "note": "policy.budget_check called directly on real ledger output, to show what the authorization gate returns before the policy ever reaches",

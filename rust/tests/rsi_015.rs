@@ -63,8 +63,8 @@ fn the_rsi015_tests_hold() {
     assert_eq!(passed, total, "not every RSI-015 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 47,
-        "expected at least 47 RSI-015 tests, got {passed}:\n{stdout}"
+        passed >= 48,
+        "expected at least 48 RSI-015 tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_first_deferred_next_eligible_selected_with_reason_and_exploration_kept",
@@ -104,6 +104,7 @@ fn the_rsi015_tests_hold() {
         "test_the_rsi002_case_evidence_is_the_frozen_reports_own_arithmetic",
         "test_the_rsi005_case_prices_both_halves_from_what_the_repo_already_measured",
         "test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy",
+        "test_a_delivery_date_makes_the_latest_start_computable_but_does_not_reach_wait",
     ] {
         assert!(stdout.contains(name), "missing RSI-015 test {name} in:\n{stdout}");
     }

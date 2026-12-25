@@ -12,11 +12,13 @@
         "experiments/rsi-005/README.md: round 1's ledger total is 116,800 tokens / 0.516 USD of simulated usage over a real ledger, with real model spend 0",
         "experiments/rsi-005/compare/plan-template.json: the comparison runner still carries the fake engineer's caps, budget_usd 0.05 and timeout_s 60",
         "experiments/rsi-002/results/report.json: the only real headless-engineer runs in this checkout, 0.1263-1.5584 USD and 44.1-563.4 s over six runs",
-        "rust/src/economics/ledger.rs: DEFAULT_PRICING (builtin-2026-12-20), the table economics reserve and settle price a call with"
+        "rust/src/economics/ledger.rs: DEFAULT_PRICING (builtin-2026-12-20), the table economics reserve and settle price a call with",
+        "the owner stated the delivery date for this spend as today, 2026-12-25, relayed to this session by the session that started it; issue #14's rule then gives the latest start in `latest_start`, computed in experiments/rsi-015/case.py from the durations in protocol.json"
       ],
       "reconsider_if": "A real proposal call for one round settles above 0.35 USD at the round's model, or a real engineer run on this fixture settles inside the plan's 0.05 USD cap.",
       "authorization": "required",
       "signal": "none",
+      "latest_start": "2026-12-25T22:55:59Z",
       "costs": {
         "cost_micro": {
           "save": {

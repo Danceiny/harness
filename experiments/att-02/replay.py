@@ -6,14 +6,18 @@ Nobody was timed. The human here is a single server with the invented minutes in
   python3 -B replay.py            # run everything and print the summary
   python3 -B replay.py --write    # also write results/replay.json
   python3 -B replay.py --holdout  # post hoc: 10,000 further days, writes results/out_of_sample.json
+  python3 -B replay.py --json     # the numbers of the last line replay.sh prints
+  python3 -B replay.py --rollback # batch -> one step back -> per_item, on the same streams
 """
 from __future__ import annotations
 
 import argparse
 import heapq
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 import scheduler
 import streams
@@ -258,6 +262,103 @@ def holdout(first, last):
     return out
 
 
+def policy_totals(policy, config, human, workload):
+    """Totals for one policy over the whole pinned workload (same streams, same human model)."""
+    runs = [simulate(events, policy, config, human) for events in workload.values()]
+    return {
+        "interruptions": sum(run["interruptions"] for run in runs),
+        "sessions": sum(run["sessions"] for run in runs),
+        "handling_minutes": sum(run["handling_minutes"] for run in runs),
+        "missed_deadlines": sum(len(run["missed_deadlines"]) for run in runs),
+        "omitted": sum(len(run["omitted"]) for run in runs),
+        "urgent_unserved": sum(run["urgent_unserved"] for run in runs),
+    }
+
+
+def table_totals(table, policy):
+    """The same totals, summed from `evaluate()`'s per-stream rows."""
+    rows = [table["mixed_day"]] + [row for name, row in table.items() if name != "mixed_day"]
+    keys = ("interruptions", "sessions", "handling_minutes", "missed_deadlines", "omitted",
+            "urgent_unserved")
+    return {key: sum(row[policy][key] for row in rows) for key in keys}
+
+
+def rollback_check():
+    """Switch batch on, then take one step back, on the same pinned streams and human model.
+
+    The switch file is written only in a temporary directory of this call's own. Nothing here
+    notifies anyone, answers anything or touches the real home.
+    """
+    rules = protocol()
+    if streams.digest() != rules["workload_sha256"]:
+        raise SystemExit("the workload is not the one pinned in protocol.json")
+    workload = streams.all_streams()
+    config, human = rules["scheduler"], rules["human_model"]
+    expected = evaluate(config, human, workload)
+    want = {policy: table_totals(expected, policy) for policy in (PER_ITEM, BATCH)}
+    with tempfile.TemporaryDirectory(prefix="att02-rollback-") as scratch:
+        path = str(Path(scratch) / "policy.json")
+        # No switch file yet: the original policy is in effect.
+        before = policy_totals(scheduler.load_policy(path)[0], config, human, workload)
+        scheduler.save_policy(path, BATCH)
+        batch_policy = scheduler.load_policy(path)[0]
+        batched = policy_totals(batch_policy, config, human, workload)
+        held = scheduler.ingest(decisions.empty_state(),
+                                [streams.need(5, "held-a"), streams.need(6, "held-b")], 6)
+        held_under_batch = scheduler.plan(decisions.queue_rows(held), 10, batch_policy, config)
+        reverted = scheduler.rollback(path)
+        after_policy = scheduler.load_policy(path)[0]
+        after = policy_totals(after_policy, config, human, workload)
+        released = scheduler.plan(decisions.queue_rows(held), 10, after_policy, config)
+        missing = str(Path(scratch) / "never-written.json")
+        missing_policy = scheduler.rollback(missing)
+        missing_untouched = not os.path.exists(missing)
+    matches_replay = before == want[PER_ITEM] and batched == want[BATCH] and after == want[PER_ITEM]
+    ok = (reverted == PER_ITEM and after_policy == PER_ITEM and after == before
+          and matches_replay and not held_under_batch
+          and [notice["type"] for notice in released] == ["item", "item"]
+          and missing_policy == PER_ITEM and missing_untouched)
+    return {
+        "schema": "harness.att02.rollback/v1",
+        "modelled_not_measured": True,
+        "policy_before": scheduler.DEFAULT_POLICY,
+        "policy_batched": batch_policy,
+        "policy_after_rollback": after_policy,
+        "before": before,
+        "batched": batched,
+        "after_rollback": after,
+        "matches_original_policy": after == before,
+        "matches_replay": matches_replay,
+        "held_under_batch": len(held_under_batch),
+        "released_after_rollback": [notice["type"] for notice in released],
+        "missing_switch_stays_original": missing_policy == PER_ITEM and missing_untouched,
+        "ok": ok,
+    }
+
+
+def summary(result):
+    """The numbers `replay.sh` prints on its last line. All minutes are modelled, not measured."""
+    table = result["streams"]
+    mixed = table["mixed_day"]
+
+    def worst(policy, key):
+        values = [row[policy][key] for row in table.values() if row[policy][key] is not None]
+        return max(values) if values else None
+
+    return {
+        "scenarios": len(table),
+        "reduction": mixed["interruptions_reduction_percent"],
+        "missed": sum(row["newly_missed"] + row["newly_omitted"] for row in table.values()),
+        "urgent_latency_s": int(round(worst(BATCH, "urgent_latency_max") * 60)),
+        "urgent_latency_per_item_s": int(round(worst(PER_ITEM, "urgent_latency_max") * 60)),
+        "urgent_latency_mean_s": int(round(mixed[BATCH]["urgent_latency_mean"] * 60)),
+        "urgent_latency_mean_per_item_s": int(round(mixed[PER_ITEM]["urgent_latency_mean"] * 60)),
+        "handling_minutes_reduction": mixed["handling_minutes_reduction_percent"],
+        "verdict_met": result["verdict"]["met"],
+        "recommended_policy": result["verdict"]["recommended_policy"],
+    }
+
+
 def show(result):
     line = "%-26s %13s %7s %11s %9s %9s %11s"
     print(line % ("stream (per_item>batch)", "interruptions", "cut", "minutes*", "missed",
@@ -276,13 +377,23 @@ def main(argv=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--write", action="store_true")
     parser.add_argument("--holdout", action="store_true")
+    parser.add_argument("--json", action="store_true", help="print only the summary numbers as JSON")
+    parser.add_argument("--rollback", action="store_true",
+                        help="batch, one step back to per_item, same streams: print the check as JSON")
     args = parser.parse_args(argv)
     if args.holdout:
         text = json.dumps(holdout(*HOLDOUT_SEEDS), indent=1, sort_keys=True) + "\n"
         HOLDOUT.write_text(text, encoding="utf-8")
         print(text, end="")
         return 0
+    if args.rollback:
+        check = rollback_check()
+        print(json.dumps(check, indent=1, sort_keys=True))
+        return 0 if check["ok"] else 1
     result = run()
+    if args.json:
+        print(json.dumps(summary(result), sort_keys=True))
+        return 0
     show(result)
     if args.write:
         RESULTS.write_text(json.dumps(result, indent=1, sort_keys=True) + "\n", encoding="utf-8")

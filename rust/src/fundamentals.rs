@@ -892,7 +892,10 @@ mod tests {
         put("src/refund.py", &format!("def refund(): pass  # TODO({}) round down\n", debt.id));
         assert_eq!(verdict(&task, "debt").0, "");
         // The debt is paid when a commit took its marker out.
-        let git = |args: &[&str]| assert_eq!(crate::util::git(&repo, args).0, 0, "{:?}", args);
+        let git = |args: &[&str]| {
+            let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+            assert_eq!(crate::util::git(&repo, &[&who[..], args].concat()).0, 0, "{:?}", args);
+        };
         git(&["add", "-A"]);
         git(&["commit", "-qm", "refund"]);
         let paid = |id: &str| {

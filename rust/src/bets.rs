@@ -111,7 +111,7 @@ fn write(event: &str, id: &str, fields: Vec<(&str, &str)>) -> Result<()> {
 }
 
 /// The human's own message, said since `since`.
-fn message(project: &Project, id: &str, since: &str) -> Result<crate::inbox::Message> {
+pub(crate) fn message(project: &Project, id: &str, since: &str) -> Result<crate::inbox::Message> {
     let said = crate::inbox::get(project, id)?;
     if said.source == "manual" {
         bail!("{id} is a summary an agent wrote, not the human's own message");
@@ -228,21 +228,27 @@ fn subjects(text: &str) -> BTreeSet<String> {
     out
 }
 
-/// The settled bet closest to a new matter, a miss before the others. None when the words hardly meet: a wrong
-/// reminder costs more than a missing one.
+/// How many words two matters share, when they are enough to take the two for alike; else none. A wrong reminder
+/// costs more than a missing one.
+pub(crate) fn alike(one: &str, other: &str) -> usize {
+    shared(&subjects(one), &subjects(other))
+}
+
+fn shared(one: &BTreeSet<String>, other: &BTreeSet<String>) -> usize {
+    let both: Vec<&String> = one.intersection(other).collect();
+    // Pairs of characters overlap, so more of them have to meet.
+    let need = if both.iter().any(|word| word.is_ascii()) { 2 } else { 3 };
+    if both.len() >= need && both.len() * 5 >= one.len().min(other.len()) * 2 { both.len() } else { 0 }
+}
+
+/// The settled bet closest to a new matter, a miss before the others. None when the words hardly meet.
 pub fn like(text: &str, except: &str) -> Option<Bet> {
     let wanted = subjects(text);
     all()
         .into_iter()
         .filter(|bet| !bet.came.is_empty() && bet.id != except)
-        .filter_map(|bet| {
-            let known = subjects(&format!("{} {}", bet.choice, bet.over));
-            let both: Vec<&String> = wanted.intersection(&known).collect();
-            // Pairs of characters overlap, so more of them have to meet.
-            let need = if both.iter().any(|word| word.is_ascii()) { 2 } else { 3 };
-            let near = both.len() >= need && both.len() * 5 >= wanted.len().min(known.len()) * 2;
-            near.then(|| (bet.came == MISSED, both.len(), bet))
-        })
+        .map(|bet| (bet.came == MISSED, shared(&wanted, &subjects(&format!("{} {}", bet.choice, bet.over))), bet))
+        .filter(|(_, both, _)| *both > 0)
         .max_by_key(|(missed, both, _)| (*missed, *both))
         .map(|(_, _, bet)| bet)
 }

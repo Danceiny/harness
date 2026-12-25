@@ -59,7 +59,7 @@ pub const FUNDAMENTALS: [Fundamental; 18] = [
         text: "A test that could have failed shows it",
         from: "module",
         section: "## Tests",
-        asks: "what was run instead, or why no test can show this",
+        asks: "what was run instead, or why none can show it (`harness judge test`)",
     },
     Fundamental {
         id: "reviewed",
@@ -94,7 +94,7 @@ pub const FUNDAMENTALS: [Fundamental; 18] = [
         text: "The decision is on record with who made it",
         from: "system",
         section: "## Decisions",
-        asks: "what was decided, by whom, and the option that lost",
+        asks: "what, by whom, and the option that lost (`harness judge option`)",
     },
     Fundamental {
         id: "observed",

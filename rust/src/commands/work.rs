@@ -686,7 +686,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         clock::guidance(state.mode).first().copied().unwrap_or("")
     ));
     say_if_dates_slip(args.opt("due"));
-    if let Some(line) = crate::bets::reminder(&task.title, "") {
+    let bet = crate::bets::reminder(&task.title, "");
+    let judge = crate::judge::start_line(&task, bet.is_some());
+    for line in bet.into_iter().chain(judge) {
         say(&format!("  {line}"));
     }
     let bound = loopx::binding(&project)?;
@@ -2105,6 +2107,17 @@ pub fn cmd_judge(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_judge_take(args: &Args) -> Result<i32> {
+    use crate::judge::calls;
+    let task = task_for(args)?;
+    let human = !commands::is_agent() && !auth::human_channel().is_empty();
+    let before = calls::of(&task.id);
+    let new = calls::New { fork: args.opt("fork"), what: args.opt("what"), why: args.opt("why"), from: args.opt("from"), stop_at: args.opt("stop_at") };
+    let call = calls::take(&cwd_project(), &task, &new, human)?;
+    say(&calls::answer(&call, &before));
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_bet(args: &Args) -> Result<i32> {
     use crate::bets;
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
@@ -2884,6 +2897,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod attest" => cmd_dod_attest,
         "review" => cmd_review,
         "judge" => cmd_judge,
+        "judge take" => cmd_judge_take,
         "bet list" | "bet add" | "bet settle" => cmd_bet,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,

@@ -248,6 +248,21 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **A reverification verdict now has to be backed by runs the verifier kept (Refs #19 #21).** The adoption gate
+  used to trust two strings in a file: anyone who could write `<dir>/reverify/report.json` could name themselves
+  the verifier and write `accept`. `harness rsi reverify` now declares the candidate binding on every recorded
+  point run (`rsi.candidate`, `rsi.base_sha`, `rsi.candidate_sha`, `rsi.diff_sha256`, `rsi.fold`, `rsi.arm`,
+  `rsi.point`) and carries the fold's inventory in `coverage.points`. `harness rsi adopt` reads the verdict back
+  against those records in the **verifier's own** engineer home — found through the machine's roster, never through
+  a path the report names — and refuses unless every point the spec names was measured on both arms of every
+  repeat by an intact record the verifier made about this candidate, whose exit code matches the outcome the
+  report prints and whose outcomes add up to the gain it claims. A hand-written accept, a report with invented
+  evidence ids, a half-measured fold and a report lifted from another candidate are each refused by name. This is
+  a bar, not a trust anchor: whoever can write the verifier's home can still record whatever they like there, and
+  reverification and adoption now have to run on one machine. **If you relied on it:** reports written by hand no
+  longer pass; produce them with `harness rsi reverify`, and give the verifier an engineer of their own on the
+  machine (`harness engineer add <name>`)
+  (→ [what holds the report up](docs/rsi-adapter.md#what-holds-the-report-up)).
 - **An RSI source candidate reaches an owner decision only behind an independent verifier (Refs #21 #19).**
   `harness rsi adopt <dir>` used to file the owner-decision ask for a source candidate on its own validation alone.
   It now refuses unless a reverification report accepts exactly that candidate: same `base_sha`, `candidate_sha` and

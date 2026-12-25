@@ -144,10 +144,50 @@ harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask
 | `candidate`、`base_sha`、`candidate_sha`、`diff_sha256` 与候选自身的绑定一致 | *`<path>` was not produced for this candidate: candidate_sha …, expected …* |
 | `parties.author` 就是候选的 `host`，且 `parties.verifier` 是别人 | *`<path>` was produced by the candidate's own author (…)*，或 *reverified a candidate by …* |
 | `verdict.decision` 是 `accept` | *`<path>` says reject for candidate …: `<reasons>` (evidence: `E-…`)* |
+| 报告中的测量有验证者真正留存的运行记录支撑 | 见[是什么撑住这份报告](#是什么撑住这份报告) |
 
-拒绝总是点名它读的那份报告以及哪里对不上；`reject` 或 `insufficient-evidence` 的报告会连同理由和证据 id 一起被引用，因此回退演示失败正是提案方看到的内容。闸门拒绝时不提交任何请示、也不写 journal。通过的候选，其请示和 journal 记录会带上验证者、折和报告路径。v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变：它们没有可复验的源码绑定。
+拒绝总是点名它读的那份报告以及哪里对不上；`reject` 或 `insufficient-evidence` 的报告会连同理由和证据 id 一起被引用，因此回退演示失败正是提案方看到的内容。闸门拒绝时不提交任何请示、也不写 journal。
 
-**提案方摘要。** `proposer-summary.json`（`harness.rsi.reverify.summary/v1`）携带候选 id、折、重复次数、最小增益、聚合的质量/噪声/成本、筛查 id 与状态、判定结果和轮换状态——不含隐藏种子 id、检查 id、断言文本或证据 id。完整报告（`harness.rsi.reverify.report/v1`）留在验证方。
+### 是什么撑住这份报告
+
+上面这些行读的都是报告本身。仅凭它们，闸门信的是一个文件里的两个字符串：谁能写
+`<dir>/reverify/report.json`，谁就能把自己写成验证者并写下 `accept`。因此闸门还要求测量**有验证者留存的运行记录支撑**，并从这些记录重新算出判定。
+
+`harness rsi reverify` 把它测量的每个点都通过证据库记录下来，并在每条记录上声明这次运行是关于什么的（[一次运行写明它是在什么上做的](configuration.md)，与 `harness prove --on` 用的是同一个 `under_test` 槽位）：`rsi.candidate`、`rsi.base_sha`、`rsi.candidate_sha`、`rsi.diff_sha256`、`rsi.fold`、`rsi.arm`（`base` 或 `candidate`）和 `rsi.point`。报告在 `coverage.points` 下携带该折的清单——验证者 spec 为本次运行的折所列的每个种子与检查——每个被测点都引用自己那次运行的记录。
+
+于是 `harness rsi adopt` 要求：对 `coverage.points` 中的每个点，在每一次重复的两个臂上，
+
+| 要求 | 不满足时的拒绝 |
+|---|---|
+| 报告里根本有折清单 | *this report names no holdout coverage (coverage.points) … only `harness rsi reverify` writes a report the adoption gate can check* |
+| 记录的配对重复次数与它声称的一致 | *claims `<n>` paired repeat(s) but records `<m>`* |
+| spec 所列的每个点在每次重复的两个臂上都被测量 | *the holdout fold `<id>` is not covered by this report: no measurement of `<point>` on base, repeat 1 …* |
+| 没有点被测两次，也没有折清单之外的点 | *measures the same holdout point more than once … One point of quality is one kept run*，或 *measures `<point>` which the fold `<id>` does not name* |
+| 每次测量都有属于自己的一次留存运行 | *`E-…` already backs another measurement; one point of quality is one kept run* |
+| 每次测量都引用一个证据 id | *this report cites no evidence for `<point>` on base (repeat 1) …* |
+| 每条记录都能在**验证者本人**本机的工程师主目录中解析到 | *no evidence `E-…` in `<home>`* |
+| 每条记录仍是运行当时写下的样子（证据库的[封印链](architecture.md)） | *the record of `E-…` is not what was written when it ran (`output.log` was changed)* |
+| 每条记录都是验证者做的 | *`E-…` was recorded by "gear", not by the verifier "owl-vm"* |
+| 每条记录都写明它关于这个候选、这个折、那个臂和那个点 | *rsi.candidate=cand_src_1 wanted; `E-…` ran on rsi.candidate=cand_src_other* |
+| 每条记录都带着点运行应有的标签 | *`E-…` is labelled "…", not "rsi reverify: check c1"* |
+| 每条记录的结束方式与报告所说的该点一致 | *the report says it holds, but `E-…` exited 1* |
+| 报告声称的增益就是这些退出码加起来的结果 | *claims a mean quality gain of 4.00, but its own recorded runs add up to +1.00* |
+| 重算出的增益仍然达到预先声明的 `min_gain` | *the recorded runs give a mean quality gain of +0.00, below the pre-declared min_gain of 1.00* |
+| `verdict.evidence` 恰好是这次测量自己的那些运行，不多不少 | *verdict.evidence is not the measurement's own runs: it lists `E-…` that back no measurement* |
+
+验证者的主目录是通过本机花名册（`harness engineer list`）找到的：把 `parties.verifier` 与每个工程师的 id 相匹配，**而不是**通过报告里写的任何路径。报告无权指定自己的证据放在哪。
+
+通过的候选，其请示和 journal 记录会说明判定建立在什么之上：*evidence backing: 8 kept run(s) in `<home>`, covering 2 holdout point(s) on both arms of 2 repeat(s); recomputed mean delta +2.00*。
+
+#### 它防住了什么，没防住什么
+
+它防住的是背后没有任何工作的报告。手写的 `accept` 会因为没有 coverage 被拒；一份真报告把证据 id 换成编造的，会因为什么都解析不到被拒；从另一个候选拷贝来的报告——schema 对、parties 对、只改了绑定字段——会因为它的记录写明自己关于另一个候选的 sha 被拒；只覆盖了五个检查中两个的运行无法被当成一个干净的折发布；而报告里的数字必须就是它自己那些运行产出的数字。
+
+它**没有**把验证者变成信任锚。harness 以用户身份运行：谁能写验证者的主目录，谁就能用任意声明的绑定、任意标签和任意退出码记录运行，也能从任意一行起重建封印链（`docs/architecture.md` 对整个证据库说的是同一件事）。闸门把判定绑到了**另一方在本机主目录中留存的工作**上；它没有把判定绑到一个无法被冒充的当事方上。同样的边界也体现在：复验与采用必须在同一台机器上进行，因为一个在本机谁也不是的工程师没有可读的证据库（*no engineer on this machine answers to "owl-vm"*）。
+
+什么才算信任锚：验证方用提案方读不到的密钥对绑定字段签名——这意味着产品要生成、保存、轮换、分发一把密钥，还要有一个用来校验的根。那是一个实打实的密钥管理实体，而面对控制了验证者主目录的攻击者它什么也买不到，因为密钥就放在那个主目录里。真要把锚抬高，就得把验证者整个移出这台机器（一个签名服务，或一个提案方写不了其证据库的 CI runner），那是部署决策，不是这个二进制的改动。在那之前，这道闸门是一道要跨过的门槛，不是一个证明。通过的候选，其请示和 journal 记录会带上验证者、折和报告路径。v0 候选（`playbook:` / `tool:` / `check:` / `config:`）不变：它们没有可复验的源码绑定。
+
+**提案方摘要。** `proposer-summary.json`（`harness.rsi.reverify.summary/v1`）携带候选 id、折、重复次数、最小增益、聚合的质量/噪声/成本、筛查 id 与状态、判定结果和轮换状态——不含隐藏种子 id、检查 id、断言文本、折清单或证据 id。完整报告（`harness.rsi.reverify.report/v1`）留在验证方。
 
 **轮换。** 验证方的工程师主目录保存每个折的使用情况（`rsi-reverify/usage.json`）。每次完成的复验算该折的一次使用；一旦某个折达到 `rotate_after` 次使用，下一次选择会取使用次数低于上限的下一个折（回绕到使用最少的折）。`--fold` 供验证方直接运行某一个折。
 

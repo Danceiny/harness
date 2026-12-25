@@ -74,7 +74,7 @@ area and have nothing on record in another.
 - "Without a correction" means that nobody gave feedback, corrected twice, sent a claim back or finished it by hand.
   Work nobody looked at also counts, so read it next to the reviews.
 - Tasks closed before this version show without a layer or an area, under their project.
-- An engineer of another organization is not read, and neither is another machine.
+- An engineer of another organization is not read, and neither is the record of another machine.
 
 ## What it does not do
 

@@ -1689,10 +1689,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "playbook share",
-            "Pass a playbook of your own on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            "Pass a playbook of your own on to other engineers, or bring their copies up to date; the human's to say.",
             false,
             vec![
-                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                required("to", "an engineer, several with commas, `all` here, or `@name` on another machine").with_value_name("ENGINEER"),
                 opt("task", "a closed task it was used on").with_short('t').with_value_name("ID"),
                 opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
             ],
@@ -1778,10 +1778,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "memory share",
-            "Pass a memory on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            "Pass a memory on to other engineers, or bring their copies up to date; the human's to say.",
             false,
             vec![
-                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                required("to", "an engineer, several with commas, `all` here, or `@name` on another machine").with_value_name("ENGINEER"),
                 opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
             ],
             vec![text("name", "")],
@@ -1810,6 +1810,22 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("limit", "8", "")],
             vec![words_required("query", "")],
         );
+
+        entry(&mut all, "exchange", "Pass knowledge on to engineers on other machines, through a git repository you share.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "exchange join",
+            "Join the repository you share, a private one for this alone; the human's to say.",
+            false,
+            vec![
+                opt("as", "what others there call this engineer (default: the engineer's id)").with_value_name("NAME"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("repository", "what `git clone` takes")],
+        );
+        entry(&mut all, "exchange sync", "Take in what others pass on, hand over what you pass on, and say what came of theirs.", false, vec![], vec![]);
+        entry(&mut all, "exchange list", "Who is in the repository, and when each last synced.", false, vec![], vec![]);
+        entry(&mut all, "exchange leave", "Leave the repository: what others passed on goes from here, and yours from there.", false, vec![], vec![]);
 
         entry(
             &mut all,
@@ -1857,7 +1873,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Pass a lesson on to other engineers on this machine, with the run that shows it works; the human's to say.",
             false,
             vec![
-                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                required("to", "an engineer, several with commas, `all` here, or `@name` on another machine").with_value_name("ENGINEER"),
                 opt("run", "the run that shows the rule works").with_value_name("E-…"),
                 opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
             ],
@@ -3299,6 +3315,7 @@ Remember
   memory       add · list · show · rm · search
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
+  exchange     pass knowledge on to other machines: join · sync · list · leave
   growth       for you alone: a draft of what you did, and what the record does not show
   record       the engineer's closure record: current vs previous period, per project
 

@@ -79,7 +79,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。先列出将带走的每个文件及大小；发现常见敏感内容时拒绝导出并指出位置，绝不回显内容；人可用 `--allow-sensitive S-…` 逐项放行（记入任务包）。默认**不**带原始日志，需要 `--with-logs`：每条记录仍带命令、退出码、提交以及日志的 SHA-256 与大小。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
 | `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据。任务包未携带原始日志的记录写为「原文未附带」，不算已核对：`harness evidence show` 会显示 `raw output not carried` |
 | `harness dod list` | 该任务的完成含义 |
-| `harness dod add` | 添加验收项，可选带 `--check <command>` |
+| `harness dod add` | 添加验收项，可选带 `--check <command>`；由指定的人或角色签收时用 `--signer "<谁>"` |
 | `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
 | `harness dod attest` | 为命令无法证明的项做证明，`--evidence` 要指明一次通过的运行（`E-…`）或人的消息（`M-…`）；`--quote` 写出其中能说明这一项的原话 → [签收](fundamentals.zh-CN.md#签收) |
 | `harness dod waive` | 豁免一项，记入档案，带 `--why`；可选 `--until <when>`（到期后重新打开该项并留下一个后续任务）、`--compensate "<control>"` 和 `--because <class>`（优先级阶梯上的等级）。`harness dod waive risk` 豁免高风险改动的检查，只有人能做 |
@@ -143,6 +143,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness testbed compensate` | 通过提供方撤销一个副作用（先请示） |
 | `harness testbed schema` | 输出提供方协议的 JSON Schema：`request`、`response` 或 `manifest` → [协议](testbed-protocol.zh-CN.md) |
 | `harness testbed serve` | 作为内置桥接器充当提供方，写在清单的 `command` 里：`harness testbed serve k8s-lane --baseline staging` 用 `kubectl` 读泳道（`--context`、`--kubectl`），加 `--cluster` 则读写一个集群快照文件 |
+
+用 `harness dod add "<item>" --signer "<谁>"` 建的验收项由那个人关闭：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它都会拒绝并说明该找谁，因此没有他们，`harness done` 关不掉任务。他们从自己的终端或已登记的聊天桥签收，记录保留被当作他们的身份、渠道、时间和他们看到的提交；签收之后的提交会让它失效。这能证明和不能证明什么，见[授权](authorization.zh-CN.md#它拦不住什么)。
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 

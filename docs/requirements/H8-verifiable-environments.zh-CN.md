@@ -344,7 +344,7 @@ run = "sh e2e/book_with_addon.sh"
 
 ### 已经跑过什么
 
-2026-12-25，本分支上 `make verify` 通过，全部 Rust 测试（1524 个）。用本地命令和 `rust/tests/fixtures/testbed`
+2026-12-25，本分支上 `make verify` 通过，全部 Rust 测试（合并 main 后 1534 个）。用本地命令和 `rust/tests/fixtures/testbed`
 里的模拟提供方，它证明了：
 
 - 规格要 `sandbox`、读出的供应商是 `real` 的检查项不运行；低于 `at_least` 前提的也不运行；

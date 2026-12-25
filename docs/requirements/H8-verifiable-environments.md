@@ -368,7 +368,7 @@ A provider states the level its conformance run reached, not the level it claims
 
 ### What was run
 
-On 2026-12-25, `make verify` passed with every Rust test (1524) on this branch. Against local commands and the
+On 2026-12-25, `make verify` passed with every Rust test (1534, after merging main) on this branch. Against local commands and the
 fake provider in `rust/tests/fixtures/testbed`, it shows that:
 
 - an item whose supplier reads `real` where the spec wants `sandbox` is not run, and one below an `at_least`

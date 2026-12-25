@@ -154,7 +154,12 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 
 | Command | What it does |
 |---|---|
-| `harness playbook` | Engineering method, one page each |
+| `harness playbook` | Engineering method, one page each: the ones that ship, your own, and what others passed on to you |
+| `harness playbook add` | Keep a playbook of your own: `--file`, with `--title` and `--when` |
+| `harness playbook rm` | Remove a playbook of your own |
+| `harness playbook share` | Pass a playbook of your own on to other engineers on this machine: `--to`, and `--task` for a closed task it was used on; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness playbook shared` | Who holds the playbooks you passed on, and how often they were opened there |
+| `harness playbook withdraw` | Take a playbook you passed on back from everybody who got it |
 | `harness template` | Task brief, context brief, design, ADR, RCA, test plan, status; **pack-repo**, **pack-domain**, **pack-stack** scaffolds |
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
@@ -176,11 +181,14 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory list` | List memories |
 | `harness memory show` | Show one |
 | `harness memory rm` | Forget one that turned out wrong |
+| `harness memory share` | Pass a memory on to other engineers on this machine (`--to`), or bring their copies up to date; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness memory shared` | Who holds the memories you passed on, and whether they are still what you know |
+| `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
-| `harness lesson share` | Pass a lesson on to other engineers on this machine: `--to`, and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing a lesson on](concepts.md#passing-a-lesson-on) |
+| `harness lesson share` | Pass a lesson on to other engineers on this machine: `--to`, and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
 | `harness lesson shared` | Who holds the lessons you passed on, and whether the mistake came back there |
 | `harness lesson withdraw` | Take a lesson you passed on back from everybody who got it |
 | `harness lesson rm` | Remove a lesson |

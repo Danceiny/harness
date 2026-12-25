@@ -67,9 +67,12 @@ All notable changes to this project are recorded here. The format follows
   longer gets an unverified push through (→ [a push to a protected branch](docs/authorization.md#a-push-to-a-protected-branch)).
   **If you relied on it:** switch the check off, and the question with it, with
   `disable = ["shared-change.protected-push"]`.
-- **Pass a lesson on.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
+- **Pass on what one engineer knows.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
   them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
-  mistake came back there, and `harness lesson withdraw` takes it back (→ [concepts](docs/concepts.md#passing-a-lesson-on)).
+  mistake came back there, and `harness lesson withdraw` takes it back. `harness memory share`,
+  `shared` and `withdraw` do the same for memories, and say when a copy is out of date. `harness playbook add` keeps a
+  playbook of your own beside those that ship, and `harness playbook share` passes it on and counts how often it is opened
+  (→ [concepts](docs/concepts.md#passing-on-what-you-know)).
 - **Boundaries are declared with help and cannot be dropped quietly (#186).** `harness bootstrap --boundaries` drafts who
   owns what from your CODEOWNERS file, and a check for the architecture tool you already use. A project check with
   `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before

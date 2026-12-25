@@ -34,6 +34,7 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `projects/<project>/checkouts/<checkout>/` | 完成标准缓存、最近判定与检测到的门禁，按检出保存 |
 | `memory/*.md` | 长期记忆，每文件一条事实 |
 | `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
+| `playbooks/*.md` | 工程师自己的 playbook，每个一页 |
 | `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |
 | `leases.json` | 任务启动且尚未归还的东西 |
 | `journal/` | 只追加的事件日志 |
@@ -383,7 +384,7 @@ harness lesson promote L-1 --check "make docs-check" --text "API docs regenerate
 
 把它变成项目里以后每个任务都必须通过的完成标准项。这就是自我改进循环：错误变成检查，而不是提醒。`harness retro` 读取日志并显示时间花在哪里——停止闸门最常抓住哪些项、任务多久停滞一次、豁免了什么。
 
-### 把教训传给别人
+### 把知道的传给别人
 
 教训只属于学到它的工程师，直到人说可以传：
 
@@ -399,7 +400,29 @@ harness lesson withdraw L-3          # take it back from everybody who got it
 - **接收方看得到出处**，在会话简报和 `harness lesson list` 里都有。如果他们也犯了，用 `harness lesson add --same` 记一次，`harness lesson shared` 就会指出：文字没起作用，该做成检查。“没有再记到”不能证明是这条教训的功劳。
 - **传的是知识，不是层级。** 一位工程师能接什么，仍然只看[他做成过什么](record.zh-CN.md#谁做过这样的事)。
 
-只传给同一台机器上、不属于其他组织的工程师。记忆、playbooks 和其他机器不在范围内：团队知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
+**记忆**也这样传，同样由人决定：
+
+```sh
+harness memory share staging-reset --to bob --from M-12   # again, after you changed it: brings the copy up to date
+harness memory shared                                     # who holds it, and whether it is still what you know
+harness memory withdraw staging-reset
+```
+
+记忆是事实，所以附带的是来源，不是运行。事实会过期：你改了或忘掉了自己那份，`harness memory shared` 会指出来，再传一次就能更新对方那份。它不会覆盖接收方自己的记忆；接收方改写过的，从此归他自己。关于某个人的记忆（`--type user`）拒绝外传。传过去的副本不会发给 OpenViking。
+
+**playbook** 是你做某类事的方法，写成一页。harness 自带一批，你自己的和它们放在一起：
+
+```sh
+harness playbook add money --file money.md --title "Moving money" --when "refunds, payouts"
+harness playbook                                                     # the ones that ship, yours, and what others gave you
+harness playbook share money --to bob --task T-20261224-refunds --from M-12
+harness playbook shared                                              # who holds it, and how often it was opened there
+harness playbook withdraw money
+```
+
+传的时候要附上一个用过它、已经关闭的任务。harness 不核对当时是不是真按这一页做的。没人读的方法什么也改变不了，所以 `harness playbook shared` 会数它在那边被打开过几次。接收方在 `harness playbook` 里按适用的事情找到它，会话简报不会列出。和记忆一样，再传一次就更新对方那份，也不会替换接收方自己的内容。一页最多 12,000 字符，不能和自带的重名。
+
+三者都只传给同一台机器上、不属于其他组织的工程师。其他机器不在范围内：团队知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
 
 ## 租约与回收
 

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Danceiny/harness/testbed-protocol/v1/request.schema.json",
+  "title": "harness testbed protocol v1: request",
+  "description": "One request, written as one line of JSON to the provider's standard input. A provider ignores fields it does not know.",
+  "type": "object",
+  "required": ["v", "op", "provider", "deadline_s"],
+  "properties": {
+    "v": { "const": 1, "description": "The protocol version. Any other value is refused with code unsupported." },
+    "id": { "type": "string", "description": "Unique per call. A write seen again under the same id should be answered as the first time, and must not be applied twice." },
+    "actor": { "type": "string", "description": "The engineer asking. With task, what claims and effects are recorded under." },
+    "op": { "enum": ["discover", "identify", "health", "claim", "unclaim", "prepare", "act", "observe", "compensate"] },
+    "provider": { "type": "string", "description": "The manifest's name." },
+    "instance": { "type": "string", "description": "The instance (lane, sandbox, device pool) to act on. Empty: the one the task owns, reported back in instances[0]." },
+    "task": { "type": "string", "description": "The harness task id." },
+    "deadline_s": { "type": "integer", "minimum": 1, "description": "Seconds the provider has to answer. It is killed after that." },
+    "keys": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z]+(\\.[A-Za-z0-9_.-]+)?(\\.\\*)?$" },
+      "description": "identify, observe: the fact keys asked for. Empty: every fact. A key ending in .* asks every key under that prefix."
+    },
+    "if_version": {
+      "type": "object",
+      "additionalProperties": { "type": "string" },
+      "description": "prepare: the version each key must still be at. If any moved, nothing is written and the answer is a conflict."
+    },
+    "token": { "type": "string", "description": "unclaim: the claim's token. prepare: the fencing token a write is made under. compensate: the effect's id." },
+    "params": { "type": "object", "description": "What the operation needs beyond the above: prepare {key, value} or {resource}; claim and unclaim {resource}; act {scenario, ...}; observe {until}; identify {cell}." }
+  }
+}

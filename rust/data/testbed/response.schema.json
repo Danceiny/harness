@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Danceiny/harness/testbed-protocol/v1/response.schema.json",
+  "title": "harness testbed protocol v1: response",
+  "description": "One response, written as one JSON object to standard output, the process then exiting 0. Harness ignores fields it does not know.",
+  "type": "object",
+  "required": ["ok"],
+  "properties": {
+    "ok": { "type": "boolean" },
+    "facts": {
+      "type": "object",
+      "propertyNames": { "pattern": "^(code|route|config|data|identity|client|ext|net|time|traffic|observe)\\." },
+      "additionalProperties": { "$ref": "#/$defs/fact" },
+      "description": "identify, observe: what was read, by key."
+    },
+    "instances": { "type": "array", "items": { "type": "string" }, "description": "discover: the instances there are. identify: the one read, first." },
+    "claim": {
+      "type": "object",
+      "required": ["resource", "token"],
+      "properties": {
+        "resource": { "type": "string", "minLength": 1 },
+        "token": { "type": "string", "minLength": 1, "description": "The fencing token: it only grows for a resource." },
+        "expires": { "type": "string", "description": "When the claim frees itself, RFC 3339; empty when it does not." }
+      }
+    },
+    "effects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "what", "kind"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "Passed back as token to compensate." },
+          "what": { "type": "string", "description": "For people. Never a secret." },
+          "kind": { "enum": ["real", "undo"] }
+        }
+      },
+      "description": "prepare, act: what changed and holds the task until compensated."
+    },
+    "needs_human": {
+      "type": "object",
+      "required": ["owner", "what"],
+      "properties": { "owner": { "type": "string" }, "what": { "type": "string" } }
+    },
+    "conflict": { "type": "object", "additionalProperties": { "type": "string" }, "description": "A key and the version it is at now." },
+    "satisfied": { "type": "boolean", "description": "observe: whether the condition holds now." },
+    "error": { "type": "string", "description": "With ok false: why, for people. Never a secret." },
+    "code": { "enum": ["unsupported", "invalid", "not_found", "conflict", "held", "needs_human", "unavailable", "refused", "internal"] }
+  },
+  "allOf": [
+    { "if": { "properties": { "ok": { "const": false } } }, "then": { "required": ["code", "error"] } },
+    { "if": { "required": ["conflict"] }, "then": { "properties": { "ok": { "const": false }, "code": { "const": "conflict" } } } }
+  ],
+  "$defs": {
+    "fact": {
+      "type": "object",
+      "required": ["value"],
+      "properties": {
+        "value": { "type": "string" },
+        "version": { "type": "string", "description": "Opaque; compared for equality only. Empty when the system keeps none." },
+        "at": { "type": "string", "description": "When it was read, RFC 3339." },
+        "provider": { "type": "string" },
+        "read": { "type": "string", "description": "How it was read, for people." }
+      }
+    }
+  }
+}

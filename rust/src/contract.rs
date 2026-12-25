@@ -432,8 +432,39 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         ));
     }
     // Parts let the gate leave out what did not change. Whether their `reads` name every file that
-    // matters cannot be told from the text, so any new or rewritten set is asked about.
-    let (was, is) = (parts_of(old), parts_of(new));
+    // matters cannot be told from the text, so any new or rewritten set is asked about. A part
+    // marked live runs more, never less: it is not a weakening on its own, but a live part that
+    // stops being live may be cached now.
+    let without_live = |parts: Vec<Value>| -> Vec<Value> {
+        parts
+            .into_iter()
+            .map(|part| {
+                let mut part = part;
+                if let Some(object) = part.as_object_mut() {
+                    object.remove("live");
+                }
+                part
+            })
+            .collect()
+    };
+    let (was_all, is_all) = (parts_of(old), parts_of(new));
+    for item in &was_all {
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+        let was_live = item.get("live").and_then(Value::as_bool).unwrap_or(false);
+        let now = is_all
+            .iter()
+            .find(|part| part.get("id").and_then(Value::as_str) == Some(id));
+        let is_live = now
+            .and_then(|part| part.get("live"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if was_live && !is_live {
+            out.push(format!(
+                "gate part `{id}` is no longer live: it may be cached now"
+            ));
+        }
+    }
+    let (was, is) = (without_live(was_all), without_live(is_all));
     if !old_verify.is_empty() && !is.is_empty() && was != is {
         let told: Vec<String> = is
             .iter()
@@ -519,10 +550,24 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         };
         // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about,
         // what it must run on and how that is read included.
+        let was_live = item.get("live").and_then(Value::as_bool).unwrap_or(false);
+        let is_live = now.get("live").and_then(Value::as_bool).unwrap_or(false);
+        if was_live && !is_live {
+            out.push(format!(
+                "project check `{}` is no longer live: it may be cached now",
+                ident
+            ));
+        }
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
-        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
+        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read")))
+            || !same_option((item.get("env"), item.get("provider")), (now.get("env"), now.get("provider")))
+        {
             out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
+        // A party that is no longer claimed shares what was isolated; another action does something else.
+        if ["claim", "prepare", "act"].iter().any(|key| item.get(*key) != now.get(*key)) {
+            out.push(format!("project check `{}` changed what it claims, prepares or does in its environment", ident));
         }
         // Another name for the same check is how a unit test would pass for an integration test.
         if item.get("level") != now.get("level") {
@@ -1883,6 +1928,10 @@ mod tests {
             serde_json::json!({"id": "hil", "run": "make hil"}),
             serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
             serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                               "env": {"ext.supplier": "sandbox"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                               "provider": "lane"}),
         ] {
             let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
             assert_eq!(
@@ -1892,6 +1941,21 @@ mod tests {
             );
         }
         assert_eq!(weakenings(&old, &old), Vec::<String>::new());
+        let party = serde_json::json!({"verify": "make test", "items": {"im": {"id": "im", "run": "make im",
+            "claim": ["phone", "tablet"], "act": {"send": "hi"}}}});
+        for changed in [
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone"], "act": {"send": "hi"}}),
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "all"}}),
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "hi"},
+                               "prepare": {"config.push": "real"}}),
+        ] {
+            let new = serde_json::json!({"verify": "make test", "items": {"im": changed}});
+            assert_eq!(
+                weakenings(&party, &new),
+                vec!["project check `im` changed what it claims, prepares or does in its environment".to_string()],
+                "{changed}"
+            );
+        }
     }
 
     #[test]
@@ -2471,6 +2535,7 @@ mod tests {
             id: id.into(),
             run: run.into(),
             reads: reads.iter().map(|glob| glob.to_string()).collect(),
+            live: false,
         };
         let good = part("docs", "make docs", &["docs/**"]);
         let mut config = ProjectConfig::default();

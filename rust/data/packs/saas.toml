@@ -1,0 +1,108 @@
+# harness rule pack: saas — SaaS platforms: Vercel, Cloudflare Workers, Supabase, Stripe, Netlify, Firebase, Fly, Heroku
+# SaaS platforms: Vercel, Cloudflare Workers (Wrangler), Supabase, Stripe, Netlify, Firebase, Fly, Heroku.
+#
+# Add these rules to .harness/project.toml with `harness auth packs apply saas` (run it yourself,
+# in your own terminal: adding rules tightens the contract, and nothing is enabled by itself).
+# Each rule uses the existing [[auth.rule]] format; `note` is for people reading this file and is
+# ignored by harness. Official documentation was checked on 2026-12-25 where a URL says so; a
+# version is named only where the page named one.
+#
+# What is NOT here because the built-in policy already asks: `heroku apps:destroy`,
+# `heroku pg:reset`, `fly apps destroy` (data-loss.cloud-delete) and `terraform apply`
+# (shared-change.infrastructure).
+
+[[auth.rule]]
+id = "saas.vercel.prod"
+scenario = "shared-change"
+scope = "saas-vercel-prod"
+reason = "Deploying to the Vercel production domain changes what customers use."
+command = '^vercel(?=\s|$)(?=.*\s--prod(?=\s|$))'
+note = "vercel deploy --prod. Docs: https://vercel.com/docs/cli/deploy (fetched 2026-12-25; CLI version not shown on page: unverified)."
+
+[[auth.rule]]
+id = "saas.vercel.remove"
+scenario = "data-loss"
+scope = "saas-vercel-remove"
+reason = "Removing a Vercel deployment or project takes it offline."
+command = '^vercel{options}\s+(?:remove|rm)\b'
+unless = '\s(?:--help|-h)\b'
+note = "vercel remove / vercel rm. Docs: https://vercel.com/docs/cli/deploy (fetched 2026-12-25; remove page not fetched: unverified)."
+
+[[auth.rule]]
+id = "saas.wrangler.deploy"
+scenario = "shared-change"
+scope = "saas-wrangler-deploy"
+reason = "wrangler deploy publishes the Worker to Cloudflare: it serves live traffic."
+command = '^wrangler{options}\s+(?:deploy|publish)\b'
+unless = '\s--dry-run\b|\s--help\b'
+note = "wrangler deploy. Docs: https://developers.cloudflare.com/workers/wrangler/commands/ (fetched 2026-12-25; Wrangler version not shown on page: unverified)."
+
+[[auth.rule]]
+id = "saas.wrangler.delete"
+scenario = "data-loss"
+scope = "saas-wrangler-delete"
+reason = "Deleting a Worker, KV namespace, R2 bucket, D1 database or secret in Cloudflare."
+command = '^wrangler{options}\s+(?:delete\b|kv:key\s+delete\b|kv:namespace\s+delete\b|r2\s+(?:bucket|object)\s+delete\b|d1\s+delete\b|secret\s+delete\b|queues\s+delete\b)'
+unless = '\s(?:--help|-h)\b'
+note = "wrangler delete and friends. Docs: https://developers.cloudflare.com/workers/wrangler/commands/ (fetched 2026-12-25; subcommand pages not fetched: unverified)."
+
+[[auth.rule]]
+id = "saas.supabase.db_reset_remote"
+scenario = "data-loss"
+scope = "saas-supabase-reset"
+reason = "Resetting the linked or remote Supabase database drops its data; a plain `supabase db reset` only resets the local stack."
+command = '^supabase{options}\s+db\s+reset\b.*\s(?:--linked|--remote|--db-url|--project-ref)(?=\s|=|$)'
+unless = '\s--dry-run\b'
+note = "supabase db reset --linked/--remote/--db-url. Docs: https://supabase.com/docs/reference/cli/supabase-db-reset (fetched 2026-12-25; page says --linked works in CLI v3, deprecated in v4 in favour of --remote)."
+
+[[auth.rule]]
+id = "saas.supabase.db_push"
+scenario = "shared-change"
+scope = "saas-supabase-push"
+reason = "Pushing migrations to the linked Supabase project changes its schema and data."
+command = '^supabase{options}\s+db\s+push\b'
+unless = '\s--dry-run\b|\s--local\b|\s--help\b'
+note = "supabase db push. Docs: https://supabase.com/docs/reference/cli/supabase-db-push (fetched 2026-12-25; --linked deprecated in v3 for --remote in v4)."
+
+[[auth.rule]]
+id = "saas.stripe.live"
+scenario = "money"
+scope = "saas-stripe-live"
+reason = "A Stripe CLI write against a live account can refund, charge, pay out or change real money."
+command = '^stripe(?=\s|$)(?=.*\s--live(?=\s|$)).*\s(?:refunds|payouts|transfers|charges|payment_intents|invoices|subscriptions|credit_notes|disputes|orders|products|prices|coupons|promotion_codes|customers)\s+(?:create|update|confirm|capture|release|approve|cancel|delete|finalize|expire|void|close|pay)\b'
+note = "stripe refunds create --live. Docs: https://docs.stripe.com/cli (fetched 2026-12-25; --live flag: 'Select live mode for the specified account'; the refunds create subcommand page was not fetched: unverified)."
+
+[[auth.rule]]
+id = "saas.netlify.prod"
+scenario = "shared-change"
+scope = "saas-netlify-prod"
+reason = "netlify deploy --prod publishes to the site's main URL."
+command = '^netlify(?=\s|$)(?=.*\s(?:deploy|deploy:prod)(?=\s|$))(?=.*\s--prod(?=\s|$))'
+note = "netlify deploy --prod. Docs: https://docs.netlify.com/api-and-cli-guides/cli-guides/get-started-with-cli/ (fetched 2026-12-25; CLI version not shown: unverified)."
+
+[[auth.rule]]
+id = "saas.firebase.deploy"
+scenario = "shared-change"
+scope = "saas-firebase-deploy"
+reason = "firebase deploy publishes hosting, functions, rules or indexes to the live project."
+command = '^firebase{options}\s+deploy\b'
+unless = '\s--help\b|\s--dry-run\b'
+note = "firebase deploy. Docs: https://firebase.google.com/docs/cli (fetched 2026-12-25; CLI version not shown: unverified)."
+
+[[auth.rule]]
+id = "saas.fly.deploy"
+scenario = "shared-change"
+scope = "saas-fly-deploy"
+reason = "fly deploy releases a new version of the app on Fly.io."
+command = '^(?:fly|flyctl){options}\s+deploy\b'
+unless = '\s--help\b|\s--dry-run\b'
+note = "fly deploy. Docs: https://docs.fly.io/flyctl (fetched 2026-12-25; flyctl version not shown: unverified)."
+
+[[auth.rule]]
+id = "saas.heroku.change"
+scenario = "shared-change"
+scope = "saas-heroku-change"
+reason = "Rolling back, restarting, scaling or reconfiguring a Heroku app changes what runs there."
+command = '^heroku{options}\s+(?:releases:rollback|ps:restart|ps:scale|config:set|config:unset|maintenance:on|maintenance:off|domains:add|domains:remove|addons:destroy|addons:remove)\b'
+unless = '\s(?:--help|-h)\b'
+note = "heroku releases:rollback, ps:restart, config:set ... Docs: https://devcenter.heroku.com/articles/heroku-cli (not fetched: unverified)."

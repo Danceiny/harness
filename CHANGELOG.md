@@ -8,8 +8,85 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **The prune check now asks what the prune promises.** Yesterday's fix made
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` ask that no entry is left without a numeric `pid`,
+  which catches the planted junk entry but is weaker than `note_agent`'s own `retain`: that keeps an entry only
+  where the `pid` reads as a number **and** `lineage::alive` is true of it, so an entry with a numeric but dead
+  `pid` passed the check. It now mirrors the retain. Shown both ways against a state where such an entry survives
+  the prune — the previous check passes there, this one fails.
+- **A test said the junk entry went out with the prune, and could not have noticed if it stayed.** The check in
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` read `all(Value::is_object)`, but the junk entry it
+  plants is `{"not-an-object": true}` — itself an object, so the assertion passed whether or not the prune dropped
+  it. `note_agent` keeps an entry only where `pid` reads as a live number, which is what the entry lacks, so the
+  check now asks that: no entry is left without a numeric `pid`. Shown both ways against a state where the junk
+  entry survives — the old check passes there, the new one fails with the message it always carried.
+- **A passing installer test no longer prints `fatal:`.** `tests/installer.sh` builds a scratch remote and pushes the
+  checkout into it; where a run's own git config turns push negotiation on, that probe fails against a remote with no
+  refs and git prints ``fatal: expected 'acknowledgments', received 'packfile'`` before falling back and pushing
+  anyway. The push always worked; the word beside a passing test is the cost, because the next person reading a real
+  installer failure greps for it. The fixture push now sets `-c push.negotiate=false`, which is the form git 2.43
+  knows — `--no-use-push-negotiation` is not an option there.
+
+- **A check acts on its environment, and undoes what it did (Refs #316).** A project item takes `claim = [...]`, claimed all or none (two of three devices claimed gives both back), `prepare = { key = value }` and `act = { ... }`, all through its provider. Every operation is authorized at once, without asking at the keyboard, and a yes is spent only when all have one; everything is undone and given back after the run, whether it passed, failed or never started, and what cannot be stays on the task's ledger and holds the task. `harness testbed claim` and `unclaim` take several resources, all or none. Changing `claim`, `prepare` or `act` is a weakening of the contract.
+
+- **Resolve first (Refs #316).** `harness task new` reads what each project check needs of its environment before any work, and drafts an ask for every `needs_human` a provider answers, so a missing account is asked about in the first minute; `harness testbed resolve` reads it again. A provider's `needs_human`, a refusal by the protocol, used to be reported as a failure to read instead of drafting the ask: it now drafts it.
+
+- **Providers registered once for the organization (Refs #316).** `[org] providers` in `engineer.toml` names a directory of manifests, by default `providers/` beside the organization's operations; a repository's or an engineer's manifest of the same name says how the provider runs, but the organization's scenarios hold over it, and `harness testbed list` says which. `on` and `read` take the same path as a spec: `command_on` is gone, and an equality that fails says how the value was read, for both.
+
+- **The k8s lane bridge reaches L3 against a real API server (Refs #316).** `harness testbed conform` ran it through `kubectl` against kube-apiserver and kube-controller-manager v1.38.0 on etcd v3.7.5, with no nodes ([k8s-real.sh](rust/tests/fixtures/testbed/k8s-real.sh) sets it up); a claim on a resource like `device/1` and a task id over 63 characters, both refused by that server, now work, and `prepare` and `compensate` wait for the rollout within the deadline.
+
+- **The compose bridge (Refs #316).** `harness testbed serve compose` is the laptop counterpart of the k8s lane bridge: an instance is a docker compose project, owned by the task in the label `harness.dev/task` on its services. It reads `code.<repo>` from the label `harness.dev/commit` or the image tag, a stopped service as `not running`, and `config.<service>.<VAR>` only by its exact key, each versioned by container id and start time. `prepare` writes an override file and runs `docker compose up -d --no-deps`, with an undo effect any process can compensate; writes and claims (with fencing tokens) take a lock directory under `.harness-compose/`, so of two sessions on the laptop one gets `conflict`. A daemon that does not answer is `unavailable`, a socket the user may not open `needs_human`. Run against a docker snapshot file (`--snapshot`) only: it reaches L3 there; no docker daemon has been reached.
+
+- **A changelog entry's continuation lines are no longer dropped when a branch's entry is replayed onto main's list.** Resolving twelve branches through the same `[Unreleased]` conflict took each branch's own entries by their first line, so the one entry written across several lines (#235's) landed on main as its opening clause alone. The twelve lines are restored; the mistake was a check whose subject was an entry's first line rather than the entry.
+
+- **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
+
+## [0.2.10] - 2026-12-25
+
+- **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
+  every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
+  evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
+  bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
+  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
+  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
+  mainland China mobile number, an 18-digit resident ID, a PEM private key,
+  keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
+  — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
+  allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session
+  cannot make it. Older bundles without the new fields still import and verify (→ [what the check finds and does
+  not](docs/cli.md#recipes)). **If you relied on it:** a default export no longer carries `output.log`; pass
+  `--with-logs` to carry it as before.
+
+- **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.
+- **The testbed provider protocol, written down (Refs #316).** [docs/testbed-protocol.md](docs/testbed-protocol.md) is the contract a company writes its own bridges against: transport, manifest, every field, the operations, facts and versions, concurrency without locks, a closed list of error codes, security and versioning. The JSON Schemas are compiled in (`harness testbed schema request|response|manifest`) and a test holds them to the code. Requests now carry `id` and `actor`, refusals a `code`, manifests a `protocol`. Harness refuses a response that breaks the rules, and the conformance kit's L1 now checks that an unknown operation and protocol 2 are refused as `unsupported` and an unknown field is ignored.
+- **The k8s lane bridge (Refs #316).** `harness testbed serve k8s-lane` is a provider for lanes that are Kubernetes namespaces (`harness.dev/lane`, `harness.dev/task`): it reads what a request from the task's lane reaches — the lane's Deployment, else the baseline's — with rollouts that are not complete told apart, and writes only through JSON Patches that test `resourceVersion`, so the API server decides between writers on any machines. `bound = "task"` now binds every repository of the workspace the task changed, accepts an abbreviated commit of seven digits or more, and never matches uncommitted changes. A manifest's `command` may carry arguments, and `harness` there is the binary that calls it. Run against a cluster snapshot file (`--cluster`) only; no real cluster has been reached.
+- **Verifiable environments, first version (Refs #316).** A project `[[dod.item]]` can carry `[dod.item.env]`: constraints per fact (`equals`, `one_of`, `at_least_version`, `bound = "task"`, `at_least` with freshness, `isolate = "task"`, `claim = true`, `within_s` with `until`), read by `read` commands and by a `provider` — an executable speaking a versioned JSON protocol on stdin and stdout, declared in `.harness/providers/<name>.toml`. Facts are read and checked before the run, which is not started on anything else; nothing is locked: they are read again after the run, and a run during which one moved is void. `one_of` runs once per cell. Windows are observed through the provider, "not yet" told apart from "failed". The spec, fingerprint, validation and windows are sealed in the evidence. `harness testbed` lists providers, identifies instances, runs a conformance kit (L0–L4), and claims, acts and compensates under authorization; a task with an open effect or claim cannot close. Changing `env` or `provider` waits for the human. Tested with local commands and a fake provider; no real lane, config centre, device farm or supplier sandbox has been connected (→ [H8](docs/requirements/H8-verifiable-environments.md)).
+
+- **Deterministic checks are coalesced and their costs learned (#105).** A verification cache key now also covers declared toolchain, file and environment inputs (`[[gates.input]]` in `.harness/project.toml`) and every git submodule's HEAD and working-tree dirt; a changed or unknown input forces a miss, and a project that declares none keeps its exact old keys, receipts and output. Two processes in one checkout running the same check at the same time share one execution — the second joins in flight and reuses the evidence; a failed or killed producer is taken over, never turned into a pass. Checks marked `live = true` (`[[dod.item]]` or `[[gates.part]]`) are never cached or joined and always run. The last 50 completed durations per key give a nearest-rank p95 (fewer than 20 samples is unknown, never zero); each cache hit or joined reuse counts as an avoided execution, shown on the cached line and read with `harness resource costs [--json]`. **If you rely on the old behaviour:** `harness resource costs` is new; a project with `[[gates.input]]`, a submodule or `live = true` sees the new misses and detail suffixes; turning an accepted `live = true` item off asks the human (→ [host resources](docs/host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs)).
+
+- **Parallel delivery, measured on this repository (Refs #9 #14).** Thirteen deliveries from two rounds of
+
+- **An adoption verdict now says which kind of evidence store held it up (Refs #19 #21).** The gate that came with
+
+- **Scenario rule packs: SaaS, China cloud, customer on-site and hardware (Refs #233).** Four readable TOML packs of ordinary `[[auth.rule]]` entries ship in the binary (`rust/data/packs/`), 26 rules in all, each with a documentation note and at least one ask and one allow sample (`samples.json`): `saas` (Vercel, Wrangler, Supabase, Stripe live, Netlify, Firebase, Fly, Heroku), `cn-cloud` (`aliyun` deletes/stops, `odpscmd` destructive SQL, `ossutil rm/rb`, `lark-cli im`), `on-site` (`scp`/`rsync` of data files to another host, `psql`/`mysql`/`sqlcmd` destructive SQL that is not localhost) and `hardware` (`espefuse.py burn_efuse`, `esptool.py erase_flash`, `fastboot flashing lock|unlock`, `nrfjprog --eraseall`, AWS IoT jobs and registry deletes). Irreversible hardware actions are red lines (`level = "red"` in `data-loss`): always ask, need a plan, take no standing grant, refuse `always`. `harness init` and `harness doctor` recommend a pack from the repository's files and dependencies and enable nothing; the human applies it with `harness auth packs apply <name>` (an agent session is refused, exit 4), and `harness auth packs list|show` read. Offline replay in `experiments/scn-02/` runs 159 samples through the real binary: 47 ask, 55 allow, 57 dev/read-only with 0 false blocks (→ [scenario rule packs](docs/auth-packs.md)).
+
+- **A model for routing heavy work to remote Linux workers (#106).** Offline simulator
+
+- **Experiments: attributing false accepts and false rejects to verifier rule versions (Refs #157).** `experiments/ver-01/` is an offline standard-library experiment with an attribution model: independent verdicts (adapted read-only from `experiments/idv/`), user corrections and production feedback are linked to the original acceptance item, verifier rule version and evidence, deduped by item + version + content digest, and classified as `false_accept`, `false_reject`, `missing_evidence`, `requirement_change` or `unknown`. Only the first two count as verifier errors: missing evidence and requirement changes enter the error-rate denominator but not its numerator, and `unknown`/unattributed stay out of both. Per rule version it reports error rate with explicit numerator and denominator, false-accept/false-reject rates, re-verification agreement, cost and human escalation rate; zero denominators and unrecorded fields are `null` with the unknown IDs listed, never zero. One self-contained reproduction case per kind replays to the same class and rule, and the committed decision basis is kept. A deterministic synthetic stream of 20 fixed seeds covers all four kinds and duplicates: on default seed 1, 25 raw feedback dedupe to 17 (6 verifier errors, 8 non-errors, 3 unknown); the read-only IDV adapter has 0 feedback, so its error rate is `null` and agreement is 12/12. Everything is synthetic, not a measurement of real rule versions. Tests: `experiments/ver-01/tests/test_ver01.py` (68) and `rust/tests/ver_01.rs`; replay: `sh experiments/ver-01/replay.sh`.
+
+- **The RSI-000 record is held to itself (Refs #15).** Two tests read the Day 0 experiment's own directory: every
+
+- **A changelog line merged into a release's notes is caught (Refs #343).** v0.2.9 was dated and a branch open
+
 ### Added
 
+- **A round can name the engineer its comparison runs (Refs #22).** RSI-005's compare step always ran the offline
+  stand-in, whose runner the plan template named directly along with its 0.05 USD and 60 s caps, so there was no path
+  for a real engineer at all. A round's `compare` block can now name `cli`, `model`, `budget_usd` and `timeout_s`,
+  each defaulting to what the template held, which it still holds byte for byte so the frozen artefact RSI-015 reads
+  is unchanged. Caps that cannot cover a run this repository has already measured — 0.1262944 USD and 313.5 s, from
+  the six runs in `experiments/rsi-002/results/report.json` — are refused before the runner is called, instead of
+  killing every run and buying no comparison.
 - **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
   CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
   `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
@@ -85,6 +162,14 @@ All notable changes to this project are recorded here. The format follows
   could not see, and the questions these facts raise. It reads git, runs nothing and gives no verdict. With `-t <task>` it
   adds the task's record and how to sign; who may sign has not changed. `harness playbook review` says how to read a change
   or a design and how to write a finding (→ [basics](docs/fundamentals.md#reading-somebody-elses-change)).
+- **Readable code and claims of speed are checked with what you already have (#190).** `harness init` and `harness doctor`
+  name a linter that nothing runs, and `harness bootstrap --linters` drafts its check. A change under `[risk.high]` is read
+  by another session. A task that promises something faster owes `measured`: the same benchmark before and after, or
+  `## Measurements` in the handoff. **If this is too much:** `[dod] disable = ["measured"]`
+  (→ [basics](docs/fundamentals.md#a-claim-of-speed)).
+- **`harness comments scan --changed` reads only the comments a task added.** The scanner compares a whole comment with the
+  code below, and `harness comments apply` no longer cuts a comment in half or deletes lines inside strings. About one
+  finding in eight is still wrong, so it is off as a check until you put it in.
 
 ### Fixed
 
@@ -93,6 +178,15 @@ All notable changes to this project are recorded here. The format follows
 - `harness growth --days` with a very large number no longer crashes.
 - A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
   standing in it.
+
+### Fixed
+
+- **`harness handoff --check` refuses every absolute link target and every link that leaves the workspace (#269).** A
+  Markdown link target that starts with `/` is refused whatever the root is, and a relative target is resolved from
+  the task root through `../` and symlinks before it is accepted, so `/data/shared/x.txt` and a link to
+  `../outside.md` no longer pass. Plain text refuses a longer list of roots — `/data`, `/srv`, `/etc`, `/usr`, `/workspace` and
+  network shares — while a route such as `/api/orders` still passes (→ [concepts](docs/concepts.md#handoff),
+  [A7](docs/requirements/A7-portable-references.md)).
 
 ## [0.2.9] - 2026-12-25
 
@@ -1233,7 +1327,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7

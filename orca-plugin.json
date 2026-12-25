@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "harness",
   "name": "Harness",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "license": "MIT",
   "description": "Turn AI agents into an engineering team. Escalate exceptions with a recommendation, challenge claims with evidence and reuse lessons as team checks.",
   "cover": {

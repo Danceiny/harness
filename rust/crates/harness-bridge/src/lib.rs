@@ -3,6 +3,8 @@
 //! memory files; this crate owns version math, CLI argv/response protocol, and
 //! HTTP transport.
 
+pub mod compose;
+pub mod k8s_lane;
 pub mod loopx_cli;
 pub mod loopx_protocol;
 pub mod loopx_version;

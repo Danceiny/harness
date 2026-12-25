@@ -61,7 +61,7 @@ awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names")
 {
     # The longest first, so that none of them is left to run alone at the end. Only the order: a name
     # that is gone is skipped, and every other test program follows.
-    slow="rsi012 host_104 golden host_102 rsi_005"
+    slow="rsi012 host_104 host_105 golden host_102 rsi_005"
     for name in $slow; do [ ! -e "tests/$name.rs" ] || echo "$name"; done
     for file in tests/*.rs; do
         name=$(basename "$file" .rs)

@@ -22,6 +22,7 @@ pub const REQUEST: &str = "harness.auth.request/v1";
 pub const EVIDENCE_LIST: &str = "harness.evidence.list/v1";
 pub const EVIDENCE: &str = "harness.evidence/v1";
 pub const ASKS: &str = "harness.asks/v1";
+pub const COSTS: &str = "harness.resource.costs/v1";
 pub const HANDOFF: &str = "harness.handoff/v1";
 
 /// How many closed tasks a board carries, the newest first.

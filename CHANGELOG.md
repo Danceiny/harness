@@ -8,6 +8,26 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
+  right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
+  outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
+  outcome back. No score, and nobody has to bet. `harness playbook judgement` starts with whether to do it at all
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The everyday forks of the work have a question, asked from your layer.** `harness judge` asks whether it is worth it,
+  what it may cost and who decides; on the way it asks which option, how to test it, and whether to go on. Under each
+  question stand the few facts on record, with their source. `harness judge take` keeps the answer beside the task: an
+  agent's is a proposal, the human's stands, and where they differ the next work like it is told. `--stop-at` on a budget
+  makes the session brief say, once, that it is time to think again. The page lists the situations it knows; `--scene`
+  picks one when the title did not find it. No score, and nothing waits for an answer
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The ladder goes up to P10, `company` (`4-1`):** a company's direction in technology, over years. Whatever P9 owes, P10
+  owes too, `harness growth --gaps` holds a P9's record against it, and the `cio` position now owns up to it. Records and
+  `[org.ladder]` tables without the new layer work as before (→ [layers](docs/org-layers.md)).
+
+## [0.2.10] - 2026-12-25
+
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
 
 - **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.
@@ -115,11 +135,6 @@ All notable changes to this project are recorded here. The format follows
   could not see, and the questions these facts raise. It reads git, runs nothing and gives no verdict. With `-t <task>` it
   adds the task's record and how to sign; who may sign has not changed. `harness playbook review` says how to read a change
   or a design and how to write a finding (→ [basics](docs/fundamentals.md#reading-somebody-elses-change)).
-- **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
-  right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
-  outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
-  outcome back. No score, and nobody has to bet. `harness playbook judgement` starts with whether to do it at all
-  (→ [basics](docs/fundamentals.md#judgement)).
 - **Readable code and claims of speed are checked with what you already have (#190).** `harness init` and `harness doctor`
   name a linter that nothing runs, and `harness bootstrap --linters` drafts its check. A change under `[risk.high]` is read
   by another session. A task that promises something faster owes `measured`: the same benchmark before and after, or
@@ -128,16 +143,6 @@ All notable changes to this project are recorded here. The format follows
 - **`harness comments scan --changed` reads only the comments a task added.** The scanner compares a whole comment with the
   code below, and `harness comments apply` no longer cuts a comment in half or deletes lines inside strings. About one
   finding in eight is still wrong, so it is off as a check until you put it in.
-- **The everyday forks of the work have a question, asked from your layer.** `harness judge` asks whether it is worth it,
-  what it may cost and who decides; on the way it asks which option, how to test it, and whether to go on. Under each
-  question stand the few facts on record, with their source. `harness judge take` keeps the answer beside the task: an
-  agent's is a proposal, the human's stands, and where they differ the next work like it is told. `--stop-at` on a budget
-  makes the session brief say, once, that it is time to think again. The page lists the situations it knows; `--scene`
-  picks one when the title did not find it. No score, and nothing waits for an answer
-  (→ [basics](docs/fundamentals.md#judgement)).
-- **The ladder goes up to P10, `company` (`4-1`):** a company's direction in technology, over years. Whatever P9 owes, P10
-  owes too, `harness growth --gaps` holds a P9's record against it, and the `cio` position now owns up to it. Records and
-  `[org.ladder]` tables without the new layer work as before (→ [layers](docs/org-layers.md)).
 
 ### Fixed
 
@@ -1295,7 +1300,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7

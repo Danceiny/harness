@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
+- **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
+- **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。
+
+## [0.2.10] - 2026-12-25
+
 - **任务包默认不带原始日志，导出前检查敏感内容（#235）。** `harness task export` 现在先列出将带走的每个文件及大小。原始 `output.log` 默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数；导入不带日志的任务包时，记录写为「原文未附带」、不算已核对（`harness evidence show` 显示 `raw output not carried`）。写入前，导出会读取任务记录、交接、请示，以及将带走的每条证据记录（其 `meta.json` 与日志，含解码后的 base64 片段），检查常见敏感内容——中国大陆手机号、18 位身份证号、PEM 私钥、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JWT）与高熵 token——命中即拒绝（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。人在自己的终端可用 `--allow-sensitive S-…` 按编号逐项放行，放行记入任务包；Agent 会话不能做这个决定。没有新字段的旧任务包仍能导入并通过校验（→ [检查能找到与找不到什么](docs/cli.zh-CN.md#配方)）。**如果你依赖旧行为：** 默认导出不再携带 `output.log`，要像以前一样带上请加 `--with-logs`。
 
 - **桥接器编写指南，附一个达到 L3 的模板（Refs #316）。** [docs/bridge-guide.zh-CN.md](docs/bridge-guide.zh-CN.md) 带企业团队走完全程：把系统映射到模型、如实读取、不加锁的写入、带防护令牌的认领、任何进程都能执行的撤销、用对拒绝错误码，直到发布清单并在 CI 里验收桥接器。模板 `examples/testbed-config-centre` 是一个用 POSIX sh 写的配置中心桥接器，只通过五个待替换的函数访问系统；有测试对它运行一致性测试套件。
@@ -55,11 +63,8 @@
 - **没人提但已到期的事，现在看得到。** `harness upkeep` 列出 90 天没有提交动过的锁文件、在同一个提交上既通过又失败的检查，以及项目在 `[[upkeep]]` 里声明的事：有周期和命令的演练，或证书到期这样的日期。每行都有依据和建任务的命令；它不执行也不建任务，演练只能由一次通过的运行来了结。会话简报最多说一行，同一件事一个月内不重复。修改或删除已声明的项要先问人（→ [日常维护](docs/fundamentals.zh-CN.md#日常维护)）。
 - **接手没人说得清的系统。** `harness takeover [path]` 用一页写明一个系统或目录怎么运行和验证、上次什么时候通过、从哪里开始读、有哪些相关记录、可以问谁。没有找到的内容逐条列成问题，并给出一行可以建成任务的命令。它不写入任何东西。方法见 `harness playbook takeover`（→ [工程基本功](docs/fundamentals.zh-CN.md#接手一个系统)）。
 - **别人的改动，一页看清。** `harness review <分支>` 列出评审的人先要知道的事：出错时不是退回就能了事的文件、改了或少了的测试、反复修的文件、作者的说法、harness 没看到的，以及这些事实引出的问题。它只读 git，不运行任何东西，也不下结论。加 `-t <任务>` 还会列出任务的记录和怎么签；谁能签没有变。`harness playbook review` 讲怎么读改动和设计、怎么写意见（→ [基本功](docs/fundamentals.zh-CN.md#读别人的改动)）。
-- **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **可读性和性能结论，用你已有的工具来检查（#190）。** 配置了却没人运行的 linter，`harness init` 和 `harness doctor` 会点名，`harness bootstrap --linters` 起草检查项。`[risk.high]` 里的改动要由另一个会话读过。承诺变快的任务要满足 `measured`：改动前后各跑一次同一个基准，或在交接里写 `## Measurements`。**觉得太多：**`[dod] disable = ["measured"]`（→ [基本功](docs/fundamentals.zh-CN.md#性能结论)）。
 - **`harness comments scan --changed` 只看任务新增的注释。** 扫描把整条注释和下面的代码比较；`harness comments apply` 不再把一条注释删掉一半，也不再删除字符串里的行。大约每八条仍有一条判断错误，所以默认不作为检查项，由你决定是否放进去。
-- **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
-- **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。
 
 ### Fixed
 
@@ -509,7 +514,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7

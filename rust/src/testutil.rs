@@ -76,6 +76,9 @@ impl Home {
             ("HARNESS_HOME", home),
             ("HARNESS_NOW", ""),
             ("HARNESS_ENGINEER", ""),
+            // The session of the shell that started the tests is not the session of a scratch
+            // test: a test that needs one sets it itself.
+            ("HARNESS_SESSION", ""),
         ];
         // Agent markers from the shell that started `cargo test` must not decide
         // whether a scratch engineer is the human.

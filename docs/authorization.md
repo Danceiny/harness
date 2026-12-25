@@ -63,8 +63,32 @@ Eighteen tripwires are **detectors** — small programs rather than patterns —
 | `cluster-secrets` | Whether a production pod's environment or a secret's contents would be printed into the session. |
 | `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
 | `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
-| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |
+| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. An unverified push is [refused first](#a-push-to-a-protected-branch). |
 | `layerfs-publish` | Which LayerFS project's main a publish changes. An unverified or outdated one is [refused first](integrations.md#check-before-a-publish). |
+
+### A push to a protected branch
+
+When the project states a verification command (`[gates] verify`), the hook refuses an agent's push to `main` or
+another protected branch, before anyone is asked, unless all of this holds:
+
+- the project's contract is not weaker than the accepted one;
+- the pushed commit is what is checked out, with nothing uncommitted beside it;
+- `harness verify` passed there on those files;
+- the commit contains what was last fetched of that branch;
+- the command names the commit. Otherwise `git commit … && git push origin main` would push one nobody verified.
+
+```sh
+harness verify --publishable
+```
+
+This verifies, then prints the command to run: `git push origin <commit>:refs/heads/main`. No approval gets past the
+check; after it you are asked as before. A remote on this machine is held to it too. Pushes to other branches, and
+projects that state no command, are not.
+
+Not covered: merging a pull request, writing files through a connector, and a push on another machine are asked
+about, not checked. Force-pushes and deletions stay [red lines](#red-lines). It holds agents that run harness's hooks,
+and is no lock on the branch: use the host's branch protection for that. Changing a file git ignores does not void a
+pass, because that file is not in the commit; `harness verify --whole` runs the command again.
 
 ### Connector tools
 

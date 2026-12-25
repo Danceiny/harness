@@ -22,6 +22,12 @@ All notable changes to this project are recorded here. The format follows
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
+- **An agent's push to `main` has to carry a verified commit.** Where the project states `[gates] verify`, the hook now
+  refuses a push to a protected branch when the commit was not verified as it stands, the contract was weakened, or the
+  command does not name the commit. `harness verify --publishable` checks and prints the command to run. An approval no
+  longer gets an unverified push through (→ [a push to a protected branch](docs/authorization.md#a-push-to-a-protected-branch)).
+  **If you relied on it:** switch the check off, and the question with it, with
+  `disable = ["shared-change.protected-push"]`.
 
 ### Fixed
 

@@ -336,7 +336,7 @@ pub(crate) struct Pushed {
     pub(crate) removed: bool,
     pub(crate) directory: String,
     /// What is pushed there, and to which remote.
-    source: String,
+    pub(crate) source: String,
     pub(crate) remote: String,
 }
 

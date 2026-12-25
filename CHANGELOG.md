@@ -9,7 +9,11 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 
 - **A changelog entry's continuation lines are no longer dropped when a branch's entry is replayed onto main's list.** Resolving twelve branches through the same `[Unreleased]` conflict took each branch's own entries by their first line, so the one entry written across several lines (#235's) landed on main as its opening clause alone. The twelve lines are restored; the mistake was a check whose subject was an entry's first line rather than the entry.
+
 - **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
+
+## [0.2.10] - 2026-12-25
+
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
   every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
   evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
@@ -1294,7 +1298,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7

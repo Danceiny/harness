@@ -22,6 +22,7 @@ auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
+auth packs	
 auth plan	--evidence --impact --no-rollback --rollback
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t

@@ -66,6 +66,7 @@ pub mod mem0;
 pub mod memory;
 pub mod notify;
 pub mod order;
+pub mod packs;
 pub mod paths;
 pub mod place_slots;
 mod project_rules;

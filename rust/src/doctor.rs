@@ -565,6 +565,9 @@ pub fn run(project: Option<&Project>) -> Report {
                             "revert the change, or accept it: `harness init --accept` (or approve the request)",
                         );
                     }
+                    for line in crate::packs::recommendation_lines(&project.root) {
+                        report.add(OK, line, "");
+                    }
                 }
                 Err(error) => report.add(FAIL, error.message, "fix .harness/project.toml"),
             }

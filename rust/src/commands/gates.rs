@@ -1172,6 +1172,64 @@ fn shlex_split(text: &str) -> Vec<String> {
     words
 }
 
+/// `harness auth packs list|show|apply`: scenario rule packs (issue #233). Listing and showing
+/// write nothing; applying is the human's decision and only tightens `.harness/project.toml`.
+pub fn cmd_auth_packs(args: &Args) -> Result<i32> {
+    let action = args.positionals.first().cloned().unwrap_or_else(|| "list".to_string());
+    match action.as_str() {
+        "list" | "" => {
+            let project = maybe_project();
+            let root = project.as_ref().map(|project| project.root.clone());
+            let suggestions = root.as_deref().map(crate::packs::recommend).unwrap_or_default();
+            say("Rule packs (readable TOML of [[auth.rule]]; nothing is enabled until you run `harness auth packs apply <name>` yourself in your own terminal):");
+            for pack in crate::packs::all() {
+                let red = pack.rules.iter().filter(|rule| rule.level == auth::RED).count();
+                say(&format!(
+                    "  {:<9} {} rule(s), {} red line(s) — {}",
+                    pack.name,
+                    pack.rules.len(),
+                    red,
+                    pack.title
+                ));
+                if let Some(found) = suggestions.iter().find(|found| found.pack == pack.name) {
+                    say(&format!("            {}", found.line()));
+                }
+            }
+            say("");
+            say("  `harness auth packs show <name>` prints the rules; `harness auth packs apply <name>` adds them (human only).");
+            Ok(EXIT_OK)
+        }
+        "show" => {
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let Some(text) = crate::packs::render(&name) else {
+                bail!(
+                    "no rule pack named {} (have: {})",
+                    if name.is_empty() { "''" } else { name.as_str() },
+                    crate::packs::PACKS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+                );
+            };
+            say(&text.trim_end().to_string());
+            Ok(EXIT_OK)
+        }
+        "apply" => {
+            crate::commands::human("Adding rule pack rules to .harness/project.toml")?;
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let project = crate::commands::maybe_project().ok_or_else(|| {
+                crate::util::HarnessError::new(
+                    "not inside an adopted repository: cd into one and run `harness init` first",
+                )
+            })?;
+            let (added, message) = crate::packs::apply(&project, &name)?;
+            say(&message);
+            if !added.is_empty() {
+                say("Next: review .harness/project.toml and commit it; `harness auth check -- <command>` shows what now asks.");
+            }
+            Ok(EXIT_OK)
+        }
+        other => bail!("unknown action '{other}' (use list, show <name> or apply <name>)"),
+    }
+}
+
 pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
     let mut code = 0;
     if args.flag("edit") {
@@ -3554,6 +3612,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth channel" => cmd_auth_channel,
         "auth policy" => cmd_auth_policy,
         "auth check" => cmd_auth_check,
+        "auth packs" => cmd_auth_packs,
         "verify" => cmd_verify,
         "prove" => cmd_prove,
         "evidence list" => cmd_evidence_list,

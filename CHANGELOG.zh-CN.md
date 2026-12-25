@@ -8,6 +8,7 @@
 
 ### Added
 
+- **场景规则包：SaaS、国内云、客户现场和硬件（Refs #233）。** 二进制自带四个可读 TOML 规则包（`rust/data/packs/`），共 26 条普通 `[[auth.rule]]`，每条都带官方文档备注和至少一条应询问、一条应放行的样例（`samples.json`）：`saas`（Vercel、Wrangler、Supabase、Stripe live、Netlify、Firebase、Fly、Heroku）、`cn-cloud`（`aliyun` 删除/停机、`odpscmd` 破坏性 SQL、`ossutil rm/rb`、`lark-cli im`）、`on-site`（`scp`/`rsync` 把数据文件拷到另一台主机、`psql`/`mysql`/`sqlcmd` 对非 localhost 的破坏性 SQL）和 `hardware`（`espefuse.py burn_efuse`、`esptool.py erase_flash`、`fastboot flashing lock|unlock`、`nrfjprog --eraseall`、AWS IoT 作业与注册表删除）。不可恢复的硬件动作是红线（`data-loss` 场景里 `level = "red"`）：每次询问、需要先写计划、不产生长期授权、拒绝 `always`。`harness init` 和 `harness doctor` 按仓库文件与依赖推荐包、不自动启用；由人用 `harness auth packs apply <name>` 启用（Agent 会话被拒绝，退出码 4），`harness auth packs list|show` 只读。`experiments/scn-02/` 离线回放用真实二进制跑 159 条样例：47 条询问、55 条放行、57 条开发/只读 0 误拦（→ [场景规则包](docs/auth-packs.zh-CN.md)）。
 - **OTA 与 IM 验证环境的需求页（Refs #316）。** H8 列出这两类产品难以验证的原因（预言机在供应商、数据是活的、真实订单不可逆、泳道里的十个服务、多方多端、旧客户端、外部推送、规模），并给每一条写明由环境的哪个维度回答、桥接哪个系统、怎么证明运行打到了目标。方案提出：提供方是说带版本 JSON 协议的可执行文件；先按任务隔离、再乐观校验，不加锁（其他机器上的开发者看不见本机锁）；指纹封印进记录。只有这一页，目标方案还没有实现（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
 - **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
   10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、

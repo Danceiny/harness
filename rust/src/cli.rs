@@ -1407,6 +1407,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth packs",
+            "Scenario rule packs for SaaS, China cloud, on-site and hardware: list, show <name>, apply <name> (human).",
+            false,
+            vec![],
+            vec![
+                text_opt("action", "list (default), show or apply").with_choices(&["list", "show", "apply"]),
+                text_opt("name", "saas, cn-cloud, on-site or hardware (for show and apply)"),
+            ],
+        );
+        entry(
+            &mut all,
             "auth audit",
             "What ran without a question, by reason, where the project keeps an audit; `on`, `off` or `auto` switches it.",
             false,

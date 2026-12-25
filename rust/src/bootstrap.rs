@@ -596,6 +596,9 @@ pub fn init(
         paths::home().display()
     ));
 
+    for line in crate::packs::recommendation_lines(&project.root) {
+        done.push(line);
+    }
     let verdict = contract::review(&project, "", "")?;
     let state = verdict
         .get("state")

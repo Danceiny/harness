@@ -52,7 +52,7 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --on --task --when -t
+dod add	--check --on --signer --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t

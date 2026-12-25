@@ -8,6 +8,25 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **An acceptance item can name who signs it off, and an agent cannot sign in their place.**
+  `harness dod add "<item>" --signer "<who>"` records the person or role whose word closes it. In an agent
+  session `harness dod attest` on such an item is refused with exit 4, naming whom to ask — and so are the two
+  ways round it that close the item just as surely, `harness dod waive` and `harness dod rm`, so `harness done`
+  cannot close the task without them. It is the same test the product already makes for `harness auth approve`
+  and for a sensitive bundle export (`is_agent` plus a registered channel), narrowed to one item rather than a
+  new mechanism. The refusal comes before the evidence check, and an open signed item reads "waiting on
+  <who> to sign it off": asked for a run first, an agent goes looking for one to cite when what it has to do
+  is ask a person. The sign-off keeps who was taken for the signer, the channel, the time and the commit they
+  saw; a commit after it re-opens the item, naming both commits, and a commit that cannot be read at all is
+  refused rather than read as "unchanged" — the shape `lineage::Stop::Unread` has in `auth::agent_origin`,
+  where an ancestry that could not be read is likewise not taken for the human. Identity is read from the channel alone — a
+  terminal speaks for this home's engineer, a chat bridge for nobody — and is written as `unverified` rather
+  than guessed; an answered authorization request now records the approver the same way (`by` beside `via`).
+  An item that names nobody behaves exactly as before, and older records stay byte-identical. What this does
+  and does not prove under one system user is written down in
+  [Authorization](docs/authorization.md#what-it-does-not-catch): it makes an agent say so instead of doing it
+  quietly, and it is not proof that the person signed. Each check was deleted in turn and the test went red for
+  each (Refs #234).
 - **The brief's upkeep look gets 3s, and a look that ran out of time is no longer the day's look.**
   `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` fell silent because
   `upkeep::brief_line` ran its look on a 300ms budget covering three git invocations, and under contention

@@ -95,6 +95,13 @@ All notable changes to this project are recorded here. The format follows
   also leaves the follow-up of a waiver that ran out after its task was closed
   (→ [basics](docs/fundamentals.md#something-left-for-later)).
 
+- **A report is judged for the reader you name (#192).** `audience` under `[report]` in `engineer.toml` names the usual one;
+  `harness task new --for` or `harness task edit --for` another for one task, a first line `For: quality` for one message.
+  The stop check and `harness report lint` use that reader's length, say what they need that is missing, and name the
+  reader. `harness report --for lead,quality` starts several versions from one record, and linting them together compares
+  their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
+  (→ [concepts](docs/concepts.md#reports)).
+
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists

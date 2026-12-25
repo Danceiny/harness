@@ -1991,6 +1991,7 @@ fn report_facts(
         change: None,
         record: crate::requirements::record(task),
     };
+    facts.record.extend(crate::requirements::waiting(task));
     let base = tasks::change_base(&project.root, task);
     if !base.is_empty() {
         let reference = format!("{}...HEAD", base);
@@ -2002,6 +2003,71 @@ fn report_facts(
     Ok(facts)
 }
 
+/// Judge each file for its reader; several files are versions of one report, and are compared too.
+fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) -> Result<i32> {
+    let mut files: Vec<String> = args.positionals.iter().skip(1).cloned().collect();
+    if files.is_empty() {
+        files.push("-".to_string());
+    }
+    if asked.len() > 1 && asked.len() != files.len() {
+        bail!("--for names {} readers for {} file(s): name one for each file, in the same order", asked.len(), files.len());
+    }
+    let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
+    let usual = crate::readers::of(task.as_ref(), cfg);
+    let mut versions = Vec::new();
+    let mut found = Vec::new();
+    for (at, file) in files.iter().enumerate() {
+        let text = if file == "-" {
+            let mut raw = String::new();
+            std::io::stdin().read_to_string(&mut raw).map_err(|error| HarnessError::new(error.to_string()))?;
+            raw
+        } else {
+            std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
+        };
+        let addressed = crate::readers::addressed(&text);
+        let named = asked.get(at).or(asked.first()).copied().or(addressed.map(|(reader, _)| reader));
+        let text = addressed.map_or(text.clone(), |(_, rest)| rest.to_string());
+        let reader = named.or(usual.map(|(reader, _)| reader));
+        let mut problems = match reader {
+            Some(reader) => crate::readers::lint(&text, cfg, reader)?,
+            None => crate::report::lint(&text, Some(cfg), None)?,
+        };
+        problems.extend(crate::hypotheses::problem(&text, task.as_ref()));
+        if let (false, None, Some((reader, from))) = (problems.is_empty(), named, usual) {
+            problems.push(crate::readers::whose(reader, from));
+        }
+        let before = if files.len() > 1 { format!("{file}: ") } else { String::new() };
+        found.extend(problems.into_iter().map(|problem| format!("{before}{problem}")));
+        versions.push((file.clone(), text));
+    }
+    if versions.len() > 1 {
+        let open = task.as_ref().map(|task| open_items(task)).transpose()?.unwrap_or_default();
+        found.extend(crate::readers::compare(&versions, &open));
+        if let Some(project) = maybe_project() {
+            for (file, text) in &versions {
+                for id in crate::readers::runs(text).into_iter().filter(|id| evidence::locate(&project, id).is_none()) {
+                    found.push(format!("{file} cites {id}, and no such run is on record here"));
+                }
+            }
+        }
+    }
+    if !found.is_empty() {
+        found.iter().for_each(|problem| say(&format!("- {problem}")));
+        return Ok(EXIT_NOT_DONE);
+    }
+    say("A pyramid: conclusion first, key points marked, inside the budget.");
+    if versions.len() > 1 {
+        say("The versions agree on their numbers and on what is open, and every run they cite is on record. Whether they mean the same is for you to read.");
+    }
+    Ok(EXIT_OK)
+}
+
+/// The task's own acceptance items that are not met, by what is on record: nothing is run.
+fn open_items(task: &Task) -> Result<Vec<(String, String)>> {
+    let results = tasks::evaluate(Path::new(&task.root), task, false)?;
+    Ok(tasks::gaps(&results).into_iter().filter(|item| task.dod.iter().any(|own| own.id == item.id)).map(|item| (item.id.clone(), item.text.clone())).collect())
+}
+
 pub fn cmd_report(args: &Args) -> Result<i32> {
     let action = args.first("");
     if action != "" && action != "lint" {
@@ -2011,44 +2077,19 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
             repr(&action)
         );
     }
+    let cfg = config::load_engineer()?.report;
+    let asked = crate::readers::list(args.opt("audience"))?;
     if action == "lint" {
-        let file = args.positionals.get(1).cloned().unwrap_or_default();
-        let text = if file.is_empty() || file == "-" {
-            let mut raw = String::new();
-            std::io::stdin()
-                .read_to_string(&mut raw)
-                .map_err(|error| HarnessError::new(error.to_string()))?;
-            raw
-        } else {
-            std::fs::read_to_string(&file)
-                .map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
-        };
-        let budget = if args.opt("audience").is_empty() {
-            None
-        } else {
-            let key = crate::report::audience(args.opt("audience"))?;
-            let audience = crate::report::AUDIENCES
-                .iter()
-                .find(|(name, _)| *name == key)
-                .map(|(_, audience)| audience)
-                .expect("audience() only returns known names");
-            Some(audience.budget)
-        };
-        let mut problems = crate::report::lint(&text, None, budget)?;
-        let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
-        problems.extend(crate::hypotheses::problem(&text, task.as_ref()));
-        if !problems.is_empty() {
-            for problem in problems {
-                say(&format!("- {}", problem));
-            }
-            return Ok(EXIT_NOT_DONE);
-        }
-        say("A pyramid: conclusion first, key points marked, inside the budget.");
-        return Ok(EXIT_OK);
+        return report_lint(args, &cfg, &asked);
     }
-    let usual = crate::position::current().map_or("", |known| known.reader);
-    let reader = if args.opt("audience").is_empty() { usual } else { args.opt("audience") };
-    if reader.is_empty() {
+    let position = crate::position::current().map(|known| known.reader);
+    let readers = if !asked.is_empty() {
+        asked
+    } else {
+        let task = task_ref(args).ok();
+        crate::readers::of(task.as_ref(), &cfg).map(|(reader, _)| reader).or(position).into_iter().collect()
+    };
+    if readers.is_empty() {
         say("Who reads it decides what goes in. `harness report --for <audience>`:");
         for (name, audience) in crate::report::AUDIENCES {
             say(&format!(
@@ -2072,7 +2113,7 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
             facts = Some(built);
         }
     }
-    say(&crate::report::skeleton(reader, facts.as_ref())?);
+    say(&crate::report::skeletons(&readers, facts.as_ref())?);
     Ok(EXIT_OK)
 }
 

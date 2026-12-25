@@ -32,8 +32,8 @@
 | [`cases/rsi-005-three-rounds/`](cases/rsi-005-three-rounds/README.md) | **真实案例（非合成）**：#14 为 #90 点名的那笔钱——**issue #22 / RSI-005** 三轮循环下一次运行的排期决定、证据与证伪条件 |
 | [`cases/rsi-002-round-2/`](cases/rsi-002-round-2/README.md) | **真实案例（非合成）**：**issue #20 / RSI-002** 第 2 轮对跑的同样一套（简报曾把它误称为 #22，见该 README 开头） |
 | [`results/`](results/) | 运行产物：[`summary.json`](results/summary.json) 与逐次调度的状态/决策/账本对账快照（`results/state/`） |
-| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 47 个自动测试（纯策略 23、循环集成 18、真实二进制 1、真实案例 5） |
-| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=47/47 schedulings=4 cases=2 all_ok=true`；设 `RSI015_OUT=<目录>` 时把产物写到该目录并与 `results/` 逐字节比对（`make verify` 用这种方式，不改写被跟踪文件） |
+| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 48 个自动测试（纯策略 23、循环集成 18、真实二进制 1、真实案例 6） |
+| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=48/48 schedulings=4 cases=2 all_ok=true`；设 `RSI015_OUT=<目录>` 时把产物写到该目录并与 `results/` 逐字节比对（`make verify` 用这种方式，不改写被跟踪文件） |
 | [`rust/tests/rsi_015.rs`](../../rust/tests/rsi_015.rs) | 接入 `make verify`：运行上面的测试与回放，并向 Python 传入 `CARGO_BIN_EXE_harness` |
 
 `experiments/rsi-005/loop.py` 的改动只新增了开关与策略分支：`--timing-policy off|on`（默认 `off`，
@@ -143,7 +143,7 @@
 `economics settle` 结算（tokens、cost_micro、cost_kind=estimate）。两者在 `results/summary.json` 的
 每次调度记录中分列，不混算。
 
-## 测试覆盖（`tests/test_rsi015.py`，47 个）
+## 测试覆盖（`tests/test_rsi015.py`，48 个）
 
 纯策略（`policy.py`，真实二进制输出的形状）：
 
@@ -283,6 +283,9 @@ python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results --samples 
   `Uncertain`：策略判得了“下一步是先试”，判不了“值不值”，**“等”这一格也按 #14 的依据判不出来**
   （没有被减数就没有最晚开工点）。**一次零成本的补齐**：负责人给出（或明确否认）这两笔运行的交付日。
 
+  > **2026-12-25 补记（负责人已回答）**：交付日 = **今天（2026-12-25）**。最晚开工点因此可算了，
+  > **但余额仍是 `Uncertain`**，详见下一节——交付日给了 `delay`，没给 `save`。
+
 **都不是 `insufficient_evidence`**：两次先试都给出了答案。
 
 一条命令复跑：
@@ -291,6 +294,42 @@ python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results --samples 
 python3 experiments/rsi-015/case.py --all
 sh experiments/rsi-015/replay.sh   # 演示 + 全部测试 + 两个案例，末行 cases=2
 ```
+
+## 2026-12-25 补记 · 负责人给了交付日，两个决定按 #14 的减法重算
+
+上一节把“没有交付日”记为唯一的零成本补齐项。负责人回答了：**两笔钱的交付日都是今天
+（2026-12-25）**（由启动本次工作的会话转述；**本地无法独立核实，所以两份案例记录都点名了来源**）。
+两个决定按 #14 的规矩重算了一遍——不是推演“如果有交付日会怎样”，而是把日期写进
+`protocol.json` 的 `commitment`，由 `case.py` 做减法，再把同一个案例原样拿去问真实二进制。
+
+| 案例 | 实施 | 独立复验 | 回退 | **最晚开工点** | 现在过期了吗 |
+|---|---|---|---|---|---|
+| **#20 / RSI-002 第 2 轮** | 52.28 min（**实测**墙钟 178.8 + 66.7 s + 退化臂 600 s，×3 轮，加实测 10 min 暖构建） | 52.28 min（**假设**：本仓没有“独立重跑 `rsi compare`”的实测时长） | 5.00 min（**假设**） | **`2026-12-25T22:10:26Z`**（工作日 17:00Z 读法：`15:10:27Z`） | **没有**，真实时钟下余约 13.6 h / 6.6 h |
+| **#22 / RSI-005 三轮** | 54.97 min（**实测** `run_demo.sh` 475.7 − 71.9 s，加 12 × 实测 241.2 s） | 4.01 min（**实测** `rsi reverify` 75.5/72.0/83.1/90.5 s，均值 ×3） | 5.00 min（**假设**） | **`2026-12-25T22:55:59Z`**（工作日读法：`15:56:00Z`） | **没有**，真实时钟下余约 14.3 h / 7.3 h |
+
+**三条用真实二进制量出来的结论（不是读代码推的）：**
+
+1. **交付日没有让“等”变得可判。** 把案例原样拿掉 `pilot`、补上完整的 `wait`（负责人、触发条件、
+   复查时间、退路）——“等”能有的最有利形状——真实二进制答 **`owner_review`**
+   （`unknown costs or conflicting units`），**不是 `wait`**。`rust/src/evolve/timing.rs` 的 `wait`
+   分支只在 `Balance::Wait` 下走，而 `balance()` 只要 `save`/`delay`/`review` 有一个 unknown 就返回
+   `Uncertain`。交付日补的是 `delay`，**`save` 仍然 unknown**——没有任何已排期的上游变化会让这次
+   测量更便宜。所以缺的从来不止交付日，上一节那句“一次零成本补齐”说少了。
+2. **那个减法没有已经过期。** 两种读法下最晚开工点都还在今天前方。
+3. **决定没变，但被定了日期。** 两个案例今天仍是**先试**；把同一个案例拿到各自的最晚开工点去问，
+   真实二进制答 **`now`（现在做）**，理由 **`latest start reached`**，下一步交给退路执行人。
+   也就是说：**#14 表里那条“最晚开工点到了就现在做”的规则，是产品自己执行的，不是本记录的主张。**
+
+**对买什么的影响**：#22 便宜那半（0.1980 USD、不改计划）放得进今天；**贵那半不因交付日而解锁**，
+挡它的是 `plan-template.json` 的 `budget_usd: 0.05` 与 `timeout_s: 60`，那是计划问题不是钱的问题。
+#20 的分句 b 与交付日无关，**仍然是死的**（噪声带是观测极差）；只剩分句 a（`--only degraded`，约
+5.49 USD）值得买。
+
+**新的证伪条件**：如果这三项时长中任何一项的实测值把总和推过案例时钟下的余量（#20 为 1,330 min、
+#22 为 1,376 min），最晚开工点就已在身后，按表应立刻变成**现在做**或**停止**，而不是继续先试；
+三项里 **回退时长是两个案例共有的唯一纯假设值**，也是最先该测的一项（#20 另有一项假设的独立复验
+时长，占其总额的 52%，是它最不牢的部分）。`case.py` 会在时机文件的 `latest_start` 与这个减法不一致
+时直接拒绝运行，所以两者不会悄悄走散。
 
 **没有改写任何冻结结果**：两个案例读到的每个冻结产物（`experiments/rsi-002/results/report.json`、
 `experiments/rsi-005/rounds.json`、`experiments/rsi-005/compare/plan-template.json`）都在运行前后比对

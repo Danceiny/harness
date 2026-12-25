@@ -4654,6 +4654,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         results.push(owners_result(task, &owners, ev.changed()));
     }
 
+    // A change on a request path shows the path (M6): a project that declares no core path is asked nothing.
+    if !disabled.contains(&crate::chain::ITEM.to_string()) {
+        let files = crate::core::touched(task);
+        if !files.is_empty() {
+            let (status, detail) = crate::chain::judge(task, &files);
+            results.push(result(crate::chain::ITEM, crate::chain::TEXT, "generic", status, &detail, ""));
+        }
+    }
+
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
@@ -5003,6 +5012,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .iter()
         .map(|(id, _)| id.to_string())
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
+        .chain(std::iter::once(crate::chain::ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
         .chain(std::iter::once(crate::risk::ITEM.to_string()))
@@ -7526,6 +7536,49 @@ mod tests {
         let mapped = verdicts(&results, OWNERS_ITEM);
         assert_eq!(mapped.status, "pass", "{}", mapped.detail);
         assert!(mapped.detail.contains("owner map names payments, platform"), "{}", mapped.detail);
+    }
+
+    #[test]
+    fn a_change_on_a_request_path_needs_its_call_chain() {
+        let (home, _root) = sandbox("tasks-chain-");
+        let root = home.dir.path().join("orders");
+        crate::testutil::repository(&root);
+        std::fs::create_dir_all(root.join(".harness")).unwrap();
+        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"orders\"\n[core]\npath = [\"order/**\"]\n").unwrap();
+        let put = |path: &str| {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+            std::fs::write(root.join(path), "x\n").unwrap();
+        };
+        let task = new_task(&root, "Reserve stock", NewTask::default());
+        let chain = |task: &Task| evaluate(&root, task, true).unwrap().into_iter().find(|item| item.id == crate::chain::ITEM);
+        for beside in ["web/a.ts", "order/README.md", "order/tests/test_create.py"] {
+            put(beside);
+        }
+        assert!(chain(&task).is_none());
+        put("order/create.go");
+        let none = chain(&task).unwrap();
+        assert!(none.status == "fail" && none.detail.starts_with("order/create.go is on a request path"), "{}", none.detail);
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(&task, crate::chain::HEADING, "Entry: POST /orders, limit 3 s\n\n\
+             | 1 | api → stock | | strong | 500 ms | 0 | fail | order/create.go:1 |\n\
+             | 2 | api → points | | weak | 200 ms | 0 | leave out | order/gone.go |\n\
+             | 3 | api → tax | | weak | 200 ms | 0 | leave out | E-20260101-abcdef |\n");
+        let wrong = chain(&task).unwrap();
+        assert_eq!(wrong.status, "fail");
+        assert!(wrong.detail.contains("hop 2 (api → points): order/gone.go is not there"), "{}", wrong.detail);
+        assert!(wrong.detail.contains("hop 3 (api → tax): no run E-20260101-abcdef"), "{}", wrong.detail);
+        put("order/gone.go");
+        let project = Project::new(&root);
+        let run = |command: &[&str]| evidence::run_recorded(&project, &evidence::CommandSpec::Args(util::strings(command)), "", &task.id, None, &[], false, None).unwrap().id;
+        let (real, empty) = (run(&["git", "status"]), run(&["true"]));
+        let path = handoff::path_for(&task);
+        let text = std::fs::read_to_string(&path).unwrap().replace("E-20260101-abcdef", &real);
+        std::fs::write(&path, &text).unwrap();
+        let right = chain(&task).unwrap();
+        assert_eq!((right.status.as_str(), right.detail.as_str()), ("pass", "3 hop(s) for order/create.go and 1 more; inferred, no run shows them: 1, 2"));
+        // A run that passes whatever the work is shows no hop.
+        std::fs::write(&path, text.replace(&real, &empty)).unwrap();
+        assert!(chain(&task).unwrap().detail.ends_with("1, 2, 3"));
     }
 
     #[test]

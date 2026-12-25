@@ -10,6 +10,8 @@ pub mod audit;
 pub mod auth;
 pub mod bootstrap;
 pub mod boundaries;
+pub mod chain;
+mod chain_python;
 pub mod bridge;
 pub mod brief;
 pub mod bundle;

@@ -65,6 +65,12 @@ All notable changes to this project are recorded here. The format follows
   `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before
   it counts. **If you use `[[owners.area]]`:** every cell of the owner map must now be filled, and removing or changing an
   area asks you first (→ [configuration](docs/configuration.md)).
+- **A change on a request path shows its call chain (#187).** Code changed under a `[core]` path needs a hop table in the
+  handoff. The Definition of Done names the hop with an empty cell, the calls that do not fit in the time limit, and the
+  layers that retry on top of each other; a hop that no run shows is marked inferred. `harness chain` draws the table as
+  a graph, and `harness chain --from <file.py>:<function>` drafts it from Python code. **If your project declares
+  `[core]`:** this applies from the next task; `[dod] disable = ["chain"]` turns it off
+  (→ [configuration](docs/configuration.md)).
 
 ### Changed
 

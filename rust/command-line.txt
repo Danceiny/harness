@@ -32,6 +32,7 @@ auth withdraw	--why
 board	--json --team
 bootstrap	--boundaries --environments --write
 brief	--mode --resume --source
+chain	--from
 channel	
 checkpoint	--message --sync --task -m -t
 clock	--task -t

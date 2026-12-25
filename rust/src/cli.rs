@@ -2754,6 +2754,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "chain",
+            "Draw the call chain in the handoff and check its times and retries.",
+            false,
+            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
             "interrogate",
             "Read-only review: every claim cites a failing run.",
             false,
@@ -3196,6 +3204,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  chain        the call chain in the handoff: draw it, check its times and retries
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools

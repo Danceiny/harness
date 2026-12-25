@@ -622,6 +622,27 @@ pub fn altered(text: &str, task: &Task) -> Vec<String> {
         .collect()
 }
 
+/// Whether a run that `text` cites shows what it is cited for. `None` when it cites none; an error when the
+/// run does not exist, did not pass or was altered; `false` when it says nothing about this task's work.
+pub fn observed(text: &str, task: &Task) -> Option<Result<bool, String>> {
+    let ids = found(&rules().evidence, text);
+    let mut seen = false;
+    for id in &ids {
+        let Some((_, meta)) = find(task, id) else {
+            return Some(Err(format!("no run {id} is recorded for this task's repositories")));
+        };
+        if meta.timed_out || meta.exit_code != 0 {
+            return Some(Err(format!("{id} did not pass")));
+        }
+        if let Some(why) = crate::seal::altered(&meta) {
+            return Some(Err(changed(id, &why)));
+        }
+        let since = util::parse_iso(&meta.started).ok() >= util::parse_iso(&task.created).ok();
+        seen |= since && !proves_nothing(&meta.command);
+    }
+    (!ids.is_empty()).then_some(Ok(seen))
+}
+
 /// Why none of the runs `text` cites is a passing run about everything `wanted` names (#236): empty when
 /// one is.
 pub fn not_about(wanted: &std::collections::BTreeMap<String, String>, text: &str, task: &Task) -> Vec<String> {

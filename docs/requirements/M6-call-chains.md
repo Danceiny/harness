@@ -4,15 +4,15 @@
 
 | | |
 |---|---|
-| Status | **advice** |
+| Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#187](https://github.com/Danceiny/harness/issues/187) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `5fe91a0` with the change for #187, 2026-12-25 |
 
-**Nothing asks for a call chain, and nothing reads one.** The playbook describes the analysis in ten steps. The
-nearest gate, H7, asks a person before a core path gains or loses a dependency, but does not ask what happens when
-that dependency is slow. The plan is one table in the handoff, demanded only on declared request paths, with
-arithmetic a program can check.
+**A change on a declared request path cannot close without its call chain, and a program checks the arithmetic.** The
+handoff holds one table; a finding names the hop with the missing cell, the time that does not fit, or the layers that
+retry on top of each other. What is missing is experience: no real service has been described with it, and only
+Python can be read for a first draft.
 
 ## Requirement and scope
 
@@ -26,12 +26,14 @@ Out of scope: approving a new dependency (H7), load testing, and a live map of a
 
 ### How it works today
 
-- The call-chain playbook asks for a hop table, a strong or weak label for each dependency, the timeout sum and the
-  retry map. The design template has a line for the same. Neither is checked.
-- `[core]` in the project file names core paths and the patterns that make a line a dependency. An edit that adds or
-  removes such a line is asked about, and what a shell wrote is held at the stop.
-- A declared core path therefore tells harness which changes touch a request path. Nothing uses it for more than that
-  question.
+- `[core]` in the project file names the request paths. When a task changes code under one, the item `chain` appears.
+  Tests and prose under the path do not count, and a project without `[core]` sees nothing.
+- The item reads `## Call chain` in the handoff, in the form shown below. Several requests are several `Entry:` lines,
+  each with its table. A request that never leaves the process says `No hops: <why>`.
+- `harness chain` prints the table as a graph, with what is wrong with it.
+- `harness chain --from <file.py>:<function>` drafts the table from Python code. It follows functions through the
+  repository and knows the usual client libraries. What it cannot place is listed as unknown.
+- The call-chain playbook holds the method: ten steps, from picking a real request to injecting a failure.
 
 ### Target
 
@@ -47,17 +49,16 @@ Entry: POST /orders, limit 3 s
 | 3 | api → stock | a | strong | 500 ms | 0 | fail with a stock error | E-20270110-1a2b3c |
 ```
 
-A new item, on only when the change matches a core path, reads the table and names the hop for each finding:
-
 | Finding | Rule |
 |---|---|
-| Missing cell | Strength, timeout, retries and failure behaviour are there for every hop. `none` is a legal timeout and is itself a finding |
-| Too slow | Timeout × (retries + 1), summed over sequential hops, and the longest of each parallel group, fits the entry's limit |
-| Retries multiply | Two or more nested hops of one chain retry |
-| Inferred | The basis is a code location, not an evidence id. This is a label, not a failure |
+| Missing cell | Strength, timeout, retries, failure behaviour and basis are there for every hop. `unknown: <who knows>` fills a cell; a bare `unknown` does not |
+| No timeout | `none` can be written, and is a finding |
+| Too slow | Timeout × (retries + 1), summed over sequential hops, with the longest of each parallel group, fits the entry's limit. The same holds one level down: what a callee calls fits in the time its caller waits |
+| Retries multiply | Two or more hops on one way through the chain retry |
+| Basis does not exist | The cited run is not recorded, did not pass or was altered; or the file is not there |
+| Inferred | No run made during the task shows the hop. This is a label, not a failure |
 
-The same table yields a dependency graph as text. Extracting hops from code can start with one language, and
-what it cannot follow is written as `unknown`.
+The table states a caller and a callee for each hop, so it is the graph; drawing it adds nothing to keep up to date.
 
 ### Decisions and alternatives
 
@@ -71,12 +72,14 @@ what it cannot follow is written as `unknown`.
 ### Failure modes
 
 - **The table is copied from the last task.** Hops in it that no longer exist in the code are caught only when their
-  code location is gone. That check is cheap and part of the item.
+  file is gone.
 - **A weak dependency is marked strong to skip the failure cell.** Every row needs the cell, so nothing is saved.
 - **A long chain across services.** Hops beyond the repositories of the task are listed as `unknown` with the owner's
   name, not left out.
 - **Core paths are declared too widely.** The item then fires on harmless edits. The false-alarm measure decides
-  whether it stays a refusal.
+  whether it stays a refusal. `[dod] disable = ["chain"]` switches it off, and asks a person first.
+- **A cited run did something else.** A run that passes whatever the work is, such as `true`, shows no hop. Otherwise
+  the run is taken at its word: a reviewer reads what it did.
 
 ## Implementation
 
@@ -84,20 +87,19 @@ what it cannot follow is written as `unknown`.
 
 | Part | File | Symbols |
 |---|---|---|
-| Core paths and dependency lines | [core.rs](../../rust/src/core.rs) | `is_core`, `dependency`, `unapproved` |
+| The code a task changed on a core path | [core.rs](../../rust/src/core.rs) | `touched`, `is_core` |
 | The declaration | [config.rs](../../rust/src/config.rs) | `CoreConfig` |
-| A checked table in the handoff, to copy | [handoff.rs](../../rust/src/handoff.rs) | `owner_map_names`, `section_excerpt` |
-| Whether a cited run exists, passed and is current | [claims.rs](../../rust/src/claims.rs) | `problems`, `stale` |
+| The table, its rules and the graph | [chain.rs](../../rust/src/chain.rs) | `parse`, `check`, `judge`, `render` |
+| The draft from Python code | [chain_python.rs](../../rust/src/chain_python.rs) | `follow` |
+| Whether a cited run shows anything | [claims.rs](../../rust/src/claims.rs) | `observed` |
 | The method | [call-chain.md](../../rust/data/playbooks/call-chain.md) | `Classify each dependency`, `Do the timeout arithmetic` |
 | A line in the design note | [design.md](../../rust/data/templates/design.md) | `Call chain` |
 
 ### What is left
 
-1. Parse the table and report missing cells. Done when each case below names its hop.
-2. Add the timeout and retry rules. Done when sequential, parallel and nested chains are covered by tests.
-3. Turn the item on for changes under `[core]` paths. Done when a repository without `[core]` sees no change.
-4. Print the graph from the table, and check that code locations still exist.
-5. Extract hops for one language. Done when unknown calls are listed as unknown.
+1. Describe the request paths of a real service, and count the measures below. Done when they have numbers.
+2. Raise what the Python draft finds: a client that a function returns or a parameter brings is unknown today. Done
+   when it finds 80% of the hops a person lists by hand in three projects.
 
 ## Evaluation
 
@@ -117,20 +119,31 @@ what it cannot follow is written as `unknown`.
 | Weak hop with an empty failure cell | Fails and names the hop |
 | 3 sequential hops of 2 s, one of them with one retry, limit 5 s | Fails: 8 s does not fit in 5 s |
 | 2 parallel hops of 2 s, limit 3 s | Passes: 2 s counts once |
+| A caller waits 1 s for a service whose own call can take 1.8 s | Fails and names both hops |
 | Client, gateway and service each retry 3 times | Fails and names the 3 layers |
 | Every hop cites code, none a run | Passes, and all hops are marked inferred |
 | Change outside the core paths | No item |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux, the 10 unit tests of `core` passed, among them
-`what_a_shell_wrote_is_judged_at_the_stop_until_the_human_says_yes` and
-`a_repository_that_declares_nothing_is_asked_nothing`. They cover the trigger this design reuses. The table, its
-rules and the graph are not built, so none of the cases above has been run.
+On 2026-12-25 on Linux, each case above passed as a unit test of `chain` or of the gate, among them
+`retries_in_layers_multiply_and_beside_each_other_do_not` and `a_change_on_a_request_path_needs_its_call_chain`.
+
+The built binary was then used on a small order service in a scratch repository. A change without a table was refused.
+A table with an empty cell and 5 s of calls in a 3 s request was refused at the right hop. The corrected one passed,
+with the hop behind a real HTTP request marked as seen and the other as inferred.
+
+The Python draft was tried on two released tools, in under 0.1 s each:
+
+| Project | Hops that a search of the code finds on the way | Found as a hop | Listed as unknown |
+|---|---|---|---|
+| twine 5.1.1, `upload` | 2 HTTP requests | 2 | 0 |
+| pip-audit 2.7.3, `audit` | 2 HTTP requests | 0 | 2 |
 
 ### What this cannot show
 
-A table can be complete and wrong. A stated timeout is what the code asks for, not what the network does. Only a run
+Two projects are no measure of extraction, and the search that counted their hops was for HTTP requests only. A table
+can be complete and wrong. A stated timeout is what the code asks for, not what the network does. Only a run
 that injects the failure shows the behaviour, and the playbook asks for that at the riskiest hop alone.
 
 ## Open questions

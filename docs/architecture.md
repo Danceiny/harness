@@ -81,6 +81,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
+| `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
 | `brief` | The session brief and the per-message line |
 | `snapshot` | The versioned, read-only JSON a panel or an app reads |
 | `hooks` | The event handlers behind `harness hook` |

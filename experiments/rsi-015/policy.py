@@ -479,8 +479,61 @@ def caps_absent(reconcile):
     return False
 
 
+def pilot_caps_gap(pilot):
+    """Why a pilot's two absolute caps are not a legal shape, or "" when they are.
+
+    Both caps are non-negative integers. Zero is legal and is how a check that spends nothing is
+    registered (issue #365): the policy's cheapest decision-changing action is a free one, and
+    before this it had no shape a caller could satisfy. Zero means the same thing on both axes, so
+    one cap may not be zero while the other is not: 0 tokens with 500 micro-USD is neither a paid
+    pilot nor a free one, and a caller could read a spending allowance out of it.
+    """
+    if not isinstance(pilot, dict):
+        return "pilot must be an object with question, max_tokens, max_cost_micro and stop_if"
+    max_tokens = pilot.get("max_tokens")
+    max_cost = pilot.get("max_cost_micro")
+    if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens < 0:
+        return "pilot needs a non-negative integer max_tokens"
+    if isinstance(max_cost, bool) or not isinstance(max_cost, int) or max_cost < 0:
+        return "pilot needs a non-negative integer max_cost_micro"
+    if (max_tokens == 0) != (max_cost == 0):
+        return ("a pilot that spends nothing caps both axes at zero: max_tokens %d with "
+                "max_cost_micro %d is neither a paid pilot nor a free one" % (max_tokens, max_cost))
+    return ""
+
+
+def is_zero_spend_pilot(pilot):
+    """True when the pilot is registered as spending nothing: both absolute caps are exactly zero.
+
+    Booleans are excluded on purpose: `False == 0` in Python, and `max_tokens: false` is a
+    malformed cap, not a registered free check. `pilot_caps_gap` refuses it.
+    """
+    if not isinstance(pilot, dict):
+        return False
+    caps = (pilot.get("max_tokens"), pilot.get("max_cost_micro"))
+    return all(isinstance(c, int) and not isinstance(c, bool) and c == 0 for c in caps)
+
+
 def budget_check(reconcile, model, need_tokens, pilot=None):
-    """Check remaining rsi-share budget for a paid step. Returns (ok, reason, detail)."""
+    """Check remaining rsi-share budget for a paid step. Returns (ok, reason, detail).
+
+    The pilot's caps are checked for shape first, before the ledger is read. A pilot registered
+    with both caps at zero spends nothing, and every gate below this one is a gate on spending: an
+    unreadable ledger, an absent cap and an exhausted share all describe money that a free check
+    never touches. It is allowed with `zero_spend_pilot`, nothing is reserved, and no step of the
+    plan runs under it. The plan's own `reserve_tokens` is not compared against a zero cap and is
+    not required to be zero: it is what the round costs once the pilot's answer leads to a start,
+    and that reserve is checked then (issue #365).
+    """
+    if pilot is not None:
+        gap = pilot_caps_gap(pilot)
+        if gap:
+            return False, "pilot_invalid", gap
+        if is_zero_spend_pilot(pilot):
+            return True, "zero_spend_pilot", (
+                "zero-spend pilot: both caps are 0, so no step of the plan runs under it and "
+                "nothing is reserved or dispatched; the plan's reserve of %s tokens stays "
+                "uncommitted until the pilot's answer leads to a start" % need_tokens)
     broken = reconcile_error(reconcile)
     if broken:
         return False, "missing_evidence", (
@@ -492,12 +545,8 @@ def budget_check(reconcile, model, need_tokens, pilot=None):
     if need_tokens <= 0:
         return False, "budget_insufficient", "the plan reserves no tokens"
     if pilot is not None:
-        max_tokens = pilot.get("max_tokens")
-        max_cost = pilot.get("max_cost_micro")
-        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens <= 0:
-            return False, "pilot_invalid", "pilot needs a positive integer max_tokens"
-        if isinstance(max_cost, bool) or not isinstance(max_cost, int) or max_cost < 0:
-            return False, "pilot_invalid", "pilot needs a non-negative integer max_cost_micro"
+        # Shape was checked above; a zero-spend pilot returned there, so both caps are positive.
+        max_tokens = pilot["max_tokens"]
         if need_tokens > max_tokens:
             return False, "budget_insufficient", "plan reserve %d exceeds the pilot cap %d tokens" % (need_tokens, max_tokens)
     sessions = reconcile.get("sessions") if isinstance(reconcile.get("sessions"), list) else []

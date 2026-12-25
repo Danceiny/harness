@@ -103,7 +103,11 @@ fn the_rsi015_tests_hold() {
         "test_every_real_case_decides_pilot_and_reserves_nothing",
         "test_the_rsi002_case_evidence_is_the_frozen_reports_own_arithmetic",
         "test_the_rsi005_case_prices_both_halves_from_what_the_repo_already_measured",
-        "test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy",
+        "test_a_pilot_that_spends_nothing_is_a_legal_shape_and_reserves_nothing",
+        "test_a_zero_spend_pilot_runs_no_step_of_the_plan_and_reserves_nothing",
+        "test_the_real_cases_own_zero_cost_pilot_is_now_accepted_on_a_capped_round",
+        "test_the_shipped_schema_declares_the_same_zero_cost_pilot_the_code_accepts",
+        "test_the_records_that_called_this_a_policy_gap_say_it_was_closed",
         "test_a_delivery_date_makes_the_latest_start_computable_but_does_not_reach_wait",
     ] {
         assert!(stdout.contains(name), "missing RSI-015 test {name} in:\n{stdout}");

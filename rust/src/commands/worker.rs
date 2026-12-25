@@ -157,12 +157,15 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
     if step.version == worker::UNKNOWN_VERSION {
         say("  version not given: recorded as \"unknown\" — pass --version so this step is traceable");
     }
-    match (outcome.evidence_here, step.evidence.as_str()) {
-        (Some(true), id) => say(&format!(
-            "  evidence {id} is in this machine's store ({}) — recorded with the step, so a check \
-             elsewhere can say where the proof is",
-            step.evidence_store
-        )),
+    match (outcome.seen.here, step.evidence.as_str()) {
+        (Some(true), id) => {
+            say(&format!(
+                "  evidence {id} is in this machine's store ({}) — recorded with the step, so a check \
+                 elsewhere can say where the proof is",
+                step.evidence_store
+            ));
+            say(&format!("  {}", carried_proof(&outcome.seen, id)));
+        }
         (Some(false), id) => say(&format!(
             "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
              later check cannot tell it from evidence that was never kept (`harness evidence list`)"
@@ -182,6 +185,30 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
         (None, _) => say(&format!("  authority baseline {}", step.authority)),
     }
     Ok(EXIT_OK)
+}
+
+/// What the record now carries about the state of that evidence, said where whoever recorded it
+/// can read it: what the store sealed over the run, nothing (an older store, no chain line), or
+/// that the kept run is not what was recorded.
+fn carried_proof(seen: &worker::Seen, id: &str) -> String {
+    if !seen.altered.is_empty() {
+        return format!(
+            "evidence {id} is not what was recorded ({}): recorded with no seal, so no check \
+             elsewhere will read it as proved — look at it with `harness evidence show {id}`",
+            seen.altered
+        );
+    }
+    if seen.seal.is_empty() {
+        return format!(
+            "no seal recorded with it: this store's chain says nothing about {id}, so a check \
+             elsewhere can say where the proof is, not that the record there is intact"
+        );
+    }
+    format!(
+        "seal {} recorded with it: what this store sealed over {id}, so a check elsewhere reads \
+         proof that was verified, not merely found",
+        seen.seal
+    )
 }
 
 /// Where `worker use` found the session it records.
@@ -261,11 +288,14 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
             item.delivery
         ));
     }
-    match (outcome.evidence_here, item.evidence.as_str()) {
-        (Some(true), id) => say(&format!(
-            "  evidence {id} is in this machine's store ({}) — the record says where the proof is",
-            item.evidence_store
-        )),
+    match (outcome.seen.here, item.evidence.as_str()) {
+        (Some(true), id) => {
+            say(&format!(
+                "  evidence {id} is in this machine's store ({}) — the record says where the proof is",
+                item.evidence_store
+            ));
+            say(&format!("  {}", carried_proof(&outcome.seen, id)));
+        }
         (Some(false), id) => say(&format!(
             "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
              later check cannot tell it from evidence that was never kept"
@@ -555,6 +585,13 @@ fn say_proof(home: &Path, proofs: &[worker::Proof]) {
             proof.state.replace('_', " "),
             proof.detail
         ));
+    }
+    // The limit of a seal, where whoever reads the states reads it too — not only in the docs.
+    if proofs.iter().any(|proof| !proof.seal.is_empty()) {
+        say(
+            "  A seal is the store's own: it says the record is unchanged since it was sealed, not \
+             that what it recorded was true when it was written.",
+        );
     }
 }
 
@@ -1001,6 +1038,77 @@ mod tests {
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
         assert!(out.contains("deliverable D1 — evidence E-20261221-aaaaaa was recorded in this machine's own store"), "{out}");
         assert!(out.contains("0 proved here, 0 proved elsewhere, 3 not proved"), "{out}");
+    }
+
+    /// ORG-02 H7: `worker check` says whether proof was verified when it was carried, and refuses
+    /// a carried record that is not the one the seal covers.
+    #[test]
+    fn worker_check_says_carried_proof_was_verified_and_refuses_a_record_the_seal_does_not_cover() {
+        let home = scratch_home("cmd-worker-seal-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let id = "E-20261221-sealed";
+        keep_evidence(&home.engineer(), id);
+        let store = home.engineer().join("evidence/demo");
+        let record = store.join("2026-12-21").join(id);
+        crate::seal::add(&store, id, "2026-12-21T10:00:00Z", &record).unwrap();
+        let seal = crate::seal::carried_digest(&record).expect("the seal it carries");
+
+        // Recorded with the step and the delivery, and said where whoever records it reads it.
+        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353", "--evidence", id]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+        assert!(out.contains("verified, not merely found"), "{out}");
+        let file = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--evidence", id, "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+
+        // Here and unchanged: proved here, said as checked — and the limit of a seal is printed
+        // where the states are, not only in the docs.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("2 proved here, 0 proved elsewhere, 0 not proved"), "{out}");
+        assert!(out.contains("unchanged since it was sealed"), "{out}");
+        assert!(
+            out.contains("A seal is the store's own: it says the record is unchanged since it was sealed, not that what it recorded was true when it was written."),
+            "{out}"
+        );
+
+        // The record carried to a store that does not hold the evidence: proof elsewhere that was
+        // verified when it was recorded. Still not an error, and still not proof.
+        let elsewhere = "desk-2:default:0123abcd";
+        let mut saved = worker::load().unwrap().unwrap();
+        saved.deliverables[0].evidence_store = elsewhere.to_string();
+        saved.executions[0].evidence_store = elsewhere.to_string();
+        worker::save_in(&home.engineer(), &saved).unwrap();
+        fs::rename(&record, home.dir.path().join("carried")).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("0 proved here, 2 proved elsewhere, 0 not proved"), "{out}");
+        assert!(out.contains(&format!("sealed over it ({seal}), verified when it was recorded there")), "{out}");
+
+        // Carried back as something else: the id resolves, the record is not the one that was
+        // sealed. Refused — not proved, exit 2, and the seal both ways in the line.
+        fs::rename(home.dir.path().join("carried"), &record).unwrap();
+        fs::write(record.join("output.log"), "this is not what ran\n").unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{out}");
+        assert!(out.contains("0 proved here, 0 proved elsewhere, 2 not proved"), "{out}");
+        assert!(out.contains("is not the record that was sealed"), "{out}");
+        assert!(out.contains(&format!("the record says {seal} was sealed over it")), "{out}");
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["proof"][0]["state"], "not_proved", "{out}");
+        assert_eq!(value["proof"][0]["seal"], seal, "{out}");
+        assert_eq!(value["proof"][0]["problem"], true, "{out}");
     }
 
     #[test]

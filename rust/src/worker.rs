@@ -48,6 +48,7 @@ use crate::bail;
 use crate::config;
 use crate::economics::ledger;
 use crate::paths;
+use crate::seal::Standing;
 use crate::tasks::{self, Task};
 use crate::util::{self, HarnessError, Moment, Result};
 
@@ -90,6 +91,15 @@ pub struct Execution {
     /// home's store, or in a record written before harness recorded the store.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub evidence_store: String,
+    /// The seal the evidence record carries ([`crate::seal::carried_digest`]): the digest over the
+    /// two files a copy of that record takes with it wherever it goes.
+    ///
+    /// Written only when harness read the record in the store above and that store's own chain
+    /// vouched for it, so it says the proof was **verified** then, not merely found. Empty when the
+    /// chain said nothing or said the record had changed, when no evidence was named, when it was
+    /// not in this home's store, or in a record written before harness carried a seal.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub evidence_seal: String,
     /// SHA-256 (first 16 hex) over the rule files the human owns: `engineer.toml` and `policy.toml`.
     pub authority: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -112,6 +122,10 @@ pub struct DeliverableVersion {
     /// ([`crate::evidence::store_id`]); empty when there was none to find.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub evidence_store: String,
+    /// The seal that evidence record carried ([`crate::seal::carried_digest`]), when harness read it
+    /// in the store above and that store's chain vouched for it; empty otherwise.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub evidence_seal: String,
     /// The execution step (`Execution::seq`) that was current when this revision was recorded; 0
     /// when no execution was recorded yet.
     pub execution: i64,
@@ -148,6 +162,12 @@ pub struct Deliverable {
     /// deliverable **proved elsewhere** from one **not proved** after the record moves machine.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub evidence_store: String,
+    /// The seal the latest revision's evidence record carried ([`crate::seal::carried_digest`]),
+    /// when harness read it in the store above and that store's chain vouched for it. This is what
+    /// lets `harness worker check` say that proof carried here was **checked**, and refuse a carried
+    /// record that is not the one that was sealed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub evidence_seal: String,
     /// The delivery key this deliverable is accounted under (`run:candidate`, `mainline:run` or
     /// any other key the host chooses). Many files may share one delivery; the ledger charges the
     /// delivery once.
@@ -236,9 +256,26 @@ pub struct UseOutcome {
     /// The authority digest recorded at the previous execution, when there was one.
     pub previous_authority: Option<String>,
     pub authority_changed: bool,
-    /// Whether the evidence named for the step was in this home's store when it was recorded;
-    /// `None` when the step named no evidence.
-    pub evidence_here: Option<bool>,
+    /// What harness saw when it looked the step's evidence up in this home's store.
+    pub seen: Seen,
+}
+
+/// What harness itself saw when it looked an evidence id up in this home's store, at the moment a
+/// step or a deliverable was recorded. Nothing here is taken from the record or from the caller:
+/// only a store harness looked in, and only a seal the store's own chain vouched for, is ever
+/// written down.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Seen {
+    /// The store the id was found in ([`crate::evidence::store_id`]); empty when it was not found.
+    pub store: String,
+    /// The seal the record carries ([`crate::seal::carried_digest`]); empty when the record is not
+    /// there, the chain says nothing about it, or the chain says it has changed.
+    pub seal: String,
+    /// `None` when no evidence was named at all; `Some(false)` when it was not in this store.
+    pub here: Option<bool>,
+    /// What differs, when the record is here and this store's chain says it is not what was
+    /// recorded; empty otherwise.
+    pub altered: String,
 }
 
 /// What one deliverable record did: a new deliverable, a new revision of one, or the same
@@ -248,9 +285,8 @@ pub struct DeliverOutcome {
     pub deliverable: Deliverable,
     pub already_recorded: bool,
     pub new_revision: bool,
-    /// Whether the evidence named for the delivery was in this home's store when it was recorded;
-    /// `None` when none was named.
-    pub evidence_here: Option<bool>,
+    /// What harness saw when it looked the delivery's evidence up in this home's store.
+    pub seen: Seen,
 }
 
 /// The record path in one engineer home.
@@ -531,7 +567,7 @@ pub fn use_tool(
         .is_some_and(|before| before != authority);
     let seq = worker.executions.iter().map(|step| step.seq).max().unwrap_or(0) + 1;
     let at = util::iso(moment);
-    let (evidence_store, evidence_here) = store_of_evidence(home, evidence);
+    let seen = seen_evidence(home, evidence);
     let execution = Execution {
         seq,
         at: at.clone(),
@@ -541,7 +577,8 @@ pub fn use_tool(
         task: task.trim().to_string(),
         session: session.trim().to_string(),
         evidence: evidence.trim().to_string(),
-        evidence_store,
+        evidence_store: seen.store.clone(),
+        evidence_seal: seen.seal.clone(),
         authority: authority.clone(),
         what: what.trim().to_string(),
         rest: Map::new(),
@@ -557,21 +594,47 @@ pub fn use_tool(
         execution,
         previous_authority,
         authority_changed,
-        evidence_here,
+        seen,
     })
 }
 
-/// Where an evidence id was found when it was recorded: this home's store id when the id is in it,
-/// and nothing at all when it is not. Only a store harness looked in itself is ever named, so the
-/// record never carries a store somebody only said the evidence was in.
-fn store_of_evidence(home: &Path, evidence: &str) -> (String, Option<bool>) {
+/// What harness itself saw when it looked an evidence id up in this home's store: the store id
+/// when the id is in it, nothing at all when it is not, and what that store's chain sealed over
+/// the record when the chain vouched for it.
+///
+/// Only a store harness looked in, and only a seal it checked, is ever written down: the record
+/// never carries a store somebody said the evidence was in, nor a seal nobody verified.
+fn seen_evidence(home: &Path, evidence: &str) -> Seen {
     let id = evidence.trim();
     if id.is_empty() {
-        return (String::new(), None);
+        return Seen::default();
     }
-    match crate::evidence::locate_in_home(home, id) {
-        Some(_) => (crate::evidence::store_id(home), Some(true)),
-        None => (String::new(), Some(false)),
+    let Some(directory) = crate::evidence::locate_in_home(home, id) else {
+        return Seen {
+            here: Some(false),
+            ..Seen::default()
+        };
+    };
+    let mut seen = Seen {
+        store: crate::evidence::store_id(home),
+        here: Some(true),
+        ..Seen::default()
+    };
+    match standing_of(&directory) {
+        Standing::Verified(_) => seen.seal = crate::seal::carried_digest(&directory).unwrap_or_default(),
+        Standing::Unverified => {}
+        Standing::Altered(wrong) => seen.altered = wrong.join("; "),
+    }
+    seen
+}
+
+/// Whether the record kept in one directory is still what was recorded, read from the store that
+/// holds it. A record whose `meta.json` cannot be read counts as changed: something is wrong with
+/// it either way, and nothing is claimed about it.
+fn standing_of(directory: &Path) -> Standing {
+    match crate::evidence::read_at(directory) {
+        Ok(meta) => crate::seal::standing(&meta),
+        Err(error) => Standing::Altered(vec![format!("its meta.json cannot be read ({})", error.message)]),
     }
 }
 
@@ -619,7 +682,7 @@ pub fn deliver(
     }
     let execution = worker.executions.last().map(|step| step.seq).unwrap_or(0);
     let at = util::iso(moment);
-    let (evidence_store, evidence_here) = store_of_evidence(home, evidence);
+    let seen = seen_evidence(home, evidence);
     if let Some(existing) = worker
         .deliverables
         .iter_mut()
@@ -630,7 +693,7 @@ pub fn deliver(
                 deliverable: existing.clone(),
                 already_recorded: true,
                 new_revision: false,
-                evidence_here,
+                seen,
             });
         }
         let revision = existing.versions.iter().map(|v| v.revision).max().unwrap_or(0) + 1;
@@ -640,7 +703,8 @@ pub fn deliver(
             sha256: sha256.clone(),
             bytes: meta.len() as i64,
             evidence: evidence.trim().to_string(),
-            evidence_store: evidence_store.clone(),
+            evidence_store: seen.store.clone(),
+            evidence_seal: seen.seal.clone(),
             execution,
             note: note.trim().to_string(),
             rest: Map::new(),
@@ -650,7 +714,8 @@ pub fn deliver(
         existing.at = at;
         if !evidence.trim().is_empty() {
             existing.evidence = evidence.trim().to_string();
-            existing.evidence_store = evidence_store;
+            existing.evidence_store = seen.store.clone();
+            existing.evidence_seal = seen.seal.clone();
         }
         if !note.trim().is_empty() {
             existing.note = note.trim().to_string();
@@ -659,7 +724,7 @@ pub fn deliver(
             deliverable: existing.clone(),
             already_recorded: false,
             new_revision: true,
-            evidence_here,
+            seen,
         });
     }
     let id = format!("D{}", worker.deliverables.len() + 1);
@@ -669,7 +734,8 @@ pub fn deliver(
         sha256: sha256.clone(),
         bytes: meta.len() as i64,
         evidence: evidence.trim().to_string(),
-        evidence_store: evidence_store.clone(),
+        evidence_store: seen.store.clone(),
+        evidence_seal: seen.seal.clone(),
         execution,
         note: note.trim().to_string(),
         rest: Map::new(),
@@ -683,7 +749,8 @@ pub fn deliver(
         bytes: meta.len() as i64,
         task: task.trim().to_string(),
         evidence: evidence.trim().to_string(),
-        evidence_store,
+        evidence_store: seen.store.clone(),
+        evidence_seal: seen.seal.clone(),
         delivery,
         note: note.trim().to_string(),
         versions: vec![version],
@@ -694,7 +761,7 @@ pub fn deliver(
         deliverable,
         already_recorded: false,
         new_revision: false,
-        evidence_here,
+        seen,
     })
 }
 
@@ -799,6 +866,11 @@ pub struct Proof {
     /// The store the record names for that evidence; empty when it names none.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub store: String,
+    /// The seal the worker record carries over that evidence ([`crate::seal::carried_digest`]);
+    /// empty when it carries none. A record carried here is held to it: the record and its output
+    /// are the ones that were sealed, or the proof is refused.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub seal: String,
     /// One sentence for the person, saying which of the three this is and why.
     pub detail: String,
     /// Whether this is a problem for `harness worker check`: evidence that was recorded **in this
@@ -827,6 +899,7 @@ pub fn proofs_in(home: &Path, worker: &Worker) -> Vec<Proof> {
             &item.path,
             &item.evidence,
             &item.evidence_store,
+            &item.evidence_seal,
         ));
     }
     for step in &worker.executions {
@@ -841,11 +914,13 @@ pub fn proofs_in(home: &Path, worker: &Worker) -> Vec<Proof> {
             "",
             &step.evidence,
             &step.evidence_store,
+            &step.evidence_seal,
         ));
     }
     found
 }
 
+#[allow(clippy::too_many_arguments)]
 fn proof_of(
     home: &Path,
     mine: &str,
@@ -854,9 +929,11 @@ fn proof_of(
     path: &str,
     evidence: &str,
     store: &str,
+    seal: &str,
 ) -> Proof {
     let evidence = evidence.trim().to_string();
     let store = store.trim().to_string();
+    let seal = seal.trim().to_string();
     let proof = |state: &str, detail: String, problem: bool| Proof {
         kind: kind.to_string(),
         of: of.to_string(),
@@ -864,6 +941,7 @@ fn proof_of(
         evidence: evidence.clone(),
         state: state.to_string(),
         store: store.clone(),
+        seal: seal.clone(),
         detail,
         problem,
     };
@@ -874,12 +952,61 @@ fn proof_of(
             false,
         );
     }
-    if crate::evidence::locate_in_home(home, &evidence).is_some() {
-        return proof(
-            PROVED_HERE,
-            format!("evidence {evidence} is in this machine's store ({mine})"),
-            false,
-        );
+    if let Some(directory) = crate::evidence::locate_in_home(home, &evidence) {
+        let here = format!("evidence {evidence} is in this machine's store ({mine})");
+        // The record carries what the store that recorded it sealed over it. A record carried here
+        // is held to that: proof is checked, not merely found — and a record that is not the one
+        // the seal covered is refused, however well its id resolves.
+        if !seal.is_empty() {
+            return match crate::seal::carried_digest(&directory) {
+                Some(now) if now == seal => proof(
+                    PROVED_HERE,
+                    format!("{here} and is the record that was sealed ({seal}): unchanged since it was sealed"),
+                    false,
+                ),
+                Some(now) => proof(
+                    NOT_PROVED,
+                    format!(
+                        "{here} but is not the record that was sealed: the record says {seal} was \
+                         sealed over it, its files here come to {now}"
+                    ),
+                    true,
+                ),
+                None => proof(
+                    NOT_PROVED,
+                    format!(
+                        "{here} but is not the record that was sealed: its files cannot be read, so \
+                         {seal} cannot be held against anything"
+                    ),
+                    true,
+                ),
+            };
+        }
+        // No seal travelled with it — an older record, or one whose store never vouched for it.
+        // Then all this machine can say is what its own store's chain says now.
+        return match standing_of(&directory) {
+            Standing::Verified(_) => proof(
+                PROVED_HERE,
+                format!(
+                    "{here} and this store's chain vouches for it; the worker record carries no \
+                     seal of its own, so this is proof found here, not proof carried and checked"
+                ),
+                false,
+            ),
+            Standing::Unverified => proof(
+                PROVED_HERE,
+                format!(
+                    "{here}; no chain line covers it and the worker record carries no seal, so this \
+                     is proof found here, not proof carried and checked"
+                ),
+                false,
+            ),
+            Standing::Altered(wrong) => proof(
+                NOT_PROVED,
+                format!("{here} and is not what was recorded ({})", wrong.join("; ")),
+                true,
+            ),
+        };
     }
     if store.is_empty() {
         return proof(
@@ -901,11 +1028,21 @@ fn proof_of(
             true,
         );
     }
+    let carried = if seal.is_empty() {
+        "the record says where to look and carries no seal, so nothing says the record there was \
+         intact"
+            .to_string()
+    } else {
+        format!(
+            "the record carries what that store sealed over it ({seal}), verified when it was \
+             recorded there"
+        )
+    };
     proof(
         PROVED_ELSEWHERE,
         format!(
             "evidence {evidence} was recorded in store {store}, which this machine cannot read — \
-             the record says where to look; a machine names itself, so that is a claim, not proof"
+             {carried}; a machine names itself, so that is a claim, not proof"
         ),
         false,
     )
@@ -1339,21 +1476,21 @@ mod tests {
             &mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-here", "", moment,
         )
         .unwrap();
-        assert_eq!(found.evidence_here, Some(true));
+        assert_eq!(found.seen.here, Some(true));
         assert_eq!(found.execution.evidence_store, crate::evidence::store_id(&engineer));
         // The id is nowhere here: no store is recorded, because none was looked in and found.
         let absent = use_tool(
             &mut worker, &engineer, "codex", "0.177.4", "", "T-1", "S-2", "E-gone", "", moment,
         )
         .unwrap();
-        assert_eq!(absent.evidence_here, Some(false));
+        assert_eq!(absent.seen.here, Some(false));
         assert!(absent.execution.evidence_store.is_empty(), "a store is never claimed unseen");
         // No evidence named at all: nothing to say either way.
         let silent = use_tool(
             &mut worker, &engineer, "codex", "0.177.4", "", "T-1", "S-3", "", "", moment,
         )
         .unwrap();
-        assert_eq!(silent.evidence_here, None);
+        assert_eq!(silent.seen.here, None);
         assert!(silent.execution.evidence_store.is_empty());
         // The store id is the same before and after the store's directory exists, and two machine
         // homes are two stores.
@@ -1427,6 +1564,114 @@ mod tests {
         assert_eq!(older[0].state, NOT_PROVED);
         assert!(older[0].problem);
         assert!(older[0].detail.contains("does not say which store"), "{}", older[0].detail);
+    }
+
+    /// A directory copied as a move to another machine copies it: contents, not metadata.
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
+
+    /// One evidence record in a home's store, sealed the way `harness prove` seals it: a line of
+    /// digests in the store's chain. Returns the digest that chain sealed over it.
+    fn keep_sealed_evidence(home: &Path, project: &str, day: &str, id: &str) -> String {
+        keep_evidence(home, project, day, id);
+        let store = home.join("evidence").join(project);
+        let dir = store.join(day).join(id);
+        crate::seal::add(&store, id, "2026-12-21T10:00:00Z", &dir).unwrap();
+        crate::seal::carried_digest(&dir).expect("the digest the chain sealed")
+    }
+
+    /// ORG-02 H7: the record carries what the store sealed over the evidence, so proof read
+    /// somewhere else was checked and not merely found.
+    #[test]
+    fn what_the_store_sealed_over_the_evidence_is_carried_and_a_record_that_does_not_match_is_refused() {
+        let home = setup_home("worker-seal-", "harness-rd");
+        let engineer = home.engineer();
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        let file = root.join("retry.py");
+        fs::write(&file, "def retry(): return 1\n").unwrap();
+        let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
+        let mut worker = create("harness-rd", "", "", "").unwrap();
+        let sealed = keep_sealed_evidence(&engineer, "demo", "2026-12-21", "E-sealed");
+
+        // Recorded only from what harness checked itself: it read the record in that store and
+        // the store's chain vouched for it.
+        let step = use_tool(
+            &mut worker, &engineer, "claude", "2.1.353", "", "T-1", "S-1", "E-sealed", "", moment,
+        )
+        .unwrap();
+        assert_eq!(step.execution.evidence_seal, sealed, "the sealed digest is recorded with the step");
+        assert_eq!(step.seen.seal, sealed);
+        assert!(step.seen.altered.is_empty());
+        deliver(&mut worker, &engineer, &root, &file, "T-1", "E-sealed", "run-1:cand-1", "", moment).unwrap();
+        assert_eq!(worker.deliverables[0].evidence_seal, sealed);
+        assert_eq!(worker.deliverables[0].versions[0].evidence_seal, sealed);
+
+        // Here, and still the record that was sealed: proved here, and the line says it was
+        // checked, not merely found.
+        let proofs = proofs_in(&engineer, &worker);
+        assert_eq!(proofs[0].state, PROVED_HERE, "{}", proofs[0].detail);
+        assert_eq!(proofs[0].seal, sealed);
+        assert!(proofs[0].detail.contains("unchanged since it was sealed"), "{}", proofs[0].detail);
+
+        // Read where that store cannot be reached: proof elsewhere that was verified when it was
+        // carried — still not proof, and still not a problem.
+        let other = second_machine(&home);
+        let elsewhere = proofs_in(&other, &worker);
+        assert_eq!(elsewhere[0].state, PROVED_ELSEWHERE, "{}", elsewhere[0].detail);
+        assert!(elsewhere[0].detail.contains("verified when it was recorded"), "{}", elsewhere[0].detail);
+        assert!(!elsewhere[0].problem);
+
+        // Carried over and not the record that was sealed: refused — never proved here, and a
+        // problem. The id resolves; what it resolves to is not what the seal covered.
+        keep_evidence(&other, "demo", "2026-12-21", "E-sealed");
+        fs::write(
+            other.join("evidence/demo/2026-12-21/E-sealed/output.log"),
+            "this is not what ran\n",
+        )
+        .unwrap();
+        let broken = proofs_in(&other, &worker);
+        assert_eq!(broken[0].state, NOT_PROVED, "{}", broken[0].detail);
+        assert!(broken[0].problem, "{}", broken[0].detail);
+        assert!(broken[0].detail.contains("is not the record that was sealed"), "{}", broken[0].detail);
+
+        // The same record carried over whole (an rsync of the store, a task bundle): proved here
+        // again, and checked.
+        fs::remove_dir_all(other.join("evidence")).unwrap();
+        copy_tree(&engineer.join("evidence"), &other.join("evidence"));
+        let carried = proofs_in(&other, &worker);
+        assert_eq!(carried[0].state, PROVED_HERE, "{}", carried[0].detail);
+        assert!(carried[0].detail.contains("unchanged since it was sealed"), "{}", carried[0].detail);
+
+        // A record from before harness carried the seal still reads as before — found here, and
+        // the line says that is all it is.
+        let mut older = worker.clone();
+        older.deliverables[0].evidence_seal.clear();
+        let found = proofs_in(&other, &older);
+        assert_eq!(found[0].state, PROVED_HERE, "{}", found[0].detail);
+        assert!(!found[0].problem);
+        assert!(found[0].detail.contains("not proof carried and checked"), "{}", found[0].detail);
+
+        // And one whose own store says it was changed is not proved, seal recorded or not.
+        fs::write(
+            other.join("evidence/demo/2026-12-21/E-sealed/output.log"),
+            "rewritten again\n",
+        )
+        .unwrap();
+        let altered = proofs_in(&other, &older);
+        assert_eq!(altered[0].state, NOT_PROVED, "{}", altered[0].detail);
+        assert!(altered[0].problem);
+        assert!(altered[0].detail.contains("output.log was changed"), "{}", altered[0].detail);
     }
 
     #[test]

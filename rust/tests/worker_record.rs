@@ -208,6 +208,19 @@ fn copy_home_without_evidence(from: &Path, to: &Path) {
     }
 }
 
+/// The directory one evidence id is kept in, under a home's evidence store.
+fn find_evidence(store: &Path, id: &str) -> PathBuf {
+    for project in std::fs::read_dir(store).unwrap().flatten() {
+        for day in std::fs::read_dir(project.path()).unwrap().flatten() {
+            let candidate = day.path().join(id);
+            if candidate.is_dir() {
+                return candidate;
+            }
+        }
+    }
+    panic!("{id} is not in {}", store.display());
+}
+
 /// The evidence id `harness prove` printed.
 fn evidence_id(out: &str) -> String {
     let start = out.find("(E-").unwrap_or_else(|| panic!("an evidence id in: {out}")) + 1;
@@ -355,6 +368,29 @@ fn a_worker_continued_on_a_second_machine_keeps_its_work_and_says_where_the_proo
         vec!["proved_here", "not_proved", "proved_here", "proved_here"],
         "{out}"
     );
+    // H7: the proof carried over is checked, not merely found — the record carries the seal the
+    // first machine's store had over it, and the copy here is held to it.
+    let (code, out, err) = two.run(&["worker", "check"], &repo);
+    assert_eq!(code, 0, "{out}\n{err}");
+    assert!(out.contains("unchanged since it was sealed"), "{out}");
+    assert!(
+        out.contains("A seal is the store's own: it says the record is unchanged since it was sealed"),
+        "the limit is where the reader of the output is: {out}"
+    );
+    // And a carried record the seal does not cover is refused: the id resolves, the record is not
+    // the one that was sealed.
+    let kept = find_evidence(&two.engineer().join("evidence"), &proof);
+    std::fs::write(kept.join("output.log"), "this is not what ran\n").unwrap();
+    let (code, out, err) = two.run(&["worker", "check"], &repo);
+    assert_eq!(code, 2, "{out}\n{err}");
+    assert!(out.contains("is not the record that was sealed"), "{out}");
+    let (code, out, err) = two.run(&["worker", "check", "--json"], &repo);
+    assert_eq!(code, 2, "{err}");
+    let refused: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(refused["proof"][0]["state"], "not_proved", "{out}");
+    assert_eq!(refused["proof"][0]["problem"], true, "{out}");
+    std::fs::remove_dir_all(two.engineer().join("evidence")).unwrap();
+    copy_tree(&one.engineer().join("evidence"), &two.engineer().join("evidence"));
 
     // Nothing was written back to the first machine by any of it.
     let (code, out, err) = one.run(&["worker", "check", "--json"], &repo);

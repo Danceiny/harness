@@ -7,13 +7,17 @@
 | Status | **partial** |
 | Release | 0.5 |
 | Tracked by | [#316](https://github.com/Danceiny/harness/issues/316), [#236](https://github.com/Danceiny/harness/issues/236), [#189](https://github.com/Danceiny/harness/issues/189) |
-| Read against | `0e659e4` and the testbed first version, 2026-12-25 |
+| Read against | `ac33550` and the H8 completion branch, 2026-12-25 |
 
 **A project check can now state what it must run on as constraints over eleven dimensions, have each fact read
 by a command or by a provider speaking protocol version 1, refuse to run anywhere else, void a run during which
 what it read moved, run once per cell of a matrix, watch a window, and keep a task open while an effect is not
-undone. What is missing is every real bridge: no lane, config centre, device farm, supplier sandbox or push
-channel has been connected, so an OTA booking or an IM delivery is not yet checked end to end.**
+undone. It can claim a party of devices all or none, prepare and act on its environment and undo it all after the
+run, and a task reads what its checks need when it starts, so a gap only a person can close is asked about in the
+first minute. Providers are registered once for the organization; the k8s lane bridge reaches L3 against a real API
+server, and the compose bridge on a docker snapshot. It stays partial because what it checks is only as real as
+each company's bridges: no config centre, device farm, supplier sandbox or push channel has been connected, and no
+pod has rolled out under the k8s lane bridge, so an OTA booking or an IM delivery is not yet checked end to end.**
 This page is the plan for those two kinds of product. Each difficulty has a row, each row has the part of the
 environment that answers it, the system bridged for it, and how a pass proves it reached that target.
 
@@ -327,24 +331,19 @@ A provider states the level its conformance run reached, not the level it claims
 
 ### What is left
 
-1. **One path for `on` and `read`.** A project item with `env` or `provider` takes the new path; one with only
-   `on` and `read` still takes `command_on`. Done when `command_on` is gone and every existing test and golden
-   case passes unchanged.
-2. **The local compose bridge, and the k8s lane bridge on a real cluster.** The k8s lane bridge exists
-   (`harness testbed serve k8s-lane`): `bound = "task"` binds every repository of the workspace the task changed,
-   a lane at another commit, or a service the lane leaves to the baseline, stops the run, and a lane that is not
-   the task's fails `isolate`. It reaches L3 against a real API server with no nodes (see What was run). The compose
-   bridge exists too (`harness testbed serve compose`) and reaches L3 on a docker snapshot. Done when the k8s lane
-   bridge reaches L3 against a real lane, with pods that roll out, and the compose bridge against a real docker
-   daemon on a laptop.
-3. **Parties.** Claiming a set of resources all or nothing: claiming two of three devices unclaims both. Today
-   `harness testbed claim` claims one resource at a time.
-4. **Compensation driven by the item.** `act` and `compensate` exist as commands under authorization, and an open
-   effect holds the task; a check item does not yet act, and nothing compensates by itself on a failed run.
-5. **Resolve first.** `needs_human` drafts an ask when the item is evaluated; nothing evaluates the spec when the
-   task starts, so the first-minute target is not met yet.
-6. **The catalogue.** Providers are found in the repository and the engineer's home; registering them once for
-   the organization, through H1 and org packs, is not done.
+The six items of the first version are done: one path for `on` and `read` (`command_on` is gone, its tests
+unchanged), the compose bridge and the k8s lane bridge against a real API server, parties claimed all or none,
+checks that claim, prepare and act and undo it all after the run, resolving when the task starts, and providers
+registered once for the organization. What is left needs infrastructure and teams this repository does not have:
+
+1. **A cluster with nodes, and a docker daemon.** The k8s lane bridge has run against an API server with no
+   kubelet, so no pod has rolled out under it; the compose bridge has run on a docker snapshot only. Done when
+   `harness testbed conform` reaches L3 on a lane whose pods roll out (with `k8s-real.sh` pointed at a kind
+   cluster, or a company's own), and on a laptop's docker.
+2. **The company bridges.** Config centre, device farm, supplier sandbox and push channel are each company's own:
+   the [bridge guide](../bridge-guide.md) and its template are where they start. Done when one OTA team books
+   through a supplier sandbox and one IM team delivers to a claimed party of devices, each as a project check
+   that passes only on the environment it names.
 
 ## Evaluation
 
@@ -402,6 +401,20 @@ fake provider in `rust/tests/fixtures/testbed`, it shows that:
   reported. Its own tests show a stopped service read as not running, a write at a moved container version refused
   as a conflict, exactly one of eight concurrent claims winning with a token that only grows, compensate idempotent
   and done from another process, an undo over someone else's change refused, and protocol 2 refused.
+
+Added after the first version, run against the same fake provider and local commands only:
+
+- `on` and `read` take the spec's path: the tests of #236 pass unchanged, and a run on hardware A of an item that
+  wants B is not run, with how A was read;
+- through the real binary and the fake provider: a check that claims three devices while another task holds one
+  is not run and holds nothing; once all three are free it runs and gives all three back. A check that prepares
+  and acts waits for authorization of all three operations at once, then, after a run that fails, undoes both
+  and puts the value back; the next run asks again, since a yes is spent by the run it allowed;
+- `harness task new` reads what each check needs before any work: ready, a value that does not match with how it
+  was read, and `needs_human` from the provider, for which an ask is drafted once;
+- the organization's providers are found through `[org] tools` or `[org] providers`, and a repository's manifest
+  of the same name runs its own command under the organization's scenario;
+- changing an item's `claim`, `prepare` or `act` is a weakening of the contract.
 
 On 2026-12-25 the k8s lane bridge ran through `kubectl` against a real API server: kube-apiserver,
 kube-controller-manager (deployment and replicaset controllers) and kubectl v1.38.0, etcd v3.7.5, started on one

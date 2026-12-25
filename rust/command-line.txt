@@ -242,6 +242,7 @@ testbed discover
 testbed identify	--instance --key
 testbed ledger	--task -t
 testbed list	
+testbed resolve	--task -t
 testbed schema	
 testbed serve	--baseline --cluster --context --docker --kubectl --project-dir --snapshot
 testbed unclaim	--task -t

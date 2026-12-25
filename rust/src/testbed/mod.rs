@@ -1,0 +1,71 @@
+//! Verifiable environments (H8, #316): what a claim must run on, who provides it, and the proof that a
+//! run reached it.
+//!
+//! The kernel stays thin. It states what a check needs ([`spec`]), asks a provider (an executable
+//! speaking [`protocol`] v1, or the built-in local command) to identify the instance ([`provider`]),
+//! refuses to run where the fingerprint does not satisfy the spec, validates optimistically that
+//! nothing it read changed during the run ([`validate`]), and keeps claims and real effects on a
+//! per-task ledger that holds the task open until they are undone ([`ledger`]). Shared resources are
+//! never locked on this machine: other developers' machines would not see the lock. Isolation comes
+//! first; what is shared carries the resource's own version, and writes are conditional on it.
+pub mod ledger;
+pub mod protocol;
+pub mod provider;
+pub mod spec;
+pub mod validate;
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// The eleven dimensions an environment is described in. A fact's key starts with one of them and a
+/// dot (`code.search`, `route.lane`); a key without a known dimension belongs to `custom` — how the
+/// keys of `on` from before H8 (`hw`, `env`) keep working.
+pub const DIMENSIONS: [&str; 11] = [
+    "code", "route", "config", "data", "identity", "client", "ext", "net", "time", "traffic", "observe",
+];
+
+/// The dimension of a fact key: `code.search` → `code`; `hw` → `custom`.
+pub fn dimension_of(key: &str) -> &str {
+    match key.split_once('.') {
+        Some((head, _)) if DIMENSIONS.contains(&head) => DIMENSIONS.iter().find(|d| **d == head).copied().unwrap_or("custom"),
+        _ => "custom",
+    }
+}
+
+/// One value of the environment, as a provider read it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Fact {
+    pub value: String,
+    /// The provider that read it: `local` for the built-in local command, `declared` for a value
+    /// nobody read.
+    pub provider: String,
+    /// When it was read, UTC, RFC 3339.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub at: String,
+    /// The resource's own version of what was read (a k8s `resourceVersion`, an etcd revision, a
+    /// config centre's version, a Git object id). Empty when the system offers none: such a fact
+    /// cannot be validated optimistically, and the record says so.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    /// For the local provider, the command that printed it.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub read: String,
+}
+
+impl Fact {
+    pub fn is_read(&self) -> bool {
+        self.provider != "declared" && !self.provider.is_empty()
+    }
+}
+
+/// Every fact read for one instance, by key.
+pub type Fingerprint = BTreeMap<String, Fact>;
+
+/// What the task under way gives a spec to bind to: the commit of each repository it works in,
+/// `repository name → full commit`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TaskBinding {
+    pub heads: BTreeMap<String, String>,
+}

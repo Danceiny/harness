@@ -241,6 +241,12 @@ python3 experiments/rsi-005/loop.py list --state-dir "$HARNESS_HOME/state"
   （拿掉 `pilot`、补上完整 `wait` 后答 `owner_review`：等能省下什么仍然未知），
   **也没有解锁贵的那半**——挡它的是上面那两个上限，是计划问题不是钱的问题。便宜那半放得进今天。
 
+- **补记：上面那两个上限的“挡法”即将改变，数字不变。** `claude/rsi005-real-caps` 让轮次自己指定
+  比较用的工程师，并在解析计划前拒绝低于实测下界（0.1262944 USD / 313.5 s）的上限。合入后：
+  换真实工程师而不抬上限，**不再是白跑 12 次撞预算的运行，而是直接被拒、一分不花**；
+  抬上限的正确落点也从补模板变成**在轮次定义的 `compare.runner` 里写**。
+  上面的 0.05 USD / 60 s 与 1.52–18.70 USD 都不受影响。
+
 决定、证据与证伪条件：
 [`experiments/rsi-015/cases/rsi-005-three-rounds/README.md`](../rsi-015/cases/rsi-005-three-rounds/README.md)。
 **预留与花钱仍由负责人决定**：这次调度的结果是 `authorization_required`，一笔都没预留。

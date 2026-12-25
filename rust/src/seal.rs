@@ -92,9 +92,19 @@ fn file_digest(path: &Path) -> io::Result<String> {
     }
 }
 
+/// What a copy of a kept record takes with it wherever it goes: its `meta.json` and its
+/// `output.log`. A bundle carries these two and nothing else (`harness task export` does not carry
+/// artifacts), and `crate::evidence::bundled_present` compares an import against these two, so this
+/// is the part of a record that can be held to a digest in another store.
+const CARRIED: &[&str] = &["meta.json", "output.log"];
+
 /// The digests of a record's files: `meta.json`, `output.log` and everything under `artifacts/`. A link
 /// is digested as the place it names: what it points at is not part of the record.
 fn digests(directory: &Path) -> io::Result<BTreeMap<String, String>> {
+    digests_of(directory, &["meta.json", "output.log", "artifacts"])
+}
+
+fn digests_of(directory: &Path, names: &[&str]) -> io::Result<BTreeMap<String, String>> {
     fn walk(path: &Path, name: String, out: &mut BTreeMap<String, String>) -> io::Result<()> {
         let kind = match fs::symlink_metadata(path) {
             Ok(meta) => meta.file_type(),
@@ -116,8 +126,8 @@ fn digests(directory: &Path) -> io::Result<BTreeMap<String, String>> {
         Ok(())
     }
     let mut out = BTreeMap::new();
-    for name in ["meta.json", "output.log", "artifacts"] {
-        walk(&directory.join(name), name.to_string(), &mut out)?;
+    for name in names {
+        walk(&directory.join(name), (*name).to_string(), &mut out)?;
     }
     Ok(out)
 }
@@ -244,6 +254,19 @@ pub fn standing(meta: &Evidence) -> Standing {
 /// changed nor verified, so nothing may rest on it as if it were checked here.
 pub fn omitted(meta: &Evidence) -> bool {
     matches!(standing(meta), Standing::Omitted)
+}
+
+/// The seal a kept record carries when it travels: the digest over the two files a copy of it takes
+/// with it ([`CARRIED`]).
+///
+/// The seal of its line in the chain is not this, and cannot be: that seal covers the line before
+/// it, so it belongs to the store that wrote it, and a record imported into another store is sealed
+/// again there under a different one. This digest is the same in every store the record reaches, so
+/// it is what a carried record can be held to — the record and its output are the ones that were
+/// sealed, or they are not. Artifacts are outside it, because a bundle does not carry them; they
+/// are covered by the chain of a store that holds them ([`standing`]).
+pub fn carried_digest(directory: &Path) -> Option<String> {
+    digests_of(directory, CARRIED).ok().map(|files| digest_of(&files))
 }
 
 /// What changed in a record since it was made, as one phrase; None when nothing shows that it did.

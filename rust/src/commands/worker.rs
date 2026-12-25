@@ -157,12 +157,15 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
     if step.version == worker::UNKNOWN_VERSION {
         say("  version not given: recorded as \"unknown\" — pass --version so this step is traceable");
     }
-    match (outcome.evidence_here, step.evidence.as_str()) {
-        (Some(true), id) => say(&format!(
-            "  evidence {id} is in this machine's store ({}) — recorded with the step, so a check \
-             elsewhere can say where the proof is",
-            step.evidence_store
-        )),
+    match (outcome.seen.here, step.evidence.as_str()) {
+        (Some(true), id) => {
+            say(&format!(
+                "  evidence {id} is in this machine's store ({}) — recorded with the step, so a check \
+                 elsewhere can say where the proof is",
+                step.evidence_store
+            ));
+            say(&format!("  {}", carried_proof(&outcome.seen, id)));
+        }
         (Some(false), id) => say(&format!(
             "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
              later check cannot tell it from evidence that was never kept (`harness evidence list`)"
@@ -182,6 +185,30 @@ pub fn cmd_worker_use(args: &Args) -> Result<i32> {
         (None, _) => say(&format!("  authority baseline {}", step.authority)),
     }
     Ok(EXIT_OK)
+}
+
+/// What the record now carries about the state of that evidence, said where whoever recorded it
+/// can read it: what the store sealed over the run, nothing (an older store, no chain line), or
+/// that the kept run is not what was recorded.
+fn carried_proof(seen: &worker::Seen, id: &str) -> String {
+    if !seen.altered.is_empty() {
+        return format!(
+            "evidence {id} is not what was recorded ({}): recorded with no seal, so no check \
+             elsewhere will read it as proved — look at it with `harness evidence show {id}`",
+            seen.altered
+        );
+    }
+    if seen.seal.is_empty() {
+        return format!(
+            "no seal recorded with it: this store's chain says nothing about {id}, so a check \
+             elsewhere can say where the proof is, not that the record there is intact"
+        );
+    }
+    format!(
+        "seal {} recorded with it: what this store sealed over {id}, so a check elsewhere reads \
+         proof that was verified, not merely found",
+        seen.seal
+    )
 }
 
 /// Where `worker use` found the session it records.
@@ -261,19 +288,40 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
             item.delivery
         ));
     }
-    match (outcome.evidence_here, item.evidence.as_str()) {
-        (Some(true), id) => say(&format!(
-            "  evidence {id} is in this machine's store ({}) — the record says where the proof is",
-            item.evidence_store
-        )),
+    match (outcome.seen.here, item.evidence.as_str()) {
+        (Some(true), id) => {
+            say(&format!(
+                "  evidence {id} is in this machine's store ({}) — the record says where the proof is",
+                item.evidence_store
+            ));
+            say(&format!("  {}", carried_proof(&outcome.seen, id)));
+        }
         (Some(false), id) => say(&format!(
             "  evidence {id} is not in this machine's store: no store is recorded with it, so a \
              later check cannot tell it from evidence that was never kept"
         )),
         (None, _) => {}
     }
+    say(&workspace_line(item));
     say(&effective_line(&round, &item.delivery)?);
     Ok(EXIT_OK)
+}
+
+/// What the record now says about the workspace this file came from, said where whoever delivered
+/// it can read it: the mark harness took of that tree, or that it could take none.
+fn workspace_line(item: &worker::Deliverable) -> String {
+    if item.workspace.is_empty() || item.workspace.ends_with(worker::UNMARKED) {
+        return format!(
+            "  workspace {} is no checkout: recorded with no mark, so a check on another machine \
+             cannot tell it from another tree at the same path",
+            item.root
+        );
+    }
+    format!(
+        "  workspace {} recorded as {} — a check on another machine can say whether the tree there \
+         is this one",
+        item.root, item.workspace
+    )
 }
 
 /// Mark a delivery effective in the worker's round, once, and say what happened: the same key
@@ -493,6 +541,10 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
     for proof in proofs.iter().filter(|proof| proof.problem) {
         problems.push(format!("{} {} — {}", proof.kind, proof.of, proof.detail));
     }
+    // Where each deliverable's workspace stands: here, elsewhere, or a path of that name holding
+    // another tree. `check_in` already listed the last as a problem — a workspace elsewhere is
+    // none, and a deliverable there is not called missing.
+    let places = worker::workspaces_in(&record, &root);
     if args.flag("json") {
         let payload = util::object(vec![
             ("ok", Value::Bool(problems.is_empty())),
@@ -506,6 +558,10 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
             (
                 "proof",
                 serde_json::to_value(&proofs).map_err(|error| HarnessError::new(error.to_string()))?,
+            ),
+            (
+                "workspace",
+                serde_json::to_value(&places).map_err(|error| HarnessError::new(error.to_string()))?,
             ),
         ]);
         say(&auth::python_json(&payload, false, false, Some(2)));
@@ -525,8 +581,45 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
             say(&format!("- {problem}"));
         }
     }
+    say_workspaces(&places);
     say_proof(&home, &proofs);
     Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE })
+}
+
+/// Say where each deliverable's workspace stands, counted by state and then one line each. Every
+/// line is printed: a deliverable whose workspace is elsewhere must not pass for one checked here
+/// by going unmentioned.
+fn say_workspaces(places: &[worker::Workspace]) {
+    if places.is_empty() {
+        return;
+    }
+    let count = |state: &str| places.iter().filter(|place| place.state == state).count();
+    say(&format!(
+        "Workspace: {} here, {} elsewhere, {} another tree",
+        count(worker::WORKSPACE_HERE),
+        count(worker::WORKSPACE_ELSEWHERE),
+        count(worker::WORKSPACE_DIFFERS)
+    ));
+    for place in places {
+        say(&format!(
+            "  deliverable {} ({}) — {}: {}",
+            place.of,
+            place.path,
+            place.state.replace('_', " "),
+            place.detail
+        ));
+    }
+    // Only where a workspace read as here without being told apart: there the line means the path
+    // is here, nothing more. A workspace elsewhere has no tree to tell apart in the first place.
+    if places
+        .iter()
+        .any(|place| place.state == worker::WORKSPACE_HERE && !place.told_apart)
+    {
+        say(
+            "  A tree harness could not tell apart is recorded `unmarked`: there, the path being \
+             here is all the line says.",
+        );
+    }
 }
 
 /// Say where the proof of each deliverable and execution stands, counted by state and then one
@@ -555,6 +648,13 @@ fn say_proof(home: &Path, proofs: &[worker::Proof]) {
             proof.state.replace('_', " "),
             proof.detail
         ));
+    }
+    // The limit of a seal, where whoever reads the states reads it too — not only in the docs.
+    if proofs.iter().any(|proof| !proof.seal.is_empty()) {
+        say(
+            "  A seal is the store's own: it says the record is unchanged since it was sealed, not \
+             that what it recorded was true when it was written.",
+        );
     }
 }
 
@@ -910,6 +1010,19 @@ mod tests {
         assert!(out.contains("not marked effective: this worker names no round"), "{out}");
     }
 
+    /// A git repository whose first commit is `message`, so two of them are two repositories.
+    fn repo_named(path: &Path, message: &str) {
+        fs::create_dir_all(path).unwrap();
+        crate::testutil::git(path, &["git", "init", "-q", "-b", "main"]);
+        crate::testutil::git(
+            path,
+            &[
+                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                "commit", "-q", "--allow-empty", "-m", message,
+            ],
+        );
+    }
+
     /// One evidence record in this home's store, as `harness prove` keeps it.
     fn keep_evidence(home: &Path, id: &str) {
         let dir = home.join("evidence/demo/2026-12-21").join(id);
@@ -1001,6 +1114,135 @@ mod tests {
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
         assert!(out.contains("deliverable D1 — evidence E-20261221-aaaaaa was recorded in this machine's own store"), "{out}");
         assert!(out.contains("0 proved here, 0 proved elsewhere, 3 not proved"), "{out}");
+    }
+
+    /// ORG-02 H6: `worker check` tells a workspace that is here from one somewhere else from a
+    /// path of that name holding another tree — and never calls any of them a missing file.
+    #[test]
+    fn worker_check_tells_the_workspace_here_from_elsewhere_from_another_tree_at_that_path() {
+        let home = scratch_home("cmd-worker-workspace-");
+        let root = home.dir.path().join("repo");
+        repo_named(&root, "first project");
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let file = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        let recorded = crate::worker::workspace_id(&root);
+        assert!(out.contains(&format!("workspace {root_text} recorded as {recorded}")), "{out}");
+
+        // Where it was recorded: here, and said as the tree it came from.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Workspace: 1 here, 0 elsewhere, 0 another tree"), "{out}");
+        assert!(out.contains("workspace here: ") && out.contains("is the tree the deliverable came from"), "{out}");
+
+        // The workspace is not on this machine: exit 0, and nothing is called missing.
+        let away = home.dir.path().join("repo-away");
+        fs::rename(&root, &away).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("Workspace: 0 here, 1 elsewhere, 0 another tree"), "{out}");
+        assert!(out.contains("its workspace is elsewhere"), "{out}");
+        assert!(!out.contains("is missing at"), "a workspace left behind is not a missing file: {out}");
+
+        // A path of that name is here and is another tree, holding the same file with the same
+        // bytes. Before this, that read as the deliverable verified; it is a problem now.
+        repo_named(&root, "a different project");
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "a different tree is not this deliverable: {out}");
+        assert!(out.contains("Workspace: 0 here, 0 elsewhere, 1 another tree"), "{out}");
+        assert!(out.contains("is not the workspace the deliverable came from"), "{out}");
+        assert!(!out.contains("changed on disk"), "nothing changed — the tree is another one: {out}");
+
+        // --json carries the three states, so a gate can require the workspace here.
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        let places = value["workspace"].as_array().unwrap();
+        assert_eq!(places.len(), 1, "{out}");
+        assert_eq!(places[0]["of"], "D1");
+        assert_eq!(places[0]["state"], "workspace_differs");
+        assert_eq!(places[0]["recorded"], recorded);
+        assert_eq!(places[0]["found"], crate::worker::workspace_id(&root));
+        assert_eq!(places[0]["problem"], true);
+        assert_eq!(places[0]["told_apart"], true);
+    }
+
+    /// ORG-02 H7: `worker check` says whether proof was verified when it was carried, and refuses
+    /// a carried record that is not the one the seal covers.
+    #[test]
+    fn worker_check_says_carried_proof_was_verified_and_refuses_a_record_the_seal_does_not_cover() {
+        let home = scratch_home("cmd-worker-seal-");
+        let root = home.dir.path().join("repo");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
+        assert_eq!(code, 0, "{err}");
+        let id = "E-20261221-sealed";
+        keep_evidence(&home.engineer(), id);
+        let store = home.engineer().join("evidence/demo");
+        let record = store.join("2026-12-21").join(id);
+        crate::seal::add(&store, id, "2026-12-21T10:00:00Z", &record).unwrap();
+        let seal = crate::seal::carried_digest(&record).expect("the seal it carries");
+
+        // Recorded with the step and the delivery, and said where whoever records it reads it.
+        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353", "--evidence", id]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+        assert!(out.contains("verified, not merely found"), "{out}");
+        let file = root.join("retry.py").to_string_lossy().into_owned();
+        let (code, out, err) = cli(&[
+            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--evidence", id, "--root", &root_text,
+        ]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+
+        // Here and unchanged: proved here, said as checked — and the limit of a seal is printed
+        // where the states are, not only in the docs.
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("2 proved here, 0 proved elsewhere, 0 not proved"), "{out}");
+        assert!(out.contains("unchanged since it was sealed"), "{out}");
+        assert!(
+            out.contains("A seal is the store's own: it says the record is unchanged since it was sealed, not that what it recorded was true when it was written."),
+            "{out}"
+        );
+
+        // The record carried to a store that does not hold the evidence: proof elsewhere that was
+        // verified when it was recorded. Still not an error, and still not proof.
+        let elsewhere = "desk-2:default:0123abcd";
+        let mut saved = worker::load().unwrap().unwrap();
+        saved.deliverables[0].evidence_store = elsewhere.to_string();
+        saved.executions[0].evidence_store = elsewhere.to_string();
+        worker::save_in(&home.engineer(), &saved).unwrap();
+        fs::rename(&record, home.dir.path().join("carried")).unwrap();
+        let (code, out, err) = cli(&["worker", "check"]);
+        assert_eq!(code, 0, "{out}\n{err}");
+        assert!(out.contains("0 proved here, 2 proved elsewhere, 0 not proved"), "{out}");
+        assert!(out.contains(&format!("sealed over it ({seal}), verified when it was recorded there")), "{out}");
+
+        // Carried back as something else: the id resolves, the record is not the one that was
+        // sealed. Refused — not proved, exit 2, and the seal both ways in the line.
+        fs::rename(home.dir.path().join("carried"), &record).unwrap();
+        fs::write(record.join("output.log"), "this is not what ran\n").unwrap();
+        let (code, out, _err) = cli(&["worker", "check"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{out}");
+        assert!(out.contains("0 proved here, 0 proved elsewhere, 2 not proved"), "{out}");
+        assert!(out.contains("is not the record that was sealed"), "{out}");
+        assert!(out.contains(&format!("the record says {seal} was sealed over it")), "{out}");
+        let (code, out, err) = cli(&["worker", "check", "--json"]);
+        assert_eq!(code, EXIT_NOT_DONE, "{err}");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["proof"][0]["state"], "not_proved", "{out}");
+        assert_eq!(value["proof"][0]["seal"], seal, "{out}");
+        assert_eq!(value["proof"][0]["problem"], true, "{out}");
     }
 
     #[test]

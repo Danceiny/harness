@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Parallel delivery, measured on this repository (Refs #9 #14).** Thirteen deliveries from two rounds of
+
 - **An adoption verdict now says which kind of evidence store held it up (Refs #19 #21).** The gate that came with
 
 - **Scenario rule packs: SaaS, China cloud, customer on-site and hardware (Refs #233).** Four readable TOML packs of ordinary `[[auth.rule]]` entries ship in the binary (`rust/data/packs/`), 26 rules in all, each with a documentation note and at least one ask and one allow sample (`samples.json`): `saas` (Vercel, Wrangler, Supabase, Stripe live, Netlify, Firebase, Fly, Heroku), `cn-cloud` (`aliyun` deletes/stops, `odpscmd` destructive SQL, `ossutil rm/rb`, `lark-cli im`), `on-site` (`scp`/`rsync` of data files to another host, `psql`/`mysql`/`sqlcmd` destructive SQL that is not localhost) and `hardware` (`espefuse.py burn_efuse`, `esptool.py erase_flash`, `fastboot flashing lock|unlock`, `nrfjprog --eraseall`, AWS IoT jobs and registry deletes). Irreversible hardware actions are red lines (`level = "red"` in `data-loss`): always ask, need a plan, take no standing grant, refuse `always`. `harness init` and `harness doctor` recommend a pack from the repository's files and dependencies and enable nothing; the human applies it with `harness auth packs apply <name>` (an agent session is refused, exit 4), and `harness auth packs list|show` read. Offline replay in `experiments/scn-02/` runs 159 samples through the real binary: 47 ask, 55 allow, 57 dev/read-only with 0 false blocks (→ [scenario rule packs](docs/auth-packs.md)).

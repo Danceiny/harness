@@ -41,6 +41,10 @@
 - `harness growth --days` 给特别大的数不再崩溃。
 - 已结束的 lane 有时会多留一小时工作目录，或让 `harness lane drop` 被拒绝，原因是它自己的进程还站在里面。
 
+### Fixed
+
+- **`harness handoff --check` 拒绝任何绝对路径的链接目标，以及任何跳出工作区的链接（#269）。** 以 `/` 开头的 Markdown 链接目标不管根目录是哪个都拒绝；相对目标先按任务根目录解析、跟随 `../` 和符号链接再判断，所以 `/data/shared/x.txt` 和指向 `../outside.md` 的链接不再通过。正文的根目录名单加长，新增 `/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享，而 `/api/orders` 这类路由仍然通过（→ [概念](docs/concepts.zh-CN.md#交接)，[A7](docs/requirements/A7-portable-references.zh-CN.md)）。
+
 ## [0.2.9] - 2026-12-25
 
 ### Added

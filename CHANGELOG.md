@@ -109,6 +109,15 @@ All notable changes to this project are recorded here. The format follows
 - A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
   standing in it.
 
+### Fixed
+
+- **`harness handoff --check` refuses every absolute link target and every link that leaves the workspace (#269).** A
+  Markdown link target that starts with `/` is refused whatever the root is, and a relative target is resolved from
+  the task root through `../` and symlinks before it is accepted, so `/data/shared/x.txt` and a link to
+  `../outside.md` no longer pass. Plain text refuses a longer list of roots — `/data`, `/srv`, `/etc`, `/usr`, `/workspace` and
+  network shares — while a route such as `/api/orders` still passes (→ [concepts](docs/concepts.md#handoff),
+  [A7](docs/requirements/A7-portable-references.md)).
+
 ## [0.2.9] - 2026-12-25
 
 ### Added

@@ -32,9 +32,11 @@ The least checks belong to the risk class in [M2](M2-verification-depth.md#targe
 - When that wait ends, the command returns with the request still pending. Nobody is told, and no later hook looks at its age.
 - `presence` says whether the human wrote in the last 15 minutes, in the last 2 hours, or neither. It decides whether
   the agent tool may show its own permission prompt. It does not change the wait.
-- `mode_wall_budget` holds a second table, 1, 4 and 24 hours of work, for the score of `harness economics score`. It reads
-  the mode from the time left but compares it with the time since the task was created. A task of three days scored
-  `clock=FAIL` in its last half hour, although it was still on time.
+- `mode_wall_budget` holds a second table, 1, 4 and 24 hours of work, for the score of `harness economics score`. It now
+  reads the mode from the whole span the task was planned for, `deadline − started`, and a task that ran past its deadline
+  fails on that alone; both are measured at the task's close, so a closed task's score is settled. It used to read the mode
+  from the time *left* and compare it with the time since the task was created, so a task of three days scored `clock=FAIL`
+  in its last half hour although it was still on time (#271). The table itself is still a second table — see *What is left*.
 
 ### Target
 
@@ -90,7 +92,7 @@ One table, in one place, read by every part that needs a limit. A project may ch
 ### What is left
 
 1. One table with the project's changes, used by the clock, the hooks and the score. Done when the number in each text comes
-   from it, and a task that closed on time scores as on time.
+   from it. A task that closed on time now scores as on time (#271), but off a second table the project cannot change.
 2. The end of a wait, with presence. Done when cases 2 to 4 pass with a fixed clock.
 3. The limit on further checks, after the risk class of M2 (#185).
 

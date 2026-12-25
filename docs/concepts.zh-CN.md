@@ -264,7 +264,7 @@ harness handoff --check    # is it portable?
 两条规则让它跨会话、模型、Agent 工具和机器工作：
 
 1. **它和任务记录一起留在工程师主目录，以任务包形式迁移。** `harness task export` / `harness task import` 把任务、交接及其引用的证据移到另一台机器或另一位工程师；不会向仓库提交任何东西（`harness sync` 会说明）。
-2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录和无法解析的链接。
+2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录、任何以 `/` 开头的链接目标，以及经 `../` 或符号链接解析到工作区外的链接。正文里的接口路由（例如 `/api/orders`）不是文件，可以通过；正文路径检查的根目录名单为 `/Users`、`/home`、`/root`、`/private`、`/var/folders`、`/tmp`、`/opt`、`/mnt`、`/Volumes`、`/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享。
 
 被压缩或恢复的会话会被要求：以交接为准，而不是以自己的记忆为准。
 

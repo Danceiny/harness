@@ -12,6 +12,10 @@
 - **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 - **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
 
+### Fixed
+
+- **`harness handoff --check` 拒绝任何绝对路径的链接目标，以及任何跳出工作区的链接（#269）。** 以 `/` 开头的 Markdown 链接目标不管根目录是哪个都拒绝；相对目标先按任务根目录解析、跟随 `../` 和符号链接再判断，所以 `/data/shared/x.txt` 和指向 `../outside.md` 的链接不再通过。正文的根目录名单加长，新增 `/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享，而 `/api/orders` 这类路由仍然通过（→ [概念](docs/concepts.zh-CN.md#交接)，[A7](docs/requirements/A7-portable-references.zh-CN.md)）。
+
 ## [0.2.9] - 2026-12-25
 
 ### Added

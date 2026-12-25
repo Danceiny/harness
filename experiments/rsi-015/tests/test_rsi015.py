@@ -1446,6 +1446,122 @@ class RealBinaryTest(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class RealCaseTest(unittest.TestCase):
+    """The real pending case under `cases/`: #22's next spend, put through the policy as it stands.
+
+    Not a fixture of the policy: the facts come from the frozen RSI-002 round-1 report and the
+    decision comes from the real binary's `evolve queue --timing` and the real ledger.
+    """
+
+    CASE = ROOT / "cases" / "rsi-002-round-2"
+
+    def test_the_case_mapping_and_its_timing_file_declare_the_same_one_real_case(self):
+        mapping = load(self.CASE / "mapping.json")
+        timing = load(self.CASE / "timing.json")
+        protocol = load(self.CASE / "protocol.json")
+        self.assertEqual(policy.validate_mapping(mapping), [])
+        self.assertEqual(protocol["kind"], "real")
+        self.assertEqual(len(mapping["candidates"]), 1)
+        candidate = mapping["candidates"][0]
+        self.assertEqual(policy.explicit_case_ids(timing), {candidate["queue_id"]})
+        self.assertEqual(candidate["timing_case_id"], candidate["queue_id"])
+        self.assertEqual(candidate["authorization"]["status"], "required")
+        # The patch the candidate would apply is in the tree and touches only the declared path.
+        patch = (REPO / candidate["plan"]["patch"]).read_text(encoding="utf-8")
+        for path in candidate["plan"]["allowed_paths"]:
+            self.assertIn(path, patch)
+        self.assertIn('"budget_usd": 2.5,', patch)
+        self.assertIn('"runs": 3,', patch)
+
+    def test_the_real_case_decides_pilot_and_reserves_nothing(self):
+        if not os.path.isfile(BINARY) or not os.access(BINARY, os.X_OK):
+            self.skipTest("harness binary not built at %s" % BINARY)
+        tmp = Path(tempfile.mkdtemp(prefix="rsi015-case-test-"))
+        try:
+            proc = subprocess.run(
+                [sys.executable, str(ROOT / "case.py"), "--case", str(self.CASE),
+                 "--out", str(tmp / "out"), "--binary", BINARY],
+                capture_output=True, text=True, cwd=str(REPO))
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            self.assertIn("rsi015-case-ok", proc.stdout)
+            result = load(tmp / "out" / "decision.json")
+            # The four-way answer comes from the product, not from the case file.
+            self.assertEqual(result["timing_decision"]["decision"], "pilot")
+            self.assertEqual(result["table_decision"]["zh"], "先试")
+            self.assertEqual(result["timing_decision"]["authorization"], "required")
+            self.assertIsNone(result["timing_decision"]["latest_start"])
+            # Nothing is reserved or dispatched, and two gates say so independently.
+            self.assertEqual(result["policy_outcome"], "authorization_required")
+            self.assertEqual(result["reserved_or_dispatched"], 0)
+            self.assertTrue(result["decision"]["checks"]["budget"]["caps_absent"])
+            self.assertEqual(result["decision"]["checks"]["budget"]["reconcile_error"], "")
+            self.assertEqual(result["reconcile"]["calls"], [])
+            self.assertIsNone(result["decision"]["selected"])
+            # The live queue really is empty: the candidate is the standalone external:* study.
+            self.assertEqual(result["live_queue"]["ranked"], [])
+            row = result["decision"]["evaluated"][0]
+            self.assertEqual(row["slot"], "external")
+            self.assertEqual(row["reason"], "authorization_required")
+            # The shipped decision is the one a fresh run produces.
+            shipped = ROOT / "results" / "cases" / self.CASE.name / "decision.json"
+            if shipped.is_file():
+                self.assertEqual(load(shipped), result)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_the_case_evidence_is_the_frozen_reports_own_arithmetic(self):
+        protocol = load(self.CASE / "protocol.json")
+        report = load(REPO / protocol["frozen_report"])
+        sys.path.insert(0, str(ROOT))
+        import case as case_module  # noqa: E402
+
+        evidence = case_module.evidence_from_frozen_report(report, protocol)
+        # Clause a: the degraded arm stopped on the budget, not the clock, so a timeout needs a
+        # budget above the worst observed burn rate over the whole 600 s.
+        clause_a = evidence["clause_a_timeout"]
+        self.assertEqual([row["timed_out"] for row in clause_a["runs"]], [False, False])
+        self.assertEqual(clause_a["budget_needed_for_timeout_usd"], 2.3802)
+        self.assertEqual(clause_a["margin_at_proposed_budget"], 1.05)
+        self.assertEqual(clause_a["verdict"], "reachable but under-specified")
+        # Clause b: the band is a sample range, so more runs per arm cannot narrow it.
+        clause_b = evidence["clause_b_noise_band"]
+        self.assertEqual(clause_b["aa_band_usd"], {"min": 0.1263, "max": 1.3841, "width": 1.2578})
+        self.assertEqual(clause_b["band_must_fall_below_usd"], 0.554)
+        self.assertEqual(clause_b["required_shrink_ratio"], 0.4405)
+        self.assertEqual(clause_b["verdict"], "unreachable by adding runs")
+        # Cost: the raised budget makes the degraded arm spend more than the quote assumed.
+        cost = evidence["cost"]
+        self.assertEqual(cost["full_rerun_usd_by_runs_per_arm"], {"3": 8.84, "5": 14.73})
+        self.assertEqual(cost["only_degraded_probe_usd"], 5.49)
+        self.assertGreater(cost["full_rerun_usd_by_runs_per_arm"]["3"], protocol["quoted_cost_usd"][0])
+        self.assertGreater(cost["full_rerun_usd_by_runs_per_arm"]["5"], protocol["quoted_cost_usd"][1])
+
+    def test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy(self):
+        """The gap the real case found: the deciding check costs 0 and the policy cannot run it.
+
+        `pilot` is the table's "先试", and here the check that settles the case is an offline
+        recomputation: 0 tokens, 0 micro-USD. The mapping schema wants `plan.reserve_tokens >= 1`
+        and `budget_check` wants `pilot.max_tokens >= 1`, so the cheapest decision-changing action
+        in the table is refused rather than taken. Reported, not worked around.
+        """
+        free = {"question": "recompute the frozen report", "max_tokens": 0, "max_cost_micro": 0,
+                "stop_if": "the parameters cannot produce the outcome"}
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=free)
+        self.assertFalse(ok)
+        self.assertEqual(why, "pilot_invalid")
+        self.assertIn("positive integer max_tokens", detail)
+        # Even one token is not free: the built-in table prices it above a zero cost ceiling.
+        priced = dict(free, max_tokens=1)
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=priced)
+        self.assertFalse(ok)
+        self.assertEqual(why, "budget_insufficient")
+        self.assertIn("exceeds the pilot cap 0 micro-USD", detail)
+        # A mapping cannot declare the free pilot either: the schema requires a positive cap.
+        mapping = load(self.CASE / "mapping.json")
+        mapping["candidates"][0]["plan"]["reserve_tokens"] = 0
+        self.assertTrue(any("reserve_tokens" in gap for gap in policy.validate_mapping(mapping)))
+
+
 def main():
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])

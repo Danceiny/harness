@@ -1,0 +1,220 @@
+{
+  "schema": "harness.rsi015.case.result/v1",
+  "case_id": "rsi-002-round-2",
+  "kind": "real",
+  "at": "2026-12-25T00:00:00Z",
+  "issue": "#90 (the scheduling), #22 (the budget this decision comes before), #20 (the experiment being re-run)",
+  "live_queue": {
+    "ranked": [],
+    "exploration": [],
+    "reopened": []
+  },
+  "timing_decision": {
+    "id": "external:rsi-002-round-2",
+    "decision": "pilot",
+    "reason": "a bounded check could change the decision",
+    "next": "Ask the owner before acting. Proposed step: Can the parameters this hypothesis names (3-5 runs per arm, 2.50 USD budget, 600 s timeout) produce either of the two outcomes it claims, given the frozen round-1 per-run cost and wall time? Limit: 0 tokens, 0 micro-USD. Stop if: The recomputation shows the named parameters cannot produce an outcome: stop that clause and re-specify before any budget is reserved.",
+    "authorization": "required",
+    "signal": "none",
+    "latest_start": null
+  },
+  "table_decision": {
+    "zh": "先试",
+    "en": "pilot",
+    "from": "harness evolve queue --timing (rust/src/evolve/timing.rs), the real binary"
+  },
+  "policy_outcome": "authorization_required",
+  "policy_detail": "authorization required before reserving or dispatching",
+  "reserved_or_dispatched": 0,
+  "decision": {
+    "schema": "harness.rsi015.decision/v1",
+    "at": "2026-12-25T00:00:00Z",
+    "policy": "on",
+    "outcome": "authorization_required",
+    "selected": null,
+    "skipped": [
+      {
+        "candidate_id": "cand_rsi002_round2",
+        "queue_id": "external:rsi-002-round-2",
+        "timing_case_id": "external:rsi-002-round-2",
+        "slot": "external",
+        "eligibility": "skipped",
+        "decision": "pilot",
+        "reason": "authorization_required",
+        "detail": "authorization is required; ask the owner before reserving or dispatching",
+        "timing_reason": "a bounded check could change the decision",
+        "timing_next": "Ask the owner before acting. Proposed step: Can the parameters this hypothesis names (3-5 runs per arm, 2.50 USD budget, 600 s timeout) produce either of the two outcomes it claims, given the frozen round-1 per-run cost and wall time? Limit: 0 tokens, 0 micro-USD. Stop if: The recomputation shows the named parameters cannot produce an outcome: stop that clause and re-specify before any budget is reserved.",
+        "timing_authorization": "required",
+        "timing_signal": "none",
+        "authorization": "required"
+      }
+    ],
+    "evaluated": [
+      {
+        "candidate_id": "cand_rsi002_round2",
+        "queue_id": "external:rsi-002-round-2",
+        "timing_case_id": "external:rsi-002-round-2",
+        "slot": "external",
+        "eligibility": "skipped",
+        "decision": "pilot",
+        "reason": "authorization_required",
+        "detail": "authorization is required; ask the owner before reserving or dispatching",
+        "timing_reason": "a bounded check could change the decision",
+        "timing_next": "Ask the owner before acting. Proposed step: Can the parameters this hypothesis names (3-5 runs per arm, 2.50 USD budget, 600 s timeout) produce either of the two outcomes it claims, given the frozen round-1 per-run cost and wall time? Limit: 0 tokens, 0 micro-USD. Stop if: The recomputation shows the named parameters cannot produce an outcome: stop that clause and re-specify before any budget is reserved.",
+        "timing_authorization": "required",
+        "timing_signal": "none",
+        "authorization": "required"
+      }
+    ],
+    "next_review": null,
+    "events_applied": [],
+    "checks": {
+      "pause": {
+        "paused": false
+      },
+      "parent": {
+        "parent": "rsi-002-round-1",
+        "match": true,
+        "parent_next_hypothesis": "At 3-5 runs per arm with the runner budget raised to 2.50 USD and the 600 s wall timeout kept, the degraded arm produces at least one timed_out and known-fix's cost difference leaves the A/A noise band."
+      },
+      "budget": {
+        "caps_absent": true,
+        "reconcile_error": "",
+        "token_cap": null,
+        "cost_ceiling_micro": null,
+        "capped": false,
+        "committed_tokens": 0,
+        "committed_cost_micro": 0
+      },
+      "mapping_gaps": [],
+      "timing_error": "",
+      "timing_cases_declared": [
+        "external:rsi-002-round-2"
+      ]
+    },
+    "warnings": [],
+    "detail": "authorization required before reserving or dispatching"
+  },
+  "reconcile": {
+    "round": "econ-rsi002-round-2",
+    "capped": false,
+    "token_cap": null,
+    "cost_ceiling_micro": null,
+    "committed_tokens": 0,
+    "committed_cost_micro": 0,
+    "held_tokens": 0,
+    "held_cost_micro": 0,
+    "reserved_calls": 0,
+    "settled_calls": 0,
+    "effective_deliveries": 0,
+    "sessions": [
+      {
+        "session": "rsi",
+        "token_cap": null,
+        "cost_ceiling_micro": null,
+        "committed_tokens": 0,
+        "committed_cost_micro": 0
+      },
+      {
+        "session": "seller",
+        "token_cap": null,
+        "cost_ceiling_micro": null,
+        "committed_tokens": 0,
+        "committed_cost_micro": 0
+      },
+      {
+        "session": "org",
+        "token_cap": null,
+        "cost_ceiling_micro": null,
+        "committed_tokens": 0,
+        "committed_cost_micro": 0
+      }
+    ],
+    "calls": []
+  },
+  "policy_limits": {
+    "note": "policy.budget_check called directly on real ledger output, to show what the authorization gate returns before the policy ever reaches",
+    "pilot_as_the_binary_reports_it": {
+      "question": "Can the parameters this hypothesis names (3-5 runs per arm, 2.50 USD budget, 600 s timeout) produce either of the two outcomes it claims, given the frozen round-1 per-run cost and wall time?",
+      "max_tokens": 0,
+      "max_cost_micro": 0,
+      "stop_if": "The recomputation shows the named parameters cannot produce an outcome: stop that clause and re-specify before any budget is reserved."
+    },
+    "against_the_real_uncapped_round": {
+      "ok": false,
+      "reason": "offline_only",
+      "detail": "round has no absolute token and cost cap: replay-only, never dispatch a paid task"
+    },
+    "against_a_capped_round_of_the_same_shape": {
+      "ok": false,
+      "reason": "pilot_invalid",
+      "detail": "pilot needs a positive integer max_tokens"
+    },
+    "finding": "the zero-cost offline pilot this case needs cannot be expressed: harness.rsi015.policy/v1 requires plan.reserve_tokens >= 1 and budget_check requires pilot.max_tokens >= 1, so a pilot that spends nothing is refused as pilot_invalid even on a capped round. A gap in the policy, not missing evidence."
+  },
+  "evidence": {
+    "source": "experiments/rsi-002/results/report.json",
+    "source_plan_sha256": "c320a2b195077cce589b0e06f96106f6ffada47992c4cfea88f053acceb9e02a",
+    "method": "offline arithmetic over the frozen round-1 report; no model call, no spend",
+    "clause_a_timeout": {
+      "claim": "at a raised budget the degraded arm produces at least one timed_out",
+      "wall_timeout_s": 600.0,
+      "runs": [
+        {
+          "run": 1,
+          "cost_usd": 1.5584,
+          "wall_s": 392.8,
+          "timed_out": false,
+          "burn_usd_per_s": 0.003967,
+          "budget_needed_for_timeout_usd": 2.3802
+        },
+        {
+          "run": 2,
+          "cost_usd": 1.5012,
+          "wall_s": 563.4,
+          "timed_out": false,
+          "burn_usd_per_s": 0.002665,
+          "budget_needed_for_timeout_usd": 1.5987
+        }
+      ],
+      "budget_needed_for_timeout_usd": 2.3802,
+      "proposed_budget_usd": 2.5,
+      "margin_at_proposed_budget": 1.05,
+      "verdict": "reachable but under-specified",
+      "detail": "the worst observed burn is 0.003967 USD/s, so a run needs 2.3802 USD to stay alive to the 600 s timeout; the proposed 2.50 USD leaves 5.0% margin on a two-run estimate of the burn rate, and a run 5.0% hotter hits the budget again and reports timed_out 0"
+    },
+    "clause_b_noise_band": {
+      "claim": "more runs per arm move known-fix's cost difference out of the A/A noise band",
+      "estimator": "rust/src/rsi_compare.rs: the band is range_of() over the A/A arm's runs (max - min) and within-noise compares |delta of the means| with that width",
+      "aa_band_usd": {
+        "min": 0.1263,
+        "max": 1.3841,
+        "width": 1.2578
+      },
+      "known_fix_delta_usd": -0.554,
+      "band_must_fall_below_usd": 0.554,
+      "required_shrink_ratio": 0.4405,
+      "verdict": "unreachable by adding runs",
+      "detail": "the band is a sample range, which does not shrink as runs are added to the arm and whose expectation rises with the number of runs; clause b needs the band to fall from 1.2578 to below 0.5540 USD (44.0% of its observed width), which more runs per arm cannot do. Only a different estimator (a confidence interval of the difference of the means, say) or a less variable baseline can move it, and the runner exposes no seed or temperature."
+    },
+    "cost": {
+      "quoted_usd": [
+        7.5,
+        12.5
+      ],
+      "arm_mean_cost_usd_round1": {
+        "baseline": 0.7552,
+        "candidate": 0.2012,
+        "degraded": 1.5298
+      },
+      "degraded_mean_cost_at_proposed_budget_usd": 1.9894,
+      "full_rerun_usd_by_runs_per_arm": {
+        "3": 8.84,
+        "5": 14.73
+      },
+      "only_degraded_probe_usd": 5.49,
+      "tokens_per_usd_round1": 1463090,
+      "detail": "the quoted [7.5, 12.5] USD prices the re-run at round 1's per-run cost, but round 1's degraded runs were cut short by the 1.50 USD budget; at 2.50 USD they run to the timeout instead, so the same parameters cost 8.84-14.73 USD, above the quote. Clause a alone needs no A/A estimate: `rsi compare --only degraded` keeps baseline and degraded only, two runs each, about 5.49 USD."
+    }
+  }
+}

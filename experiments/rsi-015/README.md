@@ -28,9 +28,11 @@
 | [`schema.json`](schema.json) | 版本化 JSON Schema（`$id: harness.rsi015.policy/v1`）：显式候选映射（`candidate_id` ↔ `queue_id` / `timing_case_id`、`authorization`、`pilot`、`plan`、可选 `deferral` 模板） |
 | [`demo.py`](demo.py) | 三次调度（+ 重复触发）的离线演示：真实二进制 `evolve queue --timing` + 真实 `economics round/reserve/settle/reconcile`，输出逐轮决定、被跳过的候选、实际预留与结算、有效交付、人工分钟与下一步 |
 | [`samples/`](samples/) | 隔离样本：队列日志夹具（两个真实队列条目 `Q-edb47abb`（排名）与 `Q-f03f9710`（探索位））、[`mapping.json`](samples/mapping.json)、[`timing.json`](samples/timing.json)、[`timing-s3.json`](samples/timing-s3.json)、[`events.json`](samples/events.json)、[`protocol.json`](samples/protocol.json) |
+| [`case.py`](case.py) | 把 `cases/` 下的**真实待决案例**送进策略：真实 `evolve queue --timing`、真实账本、真实 `policy.select`，外加对冻结结果的离线算术；不预留、不花钱 |
+| [`cases/rsi-002-round-2/`](cases/rsi-002-round-2/README.md) | **真实案例（非合成）**：issue #22 下一笔要花的钱（RSI-002 第 2 轮对跑）的排期决定、证据与证伪条件 |
 | [`results/`](results/) | 运行产物：[`summary.json`](results/summary.json) 与逐次调度的状态/决策/账本对账快照（`results/state/`） |
-| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 42 个自动测试（纯策略 22、循环集成 19、真实二进制 1） |
-| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=42/42 schedulings=4 all_ok=true`；设 `RSI015_OUT=<目录>` 时把产物写到该目录并与 `results/` 逐字节比对（`make verify` 用这种方式，不改写被跟踪文件） |
+| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 46 个自动测试（纯策略 23、循环集成 18、真实二进制 1、真实案例 4） |
+| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=46/46 schedulings=4 cases=1 all_ok=true`；设 `RSI015_OUT=<目录>` 时把产物写到该目录并与 `results/` 逐字节比对（`make verify` 用这种方式，不改写被跟踪文件） |
 | [`rust/tests/rsi_015.rs`](../../rust/tests/rsi_015.rs) | 接入 `make verify`：运行上面的测试与回放，并向 Python 传入 `CARGO_BIN_EXE_harness` |
 
 `experiments/rsi-005/loop.py` 的改动只新增了开关与策略分支：`--timing-policy off|on`（默认 `off`，
@@ -140,7 +142,7 @@
 `economics settle` 结算（tokens、cost_micro、cost_kind=estimate）。两者在 `results/summary.json` 的
 每次调度记录中分列，不混算。
 
-## 测试覆盖（`tests/test_rsi015.py`，38 个）
+## 测试覆盖（`tests/test_rsi015.py`，46 个）
 
 纯策略（`policy.py`，真实二进制输出的形状）：
 
@@ -253,3 +255,38 @@ python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results --samples 
 `results/state/s1..s4.json`；`results/summary.json` 与全部实测数字（14,000 / 28,000 token、
 66,000 micro-USD、`effective_deliveries=0`、下次复查 `2026-12-23T09:00:00Z`）都没有变化。
 `replay.sh` 现在也可以把产物写进临时目录并与被跟踪的 `results/` 比对，`make verify` 因此不再改写它们。
+
+## 2026-12-25 · 第一个真实待决案例：在 #22 预留预算之前执行一次排期
+
+第 1 轮修的是策略“谎报自己证据”的四处毛病；它一直没做过的事，是**裁一个真实的待决案例**。
+本次把 issue #22 三轮循环下一笔要花的钱——[`experiments/rsi-002`](../rsi-002/README.md) 自己记下的
+“下一条假设”（每臂 3–5 次、预算 2.50 USD、超时 600 s，报价 7.5–12.5 USD）——原样送进**现行策略**
+（不是它的夹具），在预留预算之前得出决定。
+
+| 项 | 结果 |
+|---|---|
+| #86 决定（真实 `harness evolve queue --timing FILE --json`） | **`pilot`** = **先试**；`authorization: required`，下一步是 `Ask the owner before acting.` |
+| 策略调度结果（`policy.select`） | `authorization_required`：**预留 0 笔、派发 0 次**；账本 `capped=false` 另外独立地把它限制为仅离线回放 |
+| 先试本身 | **零成本跑完**（0 token / 0 USD / 0 人工分钟）：对冻结的第 1 轮报告重算，冻结结果 sha256 运行前后一致 |
+| 分句 a（更高预算下出现 `timed_out`） | **可达但参数给低了**：活到 600 s 最费需 **2.3802 USD**，2.50 USD 只留 5.0% 余量（两次观测），建议 ≥ 3.00 USD（26% 余量） |
+| 分句 b（多跑几次把成本差推出噪声带） | **加次数做不到，应当停掉这一分句**：噪声带是 A/A 臂的样本极差（`rust/src/rsi_compare.rs` 的 `range_of()`），**不会因增加次数而变窄**；分句 b 需要带宽从 1.2578 降到 0.5540 USD 以下（44.0%） |
+| 这笔钱 | 同样参数实际是 **8.84 USD（每臂 3 次）/ 14.73 USD（每臂 5 次）**，两端都高于 7.5–12.5 USD 的报价；分句 a 单独回答只需 `--only degraded` 两臂各 2 次，约 **5.49 USD** |
+| 策略判不了的 | ①**策略缺口**：定案的那次检查成本为 0，而 `pilot` 必须登记正数 `max_tokens`、`plan.reserve_tokens >= 1`，于是 0 成本离线检查在有额度的轮上也被判 `pilot_invalid`（直接调用 `budget_check` 量出，见 `decision.json` 的 `policy_limits`）。②**缺证据但缺得诚实**：没有交付日、没有已排期的上游变化，于是 #86 余额为 `Uncertain`，“值不值”判不了，“等”也按 #14 的依据判不出来（没有被减数就没有最晚开工点）。 |
+
+**不是 `insufficient_evidence`**：先试给出了两个分句的答案。唯一判不了的“值不值”，补齐它只要负责人
+给出这次重跑的交付日（或明确说没有）——零成本，且直接决定“等”这一格能不能用。
+
+决定、证据、证伪条件与给负责人的一句话都在
+[`cases/rsi-002-round-2/README.md`](cases/rsi-002-round-2/README.md)，产物在
+[`results/cases/rsi-002-round-2/decision.json`](results/cases/rsi-002-round-2/decision.json)，
+一条命令复跑：
+
+```sh
+python3 experiments/rsi-015/case.py
+sh experiments/rsi-015/replay.sh   # 演示 + 全部测试 + 本案例，末行 cases=1
+```
+
+**没有改写任何冻结结果**：`experiments/rsi-002/results/report.json` 只读（`case.py` 在运行前后比对
+sha256），`experiments/rsi-015/results/state/s1..s4.json` 与 `summary.json` 一字未动；本案例的产物写在
+新目录 `results/cases/`。`experiments/rsi-002/README.md` 只在末尾追加了一节带日期的复核，
+原结论与原 `plan_sha256 c320a2b195077cce` 都留在原处。

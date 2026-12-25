@@ -216,3 +216,9 @@ python3 experiments/rsi-005/loop.py list --state-dir "$HARNESS_HOME/state"
 付费调用之前检查真实 `evolve queue --timing --json` 决定、#88 暂缓触发状态、授权、绝对余额上限、
 人工暂停与父轮建议，首位暂缓时选择下一个符合条件且有方案的候选，全都暂缓时正常结束并报告下次复查
 时间、信号与负责人。详见 [`experiments/rsi-015/README.md`](../rsi-015/README.md)。
+
+**在为本循环的下一轮预留预算之前**（`plan` 步骤的 `harness economics round`）先看一眼
+[`experiments/rsi-015/cases/rsi-002-round-2/README.md`](../rsi-015/cases/rsi-002-round-2/README.md)：
+下一笔要花的钱（RSI-002 第 2 轮对跑，报价 7.5–12.5 USD）已经按现行策略裁过一次，决定是**先试**，
+而那次先试零成本跑完后的结论是**按原参数不要预留**（一个分句停掉、另一个分句的预算要提到
+≥ 3.00 USD，且同参数实际花费是 8.84–14.73 USD）。

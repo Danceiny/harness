@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A test said the junk entry went out with the prune, and could not have noticed if it stayed.** The check in
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` read `all(Value::is_object)`, but the junk entry it
+  plants is `{"not-an-object": true}` — itself an object, so the assertion passed whether or not the prune dropped
+  it. `note_agent` keeps an entry only where `pid` reads as a live number, which is what the entry lacks, so the
+  check now asks that: no entry is left without a numeric `pid`. Shown both ways against a state where the junk
+  entry survives — the old check passes there, the new one fails with the message it always carried.
 - **A passing installer test no longer prints `fatal:`.** `tests/installer.sh` builds a scratch remote and pushes the
   checkout into it; where a run's own git config turns push negotiation on, that probe fails against a remote with no
   refs and git prints ``fatal: expected 'acknowledgments', received 'packfile'`` before falling back and pushing

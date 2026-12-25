@@ -1,43 +1,180 @@
 # How P9 sees the forks on the way. Written from that height; see src/judge/mod.rs for the fields.
+# P9 answers for a portfolio, a platform or a business line's technology, over one to three years.
 
 [[case]]
 id = "p9-worth"
 fork = "worth"
-ask = "PLACEHOLDER P9: What does the person who asked get from it, and what happens if it waits a month?"
-look = "the message or issue it came from"
-good = "PLACEHOLDER"
+ask = "Which piece of work will not be done because of this one, and do the people who wanted it know?"
+look = "`harness board --team` for what is open on this machine; the last plan, and the requests it turned down"
+good = "One named piece of work, and somebody told. If nothing gives way, it is an addition, and the people already busy will pay for it in delay. If it takes less than a month of one team, let that team decide."
+up = "Entering or leaving a market, or changing what the company sells: the company's leadership (P10)."
+
+[[case]]
+id = "p9-worth-strategy"
+fork = "worth"
+when = ["technology strategy", "tech strategy", "engineering strategy", "platform strategy", "okr", "roadmap", "annual plan", "yearly plan", "our priorities", "ten priorities", "技术战略", "技术规划", "年度规划", "路线图", "重点工作"]
+ask = "For which of these goals could a sensible person in our place choose the opposite?"
+look = "the plan itself, each goal turned round; last year's plan, for the goals that come back every year"
+good = "\"Better quality\" has no sensible opposite, so it decides nothing. \"Nothing new on the old core until it is replaced\" does. Two or three goals that turn away real requests; a tenth goal means that the choice was left to the teams."
+
+[[case]]
+id = "p9-worth-debt"
+fork = "worth"
+when = ["tech debt", "technical debt", "quality debt", "security debt", "legacy systems", "legacy estate", "技术债", "历史包袱", "质量治理", "架构治理"]
+ask = "Which plan of the business for the next two years fails or comes late if this debt stays?"
+look = "`harness retro --all --days 90` and `harness lesson list --all` for what keeps coming back; incidents and late launches of the last year, by system"
+good = "A few systems, each with a launch, an audit or a customer behind it. Pay there and leave the rest alone, in writing. Ugly code that nobody has to change costs almost nothing."
+
+[[case]]
+id = "p9-worth-custom"
+fork = "worth"
+when = ["one customer", "biggest customer", "customer-specific", "bespoke", "on-premise", "on-prem", "white label", "大客户", "私有化", "定制开发", "定制版", "定制需求", "客户定制"]
+ask = "If no second customer ever wants this, do we still want to be running it in three years?"
+look = "the contract: who pays for upgrades and support, and until when; how many versions of the product are in the field today"
+good = "Either the price covers its upkeep for as long as it runs, or two more customers have asked for the same in their own words. Each version of its own takes people out of the product for years. A setting is no version."
+up = "Whether to sell projects or a product: whoever answers for the business."
 
 [[case]]
 id = "p9-budget"
 fork = "budget"
-ask = "PLACEHOLDER P9: How long may it take before you stop and say so?"
-look = "`harness estimate`"
-good = "PLACEHOLDER"
+ask = "How much can we lose on this before we know whether it is right, and on which day do we decide about the rest?"
+look = "`harness bet list` for how earlier ones came out; what comparable efforts here took, from start to end"
+good = "Pay up to the next thing you will learn, not to the end: as a rule of thumb a quarter at a time, and a first slice of a tenth to a fifth. If the first slice teaches nothing, cut it differently. Under a person-month, just do it."
+up = "Money beyond the agreed yearly sum: whoever holds that budget."
+
+[[case]]
+id = "p9-budget-allocation"
+fork = "budget"
+when = ["headcount", "annual budget", "yearly budget", "year's budget", "engineering budget", "budget across", "staffing plan", "portfolio", "三个方向", "四个方向", "几个方向", "预算分配", "年度预算", "要编制", "编制怎么", "编制分配", "人力分配", "人力怎么", "资源分配"]
+ask = "If everybody were handed out again from zero today, which team would get fewer people than it has now?"
+look = "last year's split next to this year's; what each team shipped that somebody outside it uses"
+good = "At least one team shrinks, by name. If every share moves by the same few percent, history gave out the money. A bet with half the people it needs is a slow no: start fewer, each with enough people, and keep a few people free."
+
+[[case]]
+id = "p9-budget-migration"
+fork = "budget"
+when = ["all services", "every service", "all our services", "all systems", "business case", "after the acquisition", "收购后", "mainframe", "replace the core", "rewrite of", "rewrite the core", "company-wide migration", "migration programme", "migration program", "所有服务", "所有系统", "全部迁移", "整体迁移", "全面迁移", "核心系统重写", "核心系统替换", "替换核心", "换掉核心", "重写核心", "整体上云"]
+ask = "If the money stops when half of it has moved, are we better off than today?"
+look = "the list of what has to move, with its owners; the last migration here: when it began, and what is still on the old side"
+good = "Each step pays by itself, and the old side is switched off piece by piece. Count two systems running side by side in the cost. Rule of thumb: the last tenth takes as long as half the rest. Say now what may stay, or who ends it."
+
+[[case]]
+id = "p9-budget-cost"
+fork = "budget"
+when = ["cost cut", "cost cutting", "cost reduction", "cut cost", "cut cloud cost", "cloud cost", "cloud bill", "reduce spending", "savings target", "降本", "成本优化", "云成本", "削减成本", "节省成本"]
+ask = "What do we stop offering to reach this figure, instead of asking every team for the same share?"
+look = "the bill by product, next to who uses each one; what the last round saved, and what had grown back a year later"
+good = "One or two things closed, by name, carry most of it. The same percent for all punishes those who were careful, and tends to grow back. Take the easy waste first, but count the engineers' weeks against it."
+up = "Closing something customers pay for: whoever answers for that business."
 
 [[case]]
 id = "p9-who"
 fork = "who"
-ask = "PLACEHOLDER P9: Can you undo it yourself; if not, who says yes?"
-look = "`harness auth check -- <command>`"
-good = "PLACEHOLDER"
+ask = "Who can stop this alone, and does that person lose anything by stopping it?"
+look = "the order or the minutes where it was approved; `harness ask list` for what is still waiting for an answer"
+good = "One person answers for the result; another, whose standing does not hang on it, may say stop. A committee that has to agree on stopping never does. For what one team can undo, the team is enough."
+up = "People's jobs, or a promise made outside the company: its leadership, with HR or legal."
+
+[[case]]
+id = "p9-who-leader"
+fork = "who"
+when = ["who should lead", "who leads", "pick a leader", "choose a leader", "choose the leader", "successor for", "successor to", "new head of", "appoint a", "选负责人", "定负责人", "负责人人选", "谁来牵头", "谁来带", "谁来负责", "接班"]
+ask = "What has this person once stopped or turned round on their own judgement, and what will you take off them now?"
+look = "somebody who worked under them in that effort, not only their manager; what they are answerable for today"
+good = "A real case of changing course, told by others. Knowing the technology best is no reason by itself. If nothing is taken off them you have named somebody, not given them the job. No one fit is a reason to wait or do less."
+
+[[case]]
+id = "p9-who-reorg"
+fork = "who"
+when = ["reorg", "reorganise", "reorganize", "reorganisation", "reorganization", "split the team", "merge the team", "merge the two teams", "merge two teams", "team structure", "team boundaries", "组织调整", "组织架构", "拆分团队", "拆团队", "团队拆分", "团队合并", "合并团队"]
+ask = "Which decision takes weeks today because of where the line between the teams runs, and who would take it alone afterwards?"
+look = "the last five things that waited for two teams: what they waited for, and for how long"
+good = "Three real decisions, each with one owner after the change. If the cause is a person or an unclear goal, new lines only move it. Expect a slower quarter. First try giving one team the whole matter."
+up = "Reporting lines and jobs: whoever heads both sides, with HR, before any team hears of it."
+
+[[case]]
+id = "p9-who-stop"
+fork = "who"
+when = ["sunset", "wind down", "kill the project", "kill the program", "kill the programme", "stop the project", "stop the internal", "shut down the project", "shut down the internal", "stop the program", "stop the programme", "cancel the project", "cancel the program", "叫停", "关停", "止损", "停掉项目", "终止项目"]
+ask = "What do its people do on the Monday after, and who tells them, and everybody else, why it ends?"
+look = "who still uses it, by name; the names on the project, and which open work each of them would want"
+good = "A next job for each that they would choose, and the one who approved it saying \"I would decide it so again\" or \"I was wrong\". One date, no half-stop with two people left on it. If its people lose, the next bad news comes late."
+
+[[case]]
+id = "p9-who-report"
+fork = "who"
+when = ["business review", "steering committee", "steering group", "report to the business", "report to the board", "report to the ceo", "for the ceo", "汇报", "述职", "经营分析会"]
+ask = "What can the people in that room decide that you cannot, and is it in your first sentence?"
+look = "`harness report --for boss`; what you promised them last time, in the words used then"
+good = "One decision with your pick, then what was promised against what came, misses first. Say it in money, customers or dates. If they hear bad news there for the first time, it came late. Nothing to decide: send a page instead."
 
 [[case]]
 id = "p9-option"
 fork = "option"
-ask = "PLACEHOLDER P9: Which way is the simplest that meets what was asked, and what would make it fail?"
-look = "the code that already does something like it"
-good = "PLACEHOLDER"
+ask = "What will the organisation be able to do in two years with this option that it could not do with the other?"
+look = "the options side by side, each with what it leaves behind when the project is over: people who know, a contract, a system to run"
+good = "An ability, not a feature: \"open a country in a month\". If both leave the same behind, take the cheaper one and stop comparing. If only one can be left again, that is worth paying for."
+
+[[case]]
+id = "p9-option-platform"
+fork = "option"
+when = ["shared platform", "common platform", "internal platform", "one platform", "platform team", "single platform", "unified platform", "build its own", "build their own", "做中台", "建中台", "中台要不要", "中台战略", "统一平台", "要不要做统一", "公共平台", "平台化", "重复造轮子", "重复建设"]
+ask = "Which two teams would move to it this quarter if nobody made them?"
+look = "what those teams have built for themselves, side by side: what is really the same, and what only has the same name"
+good = "Two names, and what they delete once they are on it. Rule of thumb: after the third team that built the same thing, not before the second. Until then share a library or an agreed format. No volunteer: do not build it."
+
+[[case]]
+id = "p9-option-buy"
+fork = "option"
+when = ["build or buy", "buy or build", "build vs buy", "outsource", "outsourcing", "vendor contract", "new vendor", "switch vendor", "choose a vendor", "vendor selection", "自研还是", "自建还是", "买还是", "外购", "外包还是", "外包出去", "外包给", "换供应商", "选供应商", "供应商选型"]
+ask = "If the price doubles or the supplier is gone in two years, what does it take us to get out?"
+look = "the contract: end, price rises, getting the data out; or, if you build, the names of those who will run it in year three"
+good = "A way out that somebody tried with real data, and its cost in months. Build only what customers choose us for, and count its running for years, often more than the building. For the rest, buy, and fit your way of working to it."
+up = "Signing, and what the terms bind the company to: purchasing and legal."
 
 [[case]]
 id = "p9-test"
 fork = "test"
-ask = "PLACEHOLDER P9: Which test fails if this is wrong, and have you seen it fail?"
-look = "`harness playbook testing`"
-good = "PLACEHOLDER"
+ask = "What would we see within three months if this whole direction were wrong, and who would tell us although it hurts?"
+look = "`harness bet add` to write it down before you know; what customers, new joiners and the teams that said no have told you"
+good = "A sign that comes long before the result, such as nobody asking for the second release, and somebody outside the effort who watches it. If every report since the start was green, nobody is looking."
+
+[[case]]
+id = "p9-test-goals"
+fork = "test"
+when = ["okr", "kpi", "engineering metric", "success metric", "success metrics", "dora metric", "north star", "developer productivity", "engineering productivity", "coverage target", "coverage goal", "效能指标", "研发效能", "人效", "考核指标", "北极星", "覆盖率目标"]
+ask = "How would a clever team reach this number without anybody being better off?"
+look = "how the number is collected, and who would fill it in; what became of the last number we set"
+good = "You found the trick, and there is a second number that it would make worse: speed with faults that reach customers. Use it to ask questions, not to pay people. If it has moved and no user can say what is better, drop it."
+
+[[case]]
+id = "p9-test-incident"
+fork = "test"
+when = ["company-wide incident", "company-wide outage", "site-wide outage", "major incident", "major outage", "全站故障", "重大故障", "重大事故", "大故障"]
+ask = "Who knew of this weakness before it broke, and where did their warning end?"
+look = "old tickets, reviews and chats that name it; `harness lesson list --all`; `harness timeline --since <time>` for the day itself"
+good = "The place where the warning stopped: no owner, no time, no one to tell. Then change that, in every team. Two or three changes that get done, not forty actions. Stage the same fault elsewhere in three months and see who notices."
+
+[[case]]
+id = "p9-test-ai"
+fork = "test"
+when = ["ai coding", "coding agents", "ai-written", "ai adoption", "ai tools", "adopt ai", "roll out ai", "agents to every", "agents to all", "ai 编程", "ai编程", "ai 写代码", "ai 工具", "引入智能体", "推广智能体", "让智能体", "编程智能体"]
+ask = "Which number gets worse first if more is written than we can check, and what was it before we began?"
+look = "for a few teams, before and after: time a change waits for review, changes taken back, faults customers found"
+good = "Figures from before the start, and teams that go later to compare with. Lines written and \"feels faster\" show nothing. If writing was never what held us up, spend on review, tests and deciding what to build."
+up = "What code or customer data may go to an outside model: security and legal."
+
+[[case]]
+id = "p9-test-security"
+fork = "test"
+when = ["security debt", "security posture", "security programme", "security program", "vulnerability management", "supply chain security", "安全治理", "安全债", "漏洞治理", "高危漏洞", "供应链安全"]
+ask = "When the next bad hole is published, how many days until the last system we run is patched, and which one is last?"
+look = "the last such hole: day known, day the last system was done; devices in the field and customers' own installations count too"
+good = "A figure from a real case or a drill, and the name of the last one. What has no owner or cannot be updated is the real debt: give it an owner or switch it off. More scanners only make the list longer."
 
 [[case]]
 id = "p9-turn"
 fork = "turn"
-ask = "PLACEHOLDER P9: What did you learn since you started that you would have wanted to know then?"
-look = "`harness clock`"
-good = "PLACEHOLDER"
+ask = "What did we say at the start would make us stop, and has it happened?"
+look = "`harness bet list`; the first page of the proposal, not the latest version of it"
+good = "The sentence from then, next to what is seen now. If it has happened, stop or say aloud what is new. If it was never written, compare the cost still to come with the next best use of these people; what is spent does not count."

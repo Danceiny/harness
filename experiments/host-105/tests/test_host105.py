@@ -285,7 +285,9 @@ class JoinTest(unittest.TestCase):
         first = self.box.spawn(["verify"], cwd=repo)
         self._wait_claim()
         second = self.box.spawn(["verify"], cwd=repo)
-        time.sleep(0.4)
+        # Wait until the waiter stands on the claim before the producer dies: the waiter must be the
+        # one that takes over. (Under load its startup can outlast a fixed sleep.)
+        self._wait_claim(waiters=1)
         # Kill the producer and the shell and the sleep it started: the whole process group.
         try:
             os.killpg(first.pid, signal.SIGKILL)

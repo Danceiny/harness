@@ -374,9 +374,15 @@ is a benefit of having run this way. The open macOS race of §3.6 is still open.
 - **`make verify` after the second merge of main**, on tree `a214a88` (commit `b32f99b`): **exit 0, 1,459 of
   1,459 unit tests across 63 parts, 0 failed.**
 - **`make verify` after the third merge of main**, on tree `5f56806` (commit `2f371b5`): **exit 0, 1,459 of
-  1,459 unit tests across 63 parts, 0 failed.** That is **five runs of the whole gate for one report, four of
-  them caused only by main moving** — §1's "share that was not the task", paid here, measured here, and the
-  reason this branch stopped merging after the third.
+  1,459 unit tests across 63 parts, 0 failed.**
+- **`make verify` after a fourth merge**, on tree `037914d` (commit `1e023ce`): **exit 0, 1,462 of 1,462 unit
+  tests across 64 parts, 0 failed.** The fourth was not a chase: CI's macOS leg went red on this branch's head
+  `271797e`, in a test that **arrived with main** (`b088ee4`, #340) and that main had **already fixed**
+  (`2add8c5`, whose own message says the test "came with main and is red there too"), so merging main ported
+  the fix rather than writing a second one. `verify (Linux)` and `installer (Linux)` were green on the same
+  head, and this branch changes no Rust at all.
+- **Six runs of the whole gate for one report, five of them caused by main moving** — §1's "share that was not
+  the task", paid here and measured here.
 - **Not verified here:** the macOS leg, which this container cannot run; the installer leg the owner reports
   running by hand on main (26 of 26), which appears nowhere in git or the API and is recorded on report only
   — the 26 of 26 above is this container's own run on this branch's merged tree, not that one; and every
@@ -406,7 +412,8 @@ shape exactly, on a fourteenth branch:
   One of those merges, #343, is itself *"Move the round-3 replay-seed entry out of the v0.2.9 release notes"*:
   a second branch met the same release and put its line in the wrong section. After the third, this branch
   stopped merging: main was moving every few minutes, and chasing it is the cost §1 measures, not work on the
-  report. Whoever merges it takes main again then.
+  report. Whoever merges it takes main again then — except once more, to port a fix main already had for a
+  macOS failure on this head, which is recorded with the gate runs below.
 - **The gate was re-run on each merged tree**, not quoted from before it: see below.
 
 **§3.6's open race is now closed.** `3fc6d92`, *"Let a finished lane's worktree go at once, and end two races

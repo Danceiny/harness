@@ -40,6 +40,15 @@ All notable changes to this project are recorded here. The format follows
   are reported in prose, a link target beginning with `/` is refused whatever the root, a link to an existing
   `../outside.md` is refused as resolving outside the workspace, and the routes `/api/orders` and `/v1/users` pass.
   It shipped in 0.2.10 and its five tests still pass unchanged; the issue was open, the behaviour was not missing.
+- **A process whose ancestry could not be read is no longer signalled.** `leases::never_signalled` refuses
+  pid 1 and every process above this one, and refused as well when the walk up stopped `MAX_DEPTH` processes
+  deep with no end in sight — but not when it stopped at a process it could not read at all, which is what an
+  ancestor that exits mid-walk, or a `/proc` that will not answer, looks like. Everything above such a gap was
+  never seen, so the process asked about may be this command's own ancestor; harness took the unseen tree for
+  empty and allowed the signal. It now keeps the lease instead and says which process would not answer, the
+  treatment `auth.rs` already gives both incomplete walks. A kept lease is tried again in an hour; a wrong
+  signal cannot be taken back. Found by comparing issue #182's acceptance criteria against what #253 delivered
+  (Refs #182).
 - **A check that costs nothing is now something the RSI-015 policy can name.** Both gates in front of a pilot
   required a strictly positive token count, so a round whose next useful action was free — replaying a frozen
   corpus, recomputing a shipped report — had no legal shape: `budget_check` refused it as `pilot_invalid`, and

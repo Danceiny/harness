@@ -191,6 +191,9 @@ pub struct Task {
     /// How deep this task is verified when somebody moved it off the project's levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<crate::risk::Depth>,
+    /// What was left for later, when this task is what pays it back ([`crate::debt`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<crate::debt::Debt>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -390,6 +393,7 @@ impl Default for Task {
             harm: String::new(),
             risk_waiver: None,
             depth: None,
+            debt: None,
             rest: Map::new(),
             loaded: None,
         }
@@ -1942,19 +1946,22 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
 }
 
 /// A task that owns something left for later: it closes when the marker that names it is gone from the code.
-pub fn debt(from: &Task, what: &str, cost: &str, when: &str) -> Result<Task> {
+pub fn debt(from: &Task, what: &str, when: &str, terms: crate::debt::Debt) -> Result<Task> {
     let what = util::one_line(what, 140);
-    let cost = util::one_line(cost, 240);
+    let cost = util::one_line(&terms.cost, 240);
     if what.is_empty() || cost.is_empty() {
         bail!("say what is left and what it costs meanwhile: `harness task debt \"retry is a fixed sleep\" --cost \"slow under load\" --in 30d`");
     }
     let title = format!("{}{}", crate::fundamentals::DEBT, what);
     let mut task = create(
-        Path::new(&from.root), Some(Path::new(&from.root)), &title, &cost, when, Some(false), true,
+        Path::new(&from.root), Some(Path::new(&from.root)), &title, &cost, when, None, true,
         &[&what], &[], &[], Some(false),
     )?;
-    let check = format!("! git grep -qF {}", task.id);
-    add_item(&mut task, "Its marker is gone from the code", &check, &[])?;
+    if task.deadline.is_none() {
+        task.deadline = Some(util::iso(util::now() + TimeDelta::days(30)));
+    }
+    let first_due = task.deadline.clone().unwrap_or_default();
+    task.debt = Some(crate::debt::Debt { cost, first_due, ..terms });
     save(&mut task)?;
     relate(&mut task, &from.id)?;
     Ok(task)
@@ -2156,6 +2163,7 @@ fn spawn_lineage(
         harm: String::new(),
         risk_waiver: None,
         depth: None,
+        debt: None,
         rest: Map::new(),
         loaded: None,
     };
@@ -2508,6 +2516,7 @@ pub fn create(
         harm: String::new(),
         risk_waiver: None,
         depth: None,
+        debt: None,
         rest: Map::new(),
         loaded: None,
     };
@@ -2900,6 +2909,20 @@ pub fn waiver_state_text(item: &Item, moment: Moment) -> String {
 /// The title of the follow-up an expired waiver leaves: `Re-check waiver <item> on <task>`.
 pub fn waiver_followup_title(task_id: &str, item_id: &str) -> String {
     format!("Re-check waiver {} on {}", item_id, task_id)
+}
+
+/// The same for tasks that closed with a waiver which has run out since: nobody checks them any more. Once per
+/// waiver: a follow-up that is closed settles it. Returns what was created.
+pub fn recheck_closed_waivers() -> Result<Vec<String>> {
+    let moment = util::now();
+    let mut created = Vec::new();
+    for mut task in all_tasks()? {
+        let left = |item: &Item| waiver_expired(item, moment) && !item.rest.contains_key("waive_followup");
+        if task.state == "done" && task.dod.iter().any(left) {
+            created.extend(record_expired_waivers(&mut task)?);
+        }
+    }
+    Ok(created)
 }
 
 /// Record the follow-up of every expired waiver of `task`, once: a queued task (never the focused
@@ -4686,6 +4709,11 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // Something left for later is paid back when the code says so (M10).
+    if let Some((paid, detail)) = crate::debt::judge(task) {
+        results.push(result(crate::debt::ITEM, crate::debt::TEXT, "generic", if paid { "pass" } else { "fail" }, &detail, ""));
+    }
+
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
@@ -5802,6 +5830,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
             .collect(),
         rest: Map::new(),
     });
+    crate::debt::close(task);
     let summary = task.summary.clone();
     set_state(task, "done", &summary, None)?;
     if task.parent.is_some() {

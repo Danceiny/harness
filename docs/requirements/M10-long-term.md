@@ -7,11 +7,11 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#191](https://github.com/Danceiny/harness/issues/191) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `0ef0d28` with the change for #191, 2026-12-25 |
 
-**One kind of debt is tracked: a waived check with an expiry date. The rest is a promise in prose.** Even that one goes
-quiet once its task is closed. A shortcut in the code, with its cost and its date, is on no list. The plan makes a debt
-a task with a few more fields, tied to a label in the code, and puts it on the board when it is due.
+**What is left for later is a task with a cost, an owner, a date and a marker in the code. It is named when it is due, is
+not put off in silence, and closes when a commit took the marker out.** Nobody has worked with the list for long enough
+to say whether debts are repaid sooner.
 
 ## Requirement and scope
 
@@ -24,38 +24,23 @@ Out of scope: debt nobody took on purpose, scoring the quality of a codebase, an
 
 ### How it works today
 
-- The long-term playbook asks for principal, interest, trigger and owner, a label
-  `TEMPORARY(<task>, until <YYYY-MM-DD>): <reason>` in the code, and a repayment task. No program reads the label.
-- `harness dod waive` can carry an expiry date, a compensating control and a class. Expiry and control are optional.
-  After the date the item fails again, and one follow-up task is created.
-- The follow-up is created by the check, by closing and by the stop gate, for the task they look at. After a task is
-  closed with a waiver, the date passes without a word unless somebody checks that task again.
-- A repayment task with a due date is on the board and shows as overdue. It says nothing about the code it is about, and
-  it can be closed while the shortcut is still there.
+- `harness task debt "<what>" --cost … --in …` makes the task. `--owner` names who repays it, `--when` a command that
+  passes once it is due.
+- **From code to record.** The item `debt` stops a change that adds a `TODO`, `FIXME`, `HACK`, `XXX` or `TEMPORARY(` without an
+  open task of this engineer or an issue. Older markers are left alone.
+- **Due.** The board moves it up and the brief names it. A trigger runs where checks run, at most once an hour. Once it
+  passes, the debt is due from that moment.
+- **Put off.** A later date needs a reason, and the human's word from the second time. The first date stays.
+- **Paid back.** The item `repaid` asks git which commit took the marker out, and the commit is kept with the closed task.
+- **Lost.** `harness task debt` lists each one with its place. A marker that moved, or went with its file, reads `look again`.
+- **Waivers.** `harness dod waive` can carry an expiry, a compensating control and a class. When one runs out the item fails
+  again and one follow-up task exists, also when the task closed long ago: the board and the brief look.
 - A lesson that returned can become a check, proven on a bad and a good run. This stops a mistake, not a debt.
 
 ### Target
 
-A debt is a task with one more block in its record:
-
-| Field | Meaning |
-|---|---|
-| Principal | The proper work that was skipped |
-| Interest | What it costs per week or per release, with a number or `unknown` |
-| Owner | Who repays it |
-| Trigger | A date, or a condition a command can test |
-| Place | Path and the text of the label, not a line number |
-
-1. **From code to record.** A label added in this change without a known task or date gets a note. Old labels are left
-   alone.
-2. **Due is visible.** When the date passes or the trigger command succeeds, the debt moves up on the board and is named
-   in the brief.
-3. **No silent extension.** A new date needs a reason. The first date and the number of extensions stay on the record.
-4. **Closed means gone.** Repayment needs a commit, a passing run, and a tree without the label.
-5. **Lost places are said.** If the file or the label is no longer found, the debt asks for a look. It does not close
-   itself.
-
-Expired waivers of closed tasks use the same path, so they are the first thing to fix.
+The record is in place. What is missing is use: the real shortcuts of this repository on the list for one release, then the
+numbers below.
 
 ### Decisions and alternatives
 
@@ -63,15 +48,20 @@ Expired waivers of closed tasks use the same path, so they are the first thing t
 |---|---|---|
 | A debt is a task with extra fields | A new ledger with its own commands | Board, due date, owner, transfer and export exist for tasks |
 | The label in the code names the task | A debt file in the repository | The next reader meets the label where it matters. A separate file drifts |
+| The place is read from git each time | Store path and line | A stored place is wrong after the next edit. The marker carries the id |
+| Triggers run with the checks | Run them when the board is read | Reading should not run commands, and a slow trigger would hold up every session |
 | Notes on new labels only | Scan the whole tree | Old labels would flood the first run and the note would be ignored |
 | Take over the rules of the recheck clock from [#88](https://github.com/Danceiny/harness/issues/88) | Invent new ones | They are written and tested: no automatic renewal, the original start is kept, a restart makes no second task |
 
 ### Failure modes
 
-- **Everything becomes a debt.** The number of open debts per project is shown. A list that only grows is itself a
+- **Everything becomes a debt.** `harness task debt` counts what is open. A list that only grows is itself a
   finding for `harness retro --hygiene`.
-- **The date is moved again and again.** Extensions are counted. After the second one the human decides.
+- **The date is moved again and again.** Extensions are counted. From the second one the human decides.
 - **The label is deleted and the shortcut stays.** Closing still needs a passing run and a commit. A reviewer sees both.
+- **The trigger is wrong.** A command that cannot start or takes over 10 seconds counts as "not yet". The date still holds.
+- **A task arrives from another home.** Its trigger is shown and not run.
+- **The word TODO in an ordinary comment** is taken for a marker. An issue number or other wording settles it.
 - **The debt lives with one engineer.** Task records stay in that engineer's home. The label with its date is in the code,
   so another person still sees that something is due.
 
@@ -81,7 +71,9 @@ Expired waivers of closed tasks use the same path, so they are the first thing t
 
 | Part | File | Symbols |
 |---|---|---|
-| Waiver with expiry, control and class | [tasks.rs](../../rust/src/tasks.rs) | `dod_waive_with`, `waiver_expired`, `record_expired_waivers` |
+| The record, triggers, dates, places | [debt.rs](../../rust/src/debt.rs) | `Debt`, `check_triggers`, `redate`, `judge` |
+| New markers without an owner | [fundamentals.rs](../../rust/src/fundamentals.rs) | `unowned`, `nobody` |
+| Waiver with expiry, control and class | [tasks.rs](../../rust/src/tasks.rs) | `dod_waive_with`, `waiver_expired`, `record_expired_waivers`, `recheck_closed_waivers` |
 | Overdue in words | [clock.rs](../../rust/src/clock.rs) | `Overdue`, `overdue by` |
 | Promote a lesson only when the check is proven | [correct.rs](../../rust/src/correct.rs) | `prove_then_promote` |
 | Findings on waivers and lessons that return | [retro.rs](../../rust/src/retro.rs) | `hygiene` |
@@ -90,12 +82,8 @@ Expired waivers of closed tasks use the same path, so they are the first thing t
 
 ### What is left
 
-1. Look at expired waivers of closed tasks when the board or the brief is drawn. Done when the follow-up appears without
-   anyone checking the old task.
-2. Add the debt block to the task record. Done when a debt survives export and import.
-3. Read labels in changed files and give the note.
-4. Evaluate triggers, record extensions, and refuse to close while the label is in the tree.
-5. Register the real shortcuts of this repository and work with the list for one release.
+1. Register the real shortcuts of this repository and work with the list for one release.
+2. A debt list that only grows becomes a finding of `harness retro --hygiene`.
 
 ## Evaluation
 
@@ -112,21 +100,21 @@ Expired waivers of closed tasks use the same path, so they are the first thing t
 
 | Case | Expected |
 |---|---|
-| Waiver until 15:00, task closed at 13:00, board read at 16:00 | The follow-up is on the board. Today: nothing |
+| Waiver until 15:00, task closed at 13:00, board read at 16:00 | The follow-up is on the board, once |
 | Waiver until 15:00, task still open, stop at 16:00 | The item fails and one follow-up exists |
-| New label with a date but no such task | One note |
+| New label with a date but no such task | The item `debt` fails and names it |
 | Repayment is closed while the label is in the file | Refused, with the path |
 | The file with the label was moved | The debt asks for a look |
-| Second extension without a reason | Refused |
+| Second extension without the human's word | Refused |
+| The marker is gone, not yet committed | Not paid back yet |
+| The trigger passes before the date | Due from then on |
 | A change with no label and no waiver | Nothing asked |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: the 13 unit tests about waivers passed, among them
-`an_expired_waiver_reopens_its_item_and_leaves_one_followup`, as did 2 of `retro` on hygiene and both integration tests
-of the recheck clock (`rsi_014`). In a scratch repository with the clock set 3 hours ahead, a closed task with an
-expired waiver left nothing on the board or in the brief, and checking an open task created the follow-up. A repayment
-task with a passed due date showed as overdue.
+On 2026-12-25, on Linux: the cases above run through the real binary in `rust/tests/debt.rs`, with the clock moved, or as unit
+tests of `fundamentals` and `tasks`. A search of this repository's history found no comment that left work for later without
+an owner: the few lines with the word were examples in tests, or prose that says TODO. So nothing real was registered.
 
 ### What this cannot show
 

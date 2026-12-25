@@ -501,6 +501,7 @@ pub fn session_brief_for_mode(
 ) -> Result<String> {
     let engine = config::load_engineer()?;
     let mode = resolve_brief_mode(chosen, &engine.brief.mode)?;
+    let _ = tasks::recheck_closed_waivers();
     match mode {
         BriefMode::Default => render_default_brief(project, source, task),
         BriefMode::Trimmed => render_trimmed_brief(project, source, task),
@@ -741,6 +742,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             expired
         ));
     }
+    tail.extend(crate::debt::brief_line(project));
     let upkeep = crate::upkeep::brief_line(project);
     tail.extend(upkeep.as_ref().map(|line| line.text.clone()));
     tail.push(crate::tools::line(&project.root)?);
@@ -1029,6 +1031,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
             expired
         ));
     }
+    optional.extend(crate::debt::brief_line(project));
     let upkeep = crate::upkeep::brief_line(project);
     optional.extend(upkeep.as_ref().map(|line| line.text.clone()));
     let lessons = crate::memory::for_brief_lessons(&project.id(), 3);
@@ -1400,6 +1403,7 @@ pub fn prompt_line_for(
 /// Everything this engineer has open in this project, for a person to read.
 pub fn board(project: &Project) -> Result<String> {
     let moment = util::now();
+    let _ = tasks::recheck_closed_waivers();
     let everything = tasks::all_tasks()?;
     let in_hand = task_in_hand_in(&project.root);
     let mut lines = vec![

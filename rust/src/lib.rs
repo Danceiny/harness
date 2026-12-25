@@ -30,6 +30,7 @@ pub mod contract;
 pub mod core;
 pub mod correct;
 pub mod data;
+pub mod debt;
 pub mod decisions;
 mod delivery;
 mod disk_budget;

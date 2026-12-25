@@ -758,14 +758,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "task debt",
-            "Leave something for later as a task with a date; it closes when its marker is gone from the code.",
+            "Leave something for later as a task with a date; it closes when its marker is gone from the code. Without a text: what is owed here.",
             false,
             vec![
-                required("cost", "what it costs while it is there"),
+                opt("cost", "what it costs while it is there"),
                 opt("in", "when it is paid back, e.g. 14d, 30d").with_value_name("WHEN").with_default("30d"),
+                opt("when", "a command that passes once it is due, whatever the date says").with_value_name("COMMAND"),
+                opt("owner", "who pays it back, when that is not you"),
+                flag("check", "run the commands of --when now"),
                 task_opt(),
             ],
-            vec![text("what", "what was left")],
+            vec![text_opt("what", "what was left")],
         );
         entry(
             &mut all,
@@ -977,7 +980,11 @@ fn specs() -> &'static Vec<CmdSpec> {
             "task due",
             "Set or remove the deadline.",
             false,
-            vec![task_opt()],
+            vec![
+                opt("why", "why something left for later is put off"),
+                opt("said", "the human's message that puts it off again (M-…)").with_value_name("MESSAGE"),
+                task_opt(),
+            ],
             vec![text("when", "2h, 3d, 18:00, an ISO time — or `none`")],
         );
         entry(

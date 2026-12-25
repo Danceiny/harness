@@ -29,6 +29,7 @@
 - **别人的改动，一页看清。** `harness review <分支>` 列出评审的人先要知道的事：出错时不是退回就能了事的文件、改了或少了的测试、反复修的文件、作者的说法、harness 没看到的，以及这些事实引出的问题。它只读 git，不运行任何东西，也不下结论。加 `-t <任务>` 还会列出任务的记录和怎么签；谁能签没有变。`harness playbook review` 讲怎么读改动和设计、怎么写意见（→ [基本功](docs/fundamentals.zh-CN.md#读别人的改动)）。
 - **可读性和性能结论，用你已有的工具来检查（#190）。** 配置了却没人运行的 linter，`harness init` 和 `harness doctor` 会点名，`harness bootstrap --linters` 起草检查项。`[risk.high]` 里的改动要由另一个会话读过。承诺变快的任务要满足 `measured`：改动前后各跑一次同一个基准，或在交接里写 `## Measurements`。**觉得太多：**`[dod] disable = ["measured"]`（→ [基本功](docs/fundamentals.zh-CN.md#性能结论)）。
 - **`harness comments scan --changed` 只看任务新增的注释。** 扫描把整条注释和下面的代码比较；`harness comments apply` 不再把一条注释删掉一半，也不再删除字符串里的行。大约每八条仍有一条判断错误，所以默认不作为检查项，由你决定是否放进去。
+- **留到以后的事，到时候会回来（#191）。** 不带内容的 `harness task debt` 列出这里欠下的事、什么时候到期、在代码的哪里。`--when` 写一条命令，通过就提前到期；`--owner` 写谁来还。延期要写 `--why`，第二次起要有人的话。有提交去掉标记才能关闭，只在工作区删掉不算。新增的 `TODO(T-…)` 必须写明你的未完成任务。任务关闭之后才到期的豁免，看板也会留下后续任务（→ [基本功](docs/fundamentals.zh-CN.md#留到以后的事)）。
 
 ### Fixed
 

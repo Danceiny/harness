@@ -15,7 +15,8 @@
 | `measured` | 改动了代码，且标题承诺更快或更省，或交接里写了提升多少 | [改动前后各跑一次同一个基准](#性能结论)，或交接里的 `## Measurements` |
 | `tested` | `module`（P6）及以上改动了代码；[分量重的改动](#分量重的改动)在任何层级都要求，基础设施除外 | 新增或修改了测试；改数据结构时，要有名字带 `integration`、`e2e`、`api` 或 `migrate` 的通过记录；或交接里的 `## Tests` |
 | `reviewed` | `system`（P7）及以上；分量重的改动和 `[risk.high]` 里的路径，在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
-| `debt` | 改动新增了 `TODO`、`FIXME`、`HACK` 或 `XXX`，却没写对应的任务或 issue | 标记里写明任务或 issue，或已删掉标记 |
+| `debt` | 改动新增了 `TODO`、`FIXME`、`HACK`、`XXX` 或 `TEMPORARY(`，却没写明你的未完成任务或 issue | 标记里写明其中之一，或已删掉标记 |
+| `repaid` | `harness task debt` 建的任务 | [有提交去掉了标记](#留到以后的事)，或交接里的 `## Repaid` |
 | `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件，或者是[发布版本](#发布版本)时，任何层级都要求 | 交接里的 `## Rollback` |
 | `rollout` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 交接里的 `## Rollout`：版本、放量步骤、先后顺序、通知谁 |
 | `decided` | `system`（P7）及以上；改数据结构或接口契约时，任何层级都要求 | 有答复的疑问，或交接里的 `## Decisions` |
@@ -149,7 +150,17 @@ harness dod attest reviewed -t T-20260301-refund --review 3f9c2a1b77de0412 --evi
 harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
 ```
 
-它会新建一个有期限的任务。把任务编号写进注释：`TODO(T-…)`。代码里没有这个编号了，任务才能关闭。原来就有的标记不追究。
+它会新建一个有期限的任务。把任务编号写进注释：`TODO(T-…)`。新增的标记要写明你的某个未完成任务，或一个 issue。原来就有的标记不追究。
+
+```sh
+harness task debt                                                # what is left here, when it is due, where it is
+harness task debt "Drop the old column" --cost "two writes per order" --when "./scripts/old-readers-gone.sh"
+harness task due 20d -t T-20260301-debt-retry --why "the release comes first"
+```
+
+- **到期。** 到了日期，它在看板上前移，简报里也会点名。加了 `--when`，那条命令一通过就算到期。命令随 `harness dod check` 和 `harness done` 运行，每小时最多一次；也可以用 `harness task debt --check` 立即运行。看看板不会运行任何东西。
+- **延期。** 改到更晚要写 `--why`。第二次起由人决定：`--said M-…`。最初的日期和延期次数一直保留。
+- **还清。** 有提交去掉了标记，且验收项已满足，任务才能关闭。标记移到了别的文件，或随文件一起删除，清单会写 `look again`，提醒再看一眼。git 说明不了去向时，在交接的 `## Repaid` 里写清楚。
 
 ## 上线之前
 

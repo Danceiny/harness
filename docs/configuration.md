@@ -291,6 +291,20 @@ run = "make hil"
 on = { hw = "B" }                                     # what the run must be about
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value is read: never stated
 
+# A check on a verifiable environment (H8): constraints per fact, read by `read` commands and a provider.
+[[dod.item]]
+id = "book-with-addon"
+text = "A rate with the add-on can be booked on the supplier sandbox"
+run = "sh e2e/book_with_addon.sh"
+provider = "lane"                                     # .harness/providers/lane.toml reads what `read` does not
+read = { "data.rows" = "sh e2e/count_rates.sh" }
+[dod.item.env]
+"code.*" = { bound = "task" }                         # every service runs this task's commit
+"route.lane" = { isolate = "task" }                   # a lane of the task's own, shared with nobody
+"data.rows" = { at_least = 1, fresh_days = 1 }
+"ext.supplier" = { equals = "sandbox" }
+"client.app" = { one_of = ["oldest-supported", "latest"] }   # one run per cell: $HARNESS_TESTBED_CLIENT_APP
+"observe.order" = { within_s = 300, until = "addon present" }
 # A check that must never be cached: it talks to the network, needs secrets or changed API endpoints, or has side effects.
 [[dod.item]]
 id = "smoke"
@@ -453,6 +467,32 @@ first. → [Priority ladder and severity](concepts.md#task)
 again) and a `run` (commands), one or a list each. A level missing either is not declared. `[risk.high]` can take a
 `level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
+
+### The k8s lane bridge
+
+A lane is a namespace labelled `harness.dev/lane=<name>`, owned by the task in `harness.dev/task=<task id>`. A
+service is a Deployment: its repository is `harness.dev/repo` (else its name), its commit the pod template's
+`harness.dev/commit` (else its image tag). Declare it once:
+
+```toml
+# .harness/providers/lane.toml
+name = "lane"
+command = "harness testbed serve k8s-lane --baseline staging --context staging"
+dimensions = ["code", "route"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`identify` reads what a request from the task's lane reaches: the lane's Deployment, else the baseline's, marked
+`(baseline staging)`, and `(rolling out: …)` while a rollout is not complete. `bound = "task"` binds only the
+repositories the task changed, an abbreviated commit of seven or more digits counting as the commit; uncommitted
+changes are never deployed, so they never match. Every write is a JSON Patch whose first operation tests the
+object's `resourceVersion`: the API server is the arbiter, and of two writers on any machines one gets `conflict`.
 
 ### The contract is accepted, not just read
 

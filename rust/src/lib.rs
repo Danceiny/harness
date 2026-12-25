@@ -101,6 +101,7 @@ pub mod shell;
 pub mod snapshot;
 pub mod task_recall;
 pub mod tasks;
+pub mod testbed;
 pub mod toml_edit;
 pub mod toolgen;
 pub mod tools;

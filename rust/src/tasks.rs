@@ -4762,6 +4762,209 @@ impl<'a> Evaluation<'a> {
         Ok(outcome)
     }
 
+    /// A project check on a verifiable environment (H8): `[dod.item.env]` says what the run must be on,
+    /// `read` and the item's provider read it. The facts are read first and checked against the spec;
+    /// a run on anything else is not started. Nothing is locked: the same facts are read again when the
+    /// run ends, and a run during which any of them moved is void. A spec with `one_of` runs once per
+    /// cell, each cell its own record. Windows are observed through the provider after the run. A pass
+    /// is remembered for the tree and the spec together.
+    #[allow(clippy::too_many_arguments)]
+    fn command_env(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        command: &str,
+        timeout_minutes: Option<f64>,
+        env: &serde_json::Map<String, Value>,
+        reads: &BTreeMap<String, String>,
+        provider_name: &str,
+    ) -> Result<ItemResult> {
+        use crate::testbed::{run, spec::Spec, validate};
+        let source = "project";
+        let fail = |detail: String| result(item_id, text, source, "fail", &detail, "");
+        let spec = match Spec::parse(env) {
+            Ok(spec) => spec,
+            Err(error) => return Ok(fail(format!("env: {}", error.message))),
+        };
+        let manifest = if provider_name.is_empty() {
+            None
+        } else {
+            match run::find_provider(&project.root, provider_name) {
+                Ok(manifest) => Some(manifest),
+                Err(error) => return Ok(fail(format!("{}; not run", error.message))),
+            }
+        };
+        let described = spec.describe();
+        let key = self.command_key(&format!("{command}\0env {described}\0provider {provider_name}"));
+        if !key.is_empty() {
+            self.distrust(project, &key);
+            if let Some(hit) = self.receipt(&key).cloned() {
+                self.answered.insert(key, hit.clone());
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "pass",
+                    &format!("cached: unchanged since {}, on {described}", hit.get("at").and_then(Value::as_str).unwrap_or("")),
+                    hit.get("evidence").and_then(Value::as_str).unwrap_or(""),
+                ));
+            }
+        }
+        if !self.run {
+            return Ok(fail("not run on this tree yet".to_string()));
+        }
+        let ledger = crate::testbed::ledger::Ledger::load(&task_dir(&self.task.id))?;
+        let claimed = ledger.claimed_keys();
+        let binding = run::binding(&project.root, &self.task.baselines);
+        let sources = run::Sources { root: &project.root, reads, provider: manifest.as_ref(), task: &self.task.id };
+        let keys = spec.keys_to_read();
+        let cells = spec.expand();
+        let mut passed = Vec::new();
+        for cell_spec in &cells {
+            let cell = if cells.len() > 1 { run::cell_of(&spec, cell_spec) } else { BTreeMap::new() };
+            let at = if cell.is_empty() {
+                String::new()
+            } else {
+                format!(" (cell {})", cell.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "))
+            };
+            let before = match run::identify(&sources, &keys, &cell) {
+                Ok(found) => found,
+                Err(error) => return Ok(fail(format!("{}{at}; not run", error.message))),
+            };
+            if let Some(needed) = &before.needs_human {
+                let what = format!("{} (for {item_id})", needed.what);
+                let open = crate::asks::open(&self.task.id).unwrap_or_default();
+                if !open.iter().any(|ask| ask.what == util::one_line(&what, 300)) {
+                    let _ = crate::asks::add(&self.task.id, &what, &needed.owner, item_id, "the environment needs it", None);
+                }
+                return Ok(fail(format!(
+                    "needs {} from {}{at}: an ask is drafted (`harness ask list`); not run",
+                    needed.what, needed.owner
+                )));
+            }
+            let now = util::iso(util::now());
+            let wrong = cell_spec.check(&before.fingerprint, &binding, &self.task.id, &claimed, &now);
+            if !wrong.is_empty() {
+                let wrong: Vec<String> = wrong.iter().map(ToString::to_string).collect();
+                return Ok(fail(format!("{}{at}; not run: a pass there would not show this", wrong.join("; "))));
+            }
+            let mut record = crate::testbed::Record {
+                spec: cell_spec.describe(),
+                provider: provider_name.to_string(),
+                instance: before.instance.clone(),
+                cell: cell.clone(),
+                fingerprint: before.fingerprint.clone(),
+                ..Default::default()
+            };
+            let mut after = |exit_code: i32| {
+                if exit_code == 0 {
+                    record.validation = Some(match run::identify(&sources, &keys, &cell) {
+                        Ok(again) => validate::compare(&before.fingerprint, &again.fingerprint),
+                        Err(error) => validate::Validation {
+                            drifted: vec![validate::Drift {
+                                key: "*".to_string(),
+                                before: "read".to_string(),
+                                after: format!("(cannot read again: {})", error.message),
+                            }],
+                            unversioned: Vec::new(),
+                        },
+                    });
+                    for (window_key, within_s, until) in cell_spec.windows() {
+                        let window = match &manifest {
+                            Some(manifest) => validate::observe(
+                                manifest, &self.task.id, &before.instance, &window_key, &until, within_s, 5,
+                                &mut |seconds| std::thread::sleep(std::time::Duration::from_secs(seconds)),
+                            )
+                            .unwrap_or_else(|error| validate::Window {
+                                key: window_key.clone(),
+                                until: until.clone(),
+                                within_s,
+                                samples: vec![validate::Sample { t_s: 0.0, satisfied: false, note: error.message }],
+                                ..Default::default()
+                            }),
+                            None => validate::Window {
+                                key: window_key.clone(),
+                                until: until.clone(),
+                                within_s,
+                                samples: vec![validate::Sample {
+                                    t_s: 0.0,
+                                    satisfied: false,
+                                    note: "a window is observed through a provider, and this item names none".to_string(),
+                                }],
+                                ..Default::default()
+                            },
+                        };
+                        record.windows.push(window);
+                    }
+                }
+                Some(record.clone())
+            };
+            let under_test = crate::testbed::under_test_of(&before.fingerprint);
+            let label = format!("{item_id}{at}");
+            let meta = evidence::run_recorded_testbed(
+                project,
+                &CommandSpec::Shell(command.to_string()),
+                &label,
+                &self.task.id,
+                timeout_minutes.filter(|minutes| *minutes != 0.0).map(|minutes| minutes * 60.0),
+                &[],
+                false,
+                None,
+                &run::cell_env(&cell),
+                None,
+                &under_test,
+                &mut after,
+            )?;
+            if meta.exit_code != 0 {
+                return Ok(result(item_id, text, source, "fail", &format!("{}{at}", evidence::receipt(&meta)), &meta.id));
+            }
+            let kept = meta.testbed.clone().unwrap_or_default();
+            if let Some(validation) = kept.validation.as_ref().filter(|validation| !validation.holds()) {
+                let moved: Vec<String> =
+                    validation.drifted.iter().map(|d| format!("{} {} → {}", d.key, d.before, d.after)).collect();
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "fail",
+                    &format!("void{at}: {} changed during the run; run it again, or isolate it", moved.join("; ")),
+                    &meta.id,
+                ));
+            }
+            if let Some(window) = kept.windows.iter().find(|window| !window.satisfied) {
+                let how = if window.timed_out { "not yet" } else { "failed" };
+                let last = window.samples.last().map(|sample| sample.note.clone()).unwrap_or_default();
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "fail",
+                    &format!("{how}{at}: {} not seen within {}s ({last})", window.until, window.within_s),
+                    &meta.id,
+                ));
+            }
+            let unversioned = kept.validation.map(|validation| validation.unversioned).unwrap_or_default();
+            passed.push((meta.id.clone(), unversioned));
+        }
+        let (evidence_id, _) = passed.last().cloned().unwrap_or_default();
+        let unversioned: std::collections::BTreeSet<String> = passed.iter().flat_map(|(_, keys)| keys.clone()).collect();
+        let mut detail = format!("on {described}");
+        if cells.len() > 1 {
+            detail.push_str(&format!(", {} cells", cells.len()));
+        }
+        if !unversioned.is_empty() {
+            detail.push_str(&format!(
+                "; {} carry no version, so a concurrent change that left them equal is not ruled out",
+                unversioned.into_iter().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        if !key.is_empty() {
+            self.remember(&key, &evidence_id, item_id);
+        }
+        Ok(result(item_id, text, source, "pass", &detail, &evidence_id))
+    }
+
     /// Run one command, recorded as evidence, and say how it went. The second value is its
     /// duration in seconds (from the evidence record), for the learned p95.
     #[allow(clippy::too_many_arguments)]
@@ -5325,6 +5528,33 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         });
     }
 
+    // Claims and real effects in shared environments (H8): a task with no ledger is asked nothing; one
+    // with a ledger cannot close until every effect is compensated and every claim given back. A ledger
+    // that does not read fails, never passes: an empty reading would hide a real order.
+    if !disabled.iter().any(|id| id == crate::testbed::ledger::ITEM)
+        && task_dir(&task.id).join(crate::testbed::ledger::FILE).exists()
+    {
+        let (status, detail) = match crate::testbed::ledger::Ledger::load(&task_dir(&task.id)) {
+            Ok(ledger) => {
+                let holds = ledger.holds_task();
+                if holds.is_empty() {
+                    ("pass", String::new())
+                } else {
+                    ("fail", format!("{} — `harness testbed ledger -t {}`", holds.join("; "), task.id))
+                }
+            }
+            Err(error) => ("fail", error.to_string()),
+        };
+        results.push(result(
+            crate::testbed::ledger::ITEM,
+            crate::testbed::ledger::TEXT,
+            "generic",
+            status,
+            &detail,
+            "",
+        ));
+    }
+
     for (item_id, extra) in terms
         .get("items")
         .and_then(Value::as_object)
@@ -5399,6 +5629,16 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         };
         let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
         let wanted = table("on");
+        let env = extra.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
+        let provider = extra.get("provider").and_then(Value::as_str).unwrap_or("").to_string();
+        if !env.is_empty() || !provider.is_empty() {
+            let mut whole = env.clone();
+            for (key, value) in &wanted {
+                whole.entry(key.clone()).or_insert_with(|| Value::String(value.clone()));
+            }
+            results.push(ev.command_env(&project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider)?);
+            continue;
+        }
         results.push(if wanted.is_empty() {
             ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?
         } else {
@@ -5514,6 +5754,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
         .chain(std::iter::once(crate::risk::ITEM.to_string()))
+        .chain(std::iter::once(crate::testbed::ledger::ITEM.to_string()))
         .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))
         .collect();
     results.retain(|item| {
@@ -8301,6 +8542,121 @@ mod tests {
         // A changed tree is shown again, on what is plugged in now.
         std::fs::write(root.join("new.txt"), "x\n").unwrap();
         assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "hil").status, "fail");
+    }
+
+    #[test]
+    fn a_project_item_with_an_environment_spec_is_checked_run_validated_and_recorded() {
+        let (home, _root) = sandbox("tasks-item-env-");
+        let supplier = home.dir.path().join("supplier");
+        let rows = home.dir.path().join("rows");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"book\"\ntext = \"Books on the sandbox\"\nrun = \"test -d .\"\n\
+             read = {{ \"ext.supplier\" = \"cat {}\", \"data.rows\" = \"cat {}\" }}\n\
+             [dod.item.env]\n\"ext.supplier\" = {{ equals = \"sandbox\" }}\n\"data.rows\" = {{ at_least = 2 }}\n",
+            supplier.display(),
+            rows.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "Book", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+
+        std::fs::write(&supplier, "real\n").unwrap();
+        std::fs::write(&rows, "5\n").unwrap();
+        let on_real = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(on_real.status, "fail");
+        assert!(on_real.detail.contains("ext.supplier sandbox wanted, found real"), "{}", on_real.detail);
+        assert!(on_real.detail.contains("not run"), "{}", on_real.detail);
+        assert_eq!(on_real.evidence, "");
+
+        std::fs::write(&supplier, "sandbox\n").unwrap();
+        std::fs::write(&rows, "1\n").unwrap();
+        let too_few = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(too_few.status, "fail");
+        assert!(too_few.detail.contains("data.rows"), "{}", too_few.detail);
+
+        std::fs::write(&rows, "3\n").unwrap();
+        let passed = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(passed.status, "pass", "{}", passed.detail);
+        assert!(passed.detail.contains("ext.supplier=sandbox"), "{}", passed.detail);
+        assert!(passed.detail.contains("carry no version"), "{}", passed.detail);
+        let meta = evidence::load(&Project::new(&root), &passed.evidence).unwrap();
+        let record = meta.testbed.expect("a run on a verifiable environment keeps its record");
+        assert_eq!(record.fingerprint["ext.supplier"].value, "sandbox");
+        assert_eq!(record.fingerprint["ext.supplier"].provider, "local");
+        let validation = record.validation.expect("read again after the run");
+        assert!(validation.holds());
+        assert_eq!(validation.unversioned, vec!["data.rows".to_string(), "ext.supplier".to_string()]);
+        assert_eq!(meta.under_test["ext.supplier"].source, "read");
+
+        let again = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert!(again.detail.starts_with("cached"), "{}", again.detail);
+    }
+
+    #[test]
+    fn a_run_during_which_what_it_read_changed_is_void() {
+        let (home, _root) = sandbox("tasks-item-env-drift-");
+        let flag = home.dir.path().join("flag");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"flagged\"\nrun = \"echo off > {flag}\"\nread = {{ \"config.flag\" = \"cat {flag}\" }}\n\
+             [dod.item.env]\n\"config.flag\" = \"on\"\n",
+            flag = flag.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "Drift", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        std::fs::write(&flag, "on\n").unwrap();
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "flagged").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.starts_with("void"), "{}", verdict.detail);
+        assert!(verdict.detail.contains("config.flag on → off"), "{}", verdict.detail);
+        assert!(!verdict.evidence.is_empty(), "the run happened and is on the record");
+    }
+
+    #[test]
+    fn a_spec_with_one_of_runs_each_cell_and_fails_on_the_cell_it_cannot_reach() {
+        let (home, _root) = sandbox("tasks-item-env-matrix-");
+        let item = "\n[[dod.item]]\nid = \"clients\"\nrun = \"test -n \\\"$HARNESS_TESTBED_CLIENT_APP\\\"\"\n\
+                    read = { \"client.app\" = \"echo old\" }\n\
+                    [dod.item.env]\n\"client.app\" = { one_of = [\"old\", \"new\"] }\n";
+        let root = repo(&home, "root", item);
+        let task = new_task(&root, "Matrix", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "clients").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.contains("(cell client.app=new)"), "{}", verdict.detail);
+    }
+
+    #[test]
+    fn an_environment_spec_that_does_not_parse_fails_the_item_and_says_why() {
+        let (home, _root) = sandbox("tasks-item-env-bad-");
+        let root = repo(&home, "root", "\n[[dod.item]]\nid = \"bad\"\nrun = \"true\"\n[dod.item.env]\n\"x\" = { nonsense = 1 }\n");
+        let task = new_task(&root, "Bad", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "bad").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.starts_with("env: "), "{}", verdict.detail);
+    }
+
+    #[test]
+    fn a_task_cannot_close_while_its_testbed_ledger_holds_an_effect() {
+        use crate::testbed::{ledger::Ledger, protocol::Effect};
+        let (home, _root) = sandbox("tasks-ledger-");
+        let root = repo(&home, "root", "");
+        let task = new_task(&root, "Real order", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let nothing = evaluate(&root, &task, true).unwrap();
+        assert!(!nothing.iter().any(|item| item.id == "testbed"), "no ledger, no item");
+
+        let dir = task_dir(&task.id);
+        let mut ledger = Ledger::default();
+        let effect = Effect { id: "order-42".into(), what: "order 42 placed".into(), kind: "real".into() };
+        ledger.add_effect("supplier", "", effect, "2026-12-25T00:00:00Z");
+        ledger.save(&dir).unwrap();
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").clone();
+        assert_eq!(open.status, "fail");
+        assert!(open.detail.contains("order 42 placed"), "{}", open.detail);
+
+        assert!(ledger.compensate("supplier", "order-42", "cancelled"));
+        ledger.save(&dir).unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "pass");
+
+        std::fs::write(dir.join("testbed.json"), "{ not json").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "fail");
     }
 
     #[test]

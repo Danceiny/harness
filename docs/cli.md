@@ -130,6 +130,17 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
 | `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
 | `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
+| `harness testbed list` | The providers of verifiable environments this project and this engineer can use → [H8](requirements/H8-verifiable-environments.md) |
+| `harness testbed discover` | The instances a provider offers |
+| `harness testbed identify` | What a provider reads of an instance, with versions (`--key`, `--instance`) |
+| `harness testbed conform` | Run the conformance kit against a provider and print the level it reaches, L0 to L4 |
+| `harness testbed ledger` | What the task holds claimed and has not undone; it cannot close until both are empty |
+| `harness testbed claim` | Claim a single-use resource in its own system, with a fencing token (asks first) |
+| `harness testbed unclaim` | Give a claim back |
+| `harness testbed act` | Drive a business scenario through a provider (asks first); each effect it reports holds the task |
+| `harness testbed compensate` | Undo one effect through its provider (asks first) |
+| `harness testbed schema` | Print a JSON Schema of the provider protocol: `request`, `response` or `manifest` → [protocol](testbed-protocol.md) |
+| `harness testbed serve` | Be a built-in bridge as a provider, for a manifest's `command`: `harness testbed serve k8s-lane --baseline staging` reads lanes with `kubectl` (`--context`, `--kubectl`), or a cluster snapshot file with `--cluster` |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 

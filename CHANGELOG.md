@@ -85,6 +85,11 @@ All notable changes to this project are recorded here. The format follows
   could not see, and the questions these facts raise. It reads git, runs nothing and gives no verdict. With `-t <task>` it
   adds the task's record and how to sign; who may sign has not changed. `harness playbook review` says how to read a change
   or a design and how to write a finding (→ [basics](docs/fundamentals.md#reading-somebody-elses-change)).
+- **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
+  right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
+  outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
+  outcome back. No score, and nobody has to bet. `harness playbook judgement` starts with whether to do it at all
+  (→ [basics](docs/fundamentals.md#judgement)).
 
 ### Fixed
 

@@ -29,6 +29,10 @@ auth revoke
 auth show	--json
 auth wait	--timeout
 auth withdraw	--why
+bet	
+bet add	--expect --from --in --over --task -t
+bet list	--all
+bet settle	--held --missed --saw --unclear
 board	--json --team
 bootstrap	--boundaries --environments --write
 brief	--mode --resume --source

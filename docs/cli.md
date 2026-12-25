@@ -121,6 +121,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
 | `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
 | `harness review` | Somebody else's change on one page: `harness review <branch>`, `<base>..<tip>`, or `-t <task>`. Shows what weighs more, tests changed or lost, what the author says, what is not known, and the questions that follow. Runs and checks out nothing → [reading a change](fundamentals.md#reading-somebody-elses-change) |
+| `harness bet add` | Write down a choice, what lost (`--over`), what will be seen (`--expect`) and when to look (`--in`) → [judgement](fundamentals.md#judgement) |
+| `harness bet list` | Bets to look at now, those still ahead, and what came back |
+| `harness bet settle` | Say what came of one: `--held`, `--missed` or `--unclear`, with what was seen (`--saw`) |
 | `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
 | `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
 | `harness hypothesis refute` | Refute it, `--by` a run or a record |

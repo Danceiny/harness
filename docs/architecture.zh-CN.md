@@ -76,6 +76,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `boundaries` | 起草归属区域和架构检查；让规则先在样例上运行 |
 | `review` | 把别人改动的事实放到一页上，来自 git 和记录；不运行，也不签 |
 | `chain`、`chain_python` | 检查交接里的调用链：缺格、时间、重试；画成依赖图，并从 Python 代码起草 |
+| `bets` | 选择和当时的预期，只追加不修改，以及后来由什么得出结果 |
 | `estimate` | 每个已完成任务的第一个日期与关闭时间的对比，只给工程师本人看 |
 | `timeline`、`hypotheses` | 把提交、运行、事件和导入的文件放到同一个时钟下；可能原因的台账，以及对根因的检查 |
 | `brief` | 会话简报与每条消息上的时间行 |

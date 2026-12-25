@@ -20,7 +20,7 @@ committed, pushed, handoff. The rest appears only where it applies.
 | `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files, or is [a release](#a-release) | `## Rollback` in the handoff |
 | `rollout` | from `system` (P7) up; on any layer for [a release](#a-release) | `## Rollout` in the handoff: version, steps, what goes first, who is told |
-| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, or `## Decisions` in the handoff |
+| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, a [bet](#judgement) on the task, or `## Decisions` in the handoff |
 | `observed` | from `system` (P7) up; on any layer for [a release](#a-release) | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
 | `adoption` | `platform` (P9) | `## Adoption` in the handoff |
@@ -292,6 +292,35 @@ no people and sends nothing. Whoever can read your files can still read it. Task
 happened, not why. The record cannot tell a date you chose from one you were given, nor your work from an agent's.
 `harness playbook estimating` is the method: a range instead of one number, a promise apart from an estimate, and how to
 say that a date is at risk.
+
+## Judgement
+
+```sh
+harness bet add "Keep the queue in Postgres" --over "Kafka" --expect "the lag stays under a second" --in 30d
+harness bet list
+harness bet settle B-1 --missed --saw "4 s at the month's end"
+```
+
+Whether something should be done, and which way, is not a check that passes. What harness can do is hold the choice against
+what came of it. Before you know, you write down what you chose, what lost, what you expect to see and when to look. On that
+day the session brief says so in one line, and the outcome is put beside the expectation. Choosing not to do something is a
+choice too.
+
+- The expectation cannot be edited, and the first outcome stands. What you learned since is a new bet.
+- That it held is said on its day or later. An agent has to name a run that passed after the bet was made or the human's own
+  message; the human says it in their own terminal. A miss, or that nobody can tell, can be said at any time by anybody.
+- A bet also says whose call it was: an agent's, or the human's with the message it was made in (`--from M-4`).
+
+An earlier call comes back when it is useful: a new bet or a new task on something like it gets one line with what was
+expected then and what was seen, a miss first. `harness growth` and `harness retro -t` show the bets of their time or task.
+
+Nobody has to bet. A bet on the task meets `decided`, since it holds the choice and what lost. From P7 up, `harness done` asks
+once how you will know that the decision was right, if no bet says so. A few a month are enough, for what is hard to take back.
+
+What it cannot tell: whether the expectation was worth having, or whether a good end was skill or luck. The page shows pairs
+and counts, no rate and no score. Two choices are taken for alike by the words they share, so some are missed and one may
+be beside the point. The bets are in your own home, and nothing sends them. `harness playbook judgement` is the method, with what
+each layer asks.
 
 ## Upkeep
 

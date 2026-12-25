@@ -235,7 +235,7 @@ const MESSAGE_ID: &str = r"\bM-[1-9]\d*\b";
 /// Programs whose exit code says nothing about the work.
 const PROVES_NOTHING: [&str; 7] = [":", "true", "echo", "printf", "exit", "sleep", "pwd"];
 
-fn proves_nothing(command: &str) -> bool {
+pub(crate) fn proves_nothing(command: &str) -> bool {
     let segments = crate::shell::parse(command, "", None);
     !segments.is_empty() && segments.iter().all(|one| PROVES_NOTHING.contains(&one.name()))
 }

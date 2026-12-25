@@ -497,7 +497,10 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
             // The answer to a question somebody else decides is the decision, with who made it.
             "decided" if !written => match crate::requirements::decided(task) {
                 Some(ask) => (true, format!("answered in {}", ask)),
-                None => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
+                None => match crate::bets::of_task(&task.id).first() {
+                    Some(bet) => (true, format!("written down in {}", bet.id)),
+                    None => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
+                },
             },
             "observed" => match others.iter().filter(related).find(|other| other.title.starts_with(WATCH)) {
                 Some(watch) => (true, format!("watched by {}", watch.id)),

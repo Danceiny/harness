@@ -12,6 +12,7 @@ use crate::claims;
 use crate::evidence;
 use crate::fundamentals::{self, DEBT, IMPROVE, WATCH};
 use crate::handoff;
+use crate::bets;
 use crate::lifecycle;
 use crate::memory;
 use crate::position;
@@ -25,12 +26,22 @@ fn mine(days: i64) -> Result<(Vec<Task>, Vec<Task>)> {
         bail!("--days is one or more");
     }
     let me = tasks::me()?;
-    let since = chrono::TimeDelta::try_days(days).and_then(|back| util::now().checked_sub_signed(back)).unwrap_or(Moment::MIN_UTC);
+    let since = since(days);
     let all = tasks::all_tasks()?;
     let recent = |task: &&Task| closed(task).is_some_and(|at| at >= since);
     let mut mine: Vec<Task> = all.iter().filter(|task| task.owner == me).filter(recent).cloned().collect();
     mine.sort_by(|a, b| a.closed.cmp(&b.closed));
     Ok((mine, all))
+}
+
+/// The bets settled in the last `days`, the misses among them.
+fn back(days: i64) -> Vec<bets::Bet> {
+    let since = since(days);
+    bets::all().into_iter().filter(|bet| !bet.came.is_empty() && util::parse_iso(&bet.settled).is_ok_and(|at| at >= since)).collect()
+}
+
+fn since(days: i64) -> Moment {
+    chrono::TimeDelta::try_days(days).and_then(|back| util::now().checked_sub_signed(back)).unwrap_or(Moment::MIN_UTC)
 }
 
 fn closed(task: &Task) -> Option<Moment> {
@@ -151,13 +162,17 @@ pub fn draft(days: i64) -> Result<String> {
         format!("# What the record shows, last {days} days"),
         "For you alone. Each line ends with where it is recorded; what is not recorded is left blank.".to_string(),
     ];
+    let bets: Vec<String> = back(days).iter().map(|bet| format!("- {}", bet.outcome())).collect();
+    let calls = if bets.is_empty() { Vec::new() } else { [vec!["\n## Calls you went back to".to_string()], bets].concat() };
     if done.is_empty() {
+        lines.extend(calls);
         lines.push("\nNo finished work in this time.".to_string());
         return Ok(lines.join("\n"));
     }
     for task in &told {
         lines.extend(piece(task, &all));
     }
+    lines.extend(calls);
     if !rest.is_empty() {
         lines.push(format!("\n## Everyday work\n- {} other finished task(s), with nothing recorded but that they were done [`harness task list --all`]", rest.len()));
     }
@@ -214,8 +229,8 @@ const EXPERIENCES: [Experience; 15] = [
     Experience {
         layer: "platform",
         what: "Went back to see whether a bet paid off",
-        how: "`harness task watch` on work of P9, then close it",
-        shows: |task, all| task.layer == "platform" && work(task) && left(task, all, WATCH).any(|watch| watch.state == "done"),
+        how: "`harness bet` on work of P9, then settle it; or `harness task watch`, then close it",
+        shows: |task, all| task.layer == "platform" && work(task) && (left(task, all, WATCH).any(|watch| watch.state == "done") || bets::of_task(&task.id).iter().any(|bet| !bet.came.is_empty())),
     },
 ];
 

@@ -73,7 +73,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [M5](requirements/M5-technical-architecture.zh-CN.md) | 技术架构：领域、仓库、服务、集群 | **部分**——任何命令都能设为某些路径的必过检查，且不能悄悄放宽。带样例的规则要先在坏样例上失败、在好样例上通过；已知架构工具的检查项会自动起草。路径审批管不到 shell 写入 | 停止时也检查受保护路径 | [#186](https://github.com/Danceiny/harness/issues/186) | 0.4 |
 | [M6](requirements/M6-call-chains.zh-CN.md) | 调用链：端到端、强依赖与弱依赖 | **部分**——改动 `[core]` 路径下的代码，交接里要有逐跳表格才能收尾。检查指出哪一跳缺内容、超时超限或重试叠加；没有运行证据的标为推断。`harness chain` 画出依赖图，并能从 Python 代码起草 | 用真实服务得出误报率；提高 Python 起草的识别率 | [#187](https://github.com/Danceiny/harness/issues/187) | 0.4 |
 | [M7](requirements/M7-timeline-root-cause.zh-CN.md) | 时序分析：时间线、相关性、根因 | **部分**——`harness timeline` 把提交、运行、事件和导入的文件放到同一个时钟下，并标出没人记录的时段。假设要有「有它」和「没有它」两次运行才能证实，根因只能引用已证实的。已回放本仓库的一次故障，还没有人用它排查过新故障 | 衡量它能否缩短排查时间：同一故障，用与不用各查一次 | [#188](https://github.com/Danceiny/harness/issues/188) | 0.4 |
-| [M8](requirements/M8-test-ladder.zh-CN.md) | 测试：单元 → 集成 → API → 端到端 | **部分**——`harness init` 只找一条命令当闸门。手写带 `when` 的 `[[dod.item]]` 才能要求某一级；跳级不会被发现 | `harness init` 把找到的级别写成草稿，并列出缺失的；检查项标明级别；风险等级规定最低做到哪一级，跳级要有记录在案的豁免 | [#189](https://github.com/Danceiny/harness/issues/189) | 0.4 |
+| [M8](requirements/M8-test-ladder.zh-CN.md) | 测试：单元 → 集成 → API → 端到端 | **部分**——`harness init` 起草找到的测试级别，并列出缺失的。检查项写明级别；高风险改动要等一项达到要求级别的检查通过，或由你豁免，才算完成。级别只是标签，没人核实，也还没有团队用过 | 用 20 个标注过的仓库衡量识别率；由一个团队用在自己的高风险路径上 | [#189](https://github.com/Danceiny/harness/issues/189) | 0.4 |
 | [M9](requirements/M9-readable-code.zh-CN.md) | 编码：可读优先；性能是习惯 | **部分**——放宽检查和对外交付的文件必须由另一个会话签字。代码改动作者仍能自签，linter 要自己接入，性能结论不要求数据 | 识别已有 linter 并建议为检查项；中等以上风险由另一个会话给 diff 签字；性能结论须引用两次可比运行。先提示，误报率已知后再拦截 | [#190](https://github.com/Danceiny/harness/issues/190)、[#185](https://github.com/Danceiny/harness/issues/185) | 0.4 |
 | [M10](requirements/M10-long-term.zh-CN.md) | 长期优于短期：债务、短期支撑 | **部分**——豁免的检查可带到期日，到期重新打开并生成后续任务，但任务收尾后就不再提醒。其他捷径没有清单，`TEMPORARY` 标记也没有程序读 | 一笔债就是一个任务，写明本金、利息、负责人、触发条件和位置，与代码标记对应。到期上看板，标记移除后才能关闭 | [#191](https://github.com/Danceiny/harness/issues/191) | 0.4 |
 | [M11](requirements/M11-recursive-self-improvement.zh-CN.md) | 递归自我改进 | **部分**——从记录中找出信号并排序，回放测量后经人批准保留，或回退。改 harness 自身另有独立复验，但复验不跑 golden 语料 | 复验用基线提交的 golden 语料回放候选。出现未声明的差异就拒绝，有用例没跑到则判证据不足 | [#259](https://github.com/Danceiny/harness/issues/259)、[#14](https://github.com/Danceiny/harness/issues/14) | 0.2（循环），0.5（把 golden 语料作为测量之一） |
@@ -145,7 +145,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 |---|---|
 | **0.2 — Rust 内核** | 产品是 Rust 二进制（没有 Python oracle，没有切换闸门）；模型修正（一台机器承载多个工程师，一个工程师在任何仓库工作）；请示、断言、harness 生成的工具和演化循环（A10、A11、M14、M11）；ZCode 按已记录契约接入 hook；本纲要作为诚实记录。**已发布**：2026-12-19 发布 0.2.0，2026-12-23 发布 0.2.7 |
 | **0.3 — 补丁成真** | `main` 上已完成：每次停止检查金字塔（X1），由目标、完成和证据生成任务（`harness intake`），小改动的决定账本（`harness decision`），证据链式摘要（H2），在 Claude Code 里由 hook 回收环境（H3）。未完成：带硬数字的时间感（A9），Token 与成本记账（A3），按读者评判报告（X2），并行通道（A8），核心路径未经同意不能收尾（H7），从失败中学习（M14） |
-| **0.4 — 方法变成机制** | `main` 上已完成：归属对照表闸门（M4），能自证的架构规则（M5），调用链检查（M6），时间线与经证实的根因（M7），引用失败运行的只读质询（`harness interrogate`），教训升级前先在坏代码上失败（`harness correct`）。未完成：带理由的优先级（M1），按风险决定深度（M2），深挖前的检查点（M3），四级测试、独立评审和债务台账（M8–M10），安全的注释清理（M15），结果有意义的形式化检查（M16） |
+| **0.4 — 方法变成机制** | `main` 上已完成：归属对照表闸门（M4），能自证的架构规则（M5），调用链检查（M6），时间线与经证实的根因（M7），高风险改动要做到的测试级别（M8），引用失败运行的只读质询（`harness interrogate`），教训升级前先在坏代码上失败（`harness correct`）。未完成：带理由的优先级（M1），按风险决定深度（M2），深挖前的检查点（M3），独立评审和债务台账（M9–M10），安全的注释清理（M15），结果有意义的形式化检查（M16） |
 | **0.5 — 组织** | [元 harness](meta-harness.zh-CN.md)：组织 pack 按固定版本同步、检查和创建（[#272](https://github.com/Danceiny/harness/issues/272)）；H1 操作目录；H2 镜像到本机之外；复验候选时回放 golden 语料（M11）；M13 带依赖的分解；逐个工具实测闸门（A4）。本地 MCP 服务器已在 `main` 上 |
 
 ### 工作在哪里跟踪

@@ -170,7 +170,8 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         terms.insert("owners".to_string(), serde_json::json!(config.owners.areas));
     }
     let risk = config::RiskConfig {
-        low: config.risk.low.neat(),
+        // A test level is asked of what is high: a low-risk change runs less than the gate.
+        low: config::RiskLevel { level: String::new(), ..config.risk.low.clone() }.neat(),
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
@@ -453,6 +454,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     for path in was.high.path.iter().filter(|path| !path.starts_with('!') && !is.high.path.contains(path)) {
         out.push(format!("high-risk path `{path}` removed"));
     }
+    if !was.high.level.is_empty() && config::test_level(&is.high.level) < config::test_level(&was.high.level) {
+        out.push(match is.high.level.as_str() {
+            "" => format!("a high-risk change need not be checked at the level `{}` any more", was.high.level),
+            level => format!("the test level of a high-risk change lowered from `{}` to `{level}`", was.high.level),
+        });
+    }
     if !was.high.path.is_empty() {
         for path in is.high.path.iter().filter(|path| path.starts_with('!') && !was.high.path.contains(path)) {
             out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
@@ -502,6 +509,11 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         let is = (now.get("run"), now.get("when"));
         if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
             out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
+        // Another name for the same check is how a unit test would pass for an integration test.
+        if item.get("level") != now.get("level") {
+            let level = |item: &Value| item.get("level").and_then(Value::as_str).unwrap_or("none").to_string();
+            out.push(format!("project check `{ident}` changed its test level (`{}` -> `{}`)", level(item), level(now)));
         }
         // The samples are what shows that a rule catches anything.
         let proof = ["path", "bad", "good"].iter().all(|key| item.get(key) == now.get(key) || item.get(key).is_none());
@@ -754,7 +766,7 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     let (was, is) = (risk_of(old), risk_of(new));
     let mut high = was.high.clone();
-    if high.run.is_empty() {
+    if !high.declared() {
         high = is.high;
     } else {
         // A `!` the file adds takes something away, so it waits for the human with the rest.
@@ -762,6 +774,9 @@ fn strictest(old: &Value, new: &Value) -> Terms {
             if !high.path.contains(path) {
                 high.path.push(path.clone());
             }
+        }
+        if config::test_level(&is.high.level) > config::test_level(&high.level) {
+            high.level = is.high.level;
         }
         for command in is.high.run {
             if !high.run.contains(&command) {

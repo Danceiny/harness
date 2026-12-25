@@ -37,6 +37,25 @@ text = "The installer passes its tests (without building from source)"
 run = "sh tests/installer.sh --fast"
 when = ["install.sh", "bin/harness", "tests/installer.sh"]
 
+# An architecture rule: run on its two samples first, then on the code.
+[[dod.item]]
+id = "base-modules"
+text = "The modules everything uses do not use what stands on them"
+run = "sh examples/architecture/forbid.sh 'crate::(cli|commands|hooks|tasks)\\b' {path}"
+path = "rust/src/util.rs"
+bad = "tests/layers/bad.rs"
+good = "tests/layers/good.rs"
+when = ["rust/src/util.rs"]
+
+# Who answers for what. A change that crosses two owners carries an owner map in its handoff.
+[[owners.area]]
+owner = "core"
+path = ["rust/src/**", "rust/data/**"]
+
+[[owners.area]]
+owner = "desktop"
+path = ["apps/desktop/**"]
+
 # The project's operations, one discoverable entry each: `harness tools`,
 # `harness x <name>`. Name the scenario when an operation cannot be undone.
 # [tools.deploy-staging]

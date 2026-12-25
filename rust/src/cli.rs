@@ -565,6 +565,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 flag("write", "write .harness/tools.toml and the step scripts"),
+                flag("boundaries", "draft who owns what from CODEOWNERS, and a check for the architecture tool in use"),
                 flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
             ],
             vec![],

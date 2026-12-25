@@ -10,11 +10,13 @@
   ],
   "change": [],
   "drop": [
+    "dod.item[base-modules]",
     "dod.item[installer]",
     "dod.item[plugin-manifest]",
     "gates.part[code]",
     "gates.part[docs]",
     "gates.timeout_minutes",
+    "owners",
     "project"
   ],
   "changes": [
@@ -25,6 +27,21 @@
         "id": "allowed-paths",
         "text": "Changed paths are only under rust/, docs/, experiments/, examples/, or CHANGELOG.md",
         "run": "sh -c 'test -z \"$(git diff --name-only origin/main...HEAD | grep -vE \"^(rust/|docs/|experiments/|examples/|CHANGELOG\\.md)\")\"'"
+      }
+    },
+    {
+      "change": "drop",
+      "path": "dod.item[base-modules]",
+      "current": {
+        "id": "base-modules",
+        "text": "The modules everything uses do not use what stands on them",
+        "run": "sh examples/architecture/forbid.sh 'crate::(cli|commands|hooks|tasks)\\b' {path}",
+        "path": "rust/src/util.rs",
+        "bad": "tests/layers/bad.rs",
+        "good": "tests/layers/good.rs",
+        "when": [
+          "rust/src/util.rs"
+        ]
       }
     },
     {
@@ -97,6 +114,27 @@
       "change": "drop",
       "path": "gates.timeout_minutes",
       "current": 30
+    },
+    {
+      "change": "drop",
+      "path": "owners",
+      "current": {
+        "area": [
+          {
+            "owner": "core",
+            "path": [
+              "rust/src/**",
+              "rust/data/**"
+            ]
+          },
+          {
+            "owner": "desktop",
+            "path": [
+              "apps/desktop/**"
+            ]
+          }
+        ]
+      }
     },
     {
       "change": "add",

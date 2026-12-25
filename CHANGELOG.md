@@ -60,6 +60,11 @@ All notable changes to this project are recorded here. The format follows
 - **Pass a lesson on.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
   them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
   mistake came back there, and `harness lesson withdraw` takes it back (→ [concepts](docs/concepts.md#passing-a-lesson-on)).
+- **Boundaries are declared with help and cannot be dropped quietly (#186).** `harness bootstrap --boundaries` drafts who
+  owns what from your CODEOWNERS file, and a check for the architecture tool you already use. A project check with
+  `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before
+  it counts. **If you use `[[owners.area]]`:** every cell of the owner map must now be filled, and removing or changing an
+  area asks you first (→ [configuration](docs/configuration.md)).
 
 ### Changed
 

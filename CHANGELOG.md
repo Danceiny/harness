@@ -41,6 +41,13 @@ All notable changes to this project are recorded here. The format follows
 
 - **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
 
+- **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
+  and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
+  Putting it off needs `--why`, from the second time the human's word. It closes when a commit took its marker out, no
+  longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
+  also leaves the follow-up of a waiver that ran out after its task was closed
+  (→ [basics](docs/fundamentals.md#something-left-for-later)).
+
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists

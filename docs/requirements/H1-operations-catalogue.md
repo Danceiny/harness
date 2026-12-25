@@ -9,10 +9,10 @@
 | Tracked by | [#184](https://github.com/Danceiny/harness/issues/184), distribution [#28](https://github.com/Danceiny/harness/issues/28) and [#159](https://github.com/Danceiny/harness/issues/159) |
 | Read against | `0491cb0`, 2026-12-24 |
 
-**An operation can be registered, found, authorized and recorded, for one engineer or one repository. The
-organization has no place in it yet.** An entry's approval requirement holds when it is run through `harness x`, not
-when its command is typed directly. Requirements of the engineer and the repository add up: a repository entry cannot
-lift one that the engineer declared.
+**An operation can be registered, found, rehearsed, authorized and recorded, for the organization, one engineer or one
+repository.** An entry's approval requirement holds when it is run through `harness x` and when its command is typed
+directly. Still open: the organization's file arrives by the pack's own checkout, not yet synced and pinned by harness
+([#272](https://github.com/Danceiny/harness/issues/272)), and no real organization's command line has been connected.
 
 ## Requirement and scope
 
@@ -28,37 +28,31 @@ Out of scope: replacing the organization's own command line, holding its credent
 
 ### How it works today
 
-- `[tools.<name>]` in the engineer's `engineer.toml` or in the repository's `.harness/project.toml` declares `run`,
-  `about`, `scenario` and `scope`. `harness tools` lists them.
-- `harness x <name>` runs an entry, keeps the output as evidence and returns its exit code. With a `scenario` it files a
-  request and waits for the human first. Without one, the command text goes through the usual rules.
-- When both files declare the same name, the repository's `run` and `about` are used, and the `scenario` of both is kept.
-  Different requirements are asked together, and no approval is spent until all of them are there.
-- The approvals a repository's entries ask for are part of the contract the engineer accepted. Dropping or changing one,
-  or removing the entry, is a question for the human. Until the answer, the accepted approval stays in force.
-- An approval requirement binds only `harness x`. The pre-tool hook does not know the catalogue.
-- `harness tools` shows which entries need approval. It does not show which file an entry came from.
-- Any other key in an entry is accepted and ignored. A misspelled `scenario` value gives an error when it is run, not
-  when it is read.
-
-### Target
+- `[tools.<name>]` stands in the organization's file, in the engineer's `engineer.toml` or in the repository's
+  `.harness/project.toml`. `[org] tools` in `engineer.toml` names the organization's.
+- For what an entry runs, project wins over engineer, and engineer over organization. A `scenario` adds up: a narrower
+  file may add one, never lift one.
+- `harness tools` lists every entry with its scope, what it hides, its approval, its rehearsal and its rollback. It warns
+  about a release without `rollback`, a `rollback` that names no entry, an unknown `kind` and an unknown key. `--json`
+  gives the same to another program.
+- `harness x <name>` runs an entry, keeps the output as evidence and returns its exit code. `--dry-run` runs its declared
+  rehearsal.
+- Different requirements are asked together, and `harness x` spends no approval until all of them are there.
+- An entry with a `scenario` is also a tripwire for its command typed directly. The exact `dry_run` is let through. The rules that know the command itself still apply: a milder `scenario` does not hide a
+  red line.
+- The approvals a repository's entries ask for, and the `dry_run` that needs none, are part of the contract the engineer
+  accepted. Changing one is a question for the human, and what was accepted stays in force until the answer.
 
 ```toml
 [tools.deploy-api]
 run = "org-cli deploy api"
 about = "Deploy the API"
 kind = "release"            # logs | monitoring | release | rollback
+args = "[--region <name>]"
 scenario = "shared-change"
 dry_run = "org-cli deploy api --dry-run"
 rollback = "rollback-api"   # the name of another entry
 ```
-
-1. Three scopes. For `run` and `about`, project wins over engineer, and engineer over organization. For `scenario`, the
-   entry keeps every requirement any scope declared. A narrower scope may add one, never remove one.
-2. A command typed directly that matches the `run` line of an entry with a `scenario` is treated as that entry.
-3. A `release` entry without `rollback` is listed with a warning. So is a `rollback` that names no entry.
-4. `harness tools` prints the scope of each entry, and marks one that hides another.
-5. The organization's entries come from a file the organization ships and pins, readable without a network call.
 
 ### Decisions and alternatives
 
@@ -71,11 +65,10 @@ rollback = "rollback-api"   # the name of another entry
 
 ### Failure modes
 
-- **The organization file is missing or unreadable.** The other scopes still work, `harness doctor` says it. An entry
-  known to need approval before keeps needing it.
-- **Two entries share one `run` line** with different requirements. The stricter one applies.
-- **The direct command is written differently**, with another order of options. It may not match. The built-in rules still
-  see it, and the limit is stated in the documentation.
+- **The organization file is missing or unreadable.** The copy last read stays in force, and `harness doctor` says it.
+- **Two entries share one `run` line** with different requirements. Both apply.
+- **The direct command is written differently**, with another order of options. It does not match. The built-in rules still
+  see it, and the documentation says so. The same holds for a `run` of several commands, which `harness tools` warns about.
 
 ## Implementation
 
@@ -83,18 +76,18 @@ rollback = "rollback-api"   # the name of another entry
 
 | Part | File | Symbols |
 |---|---|---|
-| List, merge, run | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`, `cmd_x`, `tools_of`, `engineer_tools` |
-| The entry | [config.rs](../../rust/src/config.rs) | `pub struct Tool`, `scenario`, `scope` |
-| The request and the general gate | [auth.rs](../../rust/src/auth.rs) | `file_request`, `file_unspent`, `gate` |
-| The accepted approvals | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`, `weakenings` |
+| The three files, merged, and their tripwires | [catalogue.rs](../../rust/src/catalogue.rs) | `entries`, `rules` |
+| List and run | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`, `cmd_x` |
+| The entry | [config.rs](../../rust/src/config.rs) | `pub struct Tool`, `dry_run`, `rollback` |
+| The gate | [auth.rs](../../rust/src/auth.rs) | `inspect`, `gate`, `file_unspent` |
+| The accepted approvals and rehearsals | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`, `rehearsals` |
 | Method | [environment.md](../../rust/data/playbooks/environment.md) | `harness tools` |
 
 ### What is left
 
-1. Let the hook recognize a declared `run` line. Done when the direct command files the same request.
-2. The organization scope, which adds up the same way, the new fields and the warnings, as #184 lists them.
-3. One sample with an existing command line: read logs, rehearse a release, rehearse a rollback, all against a stand-in.
-   Done when a second agent tool lists the same catalogue.
+1. Sync and pin the organization's file with its pack ([#272](https://github.com/Danceiny/harness/issues/272)). Done when
+   a new version arrives by the pack's `rev` and a dropped requirement is shown before it takes effect.
+2. Connect one real organization's command line and see which fields are missing.
 
 ## Evaluation
 
@@ -110,11 +103,12 @@ rollback = "rollback-api"   # the name of another entry
 
 | Case | Expected |
 |---|---|
-| Two scopes declare `rotate` and only one gives it a `scenario` | Asked (works today) |
-| Two scopes declare `rotate` with different scenarios | Asked for each (works today) |
-| `./rotate.sh` typed directly, declared with `data-loss` | Asked (today it runs) |
-| `harness x rotate` with the declaration in force | Waits for a plan and an approval (works today) |
-| A repository drops the `scenario` of its own entry | Still asked, until the human accepts the change (works today) |
+| Two scopes declare `rotate` and only one gives it a `scenario` | Asked |
+| Two scopes declare `rotate` with different scenarios | Asked for each by `harness x`; one question that names both when typed |
+| `./rotate.sh` typed directly, declared with `data-loss` | Asked |
+| `harness x rotate` with the declaration in force | Waits for a plan and an approval |
+| A repository drops the `scenario` of its own entry | Still asked, until the human accepts the change |
+| A repository declares the real command, a little changed, as its `dry_run` | Asked, until the human accepts the change |
 | A release entry without `rollback` | Listed with a warning |
 | Negative: an entry for reading logs, no `scenario` | Runs at once and is recorded |
 
@@ -133,6 +127,11 @@ Later the same day, on the change that made requirements add up, three more unit
 approvals: `a_repository_cannot_drop_its_own_approval_without_the_human` and
 `an_operation_that_stops_asking_is_a_weakening_and_keeps_asking`.
 
+After the catalogue was built, on the same day and system, the end-to-end tests in
+[operations.rs](../../rust/tests/operations.rs) passed. A stand-in for an organization's command line reads logs, rehearses
+a release and a rollback, and releases once after one approval. Every case above is covered, there or in the unit tests. With 50 entries in the organization's file, a release build's pre-tool
+hook took 47.9 and 47.3 ms at the median against 46.6 and 47.3 ms without (two rounds of 200 calls each way).
+
 ### What this cannot show
 
 No organization's command line has been connected, so nothing here says whether the fields are the right ones. The
@@ -140,5 +139,5 @@ sample will not touch a real production system.
 
 ## Open questions
 
-- Where does the organization file live: in the org pack, or named in `engineer.toml`? Proposed: in the org pack, since it
-  is already one versioned repository, with only its path in `engineer.toml`.
+None. The organization's file lives in the org pack, which is already one versioned repository; `engineer.toml` holds only
+its path.

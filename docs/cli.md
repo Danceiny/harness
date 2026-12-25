@@ -126,8 +126,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
-| `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
-| `harness x` | Run a registered operation: authorized, recorded |
+| `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
+| `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 

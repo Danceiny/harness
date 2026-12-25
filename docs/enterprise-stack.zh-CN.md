@@ -41,17 +41,17 @@
 | 范围 | 配置位置 | 示例 |
 |-------|-------------|----------|
 | **工程师** | `engineer.toml` | 个人通知、召回后端、部署密钥策略 |
-| **组织** | 组织 pack manifest 或 `engineer.toml` `[org.tools]`（0.5） | 共享流水线触发器、文档发布、内部镜像仓库 |
+| **组织** | 组织 pack 里的 `tools.toml`，由 `engineer.toml` 的 `[org] tools` 指明 | 共享流水线触发器、文档发布、内部镜像仓库 |
 | **项目** | `project.toml` `[tools.*]` | `make verify`、部署到预发、API 冒烟 |
 
-**联邦：** 现有的公司级 CLI 注册为**目录来源**（0.5）：harness 导入元数据（name、run line、scenario）并暴露为 `harness x <name>`——外部二进制仍然执行；harness 加上**记录、授权和完成标准联动**。
+**联邦：** 现有的公司级 CLI 登记为这个文件里的条目：名称、命令、scenario、预演、回滚。harness 暴露为 `harness x <name>`——外部二进制仍然执行；harness 加上**记录、授权和完成标准联动**。
 
 ```toml
 # project.toml — pattern today
 [tools.deploy-staging]
 run = "./scripts/deploy-staging.sh"
 about = "Deploy this branch to staging"
-# scenario = "prod-adjacent"   # 0.5: ties to auth.policy
+scenario = "shared-change"
 ```
 
 组织 pack 的 `manifest.toml` 可以按领域列出**推荐工具 id**；项目实现或继承它们。
@@ -98,7 +98,7 @@ RSI 宿主可以提交候选；采用仍然走 `rsi adopt` + economics（[rsi-ad
 | 领域 | 0.2 | 0.5 |
 |------|-----|-----|
 | Agent | integrate + hook + MCP 读取服务器 | 逐个工具实测闸门 |
-| 运维 | 每个项目 `[tools]` | 组织目录联邦 |
+| 运维 | 每个项目 `[tools]` | 组织目录（已建成）；随 pack 分发 |
 | 知识 | 模板、内嵌手册 | pack sync、归档适配器 |
 | 规划 | 任务、loopx | issue/goal 同步运维（声明的） |
 | 元 | evolve、economics、RSI | 组织 rev 发布、pack 目标 |

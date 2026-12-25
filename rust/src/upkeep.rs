@@ -29,7 +29,12 @@ const AGAIN_DAYS: i64 = 30;
 const LOCKS: usize = 20;
 /// What `harness upkeep` may wait for git, and what the brief may, once a day.
 pub const PATIENT: Duration = Duration::from_secs(60);
-const BRIEF: Duration = Duration::from_millis(300);
+/// The brief's look is three git invocations on one budget. It is a cap, not a cost: on an idle machine
+/// the three take about 20 ms together. Under contention they do not — measured over 2736 looks on a
+/// loaded machine (issue #371), one invocation ran to a median of 51 ms and a 99th percentile of 167 ms,
+/// and the three together to an observed worst of 462 ms. At 300 ms the look ran out on 1.9% of them and
+/// the brief fell silent about upkeep that `harness upkeep` named in the same instant.
+const BRIEF: Duration = Duration::from_secs(3);
 
 const LOCKFILES: [&str; 26] = [
     "Cargo.lock", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb",
@@ -58,6 +63,9 @@ pub struct Found {
     fine: Vec<String>,
     unknown: Vec<String>,
     wrong: Vec<String>,
+    /// Whether git was cut off for want of time. What the look did not see then, it has not ruled out —
+    /// unlike a git that answered "shallow clone", which is an answer and holds until the clone changes.
+    out_of_time: bool,
 }
 
 /// Text of the repository's, as harness prints it: one line, bounded, nothing a terminal obeys.
@@ -77,7 +85,8 @@ pub fn look(project: &Project, patience: Duration) -> Found {
     let rows = evidence::index_rows(&project.id());
     declared(project, &rows, now, &mut found);
     by_turns(project, &rows, now, &mut found);
-    lockfiles(project, patience, now, &mut found);
+    let cut_off = lockfiles(project, patience, now, &mut found);
+    found.out_of_time = cut_off;
     let open = tasks::all_tasks().unwrap_or_default();
     for due in &mut found.due {
         due.task = open
@@ -95,33 +104,40 @@ pub fn look(project: &Project, patience: Duration) -> Found {
 
 // --- dependencies ----------------------------------------------------------------------------------------
 
-/// The tracked lockfiles by the age of the last commit that touched them.
-fn lockfiles(project: &Project, patience: Duration, now: Moment, found: &mut Found) {
+/// The tracked lockfiles by the age of the last commit that touched them. Answers whether git was cut off
+/// for want of time, which is the one silence the look may not take for an answer.
+fn lockfiles(project: &Project, patience: Duration, now: Moment, found: &mut Found) -> bool {
     let until = Instant::now() + patience;
     // A clone without all its objects would fetch the missing ones: harness looks nothing up online.
     let offline = [("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())];
+    let cut_off = std::cell::Cell::new(false);
     let git = |args: &[&str]| {
-        let (code, out, _) = util::git_timed(&project.root, args, until.saturating_duration_since(Instant::now()), &offline);
+        let (code, out, err) = util::git_timed(&project.root, args, until.saturating_duration_since(Instant::now()), &offline);
+        // `util::capture_raw` says so in as many words, and only for a child it had to kill itself.
+        cut_off.set(cut_off.get() || (code != 0 && err.contains("timed out after")));
         (code == 0).then_some(out)
     };
     let globs: Vec<String> = LOCKFILES.iter().map(|name| format!(":(glob)**/{name}")).collect();
     let mut list = vec!["ls-files", "-z", "--"];
     list.extend(globs.iter().map(String::as_str));
     let Some(listed) = git(&list) else {
-        return found.unknown.push("dependencies: git did not list the files here".to_string());
+        found.unknown.push("dependencies: git did not list the files here".to_string());
+        return cut_off.get();
     };
     let files: Vec<&str> = listed
         .split('\0')
         .filter(|path| !path.is_empty() && !crate::fundamentals::is_sample(path) && !crate::fundamentals::is_made(path))
         .collect();
     if files.is_empty() {
-        return found.fine.push("no lockfile is tracked".to_string());
+        found.fine.push("no lockfile is tracked".to_string());
+        return cut_off.get();
     }
     if git(&["rev-parse", "--is-shallow-repository"]).as_deref() != Some("false") {
-        return found.unknown.push(format!(
+        found.unknown.push(format!(
             "dependencies: this clone does not have the whole history, so when {} last changed is not known (`git fetch --unshallow` brings it)",
             plain(files[0], 120)
         ));
+        return cut_off.get();
     }
     let mut fresh = 0;
     for file in files.iter().take(LOCKS) {
@@ -156,6 +172,7 @@ fn lockfiles(project: &Project, patience: Duration, now: Moment, found: &mut Fou
     if fresh > 0 {
         found.fine.push(format!("{fresh} lockfile(s) changed in the last {LOCK_DAYS} days"));
     }
+    cut_off.get()
 }
 
 // --- checks that go both ways ----------------------------------------------------------------------------
@@ -448,9 +465,15 @@ impl Line {
 }
 
 /// At most one line for the session brief. It looks once a day in a checkout, and speaks only when something is due
-/// that it has not named in the last month and that no open task has in hand. A clone or a git too slow to
-/// answer in time stays silent.
+/// that it has not named in the last month and that no open task has in hand. A clone git cannot date stays
+/// silent; a git cut off by the budget stays silent too, but does not spend the day's look on it.
 pub fn brief_line(project: &Project) -> Option<Line> {
+    brief_line_with(project, BRIEF)
+}
+
+/// The brief's upkeep line, with the budget the look is given. The budget is a parameter so a test can
+/// hand it a look that cannot finish.
+fn brief_line_with(project: &Project, patience: Duration) -> Option<Line> {
     let path = paths::project_state_dir(&project.id()).join("checkouts").join(paths::checkout(&project.root)).join("upkeep.json");
     let now = util::now();
     let within = |text: &str, days: i64| util::parse_iso(text).is_ok_and(|at| (TimeDelta::zero()..TimeDelta::days(days)).contains(&(now - at)));
@@ -458,12 +481,16 @@ pub fn brief_line(project: &Project) -> Option<Line> {
     if within(&told.looked, 1) {
         return None;
     }
-    let found = look(project, BRIEF);
+    let found = look(project, patience);
     let mut open: Vec<(String, String)> =
         found.due.iter().filter(|due| due.task.is_empty()).map(|due| (due.key.clone(), due.fact.clone())).collect();
     open.extend(found.wrong.iter().map(|what| (format!("wrong {what}"), format!("wrong in [[upkeep]]: {what}"))));
     let keys: BTreeSet<&String> = open.iter().map(|(key, _)| key).collect();
-    told.looked = util::iso(now);
+    // A look that was cut off for want of time has ruled nothing out, so it does not count as the day's
+    // look: without this, one loaded moment buys a day of silence about upkeep that is really due.
+    if !found.out_of_time {
+        told.looked = util::iso(now);
+    }
     // A git that did not answer has not said that a lockfile is up to date.
     let unsaid = |key: &String| key.starts_with("lock ") && !found.unknown.is_empty();
     told.said.retain(|key, at| (keys.contains(key) || unsaid(key)) && within(at, AGAIN_DAYS));
@@ -482,6 +509,59 @@ pub fn brief_line(project: &Project) -> Option<Line> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A repository with one lockfile, committed `at`, in `home`'s scratch machine.
+    fn checkout(home: &crate::testutil::Home, at: &str) -> Project {
+        let root = home.dir.path().join("repo");
+        crate::testutil::repository(&root);
+        std::fs::write(root.join("Cargo.lock"), "x\n").expect("write the lockfile");
+        let dated = [
+            ("GIT_AUTHOR_DATE".to_string(), at.to_string()),
+            ("GIT_COMMITTER_DATE".to_string(), at.to_string()),
+        ];
+        for args in [
+            vec!["git", "add", "-A"],
+            vec!["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "lock"],
+        ] {
+            util::capture(&util::strings(&args), &root, util::GIT_TIMEOUT, &dated);
+        }
+        Project::new(root)
+    }
+
+    /// The brief's look is on a budget, and a look that ran out of it has ruled nothing out: it must not
+    /// count as the day's look, or one loaded moment buys a day of silence about upkeep that is due. See
+    /// issue #371, where a 300 ms budget went silent on 1.9% of looks under contention.
+    #[test]
+    fn a_look_that_ran_out_of_time_is_not_counted_as_the_days_look() {
+        let mut home = crate::testutil::Home::new("upkeep-budget-");
+        home.set_more("HARNESS_NOW", "2026-12-20T10:00:00Z");
+        let project = checkout(&home, "2026-07-01T00:00:00Z");
+        let path = paths::project_state_dir(&project.id())
+            .join("checkouts")
+            .join(paths::checkout(&project.root))
+            .join("upkeep.json");
+
+        // No time at all: git is cut off, the look knows nothing, and no day is recorded.
+        let found = look(&project, Duration::ZERO);
+        assert!(found.out_of_time, "a look given no time at all was not cut off");
+        assert!(brief_line_with(&project, Duration::ZERO).is_none());
+        let told: Told = util::read_json(&path)
+            .ok()
+            .flatten()
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        assert!(told.looked.is_empty(), "the cut-off look was recorded as the day's: {:?}", told.looked);
+
+        // The same moment with time to look: the line, and now the day is its own.
+        let line = brief_line_with(&project, PATIENT).expect("a line");
+        assert!(line.text.contains("Upkeep due") && line.text.contains("Cargo.lock"), "{}", line.text);
+        let told: Told = util::read_json(&path)
+            .ok()
+            .flatten()
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default();
+        assert_eq!(told.looked, "2026-12-20T10:00:00Z");
+    }
 
     fn read(text: &str) -> (Vec<String>, Vec<String>) {
         let raw = crate::config::parse_toml(std::path::Path::new("project.toml"), text).unwrap();

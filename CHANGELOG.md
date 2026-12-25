@@ -8,6 +8,9 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A release no longer waits for an Apple Silicon runner.** v0.2.10 was held up twice because GitHub had none to
+  give. The release workflow now builds that archive on the Intel macOS runner and checks its architecture and its
+  signature. It is no longer started before it is released: an Intel Mac cannot run it.
 - **The prune check now asks what the prune promises.** Yesterday's fix made
   `note_agent_remembers_the_runner_once_and_prunes_the_dead` ask that no entry is left without a numeric `pid`,
   which catches the planted junk entry but is weaker than `note_agent`'s own `retain`: that keeps an entry only

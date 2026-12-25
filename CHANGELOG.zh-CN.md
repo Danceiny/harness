@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- **发布不再等待 Apple 芯片的构建机器。** GitHub 没有可分配的机器，v0.2.10 因此两次没能发出。发布流水线现在用 Intel
+  macOS 机器构建这个安装包，并检查它的架构和签名。发布前不再试启动它，因为 Intel Mac 运行不了。
 - **清理检查现在问的是清理所承诺的事。** 上一处修复让
   `note_agent_remembers_the_runner_once_and_prunes_the_dead` 去问「不留下没有数字 `pid` 的条目」，这能抓住埋下的垃圾条目，
   却比 `note_agent` 自己的 `retain` 弱：后者只保留 `pid` 读得出数字**并且** `lineage::alive` 为真的条目，所以一个 `pid`

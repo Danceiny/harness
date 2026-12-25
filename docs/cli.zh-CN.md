@@ -42,6 +42,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
 | `harness self changes` | 上次升级改了什么；`--short` 只看当时提示的那几行 |
 | `harness self rollback` | 退回上次升级之前的版本；那个版本不会再自动装上 |
+| `harness self trial` | 用这个版本做事的情况，和上一个版本对比 → [先在一台机器上试](updates.zh-CN.md#先在一台机器上试) |
+| `harness self vouch` | 让等着这位工程师的机器装上这个版本；由*人*决定（Agent 要加 `--from M-n`）。`--withdraw` 收回 |
 | `harness self refresh` | 把已经接入的 hook、约定和技能更新到当前版本；每次升级都会运行它 |
 
 ## 工作
@@ -192,9 +194,15 @@ harness [-C <dir>] <command> [<args>]
 | `harness lesson share` | 把教训传给其他工程师：`--to` 写给谁（`@名字` 在另一台机器上），`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
 | `harness lesson shared` | 你传出的教训在谁手里，那边有没有再犯 |
 | `harness lesson withdraw` | 把传出的教训从所有接收方收回 |
+| `harness skill list` | 本机 Agent 工具里的 skill，以及其他机器传来、等人同意的 |
+| `harness skill show` | 看一个等待中的 skill 的全部文件 |
+| `harness skill accept` | 安装其他机器传来的 skill，内容和看到的完全一致；由*人*决定（Agent 要加 `--from M-n`） → [传到另一台机器](concepts.zh-CN.md#传到另一台机器) |
+| `harness skill share` | 把 skill 传给其他机器上的工程师：`--to @名字`，`--task` 写一个用过它、已关闭的任务；由*人*决定（Agent 要加 `--from M-n`） |
+| `harness skill shared` | 你传出的 skill 装在了哪里 |
+| `harness skill withdraw` | 把传出的 skill 从所有装了它的机器收回 |
 | `harness exchange join` | 加入用来和其他机器上的工程师互传的 git 仓库；`--as` 是你在那里的名字；由*人*决定（Agent 要加 `--from M-n`） → [传到另一台机器](concepts.zh-CN.md#传到另一台机器) |
 | `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
-| `harness exchange list` | 仓库里有谁，各自上次同步是什么时候 |
+| `harness exchange list` | 仓库里有谁，各自上次同步是什么时候，在跑哪个版本 |
 | `harness exchange leave` | 离开：别人传来的从这里移除，你的从那边移除 |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |

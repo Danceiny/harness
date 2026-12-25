@@ -46,6 +46,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness self update` | Update now. An installed release does this by itself while you use it → [updates](updates.md) |
 | `harness self changes` | What the last update changed; `--short` for the few lines it announced |
 | `harness self rollback` | Go back to the version before the last update; that update is not installed again by itself |
+| `harness self trial` | How work went with this release here, against the one before → [one machine first](updates.md#one-machine-first) |
+| `harness self vouch` | Let the machines that wait for this engineer have this release; *human* (an agent adds `--from M-n`). `--withdraw` takes it back |
 | `harness self refresh` | Bring the hooks, contract and skill already wired for you up to this version; every update runs it |
 
 ## Work
@@ -196,9 +198,15 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lesson share` | Pass a lesson on to other engineers: `--to` (`@name` on another machine), and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
 | `harness lesson shared` | Who holds the lessons you passed on, and whether the mistake came back there |
 | `harness lesson withdraw` | Take a lesson you passed on back from everybody who got it |
+| `harness skill list` | The agent tools' skills here, and those from other machines that wait for a yes |
+| `harness skill show` | Every file of a waiting skill |
+| `harness skill accept` | Install a skill from another machine, exactly as shown; *human* (an agent adds `--from M-n`) → [on another machine](concepts.md#on-another-machine) |
+| `harness skill share` | Offer a skill to engineers on other machines: `--to @name`, and `--task` for a closed task it was used on; *human* (an agent adds `--from M-n`) |
+| `harness skill shared` | The skills you passed on, and where they are installed |
+| `harness skill withdraw` | Take a skill you passed on back from everybody who installed it |
 | `harness exchange join` | Join the git repository through which engineers on other machines are reached; `--as` is your name there; *human* (an agent adds `--from M-n`) → [on another machine](concepts.md#on-another-machine) |
 | `harness exchange sync` | Take in what others pass on, hand over what you pass on, and what came of theirs |
-| `harness exchange list` | Who is in the repository, and when each last synced |
+| `harness exchange list` | Who is in the repository, when each last synced, and which harness runs there |
 | `harness exchange leave` | Leave it: what others passed on goes from here, and yours from there |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |

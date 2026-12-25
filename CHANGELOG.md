@@ -180,6 +180,14 @@ All notable changes to this project are recorded here. The format follows
   holds such a task back, names it on the command line (the bundle itself carries only the count) and leak-checks the
   bundle's manifest too. The ZCode replay seed's hidden acceptance had been edited to follow main and failed on its
   own fix; it checks the wiring again, and `--verify` is 4 of 4.
+- **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
+  catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
+  and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
+  the human's to give. Each acceptance is classified in its reference as measuring behaviour (an exit code, a file's
+  bytes, the ids or shape of what was written) or its environment (a sentence, a budget, a path); eight measure
+  behaviour, one also measures the machine. The claim that environment-measuring acceptances break more was tested
+  against wording-only twins of five seeds and did not hold at this distance from `main`
+  (→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)).
 - **`harness rsi sample` takes a relative directory.** `harness rsi sample ./dir` failed at `git init`.
 - **The session brief keeps its closing line again (#15).** The brief grew (the priority ladder, the approval
   in the authorization line, the task's priority and time used) until a full task filled the 2000-character

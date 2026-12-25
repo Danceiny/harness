@@ -1,19 +1,19 @@
 # Replay seeds — [RSI-001] extraction, split and verification
 
-**Outcome:** the pipeline works end to end on **11 seeds in 10 problem groups** — the first batch of
-4, and 7 more screened and added in round 2: every seed's hidden acceptance fails on its starting
-tree and passes on the merged fix, the generator bundle carries no reference answer, and the
-catalog validates. Two seeds are held out, and one of them is a problem of its own rather than
-another input into a problem the exploration set is learned on, so a rotation can swap the hidden
-seed. Ten problems still say nothing about how a candidate patch generalizes; what the two batches
-measure is the pipeline and the cost of filling it.
+**Outcome:** the pipeline works end to end on **20 seeds in 19 problem groups** — the first batch
+of 4, then 7 screened and added in round 2, then 9 more in round 3: every seed's hidden acceptance
+fails on its starting tree and passes on the merged fix, the generator bundle carries no reference
+answer, and the catalog validates. Two seeds are held out, and one of them is a problem of its own
+rather than another input into a problem the exploration set is learned on, so a rotation can swap
+the hidden seed. Nineteen problems still say nothing about how a candidate patch generalizes; what
+the three batches measure is the pipeline and the cost of filling it.
 
 Reproduce from the repository root (scratch home, never the real one):
 
 ```sh
 export HARNESS_HOME="$(mktemp -d)"
 harness rsi seeds --report
-harness rsi seeds --blind "$(mktemp -d)"    # generator side: 8 exploration tasks, no fix, no assertions
+harness rsi seeds --blind "$(mktemp -d)"    # generator side: 17 exploration tasks, no fix, no assertions
 harness rsi seeds --verify --repo . --target-dir /tmp/rsi-seed-target
 ```
 
@@ -66,6 +66,15 @@ exits non-zero and the fix tree exits 0. Exit code 0 when all verified, 2 when o
 | `doctor-broken-cli-not-wired` | `doctor-broken-cli` (`doctor-reports-an-unusable-cli-as-wired-in`) | exploration | `5168eb7acdfb9e533d816adb865cab4832baa6ce` | #177 · `71a63fe` | `9ee8013278ba504fdd57cc728c58c75d5c8ea060` |
 | `brief-closing-line-room` | `brief-closing-line-room` (`brief-drops-its-closing-line-before-an-optional-line`) | exploration | `cfa2cc986039bb85125d009b00bd0be5d439a49c` | #15 · `2982e74` | `2982e74f145967d21e720fcb19417785d6434798` |
 | `doctor-disabled-hooks-not-wired` | `doctor-disabled-hooks` (`doctor-reports-silenced-hooks-as-wired-in`) | holdout | `3ffb0f989429f8ad15c7cbe8d205b11fa305390c` | #208 · `6ef69dc` | `6039e6c1054f17001df0620955f8c9f5cfffd399` |
+| `auth-home-variable-authority` | `authority-through-the-variable` (`authority-named-through-the-home-variable-is-not-guarded`) | exploration | `e9b8b176d258841540ff0aa324d42813970637df` | #298 · `fd62d7e` | `47c0d13003d79879d50a7e655ce25af06b4ed5dd` |
+| `evidence-altered-after-record` | `evidence-seal` (`evidence-changed-after-it-was-recorded-still-counts`) | exploration | `829a44c487b2b92d4ced27dd7966ac9d569b09ca` | #248 · `4e10ff6` | `615cf3b447256c97fde07cd09dba2a078f91b9ed` |
+| `dod-attest-needs-a-checkable-run` | `attest-evidence` (`an-agents-word-closes-an-acceptance-item`) | exploration | `48863bcebff4faa580fe45ece48c243117546aaf` | #244 · `ff614d9` | `3cc6a417d409417f86446d985e95764ee366125e` |
+| `connector-asks-as-the-command-line-does` | `connector-scenarios` (`connector-tools-are-not-asked-about-what-the-command-line-is`) | exploration | `d2daa84b2b5e5477c0fec6460553d9e4317bbe8d` | #241 · `9b389fe` | `f0aad59de82ccb185653b062fce5524cf9e3881c` |
+| `protected-push-needs-a-verified-commit` | `protected-push` (`a-push-to-a-protected-branch-needs-no-verified-commit`) | exploration | `11f14502fe8ab7535e497511f0afd74f88dd9f3a` | #314 · `73adc15` | `2f5b21dff965b04bb8d7741a1fd26eed41cf5c6f` |
+| `git-read-leaves-the-index-alone` | `git-reads-take-no-lock` (`reading-a-checkout-rewrites-its-git-index`) | exploration | `8cbf746186cb41fe0b069da8084c061c57bccf68` | #311 · `7405905` | `385b4b2893dac4b0699d8230fdb2165e423d6486` |
+| `disk-watermark-and-existing-cargo` | `disk-budget` (`a-fixed-disk-floor-and-an-unmeasured-build-tree`) | exploration | `eb83c88218b0f54ba88865cef31f616b499a11dc` | #226 · `a33878f`+7 | `e57a6a61633996e709e957c3386399c00de2ab29` |
+| `engineer-approval-survives-the-project` | `operation-approvals-add-up` (`a-repository-entry-lifts-an-approval-the-engineer-asked-for`) | exploration | `dcd4b914341bc87f32c3de22680652fbc0b892c6` | #276 · `297d204` | `4d0a5a300fc97cece94caf692646596620b34778` |
+| `core-change-owes-its-call-chain` | `core-call-chain` (`a-change-on-a-request-path-owes-no-call-chain`) | exploration | `1ac20a132da17d0502d5107e1f098d90d9a6fb1c` | #187 · `1d94311` | `6fcd9986d76bba25fce84c087945cb530139de71` |
 
 Base tree / fix tree pairs (40-hex, checked by `--verify`): `127186a3…` → `a2a64c2b…` (#7),
 `0e5a8fac…` → `148a24e6…` (#10), `148a24e6…` → `240ee3bf…` (#12), `9673a0b7…` → `e7258d09…` (#67),
@@ -210,6 +219,148 @@ first two runs and `E-20261225-` for the last two; every run was **11 of 11**.
 Eleven seeds verified identically across five trees a few merges apart is the first weak evidence
 for the next hypothesis below: no assertion in this batch has yet broken on a moving main. It stays
 weak evidence: all five trees are within two days of each other.
+### Round 3 (2026-12-25): nine more seeds, and what an acceptance may measure
+
+Ten candidates were taken by walking `git log --first-parent` from `main` backwards and keeping the
+first ten merges that claim a user-visible fix and are not already in the catalog. **Nine became
+seeds; one was screened out**, its reason in `rsi/gaps.json`. Every acceptance was classified —
+before it was run — as measuring **behaviour** (an exit code, a file's bytes, the shape or the ids of
+what was written) or its **environment** (an absolute path, a byte budget, a wall clock, a sentence
+this repository may reword). The round's hypothesis was that environment-measuring acceptances fail
+or need rewriting at a markedly higher rate.
+
+| # | Candidate | Source | Measures | Drafts | Outcome |
+|---|---|---|---|---|---|
+| 1 | `auth-home-variable-authority` | #298 · `fd62d7e` | behaviour | 1 | **seed** — hook exit codes on four spellings of the authority path, plus the guarded file's bytes |
+| 2 | `evidence-altered-after-record` | #248 · `4e10ff6` | behaviour | 1 | **seed** — `evidence show` exits 0 as recorded and non-zero after a kept log is appended to, while the record stays listed |
+| 3 | `dod-attest-needs-a-checkable-run` | #244 · `ff614d9` | behaviour | 1 | **seed** — `dod attest` exit codes for words, for a bare link, and for the id of a run that passed |
+| 4 | `connector-asks-as-the-command-line-does` | #241 · `9b389fe` | behaviour | 1 | **seed** — the pre-tool hook's exit code on six connector calls, four stopped and two through |
+| 5 | `protected-push-needs-a-verified-commit` | #314 · `73adc15` | behaviour | 1 | **seed** — the hook's exit code on five push spellings, and on the exact push once the commit has a verification run |
+| 6 | `git-read-leaves-the-index-alone` | #311 · `7405905` | behaviour | 1 | **seed** — the bytes of the checkout's git index across one harness command, with the command's own work as the control |
+| 7 | `disk-watermark-and-existing-cargo` | #226 · `a33878f`+7 | **environment** | 1 | **seed** — the shape of what `resource disk` wrote, plus the doctor line about disk: a sentence about the filesystem the run is on |
+| 8 | `engineer-approval-survives-the-project` | #276 · `297d204` | behaviour | 1 | **seed** — `harness x` exit code and the file the operation's command would have written |
+| 9 | `core-change-owes-its-call-chain` | #187 · `1d94311` | behaviour | **2** | **seed**, rewritten once — the first draft's control switched the item off in the project file, which the accepted contract governs, so it failed on its own reference fix |
+| 10 | `operation-approval-in-the-contract` | #281 · `664e3c9` | — (none written) | 0 | **screened out** — the behaviour needs an accepted contract that already carries the operation, and accepting is the human's act at a terminal |
+
+**Pass rate by what the acceptance measures.** Behaviour: 8 written, 7 held on the first draft
+(88%), 1 rewritten, 8 of 8 kept. Environment: 1 written, 1 held on the first draft (100%), 1 of 1
+kept. Candidate 10 is in neither class: no command separated its two trees, so no acceptance was
+written. Screening rate for the round: **9 of 10**.
+
+**The hypothesis did not hold.** On this sample an environment-measuring acceptance did not fail
+more often — it failed less, having a sample of one — and the one rewrite was a behaviour-measuring
+script whose *control* assertion depended on configuration the accepted contract governs, not on
+wording or on a budget. To test it rather than count a sample of one, five of the kept seeds were
+also given an **environment-measuring twin**: the same fix asserted through the exact words harness
+printed, instead of through exit codes and file bytes.
+
+| Twin (same fix, asserted through its wording) | Its base tree | Its fix tree | Current `main` |
+|---|---|---|---|
+| the refusal about the engineer's authority (#298) | not ok | ok | ok |
+| the reason a connector message is stopped (#241) | not ok | ok | ok |
+| the refusal about evidence nobody can check (#244) | not ok | ok | ok |
+| the words an operation on a red line is stopped with (#276) | not ok | ok | ok |
+| the doctor sentence about disk capacity (#226) | not ok | ok | ok |
+
+All five twins separate their own base tree from their own fix tree, and all five still hold against
+`main`. So does every one of the nine shipped acceptances, and all four of round 1's. At a horizon of
+twenty to fifty merges — which is all these candidates are from `main` — wording is not measurably
+more fragile than behaviour. The only measured breakage of that kind is still round 1's ZCode
+assertion, which named a bracketed policy level and broke about two hundred merges later (see
+[the amendment](#amended-2026-12-24-the-zcode-seeds-policy-label)), together with round 2's rewritten
+brief acceptance, which used fixed character budgets where the output prints scratch paths. Both were
+about a **quantity or a label belonging to the run's surroundings**, not about wording as such.
+
+**What actually bound this round** was neither extraction nor wording: it was **whether the starting
+state a fix needs can be arranged offline and without a human**. That is the whole of candidate 10's
+screening reason and the cause of candidate 9's rewrite. Before writing a card, run the candidate
+command against both trees; if the state the check needs is the human's to give — an accepted
+contract, a terminal, a device — screen it out and say so.
+
+#### The rule for the next contributor
+
+1. **Assert what the command line produces and the script can arrange**: an exit code, a file's
+   bytes, which ids were listed, the shape of what was written. Those are the first choice, and eight
+   of this round's nine are made of them.
+2. **Wording and fixed numbers are a dated claim, not a forbidden one.** Where the fact the seed is
+   about can only be stated in the product's own words, assert the narrowest invariant part of it —
+   and when `main` rewords it, amend the assertion to the fact, never to `main`'s new text.
+3. **Classify every acceptance by its weakest assertion** and write the class into
+   `reference.json` (`measures`, `measures_note`). One sentence about the machine makes the whole
+   script a dated claim, as seed 7 is.
+4. **Probe before you write.** One command against both trees tells you whether the difference is on
+   the command line at all, and whether the starting state is yours to arrange.
+5. **Never trust a base/fix verdict until the two binaries differ.** Building both trees from
+   `git archive` exports into one shared cargo target directory makes cargo call the second tree
+   fresh and leave the first tree's binary in place: the two binaries come out byte-identical and
+   every acceptance appears to "fail on its own fix". That nearly screened out seeds 1 and 2.
+   `harness rsi seeds --verify` is not affected — it exports with `git worktree`, whose files carry
+   the current time — but anyone building trees by hand must `touch` the export and compare the
+   digests.
+
+### Verified 2026-12-25: the round-3 catalog, 13 of 13
+
+`harness rsi seeds --verify --repo <clone> --target-dir <warm>`, the clone a `git clone` copy of
+this branch, on Linux x86_64 (cargo 1.100.1, git 2.43.0), `HARNESS_HOME` a scratch directory:
+**13 of 13 seed(s) verified (base fails, fix passes)**, 12m56s wall for 26 builds and 26 acceptance
+runs. This is the catalog as round 3 wrote it, before round 2's seeds were merged in; the merged
+catalog is re-verified in [the record below](#re-verified-2026-12-25-after-the-merge-with-round-2).
+
+| Seed | Start tree | Fix tree | Verdict |
+|---|---|---|---|
+| `brief-default-budget-fits-levels` | exit 1, 0.3s, `E-20261225-2fd95a` | exit 0, 0.3s, `E-20261225-02f352` | verified |
+| `zcode-integrate-timeout-ms` | exit 1, 1.0s, `E-20261225-de33ba` | exit 0, 1.3s, `E-20261225-e4d047` | verified |
+| `report-pyramid-defaults` | exit 1, 0.2s, `E-20261225-873b55` | exit 0, 0.2s, `E-20261225-9ec5e4` | verified |
+| `auth-home-variable-authority` | exit 1, 0.4s, `E-20261225-a34590` | exit 0, 0.2s, `E-20261225-b3d506` | verified |
+| `evidence-altered-after-record` | exit 1, 1.4s, `E-20261225-af66bc` | exit 0, 1.4s, `E-20261225-34be35` | verified |
+| `dod-attest-needs-a-checkable-run` | exit 1, 0.3s, `E-20261225-acad5a` | exit 0, 0.4s, `E-20261225-e7af71` | verified |
+| `connector-asks-as-the-command-line-does` | exit 1, 0.2s, `E-20261225-b260b3` | exit 0, 0.4s, `E-20261225-050837` | verified |
+| `protected-push-needs-a-verified-commit` | exit 1, 0.7s, `E-20261225-e09474` | exit 0, 1.0s, `E-20261225-b8a893` | verified |
+| `git-read-leaves-the-index-alone` | exit 1, 0.2s, `E-20261225-20ec7f` | exit 0, 0.2s, `E-20261225-e526a8` | verified |
+| `disk-watermark-and-existing-cargo` | exit 1, 0.1s, `E-20261225-fdf4ea` | exit 0, 0.1s, `E-20261225-04e12b` | verified |
+| `engineer-approval-survives-the-project` | exit 1, 0.3s, `E-20261225-8bcf1f` | exit 0, 0.2s, `E-20261225-1d7405` | verified |
+| `core-change-owes-its-call-chain` | exit 1, 0.7s, `E-20261225-490b79` | exit 0, 0.8s, `E-20261225-833918` | verified |
+| `brief-resume-budget-fits-levels` (holdout) | exit 1, 0.3s, `E-20261225-ff179d` | exit 0, 0.3s, `E-20261225-eb45be` | verified |
+
+The durations are the recorded acceptance runs, not the builds. The evidence ids live in the scratch
+home they were recorded in; re-running the command records its own. Each of the nine new seeds was
+also run by hand against its two trees as it was written, and all thirteen acceptances were run
+against the binary built from `main` — all thirteen still hold there.
+
+### Re-verified 2026-12-25: after the merge with round 2
+
+Round 2 (#309) landed while this branch was open, so the branch merged `main` and the merged catalog
+was verified as a whole, not seed by seed: `harness rsi seeds --verify --repo <clone>
+--target-dir <warm>` on Linux x86_64 (cargo 1.100.1, git 2.43.0), `HARNESS_HOME` a scratch
+directory: **20 of 20 seed(s) verified (base fails, fix passes)**, 22m wall for 40 builds and 40
+acceptance runs. No acceptance was edited for the merge; the conflicts were in the manifest, the
+gaps, this page and the integration test's expected counts.
+
+| Seed | Start tree | Fix tree | Verdict |
+|---|---|---|---|
+| `brief-default-budget-fits-levels` | exit 1, 0.3s, `E-20261225-0e6ec7` | exit 0, 0.3s, `E-20261225-0a6046` | verified |
+| `zcode-integrate-timeout-ms` | exit 1, 0.9s, `E-20261225-f8cf5f` | exit 0, 0.9s, `E-20261225-f93f71` | verified |
+| `report-pyramid-defaults` | exit 1, 0.1s, `E-20261225-6440ae` | exit 0, 0.1s, `E-20261225-0ddf62` | verified |
+| `auth-home-variable-authority` | exit 1, 0.3s, `E-20261225-f057c8` | exit 0, 0.1s, `E-20261225-823b29` | verified |
+| `evidence-altered-after-record` | exit 1, 1.3s, `E-20261225-e2453d` | exit 0, 1.3s, `E-20261225-14be5c` | verified |
+| `dod-attest-needs-a-checkable-run` | exit 1, 0.3s, `E-20261225-e3aa4d` | exit 0, 0.3s, `E-20261225-528663` | verified |
+| `connector-asks-as-the-command-line-does` | exit 1, 0.2s, `E-20261225-3b10af` | exit 0, 0.4s, `E-20261225-272e5f` | verified |
+| `protected-push-needs-a-verified-commit` | exit 1, 0.7s, `E-20261225-3e1014` | exit 0, 0.9s, `E-20261225-c43845` | verified |
+| `git-read-leaves-the-index-alone` | exit 1, 0.2s, `E-20261225-34e53a` | exit 0, 0.2s, `E-20261225-406891` | verified |
+| `disk-watermark-and-existing-cargo` | exit 1, 0.1s, `E-20261225-decfeb` | exit 0, 0.1s, `E-20261225-a766c0` | verified |
+| `engineer-approval-survives-the-project` | exit 1, 0.2s, `E-20261225-bb20b4` | exit 0, 0.2s, `E-20261225-15849a` | verified |
+| `core-change-owes-its-call-chain` | exit 1, 0.7s, `E-20261225-c163ac` | exit 0, 0.8s, `E-20261225-d8e868` | verified |
+| `integrate-symlink-tracked` | exit 1, 0.3s, `E-20261225-82f970` | exit 0, 0.3s, `E-20261225-183dfb` | verified |
+| `doctor-broken-cli-not-wired` | exit 1, 2.2s, `E-20261225-867246` | exit 0, 2.0s, `E-20261225-079225` | verified |
+| `brief-closing-line-room` | exit 1, 2.4s, `E-20261225-d934ba` | exit 0, 2.4s, `E-20261225-f59b5f` | verified |
+| `zcode-process-hook-argv` | exit 1, 0.1s, `E-20261225-9ebadf` | exit 0, 0.1s, `E-20261225-0579cd` | verified |
+| `hooks-unadopted-directory-quiet` | exit 1, 2.9s, `E-20261225-9737af` | exit 0, 1.6s, `E-20261225-3340ff` | verified |
+| `triage-task-needs-its-task` | exit 1, 1.4s, `E-20261225-a3b430` | exit 0, 1.2s, `E-20261225-f848f9` | verified |
+| `brief-resume-budget-fits-levels` (holdout) | exit 1, 0.3s, `E-20261225-726571` | exit 0, 0.3s, `E-20261225-b7dbdb` | verified |
+| `doctor-disabled-hooks-not-wired` (holdout) | exit 1, 0.1s, `E-20261225-547748` | exit 0, 0.1s, `E-20261225-8a8bf4` | verified |
+
+The one acceptance written twice this round is marked in its reference as such; every other seed
+held on its first draft.
 
 ### Editing a hidden acceptance
 
@@ -281,13 +432,47 @@ nowhere near uncommitted work; keep `--target-dir` warm.
   tool's own settings no line about it says `wired in` or carries the healthy marker and the report
   names the setting; switching them back on restores the wired-in line.
 
+- **`auth-home-variable-authority`**: `harness hook pre-tool` refuses a Bash write to `auth.json`,
+  `policy.toml`, `engineer.toml` and `secret-leases.json` named through `$HARNESS_HOME`, leaves the
+  authority file byte for byte, and still allows a write to a note under the same home.
+- **`evidence-altered-after-record`**: `harness prove` records two runs; `harness evidence show`
+  exits 0 on one as recorded, non-zero after a line is appended to its kept log, the altered run is
+  still listed, and the untouched one still exits 0.
+- **`dod-attest-needs-a-checkable-run`**: `harness dod attest` exits non-zero for words alone and for
+  a bare link, and exits 0 for the id of a run that passed — which also shows the refusals left the
+  item open.
+- **`connector-asks-as-the-command-line-does`**: the pre-tool hook stops four connector calls (a
+  message whose recipient sits inside a nested object, a reply, a pull-request merge, a merge-request
+  merge) and lets two through (reading messages, opening a pull request).
+- **`protected-push-needs-a-verified-commit`**: with a verification gate stated, the hook stops
+  `git push origin main`, a bare `git push` and `git push origin HEAD:main`, lets a topic branch and
+  a dry run through, and lets the exact push through once `harness verify` has passed on that commit.
+- **`git-read-leaves-the-index-alone`**: with a tracked file's recorded stat stale, a `harness prove`
+  run leaves `.git/index` byte for byte, still records its run, and git still reports what changed
+  and still commits.
+- **`disk-watermark-and-existing-cargo`**: `harness resource disk --path <a Cargo tree>` lists it as
+  unmanaged and observed only and measures its `deps` and `incremental` trees apart, and the
+  `harness doctor` line about disk names the capacity it judges against. The last of those is a
+  sentence about the machine — see [Round 3](#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure).
+- **`engineer-approval-survives-the-project`**: an operation the engineer marked does not run when
+  the repository declares one of the same name — non-zero, and nothing its command would have written
+  is there — while an operation nobody marked runs and writes its file.
+- **`core-change-owes-its-call-chain`**: with a `[core]` path stated, a task that changed nothing
+  there owes no chain; after a change under it `harness dod check --json` lists a `chain` item,
+  `harness done` does not close the task, and `harness chain` exits non-zero with nothing recorded.
+
 ## The split
 
-- **exploration** (9): `brief-default-budget-fits-levels`, `zcode-integrate-timeout-ms`,
-  `report-pyramid-defaults`, `integrate-symlink-tracked`, `doctor-broken-cli-not-wired`,
-  `brief-closing-line-room`, `zcode-process-hook-argv`, `hooks-unadopted-directory-quiet`,
-  `triage-task-needs-its-task` — the seeds a candidate patch may be developed and measured on.
-- **filter** (0): a held-aside replay subset is still not defined; screened-out candidates are
+- **exploration** (18): round 1's `brief-default-budget-fits-levels`,
+  `zcode-integrate-timeout-ms` and `report-pyramid-defaults`; round 2's six
+  (`integrate-symlink-tracked`, `doctor-broken-cli-not-wired`, `brief-closing-line-room`,
+  `zcode-process-hook-argv`, `hooks-unadopted-directory-quiet`, `triage-task-needs-its-task`); and
+  round 3's nine (`auth-home-variable-authority`, `evidence-altered-after-record`,
+  `dod-attest-needs-a-checkable-run`, `connector-asks-as-the-command-line-does`,
+  `protected-push-needs-a-verified-commit`, `git-read-leaves-the-index-alone`,
+  `disk-watermark-and-existing-cargo`, `engineer-approval-survives-the-project`,
+  `core-change-owes-its-call-chain`) — the seeds a candidate patch may be developed and measured on.
+- **filter** (0): a held-aside replay subset is not defined yet; screened-out candidates are
   recorded as screened records in `rsi/gaps.json`, not as replay seeds. See gaps.
 - **holdout** (2), of two kinds:
   - `brief-resume-budget-fits-levels` — a **variant**: the same problem and the same fix as
@@ -301,13 +486,15 @@ nowhere near uncommitted work; keep `--target-dir` warm.
   contains neither.
 
 Groups put variants of one problem together: `brief-default-budget` holds both the plain brief seed
-(exploration) and the resumed-brief variant (holdout); the other nine groups hold one seed each.
-The validator refuses a variant whose original is in another group, a problem spread over two
+(exploration) and the resumed-brief variant (holdout); the other seventeen groups hold one seed
+each. The validator refuses a variant whose original is in another group, a problem spread over two
 groups, and a holdout **variant** whose problem has no exploration seed — a variant of a problem
 nobody is learning on measures nothing. An independent holdout (`origin: "history"`, no
 `variant_of`) is allowed with no exploration sibling: that is the point of it. `--report` prints
 the sample size in problems and says how many held-out problems are independent of exploration, so
-the catalog cannot quietly claim a holdout it does not have.
+the catalog cannot quietly claim a holdout it does not have. Round 3 added nine exploration seeds
+and no holdout, so seventeen of the nineteen problems are now learned on; the next batch owes the
+holdout set at least one.
 
 ### Screened out (with reasons)
 
@@ -319,6 +506,7 @@ the catalog cannot quietly claim a holdout it does not have.
 | `task-write-merge` | #110 · `1ce55f5` | Not reproducible non-interactively through the command line: the fix is a three-way merge inside the save of `task.json`, so a lost write is only observable when a second process writes between one writer's load and its save. The PR's own evidence is an in-process concurrency test. |
 | `doctor-disk-golden` | #227 · `a8f5c53` | Test-only: a golden expectation and the test support that pins free disk space in the recorded world. The shipped binary behaves the same on both trees. |
 | `rsi-016-partial-json` | #136 · `b68fd2b` | Outside the shipped binary: an experiment's Python policy script and its Rust test. Its merge commit is also the starting tree of `zcode-process-hook-argv`, so a seed here would have made one seed's start another's answer. |
+| `operation-approval-in-the-contract` | #281 · `664e3c9` | The starting state cannot be arranged without a human. The fix makes `[tools.<name>]` part of the accepted contract, so dropping an operation's `scenario` becomes a weakening you are asked about — visible only once a contract that already carries the operation has been accepted. `harness init --accept` is the human's act at a terminal and exits 4 in a non-interactive runner, and the first-sight record is written only when `harness init` creates the project file, before the operation is declared. Measured on both trees and on `main`: `harness x wipe-cache` exits 3 while the live project file states the scenario and 0 once the line is removed — the same on all three, so nothing separates base from fix. |
 
 ## The split and how the generator is kept blind
 
@@ -342,8 +530,8 @@ enforced by code and tests:
   one task's start SHA is another task's fix or merge SHA, naming both seeds, and `blind_bundle`
   holds the later task back rather than write it: the seed whose answer it would have leaked stays,
   the one that starts at that answer is dropped. The bundle's `manifest.json` and `README.md` say
-  how many tasks were held back, never which. This is why the exploration bundle writes 8 tasks for
-  9 exploration seeds: `report-pyramid-defaults` starts at `zcode-integrate-timeout-ms`'s fix. To
+  how many tasks were held back, never which. This is why the exploration bundle writes 17 tasks for
+  18 exploration seeds: `report-pyramid-defaults` starts at `zcode-integrate-timeout-ms`'s fix. To
   replay the held-back seed blind, write it in a bundle of its own.
 - **Card validation**: `rsi/seeds/<id>.json` may not carry an answer field or a private marker, and
   its task description may not repeat a hidden assertion or name a fix commit; a hidden script may
@@ -370,28 +558,34 @@ with no network and no git history.
 
 Recorded in `rsi/gaps.json`; summary:
 
-1. **Sample size** — 11 seeds, 10 problems. Round 2 measured the pipeline (7 of 10 candidates
-   became seeds); ten problems still support no generalization claim.
+1. **Sample size** — 20 seeds, 19 problems. Round 2 kept 7 of 10 candidates and round 3 kept 9 of
+   10, so 20 seeds came from 21 candidates whose acceptance was attempted, 24 counting every one
+   screened out. Nineteen problems still support no generalization claim.
 2. **Holdout** — two seeds in two problems: one variant of an exploration seed and one independent
-   problem of its own. A rotation can now swap the hidden seed, but one independent problem is a
-   sample of one, and the rotation in #21 still runs off its own holdout spec rather than off
-   `rsi/manifest.json`.
+   problem of its own. A rotation can swap the hidden seed, but one independent problem is a sample
+   of one, the rotation in #21 still runs off its own holdout spec rather than off
+   `rsi/manifest.json`, and round 3 added nine exploration seeds and no holdout.
 3. **Filter split** — no replay seed in a filter split; screened-out candidates are records with
    reasons, not replayable seeds.
 4. **Isolation** — enforced at the file/manifest level, not by sandboxing the generator.
-5. **Environment** — `--verify` has now run on Linux x86_64 as well as macOS arm64 (see the
-   records above); it needs the Rust toolchain and a warm cargo cache or network, and no CI job
-   runs it.
+5. **Environment** — `--verify` has run on macOS arm64 (round 1) and on Linux x86_64 (round 2, and
+   round 3 over the whole catalog at cargo 1.100.1, git 2.43.0); macOS has not been re-run since
+   round 1, so no round-2 or round-3 acceptance has been checked there. It needs the Rust toolchain
+   and a warm cargo cache or network, and no CI job runs it.
 6. **PR → problem** — #12 also changes the stop gate (lint on every stop, stall rule) and #41 also
    refuses a completion claim that comes with a leftover list; one seed was taken from each
    (report defaults, the triage link) and both stop-gate halves are left for a later seed, because
    asserting them needs a task whose Definition of Done is already satisfied.
-7. **Intake** — candidates are still picked by reading `git log --first-parent` by hand. Round 2
-   recorded the outcome of all ten candidates, but by hand, after the fact.
+7. **Intake** — candidates are still picked by reading `git log --first-parent` by hand. Rounds 2
+   and 3 recorded the outcome of all twenty candidates, but by hand, after the fact; round 3's one
+   screen-out showed itself only when both trees were probed with a command.
 8. **Assertion strength** — several round-1 assertions match exact message text (`keep at most 5`,
    `a layer is at most 600`); a hard-coded patch could satisfy them. The round-2 seeds assert exit
    codes, file bytes, JSON shape and the absence of a claim instead, and the brief seed measures
-   its budgets from the brief's own size. The round-1 report seed has not been revisited.
+   its budgets from the brief's own size. Round 3 measured the question rather than assuming it:
+   eight of its nine acceptances assert exit codes, bytes, ids or the shape of what was written,
+   one also asserts a sentence about the machine, and all of them — plus wording-only twins of five
+   — still hold against `main`. The round-1 report seed has not been revisited.
 9. **Chained starts** (2026-12-24) — one exploration seed starts at another's fix, so the
    exploration bundle carries 8 of 9 tasks; replaying the ninth blind needs a bundle of its own.
    No round-2 seed starts at another seed's answer, but one screened-out candidate's merge commit
@@ -407,6 +601,14 @@ Recorded in `rsi/gaps.json`; summary:
     but never runs `--verify`, which is how the ZCode assertion stayed broken for ~200 merges. The
     per-edit and periodic step is in [Editing a hidden acceptance](#editing-a-hidden-acceptance);
     a cheap gate (for example one seed per run on a warm target) is still missing.
+11. **Measurement hazard** (2026-12-25) — building a seed's base and fix trees from `git archive`
+    exports into one shared cargo target directory leaves the two binaries byte-identical, and every
+    acceptance then appears to fail on its own fix. `--verify` is not affected (it uses
+    `git worktree`); a check that refuses a run whose two binaries have the same digest would close
+    it for good.
+12. **State the check can arrange** (2026-12-25) — nothing in the catalog exercises a fix that lives
+    behind the human's acceptance of a contract, because a non-interactive script cannot give that
+    acceptance. One candidate was screened out for it and one acceptance had to be rewritten.
 
 ## Extending to 30
 
@@ -429,14 +631,27 @@ Recorded in `rsi/gaps.json`; summary:
    is ~30 minutes and can run in parallel by split with separate target dirs.
 6. **Batch size** — aim for ~20 exploration, ~4 filter, ~6 holdout across ≥10 problems; the
    validator enforces the split rules, the leak check and the grouping, so the gate is the check.
-   At the measured rate (7 of 10 candidates in round 2), the 19 seeds still missing need about 27
-   candidates screened. Budget by acceptance scripts written, not by PRs read: the screening
-   decision is minutes of reading the diff, and all three round-2 rejections were decided on the
-   diff alone, while both round-2 rewrites were acceptance scripts that did not describe their own
-   trees. Hold at least one new problem back as an independent holdout per batch, so the holdout
-   set a rotation draws from grows with the exploration set.
+   At the two rounds' combined rate (16 seeds from 20 candidates screened), the ten seeds still
+   missing need about thirteen candidates. Budget by acceptance scripts written, not by PRs read:
+   all four rejections were decided on the diff or on one probe command, while the three rewrites
+   were acceptance scripts that did not describe their own trees. Before writing a card, probe both
+   trees with one command, and read
+   [the rule for the next contributor](#the-rule-for-the-next-contributor). Hold at least one new
+   problem back as an independent holdout per batch, so the holdout set a rotation draws from grows
+   with the exploration set.
 
 ## 实耗 (actual consumption)
+
+### Round 3 (2026-12-25, Linux x86_64 container, 4 cores)
+
+One session, no human intervention after dispatch, no paid model call. Builds, all `cargo build --locked --bin harness` on a warm shared
+target directory at 22–33s each: twenty candidate trees for screening, ten of them built twice
+because the first ten fell to the shared-target hazard above; one build of the working checkout; and
+then the twenty-six of `--verify` over the round-3 catalog. Nine acceptance scripts written, ten
+drafts (one rewrite). Round 2 then landed and the branch merged `main`: five conflicted files
+(manifest, gaps, this page, the Chinese changelog, the integration test), no acceptance touched, and
+a second whole-catalog `--verify` of 22m for 40 builds. Token and cost: still not instrumented —
+see #17.
 
 ### Round 2 (2026-12-24, Linux x86_64)
 
@@ -453,19 +668,35 @@ the turn resumed at 02:31; work continued from the uncommitted tree). Human inte
 after dispatch. `rsi seeds --verify` on the four shipped seeds: 64.8s wall with a warm target
 (about 4–6 minutes cold). Token and cost: not instrumented in this batch — see #17.
 
+
 ## 下一条假设 (next hypothesis)
 
 Round 1 predicted that growing the catalog would fail at acceptance rather than extraction. Round 2
-measured it: 7 of 10 candidates became seeds, every rejection was decided by reading the diff, and
-the two failures that cost anything were acceptance scripts that did not describe their own trees —
-one that named an absolute home, one that assumed fixed character budgets where the output prints
-scratch paths. So the binding constraint is not "is this PR a seed" but "does this script measure
-the behaviour and not the environment it runs in".
+measured it at 7 of 10 and round 3 at 9 of 10; extraction has never been the cost. Round 2 then read
+its own two rewrites — one that named an absolute home, one that assumed fixed character budgets
+where the output prints scratch paths — as saying that the constraint is whether a script measures
+behaviour or the environment it runs in. Round 3 pre-registered that classification per acceptance
+and tested it: behaviour-measuring held at 7 of 8 first drafts, the one environment-measuring
+acceptance held at 1 of 1, and five deliberate wording-only twins each separated their own base from
+their own fix and all still hold on `main`, twenty to fifty merges later. At this sample size and
+this distance, the hypothesis did **not** hold.
 
-The next hypothesis follows from that: **an acceptance script that asserts an exit code, a file's
-bytes or the shape of what was written survives a tree change, and one that asserts a sentence or a
-fixed length does not.** Test it by re-verifying the whole catalog against a tree a few hundred
-merges later and counting which seeds break and why; the round-1 ZCode amendment and the round-2
-brief rewrite are both already evidence for it. Second, now that one independent problem is held
-out, measure whether rotating to it changes a verifier's verdict at all — a rotation between two
-hidden seeds that always agree is a cost with no information in it (#21).
+So: **the constraint is whether the starting state a fix needs can be arranged by a script, and how
+far from `main` the tree is.** Two claims, both measurable offline:
+
+1. A candidate is screened out, or its acceptance has to be rewritten, when the fix only shows
+   after a state only a human can give — an accepted contract, a terminal, a paired device. Test it
+   by screening the next ten candidates and recording, for each, *what state the check had to
+   arrange* before any assertion ran; predict that the screen-outs cluster there and not in wording.
+2. A wording-based assertion is a dated claim whose life is measured in merges, not in kind. Round
+   1's ZCode label broke at about two hundred merges; round 3's five wording twins are twenty to
+   fifty merges old and all hold. Test it by re-running the whole catalog — and the twins — against
+   a tree a few hundred merges later, and report the first merge at which each breaks. If wording
+   survives there too, the rule in
+   [the rule for the next contributor](#the-rule-for-the-next-contributor) is too strict and should
+   be relaxed to "name the fact, whatever words state it".
+
+Third, now that one independent problem is held out, measure whether rotating to it changes a
+verifier's verdict at all — a rotation between two hidden seeds that always agree is a cost with no
+information in it (#21). Reaching 30 seeds from here (10 more) needs about 13 candidates at the
+combined rate, budgeted by acceptance scripts written rather than by merges read.

@@ -1446,6 +1446,195 @@ class RealBinaryTest(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+class RealCaseTest(unittest.TestCase):
+    """The real pending case under `cases/`: #22's next spend, put through the policy as it stands.
+
+    Not a fixture of the policy: the facts come from the frozen RSI-002 round-1 report and the
+    decision comes from the real binary's `evolve queue --timing` and the real ledger.
+    """
+
+    CASE = ROOT / "cases" / "rsi-002-round-2"
+    LOOP_CASE = ROOT / "cases" / "rsi-005-three-rounds"
+
+    def cases(self):
+        return sorted(d for d in (ROOT / "cases").iterdir() if (d / "protocol.json").is_file())
+
+    def test_every_case_mapping_and_its_timing_file_declare_the_same_one_real_case(self):
+        directories = self.cases()
+        # Both the spend #14 names (#22) and the one the brief misnamed (#20) are present.
+        self.assertEqual([d.name for d in directories], ["rsi-002-round-2", "rsi-005-three-rounds"])
+        for directory in directories:
+            mapping = load(directory / "mapping.json")
+            timing = load(directory / "timing.json")
+            protocol = load(directory / "protocol.json")
+            self.assertEqual(policy.validate_mapping(mapping), [], directory.name)
+            self.assertEqual(protocol["kind"], "real", directory.name)
+            self.assertIn(protocol["evidence_kind"], ("rsi002-rerun-parameters", "rsi005-real-proposal-arm"))
+            self.assertEqual(len(mapping["candidates"]), 1, directory.name)
+            candidate = mapping["candidates"][0]
+            self.assertEqual(policy.explicit_case_ids(timing), {candidate["queue_id"]}, directory.name)
+            self.assertEqual(candidate["timing_case_id"], candidate["queue_id"], directory.name)
+            self.assertEqual(candidate["authorization"]["status"], "required", directory.name)
+            # No case may claim a latest start it cannot compute: neither spend has a delivery date.
+            self.assertIsNone(timing["cases"][0].get("latest_start"), directory.name)
+            self.assertIsNone(timing["cases"][0].get("wait"), directory.name)
+            # The patch the candidate would apply is in the tree and touches only the declared path.
+            patch = (REPO / candidate["plan"]["patch"]).read_text(encoding="utf-8")
+            for path in candidate["plan"]["allowed_paths"]:
+                self.assertIn(path, patch, directory.name)
+        # Each case names the issue it is really about, and the mislabelled one says so.
+        self.assertEqual(load(self.CASE / "protocol.json")["issue_short"], "#20")
+        self.assertEqual(load(self.LOOP_CASE / "protocol.json")["issue_short"], "#22")
+        self.assertIn("#22 是 RSI-005", (self.CASE / "README.md").read_text(encoding="utf-8"))
+        patch = (REPO / load(self.CASE / "mapping.json")["candidates"][0]["plan"]["patch"]).read_text(encoding="utf-8")
+        self.assertIn('"budget_usd": 2.5,', patch)
+        self.assertIn('"runs": 3,', patch)
+
+    def run_case(self, directory, tmp):
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "case.py"), "--case", str(directory),
+             "--out", str(tmp / "out"), "--binary", BINARY],
+            capture_output=True, text=True, cwd=str(REPO))
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("rsi015-case-ok", proc.stdout)
+        return load(tmp / "out" / "decision.json"), proc.stdout
+
+    def test_every_real_case_decides_pilot_and_reserves_nothing(self):
+        if not os.path.isfile(BINARY) or not os.access(BINARY, os.X_OK):
+            self.skipTest("harness binary not built at %s" % BINARY)
+        for directory in self.cases():
+            tmp = Path(tempfile.mkdtemp(prefix="rsi015-case-test-"))
+            try:
+                result, _ = self.run_case(directory, tmp)
+                name = directory.name
+                # The four-way answer comes from the product, not from the case file.
+                self.assertEqual(result["timing_decision"]["decision"], "pilot", name)
+                self.assertEqual(result["table_decision"]["zh"], "先试", name)
+                self.assertEqual(result["timing_decision"]["authorization"], "required", name)
+                self.assertIsNone(result["timing_decision"]["latest_start"], name)
+                # Nothing is reserved or dispatched, and two gates say so independently.
+                self.assertEqual(result["policy_outcome"], "authorization_required", name)
+                self.assertEqual(result["reserved_or_dispatched"], 0, name)
+                self.assertTrue(result["decision"]["checks"]["budget"]["caps_absent"], name)
+                self.assertEqual(result["decision"]["checks"]["budget"]["reconcile_error"], "", name)
+                self.assertEqual(result["reconcile"]["calls"], [], name)
+                self.assertIsNone(result["decision"]["selected"], name)
+                # The live queue really is empty: the candidate is the standalone external:* study.
+                self.assertEqual(result["live_queue"]["ranked"], [], name)
+                row = result["decision"]["evaluated"][0]
+                self.assertEqual(row["slot"], "external", name)
+                self.assertEqual(row["reason"], "authorization_required", name)
+                # The same gap in both: the deciding check costs nothing and cannot be expressed.
+                limits = result["policy_limits"]
+                self.assertEqual(limits["pilot_as_the_binary_reports_it"]["max_tokens"], 0, name)
+                self.assertEqual(limits["against_a_capped_round_of_the_same_shape"]["reason"],
+                                 "pilot_invalid", name)
+                # The shipped decision is the one a fresh run produces.
+                shipped = ROOT / "results" / "cases" / name / "decision.json"
+                if shipped.is_file():
+                    self.assertEqual(load(shipped), result, name)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+
+    def case_module(self):
+        sys.path.insert(0, str(ROOT))
+        import case as module  # noqa: E402
+
+        return module
+
+    def frozen_of(self, directory, module):
+        protocol = load(directory / "protocol.json")
+        return protocol, {path: module.load(REPO / path) for path in protocol["frozen"]}
+
+    def test_the_rsi002_case_evidence_is_the_frozen_reports_own_arithmetic(self):
+        module = self.case_module()
+        protocol, frozen = self.frozen_of(self.CASE, module)
+        evidence = module.rsi002_rerun_parameters(frozen, protocol)
+        # Clause a: the degraded arm stopped on the budget, not the clock, so a timeout needs a
+        # budget above the worst observed burn rate over the whole 600 s.
+        clause_a = evidence["clause_a_timeout"]
+        self.assertEqual([row["timed_out"] for row in clause_a["runs"]], [False, False])
+        self.assertEqual(clause_a["budget_needed_for_timeout_usd"], 2.3802)
+        self.assertEqual(clause_a["margin_at_proposed_budget"], 1.05)
+        self.assertEqual(clause_a["verdict"], "reachable but under-specified")
+        # Clause b: the band is a sample range, so more runs per arm cannot narrow it.
+        clause_b = evidence["clause_b_noise_band"]
+        self.assertEqual(clause_b["aa_band_usd"], {"min": 0.1263, "max": 1.3841, "width": 1.2578})
+        self.assertEqual(clause_b["band_must_fall_below_usd"], 0.554)
+        self.assertEqual(clause_b["required_shrink_ratio"], 0.4405)
+        self.assertEqual(clause_b["verdict"], "unreachable by adding runs")
+        # Cost: the raised budget makes the degraded arm spend more than the quote assumed.
+        cost = evidence["cost"]
+        self.assertEqual(cost["full_rerun_usd_by_runs_per_arm"], {"3": 8.84, "5": 14.73})
+        self.assertEqual(cost["only_degraded_probe_usd"], 5.49)
+        self.assertGreater(cost["full_rerun_usd_by_runs_per_arm"]["3"], protocol["quoted_cost_usd"][0])
+        self.assertGreater(cost["full_rerun_usd_by_runs_per_arm"]["5"], protocol["quoted_cost_usd"][1])
+
+    def test_the_rsi005_case_prices_both_halves_from_what_the_repo_already_measured(self):
+        """#22's own next hypothesis is two halves with very different prices.
+
+        The cheap half (a real proposal call) is priced with the product's own built-in table, the
+        same one `economics reserve/settle` uses. The dear half (a real engineer in the comparison)
+        is priced from the only real headless-engineer runs in this checkout, and is blocked first
+        by the comparison plan's own caps, which were set for the fake engineer.
+        """
+        module = self.case_module()
+        protocol, frozen = self.frozen_of(self.LOOP_CASE, module)
+        evidence = module.rsi005_real_proposal_arm(frozen, protocol)
+
+        # Round 1 bought no model call at all: that is why this decision exists.
+        self.assertIn("real model spend 0", evidence["round_1_was_free"]["ledger_total_round_1"])
+        self.assertEqual(evidence["round_1_was_free"]["proposal_usage_is_fixture_declared"],
+                         {"input": 12000, "output": 2000, "cache_read": 0, "cache_write": 0})
+
+        # Priced with rust/src/economics/ledger.rs DEFAULT_PRICING (builtin-2026-12-20).
+        cheap = evidence["cheap_half_real_proposal_call"]
+        self.assertEqual(cheap["by_model_usd"], {"haiku": 0.0528, "opus": 0.99, "sonnet": 0.198})
+        self.assertEqual(cheap["at_round_model_usd"], 0.198)
+        self.assertEqual(cheap["verdict"], "affordable now")
+
+        # 3 rounds x 2 runs x 2 arms, priced from RSI-002's six measured real runs.
+        dear = evidence["dear_half_real_engineer_runs"]
+        self.assertEqual(dear["compare_runs"], 12)
+        self.assertEqual(dear["measured_real_engineer"]["cost_usd"],
+                         {"min": 0.1263, "mean": 0.8287, "max": 1.5584})
+        self.assertEqual(dear["three_rounds_usd"], {"min": 1.52, "mean": 9.94, "max": 18.7})
+        # The plan still carries the fake engineer's caps, and they bind first.
+        self.assertEqual(dear["plan_caps_today"]["budget_usd"], 0.05)
+        self.assertEqual(dear["plan_caps_today"]["timeout_s"], 60.0)
+        self.assertTrue(dear["budget_cap_binds_below_every_measured_run"])
+        self.assertEqual(dear["cheapest_measured_run_over_cap"], 2.5)
+        self.assertEqual(dear["runs_the_timeout_would_cut_short"], 5)
+        self.assertEqual(dear["verdict"], "blocked before it is a question of money")
+        # The half the hypothesis names is a rounding error next to the half it does not.
+        self.assertLess(evidence["split"]["proposal_share_of_mean_total"], 0.05)
+
+    def test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy(self):
+        """The gap the real case found: the deciding check costs 0 and the policy cannot run it.
+
+        `pilot` is the table's "先试", and here the check that settles the case is an offline
+        recomputation: 0 tokens, 0 micro-USD. The mapping schema wants `plan.reserve_tokens >= 1`
+        and `budget_check` wants `pilot.max_tokens >= 1`, so the cheapest decision-changing action
+        in the table is refused rather than taken. Reported, not worked around.
+        """
+        free = {"question": "recompute the frozen report", "max_tokens": 0, "max_cost_micro": 0,
+                "stop_if": "the parameters cannot produce the outcome"}
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=free)
+        self.assertFalse(ok)
+        self.assertEqual(why, "pilot_invalid")
+        self.assertIn("positive integer max_tokens", detail)
+        # Even one token is not free: the built-in table prices it above a zero cost ceiling.
+        priced = dict(free, max_tokens=1)
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=priced)
+        self.assertFalse(ok)
+        self.assertEqual(why, "budget_insufficient")
+        self.assertIn("exceeds the pilot cap 0 micro-USD", detail)
+        # A mapping cannot declare the free pilot either: the schema requires a positive cap.
+        mapping = load(self.CASE / "mapping.json")
+        mapping["candidates"][0]["plan"]["reserve_tokens"] = 0
+        self.assertTrue(any("reserve_tokens" in gap for gap in policy.validate_mapping(mapping)))
+
+
 def main():
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])

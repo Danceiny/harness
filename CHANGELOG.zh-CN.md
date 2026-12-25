@@ -26,6 +26,7 @@
 
 ### Fixed
 
+- **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
 - 已结束的 lane 有时会多留一小时工作目录，或让 `harness lane drop` 被拒绝，原因是它自己的进程还站在里面。
 
 ## [0.2.9] - 2026-12-25

@@ -69,6 +69,12 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
+  LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
+  when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds
+  the bridge's arguments to commands LoopX has. The documentation now states a limit: the agent holding the claim can
+  replace the todo's validation command and close it, so `harness dod check` is the answer that counts
+  (→ [integrations](docs/integrations.md#loopx--bridge)).
 - A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
   standing in it.
 

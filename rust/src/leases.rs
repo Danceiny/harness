@@ -593,8 +593,18 @@ fn never_signalled(pid: u32) -> Option<String> {
     if pid == std::process::id() || above.iter().any(|one| one.0 == pid) {
         return Some(format!("pid {pid} runs this command; left alone"));
     }
-    // More above than anyone reads: this one could be among them.
-    (stop == lineage::Stop::Depth).then(|| format!("cannot tell whether pid {pid} runs this command"))
+    // Only `Top` saw the whole tree. Either other stop leaves processes above unseen, and this one
+    // could be among them, so it is left alone — a lease kept is tried again, a wrong signal is not.
+    match stop {
+        lineage::Stop::Top => None,
+        lineage::Stop::Depth => Some(format!(
+            "cannot tell whether pid {pid} runs this command: more than {} processes above this one",
+            lineage::MAX_DEPTH
+        )),
+        lineage::Stop::Unread(unread) => Some(format!(
+            "cannot tell whether pid {pid} runs this command: process {unread} above this one would not answer"
+        )),
+    }
 }
 
 /// Still the process that was seen: neither gone nor another one with its number.
@@ -1483,6 +1493,57 @@ mod tests {
         let (ok, message, _) = release(&lease.id, None).unwrap();
         assert!(!ok && running(parent), "{message}");
         assert!(add(Some(&project), "process", "99999999999999", "", "", "", "").is_err());
+    }
+
+    /// The walk up stops at a process it cannot read — the parent has left, or `/proc` would not
+    /// answer for it. Everything above that gap was never seen, and this command's own ancestry may
+    /// be up there, so nothing above it may be signalled.
+    #[test]
+    fn a_process_above_a_gap_in_the_ancestry_is_never_signalled() {
+        let (_home, _repo, _project) = sandbox("leases-gap-");
+        let scratch = util::TempDir::new("leases-gap-").unwrap();
+        let root = scratch.path().join("proc");
+        let empty_bin = scratch.path().join("empty-bin");
+        std::fs::create_dir_all(&empty_bin).unwrap();
+        // SAFETY: asks for this process's parent.
+        let parent = unsafe { libc::getppid() } as u32;
+        let me = std::process::id();
+        // A `/proc` holding this process alone: the walk reads it, learns its parent's number, and
+        // cannot read that parent. An empty PATH keeps `ps` from answering in `/proc`'s place.
+        std::fs::create_dir_all(root.join(me.to_string())).unwrap();
+        std::fs::write(
+            root.join(me.to_string()).join("stat"),
+            format!(
+                "{} (harness) S {} {} 777 {}\n",
+                me,
+                parent,
+                vec!["0"; 17].join(" "),
+                vec!["0"; 30].join(" ")
+            ),
+        )
+        .unwrap();
+        let saved_path = std::env::var_os("PATH");
+        lineage::set_proc_root(Some(&root));
+        std::env::set_var("PATH", &empty_bin);
+        let stop = lineage::walk(None, lineage::describe).1;
+        let refused = never_signalled(parent);
+        // Put the machine back before asserting: a panic here would leave the stand-in `/proc` for
+        // every test that comes after.
+        lineage::set_proc_root(None);
+        match saved_path {
+            Some(path) => std::env::set_var("PATH", path),
+            None => std::env::remove_var("PATH"),
+        }
+        assert_eq!(
+            stop,
+            lineage::Stop::Unread(parent),
+            "the unread parent is what this test is about"
+        );
+        assert!(
+            refused.is_some(),
+            "pid {parent} runs this command and the walk never saw it: it must not be signalled"
+        );
+        assert!(running(parent), "and it is still running");
     }
 
     #[test]

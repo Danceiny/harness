@@ -42,6 +42,8 @@ harness [-C <dir>] <command> [<args>]
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
 | `harness self changes` | 上次升级改了什么；`--short` 只看当时提示的那几行 |
 | `harness self rollback` | 退回上次升级之前的版本；那个版本不会再自动装上 |
+| `harness self trial` | 用这个版本做事的情况，和上一个版本对比 → [先在一台机器上试](updates.zh-CN.md#先在一台机器上试) |
+| `harness self vouch` | 让等着这位工程师的机器装上这个版本；由*人*决定（Agent 要加 `--from M-n`）。`--withdraw` 收回 |
 | `harness self refresh` | 把已经接入的 hook、约定和技能更新到当前版本；每次升级都会运行它 |
 
 ## 工作
@@ -112,6 +114,11 @@ harness [-C <dir>] <command> [<args>]
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 最近运行（`--json`） |
 | `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
+| `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
+| `harness hypothesis add` | 写下一个可能的原因，以及它预测什么（`--predicts`） |
+| `harness hypothesis confirm` | 用两次结果不同的运行证实：一次有这个原因（`--with`），一次没有（`--without`） |
+| `harness hypothesis refute` | 用一次运行或一条记录（`--by`）证伪 |
+| `harness hypothesis list` | 列出所有假设、各自的预测，以及由什么得出结论 |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
@@ -167,7 +174,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lane stop` | 结束通道，保留它的工作 |
 | `harness lane resume` | 从交接继续停下或中断的通道 |
 | `harness lane drop` | 取消通道并归还工作树；里面有未提交的内容时拒绝 |
-| `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿 |
+| `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿，并核对根因引用的是已证实的假设 |
 
 ## 记忆
 
@@ -189,7 +196,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lesson withdraw` | 把传出的教训从所有接收方收回 |
 | `harness exchange join` | 加入用来和其他机器上的工程师互传的 git 仓库；`--as` 是你在那里的名字；由*人*决定（Agent 要加 `--from M-n`） → [传到另一台机器](concepts.zh-CN.md#传到另一台机器) |
 | `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
-| `harness exchange list` | 仓库里有谁，各自上次同步是什么时候 |
+| `harness exchange list` | 仓库里有谁，各自上次同步是什么时候，在跑哪个版本 |
 | `harness exchange leave` | 离开：别人传来的从这里移除，你的从那边移除 |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |

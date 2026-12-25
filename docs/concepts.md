@@ -611,6 +611,39 @@ When the front session runs inside Orca, Orca makes the worktree and shows the l
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.
 
+## What happened, and why
+
+Start with the order of things, on one clock:
+
+```sh
+harness timeline --since 2027-01-10T09:00:00Z --until 2027-01-10T11:00:00Z \
+  --import deploy=deploys.csv --zone deploy=+08:00 --import logs=app.log --match 'logs=ERROR|timeout'
+```
+
+It merges commits, recorded runs and events with files you exported: one line per event, text, CSV or JSON, each with an
+ISO 8601 time. Each row says where it comes from. Three things are said rather than guessed:
+
+- **`no data`**: nobody recorded this stretch. It never means that nothing happened.
+- **A time without a zone**: the file is refused until `--zone <track>=<offset>` states it.
+- **`~`**: the clocks cannot tell which came first. Give the known difference with `--skew logs=5s`.
+
+Then write down what may have caused it. That one thing came before another proves nothing:
+
+```sh
+harness hypothesis add "retry=3 floods the bank" --predicts "errors only with retry=3"
+harness hypothesis refute H1 --by "app.log:3, the first error is older than the deploy"
+harness hypothesis confirm H2 --with E-… --without E-…
+```
+
+Confirming takes two runs of this task, one with the cause and one without it, whose outcomes differ. They must also differ
+in something on record: the command, the commit, or `harness prove --on <what>=<value>`. A check that passes once and
+fails once with nothing changed is unstable, which is the symptom and not the cause.
+
+A root cause then cites a confirmed hypothesis (`H2`), or says `Unknown:`. `harness report lint` checks a report and the
+item `cause` checks `## Root cause` in the handoff. harness checks that the cited hypothesis was confirmed. Whether the
+two runs test the right thing is for whoever reviews it.
+→ [an incident of this repository, replayed](../examples/incident/README.md)
+
 ## Memory and lessons
 
 **Memory** belongs to the engineer. Each Markdown file holds a fact, such as a personal preference or a

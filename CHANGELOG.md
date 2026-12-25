@@ -8,6 +8,16 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A worktree with uncommitted changes is kept because harness says so, not because git happens to.**
+  `harness gc` promised to leave such a worktree alone, and it did — but only because `release_worktree`
+  shells out to `git worktree remove` without `--force`, so the promise rested on another tool's default,
+  which `--force` switches off and a later git could change. Harness now reads `git status --porcelain`
+  itself and keeps the lease, saying how many paths are uncommitted; a status it cannot read also keeps it,
+  since nothing is given back on no proof. The guard sits beside the one for a commit no branch or tag
+  holds, which was already harness's own. Covered by a test that pairs the refusal with the release of the
+  very same worktree once the change is committed — neither half alone would catch `--force` creeping back
+  in — and by the golden case `leases/release-worktree-dirty`, the first of the 17 `leases/*` cases to
+  exercise this (Refs #182).
 - **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
   LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
   when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds

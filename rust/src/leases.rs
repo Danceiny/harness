@@ -749,6 +749,21 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     if !path.exists() {
         return (true, "already gone".to_string());
     }
+    // Work nobody has committed would be lost with it. `git worktree remove` refuses this too, but
+    // only by its own default, which `--force` turns off and a later git could change: the promise is
+    // harness's, so harness is the one to keep it. A status that cannot be read proves nothing, and
+    // nothing is given back on no proof.
+    let (looked, changes, _) = util::git(path, &["status", "--porcelain"]);
+    if looked != 0 {
+        return (false, "it cannot be shown to be free of uncommitted changes".to_string());
+    }
+    if !changes.trim().is_empty() {
+        let count = changes.lines().filter(|line| !line.trim().is_empty()).count();
+        return (
+            false,
+            format!("it has uncommitted changes ({count} {})", if count == 1 { "path" } else { "paths" }),
+        );
+    }
     // A commit only this checkout knows would be lost with it, and git does not mind.
     let (detached, _, _) = util::git(path, &["symbolic-ref", "-q", "HEAD"]);
     if detached != 0 {
@@ -1523,6 +1538,65 @@ mod tests {
         testutil::git(&tree, &["git", "branch", "held"]);
         assert!(release(&lease.id, None).unwrap().0);
         assert!(!tree.exists());
+    }
+
+    /// The pair is the point. "Kept while dirty" alone would also hold if harness stopped removing
+    /// worktrees at all, and "removed when clean" alone would hold if it always forced: only both
+    /// together say that the uncommitted work is what stops it. Each shape git itself would refuse is
+    /// here, so `--force` creeping into the removal turns this red.
+    #[test]
+    fn a_worktree_with_uncommitted_changes_is_kept_and_a_clean_one_is_given_back() {
+        let (home, repo, project) = sandbox("leases-dirty-");
+        let commit = |at: &Path, message: &str| {
+            testutil::git(
+                at,
+                &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", message],
+            );
+        };
+        for (what, dirty) in [
+            ("modified", &["f.txt"] as &[&str]),
+            ("untracked", &["extra.txt"]),
+            ("staged", &["f.txt"]),
+        ] {
+            let tree = home.dir.path().join(what);
+            let shown = tree.to_str().unwrap();
+            testutil::git(&repo, &["git", "worktree", "add", "-q", "-b", what, shown]);
+            std::fs::write(tree.join("f.txt"), "committed\n").unwrap();
+            testutil::git(&tree, &["git", "add", "f.txt"]);
+            commit(&tree, "a file to modify");
+            match what {
+                "modified" => std::fs::write(tree.join("f.txt"), "changed\n").unwrap(),
+                "untracked" => std::fs::write(tree.join("extra.txt"), "new\n").unwrap(),
+                _ => {
+                    std::fs::write(tree.join("f.txt"), "changed\n").unwrap();
+                    testutil::git(&tree, &["git", "add", "f.txt"]);
+                }
+            }
+            let lease = add(Some(&project), "worktree", shown, "", "", "", "").unwrap();
+            let (ok, message, freed) = release(&lease.id, None).unwrap();
+            assert!(!ok, "{what}: {message}");
+            assert!(tree.is_dir(), "{what}: the worktree is gone");
+            assert_eq!(freed, 0, "{what}: nothing was freed, so nothing may be counted");
+            assert!(message.contains("uncommitted changes"), "{what}: {message}");
+            // The work itself, not just the directory: this is what the promise is about.
+            for name in dirty {
+                assert!(tree.join(name).exists(), "{what}: {name} is gone");
+            }
+            assert_eq!(
+                std::fs::read_to_string(tree.join("f.txt")).unwrap(),
+                if what == "untracked" { "committed\n" } else { "changed\n" },
+                "{what}: the file's contents changed"
+            );
+            assert_eq!(listed(&project), vec![lease.id.clone()], "{what}: the lease was not kept");
+            // Commit the very same change, and the same worktree goes. Nothing else differs, so the
+            // uncommitted work is the only thing that was holding it.
+            testutil::git(&tree, &["git", "add", "-A"]);
+            commit(&tree, "now committed");
+            let (ok, message, _) = release(&lease.id, None).unwrap();
+            assert!(ok, "{what}: {message}");
+            assert!(!tree.exists(), "{what}: the clean worktree was not given back");
+            assert!(listed(&project).is_empty(), "{what}: the lease outlived the worktree");
+        }
     }
 
     #[test]

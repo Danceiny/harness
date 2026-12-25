@@ -209,6 +209,39 @@
       ]
     },
     {
+      "id": "leases/release-worktree-dirty",
+      "steps": [
+        {
+          "sh": "mkdir -p $ROOT/tmp && git worktree add -q $ROOT/tmp/wt -b side && printf 'work in progress\\n' > $ROOT/tmp/wt/draft.txt"
+        },
+        {
+          "argv": [
+            "lease",
+            "add",
+            "worktree",
+            "$ROOT/tmp/wt"
+          ],
+          "capture": {
+            "LS": "out:LS-[0-9]{8}-[0-9a-f]{6}"
+          }
+        },
+        {
+          "argv": [
+            "lease",
+            "release",
+            "$LS"
+          ]
+        },
+        {
+          "argv": [
+            "lease",
+            "release",
+            "$LS"
+          ]
+        }
+      ]
+    },
+    {
       "id": "leases/release-missing",
       "steps": [
         {

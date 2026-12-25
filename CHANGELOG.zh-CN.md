@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+- **有未提交改动的工作树被保留，是因为 harness 自己这么规定，而不是因为 git 碰巧这么做。** `harness gc`
+  承诺不动这样的工作树，它也确实没动——但那只是因为 `release_worktree` 调用 `git worktree remove` 时没带
+  `--force`，于是这个承诺架在另一个工具的默认行为上，而 `--force` 就能关掉它，将来的 git 也可能改掉它。
+  现在 harness 自己读 `git status --porcelain` 并保留租约，说明有几个路径未提交；读不到状态时同样保留，
+  因为没有证据就不回收。这道检查紧挨着「所在提交没有任何分支或标签指向」那一道，后者本来就是 harness 自己的。
+  新增测试把「拒绝」和「把同一个工作树的改动提交后即可回收」配成一对——单看任何一半都抓不到 `--force`
+  重新溜回来——并新增 golden 用例 `leases/release-worktree-dirty`，这是 17 个 `leases/*`
+  用例中第一个覆盖此行为的（Refs #182）。
 - **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
 - **测试 playbook 现在讲了怎么读一个偶发失败的测试。** 第 6 步本来就要求并发测试跑十次、一次失败即为缺陷，却没讲结果长什么样。
   一个比率是竞态，而每次都失败——或只在你自己的启动器下失败——那是测量工具本身：一个脱离的启动器，或者几个并行副本写检出里同一个

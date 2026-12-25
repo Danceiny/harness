@@ -21,6 +21,8 @@ authority list). The line carries:
 | `blocks` | Stop-gate refusals (`stop.block` / `stop.stall`) recorded against the task |
 | `messages` | Human messages attributed to the task: `total`, `decision`, `feedback` (from the inbox) |
 | `auth` | Authorization requests filed for the task: `requests`, `approvals`, `denials` |
+| `layer`, `areas` | The layer the task stated, and the areas it changed files in (`[[owners.area]]`); left out when there is none |
+| `harness`, `knows` | The harness version, and how many lessons, memories and playbooks the engineer held at the close |
 
 The journal is append-only and the line is never rewritten. Old journals without closure lines
 still work: `harness record` derives a closure for each `task.state` done line from the records
@@ -53,6 +55,26 @@ A period with fewer than 3 closed tasks is **not comparable** — the report say
 printing a rate over two data points. Periods that cross a model change are reported **per model,
 side by side**, and are never compared across models as one trend: a model is only comparable
 with itself, and only when it has at least 3 closed tasks in both periods.
+
+## Who has done such work before
+
+```sh
+harness engineer record                               # every engineer on this machine
+harness engineer record --area payments --layer P7    # who has done P7 work, or above, on payments
+```
+
+An engineer grows in two ways: harness itself gets better, and the engineer gathers context. Both show in the work.
+This page lists, for each engineer on the machine, the areas they closed tasks in and at which layer: how many closed
+without a correction, how many somebody else reviewed, with which harness version and model, and the latest tasks.
+An area is a project, or one of the areas it names under `[[owners.area]]`. The same engineer can stand high in one
+area and have nothing on record in another.
+
+- It is for choosing who takes the next piece of work. You choose: nothing is assigned, scored or promoted.
+- The layer is what the task stated. harness does not judge whether the thinking was at that height.
+- "Without a correction" means that nobody gave feedback, corrected twice, sent a claim back or finished it by hand.
+  Work nobody looked at also counts, so read it next to the reviews.
+- Tasks closed before this version show without a layer or an area, under their project.
+- An engineer of another organization is not read, and neither is the record of another machine.
 
 ## What it does not do
 

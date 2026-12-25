@@ -30,8 +30,9 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--environments --write
+bootstrap	--boundaries --environments --write
 brief	--mode --resume --source
+chain	--from
 channel	
 checkpoint	--message --sync --task -m -t
 clock	--task -t
@@ -46,7 +47,7 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --task --when -t
+dod add	--check --on --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
@@ -69,6 +70,7 @@ engineer add	--as --bio --focus --force --id --language --name --role
 engineer as	--from
 engineer default	
 engineer list	
+engineer record	--area --layer
 engineer remove	--yes
 evidence	
 evidence list	--json --limit --task -t
@@ -83,6 +85,11 @@ evolve replay	--bad --check --good --quiet
 evolve revert	--bad --check --good --quiet --run
 evolve review	--json --list --note --round
 evolve settle	--check --run
+exchange	
+exchange join	--as --from
+exchange leave	
+exchange list	
+exchange sync	
 formal	
 formal check	
 formal init	
@@ -90,6 +97,11 @@ gc	--all --auto --dry-run --release-all --task -a -t
 growth	--days --gaps --layer --out
 handoff	--check --json --path --task -t
 hook	--agent
+hypothesis	
+hypothesis add	--predicts --task -t
+hypothesis confirm	--task --with --without -t
+hypothesis list	--task -t
+hypothesis refute	--by --task -t
 inbox	
 inbox add	--summary
 inbox list	--all --limit -a
@@ -118,6 +130,9 @@ lesson add	--everywhere --same
 lesson list	--all -a
 lesson promote	--check --item --text --when
 lesson rm	
+lesson share	--from --run --to
+lesson shared	
+lesson withdraw	
 loopx	
 loopx bind	--registry --runtime-root
 loopx push	--task -t
@@ -130,9 +145,17 @@ memory add	--everywhere --from --name --type
 memory list	--all --type -a
 memory rm	
 memory search	--limit
+memory share	--from --to
+memory shared	
 memory show	
+memory withdraw	
 playbook	
-prove	--artifact --label --task --timeout -t
+playbook add	--file --title --when
+playbook rm	
+playbook share	--from --task --to -t
+playbook shared	
+playbook withdraw	
+prove	--artifact --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	
@@ -148,7 +171,7 @@ resource status
 retro	--all --days --hygiene --task -a -t
 route	
 rsi	
-rsi adopt	--baseline --manifest
+rsi adopt	--baseline --manifest --reverify
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
@@ -161,8 +184,15 @@ secret check
 secret list	--json
 secret revoke	
 secret run	--commands --for --from --task --use -t
-self	--short
+self	--from --short --withdraw
 setup	--as --bio --focus --force --id --language --name --role
+skill	
+skill accept	--from
+skill list	
+skill share	--from --task --to -t
+skill shared	
+skill show	
+skill withdraw	
 sync	--no-push --task -t
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
@@ -198,6 +228,7 @@ task writeback	--task -t
 task-recall	
 task-recall bridge	
 template	
+timeline	--import --match --since --skew --until --zone
 tool	
 tool check	
 tool generate	

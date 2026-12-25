@@ -1,0 +1,32 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "doctor-disabled-hooks-not-wired",
+  "repo": "Danceiny/harness",
+  "pr": 208,
+  "group": "doctor-disabled-hooks",
+  "problem": "doctor-reports-silenced-hooks-as-wired-in",
+  "split": "holdout",
+  "origin": "history",
+  "fix_sha": "6039e6c1054f17001df0620955f8c9f5cfffd399",
+  "merge_sha": "6039e6c1054f17001df0620955f8c9f5cfffd399",
+  "fix_commits": [
+    "6ef69dcc67a33a61998cc677e28a0a7beec9eec0"
+  ],
+  "base_tree": "28d6e830697cea643bbbba6c19d29ebeaaa16238",
+  "fix_tree": "0adf2cfb76d5053022d1143aa55a25d70230d878",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "with hooks in place and nothing switched off the tool is reported healthy and wired in",
+      "once every hook is switched off no line about that tool reports it wired in",
+      "once every hook is switched off no line about that tool carries the healthy marker",
+      "the report still names the setting that switched the hooks off",
+      "switching the hooks back on restores the wired-in line"
+    ]
+  }
+}

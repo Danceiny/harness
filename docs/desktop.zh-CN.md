@@ -62,6 +62,10 @@ harness auth channel desktop
 [尽力而为](authorization.zh-CN.md#它拦不住什么)。能操控你鼠标和键盘的 Agent，可以在你的终端打字，也就可以点这个按钮。
 如果你让 Agent 操控屏幕，就不要开启。
 
+## 你的手机
+
+点**手机**可以和 [Android app](android.zh-CN.md) 配对。配对之前，本 app 不监听任何端口。
+
 ## 验证过什么
 
 | 平台 | 实际运行过的内容 |

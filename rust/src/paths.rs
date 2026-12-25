@@ -350,8 +350,11 @@ pub fn journal_dir() -> PathBuf {
     home().join("journal")
 }
 
+/// An engineer's memories, in their home.
+pub const MEMORY: &str = "memory";
+
 pub fn memory_dir() -> PathBuf {
-    home().join("memory")
+    home().join(MEMORY)
 }
 
 /// The engineer's tasks: one directory per task, holding `task.json` and `HANDOFF.md`.
@@ -363,8 +366,11 @@ pub fn tasks_dir() -> PathBuf {
     home().join("tasks")
 }
 
+/// An engineer's lessons, in their home.
+pub const LESSONS: &str = "lessons.jsonl";
+
 pub fn lessons_file() -> PathBuf {
-    home().join("lessons.jsonl")
+    home().join(LESSONS)
 }
 
 pub fn evidence_dir(project_id: &str) -> PathBuf {

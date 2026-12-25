@@ -29,10 +29,46 @@ If any step fails, the version you have stays, and the check is tried again with
 | update now | `harness self update` |
 | stop updates | `[update] auto = false` in `engineer.toml`, or `HARNESS_UPDATE=off` in the environment |
 
+## One machine first
+
+A new release can run on one machine first, and reach the others when that machine's human says so. The machines share a
+git repository (→ [on another machine](concepts.md#on-another-machine)). On each machine that waits, the human writes in
+`engineer.toml`:
+
+```toml
+[update]
+after = "@ada"               # several with commas: all of them have to say so
+```
+
+The first machine changes nothing: it takes each release as described above. After some work with it:
+
+```sh
+harness self trial                   # this release against the one before, by the tasks closed with each
+harness self vouch --from M-12       # let the others have it; the human's to say
+harness self vouch --withdraw        # take that back
+harness exchange sync                # hand either over
+```
+
+- **What is compared** comes from the [closure record](record.md): how often a task was stopped at the gate, corrected,
+  sent back, finished by hand, stuck, asked for permission or had a check waived. It takes 3 closed tasks with each
+  release. The tasks differ, so it shows what happened, not why, and gives no verdict. `vouch` needs one closed task.
+- **A machine that waits** looks for the word at its hourly check and installs the newest release they all vouch for, never
+  a newer one, with `harness self update` either. If it cannot read the repository, it stays on what it has.
+- **The first machine is told who waits**, by `harness exchange sync` and `harness self trial`. `harness exchange list`
+  shows which release runs where.
+- **When the word is taken back**, a machine that has the release says so once, and in `harness doctor`. It does not go
+  back by itself. `harness self rollback` on the first machine takes the word back too.
+- **The word names a published release and nothing else.** Whoever can write to the repository can bring a release here
+  earlier, but not another binary. A harness built from source cannot be vouched for: release it first.
+
+This was tested on one Linux machine with separate homes, installations and a release server of its own, not yet with a
+real release on real machines.
+
 ## Who is not updated
 
 - **A harness up to 0.2.7.** It has no way to. Run the installer once more; from then on it takes care of itself. With
   the Claude Code plugin, a newer plugin does this for you, but Claude Code decides when a plugin is updated.
+- **One that waits** for another machine's word (`[update] after`), until it is given.
 - **One built from source** (`--source`, or a checkout). It says once that a release is out.
 - **CI** (`CI` is set), so a job does not change version halfway.
 - **An installation you may not write to.** `harness doctor` says so.

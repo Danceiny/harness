@@ -395,6 +395,62 @@ pub struct Owed {
 /// change since the task began adds or removes, that neither an approval nor the human's own
 /// triaged words cover.
 pub fn unapproved(task: &Task) -> Result<Vec<Owed>, util::HarnessError> {
+    let mut out = Vec::new();
+    for one in governed(task) {
+        if !one.rule.asks() {
+            continue;
+        }
+        let changes = owed_in(&one.repo, &one.base, &one.rule, &one.prefix);
+        if changes.is_empty() {
+            continue;
+        }
+        let approvals = auth::requests(Some(&one.project), &["approved", "used"])?;
+        let decisions = crate::inbox::messages(&one.project);
+        let owed: Vec<Change> = changes
+            .into_iter()
+            .filter(|change| !covered(change, task, &approvals, &decisions))
+            .collect();
+        if !owed.is_empty() {
+            let broken = one.rule.broken().into_iter().map(str::to_string).collect();
+            out.push(Owed {
+                project: one.project,
+                broken,
+                changes: owed,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The code under a core path that the task changed, each file from the root of its project. Its tests
+/// and its prose are not on the path a request takes.
+pub fn touched(task: &Task) -> Vec<String> {
+    let mut out = Vec::new();
+    for one in governed(task) {
+        let mut files = changed_files(&one.repo, &one.base);
+        files.sort();
+        files.dedup();
+        out.extend(
+            files
+                .iter()
+                .map(|file| join(&one.prefix, file))
+                .filter(|file| one.rule.is_core(file))
+                .filter(|file| !crate::loosened::is_test(file) && !crate::fundamentals::is_prose(file)),
+        );
+    }
+    out
+}
+
+/// A repository of a task whose contract declares core paths, and where the task began in it.
+struct Governed {
+    project: Project,
+    rule: Rule,
+    repo: PathBuf,
+    base: String,
+    prefix: String,
+}
+
+fn governed(task: &Task) -> Vec<Governed> {
     let root = PathBuf::from(&task.root);
     let mut out = Vec::new();
     for found in tasks::baselines(&root) {
@@ -405,7 +461,7 @@ pub fn unapproved(task: &Task) -> Result<Vec<Owed>, util::HarnessError> {
         // What the contract says now and what the accepted one still demands. A file that cannot be
         // read leaves the accepted rule in force; the stop's own reasons name the file.
         let rule = Rule::in_force(&crate::contract::in_force(&project));
-        if !rule.asks() {
+        if rule.paths.is_empty() {
             continue;
         }
         let prefix = project.relative(&repo);
@@ -426,26 +482,9 @@ pub fn unapproved(task: &Task) -> Result<Vec<Owed>, util::HarnessError> {
             .filter(|base| !base.is_empty())
             .map(|base| ancestor(&repo, &base))
             .unwrap_or_default();
-        let changes = owed_in(&repo, &base, &rule, &prefix);
-        if changes.is_empty() {
-            continue;
-        }
-        let approvals = auth::requests(Some(&project), &["approved", "used"])?;
-        let decisions = crate::inbox::messages(&project);
-        let owed: Vec<Change> = changes
-            .into_iter()
-            .filter(|change| !covered(change, task, &approvals, &decisions))
-            .collect();
-        if !owed.is_empty() {
-            let broken = rule.broken().into_iter().map(str::to_string).collect();
-            out.push(Owed {
-                project,
-                broken,
-                changes: owed,
-            });
-        }
+        out.push(Governed { project, rule, repo, base, prefix });
     }
-    Ok(out)
+    out
 }
 
 /// The commit the change is read from: where `base` and the branch last agreed, so a rebase onto
@@ -654,7 +693,7 @@ mod tests {
         let found = rule(&["**"], &[r#"^\s*import\s+".*supplier"#, r"client\.New\("]);
         assert_eq!(
             found
-                .dependency("import \"hotel/trade/client/supplier\"")
+                .dependency("import \"shop/trade/client/supplier\"")
                 .map(str::to_string),
             Some(r#"^\s*import\s+".*supplier"#.to_string())
         );

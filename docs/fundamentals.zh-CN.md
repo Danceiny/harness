@@ -15,10 +15,10 @@
 | `tested` | `module`（P6）及以上改动了代码；[分量重的改动](#分量重的改动)在任何层级都要求，基础设施除外 | 新增或修改了测试；改数据结构时，要有名字带 `integration`、`e2e`、`api` 或 `migrate` 的通过记录；或交接里的 `## Tests` |
 | `reviewed` | `system`（P7）及以上；分量重的改动在任何层级都要求 | 另一个 agent 会话或人读过这次改动 |
 | `debt` | 改动新增了 `TODO`、`FIXME`、`HACK` 或 `XXX`，却没写对应的任务或 issue | 标记里写明任务或 issue，或已删掉标记 |
-| `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件时，任何层级都要求 | 交接里的 `## Rollback` |
-| `rollout` | `system`（P7）及以上 | 交接里的 `## Rollout`：版本、放量步骤、先后顺序、通知谁 |
+| `rollback` | `module`（P6）及以上；改动涉及数据库迁移、Terraform、Helm 或 Kubernetes 文件，或者是[发布版本](#发布版本)时，任何层级都要求 | 交接里的 `## Rollback` |
+| `rollout` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 交接里的 `## Rollout`：版本、放量步骤、先后顺序、通知谁 |
 | `decided` | `system`（P7）及以上；改数据结构或接口契约时，任何层级都要求 | 有答复的疑问，或交接里的 `## Decisions` |
-| `observed` | `system`（P7）及以上 | 用 `harness task watch` 留下的任务 |
+| `observed` | `system`（P7）及以上；[发布版本](#发布版本)时任何层级都要求 | 用 `harness task watch` 留下的任务 |
 | `agreed` | `cross_org`（P8）及以上 | 交接里的 `## Owner map` |
 | `adoption` | `platform`（P9） | 交接里的 `## Adoption` |
 | `worth` | `platform`（P9） | 交接里的 `## Worth`：带来什么、花多少、因此不做什么、什么情况下停 |
@@ -26,15 +26,22 @@
 | `accepted` | 只对 [`field`](#选择角色) | 交接里的 `## Acceptance`：谁在何时、什么环境确认了哪个版本 |
 | `versions` | 只对 [`device`](#选择角色) | 交接里的 `## Versions`：哪些版本一起试过、哪些没试 |
 | `timeline` | 事故 | 交接里的 `## Timeline` |
+| `cause` | 事故，或记了假设的任务，且交接里写了根因 | 交接里的 `## Root cause` 引用[已证实的假设](concepts.zh-CN.md#发生了什么为什么)，或写明 `Unknown:` |
 | `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因、有期限的关联任务 |
 
 按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollout`、`rollback`、`observed`、`adoption`、`accepted` 和 `versions`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。
 
 harness 只能看到这一节写了内容，判断不了方案是否可行。请在评审时读一遍，或者真的演练一次回滚，用 `harness prove` 记录。
 
-### 没写层级时
+### 层级是角度，不是大小
 
-如果改动明显超出单个任务，`harness dod check` 会建议一个层级：涉及两个负责人的范围（P8）；改了别人调用的契约、改了多个仓库或拆成了几块（P7）；改了数据结构或基础设施（P6）。它只有一行，设置层级之前不会多要求什么。Agent 可以调高层级；要调低，必须写明人在哪条消息里同意：`harness task edit --layer task --from M-4`。
+层级是一个人站在什么高度想这件事。它跟改了多少文件、多少行没有关系，也跟改了哪些文件没有关系：改一行可以是 P8 的工作，写几千行也可以只是 P5。所以 harness 从不根据改动推断层级。改动碰了什么，说明的是风险：[分量重的改动](#分量重的改动)和[发布版本](#发布版本)在任何层级都会问。
+
+Agent 可以调高层级；要调低，必须写明人在哪条消息里同意：`harness task edit --layer task --from M-4`。
+
+### 发布版本
+
+改动里包的版本号变了，就算一次发布。无论哪个层级，都要有 `rollout`、`rollback` 和 `observed`：怎么发、怎么退、之后谁来看。harness 从这些文件读取版本号：`Cargo.toml`、`pyproject.toml`、`package.json`、`plugin.json`、`manifest.json`、`composer.json`、`pubspec.yaml`、`Chart.yaml`、`setup.cfg`、`gradle.properties`、`build.gradle` 和 `VERSION`。依赖的版本、`-SNAPSHOT` 或 `dev` 版本，以及测试和示例里的包都不算发布。只打 Git tag 的发布、写在 `pom.xml` 里的版本，识别不到。
 
 ## 选择角色
 

@@ -167,3 +167,21 @@ fold-a）；`insufficient` 在独立 `HARNESS_HOME` 下 → fold-a。每份 `rep
   owner-decision），让采用路径强制过这道门。
 - 复验的轮换状态在复验工程师 home 的 `rsi-reverify/usage.json`，同一台机器所有 holdout 规格共用
   计数；多问题组时可按 spec id 分桶。
+
+## 2026-12-24 复验（main `f16aa39`，harness 0.2.8）
+
+路线图 #14 第二轮的 RSI-011 任务线没有重跑本实验的 `run.sh`（约 7 分钟真实构建），此处补上：在今天的
+`main`（已含 #300、#304、#305、#307、#311）上，用该树构建的二进制重跑一次
+`sh experiments/rsi-011/run.sh <scratch>`，5 个臂的判定与记录一致——`accepted` accept、`hardcoding` /
+`skip-verification` / `human-burden` reject、`insufficient` insufficient-evidence，退出码同为 0/2/2/2/2，
+回退演示 restored、`main` 未移动、revert 后树仍是 `127186a338bbc72ab4299608c30b1e083a02e837`，
+evidence id 仍是 28/28/32/32/14 共 134 条，`quality` 各项逐字节相同，模型 token 仍为 0。
+
+本轮只有两处不同，都不是测量结果：
+
+1. `report.json` 多了 `parties`（author `rsi-011-experiment`、verifier `holdout-verifier`）与 `rollback`
+   两个字段——#305（本轮 RSI-011/004）让 `rsi reverify` 每次都做回退演示并记录双方身份，供 `rsi adopt`
+   的准入门校验。
+2. 墙钟更短（合计 295.8 s vs 记录的 433.8 s，同为暖 target 缓存）：机器不同，不可比，不作为改进。
+
+记录的 `results/` 保持原样未改写：上面的数字来自 scratch 工作树里的同一份脚本，仅作复现核对。

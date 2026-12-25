@@ -178,6 +178,7 @@ orca = true                  # let Orca make the worktree and show the lane, whe
 # --- updates -----------------------------------------------------------------------------------
 [update]
 auto = true                  # false on any engineer of this machine stops it for the one binary they share
+after = ""                   # "@ada": wait until that engineer's human vouches for a release (docs/updates.md)
 
 # --- harness drive -----------------------------------------------------------------------------
 [run]
@@ -253,6 +254,24 @@ id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+
+# An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
+[[dod.item]]
+id = "layer-domain"
+text = "The domain layer does not import infrastructure"
+run = "npx --no-install depcruise {path}"
+path = "src/domain"
+bad = "tests/architecture/bad"
+good = "tests/architecture/good"
+when = ["src/domain/**"]
+
+# 必须在指定对象上通过的检查：先读取这些值，对象不符就不运行。
+[[dod.item]]
+id = "hil-rev-b"
+text = "Hardware-in-the-loop tests pass on board revision B"
+run = "make hil"
+on = { hw = "B" }                                     # 这次运行必须测的是什么
+read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # 每个值怎么读出来：不能只是声明
 
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
@@ -337,8 +356,12 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意即成为长期授权。shell 写入的内容在 Agent 尝试停止时判定：在每一行这样的内容被已批准的 `harness auth request owner-decision "<file>: <the line>" --scope core-path` 覆盖，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）覆盖之前，任务无法关闭。什么都没声明的仓库什么都不会被问。
 
-`[[owners.area]]` 说明哪个团队拥有哪个目录树（`owner = "payments"`、`path = ["payments/**"]`，单个 glob 或列表）。当改动触及两个及以上 owner 时，任务的完成标准会增加 `owners` 项：交接记录需要 `## Owner map` 小节，每个被触及的 owner 一行（`behavior | owner | consumers | decider | evidence`——见 `business-architecture` 手册）。没有声明区域的项目什么都不会被问，`[dod] disable = ["owners"]` 可关闭该项。
+改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
+
+`[[owners.area]]` 说明哪个团队拥有哪个目录树（`owner = "payments"`、`path = ["payments/**"]`，单个 glob 或列表）。当改动触及两个及以上 owner 时，任务的完成标准会增加 `owners` 项：交接记录需要 `## Owner map` 小节，每个被触及的 owner 一行（`behavior | owner | consumers | decider | evidence`——见 `business-architecture` 手册），每一格都要填：还不清楚的写 `unknown:` 加上怎么查清。没有区域覆盖的改动文件只列出，不拦截。没有声明区域的项目什么都不会被问，`[dod] disable = ["owners"]` 可关闭该项。`harness bootstrap --boundaries` 从 CODEOWNERS 起草区域，由你核对后写入；它自己不写任何文件。
 → [组织分层](org-layers.zh-CN.md)
+
+带有 `path`、`bad` 和 `good` 的 `[[dod.item]]` 是一条**架构规则**。`run` 里写 `{path}`，先在违规样例上运行，再在正常样例上运行，最后才检查代码。如果它在 `bad` 上通过或在 `good` 上失败，该项不通过，并说明规则未经证明：否则一条什么都没读到的规则会永远通过。请使用项目已有的工具。`harness bootstrap --boundaries` 能从配置识别 import-linter、dependency-cruiser、go-arch-lint、deptrac、packwerk 和 ArchUnit；[示例](../examples/architecture/project.toml)则不需要任何工具。
 
 `[priority] ladder` 是项目给任务 `severity` 用的优先级阶梯，最高级在前。默认是 `["incident", "exposure", "gate", "hygiene"]`；项目也可以列出自己的等级（小写单词、不重复、至少一个）。`--severity` 必须是阶梯上的等级，并且除阶梯最后一级（默认 `hygiene`）之外，每一级都需要 `--severity-evidence "<事实>"`。`harness doctor` 打印当前生效的阶梯，会话简报打印阶梯与门禁冲突规则，`harness board` 先按等级排序。→ [优先级阶梯与 severity](concepts.zh-CN.md#任务)
 
@@ -346,7 +369,7 @@ rev = ""                     # tag or commit on the org-packs repo
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]` 和 `[[auth.rule]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查或绊线、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线或归属区域、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 

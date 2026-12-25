@@ -4,29 +4,166 @@
   "exploration": [
     "brief-default-budget-fits-levels",
     "zcode-integrate-timeout-ms",
-    "report-pyramid-defaults"
+    "report-pyramid-defaults",
+    "auth-home-variable-authority",
+    "evidence-altered-after-record",
+    "dod-attest-needs-a-checkable-run",
+    "connector-asks-as-the-command-line-does",
+    "protected-push-needs-a-verified-commit",
+    "git-read-leaves-the-index-alone",
+    "disk-watermark-and-existing-cargo",
+    "engineer-approval-survives-the-project",
+    "core-change-owes-its-call-chain",
+    "integrate-symlink-tracked",
+    "doctor-broken-cli-not-wired",
+    "brief-closing-line-room",
+    "zcode-process-hook-argv",
+    "hooks-unadopted-directory-quiet",
+    "triage-task-needs-its-task"
   ],
   "filter": [],
   "holdout": [
-    "brief-resume-budget-fits-levels"
+    "brief-resume-budget-fits-levels",
+    "doctor-disabled-hooks-not-wired"
   ],
   "groups": [
     {
       "id": "brief-default-budget",
       "problem": "brief-default-budget-too-small",
-      "seeds": ["brief-default-budget-fits-levels", "brief-resume-budget-fits-levels"],
+      "seeds": [
+        "brief-default-budget-fits-levels",
+        "brief-resume-budget-fits-levels"
+      ],
       "variants": true
     },
     {
       "id": "zcode-integrate-state",
       "problem": "zcode-hook-timeout-field-mismatch",
-      "seeds": ["zcode-integrate-timeout-ms"],
+      "seeds": [
+        "zcode-integrate-timeout-ms"
+      ],
       "variants": false
     },
     {
       "id": "report-pyramid-defaults",
       "problem": "report-lint-defaults-too-loose",
-      "seeds": ["report-pyramid-defaults"],
+      "seeds": [
+        "report-pyramid-defaults"
+      ],
+      "variants": false
+    },
+    {
+      "id": "authority-through-the-variable",
+      "problem": "authority-named-through-the-home-variable-is-not-guarded",
+      "seeds": [
+        "auth-home-variable-authority"
+      ],
+      "variants": false
+    },
+    {
+      "id": "evidence-seal",
+      "problem": "evidence-changed-after-it-was-recorded-still-counts",
+      "seeds": [
+        "evidence-altered-after-record"
+      ],
+      "variants": false
+    },
+    {
+      "id": "attest-evidence",
+      "problem": "an-agents-word-closes-an-acceptance-item",
+      "seeds": [
+        "dod-attest-needs-a-checkable-run"
+      ],
+      "variants": false
+    },
+    {
+      "id": "connector-scenarios",
+      "problem": "connector-tools-are-not-asked-about-what-the-command-line-is",
+      "seeds": [
+        "connector-asks-as-the-command-line-does"
+      ],
+      "variants": false
+    },
+    {
+      "id": "protected-push",
+      "problem": "a-push-to-a-protected-branch-needs-no-verified-commit",
+      "seeds": [
+        "protected-push-needs-a-verified-commit"
+      ],
+      "variants": false
+    },
+    {
+      "id": "git-reads-take-no-lock",
+      "problem": "reading-a-checkout-rewrites-its-git-index",
+      "seeds": [
+        "git-read-leaves-the-index-alone"
+      ],
+      "variants": false
+    },
+    {
+      "id": "disk-budget",
+      "problem": "a-fixed-disk-floor-and-an-unmeasured-build-tree",
+      "seeds": [
+        "disk-watermark-and-existing-cargo"
+      ],
+      "variants": false
+    },
+    {
+      "id": "operation-approvals-add-up",
+      "problem": "a-repository-entry-lifts-an-approval-the-engineer-asked-for",
+      "seeds": [
+        "engineer-approval-survives-the-project"
+      ],
+      "variants": false
+    },
+    {
+      "id": "core-call-chain",
+      "problem": "a-change-on-a-request-path-owes-no-call-chain",
+      "seeds": [
+        "core-change-owes-its-call-chain"
+      ],
+      "variants": false
+    },
+    {
+      "id": "integrate-symlink-write",
+      "problem": "integrate-rewrites-a-tracked-file-through-a-symlink",
+      "seeds": ["integrate-symlink-tracked"],
+      "variants": false
+    },
+    {
+      "id": "doctor-broken-cli",
+      "problem": "doctor-reports-an-unusable-cli-as-wired-in",
+      "seeds": ["doctor-broken-cli-not-wired"],
+      "variants": false
+    },
+    {
+      "id": "doctor-disabled-hooks",
+      "problem": "doctor-reports-silenced-hooks-as-wired-in",
+      "seeds": ["doctor-disabled-hooks-not-wired"],
+      "variants": false
+    },
+    {
+      "id": "brief-closing-line-room",
+      "problem": "brief-drops-its-closing-line-before-an-optional-line",
+      "seeds": ["brief-closing-line-room"],
+      "variants": false
+    },
+    {
+      "id": "zcode-process-hook-argv",
+      "problem": "process-hook-command-holds-a-whole-shell-line",
+      "seeds": ["zcode-process-hook-argv"],
+      "variants": false
+    },
+    {
+      "id": "hooks-unadopted-directory",
+      "problem": "hooks-inject-another-checkouts-work-into-an-unadopted-directory",
+      "seeds": ["hooks-unadopted-directory-quiet"],
+      "variants": false
+    },
+    {
+      "id": "triage-task-link",
+      "problem": "a-message-is-filed-as-work-with-no-work-behind-it",
+      "seeds": ["triage-task-needs-its-task"],
       "variants": false
     }
   ]

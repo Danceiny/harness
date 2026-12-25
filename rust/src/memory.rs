@@ -46,6 +46,9 @@ pub struct MemoryMeta {
     pub created: String,
     pub updated: String,
     pub source: String,
+    /// `<engineer>/<name>` when another engineer passed it on ([`crate::share`]), `@` before one on another machine.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub from: String,
     /// The fact itself, without the front matter.
     pub text: String,
     /// Where the file lives.
@@ -83,6 +86,7 @@ fn parse(path: &Path) -> Option<MemoryMeta> {
                     "created" => meta.created = value.to_string(),
                     "updated" => meta.updated = value.to_string(),
                     "source" => meta.source = value.to_string(),
+                    "from" => meta.from = value.to_string(),
                     _ => {}
                 }
             }
@@ -105,6 +109,7 @@ fn render(meta: &MemoryMeta) -> String {
         ("created", meta.created.as_str()),
         ("updated", meta.updated.as_str()),
         ("source", meta.source.as_str()),
+        ("from", meta.from.as_str()),
     ] {
         if !value.is_empty() {
             head.push(format!(
@@ -183,6 +188,8 @@ pub fn remember(
                     .unwrap_or_default()
             }
         },
+        // Rewritten here, it is this engineer's own.
+        from: String::new(),
         text: text.to_string(),
         path: String::new(),
         mirror: String::new(),
@@ -229,10 +236,19 @@ fn openviking_remember(meta: &MemoryMeta) -> Result<()> {
 /// Every memory, sorted by name, optionally narrowed to a type and to one project (the `*` ones are
 /// always in scope).
 pub fn memories(project_id: Option<&str>, kind: &str) -> Vec<MemoryMeta> {
-    let mut out = Vec::new();
-    let entries = match std::fs::read_dir(paths::memory_dir()) {
+    let mut found = memories_in(&paths::home());
+    found.retain(|meta| {
+        let applies = project_id.is_none_or(|project_id| meta.project == EVERYWHERE || meta.project == project_id);
+        applies && (kind.is_empty() || meta.kind == kind)
+    });
+    found
+}
+
+/// The memories one engineer's home holds, by name, read-only.
+pub fn memories_in(home: &Path) -> Vec<MemoryMeta> {
+    let entries = match std::fs::read_dir(home.join(paths::MEMORY)) {
         Ok(entries) => entries,
-        Err(_) => return out,
+        Err(_) => return Vec::new(),
     };
     let mut files: Vec<PathBuf> = entries
         .flatten()
@@ -240,19 +256,13 @@ pub fn memories(project_id: Option<&str>, kind: &str) -> Vec<MemoryMeta> {
         .filter(|path| path.extension().is_some_and(|ext| ext == "md"))
         .collect();
     files.sort();
-    for path in files {
-        let Some(meta) = parse(&path) else { continue };
-        if !kind.is_empty() && meta.kind != kind {
-            continue;
-        }
-        if let Some(project_id) = project_id {
-            if meta.project != EVERYWHERE && meta.project != project_id {
-                continue;
-            }
-        }
-        out.push(meta);
-    }
-    out
+    files.iter().filter_map(|path| parse(path)).collect()
+}
+
+/// Put a memory another engineer passed on into that home, under its own name.
+pub(crate) fn put_in(home: &Path, meta: &MemoryMeta) -> Result<()> {
+    let path = home.join(paths::MEMORY).join(format!("{}.md", util::slugify(&meta.name, 60)));
+    util::atomic_write(&path, &render(meta), util::PRIVATE_MODE)
 }
 
 /// One memory by name.
@@ -318,7 +328,8 @@ pub fn for_brief(project_id: &str, limit: usize, max_chars: usize) -> Vec<String
             break;
         }
         used += line.chars().count();
-        lines.push(format!("{} ({})", line, meta.name));
+        let from = meta.from.split_once('/').map(|(engineer, _)| format!(", from {engineer}")).unwrap_or_default();
+        lines.push(format!("{} ({}{from})", line, meta.name));
     }
     lines
 }
@@ -371,13 +382,34 @@ pub struct Lesson {
     pub promoted: String,
     /// The task it was learned on, when there was one.
     pub task: String,
+    /// Who learned it, when another engineer on this machine passed it on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Origin>,
+}
+
+/// Where a lesson that was passed on comes from ([`crate::share`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Origin {
+    /// What the engineer who learned it is called on this machine, and the lesson's id there.
+    pub engineer: String,
+    pub lesson: String,
+    /// The run that showed the rule works.
+    pub run: String,
+    /// The human's message that said to pass it on.
+    pub by: String,
 }
 
 /// The lessons `lessons.jsonl` replays to, in the order they were learned. Additions create, a second
 /// sighting counts, a promotion names its check, a removal forgets.
 fn lessons_replay() -> Vec<Lesson> {
+    lessons_in(&paths::home())
+}
+
+/// The lessons one engineer's home holds, in the order they were learned, read-only.
+pub fn lessons_in(home: &Path) -> Vec<Lesson> {
     let mut lessons: Vec<Lesson> = Vec::new();
-    for event in util::read_jsonl(&paths::lessons_file()) {
+    for event in util::read_jsonl(&home.join(paths::LESSONS)) {
         let ident = event
             .get("id")
             .and_then(Value::as_str)
@@ -416,6 +448,7 @@ fn lessons_replay() -> Vec<Lesson> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
+                from: event.get("from").and_then(|from| serde_json::from_value(from.clone()).ok()),
             }),
             "again" => {
                 if let Some(lesson) = lessons.iter_mut().find(|lesson| lesson.id == ident) {
@@ -447,6 +480,72 @@ fn lesson_digest(text: &str) -> String {
         .get_or_init(|| Regex::new(r"[\W_]+").expect("lesson digest pattern"))
         .replace_all(&lowered, " ");
     util::digest(spaced.trim(), 16)
+}
+
+/// The next free lesson id of the file.
+fn next_lesson(path: &Path, lessons: &[Lesson]) -> String {
+    let mut number = 1 + lessons
+        .iter()
+        // any id shaped `<prefix>-<digits>` takes part, as in the Python
+        .filter_map(|lesson| lesson.id.split_once('-'))
+        .map(|(_, suffix)| suffix.split('-').next().unwrap_or(""))
+        .filter(|suffix| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
+        .filter_map(|suffix| suffix.parse::<i64>().ok())
+        .max()
+        .unwrap_or(0);
+    // ids are never reused, even after a removal
+    for event in util::read_jsonl(path) {
+        if let Some(ident) = event.get("id").and_then(Value::as_str) {
+            if let Some(rest) = ident.strip_prefix("L-") {
+                if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                    if let Ok(value) = rest.parse::<i64>() {
+                        number = number.max(value + 1);
+                    }
+                }
+            }
+        }
+    }
+    format!("L-{number}")
+}
+
+/// Put a lesson another engineer passed on into a home: its id there, or the id it is known by already.
+pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) -> Result<std::result::Result<String, String>> {
+    let text = util::one_line(text, 400);
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let theirs = lessons_in(home);
+    let digest = lesson_digest(&text);
+    let known = |other: &&Lesson| other.digest == digest && (other.project == EVERYWHERE || other.project == project);
+    if let Some(known) = theirs.iter().find(known) {
+        return Ok(Err(known.id.clone()));
+    }
+    let fresh = next_lesson(&path, &theirs);
+    let event = util::object(vec![
+        ("ev", Value::from("add")),
+        ("id", Value::from(fresh.as_str())),
+        ("at", Value::from(util::iso(util::now()))),
+        ("text", Value::from(text)),
+        ("project", Value::from(project)),
+        ("digest", Value::from(digest)),
+        ("from", serde_json::to_value(&from).map_err(|error| HarnessError::new(error.to_string()))?),
+    ]);
+    util::append_jsonl(&path, &event)?;
+    Ok(Ok(fresh))
+}
+
+/// Take a passed-on lesson out of a home, if it is still there: the lesson as it was.
+pub(crate) fn drop_lesson(home: &Path, engineer: &str, lesson: &str) -> Result<Option<Lesson>> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let is_it = |held: &Lesson| held.from.as_ref().is_some_and(|from| from.engineer == engineer && from.lesson == lesson);
+    let Some(held) = lessons_in(home).into_iter().find(is_it) else { return Ok(None) };
+    let event = util::object(vec![
+        ("ev", Value::from("rm")),
+        ("id", Value::from(held.id.as_str())),
+        ("at", Value::from(util::iso(util::now()))),
+    ]);
+    util::append_jsonl(&path, &event)?;
+    Ok(Some(held))
 }
 
 /// Record a lesson (Python defaults: `project_id="*"`, `same=""`, `task=""`). Returns the lesson and
@@ -499,28 +598,7 @@ pub fn learn(text: &str, project_id: &str, same: &str, task: &str) -> Result<(Le
         if text.is_empty() {
             bail!("a lesson needs text: what went wrong and the rule that prevents it");
         }
-        let mut number = 1 + lessons
-            .iter()
-            // any id shaped `<prefix>-<digits>` takes part, as in the Python
-            .filter_map(|lesson| lesson.id.split_once('-'))
-            .map(|(_, suffix)| suffix.split('-').next().unwrap_or(""))
-            .filter(|suffix| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
-            .filter_map(|suffix| suffix.parse::<i64>().ok())
-            .max()
-            .unwrap_or(0);
-        // ids are never reused, even after a removal
-        for event in util::read_jsonl(&path) {
-            if let Some(ident) = event.get("id").and_then(Value::as_str) {
-                if let Some(rest) = ident.strip_prefix("L-") {
-                    if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
-                        if let Ok(value) = rest.parse::<i64>() {
-                            number = number.max(value + 1);
-                        }
-                    }
-                }
-            }
-        }
-        fresh = format!("L-{}", number);
+        fresh = next_lesson(&path, &lessons);
         util::append_jsonl(
             &path,
             &util::object(vec![
@@ -757,8 +835,9 @@ pub fn for_brief_lessons(project_id: &str, limit: usize) -> Vec<String> {
             } else {
                 String::new()
             };
+            let from = lesson.from.map(|from| format!(", from {}", from.engineer)).unwrap_or_default();
             format!(
-                "{}{} ({})",
+                "{}{} ({}{from})",
                 util::one_line(&lesson.text, 140),
                 seen,
                 lesson.id

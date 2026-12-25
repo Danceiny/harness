@@ -1,7 +1,8 @@
 //! The words must match the product. Every `harness …` the shipped text names — in a span of
 //! backticks, or on a line of a shell block — is a command of the binary with those options; every
-//! link between documents resolves; no machine's path and no person's address ships; and what
-//! every session loads stays within its budget.
+//! link between documents resolves; no machine's path and no person's address ships; no changelog
+//! entry is listed twice or in both languages unequally; and what every session loads stays within
+//! its budget.
 //!
 //! The command line the mentions are held to is `rust/command-line.txt`, which the binary's own
 //! tests keep equal to its grammar. The playbooks, the templates and the help are asked of the
@@ -188,6 +189,11 @@ fn problems_in(span: &str, command: &CommandLine) -> Vec<String> {
             .copied()
             .find(|part| !current.actions.contains_key(*part));
         if let Some(unknown) = unknown {
+            // `harness playbook <name>` prints a page: the name a text gives has to be one that ships.
+            if depth == 1 && tokens[0] == "playbook" && alternatives.len() == 1 {
+                let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/playbooks").join(format!("{unknown}.md"));
+                return if page.is_file() { Vec::new() } else { vec![format!("no playbook '{unknown}' ships")] };
+            }
             return vec![format!(
                 "unknown {} '{}'",
                 if depth == 0 { "command" } else { "action" },
@@ -1020,6 +1026,9 @@ fn the_checker_itself_catches_a_wrong_command() {
         ["unknown action 'create'"]
     );
     assert_eq!(problems("harness finish"), ["unknown command 'finish'"]);
+    assert_eq!(problems("harness playbook testing"), Vec::<String>::new());
+    assert_eq!(problems("harness playbook astrology"), ["no playbook 'astrology' ships"]);
+    assert_eq!(problems("harness playbook share x --message y"), ["unknown option --message"]);
     assert_eq!(
         problems("harness done --message x"),
         ["unknown option --message"]
@@ -1403,6 +1412,140 @@ fn disposable_worktrees_do_not_accumulate_compiler_sessions() {
             manifest["profile"][profile]["incremental"].as_bool(),
             Some(false),
             "{profile} builds must opt in to persistent incremental state"
+        );
+    }
+}
+
+/// One entry of a changelog: the words in bold that open its line, or the whole line when it opens
+/// with none. Continuation lines are indented, so only a line that starts a bullet is an entry.
+fn changelog_entries(text: &str) -> Vec<(String, Vec<String>)> {
+    let mut sections: Vec<(String, Vec<String>)> = Vec::new();
+    for line in text.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            sections.push((heading.trim().to_string(), Vec::new()));
+        } else if let Some(entry) = line.strip_prefix("- ") {
+            let title = entry
+                .strip_prefix("**")
+                .and_then(|rest| rest.split_once("**").map(|(title, _)| title.to_string()))
+                .unwrap_or_else(|| entry.trim().to_string());
+            if let Some((_, entries)) = sections.last_mut() {
+                entries.push(title);
+            }
+        }
+    }
+    sections
+}
+
+/// What is wrong with one changelog: an entry listed twice in a section, or one that sits under
+/// `[Unreleased]` although a release already carried it away.
+fn changelog_problems(text: &str) -> Vec<String> {
+    let sections = changelog_entries(text);
+    let Some((_, unreleased)) = sections.iter().find(|(name, _)| name == "[Unreleased]") else {
+        return vec!["no [Unreleased] section".to_string()];
+    };
+    let unreleased: BTreeSet<&String> = unreleased.iter().collect();
+    let mut problems = Vec::new();
+    for (name, entries) in &sections {
+        let mut seen = BTreeSet::new();
+        for entry in entries {
+            if !seen.insert(entry) {
+                problems.push(format!("{name} lists \"{entry}\" twice"));
+            }
+        }
+        if name == "[Unreleased]" {
+            continue;
+        }
+        for released in entries {
+            if unreleased.contains(released) {
+                problems.push(format!(
+                    "\"{released}\" is under [Unreleased] although {name} released it"
+                ));
+            }
+        }
+    }
+    problems
+}
+
+// A release moves the entries under `[Unreleased]` into a dated section. A branch open across that
+// release conflicts in both files, and keeping both sides of the conflict copies the released
+// entries back under `[Unreleased]`, where they sit a second time — ten of them, in both languages,
+// on a branch that reached review. Nobody reads a hundred lines of changelog to notice. This does.
+#[test]
+fn no_changelog_entry_is_listed_twice() {
+    for file in ["CHANGELOG.md", "CHANGELOG.zh-CN.md"] {
+        let problems = changelog_problems(&read(&root().join(file)));
+        assert!(
+            problems.is_empty(),
+            "{file}:\n  {}\nA release moved those entries: take main's [Unreleased] list and put \
+             your own line on top of it, rather than keeping both sides of the conflict.",
+            problems.join("\n  ")
+        );
+    }
+}
+
+#[test]
+fn the_changelog_checker_catches_a_released_entry_copied_back() {
+    let copied_back = "\
+## [Unreleased]
+
+### Added
+
+- **A new thing.** What it does.
+- **An older thing.** Released in 0.2.8 and copied back by a merge.
+
+## [0.2.8] - 2026-12-24
+
+### Added
+
+- **An older thing.** Released in 0.2.8 and copied back by a merge.
+";
+    let problems = changelog_problems(copied_back);
+    assert_eq!(
+        problems,
+        vec![
+            "\"An older thing.\" is under [Unreleased] although [0.2.8] - 2026-12-24 released it"
+                .to_string()
+        ],
+        "the checker missed an entry copied back under [Unreleased]"
+    );
+    let twice = "\
+## [Unreleased]
+
+### Added
+
+- **A new thing.** Written once.
+- **A new thing.** And again, by a merge that kept both sides.
+";
+    assert_eq!(
+        changelog_problems(twice),
+        vec!["[Unreleased] lists \"A new thing.\" twice".to_string()],
+        "the checker missed an entry written twice in one section"
+    );
+    assert!(
+        changelog_problems("## [Unreleased]\n\n- **One thing.** Once.\n").is_empty(),
+        "the checker complains about a sound changelog"
+    );
+}
+
+// An entry is written in both languages or in neither: a reader of one of them should not have to
+// read the other to learn what changed. The two files are compared by shape, not by wording.
+#[test]
+fn both_changelogs_carry_the_same_entries() {
+    let english = changelog_entries(&read(&root().join("CHANGELOG.md")));
+    let chinese = changelog_entries(&read(&root().join("CHANGELOG.zh-CN.md")));
+    let names: Vec<&String> = english.iter().map(|(name, _)| name).collect();
+    let translated: Vec<&String> = chinese.iter().map(|(name, _)| name).collect();
+    assert_eq!(
+        names, translated,
+        "the two changelogs list different versions, or list them in a different order"
+    );
+    for ((name, entries), (_, translated)) in english.iter().zip(chinese.iter()) {
+        assert_eq!(
+            entries.len(),
+            translated.len(),
+            "{name} has {} entries in CHANGELOG.md and {} in CHANGELOG.zh-CN.md",
+            entries.len(),
+            translated.len()
         );
     }
 }

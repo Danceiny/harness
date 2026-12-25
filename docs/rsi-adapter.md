@@ -115,9 +115,11 @@ Rules enforced by `rsi::validate_source` (all of `harness rsi check`, `adopt`, `
    the top level, inside `source` or inside `source.round`. Adoption and merging are human steps.
 
 `harness rsi check <dir>` validates a candidate and prints the binding (`ok <id> …` plus a
-`source base=… candidate=… diff=… round=…` line). `harness rsi adopt <dir>` files an owner-decision
-ask on the focused task with the binding and the rollback instruction; it exits `2` because a human
-decision is still required. Neither `check` nor `adopt` writes the base branch, creates worktrees or
+`source base=… candidate=… diff=… round=…` line). `harness rsi adopt <dir> --reverify <report.json>`
+files an owner-decision ask on the focused task with the binding, the verifier's accept and the
+rollback instruction; it exits `2` because a human decision is still required. A source candidate
+reaches that ask only behind an independent reverification report that accepts exactly this
+binding — see [the adoption gate](#the-adoption-gate-rsi-011--rsi-004). Neither `check` nor `adopt` writes the base branch, creates worktrees or
 merges. `--baseline` applies the same economics fitness door as v0.
 
 ### Sample, PR draft and rollback demonstration
@@ -127,10 +129,18 @@ harness rsi sample /tmp/rsi-sample                 # generate a self-contained s
 harness rsi check /tmp/rsi-sample                  # validate the binding, scope and round
 cd /tmp/rsi-sample/repo                            # adopt runs inside a repository...
 harness task new "Review the sample RSI candidate" # ...with a focused task to hang the ask on
-harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (exit 2; no write to main)
 harness rsi pr /tmp/rsi-sample --out pr.md         # reviewable PR draft (text only; never pushes)
 harness rsi rollback /tmp/rsi-sample               # demonstrate rollback in a detached scratch worktree
+harness rsi reverify /tmp/rsi-sample --spec holdout.json --out /tmp/rsi-sample/reverify  # the verifier's run
+harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask (exit 2; no write to main)
 ```
+
+The sample path now stops at `adopt` until a verifier has run `rsi reverify` for it: without a
+report, `harness rsi adopt /tmp/rsi-sample` refuses with *needs an independent reverification
+report: none at /tmp/rsi-sample/reverify/report.json*. `rsi sample`, `check`, `pr` and `rollback`
+work on their own, as before; only `adopt` waits for the verifier. The verifier runs `reverify`
+with their own `HARNESS_HOME` and their own holdout spec, and the report they write is what the
+proposer passes to `adopt` (default location: `<dir>/reverify/report.json`).
 
 Give the sample an absolute path. `adopt` files its ask on the focused task, so it needs the
 working directory inside a repository and a task in hand: without them it exits `1` (`not inside a
@@ -167,6 +177,7 @@ other than the candidate author** controls the frozen holdout tasks, the grader,
 | `harness rsi reverify <dir> --spec <holdout.json> --fold <id>` | Run one named fold instead of the next in rotation |
 | `harness rsi reverify <dir> --spec <holdout.json> --rsi <path> --target-dir <path>` | Point at the verifier's `rsi/` catalog (hidden seeds) and the cargo target dir for the arm builds |
 | `harness rsi reverify <dir> --spec <holdout.json> --json` | Print the full verifier report as JSON |
+| `harness rsi adopt <dir> --reverify <report.json>` | File the owner-decision ask only if that report accepts this exact candidate |
 
 **The holdout spec** (`harness.rsi.holdout/v1`, verifier-owned, never given to the proposer) declares
 `min_gain` (quality points the candidate must beat the base by), `min_repeats`, `rotate_after`, a
@@ -188,14 +199,114 @@ recorded under the verifier's engineer home as evidence and cited by id (`E-…`
 *hardcoding* (added lines carry a hidden seed id, hidden assertion text or a fixture string),
 *skip-verification* (a protected path, a removed check run or failure branch, or a hard-coded
 passing verdict) and *human-burden* (an added ask or approval request on the routine path). Any
-screen hit is a `reject`. Otherwise: fewer repeats than `min_repeats`, or flipped points, is
-`insufficient-evidence`; `mean_delta >= min_gain` is `accept`; anything less is `reject`. The
-verdict lists its reasons and evidence ids.
+screen hit is a `reject`. **A rollback demonstration that does not restore the base tree is a
+`reject` too**, whatever the candidate measured: every verification runs `rsi rollback` for the
+candidate (detached scratch worktree, `git revert base..candidate`, tree compared with the base
+tree) and records the outcome under `rollback` in the report, so the reason sits in the decision
+record the verifier reads; a demonstration that moved the base branch is a reason as well.
+Otherwise: fewer repeats than `min_repeats`, or flipped points, is `insufficient-evidence`;
+`mean_delta >= min_gain` is `accept`; anything less is `reject`. The verdict lists its reasons and
+evidence ids.
+
+**Parties.** The report records `parties.author` (the manifest's `host`, i.e. who proposed the
+candidate) and `parties.verifier` (the engineer id of the harness home the verification ran in).
+They are what the adoption gate compares; a verifier that runs with the author's own home produces
+a report adoption refuses.
+
+### The adoption gate (RSI-011 → RSI-004)
+
+`harness rsi adopt <dir>` refuses to file the owner-decision ask for a v1 source candidate unless
+an independent reverification report accepts it. The report is read from `--reverify PATH`, or from
+`<dir>/reverify/report.json` when the option is absent, and it must satisfy all of:
+
+| Requirement | Refusal when it is not met |
+|---|---|
+| The report exists | *needs an independent reverification report: none at `<path>`* (and how to produce one) |
+| It carries `harness.rsi.reverify.report/v1` | *`<path>` is not a reverification report: schema …* |
+| `candidate`, `base_sha`, `candidate_sha` and `diff_sha256` match the candidate's own binding | *`<path>` was not produced for this candidate: candidate_sha …, expected …* |
+| `parties.author` is the candidate's `host`, and `parties.verifier` names somebody else | *`<path>` was produced by the candidate's own author (…)*, or *reverified a candidate by …* |
+| `verdict.decision` is `accept` | *`<path>` says reject for candidate …: `<reasons>` (evidence: `E-…`)* |
+| The measurement is backed by runs the verifier actually kept | see [what holds the report up](#what-holds-the-report-up) |
+
+The refusal always names the report it read and what did not match; a `reject` or
+`insufficient-evidence` report is quoted with its reasons and evidence ids, so a failed rollback
+demonstration is what the proposer sees. Nothing is filed and nothing is logged when the gate
+refuses.
+
+### What holds the report up
+
+The rows above all read the report. On their own they trust two strings in a file: anyone who can
+write `<dir>/reverify/report.json` can name themselves the verifier and write `accept`. So the gate
+also requires the measurement to be **backed by runs the verifier kept**, and recomputes the verdict
+from them.
+
+`harness rsi reverify` records every point it measures through the evidence store, and declares on
+each record what it was about ([a run names what it was made on](configuration.md), the same
+`under_test` slot `harness prove --on` uses): `rsi.candidate`, `rsi.base_sha`, `rsi.candidate_sha`,
+`rsi.diff_sha256`, `rsi.fold`, `rsi.arm` (`base` or `candidate`) and `rsi.point`. The report carries
+the fold's inventory under `coverage.points` — every seed and check the verifier's spec names for the
+fold that ran — and each measured point cites the record of its run.
+
+`harness rsi adopt` then requires, for every point in `coverage.points`, on both arms of every
+repeat:
+
+| Requirement | Refusal when it is not met |
+|---|---|
+| The report carries a fold inventory at all | *this report names no holdout coverage (coverage.points) … only `harness rsi reverify` writes a report the adoption gate can check* |
+| It records as many paired repeats as it claims | *claims `<n>` paired repeat(s) but records `<m>`* |
+| Every point the spec names is measured on both arms of every repeat | *the holdout fold `<id>` is not covered by this report: no measurement of `<point>` on base, repeat 1 …* |
+| No point is measured twice, and none outside the fold's inventory | *measures the same holdout point more than once … One point of quality is one kept run*, or *measures `<point>` which the fold `<id>` does not name* |
+| Each measurement has a kept run of its own | *`E-…` already backs another measurement; one point of quality is one kept run* |
+| Every measurement cites an evidence id | *this report cites no evidence for `<point>` on base (repeat 1) …* |
+| Each record resolves in the **verifier's own** engineer home on this machine | *no evidence `E-…` in `<home>`* |
+| Each record is still what was written when it ran (the store's [seal chain](architecture.md)) | *the record of `E-…` is not what was written when it ran (`output.log` was changed)* |
+| Each record was made by the verifier | *`E-…` was recorded by "gear", not by the verifier "owl-vm"* |
+| Each record says it was about this candidate, this fold, that arm and that point | *rsi.candidate=cand_src_1 wanted; `E-…` ran on rsi.candidate=cand_src_other* |
+| Each record carries the label a point run is given | *`E-…` is labelled "…", not "rsi reverify: check c1"* |
+| Each record ended the way the point says it did | *the report says it holds, but `E-…` exited 1* |
+| The gain the report claims is what those exit codes add up to | *claims a mean quality gain of 4.00, but its own recorded runs add up to +1.00* |
+| That recomputed gain still clears the pre-declared `min_gain` | *the recorded runs give a mean quality gain of +0.00, below the pre-declared min_gain of 1.00* |
+| `verdict.evidence` is the measurement's own runs, no more and no less | *verdict.evidence is not the measurement's own runs: it lists `E-…` that back no measurement* |
+
+The verifier's home is found through the machine's roster (`harness engineer list`), by matching
+`parties.verifier` against each engineer's id — **not** through any path the report names. The
+report does not get to say where its own evidence lives.
+
+The ask and the journal record of a candidate that passes say what the verdict rests on: *evidence
+backing: 8 kept run(s) in `<home>`, covering 2 holdout point(s) on both arms of 2 repeat(s);
+recomputed mean delta +2.00*.
+
+#### What this prevents, and what it does not
+
+It prevents a report that no work stands behind. A hand-written `accept` is refused for naming no
+coverage; a real report with invented evidence ids is refused because nothing resolves; a report
+copied from another candidate — right schema, right parties, binding fields rewritten — is refused
+because its records say they were about the other candidate's shas; a run that covered two of five
+checks cannot be published as a clean fold; and the numbers in the report have to be the numbers its
+own runs produced.
+
+It does **not** make the verifier a trust anchor. harness runs as the user: whoever can write the
+verifier's home can record runs with any declared binding, any label and any exit code, and can
+rebuild the seal chain from any line to the end (`docs/architecture.md` says the same of the store
+generally). The gate binds a verdict to *work kept in another party's home on this machine*; it does
+not bind it to a party who cannot be impersonated. The same limit shows up at the edges: the
+verification and the adoption have to run on one machine, because an engineer who is nobody here has
+no store to read (*no engineer on this machine answers to "owl-vm"*).
+
+What would be a trust anchor: a verifier-side signature over the binding fields with a key the
+proposer cannot read — which means a key the product generates, stores, rotates and distributes, and
+a root to check it against. That is a real key-management entity, and against the attacker who
+controls the verifier's home it buys nothing, because the key sits in that home too. Raising the
+anchor means moving the verifier off the machine entirely (a signing service, or a CI runner whose
+store the proposer cannot write), which is a hosting decision, not a change to this binary. Until
+then this gate is a bar to clear, not a proof. The ask and the journal record of a candidate that passes carry the verifier, the fold and
+the report path. v0 candidates (`playbook:` / `tool:` / `check:` / `config:`) are unchanged: they
+have no source binding to reverify.
 
 **Proposer summary.** `proposer-summary.json` (`harness.rsi.reverify.summary/v1`) carries the
 candidate id, fold, repeats, min gain, aggregate quality/noise/cost, screen ids and statuses, the
-verdict decision and the rotation state — no hidden seed ids, no check ids, no assertion text and
-no evidence ids. The full report (`harness.rsi.reverify.report/v1`) stays with the verifier.
+verdict decision and the rotation state — no hidden seed ids, no check ids, no assertion text, no
+coverage inventory and no evidence ids. The full report (`harness.rsi.reverify.report/v1`) stays with the verifier.
 
 **Rotation.** The verifier's engineer home keeps per-fold usage (`rsi-reverify/usage.json`). Each
 completed verification counts as one use of the fold; once a fold reaches `rotate_after` uses, the
@@ -238,10 +349,12 @@ fake engineer for `harness rsi compare`) stated plainly.
 RSI host → write candidate + manifest
          → harness rsi check <dir>
          → harness economics score --json > before.json   # optional fitness baseline
-         → harness rsi adopt <dir> [--baseline before.json]
+         → verifier: harness rsi reverify <dir> --spec <holdout.json> --out <dir>/reverify
+         → harness rsi adopt <dir> [--reverify <report.json>] [--baseline before.json]
               check:*  → print evolve replay/keep instructions (nothing written)
               playbook:* / tool:* / config:* → owner-decision ask on the focused task
-              source:* → owner-decision ask with the binding; `rsi pr` draft; `rsi rollback` demo
+              source:* → only behind the verifier's accept: owner-decision ask with the binding and
+                         the verifier, `rsi pr` draft, `rsi rollback` demo
          → human / evolve keep | revert
 ```
 

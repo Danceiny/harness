@@ -9,9 +9,11 @@ use serde_json::Value;
 
 /// Outside any repository: what is asked there is answered for the engineer, wherever the app was started.
 const ANYWHERE: &str = "/";
-/// The name this app answers under. It counts only once the human has registered it in their own
-/// terminal (`harness auth channel desktop`), and never in a process an agent started.
-const CHANNEL: &str = "desktop";
+/// The names an answer is passed on under: this window's buttons, and those of a paired phone. Each counts
+/// only once the human has registered it in their own terminal (`harness auth channel desktop`), and never
+/// in a process an agent started.
+pub const DESKTOP: &str = "desktop";
+pub const PHONE: &str = "phone";
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -30,7 +32,7 @@ pub struct Problem {
     pub text: String,
 }
 
-fn failed(text: impl Into<String>) -> Problem {
+pub fn failed(text: impl Into<String>) -> Problem {
     Problem {
         kind: Kind::Failed,
         text: text.into(),
@@ -75,6 +77,7 @@ pub fn handoff(binary: &Path, id: &str) -> Result<Value, Problem> {
 /// when it is another one by now. The app keeps no rule of its own about who may approve what.
 pub fn decide(
     binary: &Path,
+    channel: &str,
     id: &str,
     digest: &str,
     approve: bool,
@@ -91,7 +94,7 @@ pub fn decide(
     if approve && !target.is_empty() {
         args.push(target);
     }
-    let said = run(binary, ANYWHERE, &args, Some(CHANNEL))?;
+    let said = run(binary, ANYWHERE, &args, Some(channel))?;
     match said.success {
         true => Ok(()),
         false => Err(said.problem()),
@@ -197,6 +200,15 @@ fn drain(stream: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<
     })
 }
 
+/// Whether `root` is the folder of a task on this board. A phone may name no other.
+pub fn is_task_root(board: &Value, root: &str) -> bool {
+    ["open", "closed"]
+        .iter()
+        .filter_map(|list| board[*list].as_array())
+        .flatten()
+        .any(|task| !root.is_empty() && task["root"] == root)
+}
+
 /// What only the human can move, as `(task or request, title, task to open)`. `ui/model.js` counts the same.
 pub fn waiting(board: &Value) -> Vec<(String, String)> {
     let list = |key: &str| board[key].as_array().cloned().unwrap_or_default();
@@ -214,15 +226,22 @@ pub fn waiting(board: &Value) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A stand-in for the CLI that runs `body`.
     fn cli(name: &str, body: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("harness-desktop-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Another process writes it. Were it open for writing here, a test that starts a program at that moment
+        // would pass it on, and running it would fail: "Text file busy".
+        let written = Command::new("sh")
+            .args([
+                "-c",
+                r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
+            ])
+            .args(["sh".as_ref(), path.as_os_str(), body.as_ref()])
+            .status();
+        assert!(written.unwrap().success());
         path
     }
 
@@ -276,19 +295,19 @@ mod tests {
         );
         let heard = cli("heard", &body);
         let said = || std::fs::read_to_string(&log).unwrap().trim().to_string();
-        decide(&heard, "R-1", "abc", true, "main").unwrap();
+        decide(&heard, DESKTOP, "R-1", "abc", true, "main").unwrap();
         assert_eq!(
             said(),
             "desktop|auth approve --once --shown=abc -- R-1 main"
         );
-        decide(&heard, "R-1", "abc", false, "main").unwrap();
-        assert_eq!(said(), "desktop|auth deny --shown=abc -- R-1");
+        decide(&heard, PHONE, "R-1", "abc", false, "main").unwrap();
+        assert_eq!(said(), "phone|auth deny --shown=abc -- R-1");
         board(&heard).unwrap();
         assert_eq!(said(), "|board --json", "reading is nobody's answer");
-        assert!(decide(&heard, "R-1", "", true, "main").is_err());
-        assert!(decide(&heard, "--always", "abc", true, "").is_err());
+        assert!(decide(&heard, DESKTOP, "R-1", "", true, "main").is_err());
+        assert!(decide(&heard, DESKTOP, "--always", "abc", true, "").is_err());
         let refused = cli("refused", "echo 'read it again' >&2; exit 4");
-        let problem = decide(&refused, "R-1", "abc", true, "").unwrap_err();
+        let problem = decide(&refused, DESKTOP, "R-1", "abc", true, "").unwrap_err();
         assert_eq!(problem, failed("read it again"));
     }
 

@@ -143,7 +143,23 @@ pub struct Standing {
     pub questions: Vec<String>,
 }
 
+/// A lane's own record is read first and its process looked for afterwards, so a lane that ended in
+/// between would read as one whose process left without a word. A lane writes down how it ended just
+/// before its process goes, so a process that is gone has written already: read the record once more and
+/// let what the lane itself wrote stand. Only this one answer is thrown away by a record a moment old;
+/// every other comes from the record alone.
 pub fn standing(lane: &Lane) -> Standing {
+    let at = reading(lane);
+    if at.word != "interrupted" {
+        return at;
+    }
+    match of(&lane.task) {
+        Ok(Some(again)) if again != *lane => reading(&again),
+        _ => at,
+    }
+}
+
+fn reading(lane: &Lane) -> Standing {
     let task = tasks::load(&lane.task).ok();
     let state = task.as_ref().map(|task| task.state.as_str()).unwrap_or("");
     let blocked = task.as_ref().and_then(|task| task.blocked.as_ref()).filter(|_| state == "blocked");
@@ -505,6 +521,11 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
         if let Some(who) = crate::reclaim::stood_in(tree) {
             bail!("worktree kept: {who}, {}", lane.worktree);
         }
+        // One that says it ended is still leaving, for a moment.
+        let end = Instant::now() + Duration::from_secs(5);
+        while leftovers(task_id) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         if leftovers(task_id) {
             bail!("worktree kept: something the lane started still runs");
         }
@@ -739,6 +760,8 @@ pub fn run(task_id: &str, say: &mut dyn FnMut(&str)) -> Result<Standing> {
         Err(error) => error.message.clone(),
     };
     let open = left_open(&lane);
+    // Whoever reads that it ended may give the worktree back, and one that a process stands in is kept.
+    let _ = std::env::set_current_dir(&lane.front);
     change(task_id, |entry| {
         entry.phase = ENDED.to_string();
         entry.waits.clear();
@@ -1004,6 +1027,42 @@ fn forget_old() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::Home;
+
+    /// `lane list` reads the record, then looks for the process. A lane that ends in between leaves a
+    /// reading that says `running` beside a process that is gone, and the outcome the lane wrote down
+    /// must not be thrown away for it.
+    #[test]
+    fn a_lane_that_ended_while_it_was_read_is_not_interrupted() {
+        let home = Home::new("lanes-standing-");
+        let ended = Lane {
+            task: "T-demo-20260101-alpha".to_string(),
+            worktree: home.dir.path().to_string_lossy().into_owned(),
+            phase: ENDED.to_string(),
+            ended: util::iso(util::now()),
+            reason: "1 passes used".to_string(),
+            open: vec!["committed The work is committed".to_string()],
+            ..Lane::default()
+        };
+        put(&ended).expect("the lane is written down");
+        // What was read a moment before the lane's process wrote that down and left.
+        let stale = Lane {
+            phase: RUNNING.to_string(),
+            pid: 0x7fff_fffe,
+            started: "tick 1".to_string(),
+            ended: String::new(),
+            reason: String::new(),
+            open: Vec::new(),
+            ..ended.clone()
+        };
+        assert!(!alive(&stale) && !launching(&stale), "the process of that reading is gone");
+        let at = standing(&stale);
+        assert_eq!(at.word, "not done", "{at:?}");
+        assert!(at.detail.contains("1 passes used") && at.detail.contains("open: committed"), "{at:?}");
+        // One whose process really left without writing anything down is still interrupted.
+        put(&stale).expect("the lane is written down");
+        assert_eq!(standing(&stale).word, "interrupted");
+    }
 
     #[test]
     fn the_number_at_work_goes_by_time_mode_configuration_and_pressure() {

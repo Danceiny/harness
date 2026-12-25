@@ -1,20 +1,22 @@
 //! The acceptance desk: a window and a menu bar item over the harness CLI. It is not a service. It
 //! reads, and it passes on one thing: the human's yes or no to a request, once they have allowed that in
-//! their own terminal. Close it and harness works as before.
+//! their own terminal. A paired phone gets the same, through this app. Close it and harness works as before.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod harness;
+mod phone;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
 use harness::{Kind, Problem};
+use phone::Phones;
 
 /// One reading of the board, as the window gets it.
 #[derive(Clone, PartialEq, Serialize)]
@@ -24,7 +26,23 @@ struct Reading {
 }
 
 /// One at a time: what the menu bar and the window show is always the newest reading.
-struct Desk(Mutex<Option<Vec<(String, String)>>>);
+#[derive(Default)]
+struct Desk(Mutex<Shown>);
+
+#[derive(Default)]
+struct Shown {
+    waiting: Option<Vec<(String, String)>>,
+    /// The last board that could be read.
+    board: Value,
+}
+
+impl Desk {
+    fn lock(&self) -> MutexGuard<'_, Shown> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
 
 fn binary() -> Result<std::path::PathBuf, Problem> {
     harness::find().ok_or(Problem {
@@ -35,16 +53,17 @@ fn binary() -> Result<std::path::PathBuf, Problem> {
 
 fn read(app: &AppHandle) -> Reading {
     let desk = app.state::<Desk>();
-    let mut shown = desk
-        .0
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut shown = desk.lock();
     match binary().and_then(|binary| harness::board(&binary)) {
         Ok(board) => {
             let waiting = harness::waiting(&board);
-            if shown.as_ref() != Some(&waiting) {
+            if shown.waiting.as_ref() != Some(&waiting) {
                 show_waiting(app, &waiting);
-                *shown = Some(waiting);
+                shown.waiting = Some(waiting);
+            }
+            shown.board = board.clone();
+            if let Some(home) = board["engineer"]["home"].as_str() {
+                app.state::<Phones>().belong_to(home.as_ref());
             }
             Reading {
                 board: Some(board),
@@ -78,7 +97,57 @@ fn handoff(id: String) -> Result<Value, Problem> {
 /// was shown, the channel the human registered.
 #[tauri::command(async)]
 fn decide(id: String, digest: String, approve: bool, target: String) -> Result<(), Problem> {
-    harness::decide(&binary()?, &id, &digest, approve, &target)
+    harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)
+}
+
+#[tauri::command]
+fn phones(phones: State<Phones>) -> Value {
+    phones.show()
+}
+
+#[tauri::command(async)]
+fn phone_pair(phones: State<Phones>) -> Result<Value, Problem> {
+    phones.pair()?;
+    Ok(phones.show())
+}
+
+#[tauri::command]
+fn phone_stop(phones: State<Phones>) -> Value {
+    phones.stop_pairing();
+    phones.show()
+}
+
+#[tauri::command(async)]
+fn phone_remove(phones: State<Phones>, id: String) -> Result<Value, Problem> {
+    phones.remove(&id)?;
+    Ok(phones.show())
+}
+
+/// All a paired phone can ask: what the window can, with an answer under the phone's own name.
+fn for_phone(app: &AppHandle, ask: &str, with: &Value) -> Result<Value, Problem> {
+    let text = |name: &str| with[name].as_str().unwrap_or_default();
+    match ask {
+        "board" => Ok(json!(read(app))),
+        "handoff" => harness::handoff(&binary()?, text("id")),
+        "evidence" => {
+            // The CLI runs in this folder, and runs what is configured there: only a task's own.
+            let board = app.state::<Desk>().lock().board.clone();
+            match harness::is_task_root(&board, text("root")) {
+                true => harness::evidence(&binary()?, text("root"), text("id")),
+                false => Err(harness::failed("not the folder of a task")),
+            }
+        }
+        "decide" => harness::decide(
+            &binary()?,
+            harness::PHONE,
+            text("id"),
+            text("digest"),
+            with["approve"] == true,
+            text("target"),
+        )
+        .map(|()| Value::Null),
+        other => Err(harness::failed(format!("not a question: {other}"))),
+    }
 }
 
 /// The menu: what waits for the human, by name, then the window and the way out.
@@ -152,10 +221,26 @@ fn watch(app: AppHandle) {
 
 fn main() {
     tauri::Builder::default()
-        .manage(Desk(Mutex::new(None)))
-        .invoke_handler(tauri::generate_handler![board, evidence, handoff, decide])
+        .manage(Desk::default())
+        .invoke_handler(tauri::generate_handler![
+            board,
+            evidence,
+            handoff,
+            decide,
+            phones,
+            phone_pair,
+            phone_stop,
+            phone_remove
+        ])
         .setup(|app| {
             let handle = app.handle().clone();
+            let (asked, told) = (handle.clone(), handle.clone());
+            app.manage(Phones::new(
+                move |ask, with| for_phone(&asked, ask, with),
+                move || {
+                    let _ = told.emit("phones", told.state::<Phones>().show());
+                },
+            ));
             TrayIconBuilder::with_id("desk")
                 .icon_templated(tauri::include_image!("icons/tray.png"))
                 .menu(&menu(&handle, &[])?)

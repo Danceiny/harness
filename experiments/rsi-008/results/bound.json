@@ -1,0 +1,429 @@
+{
+  "schema": "harness.rsi008.bound/v1",
+  "hypothesis": "moving the resident contract/skill text out of the first turn cuts first-call input tokens by >= 30% (median over the 6 frozen scenarios)",
+  "threshold": 0.3,
+  "ratios": {
+    "pooled_tokens_per_char": 0.2297,
+    "densest_tokens_per_char": 0.241,
+    "lightest_tokens_per_char": 0.2047,
+    "pooled_chars_per_token": 4.354,
+    "densest_chars_per_token": 4.149,
+    "source": "recorded: paired first-call input tokens (median of 2 repeats per arm) over the paired recorded brief characters; the two arms differ only in the brief"
+  },
+  "allowances_chars": {
+    "memory_wrapper": 512,
+    "skill_listing_wrapper": 128,
+    "hook_wrapper": 128,
+    "handoff_path": 256
+  },
+  "pairs": [
+    {
+      "scenario": "X1-long-task",
+      "default_first_call_input_tokens": 6602.0,
+      "trimmed_first_call_input_tokens": 6483.0,
+      "delta_tokens": 119.0,
+      "delta_brief_chars": 533,
+      "tokens_per_char": 0.2233
+    },
+    {
+      "scenario": "X2-multi-layer",
+      "default_first_call_input_tokens": 6537.0,
+      "trimmed_first_call_input_tokens": 6356.0,
+      "delta_tokens": 181.0,
+      "delta_brief_chars": 752,
+      "tokens_per_char": 0.2407
+    },
+    {
+      "scenario": "X3-resumed-long",
+      "default_first_call_input_tokens": 6598.0,
+      "trimmed_first_call_input_tokens": 6458.0,
+      "delta_tokens": 140.0,
+      "delta_brief_chars": 581,
+      "tokens_per_char": 0.241
+    },
+    {
+      "scenario": "X4-blocked-resumed",
+      "default_first_call_input_tokens": 6609.0,
+      "trimmed_first_call_input_tokens": 6456.0,
+      "delta_tokens": 153.0,
+      "delta_brief_chars": 660,
+      "tokens_per_char": 0.2318
+    },
+    {
+      "scenario": "H1-long-compact",
+      "default_first_call_input_tokens": 6585.0,
+      "trimmed_first_call_input_tokens": 6490.0,
+      "delta_tokens": 95.0,
+      "delta_brief_chars": 464,
+      "tokens_per_char": 0.2047
+    },
+    {
+      "scenario": "H2-resumed-cross-org",
+      "default_first_call_input_tokens": 6611.0,
+      "trimmed_first_call_input_tokens": 6475.0,
+      "delta_tokens": 136.0,
+      "delta_brief_chars": 598,
+      "tokens_per_char": 0.2274
+    }
+  ],
+  "scenarios": [
+    {
+      "scenario": "X1-long-task",
+      "split": "exploration",
+      "default_first_call_input_tokens": 6602.0,
+      "chars": {
+        "contract_block": 3147,
+        "skill_listing": 406,
+        "skill_body": 6314,
+        "brief": 1807,
+        "prompt_line": 887,
+        "brief_recorded": 1807,
+        "brief_real": 2054,
+        "memory_wrapper": 512,
+        "skill_listing_wrapper": 128,
+        "hook_wrapper": 128,
+        "handoff_path": 256
+      },
+      "decomposition_tokens_estimate": {
+        "contract_block": 722.7,
+        "skill_listing": 93.2,
+        "prompt_line": 203.7,
+        "brief_real": 471.7,
+        "claude_code_wrappers_allowance": 205.8,
+        "agent_tool_fixed_remainder": 4904.9
+      },
+      "harness_first_turn_chars_with_allowances": 7390,
+      "sets": {
+        "falsifier_arm": {
+          "chars": 4193,
+          "saving_pooled": 0.1459,
+          "saving_densest": 0.1531,
+          "break_even_chars_per_token": 2.117
+        },
+        "best_case": {
+          "chars": 5208,
+          "saving_pooled": 0.1812,
+          "saving_densest": 0.1901,
+          "break_even_chars_per_token": 2.63
+        },
+        "ceiling_no_harness": {
+          "chars": 7390,
+          "saving_pooled": 0.2571,
+          "saving_densest": 0.2698,
+          "break_even_chars_per_token": 3.731
+        },
+        "sensitivity_skill_body_resident": {
+          "chars": 11522,
+          "saving_pooled": 0.4008,
+          "saving_densest": 0.4206,
+          "break_even_chars_per_token": 5.817
+        }
+      }
+    },
+    {
+      "scenario": "X2-multi-layer",
+      "split": "exploration",
+      "default_first_call_input_tokens": 6537.0,
+      "chars": {
+        "contract_block": 3147,
+        "skill_listing": 406,
+        "skill_body": 6314,
+        "brief": 1773,
+        "prompt_line": 742,
+        "brief_recorded": 1773,
+        "brief_real": 2020,
+        "memory_wrapper": 512,
+        "skill_listing_wrapper": 128,
+        "hook_wrapper": 128,
+        "handoff_path": 256
+      },
+      "decomposition_tokens_estimate": {
+        "contract_block": 722.7,
+        "skill_listing": 93.2,
+        "prompt_line": 170.4,
+        "brief_real": 463.9,
+        "claude_code_wrappers_allowance": 205.8,
+        "agent_tool_fixed_remainder": 4881.0
+      },
+      "harness_first_turn_chars_with_allowances": 7211,
+      "sets": {
+        "falsifier_arm": {
+          "chars": 4193,
+          "saving_pooled": 0.1473,
+          "saving_densest": 0.1546,
+          "break_even_chars_per_token": 2.138
+        },
+        "best_case": {
+          "chars": 5063,
+          "saving_pooled": 0.1779,
+          "saving_densest": 0.1867,
+          "break_even_chars_per_token": 2.582
+        },
+        "ceiling_no_harness": {
+          "chars": 7211,
+          "saving_pooled": 0.2533,
+          "saving_densest": 0.2658,
+          "break_even_chars_per_token": 3.677
+        },
+        "sensitivity_skill_body_resident": {
+          "chars": 11377,
+          "saving_pooled": 0.3997,
+          "saving_densest": 0.4194,
+          "break_even_chars_per_token": 5.801
+        }
+      }
+    },
+    {
+      "scenario": "X3-resumed-long",
+      "split": "exploration",
+      "default_first_call_input_tokens": 6598.0,
+      "chars": {
+        "contract_block": 3147,
+        "skill_listing": 406,
+        "skill_body": 6314,
+        "brief": 1802,
+        "prompt_line": 875,
+        "brief_recorded": 1802,
+        "brief_real": 2049,
+        "memory_wrapper": 512,
+        "skill_listing_wrapper": 128,
+        "hook_wrapper": 128,
+        "handoff_path": 256
+      },
+      "decomposition_tokens_estimate": {
+        "contract_block": 722.7,
+        "skill_listing": 93.2,
+        "prompt_line": 200.9,
+        "brief_real": 470.6,
+        "claude_code_wrappers_allowance": 205.8,
+        "agent_tool_fixed_remainder": 4904.8
+      },
+      "harness_first_turn_chars_with_allowances": 7373,
+      "sets": {
+        "falsifier_arm": {
+          "chars": 4193,
+          "saving_pooled": 0.1459,
+          "saving_densest": 0.1532,
+          "break_even_chars_per_token": 2.118
+        },
+        "best_case": {
+          "chars": 5196,
+          "saving_pooled": 0.1809,
+          "saving_densest": 0.1898,
+          "break_even_chars_per_token": 2.625
+        },
+        "ceiling_no_harness": {
+          "chars": 7373,
+          "saving_pooled": 0.2566,
+          "saving_densest": 0.2693,
+          "break_even_chars_per_token": 3.725
+        },
+        "sensitivity_skill_body_resident": {
+          "chars": 11510,
+          "saving_pooled": 0.4006,
+          "saving_densest": 0.4204,
+          "break_even_chars_per_token": 5.815
+        }
+      }
+    },
+    {
+      "scenario": "X4-blocked-resumed",
+      "split": "exploration",
+      "default_first_call_input_tokens": 6609.0,
+      "chars": {
+        "contract_block": 3147,
+        "skill_listing": 406,
+        "skill_body": 6314,
+        "brief": 1821,
+        "prompt_line": 899,
+        "brief_recorded": 1821,
+        "brief_real": 2068,
+        "memory_wrapper": 512,
+        "skill_listing_wrapper": 128,
+        "hook_wrapper": 128,
+        "handoff_path": 256
+      },
+      "decomposition_tokens_estimate": {
+        "contract_block": 722.7,
+        "skill_listing": 93.2,
+        "prompt_line": 206.5,
+        "brief_real": 474.9,
+        "claude_code_wrappers_allowance": 205.8,
+        "agent_tool_fixed_remainder": 4905.9
+      },
+      "harness_first_turn_chars_with_allowances": 7416,
+      "sets": {
+        "falsifier_arm": {
+          "chars": 4193,
+          "saving_pooled": 0.1457,
+          "saving_densest": 0.1529,
+          "break_even_chars_per_token": 2.115
+        },
+        "best_case": {
+          "chars": 5220,
+          "saving_pooled": 0.1814,
+          "saving_densest": 0.1903,
+          "break_even_chars_per_token": 2.633
+        },
+        "ceiling_no_harness": {
+          "chars": 7416,
+          "saving_pooled": 0.2577,
+          "saving_densest": 0.2704,
+          "break_even_chars_per_token": 3.74
+        },
+        "sensitivity_skill_body_resident": {
+          "chars": 11534,
+          "saving_pooled": 0.4008,
+          "saving_densest": 0.4206,
+          "break_even_chars_per_token": 5.817
+        }
+      }
+    },
+    {
+      "scenario": "H1-long-compact",
+      "split": "holdout",
+      "default_first_call_input_tokens": 6585.0,
+      "chars": {
+        "contract_block": 3147,
+        "skill_listing": 406,
+        "skill_body": 6314,
+        "brief": 1837,
+        "prompt_line": 874,
+        "brief_recorded": 1780,
+        "brief_real": 2027,
+        "memory_wrapper": 512,
+        "skill_listing_wrapper": 128,
+        "hook_wrapper": 128,
+        "handoff_path": 256
+      },
+      "decomposition_tokens_estimate": {
+        "contract_block": 722.7,
+        "skill_listing": 93.2,
+        "prompt_line": 200.7,
+        "brief_real": 465.5,
+        "claude_code_wrappers_allowance": 205.8,
+        "agent_tool_fixed_remainder": 4897.0
+      },
+      "harness_first_turn_chars_with_allowances": 7350,
+      "sets": {
+        "falsifier_arm": {
+          "chars": 4193,
+          "saving_pooled": 0.1462,
+          "saving_densest": 0.1535,
+          "break_even_chars_per_token": 2.123
+        },
+        "best_case": {
+          "chars": 5195,
+          "saving_pooled": 0.1812,
+          "saving_densest": 0.1901,
+          "break_even_chars_per_token": 2.63
+        },
+        "ceiling_no_harness": {
+          "chars": 7350,
+          "saving_pooled": 0.2563,
+          "saving_densest": 0.269,
+          "break_even_chars_per_token": 3.721
+        },
+        "sensitivity_skill_body_resident": {
+          "chars": 11509,
+          "saving_pooled": 0.4014,
+          "saving_densest": 0.4212,
+          "break_even_chars_per_token": 5.826
+        }
+      }
+    },
+    {
+      "scenario": "H2-resumed-cross-org",
+      "split": "holdout",
+      "default_first_call_input_tokens": 6611.0,
+      "chars": {
+        "contract_block": 3147,
+        "skill_listing": 406,
+        "skill_body": 6314,
+        "brief": 1817,
+        "prompt_line": 884,
+        "brief_recorded": 1817,
+        "brief_real": 2064,
+        "memory_wrapper": 512,
+        "skill_listing_wrapper": 128,
+        "hook_wrapper": 128,
+        "handoff_path": 256
+      },
+      "decomposition_tokens_estimate": {
+        "contract_block": 722.7,
+        "skill_listing": 93.2,
+        "prompt_line": 203.0,
+        "brief_real": 474.0,
+        "claude_code_wrappers_allowance": 205.8,
+        "agent_tool_fixed_remainder": 4912.2
+      },
+      "harness_first_turn_chars_with_allowances": 7397,
+      "sets": {
+        "falsifier_arm": {
+          "chars": 4193,
+          "saving_pooled": 0.1457,
+          "saving_densest": 0.1529,
+          "break_even_chars_per_token": 2.114
+        },
+        "best_case": {
+          "chars": 5205,
+          "saving_pooled": 0.1808,
+          "saving_densest": 0.1897,
+          "break_even_chars_per_token": 2.624
+        },
+        "ceiling_no_harness": {
+          "chars": 7397,
+          "saving_pooled": 0.257,
+          "saving_densest": 0.2697,
+          "break_even_chars_per_token": 3.73
+        },
+        "sensitivity_skill_body_resident": {
+          "chars": 11519,
+          "saving_pooled": 0.4001,
+          "saving_densest": 0.4199,
+          "break_even_chars_per_token": 5.808
+        }
+      }
+    }
+  ],
+  "summary": {
+    "falsifier_arm": {
+      "meaning": "round 1's falsifier literally: default brief kept, no resident CLAUDE.md contract and no skill listing",
+      "admissible": true,
+      "median_saving_pooled": 0.1459,
+      "median_saving_densest": 0.1532,
+      "max_saving_densest": 0.1546,
+      "median_break_even_chars_per_token": 2.117
+    },
+    "best_case": {
+      "meaning": "every harness-owned byte of the first call except the brief: the contract, the skill listing and the UserPromptSubmit line all gone; the brief stays because it carries the frozen must-have fields",
+      "admissible": true,
+      "median_saving_pooled": 0.181,
+      "median_saving_densest": 0.19,
+      "max_saving_densest": 0.1903,
+      "median_break_even_chars_per_token": 2.627
+    },
+    "ceiling_no_harness": {
+      "meaning": "harness not installed at all (brief gone too); inadmissible: a first turn without the brief has none of the frozen must-have fields, which the frozen veto rule rejects",
+      "admissible": false,
+      "median_saving_pooled": 0.2568,
+      "median_saving_densest": 0.2695,
+      "max_saving_densest": 0.2704,
+      "median_break_even_chars_per_token": 3.728
+    },
+    "sensitivity_skill_body_resident": {
+      "meaning": "best case plus the SKILL.md body, as if Claude Code loaded it into the first turn; contrary to how Claude Code lists skills (name and description; the body is read when the Skill tool is invoked) and to round 1's record (Skill was not in --tools, 0 tool calls in 24 runs)",
+      "admissible": false,
+      "median_saving_pooled": 0.4007,
+      "median_saving_densest": 0.4205,
+      "max_saving_densest": 0.4212,
+      "median_break_even_chars_per_token": 5.816
+    }
+  },
+  "decision": {
+    "rule": "falsified_offline when the best case (every admissible harness-owned byte out of the first call) saves < 30% median at the densest recorded tokens-per-character ratio; otherwise a paid run is needed",
+    "best_case_median_saving_densest": 0.19,
+    "outcome": "falsified_offline",
+    "paid_run_needed": false
+  }
+}

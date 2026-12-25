@@ -1391,9 +1391,6 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         }
         return Ok(code);
     }
-    if args.flag("publishable") {
-        bail!("--publishable is about a LayerFS Workspace: add --workspace <sandbox>:<name>");
-    }
     let project = project()?;
     let mut task: Option<Task> = None;
     if !args.given("task").unwrap_or_default().is_empty()
@@ -1403,7 +1400,16 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     }
     let root = workspace_of(task.as_ref(), &project);
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
-    let code = say_verdict(&result);
+    let mut code = say_verdict(&result);
+    if args.flag("publishable") && result.status == "pass" {
+        match tasks::push_command(&root) {
+            Ok(command) => say(&format!("  to publish it: {command}")),
+            Err(why) => {
+                say(&format!("  verified, and cannot be published: {}", why.message));
+                code = EXIT_NOT_DONE;
+            }
+        }
+    }
     if let Some(why) = Project::new(&root)
         .config()
         .ok()

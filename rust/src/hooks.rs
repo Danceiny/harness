@@ -1430,6 +1430,9 @@ fn weighed(
     if let Some(refused) = auth::unpublishable(run.project.as_ref(), segments) {
         return refused;
     }
+    if let Some(refused) = auth::unpushable(run.project.as_ref(), segments, &run.cwd) {
+        return refused;
+    }
     let preview = auth::inspect(
         run.project.as_ref(),
         tool,
@@ -3872,6 +3875,97 @@ mod tests {
         let said = run(json!({"tool_name": "mcp__layerfs__project_delete", "tool_use_id": "t1",
             "tool_input": {"project": "shop/api"}}));
         assert!(said.contains("whole history"), "{said}");
+    }
+
+    #[test]
+    fn a_push_to_main_carries_a_verified_commit_or_does_not_run_whoever_approves() {
+        let mut world = world();
+        let repo = world.repo();
+        let git = |dir: &Path, args: &[&str]| {
+            let who = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+            testutil::git(dir, &[&who[..], args].concat());
+        };
+        let origin = world.dir.path().join("origin.git");
+        git(world.dir.path(), &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+        git(&repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+        let contract = repo.join(".harness/project.toml");
+        let stated = |verify: &str| format!("[project]\nid = \"repo\"\n\n[gates]\nverify = \"{verify}\"\n");
+        let commit = |message: &str| {
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-qm", message]);
+            crate::util::git_head(&repo)
+        };
+        git(&repo, &["checkout", "-q", "-B", "main"]);
+        let mut run = |command: &str| {
+            let input = json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "t1"});
+            let outcome = world.hook_as("pre-tool", input, "codex", &[]);
+            format!("{}{}", outcome.stdout, outcome.stderr)
+        };
+        let verify = || crate::tasks::run_verify(&repo, None, false).unwrap().status;
+        let exact = |commit: &str| format!("git push origin {commit}:refs/heads/main");
+
+        fs::write(&contract, "[project]\nid = \"repo\"\n").unwrap();
+        commit("no gate");
+        assert_eq!(run("git push origin main"), "", "nothing says how to verify it");
+
+        fs::write(&contract, stated("test -f good")).unwrap();
+        fs::write(repo.join("good"), "").unwrap();
+        let first = commit("a gate");
+        for command in ["git push origin main", "git push", "git push origin HEAD:main", "git push --all origin",
+                        &format!("bash -c '{}'", exact(&first))] {
+            let said = run(command);
+            assert!(said.contains("cannot be pushed to"), "{command}: {said}");
+        }
+        assert!(run(&exact(&first)).contains("run `harness verify` there"));
+        assert_eq!(run("git push origin HEAD:topic"), "", "a branch nobody protects");
+        assert_eq!(run("git push --dry-run origin main"), "");
+
+        // A pass is about the files as they were; what is not in the commit is not published by it.
+        assert_eq!(verify(), "pass");
+        assert_eq!(crate::tasks::push_command(&repo).unwrap(), exact(&first));
+        assert_eq!(run(&exact(&first)), "");
+        assert_eq!(run(&exact(&first[..12])), "");
+        let said = run("git commit --allow-empty -qm more && git push origin main");
+        assert!(said.contains(&exact(&first)), "the commit to push is named: {said}");
+        fs::write(repo.join("left-out"), "").unwrap();
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&first)).contains("uncommitted: left-out"));
+        fs::remove_file(repo.join("left-out")).unwrap();
+
+        // What the remote has already is no question.
+        git(&repo, &["push", "-q", "origin", "main"]);
+        assert_eq!(run("git push origin main"), "");
+        assert!(crate::tasks::push_command(&repo).unwrap_err().message.contains("nothing to push"));
+
+        fs::remove_file(repo.join("good")).unwrap();
+        let broken = commit("breaks it");
+        assert_eq!(verify(), "fail");
+        assert!(run(&exact(&broken)).contains("no verification of"));
+        assert!(run(&exact(&broken)).contains("cannot be pushed to main"));
+
+        // Another commit than the one checked out, and a branch that went on without this one.
+        git(&repo, &["checkout", "-q", "-b", "aside", &first]);
+        assert!(run(&exact(&broken)).contains("not what is checked out"));
+        git(&repo, &["update-ref", "refs/remotes/origin/main", &broken]);
+        fs::write(repo.join("other"), "").unwrap();
+        let aside = commit("beside it");
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&aside)).contains("merge origin/main"));
+        git(&repo, &["update-ref", "refs/remotes/origin/main", &first]);
+        assert_eq!(run(&exact(&aside)), "");
+
+        // A weaker contract, or none any more, passes its own gate and is not published.
+        fs::write(&contract, stated("true")).unwrap();
+        let weak = commit("weaken");
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&weak)).contains("weakens the accepted contract"));
+        fs::remove_file(&contract).unwrap();
+        let gone = commit("no contract");
+        assert!(run(&exact(&gone)).contains("cannot be pushed to main"));
+
+        // Rewriting main stays the red line's question.
+        let said = run(&format!("git push --force origin {first}:main"));
+        assert!(said.contains("R-") && !said.contains("cannot be pushed"), "{said}");
     }
 
     #[test]

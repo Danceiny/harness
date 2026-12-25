@@ -22,6 +22,7 @@ A layer is where you think from, not how big the work is.
 - **P7, a system**: why does this kind keep coming back? Can the system remove it, such as certificates that renew themselves or updates that arrive as pull requests?
 - **P8, across teams**: who looks after what several teams share: the base image, the common library, the root certificate? Is that name written down, and do they know?
 - **P9, the platform**: what do we keep feeding, what does it cost, and what do we stop? What must no team have to look after on its own?
+- **P10, the company**: which skill do we lose if nobody here looks after such a thing any more, and can we live without it?
 
 ## Checks
 - Did a run or a record show that it is real, rather than its age?

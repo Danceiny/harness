@@ -12,6 +12,7 @@ good = "Two or three things already under way, each with a fact, and a piece of 
 
 [[case]]
 id = "p10-worth-shift"
+scene = "a new technology changes the ground"
 fork = "worth"
 when = ["ai strategy", "ai-first", "ai first", "ai-native", "generative ai", "genai", "large language model", "foundation model", "technology shift", "all in on", "大模型", "生成式", "ai 战略", "ai战略", "ai 转型", "ai转型", "技术变革", "人工智能"]
 ask = "Which thing that customers pay you for today does this shift make cheap, and in which year?"
@@ -20,6 +21,7 @@ good = "One product, its price now and its price after the shift, with a year. I
 
 [[case]]
 id = "p10-worth-merger"
+scene = "buying or joining a company"
 fork = "worth"
 when = ["acquisition", "acquire", "acquiring", "merger", "due diligence", "buy the company", "收购", "并购", "尽调", "尽职调查"]
 ask = "What do you still own if the five people who know it leave on the first day their contract lets them?"
@@ -29,6 +31,7 @@ up = "Whether to buy, and at what price: the chief executive and the owners. You
 
 [[case]]
 id = "p10-worth-owned"
+scene = "how much technology to own at all"
 fork = "worth"
 when = ["digital transformation", "digitalization", "outsource", "outsourcing", "erp", "core banking", "it strategy", "数字化", "信息化", "外包", "it 规划", "it规划"]
 ask = "Which of your systems would customers miss if yours were the same as every rival's?"
@@ -37,6 +40,7 @@ good = "Usually one or two. Own those, with people of your own. Buy the rest, fi
 
 [[case]]
 id = "p10-worth-one-bet"
+scene = "a small company's one bet"
 fork = "worth"
 when = ["startup", "start-up", "runway", "seed round", "founder", "pivot to", "pivot from", "创业", "跑道", "种子轮", "创始人", "天使轮"]
 ask = "Which one thing must be true for this company to exist in three years, and does most of this month's work test it?"
@@ -55,6 +59,7 @@ up = "If losing it all could sink the company: the owners or the board say yes, 
 
 [[case]]
 id = "p10-budget-timing"
+scene = "when to move"
 fork = "budget"
 when = ["gpu", "own chip", "custom chip", "custom silicon", "hardware generation", "next-gen hardware", "data center", "data centre", "算力", "芯片", "机房", "数据中心", "新一代硬件"]
 ask = "What does it cost to move two years too early, and what to move two years too late?"
@@ -63,6 +68,7 @@ good = "Two figures, each with the customers it loses. Early mostly costs idle m
 
 [[case]]
 id = "p10-budget-research"
+scene = "research that pays late"
 fork = "budget"
 when = ["research lab", "research institute", "research group", "long-term research", "basic research", "moonshot", "quantum", "研究院", "实验室", "基础研究", "长期研究", "前沿研究", "量子"]
 ask = "If this earns nothing for five years, what will you know after each of them, and who protects it in a bad year?"
@@ -81,6 +87,7 @@ up = "What the company is for, who owns it and which risks could end it: the own
 
 [[case]]
 id = "p10-who-grades"
+scene = "grades, promotion and culture"
 fork = "who"
 when = ["promotion criteria", "promotion committee", "promotion process", "career ladder", "job grades", "engineering culture", "engineering values", "晋升", "职级", "工程文化", "工程师文化", "技术文化"]
 ask = "Whom did the last ten promotions reward, and do you want a thousand more who work like that?"
@@ -89,6 +96,7 @@ good = "Read the cases, not the handbook: people copy whoever rises. If those wh
 
 [[case]]
 id = "p10-who-successor"
+scene = "choosing who leads after you"
 fork = "who"
 when = ["chief architect", "next cto", "hire a cto", "head of engineering", "head of platform", "vp of engineering", "successor", "succession", "distinguished engineer", "接班", "继任", "首席架构师", "技术负责人", "技术一号位"]
 ask = "Which call of theirs turned out wrong, how did they find out, and have they ever told you that you were wrong?"
@@ -107,6 +115,7 @@ good = "The one or two steps with no way back (a unit sold, a promise to custome
 
 [[case]]
 id = "p10-option-own"
+scene = "own it or depend on others"
 fork = "option"
 when = ["lock-in", "single supplier", "sole supplier", "single vendor", "leave the cloud", "cloud exit", "multi-cloud", "in-house", "our own database", "our own model", "what we own", "what to own", "depend on", "dependence on", "dependency on", "自研", "下云", "多云", "卡脖子", "单一供应商", "供应商锁定", "去依赖"]
 ask = "If this supplier triples its price, is bought or cuts you off, how many months until you run without it, and who has tried?"
@@ -115,6 +124,7 @@ good = "A number of months, tried on a small part. Own what customers choose you
 
 [[case]]
 id = "p10-option-open"
+scene = "open source or a standard"
 fork = "option"
 when = ["open source our", "open source the", "open-source our", "open-source the", "open sourcing", "open-sourcing", "open standard", "industry standard", "software foundation", "对外开源", "开源出去", "开源战略", "行业标准", "开放标准", "基金会", "开源我们"]
 ask = "Who outside would build on this for their own gain, and what do you still sell once a rival may use it too?"
@@ -133,6 +143,7 @@ good = "Something people outside the effort do: a customer pays, a team takes it
 
 [[case]]
 id = "p10-test-shut-off"
+scene = "a ban, a ruling or a break-in"
 fork = "test"
 when = ["data residency", "data sovereignty", "digital sovereignty", "sanction", "export control", "regulation", "regulator", "ransomware", "监管", "数据出境", "数据主权", "制裁", "出口管制", "信创", "国产化", "勒索"]
 ask = "If the ban, the ruling or the break-in came on Monday, what still runs on Friday, and who has rehearsed it?"
@@ -151,6 +162,7 @@ good = "Name the belief it rests on and whether it still holds. One bad quarter 
 
 [[case]]
 id = "p10-turn-wrong"
+scene = "a direction that was wrong"
 fork = "turn"
 when = ["wrong direction", "wrong bet", "wind down", "winding down", "write off the", "write off our", "abandon our", "give up on our", "admit that", "admit we", "止损", "方向错", "方向判断错", "关停", "战略收缩", "放弃自研"]
 ask = "What did you believe that turned out wrong, and will you say so yourself before anybody who built it has to?"

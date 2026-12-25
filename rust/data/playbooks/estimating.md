@@ -29,6 +29,7 @@ A layer is where you think from, not the size of the change.
 | P7, the system | What decides the date, and what can be cut without losing the point? |
 | P8, several teams | Which team's date hangs on mine, and do they know how sure it is? |
 | P9, the platform | Is it still worth it at the new date, or do we stop? |
+| P10, the company | What does being early cost, what does being late cost, and which of the two can we stand? |
 
 ## Checks
 - Is every part something done before, or named as unknown?

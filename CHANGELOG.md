@@ -132,8 +132,12 @@ All notable changes to this project are recorded here. The format follows
   what it may cost and who decides; on the way it asks which option, how to test it, and whether to go on. Under each
   question stand the few facts on record, with their source. `harness judge take` keeps the answer beside the task: an
   agent's is a proposal, the human's stands, and where they differ the next work like it is told. `--stop-at` on a budget
-  makes the session brief say, once, that it is time to think again. No score, and nothing waits for an answer
+  makes the session brief say, once, that it is time to think again. The page lists the situations it knows; `--scene`
+  picks one when the title did not find it. No score, and nothing waits for an answer
   (→ [basics](docs/fundamentals.md#judgement)).
+- **The ladder goes up to P10, `company` (`4-1`):** a company's direction in technology, over years. Whatever P9 owes, P10
+  owes too, `harness growth --gaps` holds a P9's record against it, and the `cio` position now owns up to it. Records and
+  `[org.ladder]` tables without the new layer work as before (→ [layers](docs/org-layers.md)).
 
 ### Fixed
 

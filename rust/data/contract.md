@@ -15,7 +15,7 @@ This applies after `harness init` creates `.harness/project.toml`.
    credentials, publishing, owner decisions. `harness auth request <scenario> --what "…"`: exit 0 go,
    3 wait and work on what does not need it, 4 denied. Never approve on the human's behalf.
 5. **Evidence, not claims; raise the bar.** Run checks via `harness verify` or `harness prove -- <command>`
-   and cite the evidence id. Passing checks is the floor: for high-risk or `P7`–`P9` (`2-2`–`3-2`) work,
+   and cite the evidence id. Passing checks is the floor: for high-risk or `P7`+ (`2-2`+) work,
    seek counterexamples with `harness interrogate`. Review as the recipient. Remove process chatter
    and check omissions against the original request.
 6. **Project rules first.** Triage each message (`harness inbox triage M-n --kind …`). Create or update tasks.

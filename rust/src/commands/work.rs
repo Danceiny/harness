@@ -686,6 +686,11 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         clock::guidance(state.mode).first().copied().unwrap_or("")
     ));
     say_if_dates_slip(args.opt("due"));
+    let bet = crate::bets::reminder(&task.title, "");
+    let judge = crate::judge::start_line(&task, bet.is_some());
+    for line in bet.into_iter().chain(judge) {
+        say(&format!("  {line}"));
+    }
     // Resolve first (H8): what the checks need of their environments, read now, so a gap a person must
     // close is asked about in the first minute.
     let resolved = crate::testbed::resolve::resolve(&project, &task.id);
@@ -2131,6 +2136,54 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_judge(args: &Args) -> Result<i32> {
+    let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
+    say(&crate::judge::page(task.as_ref(), &args.first(""), args.opt("layer"), args.opt("scene"))?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_judge_take(args: &Args) -> Result<i32> {
+    use crate::judge::calls;
+    let task = task_for(args)?;
+    let human = !commands::is_agent() && !auth::human_channel().is_empty();
+    let before = calls::of(&task.id);
+    let new = calls::New { fork: args.opt("fork"), what: args.opt("what"), why: args.opt("why"), from: args.opt("from"), stop_at: args.opt("stop_at") };
+    let call = calls::take(&cwd_project(), &task, &new, human)?;
+    say(&calls::answer(&call, &before));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_bet(args: &Args) -> Result<i32> {
+    use crate::bets;
+    let human = !commands::is_agent() && !auth::human_channel().is_empty();
+    match args.path.rsplit(' ').next().unwrap_or("") {
+        "add" => {
+            let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
+            let new = bets::New { choice: &args.first(""), over: args.opt("over"), expect: args.opt("expect"), when: args.opt("in"), from: args.opt("from") };
+            let bet = bets::add(&cwd_project(), task.as_ref(), &new, human)?;
+            say(&format!("{}: looked at on {}{}. The expectation stays as written.", bet.id, &bet.due[..10], if bet.task.is_empty() { String::new() } else { format!(", with {}", bet.task) }));
+            if let Some(line) = bets::reminder(&format!("{} {}", bet.choice, bet.over), &bet.id) {
+                say(&format!("  {line}"));
+            }
+        }
+        "settle" => {
+            let came = match (args.flag("held"), args.flag("missed"), args.flag("unclear")) {
+                (true, false, false) => bets::HELD,
+                (false, true, false) => bets::MISSED,
+                (false, false, true) => bets::UNCLEAR,
+                _ => bail!("say one of --held, --missed, --unclear"),
+            };
+            let bet = bets::settle(&args.first(""), came, args.opt("saw"), human)?;
+            say(&format!("{} {}: expected {}; saw {}", bet.id, bet.came, bet.expect, bet.saw));
+            if came == bets::MISSED {
+                say("  What was knowable then, and what would you look at first next time? If there is a rule in it: `harness lesson add \"<rule>\"`");
+            }
+        }
+        _ => say(&bets::page(args.flag("all"))),
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_review(args: &Args) -> Result<i32> {
     let (change, task) = (args.first(""), args.opt("task"));
     if !change.is_empty() && !task.is_empty() {
@@ -2410,6 +2463,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     for assumed in crate::requirements::assumptions(&task) {
         say(&format!("  assumed: {}", assumed));
+    }
+    // Only where a decision was owed for the height the work was thought from: the rest is not asked.
+    let decided = results.iter().any(|item| item.id == "decided" && item.status == "pass");
+    if decided && tasks::layer_rank(&task.layer) >= tasks::layer_rank("system") && crate::bets::of_task(&task.id).is_empty() {
+        say(&format!("  how will you know the choice was right? `harness bet add \"<choice>\" --over \"<what lost>\" --expect \"<what will be seen>\" --in 30d -t {}`", task.id));
     }
     for origin in crate::lifecycle::origins(&task, &tasks::all_tasks()?) {
         say(&format!("  may come from: {} (`harness retro -t <its id>`)", origin));
@@ -2877,6 +2935,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
         "review" => cmd_review,
+        "judge" => cmd_judge,
+        "judge take" => cmd_judge_take,
+        "bet list" | "bet add" | "bet settle" => cmd_bet,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,
         "checkpoint" => cmd_checkpoint,

@@ -518,6 +518,13 @@ fn where_to_read(place: &Place, files: &[String], told: &History, days: i64, pag
     documents
 }
 
+/// A document that records a decision, by where it is kept or how it is named.
+pub(crate) fn is_decision_record(path: &str) -> bool {
+    static ADR: OnceLock<Regex> = OnceLock::new();
+    ADR.get_or_init(|| Regex::new(r"(?i)(?:^|/)(?:adrs?|decisions?|decision[-_]records?)/[^/]+\.(?:md|rst|adoc)$|(?:^|/)adr[-_]?\d[^/]*\.(?:md|rst|adoc)$").expect("decision records"))
+        .is_match(path)
+}
+
 /// Everything already known about a system or a directory, and what is not.
 pub fn draw(asked: &str, days: i64) -> Result<String> {
     if !(1..=36_500).contains(&days) {
@@ -543,12 +550,10 @@ pub fn draw(asked: &str, days: i64) -> Result<String> {
     how_it_runs(&place, &files, &rows, &mut page)?;
     let documents = where_to_read(&place, &files, &told, days, &mut page);
 
-    static ADR: OnceLock<Regex> = OnceLock::new();
-    let adr = ADR.get_or_init(|| Regex::new(r"(?i)(?:^|/)(?:adrs?|decisions?|decision[-_]records?)/[^/]+\.(?:md|rst|adoc)$|(?:^|/)adr[-_]?\d[^/]*\.(?:md|rst|adoc)$").expect("decision records"));
     let record = record(&place, &rows)?;
     let mut kinds = on_record(&record.tasks);
     // The latest one written has the highest number.
-    let written: Vec<String> = files.iter().chain(&documents).filter(|file| adr.is_match(file)).collect::<BTreeSet<_>>().into_iter().rev().map(|file| shown(file)).collect();
+    let written: Vec<String> = files.iter().chain(&documents).filter(|file| is_decision_record(file)).collect::<BTreeSet<_>>().into_iter().rev().map(|file| shown(file)).collect();
     kinds[0].1.splice(0..0, written);
     if kinds[0].1.is_empty() {
         page.ask("Why is it built this way, and what was rejected?", "no decision about it is on record");

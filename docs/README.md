@@ -32,7 +32,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [Engineering basics](fundamentals.md) · [中文](fundamentals.zh-CN.md) | You want to know which habits harness asks for at each layer, and how an incident runs |
 | [Operating Principles & Leadership](principles.md) · [中文](principles.zh-CN.md) | Six operating principles, five leadership principles, Context not Control, and the anti-bureaucracy invariant |
 | [Meta harness](meta-harness.md) · [中文](meta-harness.zh-CN.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
-| [Org layers](org-layers.md) · [中文](org-layers.zh-CN.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
+| [Org layers](org-layers.md) · [中文](org-layers.zh-CN.md) | 组织分层：kind、shared/custom、pack 树、P5–P10、产品 pin 子集 |
 | [Enterprise R&D stack](enterprise-stack.md) · [中文](enterprise-stack.zh-CN.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |
 | [Skills and levels](skills-and-levels.md) · [中文](skills-and-levels.zh-CN.md) | Skill kind vs partition; domain shared/custom; ladder pointer |
 | [EKB + lark-cli](ekb-lark-cli.md) · [中文](ekb-lark-cli.zh-CN.md) | Close-task publish to Feishu/Lark or a custom `[archive] command` |

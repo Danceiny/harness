@@ -41,7 +41,7 @@ fn is_denial(clause: &str) -> bool {
 }
 
 /// What a clause is about: runs of two Chinese characters, and English words that carry meaning.
-fn subjects(text: &str) -> std::collections::BTreeSet<String> {
+pub(crate) fn subjects(text: &str) -> std::collections::BTreeSet<String> {
     const COMMON: [&str; 22] = [
         "that", "this", "with", "when", "then", "test", "tests", "tested", "work", "works", "working", "pass",
         "passes", "passed", "checked", "verified", "have", "been", "does", "from", "into", "ready",

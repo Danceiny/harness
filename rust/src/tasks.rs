@@ -140,8 +140,8 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
-    /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org` or
-    /// `platform` (P5–P9), as `docs/org-layers.md` names them. Empty means not stated (the readers
+    /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
+    /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
     /// in `brief` and `archive` treat an empty layer as `task`). Kept out of the record when empty so
     /// older records stay byte for byte as they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -151,7 +151,7 @@ pub struct Task {
     /// session). Kept out of the record when empty so existing records stay unchanged.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
-    /// A root cause the engineer found above `layer` (P5–P9), with why and, when handed on, the
+    /// A root cause the engineer found above `layer` (P5–P10), with why and, when handed on, the
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
@@ -224,8 +224,8 @@ pub struct Escalation {
     pub by: String,
 }
 
-/// The ownership layers a task can name, lowest first — the P5–P9 ladder of `docs/org-layers.md`.
-pub const LAYERS: [&str; 5] = ["task", "module", "system", "cross_org", "platform"];
+/// The ownership layers a task can name, lowest first — the P5–P10 ladder of `docs/org-layers.md`.
+pub const LAYERS: [&str; 6] = ["task", "module", "system", "cross_org", "platform", "company"];
 
 /// The code a layer is shown by: `task` → `P5`, `platform` → `P9`; empty for an unknown layer.
 pub fn layer_code(layer: &str) -> &'static str {
@@ -235,6 +235,7 @@ pub fn layer_code(layer: &str) -> &'static str {
         "system" => "P7",
         "cross_org" => "P8",
         "platform" => "P9",
+        "company" => "P10",
         _ => "",
     }
 }
@@ -251,6 +252,7 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
         "p7" | "2_2" => Some("system"),
         "p8" | "3_1" => Some("cross_org"),
         "p9" | "3_2" => Some("platform"),
+        "p10" | "4_1" => Some("company"),
         _ => None,
     };
     if let Some(name) = by_code {
@@ -265,13 +267,13 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
         return Ok(layer);
     }
     bail!(
-        "unknown layer `{}`: use one of {} (P5–P9 / 1-2–3-2)",
+        "unknown layer `{}`: use one of {} (P5–P10 / 1-2–4-1)",
         layer,
         LAYERS.join(", ")
     );
 }
 
-/// Where a layer sits on the ladder: 0 for `task` (P5) … 4 for `platform` (P9); None for an
+/// Where a layer sits on the ladder: 0 for `task` (P5) … 5 for `company` (P10); None for an
 /// unknown name. An empty layer is `task`.
 pub fn layer_rank(layer: &str) -> Option<usize> {
     if layer.is_empty() {
@@ -294,7 +296,7 @@ pub fn layer_above(higher: &str, lower: &str) -> bool {
 pub fn escalate(task: &mut Task, layer: &str, why: &str, ask: &str) -> Result<Escalation> {
     let layer = normalize_layer(layer)?;
     if layer.is_empty() {
-        bail!("say which layer owns the root cause: `harness task escalate --layer <name|P5–P9> --why \"<the root cause>\"`");
+        bail!("say which layer owns the root cause: `harness task escalate --layer <name|P5–P10> --why \"<the root cause>\"`");
     }
     let why = util::one_line(why, 300);
     if why.chars().count() < 8 {
@@ -10823,10 +10825,11 @@ mod tests {
         assert_eq!(normalize_layer("").unwrap(), "");
         let error = normalize_layer("team").unwrap_err();
         assert!(error.message.contains("unknown layer"), "{}", error.message);
-        assert!(error.message.contains("P5–P9"), "{}", error.message);
+        assert!(error.message.contains("P5–P10"), "{}", error.message);
         assert_eq!(layer_code("task"), "P5");
         assert_eq!(layer_code("system"), "P7");
         assert_eq!(layer_code("platform"), "P9");
+        assert_eq!((normalize_layer("P10").unwrap().as_str(), layer_code("company")), ("company", "P10"));
         assert_eq!(layer_code("nonsense"), "");
     }
 
@@ -10848,13 +10851,14 @@ mod tests {
     }
 
     #[test]
-    fn the_ladder_orders_layers_from_task_to_platform() {
+    fn the_ladder_orders_layers_from_task_to_company() {
         assert_eq!(layer_rank("task"), Some(0));
         assert_eq!(layer_rank("platform"), Some(4));
         assert_eq!(layer_rank(""), Some(0));
         assert_eq!(layer_rank("nonsense"), None);
         assert!(layer_above("system", "task"));
         assert!(layer_above("platform", "cross_org"));
+        assert!(layer_above("company", "platform"));
         assert!(!layer_above("task", "system"));
         assert!(!layer_above("system", "system"));
         assert!(!layer_above("nonsense", "task"));

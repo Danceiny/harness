@@ -45,7 +45,8 @@ A layer is the height you think from, not the size of the system.
 - **P6, the module**: What does this module promise, and to whom? Which of its promises does no test hold?
 - **P7, the system**: Where does it break? What was it designed for that is no longer true: load, data, users, team?
 - **P8, across teams**: Who relies on it without telling anybody? Who has to agree before it changes, and who pays when it stops?
-- **P9, the platform**: Should it be kept, replaced or retired? What does keeping it cost, and what cannot be done because of it?
+- **P9, the platform**: Keep, replace or retire it? What does keeping it cost, and what cannot be done because of it?
+- **P10**: Should we own this at all?
 
 ## Checks
 - Did I run it and see its verification pass before I judged it?

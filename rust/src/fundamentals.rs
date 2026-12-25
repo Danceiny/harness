@@ -2,7 +2,7 @@
 //! is undone, who looks after the release, which teams agreed, what happens after an incident.
 //!
 //! Each is a generic Definition-of-Done item that appears only where it applies: from a layer upward
-//! (`task` P5 … `platform` P9, each keeping the ones below it), on a change that is hard to take back,
+//! (`task` P5 … `company` P10, each keeping the ones below it), on a change that is hard to take back,
 //! or on an incident. What can be read from the record is read from it (a task that watches the
 //! release, one that owns the root cause); the rest is a section of the handoff. harness sees that the
 //! section says something, not that it is right: that is for whoever reviews it.
@@ -59,7 +59,7 @@ pub const FUNDAMENTALS: [Fundamental; 18] = [
         text: "A test that could have failed shows it",
         from: "module",
         section: "## Tests",
-        asks: "what was run instead, or why no test can show this",
+        asks: "what was run instead, or why none can show it (`harness judge test`)",
     },
     Fundamental {
         id: "reviewed",
@@ -94,7 +94,7 @@ pub const FUNDAMENTALS: [Fundamental; 18] = [
         text: "The decision is on record with who made it",
         from: "system",
         section: "## Decisions",
-        asks: "what was decided, by whom, and the option that lost",
+        asks: "what, by whom, and the option that lost (`harness judge option`)",
     },
     Fundamental {
         id: "observed",
@@ -602,7 +602,10 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
             // The answer to a question somebody else decides is the decision, with who made it.
             "decided" if !written => match crate::requirements::decided(task) {
                 Some(ask) => (true, format!("answered in {}", ask)),
-                None => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
+                None => match crate::bets::of_task(&task.id).first() {
+                    Some(bet) => (true, format!("written down in {}", bet.id)),
+                    None => (false, format!("{}: add `{}` to the handoff — {}", why, known.section, known.asks)),
+                },
             },
             "observed" => match others.iter().filter(related).find(|other| other.title.starts_with(WATCH)) {
                 Some(watch) => (true, format!("watched by {}", watch.id)),
@@ -697,6 +700,7 @@ mod tests {
             ("system", "scope tested reviewed rollback rollout decided observed"),
             ("cross_org", "scope tested reviewed rollback rollout decided observed agreed"),
             ("platform", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
+            ("company", "scope tested reviewed rollback rollout decided observed agreed adoption worth"),
         ] {
             task.layer = layer.to_string();
             let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();

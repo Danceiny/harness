@@ -426,7 +426,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 opt("area", "a project, or an area from its [[owners.area]]").with_value_name("AREA"),
-                opt("layer", "only work at this layer or above (P5 to P9)").with_value_name("LAYER"),
+                opt("layer", "only work at this layer or above (P5 to P10)").with_value_name("LAYER"),
             ],
             vec![],
         );
@@ -664,7 +664,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
                     "layer",
-                    "lowest layer that can own the fix: task, module, system, cross_org, platform (P5–P9)",
+                    "lowest layer that can own the fix: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 opt(
@@ -999,7 +999,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required(
                     "layer",
-                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform (P5–P9)",
+                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 required("why", "what the root cause is, in one line"),
@@ -1036,7 +1036,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     default: None,
                     ..opt(
                         "layer",
-                        "lowest layer that can own the fix: task, module, system, cross_org, platform (or none)",
+                        "lowest layer that can own the fix: task, module, system, cross_org, platform, company (or none)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -2029,7 +2029,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     default: None,
                     ..opt(
                         "layer",
-                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform (P5–P9)",
+                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform, company (P5–P10)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -2784,7 +2784,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 .with_value_name("PATH"),
                 opt(
                     "kind",
-                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P9)",
+                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P10)",
                 ),
                 opt("stack", "stack pack id when --kind stack (e.g. go, java)"),
                 opt("domain", "problem-domain pack id when --kind domain (not a git path)"),
@@ -3039,6 +3039,58 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![opt("task", "a task here instead: its record, and how to sign").with_short('t').with_value_name("ID")],
             vec![text_opt("change", "a branch, or <base>..<tip> (default: what is checked out, against the main branch)")],
+        );
+        entry(
+            &mut all,
+            "judge",
+            "The question to answer at a fork of the work, seen from its layer or from another.",
+            false,
+            vec![opt("layer", "see it from here instead: P5 to P10"), opt("scene", "the situation it is about, by a name from the page").with_value_name("NAME"), task_opt()],
+            vec![text_opt("fork", "worth, budget, who, option, test or turn (default: the first three)")],
+        );
+        entry(
+            &mut all,
+            "judge take",
+            "Keep an answer beside the task: an agent's as a proposal, the human's as the one that stands. Never edited.",
+            false,
+            vec![
+                opt("why", "the fact it rests on"),
+                opt("from", "the human's message it was said in: M-…").with_value_name("ID"),
+                opt("stop_at", "for a budget: when to think again, e.g. 2d, or a date").with_value_name("WHEN"),
+                task_opt(),
+            ],
+            vec![text("fork", "worth, budget, who, option, test or turn"), text("what", "what is done")],
+        );
+        entry(&mut all, "bet", "What was chosen, what was expected of it, and what came of it.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "bet list",
+            "What to look at now, what is still ahead, and what came back.",
+            false,
+            vec![flag("all", "every settled one, not only the latest")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "bet add",
+            "Write down a choice and what you expect of it, before you know. It cannot be edited.",
+            false,
+            vec![
+                opt("over", "what lost, or what happens when nothing is done"),
+                opt("expect", "what will be seen if the choice is right"),
+                opt("in", "when to look, e.g. 30d, or a date").with_value_name("WHEN"),
+                opt("from", "the human's message the choice was made in: M-…").with_value_name("ID"),
+                task_opt(),
+            ],
+            vec![text("choice", "what was chosen, not doing something included")],
+        );
+        entry(
+            &mut all,
+            "bet settle",
+            "Say what came of it. That it held needs a run or the human's word, on the day or later.",
+            false,
+            vec![flag("held", ""), flag("missed", ""), flag("unclear", ""), opt("saw", "what was seen, with its E-… or M-…")],
+            vec![text("id", "B-1")],
         );
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
@@ -3516,6 +3568,8 @@ Work
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
   ask          what the task needs from someone else: add · send · answer · list · board
+  judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
+  bet          what was chosen and expected, and what came of it: add · settle · list
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve
 

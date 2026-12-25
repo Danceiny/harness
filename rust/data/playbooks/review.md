@@ -30,6 +30,7 @@ The layer is the angle, not the size of the change. Each asks its own question a
 - **P7, a system**: what happens when a part fails or load is ten times as high, how is it taken back, and what was not chosen?
 - **P8, several teams**: which team's assumptions change, and did that team agree, not just hear of it?
 - **P9, a platform**: should this exist at all, and what does it commit us to for years?
+- **P10, the company**: what does this make us depend on that we cannot leave again?
 
 ## What not to comment on
 - What a formatter or linter decides. If it matters, make it a check.

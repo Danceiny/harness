@@ -376,6 +376,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     // One model request that has already been made (Codex). Settling it is all this hook does: it
     // fires on every request of every turn, so it starts no other work.
     if run.event == "post-model" {
+        quiet("usage", || keep_usage(&run));
         meter(&mut run);
         return Some(finish(run));
     }
@@ -864,6 +865,15 @@ struct SessionState {
     /// When the turn under way began; empty once it was let end.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     turn: String,
+    /// The task in hand when it began.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    turn_task: String,
+    /// The delegated or driven run this session is, by the name its parent gave it ([`crate::usage`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    run: String,
+    /// The transcripts of its subagents, kept beside its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kept_subagents: Vec<String>,
     stop: StopState,
     mode: String,
     agent: String,
@@ -1035,6 +1045,7 @@ fn session_start(run: &mut Run) -> Result<()> {
             state.model = run.text("model");
             state.source = run.text("source");
             state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+            state.run = std::env::var(crate::usage::RUN).unwrap_or_default();
             state.delegated = true;
             save_session(run, &mut state)?;
             journal::log(
@@ -1065,6 +1076,7 @@ fn session_start(run: &mut Run) -> Result<()> {
     state.model = run.text("model");
     state.source = run.text("source");
     state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+    state.run = std::env::var(crate::usage::RUN).unwrap_or_default();
     state.delegated = false;
     save_session(run, &mut state)?;
     journal::log(
@@ -1333,6 +1345,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     }
     let spoke = util::iso(util::now());
     state.turn = spoke.clone();
+    state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
     state.stop = StopState {
         prompted: spoke,
         ..StopState::default()
@@ -2761,6 +2774,15 @@ fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
     )
 }
 
+/// Keep what one model request used, where the tool reports it to a hook and in no file harness reads.
+fn keep_usage(run: &Run) -> Result<()> {
+    let project = project_at(&run.cwd);
+    match crate::economics::meter::read_codex_post_model(&run.payload) {
+        Some(call) if project.initialized() && !run.session.is_empty() => crate::usage::keep_call(&project, &run.session, &call),
+        _ => Ok(()),
+    }
+}
+
 /// Put on record how long a turn took, once it is over: what [`crate::retro`] measures the time
 /// spent on verification against.
 fn turn_over(run: &Run) -> Result<()> {
@@ -2769,12 +2791,17 @@ fn turn_over(run: &Run) -> Result<()> {
     }
     let mut state = load_session(run);
     let prompted = std::mem::take(&mut state.turn);
+    let task = std::mem::take(&mut state.turn_task);
     if prompted.is_empty() {
         return Ok(());
     }
     save_session(run, &mut state)?;
     let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
-    journal::log("turn", run.project.as_ref(), vec![("duration_s", Value::from(took))]);
+    journal::log("turn", run.project.as_ref(), vec![
+        ("duration_s", Value::from(took)),
+        ("session", Value::from(session_name(&run.session))),
+        ("task", Value::from(task)),
+    ]);
     Ok(())
 }
 
@@ -2978,6 +3005,14 @@ fn session_end(run: &mut Run) -> Result<()> {
         )? {
             Ok(path) => kept = path,
             Err(why) => not_kept = why,
+        }
+        state.kept_subagents.clear();
+        for file in crate::usage::subagent_files(Path::new(&transcript)) {
+            let agent = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = format!("{}-{agent}", session_name(if run.session.is_empty() { "session" } else { &run.session }));
+            if let Ok(path) = evidence::keep_file(run.project.as_ref().expect("the project is found"), &file, &name)? {
+                state.kept_subagents.push(path);
+            }
         }
     }
     state.ended = util::iso(util::now());

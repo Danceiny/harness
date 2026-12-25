@@ -102,6 +102,12 @@ All notable changes to this project are recorded here. The format follows
   their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
   (→ [concepts](docs/concepts.md#reports)).
 
+- **What the work used, by task and by tier (Refs #193).** `harness economics usage` gives tokens, cost, time and redone
+  runs, main sessions and subagents included, for Claude Code and Codex. What a tool did not report is unknown, and the
+  share of flash is given only when 90% is known. `harness retro` has it in one line and names a task whose edits all stayed
+  on the flagship. The time of `harness drive` passes now counts in its total. Nothing is routed automatically
+  (→ [token efficiency](docs/requirements/A3-token-efficiency.md)).
+
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists

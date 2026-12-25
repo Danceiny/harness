@@ -2043,6 +2043,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "economics usage",
+            "Tokens, cost and time by task and tier, main sessions included; what no tool reported is unknown.",
+            false,
+            vec![
+                int("days", "30", "how far back"),
+                task_opt(),
+                opt("pricing", "a price list as `economics round` takes: an estimate where the tool gave no cost").with_value_name("FILE"),
+                flag("json", "print the report as JSON"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "economics diff",
             "ΔScore between two baselines (JSON from `harness economics score --json`); refuses keep on reward regression.",
             false,

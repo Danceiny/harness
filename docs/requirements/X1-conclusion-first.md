@@ -6,13 +6,13 @@
 |---|---|
 | Status | **built** |
 | Release | 0.3 |
-| Tracked by | [#192](https://github.com/Danceiny/harness/issues/192), [#196](https://github.com/Danceiny/harness/issues/196) |
+| Tracked by | [#196](https://github.com/Danceiny/harness/issues/196) |
 | Read against | `0491cb0`, 2026-12-24 |
 
 **A long final message that hides its conclusion is sent back at the stop, by a mechanical check.** The check reads
 shape: length of the opening, length of paragraphs, total length, number of bold points, unexplained ids. It cannot
-tell whether the first sentence really is the conclusion. The limits are one setting per engineer, not the reader's
-own; that part belongs to [X2](X2-reader-views.md).
+tell whether the first sentence really is the conclusion. The limits are the engineer's; when a reader
+is named, the total is that reader's ([X2](X2-reader-views.md)).
 
 ## Requirement and scope
 
@@ -75,9 +75,8 @@ What must stay true:
 
 ### What is left
 
-1. Confirm in live sessions which tools hand the final message to the stop hook. Done when the record required by
-   [#196](https://github.com/Danceiny/harness/issues/196) says so for each version tried.
-2. Take the limits from the reader. Done when [#192](https://github.com/Danceiny/harness/issues/192) closes.
+Confirm in live sessions which tools hand the final message to the stop hook. Done when the record required by
+[#196](https://github.com/Danceiny/harness/issues/196) says so for each version tried.
 
 ## Evaluation
 

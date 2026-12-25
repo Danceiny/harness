@@ -1,0 +1,169 @@
+//! A report judged for the reader somebody named, through the real binary: the stop gate, the lint and the shapes.
+#![cfg(unix)]
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+
+struct Place(PathBuf);
+
+impl Place {
+    fn new(name: &str) -> Self {
+        let place = Self(std::env::temp_dir().join(format!("harness-readers-{name}-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&place.0);
+        std::fs::create_dir_all(place.0.join("repo")).unwrap();
+        assert!(place.command("git").args(["init", "-q", "-b", "main"]).status().unwrap().success());
+        let git = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"];
+        assert!(place.command("git").args(git).status().unwrap().success());
+        place.ok(&["setup", "--name", "ada"]);
+        place.ok(&["init", "--verify", "true", "--id", "demo"]);
+        place
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.0.join("repo"))
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("HOME", self.0.join("user"))
+            .env("HARNESS_HOME", self.0.join("home"))
+            .env("HARNESS_SESSION", "s1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped());
+        command
+    }
+
+    fn any(&self, args: &[&str]) -> (bool, String) {
+        let out = self.command(env!("CARGO_BIN_EXE_harness")).args(args).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let (ok, text) = self.any(args);
+        assert!(ok, "{args:?}: {text}");
+        text
+    }
+
+    /// Set the engineer's usual reader.
+    fn usual(&self, reader: &str) {
+        let homes = std::iter::once(self.0.join("home")).chain(std::fs::read_dir(self.0.join("home/engineers")).into_iter().flatten().flatten().map(|home| home.path()));
+        let file = homes.map(|home| home.join("engineer.toml")).find(|file| file.exists()).expect("engineer.toml");
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        assert!(!text.contains("[report]"), "{text}");
+        std::fs::write(&file, format!("{text}\n[report]\naudience = \"{reader}\"\n")).unwrap();
+    }
+
+    /// What the stop hook says to a last message; empty when it lets the turn end. Each in a session of its own.
+    fn stop(&self, session: &str, message: &str) -> String {
+        let payload = serde_json::json!({"session_id": session, "cwd": self.0.join("repo"), "last_assistant_message": message});
+        let mut child = self
+            .command(env!("CARGO_BIN_EXE_harness"))
+            .args(["hook", "stop", "--agent", "claude"])
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        std::fs::write(self.0.join("repo").join(file), text).unwrap();
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn has(text: &str, parts: &[&str]) {
+    for part in parts {
+        assert!(text.contains(part), "no {part:?} in:\n{text}");
+    }
+}
+
+/// A conclusion, one key point, and about `width` characters in all; it says that no test covers it.
+fn report(width: usize, more: &str) -> String {
+    let mut text = format!("Refunds are rounded per line.\n\n**No test covers the sum.**{more}\n");
+    while text.len() < width {
+        text += "\nThe sum of the lines and the total differ by a cent when a line is split in three.\n";
+    }
+    text
+}
+
+#[test]
+fn the_stop_judges_for_the_reader_somebody_named_and_says_whose() {
+    let place = Place::new("stop");
+    let long = report(700, "\n\nNothing is needed from you.");
+    assert_eq!(place.stop("nobody", &long), "", "nobody named: as before");
+    place.usual("lead");
+    has(&place.stop("lead", &long), &["the budget is 600", "reader `lead`", "[report] audience"]);
+    // Inside the budget, and what a lead needs is not there.
+    has(&place.stop("silent", &report(400, "")), &["what the lead needs under", "Ask", "reader `lead`"]);
+    assert_eq!(place.stop("asked", &report(400, "\n\n**Ask:** none.")), "");
+    // One message for somebody else says so on its first line, and is judged for them.
+    assert_eq!(place.stop("other", &format!("For: programmer\n\n{long}")), "");
+    has(&place.stop("quality", &format!("For: qa\n\n{}", report(1000, ""))), &["Failure and rollback", "reader `quality`", "the message's first line"]);
+    assert_eq!(place.stop("short", "Refunds are rounded per line."), "", "a short answer is an answer");
+}
+
+#[test]
+fn a_task_names_another_reader() {
+    let place = Place::new("task");
+    place.usual("lead");
+    let new = place.ok(&["task", "new", "Partial refund", "--for", "dev", "--dod", "x"]);
+    let id = format!("T-{}", new.split("(T-").nth(1).unwrap().split(')').next().unwrap());
+    has(&place.ok(&["brief"]), &["Your reports are for: programmer — at most 2400 characters, not complete without: Proof."]);
+    place.write("long.md", &report(700, ""));
+    place.ok(&["report", "lint", "long.md"]);
+    has(&place.ok(&["report"]), &["# Report for: programmer"]);
+    place.ok(&["task", "edit", "-t", &id, "--for", "none"]);
+    let (ok, text) = place.any(&["report", "lint", "long.md"]);
+    assert!(!ok);
+    has(&text, &["the budget is 600", "Ask", "reader `lead`"]);
+    place.ok(&["task", "edit", "-t", &id, "--for", "any"]);
+    place.ok(&["report", "lint", "long.md"]);
+    let (ok, text) = place.any(&["task", "edit", "-t", &id, "--for", "nobody"]);
+    assert!(!ok);
+    has(&text, &["unknown audience 'nobody'", "programmer, architect, quality, lead"]);
+}
+
+#[test]
+fn versions_come_from_one_record_and_are_compared() {
+    let place = Place::new("versions");
+    place.ok(&["task", "new", "Partial refund", "--dod", "The refund is idempotent"]);
+    place.ok(&["ask", "add", "Name the ledger account", "--who", "finance", "--why", "Only they can open one"]);
+    let ask = place.ok(&["ask", "list"]);
+    let id = ask.split(|c: char| !c.is_alphanumeric() && c != '-').find(|word| word.starts_with("Q-") || word.starts_with("A-")).unwrap_or_else(|| panic!("{ask}")).to_string();
+    place.ok(&["ask", "send", &id, "--channel", "human"]);
+    let shapes = place.ok(&["report", "--for", "lead,quality,programmer"]);
+    has(&shapes, &["# Report for: lead", "# Report for: quality", "# Report for: programmer", "DoD D1", "Waiting for finance: Name the ledger account", "--for lead,quality,programmer"]);
+    assert_eq!(shapes.matches("## Facts on record").count(), 1);
+    place.write("lead.md", "Refunds are not done: D1 is open.\n\n**12 tests pass.** Nothing is needed from you.\n");
+    place.write("quality.md", "Refunds are not safe to ship: D1 is open.\n\n**12 tests pass.** Undo: redeploy the last build.\n");
+    place.write("dev.md", "Refunds are not done: D1 is open.\n\n**12 tests pass**, two of them new.\n");
+    let lint = ["report", "lint", "lead.md", "quality.md", "dev.md", "--for", "lead,quality,programmer"];
+    has(&place.ok(&lint), &["The versions agree"]);
+    place.write("dev.md", "Refunds work.\n\n**13 tests pass.** (Unit tests, E-20261224-abcdef.)\n");
+    let (ok, text) = place.any(&lint);
+    assert!(!ok);
+    has(&text, &["dev.md does not say that D1 is open", "12 (lead.md); 12 (quality.md); 13 (dev.md)", "dev.md cites E-20261224-abcdef"]);
+    // A file that names its reader needs no --for.
+    place.write("named.md", "For: lead\n\nRefunds are rounded per line.\n\n**No test covers it.**\n");
+    has(&place.any(&["report", "lint", "named.md"]).1, &["what the lead needs under"]);
+    let (ok, text) = place.any(&["report", "lint", "lead.md", "--for", "lead,quality"]);
+    assert!(!ok);
+    has(&text, &["names 2 readers for 1 file"]);
+}
+
+#[test]
+fn a_reader_nobody_knows_judges_nothing_and_the_doctor_says_so() {
+    let place = Place::new("unknown");
+    place.usual("cto");
+    assert_eq!(place.stop("s", &report(700, "")), "");
+    has(&place.any(&["doctor"]).1, &["[report] audience: unknown audience 'cto'"]);
+}

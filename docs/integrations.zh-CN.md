@@ -208,13 +208,16 @@ harness task new "Release" --due 2h --dod "Preview available" --expect ui=https:
 harness loopx bind <goal-id>     # this project's tasks belong to that goal
 harness loopx push               # add the task in hand as a todo
 harness loopx show
+harness loopx status             # how LoopX sees the todo of the task in hand (read-only)
 ```
 
-项目绑定期间（且 `[loopx] mirror` 默认开启），每个新任务都会作为 todo 加入目标，其**完成验证命令就是该任务的完成标准**——对该任务运行 `harness dod check`。在 harness 说任务完成之前，LoopX 无法完成该 todo；已关闭的任务无论代码树走了多远，都从其关闭记录回答。
+项目绑定期间（且 `[loopx] mirror` 默认开启），每个新任务都会作为 todo 加入目标，其**完成验证命令就是该任务的完成标准**——对该任务运行 `harness dod check`。只要这条命令还在，harness 说任务完成之前，LoopX 就拒绝完成该 todo；已关闭的任务无论代码树走了多远，都从其关闭记录回答。
 
 这座桥按设计是单向的：认领和完成 todo 使用 LoopX 自己的租约协议，所以留在 LoopX。绑定属于工程师，不属于仓库。LoopX 的拒绝或错误永远不会让任务付出代价。
 
-**已验证**：针对 LoopX 2.3.0 和一次性注册表——bind、push、任务创建时镜像、优先级映射以及验证命令。Rust 桥保留版本矩阵（`loopx::SUPPORTED`，目前 `2.3.0`+）和可选的只读 `status_pull`（从不认领或完成）。第五波可能会把进程封装移出内核 crate；桥的**契约**保留——这不是放弃 LoopX。
+**限制：持有认领的 Agent 可以换掉验证命令。** LoopX 允许它对该 todo 运行 `loopx todo update --validation-command true …`，然后完成它，而此时该任务的 `harness dod check` 仍然失败。所以 LoopX 里的 `done` 不能证明任务已完成。以 harness 自己的回答为准：看 `harness dod check`，不看 todo。在 2.3.0、2.4.0 和 2.4.5 上都见到了。
+
+**已验证**：2026-12-25 在 Linux 上针对真实的 LoopX 2.3.0、2.4.0 和 2.4.5，各用独立的 home 和一个已注册的 Agent——bind、push、任务创建时镜像、优先级和仓库映射、对未完成和已完成 todo 的 `harness loopx status`（读取前后 LoopX 的修订号不变），以及 `harness dod check` 失败时 LoopX 拒绝 `todo complete`、通过后接受。`harness loopx version-ok` 对 2.3.x 和 2.4.x 回答支持（`loopx::SUPPORTED`）；2.4 的其他补丁版本没有跑过。自动测试用的是 LoopX 的替身，并把桥的参数限定在从真实工具帮助里抄下的命令和选项之内。第五波可能会把进程封装移出内核 crate；桥的**契约**保留——这不是放弃 LoopX。
 
 ## OpenViking — `bridge`
 

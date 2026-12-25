@@ -57,9 +57,9 @@ the work.
 |---|---|---|---|---|---|---|
 | 1. Engineering method | 16 | 0 | 15 | 1 | 0 | 0.4 |
 | 2. Harness and authorization | 8 | 3 | 5 | 0 | 0 | 0.3 |
-| 3. How to express | 2 | 1 | 1 | 0 | 0 | 0.3 |
+| 3. How to express | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **All** | **37** | **10** | **26** | **1** | **0** | |
+| **All** | **37** | **11** | **25** | **1** | **0** | |
 
 **Every row was read against the code again on 2026-12-24, at `0491cb0`.** Three rows went down: long memory (M12),
 core-path dependencies (H7) and the handoff (A5) are partial, because the check stops short of what the row
@@ -128,8 +128,8 @@ are `experimental`, and the rest are only told the rules or stay beside harness.
 
 | # | Requirement | Today | How it becomes a mechanism | Issues | Release |
 |---|---|---|---|---|---|
-| [X1](requirements/X1-conclusion-first.md) | Pyramid: conclusion first, short, key points marked | **built** — every stop checks the last message. A long one needs a short opening, short layers, a total budget and one to five bold points; a short one is checked only for unexplained ids. The check reads shape, not meaning | Stay rule-based; repeated refusals without progress end in front of the human. Limits per reader come with X2 | [#192](https://github.com/Danceiny/harness/issues/192), [#196](https://github.com/Danceiny/harness/issues/196) | 0.3 |
-| [X2](requirements/X2-reader-views.md) | Many views: for the engineer, the architect, quality, the lead; product and business | **partial** — eight reader shapes, and `harness report lint` can apply a reader's length budget. The agent has to ask for it; the stop gate knows no reader | A default reader in the settings, overridable per task. The gate judges by that reader's budget and required parts and names the reader; one command prepares several views from one record | [#192](https://github.com/Danceiny/harness/issues/192) | 0.3 |
+| [X1](requirements/X1-conclusion-first.md) | Pyramid: conclusion first, short, key points marked | **built** — every stop checks the last message. A long one needs a short opening, short layers, a total budget and one to five bold points; a short one is checked only for unexplained ids. The check reads shape, not meaning | Stay rule-based; repeated refusals without progress end in front of the human. | [#196](https://github.com/Danceiny/harness/issues/196) | 0.3 |
+| [X2](requirements/X2-reader-views.md) | Many views: for the engineer, the architect, quality, the lead; product and business | **built** — the settings name the usual reader; a task or a message can name another. The stop gate judges by that reader's length and by what they need, and says whose measure it was. One command prepares several versions from one record, and the check compares their numbers and open items. It reads words, not sense | Stay with rules; measure with real readers | [#192](https://github.com/Danceiny/harness/issues/192) | 0.3 |
 
 ## 4. What a model needs added
 
@@ -187,7 +187,7 @@ also what makes "one command to install, works for years" true on a server that 
 | Release | What lands |
 |---|---|
 | **0.2 — The kernel in Rust** | The product is the Rust binary (no Python oracle, no cutover gate); the model corrected (a machine hosts engineers, an engineer works in any repository); asks, claims, the tools harness generates and the evolution loop (A10, A11, M14, M11); ZCode hooks wired from the recorded contract; this brief as the honest record. **Released**: 0.2.0 on 2026-12-19, 0.2.7 on 2026-12-23 |
-| **0.3 — The patches made real** | Done on `main`: the pyramid at every stop (X1), goal, done and evidence into a task (`harness intake`), the ledger of small decisions (`harness decision`), evidence sealed in a chain (H2), environments reclaimed by hooks in Claude Code (H3). Open: time sense with hard numbers (A9), token and cost accounting (A3), a report judged for its reader (X2), parallel lanes (A8), core paths that hold a task open (H7), learning from failures (M14) |
+| **0.3 — The patches made real** | Done on `main`: the pyramid at every stop (X1), goal, done and evidence into a task (`harness intake`), the ledger of small decisions (`harness decision`), evidence sealed in a chain (H2), a report judged for its reader (X2), environments reclaimed by hooks in Claude Code (H3). Open: time sense with hard numbers (A9), token and cost accounting (A3), parallel lanes (A8), core paths that hold a task open (H7), learning from failures (M14) |
 | **0.4 — Method as mechanism** | Done on `main`: the owner-map gate (M4), architecture rules that prove themselves (M5), the call-chain check (M6), the timeline and the confirmed root cause (M7), the test level a high-risk change owes (M8), another reader for risky changes and numbers behind a claim of speed (M9), the debt ledger (M10), read-only challenge with a failing run (`harness interrogate`), a promoted lesson that must fail on a bad tree first (`harness correct`). Open: priority with reasons (M1), depth by risk (M2), the checkpoint before digging (M3), safe comment clean-up (M15), a formal check that means something (M16) |
 | **0.5 — The organization** | [Meta harness](meta-harness.md): org packs synced, checked and created at a pinned version ([#272](https://github.com/Danceiny/harness/issues/272)); H1 operations catalogue; H2 mirror off the machine; the golden corpus in the re-check of candidates (M11); M13 parts with dependencies; live gate checks per tool (A4). The local MCP server is already on `main` |
 

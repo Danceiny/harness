@@ -574,6 +574,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let (why_urgent, why_important) =
         (util::one_line(args.opt("why_urgent"), 200), util::one_line(args.opt("why_important"), 200));
     let harm = tasks::normalize_harm(args.opt("harm"), &[&why_urgent, &severity_evidence])?;
+    let reader = crate::readers::named(args.opt("reader"))?;
     let title = args.first("");
     let mut task = tasks::create(
         &project.root,
@@ -613,7 +614,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         }
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    let reasons = [("why_urgent", &why_urgent), ("why_important", &why_important), ("harm", &harm)];
+    let reasons = [("why_urgent", &why_urgent), ("why_important", &why_important), ("harm", &harm), ("reader", &reader)];
     if !layer.is_empty() || !severity.is_empty() || reasons.iter().any(|(_, value)| !value.is_empty()) {
         let mut fields: Vec<(&str, Value)> = Vec::new();
         let mut what: Vec<String> = Vec::new();
@@ -1798,11 +1799,16 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
         what.push(format!("harm {}", if harm.is_empty() { "cleared" } else { &harm }));
         fields.push(("harm", Value::String(harm)));
     }
+    if let Some(raw) = args.given("reader") {
+        let reader = crate::readers::named(raw)?;
+        what.push(if reader.is_empty() { "the usual reader".to_string() } else { format!("for {reader}") });
+        fields.push(("reader", Value::String(reader)));
+    }
     let severity_given = args.given("severity").is_some() || args.given("severity_evidence").is_some();
     if fields.is_empty() && !severity_given {
         return Err(HarnessError::new(
             "nothing to change: pass --title, --goal, --urgent/--not-urgent, \
-             --important/--not-important, --why-urgent, --why-important, --harm or --layer",
+             --important/--not-important, --why-urgent, --why-important, --harm, --for or --layer",
         ));
     }
     if severity_given {
@@ -2566,9 +2572,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             next.title, next.id, next.id
         ));
     }
-    say(
-        &format!("Report it conclusion-first: `harness report --for {}` (or programmer, architect, quality, business ...).", crate::position::current().map_or("lead", |known| known.reader)),
-    );
+    let named = config::load_engineer().ok().and_then(|cfg| crate::readers::of(Some(&task), &cfg.report)).map(|(reader, _)| reader);
+    let reader = named.unwrap_or_else(|| crate::position::current().map_or("lead", |known| known.reader));
+    say(&format!("Report it conclusion-first: `harness report --for {reader}` (or programmer, architect, quality, business ...)."));
     Ok(EXIT_OK)
 }
 

@@ -6,6 +6,19 @@
 
 ## [Unreleased]
 
+- **lanes 测试现在会说出它走的是两种失败中的哪一种，也不再去空等一份不属于它的耐心。**
+  `two_tasks_are_worked_on_apart_and_each_result_is_told_once` 在 main 唯一的一次 ARM 验证上变红
+  （`verify and installer (macOS)`，提交 `059cdd9`，job 160310218599），**而 panic 信息是空的**：一句
+  `assert!(!said.contains("KEPT") && Instant::now() < end, "{said}")` 把两个互不相干的原因压在一起，
+  而那段文字只描述了其中第一个，真正触发的却是第二个。在 Linux 上以同样的特征复现了——让一个进程把工作目录停在
+  lane 的工作树里，5 次跑 5 次在 66 秒后变红，信息为空——随后从失败留下的租约里读了出来：一次钩子自己的
+  `gc --auto` 在开跑一秒后发现工作树被占用，打印了 `KEPT`，把 `kept: process N works there` 写在租约上，
+  并将这个租约搁置一小时（`reclaim::RETRY`）；此后循环发出的那 550 多次 `gc --auto` 全都什么也没打印、
+  什么也没回收。**那 60 秒的预算从来不是原因，调大也救不了**：一小时之内没有任何东西会回收那个租约。
+  现在循环改为从 `harness lease list` 读出这次搁置，而不是把它等完；又因为 `--auto` 的耐心并非故障，
+  而产品承诺的是「已关闭任务的工作树会消失」，于是它用 `harness gc --all` 去要，并要求它必须交还。
+  三条出口每一条都说出自己是哪一条，并带上 gc 给出的理由。在占用者在场的情况下 10 次全绿，用时 10 秒而非 66 秒。
+  与上面那条 upkeep 预算同属一族（Refs #371）。
 - **描述旧代码的交接，放下任务时不再蒙混过关（#267）。** `harness checkpoint` 现在会记下写这条记录时内容的摘要——只有摘要，没有
   文件名，存在记录旁边的 `handoff-content.json` 里。只要内容在那条记录之后变过，`harness done`、`harness task pause`、
   `harness task block` 就会拒绝（退出码 2，什么都不改）。git 以内容命名树，所以把记录描述的内容原样提交**不算**改动，仍然通过；

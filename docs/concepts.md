@@ -628,6 +628,31 @@ turns it into a Definition-of-Done item that every later task in the project mus
 self-improvement loop: mistakes become checks, not reminders. `harness retro` reads the journal and shows
 where time went — which items the stop gate caught most, how often tasks stalled, what was waived.
 
+### Passing a lesson on
+
+A lesson stays with the engineer who learned it until the human says to pass it on:
+
+```sh
+harness lesson share L-3 --to bob --run E-20261225-1a2b3c --from M-12   # or --to all
+harness lesson shared                # who holds it, and whether the mistake came back there
+harness lesson withdraw L-3          # take it back from everybody who got it
+```
+
+- **It comes with proof.** `--run` names a run that passed and shows the rule works. A run that failed is refused.
+- **The human decides.** An agent names the human's message. Without one, nothing goes over, and harness prints the
+  lesson, who would get it and the run, to ask with. It does not check that the message is about this lesson.
+- **It applies where it was learned.** A lesson of one project shows up only in that project. One noted with
+  `--everywhere` applies in every project.
+- **The receiver sees where it is from**, in the session brief and in `harness lesson list`. If it happens to them too,
+  `harness lesson add --same` counts it, and `harness lesson shared` says that words did not help: make it a check.
+  "Not noted again" is no proof that the lesson worked.
+- **Knowledge goes over, a layer does not.** What an engineer can take on still shows only in
+  [what they closed](record.md#who-has-done-such-work-before).
+
+It reaches engineers on the same machine who do not work for another organization. Memories, playbooks and other
+machines are not covered: team knowledge goes into the [organization's repository](data-organization.md), and a check
+goes with the project. harness does not look for private details in the text, so read it before you say yes.
+
 ## Leases and reclamation
 
 Agents start dev servers, create scratch directories, build worktrees and containers — and leave them.

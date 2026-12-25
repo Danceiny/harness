@@ -8,13 +8,26 @@
 
 ### Added
 
+- **Android app 预览版，需从源码构建。** `apps/android` 在手机上显示桌面 app 的内容，也能批准一次或拒绝。它直接连桌面 app，
+  没有服务器，不需要账号，扫码配对。运行 `harness auth channel phone` 之后才有按钮，批准时要通过手机的锁屏验证。只在模拟器里
+  运行过，没有在真手机上运行（→ [Android app](docs/android.zh-CN.md)）。
+- **Claude Code 会话自己把用量结算进轮次（Refs #17）。** 用 `HARNESS_ROUND=<轮次>` 和 `HARNESS_ROUND_POOL=<rsi|seller|org>` 启动：每轮在提交提示时预留——轮次容纳不下就拒绝——每次模型调用在 Stop 时按模型和 token 结算，数据来自 Claude Code 写的转录。读不到的用量结算为未知，绝不为零；同一用量出现两次只计费一次。用录制的转录 fixture 测试，没有在真实会话上运行；Codex 还不读取（→ [把 Claude Code 会话计入轮次](docs/economics.zh-CN.md#把-claude-code-会话计入轮次)）。
+- **运行写明测的是什么，检查项可以要求它（Refs #236）。** `harness prove --on-read hw='<命令>'` 在运行前执行命令，保留它输出的第一行和命令本身；
+  `--on env=staging` 保留声明的值，没有任何核实。读不出来的值会让运行不进行。`harness dod add "…" --on hw=B` 建的检查项只能由关于 `hw=B`
+  的通过运行证明：A 版硬件上的通过会被拒绝，并指出它测的是什么。项目的 `[[dod.item]]` 可以写 `on = { hw = "B" }` 和
+  `read = { hw = "<命令>" }`：运行 `run` 之前先读取这些值，对象不符就不启动。没写这些值的运行和检查项，磁盘上的内容不变。
 - **实验：与 P1-2 合并后复测自适应准入（Refs #138）。** `experiments/host-138/` 用 4 代理、2 包、12 轮平衡基准和单 worker 对照重跑直跑、固定与自适应：Mac（14 核，Node 26；自适应 0.394 秒 vs 固定 0.471 秒、直跑 0.233 秒，9/12 胜），两台静默的 4 核 Linux VPS（Node 22；自适应 0.707/0.922 秒 vs 固定 1.155/1.669 秒、直跑 2.799/3.771 秒，各 12/12 胜），记录启动、排队、Node CPU、峰值 RSS 与一致的输出 sha256。显式 `HARNESS_RESOURCE_SLOTS`/`HARNESS_RESOURCE_JOBS` 上限同样约束自适应计划，压力叠加在其上；新增集成测试覆盖两者。
 - **查看哪些操作没有询问就执行了（#183）。** 默认关闭。在 `.harness/project.toml` 写上 `[audit]` 后，授权闸门放行的每次调用都留一行：哪个程序、为哪个任务、因为什么。参数和输出可能含密钥，不写入。`harness auth audit` 按原因分组，能看出哪些程序没有规则认识。Agent 可以开启，关闭要有你的话（→ [哪些操作没有询问就执行了](docs/authorization.zh-CN.md#哪些操作没有询问就执行了)）。
 - **在桌面 app 里直接批准或拒绝。** 先在你自己的终端运行一次 `harness auth channel desktop`，之后点**批准一次**或**拒绝**
   即可，不用再复制语句。红线仍要输入目标名；答复只对当时显示的请求有效；由 Agent 启动的 app 会被拒绝。默认关闭
   （→ [开启按钮](docs/desktop.zh-CN.md#开启按钮)）。
 - **按名字使用凭据（#198）。** 凭据由你登记一次，写明你平时放在哪里：系统钥匙串、环境变量，或 1Password 之类的工具。你同意后，`harness secret run --use <名字> -- <命令>` 只把真值交给那一条命令，并从输出里换掉，编码后的也换。同意管多久、管多宽由项目给基准，你的话随时可以调整，Agent 只能收紧。生产凭据每次都问（→ [按名字使用凭据](docs/authorization.zh-CN.md#按名字使用凭据)）。
+- **谁做过这样的事。** `harness engineer record --area payments --layer P7` 列出本机每位工程师在这个领域、这个层级及以上关闭过的任务，依据就是任务记录。不打分，也不分配。关闭任务时，现在还会记下层级、领域、harness 版本，以及工程师当时的知识量（→ [关闭记录](docs/record.zh-CN.md#谁做过这样的事)）。
+- **能识别发布。** 改动里包的版本号变了，无论哪个层级都要写明怎么发、怎么退、之后谁来看。**如果你的项目发布很频繁：** 用 `[dod] disable = ["rollout"]` 可以关掉其中一条。
+- **harness 不再建议层级。** 0.2.8 会根据改动的文件推断。层级是思考的角度，应该由做事的人写明（→ [工程基本功](docs/fundamentals.zh-CN.md#层级是角度不是大小)）。
 - **只给你自己看的成果草稿。** `harness growth` 整理你半年做了什么：每一行都写明出处，没人记录的结果留空。`--gaps` 指出某一层级的哪类经历还没有记录，不打分。
+- **Agent 推送到 `main` 的提交必须验证过。** 项目写明了 `[gates] verify` 时，提交没有按原样验证通过、契约被放松，或命令没有写明提交号，钩子都会拒绝推送到受保护分支。`harness verify --publishable` 做检查并给出要运行的命令。你的批准不再能放行未验证的推送（→ [推送到受保护分支](docs/authorization.zh-CN.md#推送到受保护分支)）。**如果你依赖旧行为：** 用 `disable = ["shared-change.protected-push"]` 关闭这项检查，询问也会一起关闭。
+- **把教训传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回（→ [概念](docs/concepts.zh-CN.md#把教训传给别人)）。
 
 ### Changed
 
@@ -24,6 +37,7 @@
 
 ### Fixed
 
+- **`harness rsi reverify` 遇到日期晚于本机时钟的提交不再卡住（#32）。** 它把基线树和候选树喂给 `tar` 的线程，同时也是读取 `tar` 报错的线程。归档里的日期在未来时，GNU tar 每个文件警告一次，几千条警告就把管道写满，两个进程永远互相等待。现在喂数据放在单独的线程里。由 RSI-012 第二轮发现：它的临时提交日期晚于本机时钟。
 - **查看 lane 不会再让某个 lane 多花一次 Agent 运行。** `harness lane list` 和前台会话里报告 lane 的 hook 会在每个
   lane 的 worktree 里运行 `git status`，git 这时会短暂锁住那个 worktree 的 index 去更新它。worker 的 `git add` 或
   `git commit` 碰上这把锁就会失败，这一轮白做，lane 只好就同一个任务再跑一次 Agent，也就是多付一次钱。harness 只读的

@@ -55,8 +55,26 @@
 | `cluster-secrets` | 是否会把生产 Pod 的环境变量或 Secret 的内容打印到会话里。 |
 | `production-script` | 名字表示部署、发布或迁移的入口是否指向生产：`./deploy.sh prod`、`make deploy-prod`、`ENV=prod scripts/migrate.py`。`make publish` 和 `npm run publish` 总是询问。 |
 | `foreign-push` | 推送的目标仓库是否与 `origin` 属于不同的所有者。 |
-| `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。 |
+| `protected-push`, `pull-request-merge` | 将要改动哪个仓库、哪个受保护分支。远端是本机目录时不询问。未验证的推送会[先被拒绝](#推送到受保护分支)。 |
 | `layerfs-publish` | 一次发布会改动哪个 LayerFS 项目的 main。未验证或已过期的发布会[先被拒绝](integrations.zh-CN.md#发布前检查)。 |
+
+### 推送到受保护分支
+
+项目写明了验证命令（`[gates] verify`）时，Agent 推送到 `main` 或其他受保护分支，必须满足以下全部条件，否则钩子直接拒绝，不会去问你：
+
+- 项目契约没有比已接受的更松；
+- 要推送的提交就是当前检出的提交，且没有未提交的内容；
+- `harness verify` 在那里对这些文件验证通过；
+- 这个提交包含该分支上次抓取到的内容；
+- 命令写明提交号。否则 `git commit … && git push origin main` 会推送一个没人验证过的提交。
+
+```sh
+harness verify --publishable
+```
+
+它先验证，再给出要运行的命令：`git push origin <commit>:refs/heads/main`。批准不能绕过这项检查；通过之后照旧询问你。远端是本机目录时也要检查。推送到其他分支，以及没有写明验证命令的项目，不受影响。
+
+不在范围内的：合并 PR、通过连接器写文件、在另一台机器上推送，只询问，不检查。强制推送和删除分支仍是[红线](#红线)。它只约束带 harness 钩子的 Agent，不是分支上的锁；要上锁，请用托管平台的分支保护。改动 git 忽略的文件不会让已通过的验证失效，因为那些文件不在提交里；`harness verify --whole` 会重新运行。
 
 ### 连接器工具
 
@@ -129,6 +147,7 @@ harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 - **在终端里**，命令必须由你运行。当 shell 属于 Agent 工具时 harness 以退出码 4 拒绝——见 [Agent 不能做什么](#agent-不能做什么)。
 - **通过你注册的桥**（`[auth] channels = ["…"]`）：从手机转发消息的聊天桥设置 `HARNESS_HUMAN_CHANNEL=<name>` 后，可以代表你决定。默认不注册任何桥。
 - **在[桌面 app](desktop.zh-CN.md) 里**，先在你自己的终端运行一次 `harness auth channel desktop`，之后按按钮即可批准一次或拒绝。红线仍要输入目标名。
+- **在 [Android app](android.zh-CN.md) 里**，先运行 `harness auth channel phone`：规则相同，批准时还要通过手机的锁屏验证。
 
 一次批准恰好覆盖那个请求，并在相同动作再次运行时消耗：同目录、同项目、同命令。未使用的批准四小时后过期（红线为三十分钟），未答复的请求二十四小时后过期（`approval_ttl_hours`、`request_ttl_hours`）。
 

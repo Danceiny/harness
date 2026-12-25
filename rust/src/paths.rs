@@ -363,8 +363,11 @@ pub fn tasks_dir() -> PathBuf {
     home().join("tasks")
 }
 
+/// An engineer's lessons, in their home.
+pub const LESSONS: &str = "lessons.jsonl";
+
 pub fn lessons_file() -> PathBuf {
-    home().join("lessons.jsonl")
+    home().join(LESSONS)
 }
 
 pub fn evidence_dir(project_id: &str) -> PathBuf {

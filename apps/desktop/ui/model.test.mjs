@@ -43,10 +43,11 @@ test('what is open comes first, and a request names one id', () => {
 
 test('the app answers only when the human allowed it, and a red line only by name', () => {
   const requests = [{ id: 'R-1', digest: 'a' }]
-  assert.equal(mayAnswer({ requests, channels: ['desktop'] }), true)
-  assert.equal(mayAnswer({ requests, channels: ['codex'] }), false)
-  assert.equal(mayAnswer({ requests }), false, 'a CLI from before channels were listed')
-  assert.equal(mayAnswer({ requests: [{ id: 'R-1' }], channels: ['desktop'] }), false)
+  assert.equal(mayAnswer({ requests, channels: ['desktop'] }, 'desktop'), true)
+  assert.equal(mayAnswer({ requests, channels: ['codex'] }, 'desktop'), false)
+  assert.equal(mayAnswer({ requests }, 'desktop'), false, 'a CLI from before channels were listed')
+  assert.equal(mayAnswer({ requests: [{ id: 'R-1' }], channels: ['desktop'] }, 'desktop'), false)
+  assert.equal(mayAnswer({ requests, channels: ['desktop'] }, 'phone'), false, 'each is allowed by its own name')
   assert.deepEqual([holds({ origin: 'secret' }), holds({ origin: 'declared' })], [true, false])
   const red = { level: 'red', target: 'Main' }
   assert.deepEqual([named(red, ''), named(red, 'dev'), named(red, ' main ')], [false, false, true])

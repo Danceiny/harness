@@ -28,7 +28,7 @@
   它的总时长漏掉了 `harness drive` 的各轮，因为日志里没有记它们的耗时。
 - `harness economics score` 会打印 “Session tax: not metered (A3)”，也就是还没有计量。
 - 有两样记账能力只供实验使用：按轮次设预算的账本，以及读取某个 Agent 工具结构化输出的代码。都没有接到日常任务上。
-- 会话结束的 hook 会保存主会话的转录，但没有代码去读里面的 Token 数。
+- 会话结束的 hook 会保存主会话的转录。只有绑定到实验轮次（`HARNESS_ROUND`）的 Claude Code 会话才会读取其中的 Token 数（[经济学](../economics.zh-CN.md#把-claude-code-会话计入轮次)）。
 
 ### 目标方案
 

@@ -10,6 +10,14 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **The RSI-000 record is held to itself (Refs #15).** Two tests read the Day 0 experiment's own directory: every
+  file in it must be named in its report, and every prompt its results claim an attempt ran must be there to read.
+  The first catches what the record had carried since its first commit — `prompts/attempt-C.txt`, named for the
+  attempt that produced the fix but not the prompt that attempt ran, mentioned nowhere in the report, and already
+  enough to send a reader off to rewrite a prompt that was already written. A dated amendment says what the file is,
+  which prompt attempt C ran, and that the experiment's 0.1760 USD was recorded on a model behind a local proxy
+  rather than on Claude: the same tokens at the built-in pricing are 0.0397 (haiku), 0.1488 (sonnet) and 0.7442
+  (opus) USD.
 - **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
   catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
   and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is

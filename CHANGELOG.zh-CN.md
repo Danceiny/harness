@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+- **通过的安装器测试不再打印 `fatal:`。** `tests/installer.sh` 会建一个临时远端，把当前检出推进去；如果这次运行自己的 git 配置打开了 push negotiation，
+  这个探测在还没有任何引用的远端上会失败，git 就先打印 ``fatal: expected 'acknowledgments', received 'packfile'``，然后退回普通方式照常推送。
+  推送一直是成功的，代价是一个通过的测试旁边出现了那个词——下一个排查真实安装器故障的人正是搜它。现在这条推送加了 `-c push.negotiate=false`，
+  这是 git 2.43 认识的写法：`--no-use-push-negotiation` 在那个版本里不是一个选项。
 - **任务包默认不带原始日志，导出前检查敏感内容（#235）。** `harness task export` 现在先列出将带走的每个文件及大小。原始 `output.log` 默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数；导入不带日志的任务包时，记录写为「原文未附带」、不算已核对（`harness evidence show` 显示 `raw output not carried`）。写入前，导出会读取任务记录、交接、请示，以及将带走的每条证据记录（其 `meta.json` 与日志，含解码后的 base64 片段），检查常见敏感内容——中国大陆手机号、18 位身份证号、PEM 私钥、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JWT）与高熵 token——命中即拒绝（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。人在自己的终端可用 `--allow-sensitive S-…` 按编号逐项放行，放行记入任务包；Agent 会话不能做这个决定。没有新字段的旧任务包仍能导入并通过校验（→ [检查能找到与找不到什么](docs/cli.zh-CN.md#配方)）。**如果你依赖旧行为：** 默认导出不再携带 `output.log`，要像以前一样带上请加 `--with-logs`。
 
 - **桥接器编写指南，附一个达到 L3 的模板（Refs #316）。** [docs/bridge-guide.zh-CN.md](docs/bridge-guide.zh-CN.md) 带企业团队走完全程：把系统映射到模型、如实读取、不加锁的写入、带防护令牌的认领、任何进程都能执行的撤销、用对拒绝错误码，直到发布清单并在 CI 里验收桥接器。模板 `examples/testbed-config-centre` 是一个用 POSIX sh 写的配置中心桥接器，只通过五个待替换的函数访问系统；有测试对它运行一致性测试套件。

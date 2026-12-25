@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A passing installer test no longer prints `fatal:`.** `tests/installer.sh` builds a scratch remote and pushes the
+  checkout into it; where a run's own git config turns push negotiation on, that probe fails against a remote with no
+  refs and git prints ``fatal: expected 'acknowledgments', received 'packfile'`` before falling back and pushing
+  anyway. The push always worked; the word beside a passing test is the cost, because the next person reading a real
+  installer failure greps for it. The fixture push now sets `-c push.negotiate=false`, which is the form git 2.43
+  knows — `--no-use-push-negotiation` is not an option there.
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
 
 - **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.

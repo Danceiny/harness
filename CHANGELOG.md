@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.10] - 2026-12-25
+
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
 
 - **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.
@@ -1280,7 +1282,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7

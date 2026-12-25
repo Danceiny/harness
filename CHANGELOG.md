@@ -17,6 +17,44 @@ All notable changes to this project are recorded here. The format follows
   limits in bytes/seconds/requests that fall back local, provenance and equivalent-output proof
   before routing is enabled. On 23 synthetic cases six eligible jobs route end to end in 15.9 s vs
   51.7 s local; every output matches local (→ [host resources](docs/host-resources.md#remote-linux-workers-106)).
+- **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
+  CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
+  `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
+  `integrations/chatgpt/test_mcp.py` with a temporary `HOME` and `HARNESS_HOME`; `codex-plugin` installs
+  `@openai/codex@0.177.4` and runs `integrations/chatgpt/test_install.py` in a throwaway home. The supported
+  MCP SDK range is `>=1.21.1,<2` (`integrations/chatgpt/mcp_compat.py`); `test_mcp.py` checks it before
+  importing the SDK and prints the installed version, the range and the install command on anything else,
+  exiting 2. `test_mcp_version.py` and `rust/tests/mcp_compat.rs` cover the range, the message and the pin.
+  The enterprise-stack and integrations pages (English and Chinese) now say what the read server exposes
+  and what it cannot do; verified versions and manual steps are in `integrations/chatgpt/TESTING.md`.
+  (→ [integrations](docs/integrations.md#local-mcp-servers-a4))
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
+- **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
+  catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
+  and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
+  the human's to give. Each acceptance is classified in its reference as measuring behaviour (an exit code, a file's
+  bytes, the ids or shape of what was written) or its environment (a sentence, a budget, a path); eight measure
+  behaviour, one also measures the machine. The claim that environment-measuring acceptances break more was tested
+  against wording-only twins of five seeds and did not hold at this distance from `main`
+  (→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)).
+- **A worker record says which workspace a deliverable came from, and carries the seal of the evidence it
+  names (Refs #29).** Two states that used to be one, each: a deliverable records `workspace`
+  (`<machine>:<mark>`, the mark being the repository's own first commit, or `unmarked` when nothing tells
+  that tree apart), and every evidence id records `evidence_seal` beside `evidence_store` — what that store
+  had sealed over the kept run, written only when harness read the record there and the store's chain
+  vouched for it. `harness worker check` now reports three workspace states per deliverable — here,
+  elsewhere, or a path of that name holding **another tree** (a problem) — and reads the file from disk only
+  where its workspace is, so a workspace left on the other machine is no longer called a missing file. Proof
+  read where that store cannot be reached says it was verified when it was recorded; proof carried here is
+  held to its seal, and a copy that is not the record the seal covered is refused rather than believed. A
+  seal is the store's own — it says the record is unchanged since it was sealed, not that what it recorded
+  was true — and `worker check` prints that with the states. Exit codes are unchanged; `--json` gains
+  `workspace[]` and `proof[].seal` (→ [worker record](docs/worker-record.md)).
 - **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
   and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
   says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
@@ -31,6 +69,15 @@ All notable changes to this project are recorded here. The format follows
   your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A high-risk change is not done on unit tests alone (#189).** Give your checks a test `level` and `[risk.high]` the
+  lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
+  takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
+  missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
+
+### Fixed
+
+- A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
+  standing in it.
 
 ## [0.2.9] - 2026-12-25
 

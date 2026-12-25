@@ -1014,10 +1014,7 @@ pub fn store_of_home(home: &Path) -> PathBuf {
 /// the record. Neither part is proof: a machine says its own name, and a copied record keeps the
 /// name of the machine it was written on. It says where to look, not that anything is there.
 pub fn store_id(home: &Path) -> String {
-    let machine = match crate::machine::host_name() {
-        name if name.trim().is_empty() => "unknown-machine".to_string(),
-        name => util::slugify(&name, 32),
-    };
+    let machine = crate::machine::own_name();
     // The home is canonicalized, not the store: the id must be the same before and after the
     // store's directory is first created.
     let home = util::realpath(home);

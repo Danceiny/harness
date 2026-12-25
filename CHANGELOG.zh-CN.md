@@ -9,9 +9,25 @@
 ### Added
 
 - **把重任务路由到远程 Linux worker 的模型（#106）。** 离线模拟器（`experiments/host-106/`）与纯策略函数（`rust/src/remote_route.rs`，未接命令或 I/O）：显式数据边界（密钥留在本地，除非对该确切路径和内容摘要单独授权）、平台兼容矩阵、两端校验的传输清单、字节/秒/请求会话上限且超限回退本地、结果溯源与启用路由前的等价输出证明。23 个合成用例中 6 个可路由任务端到端 15.9 s，本地 51.7 s；全部输出与本地一致（→ [多工作区主机资源](docs/host-resources.zh-CN.md#远程-linux-worker106)）。
+- **读取 MCP 服务器的测试接入 CI，用固定版本的 MCP SDK 运行，并写明它的能力和限制（Refs #273）。** CI 新增两个作业：`mcp` 构建二进制，从 `integrations/chatgpt/requirements-test.txt` 在一次性虚拟环境里安装 `mcp==1.30.0`，并用临时的 `HOME` 和 `HARNESS_HOME` 运行 `integrations/chatgpt/test_mcp.py`；`codex-plugin` 安装 `@openai/codex@0.177.4` 并在一次性主目录里运行 `integrations/chatgpt/test_install.py`。支持的 MCP SDK 范围是 `>=1.21.1,<2`（`integrations/chatgpt/mcp_compat.py`）；`test_mcp.py` 在导入 SDK 之前先检查版本，版本不符时打印已安装版本、支持范围和安装命令并以 2 退出。`test_mcp_version.py` 和 `rust/tests/mcp_compat.rs` 覆盖版本范围、提示信息和固定版本。企业研发栈与集成文档（中英文）写明读取服务器提供什么、不能做什么；已验证的版本和手动步骤见 `integrations/chatgpt/TESTING.md`。（→ [集成](docs/integrations.zh-CN.md#本地-mcp-服务器a4)）
+- **一份操作目录，包括组织的（#184）。** `engineer.toml` 的 `[org] tools` 指向组织分发的文件，其中的操作和你的、项目的一起列在 `harness tools` 里。条目可以写明怎么预演（`harness x --dry-run <名称>`）、由哪个操作撤销；没有退路的发布会被指出。审批要求累加，仓库不能取消组织的要求。**如果你依赖旧行为：** 带 `scenario` 的操作，直接输入它的命令现在也会询问；命令本身已知的风险（例如发布），`harness x` 也会另外询问（→ [配置](docs/configuration.zh-CN.md#projecttoml)）。
+- **再加九个回放种子，并测出隐藏验收可以断言什么（#16）。** 回放种子目录现在是 19 个问题组共 20 个种子（本轮加九个）：又从本仓库的合并历史里筛了十个候选，九个成为种子，第十个被筛除——它的检查需要一个已接受的项目契约，而接受只能由人在自己的终端里做。每个验收都在参考元数据里标明它测的是行为（退出码、文件字节、写下来的 id 或结构）还是它所处的环境（一句话、一个预算、一个路径）：八个测行为，一个同时测机器。"测环境的验收更容易坏"这个说法，用五个种子的"仅凭措辞"孪生脚本做了对照检验，在与 `main` 的这个距离上并不成立（→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)）。
+- **Worker 记录会说交付物来自哪个工作区，并带上它所指名证据的印章（Refs #29）。** 两处各把原本混为一谈的状态拆开：交付物记下
+  `workspace`（`<机器>:<标记>`，标记取自仓库自己的首个根提交；没有任何东西可资区分那棵树时为 `unmarked`），每个证据 id 在
+  `evidence_store` 旁记下 `evidence_seal`——那个库当时在这条留存记录上盖的印章，只在 harness 自己在那里读过该记录、且该库的印章链
+  当时为它背书时才写。`harness worker check` 现在为每个交付物报告三种工作区状态——就在本机、在别处、或者同名路径下是**另一棵树**
+  （算问题）——并且只在工作区确实在本机时才去磁盘上读那个文件，于是留在另一台机器上的工作区不再被说成「文件缺失」。在读不到那个库的地方
+  读到的证明会说明它当初被记录时是经过核对的；被带到本机的证明会与它的印章对照，而不是印章所覆盖的那份记录的副本会被拒绝，不会被当真。
+  印章是那个库自己的——它说的是这份记录自封存以来没有被改动，而不是它当初写下的内容为真——`worker check` 会把这一点与状态一起打印。
+  退出码不变；`--json` 新增 `workspace[]` 与 `proof[].seal`（→ [worker 记录](docs/worker-record.zh-CN.md)）。
 - **发生了什么，哪个原因得到了证明（#188）。** `harness timeline` 把提交、有记录的运行、事件，以及你导入的部署、配置或日志文件放到同一个时钟下，每条都带来源。没人记录的时段写 `no data`；时间没写时区的文件会被拒绝。`harness hypothesis` 记录可能的原因：只有两次运行，一次有这个原因、一次没有，才能证实。`harness report lint` 和完成标准会拒绝引用其他内容的根因。**处理事故时：** 交接里的 `## Root cause` 现在必须引用已证实的假设，或写明 `Unknown:`；`[dod] disable = ["cause"]` 可关闭（→ [概念](docs/concepts.zh-CN.md#发生了什么为什么)）。
 - **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
 - **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
+- **高风险改动只有单元测试不算完成（#189）。** 给检查项写上测试级别 `level`，给 `[risk.high]` 写上最低级别：新增查询却只有单元测试，任务就不能完成，并会指出缺 `integration`。要跳过，须由你写明理由豁免。`harness init` 把脚本里找到的级别起草成注释，并列出缺失的。没写级别的项目，检查方式不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
+
+### Fixed
+
+- 已结束的 lane 有时会多留一小时工作目录，或让 `harness lane drop` 被拒绝，原因是它自己的进程还站在里面。
 
 ## [0.2.9] - 2026-12-25
 

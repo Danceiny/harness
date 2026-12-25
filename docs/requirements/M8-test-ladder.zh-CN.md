@@ -7,10 +7,10 @@
 | 状态 | **部分** |
 | 版本 | 0.4 |
 | 跟踪 | [#189](https://github.com/Danceiny/harness/issues/189) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `77b51f8` 加上 #189 的改动，2026-12-25 |
 
-**项目可以要求某一级测试，但 harness 不认识这四级，也看不出有没有跳级。** `harness init` 只找一条命令当作闸门，
-其他级别要有人手写检查项才算数。方案是给现有检查项加上级别名称，由 `init` 起草，再按风险等级规定最低要做到哪一级。
+**检查项可以写明自己是哪一级测试；高风险改动必须有一项达到要求级别的检查通过，才算完成。** `harness init` 会起草找到的级别，
+并列出缺失的。级别只是声明：标着「集成」的测试是否真的连了数据库，harness 看不出来。还没有团队实际用过。
 
 ## 需求与范围
 
@@ -25,39 +25,24 @@
 
 - `detect_gate` 按固定顺序取第一个匹配：Makefile 目标（`verify`、`check`、`test`、`ci`），package 脚本（`verify`、`check`、`test`），
   再到 Cargo、Go、pytest、Maven 或 Gradle 的默认命令。
-- 在一个临时仓库里放了 `test`、`test:integration`、`test:api`、`test:e2e` 四个脚本和 Playwright 配置，`harness init` 写入的是
-  `npm run test`，`harness bootstrap` 只列出 `test` 一步，另外三个都没有提到。
+- `harness init` 把找到的级别写成注释掉的 `[[dod.item]]` 草稿，并写明哪几级没有任何脚本或配置提到。只有一条命令的仓库，
+  文件和以前一样，只多这一行。
 - `harness bootstrap --environments` 不运行任何东西，只列出仓库里写明的验证环境：闸门、名字声明了级别的 Makefile 目标和
-  package 脚本、浏览器测试配置、清单里的 Testcontainers、CI 流水线、compose 服务和 fixture 目录，最后列出哪几级没有任何东西提到。
-  在上面那个仓库里四级都能找到。它不写文件，`init` 仍然只起草一条闸门。
+  package 脚本、浏览器测试配置、清单里的 Testcontainers、CI 流水线、compose 服务和 fixture 目录。然后列出缺失的级别，并打印同样的草稿，
+  供已有项目文件的仓库使用。
 - `verifiable-environment` 手册是配套的做法：从断言倒推它会在哪一级出错，先找再搭，证明检查打到了目标，那一级在别人手里时尽早请示。
-- 带 `when` 的 `[[dod.item]]` 能让某项检查对指定路径成为必做。新生成的项目文件里有一个这样的 API 测试示例，是注释。
-- 任务自己的检查项，Agent 写明理由就能豁免。项目级检查项不能为单个任务豁免。
-- 测试手册讲了四级测试，但没有任何东西拿改动去对照。
+- `[[dod.item]]` 可以写 `level`：`unit`、`integration`、`api` 或 `e2e`，结果里会显示。带 `when` 时，它对指定路径是必做项。
+- `[risk.high]` 可以写最低级别，与命令并用或代替命令。这类改动必须有一项不低于该级别的检查在当前代码树上通过。`risk` 项会说明缺什么：
+  没有这样的检查、它的 `when` 不含这次改动，或者它还没通过。
 
-### 目标方案
+| 风险等级 | 改动要做到什么 |
+|---|---|
+| 低 | 项目指定的轻量检查，不要求级别 |
+| 普通 | 闸门，加上所有 `when` 匹配的检查项 |
+| 高 | 同上，加 `[risk.high]` 的命令，以及一项不低于 `level` 的检查。匹配的 `e2e` 项本来就必做 |
 
-**标明级别。** `[[dod.item]]` 增加可选字段 `level`：`unit`、`integration`、`api` 或 `e2e`。不写就和现在一样。
-`init` 把找到的写成注释草稿，没找到的级别列为缺失：
-
-```toml
-# 找到：package.json 的 `test:integration` 脚本。去掉 # 即为必做。
-# [[dod.item]]
-# id = "integration"
-# level = "integration"
-# run = "npm run test:integration"
-# when = ["db/**"]
-```
-
-**规定最低级别。** 任务必须在最终的代码树上通过一项不低于最低级别的检查：
-
-| 风险等级 | 最低级别（建议值） | 项目没有这一级时 |
-|---|---|---|
-| 低 | 无 | — |
-| 普通 | 闸门，加上所有 `when` 匹配的检查项 | 不变 |
-| 高 | `integration`；如果有 `e2e` 项匹配这次改动，再加 `e2e` | 出现一个未完成项，指出缺哪一级 |
-
-**跳级要公开。** 跳过一级需要写明理由的豁免，并显示在最终报告里。高风险改动只有人能豁免，与 M2 一致。
+- **跳级要公开。** 高风险改动的检查只有人能豁免，要写理由，并显示在最终报告里。命令和级别一起豁免。
+- 调低最低级别，或给已接受的检查项换一个级别名，要先问人；调高立即生效。
 
 ### 决定与备选
 
@@ -81,9 +66,10 @@
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
+| 高风险改动的最低级别 | [risk.rs](../../rust/src/risk.rs) | `hold_to_level`、`judge`、`waive` |
 | 探测一条命令 | [bootstrap.rs](../../rust/src/bootstrap.rs) | `detect_gate`、`make_targets`、`node_command`、`init` |
-| 列出级别、流水线、服务和 fixture | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`level_of`、`render_environments` |
-| 项目检查项和注释示例 | [config.rs](../../rust/src/config.rs) | `ProjectItem`、`project_toml` |
+| 列出级别、流水线、服务和 fixture | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`level_of`、`draft_checks` |
+| 项目检查项和注释示例 | [config.rs](../../rust/src/config.rs) | `ProjectItem`、`TEST_LEVELS`、`project_toml` |
 | 按路径生效的检查项、豁免 | [tasks.rs](../../rust/src/tasks.rs) | `applies`、`dod_waive_with`、`waiver_expired` |
 | 删除检查项要问人 | [contract.rs](../../rust/src/contract.rs) | `weakenings`、`in_force` |
 | 发现测试被删 | [loosened.rs](../../rust/src/loosened.rs) | `found`、`ITEM` |
@@ -92,10 +78,8 @@
 
 ### 剩余工作
 
-1. 增加 `level`，并在 `harness dod check` 中显示。完成标准：没有这个字段的项目，结果逐字节不变。
-2. 把四级起草进项目文件。识别已经有了（`find_environments`），`init` 还没用上。完成标准：上面的临时仓库得到四个有名字、写成注释的检查项；
-   只有一条命令的仓库，文件和现在一样，只多一份缺失清单。
-3. 按风险等级规定最低级别。要等 M2 的等级（#185）。完成标准：下面的用例通过。
+1. 用 20 个人工标注的仓库衡量识别率。完成标准：公布数字。
+2. 由一个团队用在自己的高风险路径上。完成标准：知道误要求的比例。
 
 ## 评测
 
@@ -121,14 +105,14 @@
 
 ### 已经跑过什么
 
-2026-12-24 在 Linux 上，基于 `0491cb0`：`bootstrap` 的 13 个测试、豁免相关的 11 个测试和
-`a_project_item_applies_only_when_matching_files_changed` 通过。用编译好的二进制在临时 home 中运行，上面那个有四个脚本的仓库
-只得到一条闸门和一个步骤。在那里建任务新增 `db/q.sql`，只带一项标为单元测试的检查，没有任何检查项要求集成测试。
+2026-12-25，在 Linux 的临时 home 中：
 
-2026-12-24 在 Linux 上，基于 `3b2cc86`：`find_environments` 的 4 个测试和
-`bootstrap_environments_lists_what_the_repository_describes_and_writes_nothing` 通过。用编译好的二进制在临时 home 中运行，
-`harness bootstrap --environments` 在那个四脚本仓库里列出了全部四级；在本仓库列出闸门、三个 Makefile 目标、两条 CI 流水线和四个
-fixture 目录，并指出集成、API 和端到端没有任何东西提到。
+- 上面前五个用例都有测试：`a_query_with_only_unit_tests_is_told_which_level_is_missing`、
+  `a_check_at_the_level_or_above_counts_on_the_tree_it_ran_on` 和 `init_drafts_the_levels_as_comments_and_names_the_missing_ones`；
+  最后一个用例由其中第一个测试一并检查。
+- 用编译好的程序，在有 `test`、`test:integration`、`test:e2e` 和 Playwright 配置的仓库里运行：`harness init` 起草了集成和端到端，
+  并指出缺 `api`。新增 `db/q.sql` 后任务一直未完成，直到一项 `integration` 检查通过。
+- `harness init` 的既有记录只变了写明缺失级别的那一行，以及随之改变的提交 id。
 
 ### 说明不了什么
 

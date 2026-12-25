@@ -4,8 +4,10 @@
 //! Runs `experiments/rsi-015/tests/test_rsi015.py` and `experiments/rsi-015/replay.sh` with the
 //! real binary built by cargo (`CARGO_BIN_EXE_harness`) so the `evolve queue --timing` output the
 //! policy consumes, the real economics ledger and the three-scheduling demo hit the product, not a
-//! mock. Standard library Python only; skipped with a message when no python3 is on PATH. Nothing
-//! here touches the network or the real home.
+//! mock. The replay also puts every real pending case under `experiments/rsi-015/cases/` through the
+//! policy — the spend roadmap #14 names for #90 (`rsi-005-three-rounds`, issue #22) and issue #20's
+//! `rsi-002-round-2` — each of which decides, reserves nothing and spends nothing. Standard library Python only; skipped with a message when no python3 is on PATH.
+//! Nothing here touches the network or the real home.
 
 use harness::util::TempDir;
 use std::path::{Path, PathBuf};
@@ -61,8 +63,8 @@ fn the_rsi015_tests_hold() {
     assert_eq!(passed, total, "not every RSI-015 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 42,
-        "expected at least 42 RSI-015 tests, got {passed}:\n{stdout}"
+        passed >= 48,
+        "expected at least 48 RSI-015 tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_first_deferred_next_eligible_selected_with_reason_and_exploration_kept",
@@ -97,6 +99,12 @@ fn the_rsi015_tests_hold() {
         "test_pilot_resumes_after_a_crash_without_a_second_charge",
         "test_three_scheduling_demo_a_deferred_b_starts_then_no_redo_then_a_once",
         "test_real_evolve_queue_timing_is_read_only_and_matches_policy_selection",
+        "test_every_case_mapping_and_its_timing_file_declare_the_same_one_real_case",
+        "test_every_real_case_decides_pilot_and_reserves_nothing",
+        "test_the_rsi002_case_evidence_is_the_frozen_reports_own_arithmetic",
+        "test_the_rsi005_case_prices_both_halves_from_what_the_repo_already_measured",
+        "test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy",
+        "test_a_delivery_date_makes_the_latest_start_computable_but_does_not_reach_wait",
     ] {
         assert!(stdout.contains(name), "missing RSI-015 test {name} in:\n{stdout}");
     }
@@ -132,9 +140,17 @@ fn the_rsi015_demo_replay_runs_end_to_end() {
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
     assert!(last.contains("schedulings=4"), "unexpected scheduling count: {last}");
+    assert!(last.contains("cases=2"), "the replay must also run every real pending case: {last}");
     assert!(last.contains("all_ok=true"), "demo checks must pass: {last}");
     assert!(stdout.contains("ok - s1 deferred=cand_rsi015_a_doc_fix started=cand_rsi015_b_explore"), "{stdout}");
     assert!(stdout.contains("ok - s3 started=cand_rsi015_a_doc_fix via=re_review"), "{stdout}");
+    // The real pending cases: the product's own four-way answer is `pilot` for both, and the
+    // policy reserves nothing because the owner still holds the authorization. `rsi-005-three-rounds`
+    // is the spend roadmap #14 names for #90 (issue #22); `rsi-002-round-2` is issue #20's.
+    for case in ["rsi-005-three-rounds", "rsi-002-round-2"] {
+        let line = format!("rsi015-case-ok case={case} timing=pilot policy=authorization_required reserved=0");
+        assert!(stdout.contains(&line), "the replay must decide {case}:\n{stdout}");
+    }
     // The results the replay just produced in the scratch directory are the shipped ones.
     assert!(
         stdout.contains("ok - regenerated results match the shipped experiments/rsi-015/results"),

@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "core-change-owes-its-call-chain",
+  "start_sha": "1ac20a132da17d0502d5107e1f098d90d9a6fb1c",
+  "task": {
+    "title": "A change on a request path closes without anybody seeing its call chain",
+    "description": "A project can name the paths whose dependencies are the human's to decide. A task that changes code under one of them can be closed with nothing said about what the request path now calls: no hop table, nothing about the hops that do not fit the time limit, nothing about layers that retry on top of each other. Make such a change owe its call chain: when a task has changed code under a path the project calls core, its Definition of Done holds an item for the chain, the task does not close while that item is owed, and a command draws the table from what the handoff records — saying there is none rather than drawing an empty one. A task that changed nothing there owes nothing."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; `harness dod check --json` prints the items by id."
+  }
+}

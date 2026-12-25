@@ -90,8 +90,9 @@ The code lists 25 entries, one of them for any tool that reads `AGENTS.md`:
 1. The script and live runs for Codex and ZCode, then Qoder and MiniMax Code under `harness drive` (#196).
 2. The chat approval recorded in a real Codex desktop session, both as a typed message and as a button (#108).
 3. A handoff to a second agent in a separate directory, where an old pass does not count (#128).
-4. Run the read server's own test in CI. It is not in any job today ([#273](https://github.com/Danceiny/harness/issues/273)). It fits with the script
-   of #196.
+
+The read server's own test and the Codex plugin install check now run in CI with pinned versions
+(#273); the server still reads and appends a note only and is not a gate.
 
 ## Evaluation
 
@@ -121,6 +122,15 @@ On 2026-12-24 at `0491cb0`, on Linux:
 - 73 unit tests (`integrations`, `adapter_wire`) and the integration tests `eco_01`, `eco_02` and `codex_install` passed;
 - the read server's test passed: two sessions of the official MCP client against the built binary;
 - the 11 tests of the Codex approval form passed, in a copy with its packages installed.
+
+On 2026-12-25, on macOS arm64 with Python 3.12.15 against a built harness 0.2.9 (#273):
+
+- `test_mcp.py` passed with `mcp` 1.21.1, 1.21.2, 1.22.0, 1.23.3, 1.24.0, 1.25.0, 1.26.0, 1.27.2,
+  1.28.1, 1.29.0, 1.29.1 and 1.30.0, each in a fresh virtual environment; 1.20.0, 1.21.0, 2.0.0 and
+  2.4.1 fail (the range is `>=1.21.1,<2`), and `test_mcp.py` now refuses them with a clear message;
+- `test_mcp_version.py` passed on Python 3.9.6 and 3.12.15 (standard library only);
+- `test_install.py` passed with `@openai/codex@0.177.4` and with the local `codex-cli 0.160.0`;
+- the new CI jobs `mcp` and `codex-plugin` run on Linux and were not executed locally (no Docker).
 
 Past results: [ECO-01](../../experiments/eco-01/README.md), 2026-12-22, ran one real task on two pinned Claude Code versions. The
 hooks fired and the refusals were shown by calling the installed hook commands. [ECO-02](../../experiments/eco-02/README.md)

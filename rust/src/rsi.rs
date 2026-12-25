@@ -1293,6 +1293,9 @@ pub fn make_sample(dir: &Path) -> Result<SampleReport> {
     })
 }
 
+/// What `harness rsi adopt --json` prints.
+pub const ADOPT_SCHEMA: &str = "harness.rsi.adopt/v1";
+
 /// What happened when preparing adoption of a validated candidate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdoptReport {
@@ -1300,6 +1303,9 @@ pub struct AdoptReport {
     pub steps: Vec<String>,
     /// True when something still needs a human owner-decision.
     pub needs_owner: bool,
+    /// The independent accept this adoption rests on, for a source candidate: who verified, what
+    /// the recomputed measurement was, and what kind of store held it up.
+    pub accepted: Option<crate::rsi_reverify::Accepted>,
 }
 
 /// Prepare adoption after validation and optional economics gates.
@@ -1319,7 +1325,7 @@ pub fn adopt(
         );
     }
     validate_submission(candidate)?;
-    adopt_validated(project, candidate, None, baseline, None)
+    adopt_validated(project, candidate, None, baseline, None, &StoreGate::default())
 }
 
 /// Adopt a candidate that `check_any` already validated: for a v1 source candidate the
@@ -1328,12 +1334,14 @@ pub fn adopt(
 ///
 /// A v1 source candidate also needs an independent reverification report that accepts exactly
 /// this binding (`reverify`, default `<dir>/reverify/report.json`); see
-/// [`crate::rsi_reverify::accepted_report`].
+/// [`crate::rsi_reverify::accepted_report`]. `gate` says where the evidence behind that report is
+/// read from and what kind of store the verdict must rest on ([`StoreGate`]).
 pub fn adopt_checked(
     project: &Project,
     checked: &Checked,
     baseline: Option<&Path>,
     reverify: Option<&Path>,
+    gate: &StoreGate,
 ) -> Result<AdoptReport> {
     let candidate = checked.candidate();
     if candidate.schema == SCHEMA_V1 {
@@ -1341,7 +1349,22 @@ pub fn adopt_checked(
     } else {
         validate_submission(candidate)?;
     }
-    adopt_validated(project, candidate, checked.source(), baseline, reverify)
+    adopt_validated(project, candidate, checked.source(), baseline, reverify, gate)
+}
+
+/// Where the adoption gate reads the evidence behind a reverification report, and what kind of
+/// store it insists on.
+///
+/// The default is today's gate: the verifier's own home on this machine, found through the
+/// roster, whether or not this process can write it. `require_independent` turns the bar into a
+/// refusal — a verdict is adopted only when the store behind it refused this process a write.
+#[derive(Debug, Clone, Default)]
+pub struct StoreGate<'a> {
+    /// An engineer home handed to the gate in place of the roster's: a store a build published,
+    /// or a second home kept read-only.
+    pub store: Option<&'a Path>,
+    /// Refuse a verdict whose store this process could write.
+    pub require_independent: bool,
 }
 
 fn adopt_validated(
@@ -1350,6 +1373,7 @@ fn adopt_validated(
     source: Option<&SourceReport>,
     baseline: Option<&Path>,
     reverify: Option<&Path>,
+    gate: &StoreGate,
 ) -> Result<AdoptReport> {
     // A source candidate reaches an owner decision only behind an independent verifier's accept.
     // This runs before anything is filed or logged: a missing, stale or rejecting report stops
@@ -1360,14 +1384,32 @@ fn adopt_validated(
                 Some(path) => path.to_path_buf(),
                 None => report.manifest_dir.join(crate::rsi_reverify::DEFAULT_REPORT_PATH),
             };
-            Some(crate::rsi_reverify::accepted_report(
+            let accepted = crate::rsi_reverify::accepted_report(
                 &path,
                 &candidate.id,
                 candidate.host.trim(),
                 &report.base_sha,
                 &report.candidate_sha,
                 &report.diff_sha256,
-            )?)
+                gate.store,
+            )?;
+            // The store the records sit in is measured, never asserted. Refusing a writable one
+            // is opt-in: on one machine every store is writable, so the default would refuse
+            // every verdict harness can produce by itself.
+            if gate.require_independent && accepted.backing.store.writable {
+                bail!(
+                    "adoption of {} was asked for an independent evidence store, and {} is one \
+                     this process can write: it created {} while reading the records behind {}. A \
+                     verdict whose store the proposing side can write is a bar, not a trust \
+                     anchor — publish the verification's store from somewhere this side cannot \
+                     write (a build's artifact, a home kept read-only) and pass it with --store",
+                    candidate.id,
+                    accepted.backing.store.home,
+                    accepted.backing.store.opening,
+                    accepted.path
+                );
+            }
+            Some(accepted)
         }
         None => None,
     };
@@ -1461,6 +1503,7 @@ fn adopt_validated(
                     accepted.backing.repeats,
                     accepted.backing.mean_delta,
                 ));
+                steps.push(accepted.backing.store.line());
             }
             steps.push(format!(
                 "PR draft: run `harness rsi pr <dir>`; changed files: {}",
@@ -1580,12 +1623,25 @@ fn adopt_validated(
             "backing_points",
             Value::Number((accepted.backing.points as u64).into()),
         ));
+        fields.push((
+            "store_kind",
+            Value::String(accepted.backing.store.kind().to_string()),
+        ));
+        fields.push((
+            "store_found",
+            Value::String(accepted.backing.store.found.clone()),
+        ));
+        fields.push((
+            "store_writable",
+            Value::Bool(accepted.backing.store.writable),
+        ));
     }
     crate::journal::log("rsi.adopt", Some(project), fields);
     Ok(AdoptReport {
         candidate_id: candidate.id.clone(),
         steps,
         needs_owner,
+        accepted,
     })
 }
 
@@ -2199,7 +2255,7 @@ mod tests {
             .lines()
             .filter(|line| line.starts_with("worktree "))
             .count();
-        let report = adopt_checked(&project, &checked, None, None).unwrap();
+        let report = adopt_checked(&project, &checked, None, None, &StoreGate::default()).unwrap();
         assert!(report.needs_owner, "{report:?}");
         let joined = report.steps.join("\n");
         assert!(
@@ -2245,6 +2301,52 @@ mod tests {
         assert_eq!(records.last().unwrap()["backing_points"], 2);
     }
 
+    /// What kind of store held the verdict up is said out loud, and `--require-independent-store`
+    /// turns the bar into a refusal. Both engineers live in one scratch machine home here — which
+    /// is the ordinary case, and the case the gate has to name rather than paper over.
+    #[test]
+    fn adopt_says_what_kind_of_store_backed_the_verdict_and_can_insist_on_one_it_cannot_write() {
+        let mut world = SourceWorld::new("rsi-src-adopt-store-");
+        let project = Project::new(&world.root);
+        let task_id = world.focus_task();
+        let backed = world.backed_report();
+        world.write_reverify(&backed);
+        let checked = world.check(&world.manifest()).unwrap();
+
+        // By default the verdict is adopted and the store it rests on is named.
+        let report = adopt_checked(&project, &checked, None, None, &StoreGate::default()).unwrap();
+        let joined = report.steps.join("\n");
+        assert!(joined.contains("evidence store: writable"), "{joined}");
+        assert!(joined.contains("a bar, not a trust anchor"), "{joined}");
+        let accepted = report.accepted.as_ref().expect("the accept this rests on");
+        assert_eq!(accepted.backing.store.kind(), "writable");
+        assert_eq!(accepted.backing.store.found, "roster");
+        let records = crate::journal::tail(20, &["rsi.adopt"], "");
+        assert_eq!(records.last().unwrap()["store_kind"], "writable");
+        assert_eq!(records.last().unwrap()["store_writable"], true);
+        assert_eq!(crate::asks::load(&task_id).unwrap().len(), 1);
+
+        // Asked for a store this side cannot write, the same verdict is refused — the records are
+        // real, and this process could have made every one of them.
+        let error = adopt_checked(
+            &project,
+            &checked,
+            None,
+            None,
+            &StoreGate { store: None, require_independent: true },
+        )
+        .expect_err("a writable store must not satisfy --require-independent-store")
+        .message;
+        assert!(error.contains("asked for an independent evidence store"), "{error}");
+        assert!(error.contains("a bar, not a trust anchor"), "{error}");
+        assert!(error.contains("--store"), "{error}");
+        assert_eq!(
+            crate::asks::load(&task_id).unwrap().len(),
+            1,
+            "the refusal files nothing of its own"
+        );
+    }
+
     /// The adoption gate: a source candidate reaches an owner decision only behind an
     /// independent verifier's accept, bound to the same base/candidate SHAs and diff hash.
     #[test]
@@ -2253,7 +2355,7 @@ mod tests {
         let project = Project::new(&world.root);
         let task_id = world.focus_task();
         let checked = world.check(&world.manifest()).unwrap();
-        let error = adopt_checked(&project, &checked, None, None)
+        let error = adopt_checked(&project, &checked, None, None, &StoreGate::default())
             .expect_err("adoption without a reverification report must be refused")
             .message;
         assert!(error.contains("needs an independent reverification report"), "{error}");
@@ -2262,7 +2364,7 @@ mod tests {
         assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
         // A path that was given but does not exist is named too.
         let elsewhere = world.manifest_dir.join("elsewhere.json");
-        let error = adopt_checked(&project, &checked, None, Some(&elsewhere))
+        let error = adopt_checked(&project, &checked, None, Some(&elsewhere), &StoreGate::default())
             .expect_err("a missing report must be refused")
             .message;
         assert!(error.contains("elsewhere.json"), "{error}");
@@ -2278,7 +2380,7 @@ mod tests {
         world.commit_more("src/app.txt", "hello world again\n");
         let path = world.write_reverify(&stale);
         let checked = world.check(&world.manifest()).unwrap();
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report bound to another candidate_sha must be refused")
             .message;
         assert!(error.contains("was not produced for this candidate"), "{error}");
@@ -2289,7 +2391,7 @@ mod tests {
         let mut tampered = world.reverify_report();
         tampered["diff_sha256"] = json!("f".repeat(64));
         let path = world.write_reverify(&tampered);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report bound to another diff must be refused")
             .message;
         assert!(error.contains("diff_sha256"), "{error}");
@@ -2298,7 +2400,7 @@ mod tests {
         let mut other = world.reverify_report();
         other["candidate"] = json!("cand_other");
         let path = world.write_reverify(&other);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report about another candidate must be refused")
             .message;
         assert!(error.contains("cand_other"), "{error}");
@@ -2321,7 +2423,7 @@ mod tests {
             "evidence": ["E-20261224-cccccc"]
         });
         let path = world.write_reverify(&rejected);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a reject report must block adoption")
             .message;
         assert!(error.contains("says reject"), "{error}");
@@ -2335,7 +2437,7 @@ mod tests {
             "evidence": []
         });
         let path = world.write_reverify(&thin);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("an insufficient-evidence report must block adoption")
             .message;
         assert!(error.contains("says insufficient-evidence"), "{error}");
@@ -2352,7 +2454,7 @@ mod tests {
         let mut own = world.reverify_report();
         own["parties"] = json!({"author": "gear", "verifier": "Gear"});
         let path = world.write_reverify(&own);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("the author may not verify its own candidate")
             .message;
         assert!(error.contains("produced by the candidate's own author"), "{error}");
@@ -2361,7 +2463,7 @@ mod tests {
         let mut foreign = world.reverify_report();
         foreign["parties"] = json!({"author": "sage", "verifier": "owl"});
         let path = world.write_reverify(&foreign);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report about another author's candidate must be refused")
             .message;
         assert!(error.contains("\"sage\""), "{error}");
@@ -2370,7 +2472,7 @@ mod tests {
         let mut nameless = world.reverify_report();
         nameless["parties"] = json!({"author": "gear", "verifier": ""});
         let path = world.write_reverify(&nameless);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report with no verifier must be refused")
             .message;
         assert!(error.contains("names no verifier"), "{error}");
@@ -2389,7 +2491,7 @@ mod tests {
         // 0. A verifier who is nobody on this machine: there is no store to read the verdict
         //    against, and the refusal says so rather than letting the claim through.
         let path = world.write_reverify(&world.reverify_report());
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a verifier with no home on this machine must be refused")
             .message;
         assert!(error.contains("no engineer on this machine answers to"), "{error}");
@@ -2401,7 +2503,7 @@ mod tests {
         object.remove("pairs");
         object.remove("coverage");
         let path = world.write_reverify(&handwritten);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report nobody ran must be refused")
             .message;
         assert!(error.contains("names no holdout coverage"), "{error}");
@@ -2412,7 +2514,7 @@ mod tests {
         let mut hollow = world.backed_report();
         hollow["pairs"] = json!([]);
         let path = world.write_reverify(&hollow);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report with no pairs must be refused")
             .message;
         assert!(error.contains("records 0"), "{error}");
@@ -2429,7 +2531,7 @@ mod tests {
         }
         invented["verdict"]["evidence"] = json!(["E-20261224-000000"]);
         let path = world.write_reverify(&invented);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("invented evidence ids must be refused")
             .message;
         assert!(error.contains("does not hold it up"), "{error}");
@@ -2439,7 +2541,7 @@ mod tests {
         let mut citeless = world.backed_report();
         citeless["pairs"][0]["base"][0]["evidence"] = json!("");
         let path = world.write_reverify(&citeless);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a point with no evidence must be refused")
             .message;
         assert!(error.contains("cites no evidence for c1 on base (repeat 1)"), "{error}");
@@ -2464,7 +2566,7 @@ mod tests {
             }
         }
         let path = world.write_reverify(&partial);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a fold the report only partly measured must be refused")
             .message;
         assert!(error.contains("is not covered by this report"), "{error}");
@@ -2481,7 +2583,7 @@ mod tests {
             }
         }
         let path = world.write_reverify(&shrunk);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a shrunken fold may not keep the full claim")
             .message;
         assert!(error.contains("its own recorded runs add up to"), "{error}");
@@ -2523,7 +2625,7 @@ mod tests {
         copied["candidate_sha"] = json!(world.candidate);
         copied["diff_sha256"] = json!(world.diff);
         let path = world.write_reverify(&copied);
-        let error = adopt_checked(&project, &checked, None, Some(&path))
+        let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report lifted from another candidate must be refused")
             .message;
         assert!(error.contains("does not hold it up"), "{error}");

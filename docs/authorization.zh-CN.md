@@ -350,6 +350,8 @@ command = 'hooks\.slack\.com/services/T000/B000/'
 
 一行触发的所有规则都会计入——你的、项目的和内置的。豁免是唯一能移除一条规则的东西（红线除外），而且只有你能写：仓库在 `.harness/project.toml` 的 `[[auth.rule]]` 下添加绊线，项目规则只能 ask 或 deny。
 
+现成的场景规则包（SaaS、国内云、客户现场和硬件，每条规则带应询问/应放行样例，`init`/`doctor` 按仓库文件推荐，不可恢复的硬件动作按红线处理）见[场景规则包](auth-packs.zh-CN.md)：`harness auth packs list`、`harness auth packs show <name>` 和 `harness auth packs apply <name>`（不会自动启用）。
+
 `harness auth check -- <command>` 显示一条命令会被如何分类而不提交任何东西——把整条命令行作为单个带引号的参数传入以测试 `&&`、管道和重定向。当策略文件无法加载或包含不得不忽略的内容时，`harness doctor` 会失败。
 
 ## 项目契约

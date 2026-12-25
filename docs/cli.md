@@ -80,8 +80,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task depth` | Verify one task `light`, `full` or `deep`, whatever the project's risk levels say; `auto` goes back. Verifying less needs the human's message: `--from M-n` |
 | `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
-| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
-| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content |
+| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Lists every file it will carry with its size first; refuses on common sensitive content and names where it is, never the value; a person allows each finding by id with `--allow-sensitive S-…` (recorded in the bundle). Raw logs are **not** carried unless `--with-logs` is given: each record still carries its command, exit code, commit and the log's SHA-256 and size. Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
+| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content. A record whose log the bundle did not carry is written as omitted, not verified: `harness evidence show` says `raw output not carried` |
 | `harness dod list` | What done means for the task |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
@@ -112,7 +112,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` also asks whether what was verified may go to main, as a [LayerFS Commit](integrations.md#check-before-a-publish) or a [git push](authorization.md#a-push-to-a-protected-branch), and prints the command. The gate takes a place slot |
+| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `[[gates.input]]` and dirty submodules extend the cache key; a second process with the same key joins in flight; `live = true` parts always run. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` also asks whether what was verified may go to main, as a [LayerFS Commit](integrations.md#check-before-a-publish) or a [git push](authorization.md#a-push-to-a-protected-branch), and prints the command. The gate takes a place slot |
 | `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
@@ -130,6 +130,17 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
 | `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
 | `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
+| `harness testbed list` | The providers of verifiable environments this project and this engineer can use → [H8](requirements/H8-verifiable-environments.md) |
+| `harness testbed discover` | The instances a provider offers |
+| `harness testbed identify` | What a provider reads of an instance, with versions (`--key`, `--instance`) |
+| `harness testbed conform` | Run the conformance kit against a provider and print the level it reaches, L0 to L4 |
+| `harness testbed ledger` | What the task holds claimed and has not undone; it cannot close until both are empty |
+| `harness testbed claim` | Claim a single-use resource in its own system, with a fencing token (asks first) |
+| `harness testbed unclaim` | Give a claim back |
+| `harness testbed act` | Drive a business scenario through a provider (asks first); each effect it reports holds the task |
+| `harness testbed compensate` | Undo one effect through its provider (asks first) |
+| `harness testbed schema` | Print a JSON Schema of the provider protocol: `request`, `response` or `manifest` → [protocol](testbed-protocol.md) |
+| `harness testbed serve` | Be a built-in bridge as a provider, for a manifest's `command`: `harness testbed serve k8s-lane --baseline staging` reads lanes with `kubectl` (`--context`, `--kubectl`), or a cluster snapshot file with `--cluster` |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 
@@ -261,6 +272,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |
+| `harness resource costs` | Learned p95 cost per cached check and the executions avoided by cache hits and in-flight joins in this checkout (`--json`); see [host resources](host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs) |
 
 ## Bridges
 
@@ -306,6 +318,7 @@ harness done --summary "Export endpoint is limited to 60 requests a minute per a
 
 ```sh
 harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task export T-payments-20260301-add-retry --out retry.task.json --with-logs   # carry raw output too
 harness task import retry.task.json                 # into this engineer's home, root re-pointed here
 harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
 ```
@@ -318,6 +331,32 @@ the engineer's identity and policy. Import validates the whole bundle before wri
 a tampered digest, a missing required file, an unknown schema, an existing task id, or an evidence id
 that already exists with different content; a second import of the same bundle reports the task
 exists and changes nothing.
+
+**What leaves, and what the check finds.** Before writing, `harness task export` lists every file the
+bundle would carry with its size and whether it travels. Raw logs (`output.log`) are **not** carried
+unless `--with-logs` is given: each evidence record still carries its command, exit code, commit and the
+log's SHA-256 and byte count (`log_sha256`, `log_size`, `log_included`), so the receiver can tell what ran
+and can compare a log later; a record imported without its log is marked omitted (`omitted` in
+`harness evidence show --json`, "raw output not carried"), is not treated as verified, and a check that
+needs an intact record refuses it until it is run again. `--allow-sensitive S-…` lets a person allow a
+finding by id; the allowance (engineer, channel, time, place) is written into the bundle's
+`sensitive_allowances`, and an agent session cannot make it.
+
+The check reads the task record, the handoff, the asks, every evidence record's `meta.json` as the
+bundle carries it (`label`, `command`, `under_test` and any other field) and every log (decoded base64
+runs included) for: a mainland China mobile number, an 18-digit mainland China resident ID with a
+plausible birth date, a PEM private key (`-----BEGIN … PRIVATE KEY-----`), keys with a known prefix
+(`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JSON Web Token), and a high-entropy token
+(32+ characters of letters, digits and `+ / = _ -`, mixed case with a digit, not hex, not a path, 4.5
+bits of entropy per character under 40 characters and 4.2 from 40 up). A hit refuses the export (exit 1)
+and names the kind, the place and a finding id, never the value.
+
+What the check does **not** find, and the reader should not assume it does: names, addresses and e-mail
+addresses; bank card numbers; phone numbers, national IDs and other identifiers outside mainland China;
+legacy 15-digit Chinese ID numbers; passwords and secrets that match no shape (a password in a sentence,
+a key split across lines); encrypted or compressed data; images and other binary artifacts; anything the
+bundle does not carry (leases, inbox, memory, the journal, artifacts, other tasks). A clean export means
+only that none of the listed shapes was seen.
 
 **Something that cannot be undone**
 

@@ -222,6 +222,19 @@ timeout_minutes = 30
 interrogate_layers = []      # optional high-bar layers (e.g. ["system", "cross_org", "platform"] or ["2-2", "3-1", "3-2"]) requiring `harness interrogate`
 require_block_recommendation = false  # require `--recommend` on `harness task block` so escalations carry options/defaults
 
+# Extra inputs of the verification cache key (#105): a changed input forces the check to run again.
+[[gates.input]]
+kind = "toolchain"           # "toolchain" or "command": run `value` in the repo root, hash exit code + stdout
+value = "rustc --version"
+
+[[gates.input]]
+kind = "file"                # hash the file's content; missing is its own state, not empty
+value = "Cargo.lock"
+
+[[gates.input]]
+kind = "env"                 # hash an env var's value (unset is its own state); secret-looking names are ignored
+value = "RUSTFLAGS"
+
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
@@ -277,6 +290,34 @@ text = "Hardware-in-the-loop tests pass on board revision B"
 run = "make hil"
 on = { hw = "B" }                                     # what the run must be about
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value is read: never stated
+
+# A check on a verifiable environment (H8): constraints per fact, read by `read` commands and a provider.
+[[dod.item]]
+id = "book-with-addon"
+text = "A rate with the add-on can be booked on the supplier sandbox"
+run = "sh e2e/book_with_addon.sh"
+provider = "lane"                                     # .harness/providers/lane.toml reads what `read` does not
+read = { "data.rows" = "sh e2e/count_rates.sh" }
+[dod.item.env]
+"code.*" = { bound = "task" }                         # every service runs this task's commit
+"route.lane" = { isolate = "task" }                   # a lane of the task's own, shared with nobody
+"data.rows" = { at_least = 1, fresh_days = 1 }
+"ext.supplier" = { equals = "sandbox" }
+"client.app" = { one_of = ["oldest-supported", "latest"] }   # one run per cell: $HARNESS_TESTBED_CLIENT_APP
+"observe.order" = { within_s = 300, until = "addon present" }
+# A check that must never be cached: it talks to the network, needs secrets or changed API endpoints, or has side effects.
+[[dod.item]]
+id = "smoke"
+text = "Staging smoke test passes"
+run = "make smoke"
+live = true                       # never cached, never remembered, never joined in flight: always runs
+
+# Parts of the verification gate that cache per part while the files they read stay the same.
+[[gates.part]]
+id = "docs"
+run = "make docs-check"
+reads = ["docs/**"]
+# live = true                     # a live part always runs; non-live parts still cache per part
 
 # What is due although nobody asks: `harness upkeep` lists it and never runs it (see docs/fundamentals.md).
 [[upkeep]]
@@ -426,6 +467,32 @@ first. → [Priority ladder and severity](concepts.md#task)
 again) and a `run` (commands), one or a list each. A level missing either is not declared. `[risk.high]` can take a
 `level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
+
+### The k8s lane bridge
+
+A lane is a namespace labelled `harness.dev/lane=<name>`, owned by the task in `harness.dev/task=<task id>`. A
+service is a Deployment: its repository is `harness.dev/repo` (else its name), its commit the pod template's
+`harness.dev/commit` (else its image tag). Declare it once:
+
+```toml
+# .harness/providers/lane.toml
+name = "lane"
+command = "harness testbed serve k8s-lane --baseline staging --context staging"
+dimensions = ["code", "route"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`identify` reads what a request from the task's lane reaches: the lane's Deployment, else the baseline's, marked
+`(baseline staging)`, and `(rolling out: …)` while a rollout is not complete. `bound = "task"` binds only the
+repositories the task changed, an abbreviated commit of seven or more digits counting as the commit; uncommitted
+changes are never deployed, so they never match. Every write is a JSON Patch whose first operation tests the
+object's `resourceVersion`: the API server is the arbiter, and of two writers on any machines one gets `conflict`.
 
 ### The contract is accepted, not just read
 

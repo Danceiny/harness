@@ -1093,6 +1093,64 @@ fn shlex_split(text: &str) -> Vec<String> {
     words
 }
 
+/// `harness auth packs list|show|apply`: scenario rule packs (issue #233). Listing and showing
+/// write nothing; applying is the human's decision and only tightens `.harness/project.toml`.
+pub fn cmd_auth_packs(args: &Args) -> Result<i32> {
+    let action = args.positionals.first().cloned().unwrap_or_else(|| "list".to_string());
+    match action.as_str() {
+        "list" | "" => {
+            let project = maybe_project();
+            let root = project.as_ref().map(|project| project.root.clone());
+            let suggestions = root.as_deref().map(crate::packs::recommend).unwrap_or_default();
+            say("Rule packs (readable TOML of [[auth.rule]]; nothing is enabled until you run `harness auth packs apply <name>` yourself in your own terminal):");
+            for pack in crate::packs::all() {
+                let red = pack.rules.iter().filter(|rule| rule.level == auth::RED).count();
+                say(&format!(
+                    "  {:<9} {} rule(s), {} red line(s) — {}",
+                    pack.name,
+                    pack.rules.len(),
+                    red,
+                    pack.title
+                ));
+                if let Some(found) = suggestions.iter().find(|found| found.pack == pack.name) {
+                    say(&format!("            {}", found.line()));
+                }
+            }
+            say("");
+            say("  `harness auth packs show <name>` prints the rules; `harness auth packs apply <name>` adds them (human only).");
+            Ok(EXIT_OK)
+        }
+        "show" => {
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let Some(text) = crate::packs::render(&name) else {
+                bail!(
+                    "no rule pack named {} (have: {})",
+                    if name.is_empty() { "''" } else { name.as_str() },
+                    crate::packs::PACKS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+                );
+            };
+            say(&text.trim_end().to_string());
+            Ok(EXIT_OK)
+        }
+        "apply" => {
+            crate::commands::human("Adding rule pack rules to .harness/project.toml")?;
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let project = crate::commands::maybe_project().ok_or_else(|| {
+                crate::util::HarnessError::new(
+                    "not inside an adopted repository: cd into one and run `harness init` first",
+                )
+            })?;
+            let (added, message) = crate::packs::apply(&project, &name)?;
+            say(&message);
+            if !added.is_empty() {
+                say("Next: review .harness/project.toml and commit it; `harness auth check -- <command>` shows what now asks.");
+            }
+            Ok(EXIT_OK)
+        }
+        other => bail!("unknown action '{other}' (use list, show <name> or apply <name>)"),
+    }
+}
+
 pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
     let mut code = 0;
     if args.flag("edit") {
@@ -1478,6 +1536,15 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
             Standing::Verified(seal) => integrity["seal"] = json!(seal),
             Standing::Altered(wrong) => integrity["problems"] = json!(wrong),
             Standing::Unverified => {}
+            Standing::Omitted => {
+                if let Some(omitted) = &meta.log_omitted {
+                    integrity["log_omitted"] = json!({
+                        "sha256": omitted.sha256,
+                        "size": omitted.size,
+                        "reason": omitted.reason,
+                    });
+                }
+            }
         }
         say_json(
             snapshot::EVIDENCE,
@@ -1518,6 +1585,41 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     for (key, got) in &meta.under_test {
         say(&format!("on: {}", got.describe(key)));
     }
+    if let Some(record) = &meta.testbed {
+        say(&format!("environment: {}", record.spec));
+        if !record.provider.is_empty() {
+            let instance = if record.instance.is_empty() { String::new() } else { format!(", instance {}", record.instance) };
+            say(&format!("provider: {}{instance}", record.provider));
+        }
+        for (key, value) in &record.cell {
+            say(&format!("cell: {key}={value}"));
+        }
+        for (key, fact) in &record.fingerprint {
+            if !fact.version.is_empty() {
+                say(&format!("version: {key} at {}", fact.version));
+            }
+        }
+        if let Some(validation) = &record.validation {
+            if validation.holds() {
+                say("validated: nothing it read changed during the run");
+            }
+            for drift in &validation.drifted {
+                say(&format!("changed during the run: {} {} → {}", drift.key, drift.before, drift.after));
+            }
+            if !validation.unversioned.is_empty() {
+                say(&format!("no version, compared by value: {}", validation.unversioned.join(", ")));
+            }
+        }
+        for window in &record.windows {
+            let verdict = if window.satisfied { "seen" } else if window.timed_out { "not yet" } else { "failed" };
+            say(&format!(
+                "window: {} within {}s — {verdict}, {} samples",
+                window.until,
+                window.within_s,
+                window.samples.len()
+            ));
+        }
+    }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
     }
@@ -1525,6 +1627,15 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     match &standing {
         Standing::Verified(seal) => say(&format!("unchanged since it was recorded; seal: {seal}")),
         Standing::Unverified => say("not verified: recorded before harness kept digests"),
+        Standing::Omitted => match &meta.log_omitted {
+            Some(omitted) => say(&format!(
+                "raw output not carried ({}): log sha256 {} ({} byte(s)) — omitted, not verified",
+                if omitted.reason.is_empty() { "bundle exported without logs" } else { &omitted.reason },
+                omitted.sha256,
+                omitted.size
+            )),
+            None => say("raw output not carried: omitted, not verified"),
+        },
         Standing::Altered(_) => {}
     }
     let directory = meta
@@ -1534,6 +1645,10 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     say(&format!("kept in: {}", directory));
     let log = Path::new(&directory).join("output.log");
     say("");
+    if matches!(standing, Standing::Omitted) || !log.is_file() && meta.log_omitted.is_some() {
+        say("(the raw output is not carried with this record; only its SHA-256 and size are)");
+        return Ok(code);
+    }
     if args.flag("log") {
         match std::fs::read_to_string(&log) {
             Ok(text) => say(text.trim_end_matches('\n')),
@@ -1628,7 +1743,7 @@ fn asks_at_the_keyboard() -> bool {
 }
 
 /// One requirement of an operation. `None`: the human said yes, go on; else the exit code to stop with.
-fn ask_for_operation(
+pub(crate) fn ask_for_operation(
     project: &Project,
     scenario: &str,
     scope: &str,
@@ -2145,13 +2260,24 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH]");
+        bail!(
+            "usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH] \
+             [--store DIR] [--require-independent-store] [--json]"
+        );
     }
     let project = project()?;
     let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
     let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
     let reverify = args.given("reverify").filter(|path| !path.is_empty()).map(Path::new);
-    let report = rsi::adopt_checked(&project, &checked, baseline, reverify)?;
+    let gate = rsi::StoreGate {
+        store: args.given("store").filter(|path| !path.is_empty()).map(Path::new),
+        require_independent: args.flag("require_independent_store"),
+    };
+    let report = rsi::adopt_checked(&project, &checked, baseline, reverify, &gate)?;
+    if args.flag("json") {
+        say(&auth::python_json(&adopt_json(&report), false, false, Some(2)));
+        return Ok(if report.needs_owner { EXIT_NOT_DONE } else { EXIT_OK });
+    }
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
         say(&format!("  · {step}"));
@@ -2165,6 +2291,56 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
         return Ok(EXIT_NOT_DONE);
     }
     Ok(EXIT_OK)
+}
+
+/// What `harness rsi adopt --json` prints: the steps, and — for a source candidate — the accept
+/// it rests on, down to the kind of store that held the measurement up.
+fn adopt_json(report: &rsi::AdoptReport) -> Value {
+    let mut out = serde_json::Map::new();
+    out.insert("schema".to_string(), Value::String(rsi::ADOPT_SCHEMA.to_string()));
+    out.insert("candidate".to_string(), Value::String(report.candidate_id.clone()));
+    out.insert("needs_owner".to_string(), Value::Bool(report.needs_owner));
+    out.insert(
+        "steps".to_string(),
+        Value::Array(report.steps.iter().cloned().map(Value::String).collect()),
+    );
+    if let Some(accepted) = report.accepted.as_ref() {
+        let store = &accepted.backing.store;
+        out.insert(
+            "reverify".to_string(),
+            json!({
+                "report": accepted.path,
+                "verifier": accepted.verifier,
+                "author": accepted.author,
+                "fold": accepted.fold,
+                "repeats": accepted.repeats,
+                "min_gain": accepted.min_gain,
+                "mean_delta": accepted.mean_delta,
+                "rollback_restored": accepted.rollback_restored,
+                "evidence": accepted.evidence,
+            }),
+        );
+        out.insert(
+            "backing".to_string(),
+            json!({
+                "home": accepted.backing.home,
+                "records": accepted.backing.records,
+                "points": accepted.backing.points,
+                "repeats": accepted.backing.repeats,
+                "mean_delta": accepted.backing.mean_delta,
+                "store": {
+                    "kind": store.kind(),
+                    "found": store.found,
+                    "writable": store.writable,
+                    "opening": store.opening,
+                    "refused": store.refused,
+                    "probed": store.probed,
+                    "owned_here": store.owned_here,
+                },
+            }),
+        );
+    }
+    Value::Object(out)
 }
 
 pub fn cmd_rsi_sample(args: &Args) -> Result<i32> {
@@ -3508,6 +3684,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth channel" => cmd_auth_channel,
         "auth policy" => cmd_auth_policy,
         "auth check" => cmd_auth_check,
+        "auth packs" => cmd_auth_packs,
         "verify" => cmd_verify,
         "prove" => cmd_prove,
         "evidence list" => cmd_evidence_list,
@@ -5398,6 +5575,73 @@ mod command_tests {
             .find(out)
             .map(|found| found.as_str().to_string())
             .expect("a receipt names its run")
+    }
+
+    /// The sandbox with the fake provider of the testbed fixtures as `.harness/providers/fake`, and
+    /// `items` added to the contract.
+    fn testbed_sandbox(tag: &str, items: &str) -> Sandbox {
+        let sandbox = Sandbox::new(tag);
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testbed");
+        let providers = sandbox.repo.join(".harness/providers");
+        fs::create_dir_all(&providers).unwrap();
+        for name in ["fake.toml", "fake-provider.sh"] {
+            fs::copy(fixtures.join(name), providers.join(name)).unwrap();
+        }
+        let mut contract = fs::read_to_string(sandbox.repo.join(".harness/project.toml")).unwrap();
+        contract.push_str(items);
+        fs::write(sandbox.repo.join(".harness/project.toml"), contract).unwrap();
+        sandbox
+    }
+
+    #[test]
+    fn a_provider_is_listed_identified_and_measured_against_the_protocol() {
+        let mut sandbox = testbed_sandbox("gates-testbed-cli-", "");
+        sandbox.ok("testbed list", &["testbed", "list"]).says("fake").says("route, code");
+        sandbox.ok("testbed discover", &["testbed", "discover", "fake"]).says("instance a").says("instance b");
+        sandbox
+            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "b", "--key", "route.lane"])
+            .says("route.lane=lane-b (version 1)");
+        sandbox.ok("testbed conform", &["testbed", "conform", "fake"]).says("L4 passed").says("fake reaches L4");
+        let task = sandbox.new_task("on the fake", &[]);
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        sandbox
+            .run("testbed identify", &["testbed", "identify", "nowhere"], &[])
+            .ends_with("no such provider", EXIT_ERROR)
+            .refuses_with("no provider `nowhere`");
+    }
+
+    #[test]
+    fn a_project_item_on_a_provider_is_checked_validated_by_version_and_observed() {
+        let items = "\n[[dod.item]]\nid = \"on-lane\"\ntext = \"Works in lane a\"\nrun = \"test -d .\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n\"observe.order\" = { within_s = 5, until = \"order seen\" }\n\
+                     \n[[dod.item]]\nid = \"moved\"\ntext = \"Nothing moves under it\"\n\
+                     run = \"echo 7 > .harness/providers/state/a.code.search.version\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"code.search\" = \"search-v1\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-item-", items);
+        let task = sandbox.new_task("in the lane", &[]);
+        let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+        let verdicts: Value = serde_json::from_str(&checked.out).unwrap_or(Value::Null);
+        let find = |id: &str| {
+            verdicts
+                .as_array()
+                .or_else(|| verdicts.get("results").and_then(Value::as_array))
+                .and_then(|items| items.iter().find(|item| item["id"] == id))
+                .cloned()
+                .unwrap_or_else(|| panic!("no {id} in {}", checked.out))
+        };
+        let on_lane = find("on-lane");
+        assert_eq!(on_lane["status"], "pass", "{on_lane}");
+        let evidence_id = on_lane["evidence"].as_str().unwrap().to_string();
+        sandbox
+            .ok("evidence show", &["evidence", "show", &evidence_id])
+            .says("environment: observe.order within 5s until order seen, route.lane=lane-a")
+            .says("provider: fake")
+            .says("version: route.lane at 1")
+            .says("validated: nothing it read changed during the run")
+            .says("window: order seen within 5s — seen");
+        let moved = find("moved");
+        assert_eq!(moved["status"], "fail", "{moved}");
+        assert!(moved["detail"].as_str().unwrap().contains("void: code.search search-v1@1 → search-v1@7"), "{moved}");
     }
 
     #[test]

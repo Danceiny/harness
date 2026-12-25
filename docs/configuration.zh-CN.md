@@ -219,6 +219,19 @@ timeout_minutes = 30
 interrogate_layers = []      # optional high-bar layers (e.g. ["system", "cross_org", "platform"] or ["2-2", "3-1", "3-2"]) requiring `harness interrogate`
 require_block_recommendation = false  # require `--recommend` on `harness task block` so escalations carry options/defaults
 
+# 验证缓存键的额外输入（#105）：任一输入变化就强制重新运行检查。
+[[gates.input]]
+kind = "toolchain"           # "toolchain" 或 "command"：在仓库根目录运行 value，对退出码和 stdout 取哈希
+value = "rustc --version"
+
+[[gates.input]]
+kind = "file"                # 对文件内容取哈希；缺失是独立状态，不是空
+value = "Cargo.lock"
+
+[[gates.input]]
+kind = "env"                 # 对环境变量值取哈希（未设置是独立状态）；像密钥的名字会被忽略
+value = "RUSTFLAGS"
+
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
@@ -274,6 +287,34 @@ text = "Hardware-in-the-loop tests pass on board revision B"
 run = "make hil"
 on = { hw = "B" }                                     # 这次运行必须测的是什么
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # 每个值怎么读出来：不能只是声明
+
+# 在可验证环境上的检查（H8）：按事实写约束，由 `read` 命令和提供方读出。
+[[dod.item]]
+id = "book-with-addon"
+text = "A rate with the add-on can be booked on the supplier sandbox"
+run = "sh e2e/book_with_addon.sh"
+provider = "lane"                                     # 由 .harness/providers/lane.toml 读出 `read` 没覆盖的值
+read = { "data.rows" = "sh e2e/count_rates.sh" }
+[dod.item.env]
+"code.*" = { bound = "task" }                         # 每个服务跑的都是本任务的提交
+"route.lane" = { isolate = "task" }                   # 本任务自己的泳道，不和任何人共享
+"data.rows" = { at_least = 1, fresh_days = 1 }
+"ext.supplier" = { equals = "sandbox" }
+"client.app" = { one_of = ["oldest-supported", "latest"] }   # 每格跑一次：$HARNESS_TESTBED_CLIENT_APP
+"observe.order" = { within_s = 300, until = "addon present" }
+# 绝不能缓存的检查：会访问网络、需要密钥或依赖会变化的接口，或者有副作用。
+[[dod.item]]
+id = "smoke"
+text = "Staging smoke test passes"
+run = "make smoke"
+live = true                       # 从不缓存、从不记忆、从不合并运行：每次都运行
+
+# 验证门禁的分片：所读文件不变时按片缓存。
+[[gates.part]]
+id = "docs"
+run = "make docs-check"
+reads = ["docs/**"]
+# live = true                     # 在线的片每次都运行；非在线的片仍按片缓存
 
 # 没人提也会到期的事：`harness upkeep` 会列出来，但从不执行（见 docs/fundamentals.zh-CN.md）。
 [[upkeep]]
@@ -380,6 +421,31 @@ rev = ""                     # tag or commit on the org-packs repo
 `[priority] ladder` 是项目给任务 `severity` 用的优先级阶梯，最高级在前。默认是 `["incident", "exposure", "gate", "hygiene"]`；项目也可以列出自己的等级（小写单词、不重复、至少一个）。`--severity` 必须是阶梯上的等级，并且除阶梯最后一级（默认 `hygiene`）之外，每一级都需要 `--severity-evidence "<事实>"`。`harness doctor` 打印当前生效的阶梯，会话简报打印阶梯与门禁冲突规则，`harness board` 先按等级排序。→ [优先级阶梯与 severity](concepts.zh-CN.md#任务)
 
 `[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。`[risk.high]` 还可以写 `level`，与 `run` 并用或代替它：要有一个不低于该测试级别、`when` 匹配这次改动的 `[[dod.item]]` 通过。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
+
+### k8s 泳道桥接器
+
+泳道是一个打了 `harness.dev/lane=<名字>` 标签的命名空间，归属任务记在 `harness.dev/task=<任务 id>`。服务是一个
+Deployment：它的仓库取 `harness.dev/repo`（没有就用名字），提交取 Pod 模板上的 `harness.dev/commit`（没有就用镜像
+标签）。声明一次即可：
+
+```toml
+# .harness/providers/lane.toml
+name = "lane"
+command = "harness testbed serve k8s-lane --baseline staging --context staging"
+dimensions = ["code", "route"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`identify` 读的是从任务泳道发出的请求实际打到哪里：泳道里有这个 Deployment 就是它，否则是基线的，并标上
+`(baseline staging)`；发布没完成时标上 `(rolling out: …)`。`bound = "task"` 只绑定任务改过的仓库，七位及以上的
+缩写提交也算同一个提交；未提交的改动永远不会被部署，所以永远对不上。每次写入都是一个 JSON Patch，第一步先测
+对象的 `resourceVersion`：由 API Server 裁决，不管两个写入方在哪台机器上，总有一方拿到 `conflict`。
 
 ### 契约是接受，不只是阅读
 

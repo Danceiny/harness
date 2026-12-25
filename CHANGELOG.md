@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **The RSI-000 record is held to itself (Refs #15).** Two tests read the Day 0 experiment's own directory: every
+
 - **A changelog line merged into a release's notes is caught (Refs #343).** v0.2.9 was dated and a branch open
 
 ### Added

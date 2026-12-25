@@ -36,6 +36,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
 | `playbooks/*.md` | The engineer's own playbooks, one page each |
+| `exchange.json`, `exchange/` | The repository shared with other machines, what is passed on through it and taken in; and its checkout |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
 | `leases.json` | What tasks started and have not yet given back |
 | `journal/` | An append-only log of what happened |
@@ -711,9 +712,34 @@ shared` counts how often it was opened, because a page nobody reads changes noth
 the copy up to date, and nothing of the receiver's is replaced. A page is at most 12,000 characters, and cannot take
 the name of one that ships.
 
-All three reach engineers on the same machine who do not work for another organization. Other machines are not
-covered: team knowledge goes into the [organization's repository](data-organization.md), and a check goes with
-the project. harness does not look for private details in the text, so read it before you say yes.
+None of them goes to an engineer who works for another organization. Knowledge that belongs to the team goes into the
+[organization's repository](data-organization.md), and a check goes with the project. harness does not look for private
+details in the text, so read it before you say yes.
+
+#### On another machine
+
+Engineers on different machines share a git repository, a private one for this alone. Each joins it once:
+
+```sh
+harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
+harness memory share staging-reset --to @bob --from M-13    # @ is an engineer on another machine; @all is everybody there
+harness exchange sync                                       # hand over and take in; bob's machine does the same
+harness exchange list                                       # who is there, and when each last synced
+harness exchange leave
+```
+
+- **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
+  `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
+- **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
+- **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
+  after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
+- **Whoever can push to the repository can put text in front of your agents.** Joining it is the human's to say. What
+  comes in is kept as somebody else's and never replaces what is yours. harness does not check who pushed a directory.
+- **What you remove or rewrite stays that way**: a sync does not put it back.
+
+A lesson or memory of one project shows up where the project has the same id. This was tested with two homes on one
+Linux machine and a repository on its disk, not yet between real machines or through a hosting service.
 
 ## Leases and reclamation
 

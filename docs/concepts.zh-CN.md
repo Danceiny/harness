@@ -35,6 +35,7 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `memory/*.md` | 长期记忆，每文件一条事实 |
 | `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
 | `playbooks/*.md` | 工程师自己的 playbook，每个一页 |
+| `exchange.json`、`exchange/` | 和其他机器共用的仓库、经它传出和收进的内容，以及它的检出目录 |
 | `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |
 | `leases.json` | 任务启动且尚未归还的东西 |
 | `journal/` | 只追加的事件日志 |
@@ -453,7 +454,28 @@ harness playbook withdraw money
 
 传的时候要附上一个用过它、已经关闭的任务。harness 不核对当时是不是真按这一页做的。没人读的方法什么也改变不了，所以 `harness playbook shared` 会数它在那边被打开过几次。接收方在 `harness playbook` 里按适用的事情找到它，会话简报不会列出。和记忆一样，再传一次就更新对方那份，也不会替换接收方自己的内容。一页最多 12,000 字符，不能和自带的重名。
 
-三者都只传给同一台机器上、不属于其他组织的工程师。其他机器不在范围内：团队知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
+三者都不会传给属于其他组织的工程师。属于团队的知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
+
+#### 传到另一台机器
+
+不同机器上的工程师共用一个 git 仓库，要私有，并且只做这一件事。每人加入一次：
+
+```sh
+harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
+harness memory share staging-reset --to @bob --from M-13    # @ is an engineer on another machine; @all is everybody there
+harness exchange sync                                       # hand over and take in; bob's machine does the same
+harness exchange list                                       # who is there, and when each last synced
+harness exchange leave
+```
+
+- **上面说的跨机器都成立**，只是要两边各 `sync` 一次：更新、收回，以及 `harness lesson shared`、`memory shared`、`playbook shared` 的内容。看到的是对方上次同步时的情况。
+- **不会自动运行。** 不同步，就什么也传不过去，也收不回来。
+- **传出去的就是同意时的那一份。** 之后你改了自己的，对方不会变，要再传一次。
+- **它会离开这台机器。** 能读这个仓库的人都能读到；`withdraw` 之后，仓库的历史里仍然有。回到你这边的只有数字：教训又记了几次、关闭了几个任务、页面打开了几次。
+- **能向这个仓库推送的人，就能把文字放到你的 Agent 面前。** 所以加入要由人决定。收进来的都标明是别人的，不会替换你自己的内容。harness 不核对某个目录是谁推送的。
+- **你移除或改写过的，保持原样**：同步不会把它放回来。
+
+某个项目的教训或记忆，只在项目 id 相同的地方出现。目前的测试是在一台 Linux 机器上用两个主目录和一个本地仓库做的，还没有在真实的两台机器之间、或经过代码托管平台跑过。
 
 ## 租约与回收
 

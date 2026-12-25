@@ -391,6 +391,11 @@ fn random_bytes(count: usize) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Random bytes as hex: twice `count` characters.
+pub fn random_hex(count: usize) -> Result<String> {
+    Ok(hex(&random_bytes(count)?))
+}
+
 /// ``E-20261217-ab12cd``: sortable by day, unique without a shared counter.
 pub fn new_id(prefix: &str) -> Result<String> {
     Ok(format!(

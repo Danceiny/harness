@@ -25,6 +25,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `call-chain` | Touching a request path; adding a dependency; timeouts and retries | Trace it end to end; mark each dependency strong or weak; a weak one must be able to fail |
 | `incident` | Users are being harmed now, or preparing for that day | Stop the harm with a step that can be undone; restored is a number; the cause is a task of its own |
 | `timeline-rca` | An incident, a regression, a flaky test, "why did this happen" | Build the timeline first; correlation is a lead, not a cause; stop at the cause you can prove |
+| `upkeep` | Something nobody asked about is due; an alert keeps coming back; deciding what to stop looking after | Is it real, whose is it, and can the system remove this kind: a different question on each layer |
 | `testing` | Planning or reviewing tests; before claiming something works | Climb the ladder: unit → integration → API → end to end, each rung proving what the one below cannot |
 | `coding` | Writing or reviewing code; optimising | Readable first — faithful, expressive, elegant; performance as habit, measured not guessed |
 | `long-term` | Tempted by a shortcut; the same correction twice; work that outlives a session | Maintain rather than support; a short-term fix is a declared exception with an expiry; learn once |

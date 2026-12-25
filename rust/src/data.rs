@@ -95,6 +95,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/token-efficiency.md"),
     ),
     (
+        "upkeep.md",
+        include_str!("../data/playbooks/upkeep.md"),
+    ),
+    (
         "verifiable-environment.md",
         include_str!("../data/playbooks/verifiable-environment.md"),
     ),

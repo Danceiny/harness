@@ -71,6 +71,11 @@ All notable changes to this project are recorded here. The format follows
   slip was put on record before the date passed. With fewer than 5 it shows no typical value. A new date gets one line
   when your last plans clearly ran over; it changes nothing. `harness playbook estimating` is the method
   (→ [engineering basics](docs/fundamentals.md#dates-that-hold)).
+- **What is due although nobody asked.** `harness upkeep` lists lockfiles no commit has touched for 90 days, checks that
+  passed and failed on the same commit, and what the project declares under `[[upkeep]]`: a rehearsal with a period and a
+  command, or a date such as a certificate's. Each line has its fact and the command that would make it a task; nothing is run or
+  filed, and only a passing run ends a rehearsal's turn. The brief says it in one line, at most once a month for the same thing.
+  Changing or removing a declared item asks the human (→ [upkeep](docs/fundamentals.md#upkeep)).
 
 ### Fixed
 

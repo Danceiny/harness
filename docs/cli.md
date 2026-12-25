@@ -119,6 +119,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness evidence list` | Recent runs (`--json`) |
 | `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
+| `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
 | `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
 | `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
 | `harness hypothesis refute` | Refute it, `--by` a run or a record |

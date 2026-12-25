@@ -2894,6 +2894,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![text_opt("task", "task id (default: this repository)")],
         );
+        entry(
+            &mut all,
+            "upkeep",
+            "What is due here although nobody asked: dependencies that age, checks that go both ways, and what `[[upkeep]]` declares, each with its fact. Runs and files nothing.",
+            false,
+            vec![],
+            vec![],
+        );
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3382,6 +3390,7 @@ Prove
   x            run one of them: authorized, recorded
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
+  upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals
   hypothesis   what may have caused it: list · add · confirm · refute
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove

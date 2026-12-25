@@ -2055,6 +2055,11 @@ pub fn cmd_growth(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_estimate(args: &Args) -> Result<i32> {
+    say(&crate::estimate::page(args.number("days").map_or(crate::estimate::DAYS, |days| days as i64))?);
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
         say(&crate::lifecycle::retro(&tasks::resolve(args.opt("task"))?)?);
@@ -3512,6 +3517,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "report" => cmd_report,
         "retro" => cmd_retro,
         "growth" => cmd_growth,
+        "estimate" => cmd_estimate,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

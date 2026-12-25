@@ -66,6 +66,25 @@ All notable changes to this project are recorded here. The format follows
   lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
   takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
   missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
+- **Whether your dates hold, for you alone.** `harness estimate` compares the first date you gave each finished task with
+  when it closed: a median and the middle half, the tasks furthest off with what is on record about them, and whether a
+  slip was put on record before the date passed. With fewer than 5 it shows no typical value. A new date gets one line
+  when your last plans clearly ran over; it changes nothing. `harness playbook estimating` is the method
+  (→ [engineering basics](docs/fundamentals.md#dates-that-hold)).
+- **What is due although nobody asked.** `harness upkeep` lists lockfiles no commit has touched for 90 days, checks that
+  passed and failed on the same commit, and what the project declares under `[[upkeep]]`: a rehearsal with a period and a
+  command, or a date such as a certificate's. Each line has its fact and the command that would make it a task; nothing is run or
+  filed, and only a passing run ends a rehearsal's turn. The brief says it in one line, at most once a month for the same thing.
+  Changing or removing a declared item asks the human (→ [upkeep](docs/fundamentals.md#upkeep)).
+- **Taking on a system nobody can explain any more.** `harness takeover [path]` puts on one page how a system or directory is
+  run and verified and when that last passed, where to start reading, what is on record about it, and who can be asked.
+  What it could not find it names, one question each, with a line that makes a task of them. It writes nothing.
+  `harness playbook takeover` is the method (→ [engineering basics](docs/fundamentals.md#taking-on-a-system)).
+- **Somebody else's change on one page.** `harness review <branch>` shows what a reviewer starts from: the files that cost more
+  than a revert when wrong, tests changed or lost, files repaired again and again, what the author claims, what harness
+  could not see, and the questions these facts raise. It reads git, runs nothing and gives no verdict. With `-t <task>` it
+  adds the task's record and how to sign; who may sign has not changed. `harness playbook review` says how to read a change
+  or a design and how to write a finding (→ [basics](docs/fundamentals.md#reading-somebody-elses-change)).
 - **Readable code and claims of speed are checked with what you already have (#190).** `harness init` and `harness doctor`
   name a linter that nothing runs, and `harness bootstrap --linters` drafts its check. A change under `[risk.high]` is read
   by another session. A task that promises something faster owes `measured`: the same benchmark before and after, or
@@ -77,6 +96,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Text written by somebody else, such as a commit subject in `harness timeline`, could carry escape codes to your terminal.
+  They are taken out wherever harness prints it on one line.
+- `harness growth --days` with a very large number no longer crashes.
 - A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
   standing in it.
 

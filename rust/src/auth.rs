@@ -1492,13 +1492,15 @@ pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
 // `phones.json` is the desktop app's: a phone listed there may pass on the human's answers.
-const AUTHORITY_FILES: [&str; 6] = [
+// `exchange.json` says which repository this engineer passes knowledge on through, and what the human let out.
+const AUTHORITY_FILES: [&str; 7] = [
     "auth.json",
     "policy.toml",
     "engineer.toml",
     "secret-leases.json",
     "audit-switch.json",
     "phones.json",
+    "exchange.json",
 ];
 const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
@@ -1631,7 +1633,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|phones\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|phones\.json|exchange\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 

@@ -46,7 +46,7 @@ pub struct MemoryMeta {
     pub created: String,
     pub updated: String,
     pub source: String,
-    /// `<engineer>/<name>` when another engineer on this machine passed it on ([`crate::share`]).
+    /// `<engineer>/<name>` when another engineer passed it on ([`crate::share`]), `@` before one on another machine.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub from: String,
     /// The fact itself, without the front matter.
@@ -483,7 +483,7 @@ fn lesson_digest(text: &str) -> String {
 }
 
 /// The next free lesson id of the file.
-pub(crate) fn next_lesson(path: &Path, lessons: &[Lesson]) -> String {
+fn next_lesson(path: &Path, lessons: &[Lesson]) -> String {
     let mut number = 1 + lessons
         .iter()
         // any id shaped `<prefix>-<digits>` takes part, as in the Python
@@ -506,6 +506,46 @@ pub(crate) fn next_lesson(path: &Path, lessons: &[Lesson]) -> String {
         }
     }
     format!("L-{number}")
+}
+
+/// Put a lesson another engineer passed on into a home: its id there, or the id it is known by already.
+pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) -> Result<std::result::Result<String, String>> {
+    let text = util::one_line(text, 400);
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let theirs = lessons_in(home);
+    let digest = lesson_digest(&text);
+    let known = |other: &&Lesson| other.digest == digest && (other.project == EVERYWHERE || other.project == project);
+    if let Some(known) = theirs.iter().find(known) {
+        return Ok(Err(known.id.clone()));
+    }
+    let fresh = next_lesson(&path, &theirs);
+    let event = util::object(vec![
+        ("ev", Value::from("add")),
+        ("id", Value::from(fresh.as_str())),
+        ("at", Value::from(util::iso(util::now()))),
+        ("text", Value::from(text)),
+        ("project", Value::from(project)),
+        ("digest", Value::from(digest)),
+        ("from", serde_json::to_value(&from).map_err(|error| HarnessError::new(error.to_string()))?),
+    ]);
+    util::append_jsonl(&path, &event)?;
+    Ok(Ok(fresh))
+}
+
+/// Take a passed-on lesson out of a home, if it is still there: the lesson as it was.
+pub(crate) fn drop_lesson(home: &Path, engineer: &str, lesson: &str) -> Result<Option<Lesson>> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let is_it = |held: &Lesson| held.from.as_ref().is_some_and(|from| from.engineer == engineer && from.lesson == lesson);
+    let Some(held) = lessons_in(home).into_iter().find(is_it) else { return Ok(None) };
+    let event = util::object(vec![
+        ("ev", Value::from("rm")),
+        ("id", Value::from(held.id.as_str())),
+        ("at", Value::from(util::iso(util::now()))),
+    ]);
+    util::append_jsonl(&path, &event)?;
+    Ok(Some(held))
 }
 
 /// Record a lesson (Python defaults: `project_id="*"`, `same=""`, `task=""`). Returns the lesson and

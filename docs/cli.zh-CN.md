@@ -153,7 +153,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness playbook` | 工程方法，每个一页：自带的、你自己的，以及别人传给你的 |
 | `harness playbook add` | 保存你自己的 playbook：`--file`，加上 `--title` 和 `--when` |
 | `harness playbook rm` | 移除你自己的 playbook |
-| `harness playbook share` | 把你自己的 playbook 传给本机其他工程师：`--to` 写给谁，`--task` 写一个用过它、已关闭的任务；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
+| `harness playbook share` | 把你自己的 playbook 传给其他工程师：`--to` 写给谁（`@名字` 在另一台机器上），`--task` 写一个用过它、已关闭的任务；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
 | `harness playbook shared` | 你传出的 playbook 在谁手里，那边打开过几次 |
 | `harness playbook withdraw` | 把传出的 playbook 从所有接收方收回 |
 | `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
@@ -177,16 +177,20 @@ harness [-C <dir>] <command> [<args>]
 | `harness memory list` | 列出记忆 |
 | `harness memory show` | 显示一条 |
 | `harness memory rm` | 忘掉一条后来发现错误的记忆 |
-| `harness memory share` | 把记忆传给本机其他工程师（`--to`），或更新他们那份；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
+| `harness memory share` | 把记忆传给其他工程师（`--to`；`@名字` 在另一台机器上），或更新他们那份；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
 | `harness memory shared` | 你传出的记忆在谁手里，和你现在知道的是否一致 |
 | `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
-| `harness lesson share` | 把教训传给本机其他工程师：`--to` 写给谁，`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
+| `harness lesson share` | 把教训传给其他工程师：`--to` 写给谁（`@名字` 在另一台机器上），`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
 | `harness lesson shared` | 你传出的教训在谁手里，那边有没有再犯 |
 | `harness lesson withdraw` | 把传出的教训从所有接收方收回 |
+| `harness exchange join` | 加入用来和其他机器上的工程师互传的 git 仓库；`--as` 是你在那里的名字；由*人*决定（Agent 要加 `--from M-n`） → [传到另一台机器](concepts.zh-CN.md#传到另一台机器) |
+| `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
+| `harness exchange list` | 仓库里有谁，各自上次同步是什么时候 |
+| `harness exchange leave` | 离开：别人传来的从这里移除，你的从那边移除 |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |

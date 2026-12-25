@@ -255,6 +255,161 @@ harness auth grant shared-change --scope cluster:rollout-undo:prod/pay:deploymen
 `harness playbook incident` is the method on one page, including what to do when a step cannot be taken back, such as
 firmware already on devices.
 
+## Dates that hold
+
+```sh
+harness estimate                     # your dates of the last 90 days
+harness estimate --days 180
+```
+
+Is your plan usually right, and do you say so before the date when it is not? `harness estimate` reads the finished
+tasks you gave a date, in every project: the habit is yours, and one project alone rarely has enough of them. It shows
+how long they took against the plan, as a median and the middle half, so that one runaway task does not carry the
+result. It names the tasks furthest off, with what is on record: waiting on others, pauses, changes in what was asked,
+failed runs. With fewer than 5 it shows no typical value.
+
+- The plan is the first date you gave. A later date does not improve the numbers.
+- What happened is the time on the calendar from giving the date to closing the task. Time worked is not recorded per
+  task, so nights, waits and pauses are in it.
+- Left out and counted apart: tasks with no date or only that of the task they came from, dates given when more than
+  half the work was over, parts of a task that is counted whole, incidents, looks after a release, debts, improvements,
+  cancelled tasks, and times that do not add up. Open tasks past their first date are counted apart too; the numbers
+  look better without them.
+- For the tasks that ended late, it says in how many the date was changed before it passed. A slip told only in the chat
+  is not on record, and the page says so.
+
+When you give a task its first date (`harness task new --due`, `harness task fork --due`, `harness task due`), one line may follow:
+
+```text
+Your last 9 plans took about 1.8 times as long (1.3 to 2.6): `harness estimate`
+```
+
+It comes only after 8 plans or more, when at least three in four ran over by a fifth or more. It changes no date and
+stops nothing. Dates that turn out too generous draw no line.
+
+The page is for you alone, like `harness growth`: it reads your own tasks in your own home, names nobody else, compares
+no people and sends nothing. Whoever can read your files can still read it. Tasks differ, so the numbers say what
+happened, not why. The record cannot tell a date you chose from one you were given, nor your work from an agent's.
+`harness playbook estimating` is the method: a range instead of one number, a promise apart from an estimate, and how to
+say that a date is at risk.
+
+## Upkeep
+
+```sh
+harness upkeep
+```
+
+What a system needs although nobody asked today. Each line has the fact behind it, where the fact comes from, and the
+command that would make it a task. harness runs none of it and files none of it. With nothing due it says so in one line.
+
+| Due | When | The fact |
+|---|---|---|
+| Dependencies | the last commit that touched a tracked lockfile is more than 90 days old | git |
+| A check that goes both ways | the same command passed and failed on the same commit, with nothing uncommitted, within 30 days | harness's record: both runs |
+| What the project declares | no passing run of its command within its period, its latest run failed, or its date is near | harness's record, or the declaration |
+
+What only people know is declared once, in `.harness/project.toml`:
+
+```toml
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                            # days or weeks
+check = "scripts/restore-rehearsal.sh"   # its passing run is the fact
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"
+before = "30d"                           # due this long before the date; 30d when left out
+who = "the platform team"                # optional: whom to ask
+```
+
+A rehearsal's turn ends with a passing run of exactly that command, from the root of the project: `harness upkeep`
+prints the `harness prove` line. There is no way to mark it done. When another system or person does the work, let
+`check` read their result, such as the date of the last rehearsal report. For a certificate, a `check` that asks the
+certificate itself (`openssl x509 -checkend`) is better than a date somebody has to keep right.
+
+An item with a mistake in it is reported by name, and the others still count. Adding an item is free. Changing or
+removing one asks the human, because it would tick off the duty by hand; until then the accepted one counts.
+
+The session brief looks once a day per checkout. It gives this one line, only when something is due that it has not
+named in the last 30 days and that no open task has in hand. `harness playbook upkeep` says what to ask about it on each layer.
+
+What it cannot tell:
+
+- An old lockfile is not a vulnerable one, and a recent commit to it may have updated little. harness looks nothing up
+  online: run your ecosystem's audit tool.
+- A shallow clone has no reliable dates, so it says "no data". Lockfiles among tests, examples and vendored code are left out,
+  and only the first 20 are read.
+- A check that went both ways may fail because of the test, a service, the network or an ignored file. Runs that were stopped or
+  never started are not counted, nor are runs with uncommitted changes, because their content is not known to be the same.
+- The record is this engineer's on this machine: a colleague's rehearsal does not show. Runs older than
+  `[retention] evidence_days` may be gone, so keep them longer than the longest `every`.
+
+## Taking on a system
+
+```sh
+harness takeover                       # the whole repository
+harness takeover rust/src --days 180   # one directory or file
+```
+
+For a system nobody can explain any more, and for whoever is new to one. `harness takeover` puts on one page what git,
+the files and your own record already say, needs nothing configured, runs nothing of the project's and writes nothing:
+
+- how it is run and verified: the declared gate, checks and operations, and when each command last passed;
+- where to start reading: documents that name it, entry points, and the code changed most and repaired most in the last
+  365 days (`--days`);
+- decisions, open tasks, debts, incidents, root causes, memories and lessons that touch it;
+- who can be asked: the owners you declared, else those in CODEOWNERS, else up to five names from the latest commits, in
+  the order of the alphabet and without a count;
+- **what could not be found**, one question each. That list is the work of a takeover.
+
+It ends with a line that makes a task of these questions, for you to run or not. What you find out goes where harness keeps
+things already: `harness memory add`, `harness template adr`, `harness playbook add`. `harness playbook takeover` is the
+method: run it first, follow one real request, change something small, write down what you had to find out. It also says
+what to ask whoever leaves, when not to rewrite, and how to bring somebody in.
+
+What the page cannot know:
+
+- An entry point is known by its file name, a repair by the words of the commit. Neither is proof.
+- The record is yours, on this computer. Runs and tasks of others are not in it. A task touches a directory when its files
+  or its text name it.
+- An old file is only counted. Whether much depends on it, and who uses the system from outside, harness cannot tell.
+- A name in a commit can be wrong, a program's, or of somebody who left.
+- It reads the latest 5000 commits and 300 tasks, and gives git 15 seconds for each answer. What was cut, or is missing in a
+  shallow clone, is named.
+
+## Reading somebody else's change
+
+```sh
+harness review refund-lock                    # a colleague's branch, after `git fetch`
+harness review v1.4..v1.5                     # any two commits, branches or tags
+harness review -t T-20260301-refund           # a task here: its record, and how to sign
+harness playbook review                       # how to read it, and how to write a finding
+```
+
+One page with the facts a reader starts from. harness reads them from git and the record. It runs nothing of the change
+and checks nothing out. This works in a repository that never saw `harness init`.
+
+- **What it touches.** The files, [the weighty ones](#weighty-changes), and whose they are by `[[owners.area]]` or `CODEOWNERS`.
+- **Tests and checks.** Code that changed while no test did, tests lost or skipped, and a verification command that no
+  longer runs what it ran.
+- **Changed often.** Files that at least three commits of the 90 days before say they repaired (a quarter of their commits
+  or more), or that changed ten times and three times as often as the usual file.
+- **What the author says.** Commit subjects and, for a task, its scope. These are claims, and stand apart from the facts.
+- **Not seen.** What harness could not read or cannot know.
+- **Questions.** Only those a fact above asks for. A change to a README gets none.
+
+The change is compared from where it left the main branch, like a pull request. The main branch is `[project] base`, else
+what `origin` calls its default, else `main` or `master`. harness does not fetch: it sees what you last fetched.
+
+There is no verdict, no score and nothing about the author. The page signs nothing: [the rule above](#review-by-somebody-else)
+stands, and the session that did the work cannot sign.
+
+**Limits.** harness counts tests and assertions, so one replaced by a weaker one is not seen. Paths and commit subjects are
+matched by pattern: a payment file named `utils.py` is not called weighty, and a repair whose subject says so in no known
+word is not counted. Tests are not counted when more than 300 files may hold them. For a branch, only commits count; for a
+task, uncommitted work does too. Comments on a pull request are not read.
+
 ## Switching one off
 
 `[dod] disable = ["observed"]` in `.harness/project.toml` switches an item off for the project. The human is asked,

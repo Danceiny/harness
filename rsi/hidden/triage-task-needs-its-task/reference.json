@@ -1,0 +1,31 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "triage-task-needs-its-task",
+  "repo": "Danceiny/harness",
+  "pr": 41,
+  "group": "triage-task-link",
+  "problem": "a-message-is-filed-as-work-with-no-work-behind-it",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "34dfa8cbb8fb130b3f8a860c3e41ddbaab187e67",
+  "merge_sha": "34dfa8cbb8fb130b3f8a860c3e41ddbaab187e67",
+  "fix_commits": [
+    "f0d4a601415936d953c0aa73c10761d4147bd392"
+  ],
+  "base_tree": "a802e7ac4ec0c5312ade937dda7d2314ccc1f337",
+  "fix_tree": "1434896b1249817fbd296f0158e8f86e96fd812e",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "filing a message as work without naming a task exits non-zero",
+      "that message is still listed as new afterwards",
+      "filing the same message as work with a task named succeeds",
+      "the message is then shown against that task"
+    ]
+  }
+}

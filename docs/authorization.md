@@ -8,7 +8,7 @@ draws the line with a single question:
 > **Can this be undone?**
 
 If it can — edit a file, create a branch, run a test, restart a dev server, deploy to a sandbox — the agent
-acts. Nothing is asked, nothing is recorded as a request. The exception is what other people are using
+acts. Nothing is asked, and nothing is recorded unless the project [keeps an audit](#what-ran-without-a-question). The exception is what other people are using
 meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
 
 If it cannot, the action belongs to a **scenario** and needs the human's yes.
@@ -63,8 +63,32 @@ Eighteen tripwires are **detectors** — small programs rather than patterns —
 | `cluster-secrets` | Whether a production pod's environment or a secret's contents would be printed into the session. |
 | `production-script` | Whether an entry point named for a deploy, release or migration is pointed at production: `./deploy.sh prod`, `make deploy-prod`, `ENV=prod scripts/migrate.py`. `make publish` and `npm run publish` always ask. |
 | `foreign-push` | Whether a push goes to a repository whose owner is not `origin`'s. |
-| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. |
+| `protected-push`, `pull-request-merge` | Which repository, and which protected branch, is about to change. A remote that is a directory on this machine does not ask. An unverified push is [refused first](#a-push-to-a-protected-branch). |
 | `layerfs-publish` | Which LayerFS project's main a publish changes. An unverified or outdated one is [refused first](integrations.md#check-before-a-publish). |
+
+### A push to a protected branch
+
+When the project states a verification command (`[gates] verify`), the hook refuses an agent's push to `main` or
+another protected branch, before anyone is asked, unless all of this holds:
+
+- the project's contract is not weaker than the accepted one;
+- the pushed commit is what is checked out, with nothing uncommitted beside it;
+- `harness verify` passed there on those files;
+- the commit contains what was last fetched of that branch;
+- the command names the commit. Otherwise `git commit … && git push origin main` would push one nobody verified.
+
+```sh
+harness verify --publishable
+```
+
+This verifies, then prints the command to run: `git push origin <commit>:refs/heads/main`. No approval gets past the
+check; after it you are asked as before. A remote on this machine is held to it too. Pushes to other branches, and
+projects that state no command, are not.
+
+Not covered: merging a pull request, writing files through a connector, and a push on another machine are asked
+about, not checked. Force-pushes and deletions stay [red lines](#red-lines). It holds agents that run harness's hooks,
+and is no lock on the branch: use the host's branch protection for that. Changing a file git ignores does not void a
+pass, because that file is not in the commit; `harness verify --whole` runs the command again.
 
 ### Connector tools
 
@@ -159,6 +183,8 @@ or, for what is not a red line, the native prompt. The last word is the target, 
   default.
 - **In the [desktop app](desktop.md)**, once you have run `harness auth channel desktop` in your own terminal: a
   button approves once or denies. A red line still needs its target typed.
+- **In the [Android app](android.md)**, after `harness auth channel phone`: the same, and an approval also asks for the
+  phone's screen lock.
 
 An approval covers exactly that request and is spent when the same action runs again: the same command, from
 the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request
@@ -264,6 +290,35 @@ harness auth grant external-message --scope sms --project shop      # every chec
 A red line takes no grant. A grant you write covers everything filed under its label (`harness auth policy` shows each rule's). It holds
 in the project you are standing in unless you name another with `--project` or say `--all-projects`;
 `harness doctor` lists the grants that hold everywhere.
+
+### What ran without a question
+
+By default nothing is written about it. A project that wants to look back switches an audit on:
+
+```toml
+[audit]
+on = true        # default: false
+days = 30        # older entries go
+megabytes = 5    # so do the oldest beyond this
+```
+
+`harness auth audit` shows what was let through, `--task <id>` for one task, grouped by why:
+
+| Reason | Meaning |
+|---|---|
+| `unmatched` | No rule knows the program, or it was an edit no rule covers. Look here for what the rules miss |
+| `judged` | A rule knows the program and does not ask about this use |
+| `exempt` | A rule of yours lets it through |
+| `granted`, `approved` | A standing grant covered it, or you said yes to it |
+
+An entry holds the time, the task, the tool, the programs with their verb (`git push`), a digest of the whole command
+and the reason. Arguments and output are left out, because they can hold secrets; an edit names the file, inside the
+repository only. The audit changes no decision. When it cannot be written, the call runs anyway and `harness doctor`
+says so.
+
+`harness auth audit on` or `off` changes it while the work goes on, and `auto` goes back to the project's word. An agent
+may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
+any other weakening of the [contract](#the-project-contract).
 
 ### Credentials by name
 

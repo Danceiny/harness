@@ -150,11 +150,34 @@ harness economics reconcile --round round-1
 
 **实际与估算分开。** 当厂商报告了成本（`--actual-cost` / `actual_cost_micro`）时结算为 `actual`；按轮次 `pricing.json` 对用量计价时为 `estimate`（每百万 token 的微美元，按模型，包括缓存读/写）。轮次会指明定价版本；内置列表只是占位符。
 
-**50/10/40 结算。** 每个会话的上限是轮次上限的份额：`rsi` 50%、`seller` 10%（Storyteller & Seller）、`org` 40%（Organization & Ecosystem）。每次已结算调用只向它点名的会话计费一次。对账按会话和按交付（`run:candidate`，主线改动为 `mainline:run`）列出 token、实际成本、估算成本以及**每次有效交付的成本**——只有标记为有效的交付（`round --id <id> --effective <delivery>`）才计入——并点名**零交付**情况：有开销但没有有效交付的交付及其花费。没有有效交付时，每次交付成本为 `n/a`，绝不除零。
+**50/10/40 结算。** 每个会话的上限是轮次上限的份额：`rsi` 50%、`seller` 10%（Storyteller & Seller）、`org` 40%（Organization & Ecosystem）。每次已结算调用只向它点名的会话计费一次。对账按会话和按交付（`run:candidate`，主线改动为 `mainline:run`）列出 token、实际成本、估算成本以及**每次有效交付的成本**——只有标记为有效的交付（`round --id <id> --effective <delivery>`）才计入——并点名**零交付**情况：有开销但没有有效交付的交付及其花费。没有有效交付时，每次交付成本为 `n/a`，绝不除零。一个交付只标记一次有效：再标不写任何东西。`harness worker deliver` 会自己把它的交付键标在 worker 的轮次里（[worker 记录](worker-record.zh-CN.md#命令)），所以调度器在 worker 记录里记下交付时，这里也已记下；同时再跑 `round --effective` 也只计一次。
 
 **离线回放。** `economics reconcile --round <id> --offline --events <file|json|->` 在轮次的上限和定价上回放原始用量事件（JSON 数组、对象或 JSON Lines）：去重重试和重复事件，单独保留未知项，不写任何东西，也不派发任何东西。它也能在未封顶轮次上工作，这是未封顶轮次唯一能对账的方式。
 
 带重试、重复事件和未知用量的样例在 `rust/src/economics/ledger/tests.rs`（`offline_replay_dedupes_retries_and_duplicates_lists_unknown_apart_and_writes_nothing`），预留/结算/重启的顺序在该模块的其他测试中，50/10/40 示例结算（含实际与估算、每次有效交付成本与零交付）在 `the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zero_delivery`。
+
+### 把 Claude Code 会话计入轮次
+
+Claude Code 会话不再需要有人手敲 `settle`。在会话启动的环境里把它绑定到一个轮次，harness 已经安装的 hook 就会在每轮之前预留、并从 Claude Code 写的转录里逐次结算模型调用：
+
+```sh
+harness economics round --id round-2 --tokens 2000000 --cost 20 --pricing pricing.json
+export HARNESS_ROUND=round-2 HARNESS_ROUND_POOL=rsi   # HARNESS_ROUND_RUN 命名 run（默认 claude-<session id>）
+claude                                                # 每轮：提交提示时预留，Stop 时结算
+harness economics reconcile --round round-2
+```
+
+**来源。** 每个 hook 事件都带着会话转录的路径（`transcript_path`）。每条 assistant 记录都带着 API 响应的 `message.id`、`model` 和 `usage`（`input_tokens`、`output_tokens`、`cache_read_input_tokens`、`cache_creation_input_tokens`），由 Claude Code 按 API 的回复写入。这是最便宜又可靠的记录：不用包装、没有估算，且会话恢复后 message id 不变。每条消息是一次调用 `claude:<message id>`，以 run 的名字计入 `HARNESS_ROUND_POOL`。时间戳早于轮次创建时间的记录不计入该轮；Claude Code 自己的错误提示（`<synthetic>`）不是模型调用。
+
+**每轮之前**（提示 hook）：先结算转录里已有的调用，再按轮次定价里最贵的单价预留 `HARNESS_ROUND_TURN_TOKENS` 个 token（默认 200 000）作为本轮预留。轮次容纳不下——超过上限或池份额、有用量未知的调用未处理、仅回放的轮次、没有指明池——提示就会带着原因被拒绝，不发生任何模型调用。Claude Code 没有每次 API 调用之前的 hook，所以“轮”是能拒绝花费的最细粒度；超出预留的一轮照样被记录。
+
+**每轮之后**（Stop、SessionEnd）：每条新消息按其模型和 token 结算，用轮次定价计价，然后释放本轮预留（stop 门禁让本轮继续时保留预留）。读不到用量的消息结算为未知，占用本轮上界——绝不为零——并阻止下一轮，直到被作废（`harness economics void`）。让轮次越过上限的调用照样记录；下一次提示会被拒绝。
+
+**去重。** 写成多行的一条消息是一次调用。结算的 event id 带着数值，所以同一用量再次出现——hook 触发两次、恢复的会话在新转录里重复历史、读取游标丢失——不写任何东西；同一消息出现更大的数值时折叠进来，只计费一次。每个转录一个游标（轮次里的 `sources.json`），避免重复读取。
+
+**定价。** Claude Code 写的是完整模型 id（`claude-sonnet-4-5-20250929`）；内置定价只列 `opus`、`sonnet`、`haiku`，且不猜名字。启动轮次时请给出列有这些 id 的定价，否则每次调用都会以未知成本结算并阻止下一轮。
+
+**集成层级。** 用按 Claude Code 转录形状写的合成转录测试（`rust/src/economics/meter/fixtures/`，测试在 `rust/src/economics/meter/tests.rs`：重复事件、恢复的会话、未知用量、没有轮次的会话、超额拒绝，经过真实的 hook 入口），没有在真实会话上运行过。绑定到轮次的其他 Agent 工具会在提示时被拒绝，而不是不计量地花费：Codex 还不读取。写在单独文件里的子 Agent 转录不读取。
 
 ### 解法
 
@@ -199,7 +222,7 @@ harness 不是奖励的给出者，也不是业务品味的评估者。它是**�
 | 手册膨胀 | 测试套件中的大小预算和「点名一条 harness 命令」 | 强制 | — |
 | 仓库 harness 体量 | 在 harness 之外；项目 `AGENTS.md` 和本地门禁 | — | 可选的项目棘轮；不属于 0.3 核心 |
 
-不要把 **A3** 上的「部分」读成「自动计量」。轮次的 token 与成本账本已经存在：当宿主在模型调用前调用 `economics reserve`、调用后调用 `economics settle` 时会强制上限；目前没有任何东西自动拦截 Agent 工具的调用。评分的会话税一行保持 `not metered (A3)`。计数型人类注意力预算也一样：案例定义了目标（五条决策消息）；看板还不显示花费。
+不要把 **A3** 上的「部分」读成「自动计量」。轮次的 token 与成本账本已经存在：当宿主在模型调用前调用 `economics reserve`、调用后调用 `economics settle` 时会强制上限；绑定到轮次（`HARNESS_ROUND`）的 Claude Code 会话会按轮预留、并从转录逐次结算；普通会话和其他 Agent 工具不计量。评分的会话税一行保持 `not metered (A3)`。计数型人类注意力预算也一样：案例定义了目标（五条决策消息）；看板还不显示花费。
 
 ## 本页不是什么
 
@@ -213,6 +236,7 @@ harness 不是奖励的给出者，也不是业务品味的评估者。它是**�
 
 - [已落地的评估](#已落地的评估)——`harness economics` / `--json` / `diff`
 - [轮次预算](#轮次预算预留结算对账a3-记账)——`round` · `reserve` · `settle` · `release` · `void` · `reconcile`
+- [把 Claude Code 会话计入轮次](#把-claude-code-会话计入轮次)——`HARNESS_ROUND`，从转录结算
 - [RSI 与 evolve](#rsi-与-evolvescore-作为适应度)——ΔScore 作为保留门槛
 - [命令参考](cli.zh-CN.md)——`economics` 在其他命令中的位置
 - [基准案例](case-hotel-benefits.zh-CN.md)——实测的 25 天运行与十三个原因

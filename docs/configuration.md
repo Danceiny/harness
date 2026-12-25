@@ -242,12 +242,36 @@ limit = 2                    # background lanes at once: lowers what the time mo
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
 commands = "one"             # or any: every command of the task
 
+# Write down what ran without a question (`harness auth audit`). Off by default; switching it off again asks the human.
+[audit]
+on = true
+days = 30
+megabytes = 5
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+
+# An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
+[[dod.item]]
+id = "layer-domain"
+text = "The domain layer does not import infrastructure"
+run = "npx --no-install depcruise {path}"
+path = "src/domain"
+bad = "tests/architecture/bad"
+good = "tests/architecture/good"
+when = ["src/domain/**"]
+
+# One that must pass on something named: the values are read first, and on anything else it is not run.
+[[dod.item]]
+id = "hil-rev-b"
+text = "Hardware-in-the-loop tests pass on board revision B"
+run = "make hil"
+on = { hw = "B" }                                     # what the run must be about
+read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value is read: never stated
 
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
@@ -332,12 +356,27 @@ cannot close until each such line is covered by an approved
 triaged as a decision for the task (`--kind decision`, naming the file). A repository that declares nothing
 is asked nothing.
 
+Code changed under a `[core]` path also needs its **call chain** in the handoff, with or without `dependency`. Under
+`## Call chain`, write `Entry: POST /orders, limit 3 s` and a table `hop | from → to | group | strength | timeout |
+retries | on failure | basis`, one row for every call that leaves the process. Hops made at the same time share a
+`group`. `basis` is a run (`E-…`) or a file. The item `chain` fails on an empty cell, on calls that can take longer than
+the limit, and on retries in more than one layer, and names the hop. `harness chain` draws the table as a graph.
+`[dod] disable = ["chain"]` turns it off. → [why, and what it cannot show](requirements/M6-call-chains.md)
+
 `[[owners.area]]` says which team owns which directory tree (`owner = "payments"`, `path = ["payments/**"]`,
 one glob or a list). When a change touches two owners or more, the task's Definition of Done gains an
 `owners` item: the handoff needs an `## Owner map` section with one row per owner touched
-(`behavior | owner | consumers | decider | evidence` — see the `business-architecture` playbook). A
+(`behavior | owner | consumers | decider | evidence` — see the `business-architecture` playbook), with no cell
+left open: what nobody knows yet is `unknown:` and how to find out. Changed files that no area covers are named, not refused. A
 project that declares no areas is asked nothing, and `[dod] disable = ["owners"]` switches the item off.
+`harness bootstrap --boundaries` drafts the areas from a CODEOWNERS file, for you to check and put in; it writes nothing.
 → [Org layers](org-layers.md)
+
+A `[[dod.item]]` with `path`, `bad` and `good` is an **architecture rule**. `run` holds `{path}`, and is run on the
+violating sample first, then on the clean one, then on the code. When it passes on `bad` or fails on `good`, the item
+fails and says that the rule is not proven: a rule that reads nothing would otherwise pass for ever. Use the tool your
+project has. `harness bootstrap --boundaries` knows import-linter, dependency-cruiser, go-arch-lint, deptrac, packwerk
+and ArchUnit by their configuration, and [the examples](../examples/architecture/project.toml) do without a tool.
 
 `[priority] ladder` is the project's precedence ladder for task `severity`, highest class first. The default
 is `["incident", "exposure", "gate", "hygiene"]`; a project may list its own classes (lowercase words, no
@@ -353,9 +392,9 @@ again) and a `run` (commands), one or a list each. A level missing either is not
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
-accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` and `[[auth.rule]]`, and
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, and
 the `scenario` of every `[tools.<name>]` — and treats a change that **loosens** them (another `verify` command, a
-check or tripwire removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+check, tripwire or owner area removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
 and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
 `harness init --accept`. → [Authorization](authorization.md#the-project-contract)
 

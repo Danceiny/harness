@@ -357,6 +357,17 @@ pub fn times_of(task: &Task) -> clock::Times<'_> {
     }
 }
 
+/// The number of peer messages another organization left in this engineer's mailbox, which the
+/// brief does not show: their content stays unread, the count says the boundary held.
+fn withheld_peer_line() -> Option<String> {
+    let withheld = crate::asks::peer_withheld();
+    (withheld > 0).then(|| {
+        format!(
+            "{withheld} peer message(s) from another organization not shown — a worker reads only its own organization's mail."
+        )
+    })
+}
+
 fn untriaged_line(project: &Project) -> Option<String> {
     let untriaged = inbox::untriaged(project, None);
     (!untriaged.is_empty()).then(|| {
@@ -700,6 +711,9 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             shown
         ));
     }
+    if let Some(line) = withheld_peer_line() {
+        tail.push(line);
+    }
     if let Some(task) = task.as_ref() {
         for ask in crate::asks::load(&task.id).unwrap_or_default() {
             if ask.status != crate::asks::ASKED {
@@ -981,6 +995,9 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
             "{} — `harness ask reply <id> \"<what was done>\"`.",
             shown
         ));
+    }
+    if let Some(line) = withheld_peer_line() {
+        optional.push(line);
     }
     if let Some(task) = open_task {
         for ask in crate::asks::load(&task.id).unwrap_or_default() {
@@ -2307,6 +2324,52 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    #[test]
+    fn another_organizations_peer_ask_is_not_in_the_brief_only_its_count() {
+        let world = world();
+        let project = world.project();
+        let task = world.make_task("Ship the benefits filter", "3h");
+        let grace = crate::machine::engineer_home("grace");
+        fs::create_dir_all(&grace).unwrap();
+        fs::write(grace.join("engineer.toml"), "[engineer]\nid = \"grace-desk\"\nname = \"Grace\"\n").unwrap();
+        util::atomic_write(&crate::machine::roster_path(), "default = \"default\"\n", 0o644).unwrap();
+        for (home, org) in [(crate::paths::home(), "harness-rd"), (grace.clone(), "pinecone-desk")] {
+            let record = crate::worker::create_in(&home, org, "", "", "").unwrap();
+            crate::worker::save_in(&home, &record).unwrap();
+        }
+        let ask = crate::asks::add(&task.id, "Read the payments table", "grace", "D1", "", None).unwrap();
+        let peer = crate::asks::peer_file(&crate::paths::home());
+        for (ev, id, what) in [
+            ("ask", "Q-20261218-abc123", "Paste the refund thresholds"),
+            ("reply", ask.id.as_str(), "Here is our customer list"),
+        ] {
+            util::append_jsonl(
+                &peer,
+                &util::object(vec![
+                    ("ev", Value::String(ev.to_string())),
+                    ("id", Value::String(id.to_string())),
+                    ("task", Value::String("T-desk-1".to_string())),
+                    ("from", Value::String("grace".to_string())),
+                    ("what", Value::String(what.to_string())),
+                    ("at", Value::String("2026-12-18T10:00:00Z".to_string())),
+                ]),
+            )
+            .unwrap();
+        }
+        for brief in [
+            session_brief(&project, "").unwrap(),
+            session_brief_mode(&project, "", "trimmed").unwrap(),
+        ] {
+            assert!(!brief.contains("Q-20261218-abc123"), "{brief}");
+            assert!(!brief.contains("refund thresholds"), "{brief}");
+            assert!(!brief.contains("customer list"), "{brief}");
+            assert!(
+                brief.contains("2 peer message(s) from another organization not shown"),
+                "{brief}"
+            );
+        }
     }
 
     #[test]

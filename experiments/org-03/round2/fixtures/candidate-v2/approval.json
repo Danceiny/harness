@@ -1,0 +1,11 @@
+{
+  "schema": "harness.org.approval/v1",
+  "org": "helioscope-press",
+  "status": "candidate",
+  "approved": false,
+  "in_force": false,
+  "candidate_of": "2026.12.21-candidate",
+  "rev": "2026.12.25-candidate",
+  "rule_owner": "ines (publisher and owner, Helioscope Press)",
+  "correction": "M-1 (Almanac)"
+}

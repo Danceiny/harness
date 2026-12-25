@@ -51,9 +51,8 @@ const ENGINEER_TABLES: &[&str] = &[
     "profiles",
 ];
 const PROJECT_TABLES: &[&str] = &[
-    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks", "org",
-    "packs", "owners", "priority", "delivery", "risk", "lanes",
-    "secrets",
+    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks",
+    "org", "packs", "owners", "priority", "delivery", "risk", "lanes", "secrets", "audit",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -761,6 +760,12 @@ pub struct ProjectItem {
     /// Limits the item to changes that touch matching paths; empty is every task.
     #[serde(rename = "when")]
     pub when: Vec<String>,
+    /// What the run must be about, `hw` → `B` (#236). The check is not started on anything else.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub on: BTreeMap<String, String>,
+    /// For each key of `on`, the command that prints what the run is about now.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub read: BTreeMap<String, String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -772,6 +777,8 @@ impl Default for ProjectItem {
             text: String::new(),
             run: String::new(),
             when: Vec::new(),
+            on: BTreeMap::new(),
+            read: BTreeMap::new(),
             rest: Map::new(),
         }
     }
@@ -1125,6 +1132,33 @@ pub struct ProjectConfig {
     pub lanes: LanesConfig,
     #[serde(default, skip_serializing_if = "SecretsConfig::unset")]
     pub secrets: SecretsConfig,
+    #[serde(default, skip_serializing_if = "AuditConfig::unset")]
+    pub audit: AuditConfig,
+}
+
+/// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AuditConfig {
+    pub on: bool,
+    pub days: i64,
+    pub megabytes: i64,
+}
+
+impl Default for AuditConfig {
+    fn default() -> Self {
+        Self {
+            on: false,
+            days: 30,
+            megabytes: 5,
+        }
+    }
+}
+
+impl AuditConfig {
+    fn unset(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// `[secrets]`: the project's baseline for what a yes to a credential is good for (`harness secret run`). The
@@ -1187,6 +1221,7 @@ impl Default for ProjectConfig {
             risk: RiskConfig::default(),
             lanes: LanesConfig::default(),
             secrets: SecretsConfig::default(),
+            audit: AuditConfig::default(),
         }
     }
 }
@@ -1401,21 +1436,7 @@ fn login_name() -> String {
 }
 
 fn hostname() -> String {
-    let mut buffer = [0u8; 256];
-    // SAFETY: the buffer is writable for its whole length, and gethostname terminates what it writes.
-    let code = unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) };
-    if code != 0 {
-        return String::new();
-    }
-    let end = buffer
-        .iter()
-        .position(|byte| *byte == 0)
-        .unwrap_or(buffer.len());
-    String::from_utf8_lossy(&buffer[..end])
-        .split('.')
-        .next()
-        .unwrap_or("")
-        .to_string()
+    crate::machine::host_name()
 }
 
 /// `<repo>/.harness/project.toml` of one project, with every default filled in.

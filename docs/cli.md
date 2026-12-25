@@ -34,12 +34,13 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | Command | What it does |
 |---|---|
 | `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists; `--force` (*human*) rewrites the identity |
+| `harness engineer record` | What each engineer on this machine has done, by area and layer, from closed tasks; `--area` and `--layer` ask who has done such work → [closure record](record.md#who-has-done-such-work-before) |
 | `harness engineer as` | What this engineer works as; choosing is *human* (an agent adds `--from M-n`) → [engineering basics](fundamentals.md#what-you-work-as) |
 | `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
 | `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired |
 | `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Reports Claude Code `disableAllHooks: true` when that key is readable. Exit 1 on a failure |
 | `harness whoami` | Who this engineer is |
-| `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution; `deliver` records a content-addressed deliverable under one delivery key; `check` validates it; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
+| `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution (its session: `HARNESS_SESSION`, else the agent session noted above the command, else none); `deliver` records a content-addressed deliverable under one delivery key and marks that key effective in the worker's round, once; `check` validates it and says, for every deliverable and execution, whether its proof is here, in a store this machine cannot read, or nowhere; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
 | `harness version` | The version |
 | `harness self path` | Where harness is installed |
 | `harness self update` | Update now. An installed release does this by itself while you use it → [updates](updates.md) |
@@ -95,9 +96,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open. New feedback requires `--scope personal`, `--scope task` or `--scope project`. Use repeatable `--rule` for [shared rules](concepts.md#shared-rules) |
 | `harness ask add` | Record what somebody else has to do, as a draft; `--default` makes it a question they decide, with what is done until they answer |
 | `harness ask list` | The task's asks, oldest first (`--json`) |
-| `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine |
+| `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine (refused, exit 4, when that engineer's worker is in another organization) |
 | `harness ask answer` | Record what was done or said in answer; `--from M-n` names the message that carries it |
-| `harness ask reply` | Answer a peer ask in this engineer's mailbox; the reply goes back to the asker |
+| `harness ask reply` | Answer a peer ask in this engineer's mailbox; the reply goes back to the asker. Another organization's peer mail is not listed or shown, and a reply to it is refused (exit 4) |
 | `harness ask board` | Every ask that is sent and not yet answered, by task |
 | `harness ask withdraw` | The ask is no longer needed: say why |
 | `harness intake` | Draft a task from goal, done criteria and evidence; `--commit` creates it |
@@ -109,16 +110,19 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` with it also asks whether that Commit [may be published](integrations.md#check-before-a-publish). The gate takes a place slot |
+| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` also asks whether what was verified may go to main, as a [LayerFS Commit](integrations.md#check-before-a-publish) or a [git push](authorization.md#a-push-to-a-protected-branch), and prints the command. The gate takes a place slot |
 | `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs (`--json`) |
+| `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
+
+`harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 
 When the command exactly matches the project gate, `harness prove` runs it with the project time limit or a shorter requested timeout. A pass on an unchanged checkout supplies the evidence for `harness verify` and `harness done`. Run the gate directly. A wrapper that also runs other commands keeps its own evidence only.
 
@@ -134,12 +138,13 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
+| `harness auth audit` | anyone | What ran without a question, by reason (`--task`, `--reason`, `--json`), where the project [keeps an audit](authorization.md#what-ran-without-a-question). `on`, `off` or `auto` switches it; less needs the human's message: `--from M-n` |
 | `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--shown <digest>` refuses if the request is not the one that was displayed. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |
-| `harness auth channel` | human | Let a program of yours pass on your answers: `harness auth channel desktop` for the [desktop app](desktop.md). `--remove` ends it. Only in your own terminal |
+| `harness auth channel` | human | Let a program of yours pass on your answers: `harness auth channel desktop` for the [desktop app](desktop.md), `harness auth channel phone` for the [Android app](android.md). `--remove` ends it. Only in your own terminal |
 | `harness secret run` | agent | Run a command with a credential in its environment and out of its output: `--use <name> -- <command>`. Asks first; `--for`, `--commands` and `--from M-n` say how far the yes goes → [credentials](authorization.md#credentials-by-name) |
 | `harness secret list` | anyone | The registered credentials, what is allowed now and the last use; `--json`. Never a value |
 | `harness secret check` | human | Whether a credential can be read. Prints no value |
@@ -149,7 +154,12 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 
 | Command | What it does |
 |---|---|
-| `harness playbook` | Engineering method, one page each |
+| `harness playbook` | Engineering method, one page each: the ones that ship, your own, and what others passed on to you |
+| `harness playbook add` | Keep a playbook of your own: `--file`, with `--title` and `--when` |
+| `harness playbook rm` | Remove a playbook of your own |
+| `harness playbook share` | Pass a playbook of your own on to other engineers on this machine: `--to`, and `--task` for a closed task it was used on; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness playbook shared` | Who holds the playbooks you passed on, and how often they were opened there |
+| `harness playbook withdraw` | Take a playbook you passed on back from everybody who got it |
 | `harness template` | Task brief, context brief, design, ADR, RCA, test plan, status; **pack-repo**, **pack-domain**, **pack-stack** scaffolds |
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
@@ -171,10 +181,16 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory list` | List memories |
 | `harness memory show` | Show one |
 | `harness memory rm` | Forget one that turned out wrong |
+| `harness memory share` | Pass a memory on to other engineers on this machine (`--to`), or bring their copies up to date; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness memory shared` | Who holds the memories you passed on, and whether they are still what you know |
+| `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
+| `harness lesson share` | Pass a lesson on to other engineers on this machine: `--to`, and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness lesson shared` | Who holds the lessons you passed on, and whether the mistake came back there |
+| `harness lesson withdraw` | Take a lesson you passed on back from everybody who got it |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |

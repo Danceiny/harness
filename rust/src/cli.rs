@@ -420,6 +420,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "engineer record",
+            "What each engineer on this machine has done, by area and layer, from closed tasks: who could take the next piece of work. No score.",
+            false,
+            vec![
+                opt("area", "a project, or an area from its [[owners.area]]").with_value_name("AREA"),
+                opt("layer", "only work at this layer or above (P5 to P9)").with_value_name("LAYER"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "engineer remove",
             "Take an engineer and everything of theirs off this machine.",
             false,
@@ -554,6 +565,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 flag("write", "write .harness/tools.toml and the step scripts"),
+                flag("boundaries", "draft who owns what from CODEOWNERS, and a check for the architecture tool in use"),
                 flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
             ],
             vec![],
@@ -1099,6 +1111,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
+                append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),
                 task_opt(),
             ],
             vec![text("text", "")],
@@ -1398,6 +1411,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth audit",
+            "What ran without a question, by reason, where the project keeps an audit; `on`, `off` or `auto` switches it.",
+            false,
+            vec![
+                task_opt(),
+                opt("reason", "only these").with_choices(&["unmatched", "judged", "exempt", "granted", "approved"]),
+                opt("said", "the human message that said so (an agent needs one to write less down)").with_long("from").with_value_name("M-n"),
+                flag("json", "every entry"),
+            ],
+            vec![text_opt("switch", "on, off, or auto (what project.toml says)").with_choices(&["on", "off", "auto"])],
+        );
+        entry(
+            &mut all,
             "auth approve",
             "Approve a request (human only).",
             false,
@@ -1477,7 +1503,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("whole", "run the whole command, whatever passed before"),
                 opt("workspace", "a mounted LayerFS workspace, on this computer or in a Sandbox: verify its Branch's head Commit there")
                     .with_value_name("SANDBOX:NAME"),
-                flag("publishable", "with --workspace: pass only when that Commit may be published to main now, and say the command"),
+                flag("publishable", "pass only when what was verified may be published to main now, and say the command"),
                 task_opt(),
             ],
             vec![],
@@ -1491,6 +1517,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("label", ""),
                 float("timeout", "MINUTES", ""),
                 append("artifact", "PATH", "a file to keep with the run (repeatable)"),
+                append("on", "KEY=VALUE", "what the run is about beyond the commit, as you state it (repeatable)"),
+                append("on_read", "KEY=COMMAND", "what the run is about, read from the first line a command prints just before (repeatable)").with_long("on-read"),
                 task_opt(),
             ],
             vec![tail("command", "-- <command> [args]")],
@@ -1651,6 +1679,47 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "playbook add",
+            "Keep a playbook of your own: how you do a kind of work, on one page.",
+            false,
+            vec![
+                required("file", "the page, in Markdown; its front matter may hold title and load_when").with_value_name("FILE"),
+                opt("title", ""),
+                opt("when", "the work it is for: shown in the list"),
+            ],
+            vec![text("name", "")],
+        );
+        entry(&mut all, "playbook rm", "Remove a playbook of your own.", false, vec![], vec![text("name", "")]);
+        entry(
+            &mut all,
+            "playbook share",
+            "Pass a playbook of your own on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("task", "a closed task it was used on").with_short('t').with_value_name("ID"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "playbook shared",
+            "The playbooks you passed on: who holds them, and whether they are opened there.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "playbook withdraw",
+            "Take a playbook you passed on back from everybody who got it.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
             "template",
             "Templates: task brief, design note, incident review ...",
             false,
@@ -1712,6 +1781,33 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "memory share",
+            "Pass a memory on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "memory shared",
+            "The memories you passed on: who holds them, and whether they are still what you know.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "memory withdraw",
+            "Take a memory you passed on back from everybody who got it.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
             "memory search",
             "Search memory (and OpenViking, when configured).",
             false,
@@ -1757,6 +1853,34 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("text", ""),
                 append("when", "GLOB", ""),
             ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson share",
+            "Pass a lesson on to other engineers on this machine, with the run that shows it works; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("run", "the run that shows the rule works").with_value_name("E-…"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson shared",
+            "The lessons you passed on: who holds them, and whether the mistake came back there.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lesson withdraw",
+            "Take a lesson you passed on back from everybody who got it.",
+            false,
+            vec![],
             vec![text("id", "")],
         );
         entry(
@@ -1983,7 +2107,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi adopt",
-            "After validation: check:* → evolve instructions; playbook/tool/config/source → owner-decision ask. Optional economics baseline. Never writes the base branch or merges.",
+            "After validation: check:* → evolve instructions; playbook/tool/config/source → owner-decision ask. A source candidate also needs an independent `rsi reverify` accept bound to its base/candidate SHAs and diff. Optional economics baseline. Never writes the base branch or merges.",
             false,
             vec![
                 opt("manifest", "filename inside the directory (default: manifest.json)")
@@ -1991,6 +2115,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt(
                     "baseline",
                     "economics Score JSON from before the change; refuse if reward indicators regressed",
+                )
+                .with_value_name("PATH"),
+                opt(
+                    "reverify",
+                    "the verifier's reverification report (default: <dir>/reverify/report.json)",
                 )
                 .with_value_name("PATH"),
             ],
@@ -2697,6 +2826,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "chain",
+            "Draw the call chain in the handoff and check its times and retries.",
+            false,
+            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
             "interrogate",
             "Read-only review: every claim cites a failing run.",
             false,
@@ -2917,12 +3054,13 @@ fn tree() -> &'static Command {
         for spec in specs().iter().filter(|spec| !spec.path.contains(' ')) {
             let mut command = leaf_command(spec);
             if spec.group {
-                let prefix = format!("{} ", spec.path);
                 // `<COMMAND>` in the usage line, and `harness task` alone a usage error.
                 command = command.subcommand_required(true);
-                for child in specs().iter().filter(|child| child.path.starts_with(&prefix)) {
-                    command = command.subcommand(leaf_command(child));
-                }
+            }
+            // `harness playbook <name>` is a command of its own beside its actions.
+            let prefix = format!("{} ", spec.path);
+            for child in specs().iter().filter(|child| child.path.starts_with(&prefix)) {
+                command = command.subcommand(leaf_command(child));
             }
             root = root.subcommand(command);
         }
@@ -3139,6 +3277,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  chain        the call chain in the handoff: draw it, check its times and retries
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools

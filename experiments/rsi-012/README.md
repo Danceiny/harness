@@ -254,3 +254,119 @@ touches the real `~/.harness`.
   hand-written local check at lower authoring cost; and a policy with two required approvers (a
   field the schema lacks) should be the first extension tested against the verifier before any
   wider rollout.
+
+## Round 2 · 2026-12-25 — policy schema v2: several approvers, named approvers, roles
+
+Round 1 and the 2026-12-24 re-verification above stay as recorded. Round 2 tests round 1's
+next hypothesis 2: the policy schema cannot express two named approvers or approval by role. It
+runs offline, with synthetic organizations and the real harness binary (0.2.8) in scratch homes.
+It makes no market claim, and nothing is exported to the pool.
+
+**The extension (`round2/shared/`).** `approval-gap.py` reads two schemas:
+
+- **v1**: round 1's format. Its code path is round 1's `check_one`, unchanged. A's and B's policy
+  files are round 1's, byte for byte.
+- **v2**: adds four fields.
+  - `approvals_required`: an integer ≥ 1, raised to at least the number of named approvers and
+    required roles.
+  - `required_approvers`: named seats.
+  - `required_roles`: each role must be held by a **distinct** approving seat.
+  - `roles`: approver → roles, read from the policy only and never from the record, so a record
+    cannot grant itself a role.
+
+  In v2 an approval is a separate record under the approval glob that names its subject.
+  Approvers are deduplicated case-insensitively, and the author never counts. `approver_required`
+  is refused in v2.
+
+The shared files name no pilot organization, seat, path or role
+(`the_rsi012_round2_shared_files_stay_abstract`). The synthetic cases are 12/12 under v2 and 2/12
+under round 1's checker.
+
+**Company C, Cinder Quay (synthetic).** A bulletin (`bulletins/<id>.md`) goes out only with two
+sign-offs (`signoffs/*.md`), one by an `editor` and one by `legal`, from two different seats.
+Round 1's schema cannot say this. Its v1 policy (`policies/cinder-quay-v1.json`) is the closest
+it can get: one approver other than the author.
+
+**Freeze first.** B's and C's tests and the verifier's holdout were frozen before any arm was
+compared (`round2/freeze/FREEZE.json`, frozen 2026-12-24T19:23:38Z). The freeze holds the sha256
+of B's round-1 cases (6, the same file as round 1), C's 13 cases, every holdout check (two folds,
+11 checks, `min_gain` 4.0, `min_repeats` 2), the decision rule
+(`rsi012-round2-v2-before-wider-transfer`) and the arms. `round2.py` refuses to run unless the freeze verifies and the run starts after it
+(recorded start 2026-12-24T19:39:55Z). `freeze_round2.py --check` re-verifies the freeze.
+
+**Results (recorded run, `round2/results/`):**
+
+| arm | A missed | A false blocks | B missed | B false blocks | C missed | C false blocks | tokens | human min. A · B · C (est.) |
+|---|---|---|---|---|---|---|---|---|
+| original (no gate) | 8/8 | 0/4 | 0/0 | 0/7 | 10/10 | 0/4 | 0 | 0 · 0 · 0 |
+| a_only (A's own test) | 0/8 | 0/5 | 0/0 | **7/7** | 0/11 | **5/5** | 0 | 1.0 · 0 · 0 |
+| general_v1 (round 1) | 0/8 | 0/5 | 0/0 | 0/7 | **8/11** | 0/4 | 0 | 0 · 0 · 0 |
+| general_v2 (this round) | 0/8 | 0/5 | 0/0 | 0/7 | **0/11** | **0/5** | 0 | 0 · 0 · 0 |
+
+Each denominator is the frozen cases plus the live publish attempts. The live run stops at the
+first publish that goes out: unsigned, then editor only, then editor and legal. That is why the
+"original" arm has one live attempt in C and the gated arms have three. Live C under v2: unsigned
+is refused, editor only is refused, editor and legal publishes and closes.
+
+- **v2 closes the gap that v1 leaves in C** (8/11 → 0/11 missed) and adds no false block. A and B
+  are unchanged from round 1's numbers, so the v1 path did not regress.
+- **A's own test does not transfer**, as in round 1. In C it refuses everything (5/5 false
+  blocks), because it looks for `releases/` notes. It "catches" every violation for that reason.
+- **Tokens 0** (no model call). **Human minutes** are estimates per action, not measured. The
+  only owner action is A's round-1 correction (1.0). Adopting a check is a tightening that takes
+  effect at once, at 0 owner approvals. Seat work (C's editor and legal sign-offs) is listed per
+  arm in the report.
+
+**Independent verifier.** The pool-owner and holdout-verifier seats ran `harness rsi reverify` on
+the frozen round-2 holdout. Each candidate is a source tree that replaces
+`experiments/rsi-012/shared/` with the candidate's files. The base is round 1's checker.
+
+| candidate | passes C's frozen cases | base → candidate | delta | decision |
+|---|---|---|---|---|
+| v2 | 13/13 | 2.0 → 6.0 (fold-a) | +4.0, 0 flips, 24 evidence ids | **accept** |
+| v2 tuned to C (hardcoded count, roles, holders) | 13/13 | 2.0 → 3.0 | +1.0 | **reject** |
+
+The tuned candidate passes every frozen C case and still fails the holdout. Both candidates pass
+`harness rsi check`, the screens (hardcoded fixture strings, skipped verification, human burden)
+and the leak scan, and the proposer's summary carries no holdout content.
+
+**Decision:** `v2_verified_for_wider_trial`. v2 may be proposed for a wider transfer trial.
+Sharing it still goes through round 1's pool-owner approval gate, and nothing was shared in this
+round.
+
+**Found on the way (product fix).** `harness rsi reverify` hung indefinitely when the candidate's
+commit was dated after the clock. GNU tar then writes a warning per file to stderr, and the
+binary fed tar's stdin on the same thread that later drained the pipes. Once the stderr pipe
+filled, both sides waited on each other. `rsi_reverify.rs` now feeds tar from a separate thread.
+A regression test exports a 2,500-file tree committed in 2099
+(`a_tree_whose_commit_is_dated_after_the_clock_is_exported_without_hanging`). It timed out before
+the fix and passes after. The fix is logged in CHANGELOG under [Unreleased].
+
+**Reproduce:**
+
+```sh
+cargo build --manifest-path rust/Cargo.toml
+python3 experiments/rsi-012/round2/freeze_round2.py --check                       # the freeze still holds
+python3 experiments/rsi-012/round2/round2.py --bin target/debug/harness --out /tmp/rsi012-r2
+python3 experiments/rsi-012/round2/test_round2.py --bin target/debug/harness      # 7 tests (--no-replay: 6)
+cargo test --manifest-path rust/Cargo.toml --test rsi012                          # report invariants + the tests
+```
+
+The pilot needs the same cargo and warm `target/` as round 1. It takes about 2.5 minutes, most of
+it the two `rsi reverify` builds.
+
+**Limits.**
+
+- **Weaker independence than a real holdout.** C's cases and the holdout were written by the same
+  author as v2 and checked against v1 and v2 before the freeze. The freeze then fixed them before
+  any arm comparison or verifier run. A stronger test would have a different author write the
+  holdout without seeing v2.
+- **Three synthetic organizations.** Every record is invented. Market validation stays TODO.
+- **Still Markdown front matter.** v2 covers counts, names and distinct-seat roles. It does not
+  cover non-Markdown records, approval expiry, or ordering (for example, legal after editor).
+
+**Next hypothesis.** Hand v2 to a fourth synthetic organization whose holdout is written by a
+different author who has not seen v2, and whose records are not Markdown front matter (for
+example, a JSON sign-off ledger). Does v2, plus a record reader as the only new local part, keep
+missed reviews at 0 without adding false blocks? Or does the reader belong in the shared
+candidate and need its own verifier pass?

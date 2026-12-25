@@ -214,6 +214,10 @@ to the session it names. The reconciliation lists per session and per delivery (
 effective delivery** — only deliveries marked effective (`round --id <id> --effective <delivery>`)
 count — and names the **zero-delivery** cases: deliveries that spent with no effective delivery,
 with their spend. With no effective delivery, cost per delivery is `n/a`, never a division by zero.
+A delivery is marked effective once: marking it again writes nothing. `harness worker deliver`
+marks its delivery key in the worker's round itself ([worker record](worker-record.md#commands)),
+so a scheduler that books a delivery in the worker record has booked it here too, and one that
+also runs `round --effective` still counts it once.
 
 **Offline replay.** `economics reconcile --round <id> --offline --events <file|json|->` replays raw
 usage events (JSON array, object or JSON Lines) over the round's cap and pricing: dedupes retries and
@@ -225,6 +229,56 @@ A sample with retries, duplicate events and unknown usage lives in `rust/src/eco
 reserve/settle/restart order in the other tests of that module, and the 50/10/40 example settlement
 with actual vs estimated, cost per effective delivery and zero delivery in
 `the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zero_delivery`.
+
+### Metering a Claude Code session into a round
+
+Nobody has to type `settle` for a Claude Code session. Bind the session to a round in the
+environment it starts from, and the hooks harness already installs reserve each turn and settle each
+model call from the transcript Claude Code writes:
+
+```sh
+harness economics round --id round-2 --tokens 2000000 --cost 20 --pricing pricing.json
+export HARNESS_ROUND=round-2 HARNESS_ROUND_POOL=rsi   # HARNESS_ROUND_RUN names the run (default claude-<session id>)
+claude                                                # each turn: reserved at the prompt, settled at Stop
+harness economics reconcile --round round-2
+```
+
+**Source.** Every hook event names the session transcript (`transcript_path`). Each assistant
+entry carries the API response's `message.id`, `model` and `usage` (`input_tokens`, `output_tokens`,
+`cache_read_input_tokens`, `cache_creation_input_tokens`), written by Claude Code from the API's
+reply. That is the cheapest reliable record: nothing to wrap, nothing estimated, and a message id
+that stays the same when the session is resumed. Each message is one call, `claude:<message id>`,
+charged to `HARNESS_ROUND_POOL` under the run's name. Entries stamped before the round was created
+are not charged to it; Claude Code's own error notices (`<synthetic>`) are not model calls.
+
+**Before a turn** (the prompt hook): what the transcript already holds is settled, then a turn hold
+of `HARNESS_ROUND_TURN_TOKENS` tokens (default 200 000), priced at the dearest rate in the round's
+pricing, is reserved. If the round cannot hold it — over the cap or the pool's share, a call of
+unknown usage outstanding, a replay-only round, no pool named — the prompt is refused with the
+reason, and no model call is made. Claude Code has no hook before each API call, so the turn is the
+finest point at which spending can be refused; a turn that outspends its hold is still recorded.
+
+**After a turn** (Stop, SessionEnd): each new message is settled with its model and tokens, priced
+from the round's pricing, and the turn hold is released (kept while the stop gate keeps the turn
+going). A message whose usage cannot be read is settled as unknown, holds the turn bound — never zero
+— and blocks the next turn until it is voided (`harness economics void`). A call that takes the round
+past its cap is recorded all the same; the next prompt is refused.
+
+**Dedupe.** A message written over several lines is one call. The settlement's event id carries
+the figure, so the same usage seen again — the hook fired twice, a resumed session that repeats its
+history in a new transcript, a lost read cursor — writes nothing; a larger figure for the same message
+is folded in, billed once. A cursor per transcript (`sources.json` in the round) spares re-reading.
+
+**Pricing.** Claude Code writes full model ids (`claude-sonnet-4-5-20250929`); the built-in
+pricing names only `opus`, `sonnet`, `haiku`, and no name is guessed. Start the round with a pricing
+that names the ids, or every call is settled with an unknown cost and blocks the next turn.
+
+**Integration level.** Tested against synthetic transcripts written in the shape Claude Code writes
+(`rust/src/economics/meter/fixtures/`, tests in `rust/src/economics/meter/tests.rs`: duplicate events,
+a resumed session, unknown usage, a session with no round, over-cap refusal, through the real hook
+entry point), not against a live session. Another agent tool bound to a round is refused at its
+prompt rather than spent unmetered: Codex is not read yet. Subagent transcripts written to files of
+their own are not read.
 
 ### Solution
 
@@ -280,7 +334,8 @@ them separate on the board.
 
 Do not read "partial" on **A3** as "automatic metering." A round's token and cost ledger exists and
 enforces caps when a host calls `economics reserve` before a model call and `economics settle` after
-it; nothing yet intercepts an agent tool's calls on its own. The score's session-tax line stays
+it, and a Claude Code session bound to a round (`HARNESS_ROUND`) is reserved per turn and settled per
+call from its transcript; ordinary sessions, and other agent tools, are not metered. The score's session-tax line stays
 `not metered (A3)`. The same is true for a counted human-attention budget: the case defines the target
 (five decision messages); the board does not yet show the spend.
 
@@ -299,6 +354,7 @@ Same boundaries as the [design brief](design-brief.md#what-is-not-covered):
 
 - [Landed evaluation](#landed-evaluation) — `harness economics` / `--json` / `diff`
 - [Round budgets](#round-budgets-reserve-settle-reconcile-a3-accounting) — `round` · `reserve` · `settle` · `release` · `void` · `reconcile`
+- [Metering a Claude Code session](#metering-a-claude-code-session-into-a-round) — `HARNESS_ROUND`, settled from the transcript
 - [RSI and evolve](#rsi-and-evolve-score-as-fitness) — ΔScore as keep fitness
 - [Command reference](cli.md) — where `economics` sits among the other commands
 - [The benchmark case](case-hotel-benefits.md) — the measured 25-day run and the thirteen causes

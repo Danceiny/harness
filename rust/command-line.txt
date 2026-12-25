@@ -12,6 +12,7 @@ ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
 auth approve	--always --note --once --shown
+auth audit	--from --json --reason --task -t
 auth channel	--remove
 auth check	--json --path --tool
 auth codex	
@@ -29,8 +30,9 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--environments --write
+bootstrap	--boundaries --environments --write
 brief	--mode --resume --source
+chain	--from
 channel	
 checkpoint	--message --sync --task -m -t
 clock	--task -t
@@ -45,7 +47,7 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --task --when -t
+dod add	--check --on --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
@@ -68,6 +70,7 @@ engineer add	--as --bio --focus --force --id --language --name --role
 engineer as	--from
 engineer default	
 engineer list	
+engineer record	--area --layer
 engineer remove	--yes
 evidence	
 evidence list	--json --limit --task -t
@@ -117,6 +120,9 @@ lesson add	--everywhere --same
 lesson list	--all -a
 lesson promote	--check --item --text --when
 lesson rm	
+lesson share	--from --run --to
+lesson shared	
+lesson withdraw	
 loopx	
 loopx bind	--registry --runtime-root
 loopx push	--task -t
@@ -129,9 +135,17 @@ memory add	--everywhere --from --name --type
 memory list	--all --type -a
 memory rm	
 memory search	--limit
+memory share	--from --to
+memory shared	
 memory show	
+memory withdraw	
 playbook	
-prove	--artifact --label --task --timeout -t
+playbook add	--file --title --when
+playbook rm	
+playbook share	--from --task --to -t
+playbook shared	
+playbook withdraw	
+prove	--artifact --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	
@@ -147,7 +161,7 @@ resource status
 retro	--all --days --hygiene --task -a -t
 route	
 rsi	
-rsi adopt	--baseline --manifest
+rsi adopt	--baseline --manifest --reverify
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out

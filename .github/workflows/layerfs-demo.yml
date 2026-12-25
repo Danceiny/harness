@@ -1,0 +1,46 @@
+name: LayerFS demo
+
+# experiments/layerfs-demo as a person runs it, on a clean Mac and a clean Linux machine: LayerFS from
+# source, then the demonstration. Long, and about nothing else, so only when it changes or by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - experiments/layerfs-demo/**
+      - .github/workflows/layerfs-demo.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: layerfs-demo-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  demo:
+    name: demo (${{ matrix.os }})
+    if: ${{ !github.event.repository.private }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: What the README asks for
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fuse3 libssl-dev pkg-config
+          fi
+          rustup toolchain install 1.85.1 --profile minimal
+      - run: ./experiments/layerfs-demo/demo.sh check
+      - run: ./experiments/layerfs-demo/demo.sh build
+      - run: ./experiments/layerfs-demo/demo.sh run
+      - name: The report, and the log when it failed
+        if: ${{ always() }}
+        run: |
+          cat ~/hl-demo/r*/report.md | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${{ job.status }}" = success ] || cat ~/hl-demo/r*/log.txt
+      - run: ./experiments/layerfs-demo/demo.sh clean

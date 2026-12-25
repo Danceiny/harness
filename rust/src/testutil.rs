@@ -76,15 +76,22 @@ impl Home {
             ("HARNESS_HOME", home),
             ("HARNESS_NOW", ""),
             ("HARNESS_ENGINEER", ""),
-            // The session of the shell that started the tests is not the session of a scratch
-            // test: a test that needs one sets it itself.
+            // A hook sets it for its process, which here is every test's.
             ("HARNESS_SESSION", ""),
+            // A round bound in the shell that runs the tests must not meter their hooks.
+            ("HARNESS_ROUND", ""),
+            ("HARNESS_ROUND_POOL", ""),
+            ("HARNESS_ROUND_RUN", ""),
+            ("HARNESS_ROUND_TURN_TOKENS", ""),
         ];
         // Agent markers from the shell that started `cargo test` must not decide
         // whether a scratch engineer is the human.
         for marker in crate::auth::AGENT_MARKERS {
             vars.push((marker, ""));
         }
+        // Nor which session is at work: the shell may have one, and a hook run by an earlier test in this
+        // process sets it for good (`hooks::run`). A test that needs a session sets it itself.
+        vars.push(("HARNESS_SESSION", ""));
         let env = Env::set(&vars);
         Self { dir, _env: env }
     }

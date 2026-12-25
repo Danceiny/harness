@@ -370,7 +370,14 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             Ok(())
         });
     }
-    let result = if run.event == "pre-tool" {
+    // A session bound to a round: the turn is reserved before the prompt reaches the model, and a
+    // refused turn goes no further.
+    if run.event == "prompt" {
+        meter(&mut run);
+    }
+    let result = if run.code == BLOCK && run.event == "prompt" {
+        Ok(())
+    } else if run.event == "pre-tool" {
         pre_tool(&mut run) // finds for itself where the action lands
     } else {
         run.project = Some(adopted(&run));
@@ -380,6 +387,9 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         journal::hook_error(&run.event, &format!("HarnessError: {}", error.message));
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
+    }
+    if matches!(run.event.as_str(), "stop" | "session-end") {
+        meter(&mut run);
     }
     if matches!(run.event.as_str(), "session-start" | "prompt" | "stop" | "session-end") {
         let root = run.project.as_ref().map(|project| project.root.clone());
@@ -411,6 +421,60 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         }
     }
     Some(finish(run))
+}
+
+/// Round metering (`economics::meter`), for a session whose environment names `HARNESS_ROUND`.
+/// Before a turn it reserves the turn and refuses the prompt when the round cannot hold it — a budget
+/// gate, so a round that cannot be read refuses too. After a turn it settles the calls Claude Code's
+/// transcript records; that side fails open (journaled), and keeps the turn hold while the stop gate
+/// holds the turn open.
+fn meter(run: &mut Run) {
+    use crate::economics::meter;
+    let Some(binding) = meter::binding_from_env(&run.session) else {
+        return;
+    };
+    let transcript = PathBuf::from(run.text("transcript_path"));
+    if run.event == "prompt" {
+        if run.agent != "claude" {
+            run.refuse(&format!(
+                "harness: HARNESS_ROUND={} is set, but harness reads model usage only from Claude Code's \
+                 transcript; this {} session's calls would go unmetered. Unset HARNESS_ROUND, or run the \
+                 round under Claude Code.",
+                binding.round, run.agent
+            ));
+            return;
+        }
+        match meter::before_turn(&binding, &transcript, None) {
+            Ok(None) => {}
+            Ok(Some(reason)) => run.refuse(&reason),
+            Err(error) => run.refuse(&format!(
+                "harness: round {} cannot be checked, so this turn is not dispatched: {}",
+                binding.round, error.message
+            )),
+        }
+        return;
+    }
+    if run.agent != "claude" {
+        return;
+    }
+    let release = run.code != BLOCK && run.zc.is_none();
+    if let Some(pass) = quiet("economics.meter", || {
+        meter::settle_transcript(&binding, &transcript, release, None)
+    }) {
+        if pass.settled > 0 || pass.over_cap {
+            journal::log(
+                "economics.meter",
+                run.project.as_ref(),
+                vec![
+                    ("round", Value::String(binding.round.clone())),
+                    ("settled", json!(pass.settled)),
+                    ("unknown", json!(pass.unknown)),
+                    ("duplicates", json!(pass.duplicates)),
+                    ("over_cap", Value::Bool(pass.over_cap)),
+                ],
+            );
+        }
+    }
 }
 
 fn dispatch(run: &mut Run) -> Result<()> {
@@ -1366,6 +1430,9 @@ fn weighed(
     if let Some(refused) = auth::unpublishable(run.project.as_ref(), segments) {
         return refused;
     }
+    if let Some(refused) = auth::unpushable(run.project.as_ref(), segments, &run.cwd) {
+        return refused;
+    }
     let preview = auth::inspect(
         run.project.as_ref(),
         tool,
@@ -1436,8 +1503,10 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
-    // The ordinary case: nothing irreversible, nothing to record.
-    if preview.action == auth::ALLOW && preview.grants.is_empty() {
+    let audited = run.project.as_ref().is_some_and(crate::audit::on);
+    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
+    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
+    if ordinary && !audited {
         return Ok(());
     }
     let task = if is_adopted(run) {
@@ -1446,6 +1515,24 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     } else {
         None
     };
+    let note = |run: &Run, decision: &auth::Decision| {
+        if let Some(project) = run.project.as_ref().filter(|_| audited) {
+            let task = task.as_ref().map(|task| task.id.as_str()).unwrap_or("");
+            let passed = crate::audit::Passed {
+                task,
+                tool: &tool,
+                command: &command,
+                path: &path,
+                segments: &segments,
+                decision,
+            };
+            crate::audit::note(project, &passed);
+        }
+    };
+    if ordinary {
+        note(run, &preview);
+        return Ok(());
+    }
     // One click in the tool's own prompt is too little for a red line: that is answered in words.
     let native =
         preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
@@ -1464,6 +1551,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         Some(preview),
     )?;
     if decision.action == auth::ALLOW {
+        note(run, &decision);
         return Ok(());
     }
     if decision.action == auth::DENY {
@@ -3787,6 +3875,97 @@ mod tests {
         let said = run(json!({"tool_name": "mcp__layerfs__project_delete", "tool_use_id": "t1",
             "tool_input": {"project": "shop/api"}}));
         assert!(said.contains("whole history"), "{said}");
+    }
+
+    #[test]
+    fn a_push_to_main_carries_a_verified_commit_or_does_not_run_whoever_approves() {
+        let mut world = world();
+        let repo = world.repo();
+        let git = |dir: &Path, args: &[&str]| {
+            let who = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+            testutil::git(dir, &[&who[..], args].concat());
+        };
+        let origin = world.dir.path().join("origin.git");
+        git(world.dir.path(), &["init", "-q", "--bare", "-b", "main", "origin.git"]);
+        git(&repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+        let contract = repo.join(".harness/project.toml");
+        let stated = |verify: &str| format!("[project]\nid = \"repo\"\n\n[gates]\nverify = \"{verify}\"\n");
+        let commit = |message: &str| {
+            git(&repo, &["add", "-A"]);
+            git(&repo, &["commit", "-qm", message]);
+            crate::util::git_head(&repo)
+        };
+        git(&repo, &["checkout", "-q", "-B", "main"]);
+        let mut run = |command: &str| {
+            let input = json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "t1"});
+            let outcome = world.hook_as("pre-tool", input, "codex", &[]);
+            format!("{}{}", outcome.stdout, outcome.stderr)
+        };
+        let verify = || crate::tasks::run_verify(&repo, None, false).unwrap().status;
+        let exact = |commit: &str| format!("git push origin {commit}:refs/heads/main");
+
+        fs::write(&contract, "[project]\nid = \"repo\"\n").unwrap();
+        commit("no gate");
+        assert_eq!(run("git push origin main"), "", "nothing says how to verify it");
+
+        fs::write(&contract, stated("test -f good")).unwrap();
+        fs::write(repo.join("good"), "").unwrap();
+        let first = commit("a gate");
+        for command in ["git push origin main", "git push", "git push origin HEAD:main", "git push --all origin",
+                        &format!("bash -c '{}'", exact(&first))] {
+            let said = run(command);
+            assert!(said.contains("cannot be pushed to"), "{command}: {said}");
+        }
+        assert!(run(&exact(&first)).contains("run `harness verify` there"));
+        assert_eq!(run("git push origin HEAD:topic"), "", "a branch nobody protects");
+        assert_eq!(run("git push --dry-run origin main"), "");
+
+        // A pass is about the files as they were; what is not in the commit is not published by it.
+        assert_eq!(verify(), "pass");
+        assert_eq!(crate::tasks::push_command(&repo).unwrap(), exact(&first));
+        assert_eq!(run(&exact(&first)), "");
+        assert_eq!(run(&exact(&first[..12])), "");
+        let said = run("git commit --allow-empty -qm more && git push origin main");
+        assert!(said.contains(&exact(&first)), "the commit to push is named: {said}");
+        fs::write(repo.join("left-out"), "").unwrap();
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&first)).contains("uncommitted: left-out"));
+        fs::remove_file(repo.join("left-out")).unwrap();
+
+        // What the remote has already is no question.
+        git(&repo, &["push", "-q", "origin", "main"]);
+        assert_eq!(run("git push origin main"), "");
+        assert!(crate::tasks::push_command(&repo).unwrap_err().message.contains("nothing to push"));
+
+        fs::remove_file(repo.join("good")).unwrap();
+        let broken = commit("breaks it");
+        assert_eq!(verify(), "fail");
+        assert!(run(&exact(&broken)).contains("no verification of"));
+        assert!(run(&exact(&broken)).contains("cannot be pushed to main"));
+
+        // Another commit than the one checked out, and a branch that went on without this one.
+        git(&repo, &["checkout", "-q", "-b", "aside", &first]);
+        assert!(run(&exact(&broken)).contains("not what is checked out"));
+        git(&repo, &["update-ref", "refs/remotes/origin/main", &broken]);
+        fs::write(repo.join("other"), "").unwrap();
+        let aside = commit("beside it");
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&aside)).contains("merge origin/main"));
+        git(&repo, &["update-ref", "refs/remotes/origin/main", &first]);
+        assert_eq!(run(&exact(&aside)), "");
+
+        // A weaker contract, or none any more, passes its own gate and is not published.
+        fs::write(&contract, stated("true")).unwrap();
+        let weak = commit("weaken");
+        assert_eq!(verify(), "pass");
+        assert!(run(&exact(&weak)).contains("weakens the accepted contract"));
+        fs::remove_file(&contract).unwrap();
+        let gone = commit("no contract");
+        assert!(run(&exact(&gone)).contains("cannot be pushed to main"));
+
+        // Rewriting main stays the red line's question.
+        let said = run(&format!("git push --force origin {first}:main"));
+        assert!(said.contains("R-") && !said.contains("cannot be pushed"), "{said}");
     }
 
     #[test]

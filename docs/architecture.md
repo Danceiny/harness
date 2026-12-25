@@ -68,6 +68,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `paths`, `config` | Where things live; the three TOML files and their defaults |
 | `tasks` | Task records, states, priority, the Definition of Done and its evaluation |
 | `order` | The board's order: harm, the human's own order, priority, and what moved |
+| `audit` | What ran without a question, written down for the projects that ask |
 | `secrets` | Credentials by name: reading them, how long a yes holds, taking them out of the output |
 | `risk` | The least a change is checked by, from its risk |
 | `clock` | Time modes, wait budgets, presence |
@@ -79,6 +80,8 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
+| `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
+| `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
 | `brief` | The session brief and the per-message line |
 | `snapshot` | The versioned, read-only JSON a panel or an app reads |
 | `hooks` | The event handlers behind `harness hook` |

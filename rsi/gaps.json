@@ -36,18 +36,55 @@
         ]
       },
       "reason": "CHANGELOG only; part of the zcode-integrate-timeout-ms seed's PR, not a seed on its own."
+    },
+    {
+      "id": "task-write-merge",
+      "source": {
+        "repo": "Danceiny/harness",
+        "pr": 110,
+        "merge": "1ce55f54920dda640eaae80ef8bd19f6f24972ae",
+        "fix_commits": [
+          "29c388cec1f6717f439aacd6b10ceb746c3cf097"
+        ]
+      },
+      "reason": "Not reproducible non-interactively through the command line: the fix is a three-way merge inside the save of task.json, so a lost write is only observable when a second process writes between one writer's load and its save. The command line offers no handle on that window, and a test that races two processes is timing-dependent, not a failing-before/passing-after check. The PR's own evidence is an in-process concurrency test. Screened out of the batch."
+    },
+    {
+      "id": "doctor-disk-golden",
+      "source": {
+        "repo": "Danceiny/harness",
+        "pr": 227,
+        "merge": "a8f5c539dc57d71fb6bd013490e5aeeb1614436f",
+        "fix_commits": [
+          "53c4d881a549c6bd703a44c13466deaa4620296d",
+          "7d69bec19463cbce17f598deeb12f1b0268ab205"
+        ]
+      },
+      "reason": "Test-only: a golden expectation and the test support that pins free disk space in the recorded world. The shipped binary behaves the same before and after, so no user-visible assertion separates the two trees."
+    },
+    {
+      "id": "rsi-016-partial-json",
+      "source": {
+        "repo": "Danceiny/harness",
+        "pr": 136,
+        "merge": "b68fd2b60392cbb29ec4ef647a1983e6660aa770",
+        "fix_commits": [
+          "b68fd2b60392cbb29ec4ef647a1983e6660aa770"
+        ]
+      },
+      "reason": "Outside the shipped binary: the fix is in an experiment's Python policy script and its Rust test, which write result files under experiments/rsi-016/. Nothing on the command line changes, and a seed must be verifiable by building rust/ and running harness. Its merge commit is also the starting tree of the zcode-process-hook-argv seed, so extracting it as a seed would have made one seed's start another's answer."
     }
   ],
   "gaps": [
     {
       "area": "sample-size",
-      "gap": "Four seeds in three problem groups (three exploration, one holdout variant). This first batch validates the pipeline only; no generalization claim is made from three problems.",
-      "next": "Extend to thirty seeds from merged PRs with failing-before/passing-after checks, keeping problem groups balanced across splits."
+      "gap": "Eleven seeds in ten problem groups (nine exploration, two holdout). Ten candidate fixes were screened in round 2 and seven became seeds; that is a pipeline measurement, not a generalization claim: ten problems still say nothing about how a candidate patch generalizes.",
+      "next": "Extend to thirty seeds, keeping the measured screening rate in mind (seven of ten candidates became seeds in round 2, and each cost roughly an hour of writing and two tree builds)."
     },
     {
       "area": "holdout",
-      "gap": "The holdout split holds one seed and it is a variant of an exploration seed (brief --source resume). No independent problem is held out, and nothing rotates the holdout yet.",
-      "next": "Move a whole problem group into holdout, and implement rotation and verifier-only reads in #21."
+      "gap": "The holdout split holds two seeds in two problems: one variant of an exploration seed (brief --source resume) and one independent problem of its own (doctor-disabled-hooks-not-wired, from PR #208), which no exploration seed shares. Rotation can therefore swap a hidden seed and not only the inputs around one, but one independent problem is still a sample of one.",
+      "next": "Hold out a second and third independent problem so a rotation has more than one hidden seed to swap to, and wire the rotation in #21 to the splits in rsi/manifest.json rather than to its own holdout spec."
     },
     {
       "area": "filter-split",
@@ -61,33 +98,43 @@
     },
     {
       "area": "verification-environment",
-      "gap": "Verified on macOS arm64 with cargo 1.96.0 and git 2.54.0 only. The verifier builds each tree with cargo build --locked --bin harness, which needs the Rust toolchain and a warm cargo cache or network; Linux has not been run for rsi seeds --verify.",
+      "gap": "rsi seeds --verify has run on macOS arm64 (2026-12-20, cargo 1.96.0, git 2.54.0) and on Linux x86_64 (2026-12-24, round 2). It builds each tree with cargo build --locked --bin harness, which needs the Rust toolchain and a warm cargo cache or network, and no CI job runs it.",
       "next": "Run rsi seeds --verify in CI on Linux and pin a container image."
     },
     {
       "area": "pr-to-problem",
-      "gap": "PR #12 changes two things (report defaults and the stop gate's repeated lint plus stall rule); this batch extracts one seed (report defaults) and leaves the stop-gate change for a later seed.",
-      "next": "Split multi-problem PRs into one seed per observable behaviour."
+      "gap": "PR #12 changes two things (report defaults and the stop gate's repeated lint plus stall rule) and PR #41 changes two more (the stop gate's refusal of a completion claim with a leftover list, and requiring the task when a message is filed as work). One seed was extracted from each: report defaults, and the triage link. The stop-gate halves of both are left for a later seed.",
+      "next": "Split multi-problem PRs into one seed per observable behaviour; the stop-gate refusals need a task whose Definition of Done is already satisfied, so that setup has to be built before they can be asserted on their own."
     },
     {
       "area": "intake",
-      "gap": "Candidates were picked by reading git log --first-parent by hand; screening reasons are recorded after the fact.",
-      "next": "An intake command that proposes candidates from merged commits and requires a reason for each screened-out candidate."
+      "gap": "Candidates are still picked by reading git log --first-parent by hand. Round 2 screened ten: seven became seeds, three were screened out (one not reproducible without racing two processes, one test-only, one outside the shipped binary). Reading the diff and the changelog entry predicted the outcome for all ten, but the two trees still had to be built to prove base fails and fix passes, and two acceptance scripts had to be rewritten after their first verification run.",
+      "next": "An intake command that proposes candidates from merged commits, requires a reason for each screened-out candidate, and records the screening outcome per candidate."
     },
     {
       "area": "assertion-strength",
-      "gap": "Several hidden assertions match exact message text (e.g. 'keep at most 5', 'a layer is at most 600'); a patch that hard-codes the message could satisfy them. One seed (brief) asserts on substrings of the brief's own lines, which are the behaviour, but the report seed's wording checks are brittle to benign rephrasing.",
-      "next": "In #21, vary inputs (boundary values around each limit) and assert exit codes and parsed JSON where possible, keeping exact-message checks only where the message is the product."
+      "gap": "Several hidden assertions match exact message text (e.g. 'keep at most 5', 'a layer is at most 600'); a patch that hard-codes the message could satisfy them. The round-2 seeds assert exit codes, file bytes, JSON shape and the absence of a claim ('wired in', the healthy marker) instead, and brief-closing-line-room measures its budgets from the brief's own size rather than from fixed numbers \u2014 its first draft used fixed budgets and failed on the reference fix because the scratch paths in the brief are longer under the verifier.",
+      "next": "In #21, keep varying inputs and asserting exit codes and parsed output; re-read the exact-message assertions of the round-1 report seed and replace them where the message is not itself the product."
     },
     {
       "area": "chained-starts",
-      "gap": "The history is a chain: report-pyramid-defaults starts at the commit that fixes zcode-integrate-timeout-ms. Both are exploration seeds, so one blind bundle with both would hand the generator the ZCode fix as a diff between the two exported starting trees. Since 2026-12-24 the bundle holds the later task back, so the exploration bundle carries 2 tasks for 3 exploration seeds.",
+      "gap": "The history is a chain: report-pyramid-defaults starts at the commit that fixes zcode-integrate-timeout-ms, so the exploration bundle carries 8 tasks for 9 exploration seeds and the ninth needs a bundle of its own. No round-2 seed starts at another seed's answer, but the merge commit of one screened-out candidate (rsi-016-partial-json, #136) is the starting tree of the zcode-process-hook-argv seed, so the chain would have grown had it been extracted.",
       "next": "Write the held-back seed in a bundle of its own when it has to be replayed blind, and pick the next seeds so that a seed's start commit is not another seed's fix or merge commit."
     },
     {
       "area": "verification-not-gated",
       "gap": "make verify validates the catalog and the blind bundle but never runs harness rsi seeds --verify, so a hidden acceptance edited to follow main can stop describing its own trees unnoticed: that is how the zcode-integrate-timeout-ms assertion stayed broken from 2b7097b (2026-12-23) until the re-verification on 2026-12-24.",
       "next": "Keep the per-edit and periodic --verify step documented in rsi/README.md, and add a cheap gate (one seed per run against a warm --target-dir) once the build cost per seed is acceptable."
+    },
+    {
+      "area": "near-duplicate-problems",
+      "gap": "Two problem groups come from the same issue (#15): brief-default-budget (the budget was too small for the closing line) and brief-closing-line-room (the closing line was dropped before an optional line as the brief grew again). They are different mechanisms and different fixes, and the validator only requires one group per problem id, so nothing stops a catalog from holding two groups that a patch would satisfy together.",
+      "next": "When a problem recurs, decide deliberately whether the new seed is a variant of the old problem or a problem of its own, and record the relation; a later check could warn when two groups share an issue."
+    },
+    {
+      "area": "screening-cost",
+      "gap": "Screening a candidate costs two tree builds (about 45s to 2 minutes each per seed with a warm cargo target, far more cold) plus the writing of the acceptance script, and the only gate that catches a script which does not describe its own trees is a manual --verify run. Two of the seven passing seeds failed their first verification (one named an absolute home, one depended on fixed character budgets) and had to be rewritten.",
+      "next": "Keep one warm --target-dir per batch, run --verify per seed as each one is written rather than at the end, and add the cheap periodic gate described under verification-not-gated."
     }
   ]
 }

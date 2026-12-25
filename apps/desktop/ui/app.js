@@ -6,13 +6,18 @@ import { WORDS } from './words.js'
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
 const SIGNS = { pass: '✓', fail: '✗', waived: '!', skip: '–', unchecked: '·', stale: '?' }
 const TONES = { accepted: 'good', ready: 'good', open: 'bad', blocked: 'warn', waived: 'warn' }
+// The window's own bridge, or the phone app's, which has the same shape.
 const tauri = window.__TAURI__
+const onPhone = tauri?.phone === true
+const CHANNEL = onPhone ? 'phone' : 'desktop'
+const PHONES = '#phones'
 
 const state = {
   lang: (localStorage.getItem('lang') ?? navigator.language).startsWith('zh') ? 'zh' : 'en',
   board: null, problem: null, readAt: '', page: null, demo: null, frame: 0,
   runs: {}, handoffs: {}, shown: new Set(),
   typed: {}, deciding: '', movedAt: 0,
+  phones: null, pairing: { address: '', code: '' }, busy: false,
 }
 const words = () => WORDS[state.lang]
 
@@ -39,13 +44,48 @@ function receive(reading) {
     if (state.board && list(state.board) !== list(reading.board)) state.movedAt = performance.now()
     state.board = reading.board
     state.readAt = new Date().toISOString()
-    if (state.page && !state.demo) loadHandoff(state.page)
+    if (state.page && state.page !== PHONES && !state.demo) loadHandoff(state.page)
   }
   draw()
 }
 
 async function refresh() {
   if (tauri) receive(await tauri.core.invoke('board'))
+}
+
+/** The desktop's side of pairing: every command answers with the whole list. */
+async function phones(command = 'phones', given = {}) {
+  try {
+    state.phones = await tauri.core.invoke(command, given)
+  } catch (error) {
+    say(wrong(error))
+  }
+  draw()
+}
+
+/** The phone's side. `scan` opens the camera and answers with what the code held. */
+async function join(command) {
+  if (state.busy) return
+  state.busy = true
+  draw()
+  try {
+    if (command === 'scan') Object.assign(state.pairing, await tauri.core.invoke('scan'))
+    await tauri.core.invoke('pair', state.pairing)
+    state.pairing = { address: '', code: '' }
+    say('')
+  } catch (error) {
+    if (error?.kind !== 'cancelled') say(words().pairing[error?.kind] ?? wrong(error))
+  }
+  state.busy = false
+  await refresh()
+}
+
+async function leave() {
+  if (!confirm(words().leaveComputerAsk)) return
+  await tauri.core.invoke('leave')
+  Object.assign(state, { board: null, page: null })
+  forget()
+  await refresh()
 }
 
 // Every frame of the example is another moment: nothing read in one is true in the next.
@@ -62,7 +102,7 @@ async function decide(one, approve) {
   state.deciding = one.id
   draw()
   try {
-    await tauri.core.invoke('decide', { id: one.id, digest: one.digest, approve, target: approve ? (state.typed[one.digest] ?? '').trim() : '' })
+    await tauri.core.invoke('decide', { id: one.id, digest: one.digest, what: one.what, approve, target: approve ? (state.typed[one.digest] ?? '').trim() : '' })
     say(!approve ? w.denied(one.what) : holds(one) ? w.approvedTerms(one.what) : w.approved(one.what))
   } catch (error) {
     say(wrong(error))
@@ -157,7 +197,7 @@ async function copy(text) {
 
 function answers(one) {
   const w = words()
-  if (!state.demo && !mayAnswer(board())) {
+  if (!state.demo && !mayAnswer(board(), CHANNEL)) {
     return [
       button(`deny-${one.id}`, w.copyDeny, () => copy(answer('deny', one.id))),
       button(`approve-${one.id}`, w.copyApprove, () => copy(answer('approve', one.id, mustName(one)))),
@@ -202,8 +242,8 @@ function requestCard(one) {
 /** How to have buttons that answer, for who has not allowed them yet. */
 function allowBox() {
   const w = words()
-  if (state.demo || !board().channels || mayAnswer(board())) return null
-  return el('div', { class: 'dim' }, el('p', {}, w.allow), el('pre', { tabindex: '0' }, 'harness auth channel desktop'), el('p', {}, w.copyFirst))
+  if (state.demo || !board().channels || mayAnswer(board(), CHANNEL)) return null
+  return el('div', { class: 'dim' }, el('p', {}, onPhone ? w.allowPhone : w.allow), el('pre', { tabindex: '0' }, `harness auth channel ${CHANNEL}`), el('p', {}, w.copyFirst))
 }
 
 function blockedCard(task) {
@@ -311,11 +351,56 @@ function detail(task) {
 function trouble() {
   const w = words()
   const { kind, text } = state.problem
-  const fix = { missing: [w.missing, w.missingHow, INSTALL], old: [w.old, w.oldHow, INSTALL] }[kind]
+  if (kind === 'unpaired') return pairForm()
+  const fix = { away: [w.away, w.awayHow], missing: [w.missing, w.missingHow, INSTALL], old: [w.old, w.oldHow, INSTALL] }[kind]
   return el('article', { class: 'card bad', role: 'alert' },
     el('h3', {}, fix?.[0] ?? w.failed),
-    fix ? [el('p', {}, fix[1]), el('pre', { tabindex: '0' }, fix[2])] : el('pre', { tabindex: '0' }, text),
+    fix ? [el('p', {}, fix[1]), fix[2] && el('pre', { tabindex: '0' }, fix[2]), text && el('p', { class: 'dim' }, text)] : el('pre', { tabindex: '0' }, text),
     state.board && el('p', { class: 'dim' }, w.stale))
+}
+
+function pairForm() {
+  const w = words()
+  const field = (name, more) => el('input', {
+    type: 'text', 'data-key': `pair-${name}`, value: state.pairing[name], autocomplete: 'off', spellcheck: 'false',
+    placeholder: w.pairing[name], 'aria-label': w.pairing[name], oninput: event => { state.pairing[name] = event.target.value }, ...more,
+  })
+  return el('article', { class: 'card' },
+    el('h3', {}, w.pairing.title), el('p', {}, w.pairing.how),
+    el('footer', {}, button('scan', w.pairing.scan, () => join('scan'), { class: 'yes', disabled: state.busy })),
+    el('details', { 'data-key': 'by-hand' }, el('summary', {}, w.pairing.byHand),
+      el('footer', { class: 'stack' }, field('address', { inputmode: 'url' }), field('code', { autocapitalize: 'characters' }),
+        button('pair', w.pairing.join, () => join('pair'), { disabled: state.busy }))))
+}
+
+function picture(rows) {
+  const make = (name, given) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', name)
+    for (const [key, value] of Object.entries(given)) node.setAttribute(key, value)
+    return node
+  }
+  // Four dots of white on every side belong to the code.
+  const svg = make('svg', { viewBox: `-4 -4 ${rows.length + 8} ${rows.length + 8}`, class: 'qr', role: 'img', 'aria-label': words().phones.picture })
+  svg.append(make('path', { d: rows.flatMap((row, y) => [...row].map((dot, x) => (dot === '1' ? `M${x} ${y}h1v1h-1z` : ''))).join('') }))
+  return svg
+}
+
+function phonesPage() {
+  const w = words()
+  const { phones: list, pairing, trouble: wrongWith } = state.phones ?? { phones: [] }
+  return [
+    el('h1', {}, w.phones.title), el('p', { class: 'lead' }, w.phones.how),
+    wrongWith && el('p', { class: 'bad' }, wrongWith),
+    pairing
+      ? el('article', { class: 'card' }, picture(pairing.qr), el('p', {}, w.phones.scan),
+          fields([[w.pairing.address, el('code', {}, pairing.address)], [w.pairing.code, el('code', {}, pairing.code)]]),
+          el('footer', {}, el('span', { class: 'id' }, w.phones.lasts), button('stop', w.phones.stop, () => phones('phone_stop'))))
+      : el('p', {}, button('pair', w.phones.pair, () => phones('phone_pair'), { class: 'yes' })),
+    el('section', {}, el('h2', {}, w.phones.paired), list.length === 0
+      ? el('p', { class: 'dim' }, w.phones.none)
+      : list.map(one => el('article', { class: 'card' }, el('h3', {}, one.name || one.id),
+          el('footer', {}, el('span', { class: 'id' }, clock(new Date(one.added * 1000).toISOString())), button(`remove-${one.id}`, w.phones.remove, () => phones('phone_remove', { id: one.id })))))),
+  ]
 }
 
 function guide() {
@@ -331,11 +416,19 @@ function guide() {
 function go(id) {
   state.page = id
   draw()
-  if (id) loadHandoff(id)
+  if (id === PHONES) phones()
+  else if (id) loadHandoff(id)
   say('')
   document.getElementById('view').focus({ preventScroll: true })
   window.scrollTo(0, 0)
 }
+
+const exampleButton = () => !state.demo && button('example', words().example, example)
+const languageButton = () => button('language', words().language, () => { state.lang = state.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('lang', state.lang); draw() })
+
+/** What a narrow bar has no room for. */
+const phoneMenu = () => onPhone && !state.page && el('nav', { class: 'last' }, exampleButton(), languageButton(),
+  !state.demo && board() && state.problem?.kind !== 'unpaired' && button('leave-computer', words().leaveComputer, leave))
 
 function draw() {
   const w = words()
@@ -349,16 +442,19 @@ function draw() {
   document.documentElement.lang = state.lang
   const task = state.page && board() && [...board().open, ...board().closed].find(task => task.id === state.page)
   document.getElementById('bar').replaceChildren(...drawn([
-    task ? button('back', `← ${w.back}`, () => go(null)) : el('strong', {}, w.board),
+    task || state.page === PHONES ? button('back', `← ${w.back}`, () => go(null)) : el('strong', {}, w.board),
     el('span', { class: 'dim' }, state.demo ? '' : dot(board()?.engineer.name, state.readAt && w.readAt(new Date(state.readAt).toLocaleTimeString(state.lang)))),
-    !state.demo && button('example', w.example, example),
+    !onPhone && exampleButton(),
     state.demo && tauri && button('leave', w.leave, () => { state.demo = null; forget(); state.page = null; draw() }),
     tauri && !state.demo && button('refresh', w.refresh, refresh),
-    button('language', w.language, () => { state.lang = state.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('lang', state.lang); draw() })]))
+    tauri && !state.demo && !onPhone && state.page !== PHONES && button('phones', w.phones.open, () => go(PHONES)),
+    !onPhone && languageButton()]))
   view.replaceChildren(...drawn([
     state.demo && guide(),
     !state.demo && state.problem && trouble(),
-    board() && (task ? detail(task) : overview()),
+    !state.demo && !state.problem && !board() && el('p', { class: 'dim' }, '…'),
+    state.page === PHONES ? phonesPage() : board() && state.problem?.kind !== 'unpaired' && (task ? detail(task) : overview()),
+    phoneMenu(),
   ]))
   const find = key => document.querySelector(`[data-key="${CSS.escape(key)}"]`)
   for (const [key, open, top] of kept) {
@@ -378,11 +474,15 @@ document.addEventListener('keydown', event => {
 
 if (tauri) {
   await tauri.event.listen('board', event => receive(event.payload))
+  await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
   await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; go(event.payload) })
   draw()
   await refresh()
   // Time left goes on while nothing else changes; not under a selection the person is making.
-  setInterval(() => { if (getSelection().isCollapsed) draw() }, 60_000)
+  setInterval(() => {
+    if (state.page === PHONES) phones() // A code runs out by itself.
+    else if (getSelection().isCollapsed) draw()
+  }, 60_000)
 } else {
   await example()
 }

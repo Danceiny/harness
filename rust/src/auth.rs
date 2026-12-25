@@ -910,6 +910,23 @@ impl Policy {
         self.level_of(field("scenario"), "", field("scope")) != RED
     }
 
+    /// Whether any rule in force asks about some use of this program.
+    pub fn knows(&self, program: &str) -> bool {
+        tripwires::DETECTED_PROGRAMS.contains(&program)
+            || self
+                .rules
+                .iter()
+                .filter(|rule| rule.decision != ALLOW)
+                .any(|rule| {
+                    rule.command.as_ref().is_some_and(|command| {
+                        let openings = command.openings.get_or_init(|| openings(&command.text));
+                        openings.as_ref().is_some_and(|openings| {
+                            openings.iter().any(|opening| opening == program)
+                        })
+                    })
+                })
+    }
+
     pub fn scenario(&self, name: &str) -> Option<&Map<String, Value>> {
         self.scenarios.get(name).and_then(Value::as_object)
     }
@@ -1474,8 +1491,16 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
-const AUTHORITY_FILES: [&str; 4] = ["auth.json", "policy.toml", "engineer.toml", "secret-leases.json"];
-const AUTHORITY_DIRS: [&str; 3] = ["journal", "evidence", "contracts"];
+// `phones.json` is the desktop app's: a phone listed there may pass on the human's answers.
+const AUTHORITY_FILES: [&str; 6] = [
+    "auth.json",
+    "policy.toml",
+    "engineer.toml",
+    "secret-leases.json",
+    "audit-switch.json",
+    "phones.json",
+];
+const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
     ("auth", "channel"),
@@ -1606,7 +1631,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|phones\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -2739,6 +2764,59 @@ pub fn unpublishable(project: Option<&Project>, segments: &[Segment]) -> Option<
     decision.reason = format!("This cannot be published: {why}");
     decision.scenario = SHARED_CHANGE.to_string();
     decision.scope = "layerfs-publish".to_string();
+    decision.rule = rule_id.to_string();
+    Some(decision)
+}
+
+/// Why a `git push` among these commands may not put its commit on a protected branch, whoever approves it:
+/// no passing evidence, a contract that is not accepted, or a command that does not name the commit. A
+/// rewrite or a deletion is the red lines' question, and what another machine pushes is asked about: harness
+/// cannot look there. Turning the rule off turns this off.
+pub fn unpushable(project: Option<&Project>, segments: &[Segment], cwd: &str) -> Option<Decision> {
+    let rule_id = "shared-change.protected-push";
+    if !segments.iter().any(|segment| tripwires::git_command(segment).subcommand == "push") {
+        return None;
+    }
+    let policy = load_policy(project, false);
+    if !policy.rules.iter().any(|rule| rule.id == rule_id) {
+        return None;
+    }
+    let root = project.map(|project| project.root.to_string_lossy().into_owned()).unwrap_or_default();
+    let context = tripwires::Context::new(cwd, &root, policy.protected.clone());
+    let refused = |push: &tripwires::Pushed| -> Option<String> {
+        let place = Path::new(&push.directory);
+        if push.forced || push.removed || push.name == "?" || !place.is_dir() {
+            return None;
+        }
+        if push.name != "*" && !context.is_protected(&push.name, &push.directory) {
+            return None;
+        }
+        if push.name == "*" {
+            // Which branches that is, and at which commits, is nowhere on the line.
+            let held = crate::tasks::pushable(place, &push.remote, "*", "HEAD");
+            return (!matches!(held, Ok(None))).then(|| "it pushes every branch: push them by name".to_string());
+        }
+        match crate::tasks::pushable(place, &push.remote, &push.name, &push.source) {
+            Err(error) => Some(error.message),
+            Ok(None) => None,
+            // `git commit … && git push origin main` would push a commit that is not there yet.
+            Ok(Some(commit)) => {
+                let named = push.source.len() >= 7 && commit.starts_with(&push.source);
+                (!named).then(|| {
+                    format!("name what was verified: `git push {} {commit}:refs/heads/{}`", push.remote, push.name)
+                })
+            }
+        }
+    };
+    let why = segments
+        .iter()
+        .filter(|segment| segment.remote.is_empty() && !crate::environments::rehearsed_push(segment))
+        .flat_map(|segment| tripwires::pushed(segment, &context))
+        .find_map(|push| Some(format!("This cannot be pushed to {}: {}", push.name, refused(&push)?)))?;
+    let mut decision = Decision::new(DENY);
+    decision.reason = why;
+    decision.scenario = SHARED_CHANGE.to_string();
+    decision.scope = "protected-push".to_string();
     decision.rule = rule_id.to_string();
     Some(decision)
 }
@@ -4841,6 +4919,34 @@ fn agent_origin_above(lookup: impl Fn(u32) -> Option<(u32, String, String)>) -> 
     if noted.is_empty() {
         return String::new();
     }
+    let (found, stop) = noted_agent_above(noted, lookup);
+    if let Some((pid, name, entry)) = found {
+        let agent = entry.get("agent").and_then(Value::as_str).unwrap_or("");
+        return format!(
+            "this shell was started by an agent session ({}, process {})",
+            if agent.is_empty() { &name } else { agent },
+            pid
+        );
+    }
+    match stop {
+        lineage::Stop::Top => String::new(),
+        lineage::Stop::Depth => format!(
+            "this shell sits more than {} processes deep and the top of that was not read, so it is not taken for the human's",
+            lineage::MAX_DEPTH
+        ),
+        lineage::Stop::Unread(pid) => format!(
+            "the processes above this shell could not be read (process {pid} would not answer), so it is not taken for the human's"
+        ),
+    }
+}
+
+/// The nearest process above this one that a session-start hook noted as an agent's
+/// ([`note_agent`]): (pid, name, the noted entry), and what stopped the walk. The same process
+/// number started at another time is another process.
+fn noted_agent_above(
+    noted: Vec<Value>,
+    lookup: impl Fn(u32) -> Option<(u32, String, String)>,
+) -> (Option<(u32, String, Value)>, lineage::Stop) {
     let mut known: HashMap<(u32, String), Value> = HashMap::new();
     for entry in noted {
         let pid = entry.get("pid").and_then(Value::as_u64).unwrap_or(0) as u32;
@@ -4853,25 +4959,43 @@ fn agent_origin_above(lookup: impl Fn(u32) -> Option<(u32, String, String)>) -> 
     }
     let (above, stop) = lineage::walk(None, lookup);
     for (pid, started, name) in above {
-        if let Some(entry) = known.get(&(pid, started)) {
-            let agent = entry.get("agent").and_then(Value::as_str).unwrap_or("");
-            return format!(
-                "this shell was started by an agent session ({}, process {})",
-                if agent.is_empty() { &name } else { agent },
-                pid
-            );
+        if let Some(entry) = known.remove(&(pid, started)) {
+            return (Some((pid, name, entry)), stop);
         }
     }
-    match stop {
-        lineage::Stop::Top => String::new(),
-        lineage::Stop::Depth => format!(
-            "this shell sits more than {} processes deep and the top of that was not read, so it is not taken for the human's",
-            lineage::MAX_DEPTH
-        ),
-        lineage::Stop::Unread(pid) => format!(
-            "the processes above this shell could not be read (process {pid} would not answer), so it is not taken for the human's"
-        ),
+    (None, stop)
+}
+
+/// The agent session this process runs inside, as its session-start hook noted it: `(agent,
+/// session)` of the nearest noted agent process above this one, or `None` when no noted agent is
+/// above it (a human's shell, a tool whose hooks never ran, a table that could not be read) or the
+/// note names no session. For a command an agent runs itself where `HARNESS_SESSION` is not
+/// exported (only Claude Code's env file carries it into later shells).
+pub fn noted_session() -> Option<(String, String)> {
+    noted_session_above(lineage::describe)
+}
+
+fn noted_session_above(lookup: impl Fn(u32) -> Option<(u32, String, String)>) -> Option<(String, String)> {
+    let noted: Vec<Value> = read_state()
+        .ok()?
+        .get("agents")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(Value::is_object)
+        .collect();
+    if noted.is_empty() {
+        return None;
     }
+    let (found, _stop) = noted_agent_above(noted, lookup);
+    let (_pid, name, entry) = found?;
+    let session = entry.get("session").and_then(Value::as_str).unwrap_or("").trim().to_string();
+    if session.is_empty() {
+        return None;
+    }
+    let agent = entry.get("agent").and_then(Value::as_str).unwrap_or("").to_string();
+    Some((if agent.is_empty() { name } else { agent }, crate::tasks::normalize_session(&session)))
 }
 
 /// The chat bridge that vouches for this process (`channel:<name>`), or ''.
@@ -8742,6 +8866,56 @@ mod tests {
             "{}",
             agent_origin()
         );
+    }
+
+    #[test]
+    fn the_session_of_the_noted_agent_above_is_found_and_nothing_else_is_guessed() {
+        let _home = Home::new("auth-noted-session-");
+        let state = paths::auth_state();
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        util::write_json(
+            &state,
+            &json!({
+                "requests": {}, "streaks": {}, "grants": [],
+                "agents": [
+                    {"pid": 10, "started": "t9", "name": "codex", "agent": "codex",
+                     "session": "019b thread/1", "noted": "2026-12-18T10:00:00Z"},
+                    {"pid": 30, "started": "t7", "name": "node", "agent": "",
+                     "session": "", "noted": "2026-12-18T10:00:00Z"}
+                ]
+            }),
+            util::PRIVATE_MODE,
+        )
+        .unwrap();
+        let me = std::process::id();
+        let table = |entries: Vec<(u32, u32, &str, &str)>| {
+            let mapped: HashMap<u32, (u32, String, String)> = entries
+                .into_iter()
+                .map(|(pid, parent, started, name)| (pid, (parent, started.to_string(), name.to_string())))
+                .collect();
+            move |pid: u32| mapped.get(&pid).cloned()
+        };
+        assert_eq!(
+            noted_session_above(table(vec![
+                (me, 20, "t3", "harness"),
+                (20, 10, "t4", "bash"),
+                (10, 1, "t9", "codex"),
+                (1, 0, "t0", "launchd"),
+            ])),
+            Some(("codex".to_string(), "019b_thread_1".to_string())),
+            "the nearest noted agent's session, normalized as HARNESS_SESSION would be"
+        );
+        assert_eq!(
+            noted_session_above(table(vec![(me, 10, "t3", "bash"), (10, 1, "t8", "zsh"), (1, 0, "t0", "launchd")])),
+            None,
+            "the noted number started at another time is another process"
+        );
+        assert_eq!(
+            noted_session_above(table(vec![(me, 30, "t3", "bash"), (30, 1, "t7", "node"), (1, 0, "t0", "launchd")])),
+            None,
+            "a note without a session names none"
+        );
+        assert_eq!(noted_session_above(table(vec![])), None, "an unread table names none");
     }
 
     #[test]

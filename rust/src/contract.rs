@@ -170,6 +170,9 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
+    if config.audit.on {
+        terms.insert("audit".to_string(), Value::Bool(true));
+    }
     sort_keys(Value::Object(terms))
 }
 
@@ -451,6 +454,9 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
         }
     }
+    if audit_of(old) && !audit_of(new) {
+        out.push("the audit of what ran without a question switched off".to_string());
+    }
     for name in new
         .get("disable")
         .and_then(Value::as_array)
@@ -486,9 +492,13 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             ));
             continue;
         };
-        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about.
+        // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about,
+        // what it must run on and how that is read included.
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
+        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
+            out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
         if !same_option(was, is) {
             out.push(format!(
                 "project check `{}` changed (`{}` -> `{}`)",
@@ -567,11 +577,21 @@ fn parts_of(terms: &Value) -> Vec<Value> {
     terms.get("parts").and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
+/// Absent in a record means off: most projects never switch it on.
+fn audit_of(terms: &Value) -> bool {
+    terms.get("audit") == Some(&Value::Bool(true))
+}
+
 fn risk_of(terms: &Value) -> config::RiskConfig {
     terms
         .get("risk")
         .and_then(|risk| serde_json::from_value(risk.clone()).ok())
         .unwrap_or_default()
+}
+
+/// Whether the project writes down what ran without a question, as accepted.
+pub fn audited(project: &Project) -> bool {
+    audit_of(&in_force(project))
 }
 
 /// The low and high risk levels, as accepted.
@@ -718,6 +738,9 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     let low = if old_verify.is_empty() || is.low.run.is_empty() { is.low } else { was.low };
     put(&mut terms, "risk", serde_json::json!(config::RiskConfig { low, high }));
+    if audit_of(old) || audit_of(new) {
+        put(&mut terms, "audit", Value::Bool(true));
+    }
     Value::Object(terms)
 }
 
@@ -1689,6 +1712,27 @@ mod tests {
                 "project tripwire `ssh` removed".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn what_a_project_check_must_run_on_is_held_like_its_command() {
+        let old = serde_json::json!({
+            "verify": "make test",
+            "items": {"hil": {"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"}}},
+        });
+        for changed in [
+            serde_json::json!({"id": "hil", "run": "make hil"}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+        ] {
+            let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
+            assert_eq!(
+                weakenings(&old, &new),
+                vec!["project check `hil` changed what it must run on, or how that is read".to_string()],
+                "{changed}"
+            );
+        }
+        assert_eq!(weakenings(&old, &old), Vec::<String>::new());
     }
 
     #[test]

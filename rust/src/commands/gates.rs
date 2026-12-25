@@ -20,6 +20,7 @@ use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::asks;
+use crate::audit;
 use crate::auth::{self, Outcome};
 use crate::bail;
 use crate::cli::Args;
@@ -699,6 +700,69 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
     }
     approval_help(&request);
     Ok(auth::EXIT_ASK)
+}
+
+pub fn cmd_auth_audit(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let switch = args.first("");
+    if !switch.is_empty() {
+        audit::switch(&project, &switch, &crate::commands::work::human_word(args)?)?;
+    }
+    let state = match (audit::on(&project), audit::said(&project)) {
+        (on, Some((_, by))) => {
+            format!(
+                "{} (switched {})",
+                if on { "on" } else { "off" },
+                if by.is_empty() { "by the agent" } else { &by }
+            )
+        }
+        (true, None) => "on ([audit] in project.toml)".to_string(),
+        (false, None) => {
+            "off. `harness auth audit on`, or `[audit] on = true` in project.toml, starts it"
+                .to_string()
+        }
+    };
+    if !switch.is_empty() {
+        say(&format!("Audit: {state}"));
+        return Ok(EXIT_OK);
+    }
+    let task = if args.opt("task").is_empty() {
+        String::new()
+    } else {
+        tasks::resolve(args.opt("task"))?.id
+    };
+    let mut entries = audit::entries(&project, &task);
+    if !args.opt("reason").is_empty() {
+        entries.retain(|entry| entry["reason"] == args.opt("reason"));
+    }
+    if args.flag("json") {
+        say(&util::json_text(&json!(entries))?);
+        return Ok(EXIT_OK);
+    }
+    say(&format!("Audit: {state}"));
+    if let Some((count, at, why)) = audit::failed(&project) {
+        say(&format!(
+            "! {count} entries could not be written, last {at}: {why}"
+        ));
+    }
+    let mut heading = String::new();
+    for (reason, what, times, last) in audit::grouped(&entries) {
+        if reason != heading {
+            say(&match reason.as_str() {
+                "unmatched" => "unmatched: no rule knows this program".to_string(),
+                "judged" => {
+                    "judged: a rule knows the program and does not ask about this use".to_string()
+                }
+                "exempt" => "exempt: let through by a rule of the human's".to_string(),
+                "granted" => "granted: a standing grant covered it".to_string(),
+                "approved" => "approved: the human said yes to it".to_string(),
+                other => other.to_string(),
+            });
+            heading = reason;
+        }
+        say(&format!("  {times:>4}x  {what}  (last {last})"));
+    }
+    Ok(EXIT_OK)
 }
 
 pub fn cmd_auth_wait(args: &Args) -> Result<i32> {
@@ -1408,7 +1472,16 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     } else {
         CommandSpec::Args(command.clone())
     };
-    let meta = tasks::prove(&project, &spec, args.opt("label"), &task_id, timeout, &artifact_refs)?;
+    let under_test = evidence::under_test(&project.root, &args.list("on"), &args.list("on_read"))?;
+    let meta = tasks::prove_on(
+        &project,
+        &spec,
+        args.opt("label"),
+        &task_id,
+        timeout,
+        &artifact_refs,
+        &under_test,
+    )?;
     say("");
     say(&evidence::receipt(&meta));
     say_not_kept(&meta);
@@ -1520,6 +1593,9 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
             "recorded by: {} (another engineer on this machine — read-only)",
             engineer
         ));
+    }
+    for (key, got) in &meta.under_test {
+        say(&format!("on: {}", got.describe(key)));
     }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
@@ -2122,12 +2198,13 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH]");
+        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH]");
     }
     let project = project()?;
     let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
     let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
-    let report = rsi::adopt_checked(&project, &checked, baseline)?;
+    let reverify = args.given("reverify").filter(|path| !path.is_empty()).map(Path::new);
+    let report = rsi::adopt_checked(&project, &checked, baseline, reverify)?;
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
         say(&format!("  · {step}"));
@@ -3013,6 +3090,9 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         crate::commands::project()?;
         task = tasks::resolve(args.given("task").unwrap_or_default())?.id;
     }
+    if let Some(project) = project.as_ref().filter(|_| !args.flag("dry_run")) {
+        audit::trim(project);
+    }
     let due = leases::due(project.as_ref(), &task, args.flag("release_all"))?;
     let expired = if task.is_empty() {
         evidence::expired(project.as_ref().map(|project| project.id()).as_deref())?
@@ -3435,6 +3515,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth show" => cmd_auth_show,
         "auth codex" | "auth codex-dialog" | "auth codex-reply" => cmd_auth_codex,
         "auth request" => cmd_auth_request,
+        "auth audit" => cmd_auth_audit,
         "auth wait" => cmd_auth_wait,
         "auth approve" => cmd_auth_approve,
         "auth deny" => cmd_auth_deny,
@@ -5325,6 +5406,86 @@ mod command_tests {
             .says("Kept .harness/tools.toml: it is already somebody's work");
     }
 
+    /// The run id a receipt prints.
+    fn run_id(out: &str) -> String {
+        Regex::new(r"E-\d{8}-[0-9a-f]{6}")
+            .unwrap()
+            .find(out)
+            .map(|found| found.as_str().to_string())
+            .expect("a receipt names its run")
+    }
+
+    #[test]
+    fn a_run_on_hardware_a_cannot_attest_an_item_that_wants_hardware_b() {
+        let mut sandbox = Sandbox::new("gates-under-test-");
+        let task = sandbox.new_task("works on revision B", &[]);
+        sandbox
+            .ok("dod add", &["dod", "add", "passes on hardware B", "--on", "hw=B", "--task", &task.id])
+            .says("on hw=B: attest it with a passing run");
+
+        fs::write(sandbox.repo.join("rev"), "A\n").unwrap();
+        let on_a = sandbox.ok(
+            "prove",
+            &["prove", "--on-read", "hw=cat rev", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
+        );
+        let on_a = run_id(&on_a.says("on hw=A").out);
+        sandbox
+            .run("dod attest", &["dod", "attest", "D1", "--evidence", &format!("{on_a}: the board"), "--task", &task.id], &[])
+            .ends_with("attest on A", EXIT_ERROR)
+            .refuses_with(&format!("hw=B wanted; {on_a} ran on hw=A (read by `cat rev`)"));
+
+        fs::write(sandbox.repo.join("rev"), "B\n").unwrap();
+        let on_b = sandbox.ok(
+            "prove",
+            &["prove", "--on-read", "hw=cat rev", "--on", "bench=lab-1", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
+        );
+        let on_b = run_id(&on_b.says("on bench=lab-1, hw=B").out);
+        sandbox.ok(
+            "dod attest",
+            &["dod", "attest", "D1", "--evidence", &format!("{on_b}: the board"), "--task", &task.id],
+        );
+        sandbox
+            .ok("evidence show", &["evidence", "show", &on_b])
+            .says("on: bench=lab-1 (declared, not read)")
+            .says("on: hw=B (read by `cat rev`)");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .says("attested (on hw=B)");
+    }
+
+    #[test]
+    fn what_a_run_is_about_is_refused_when_it_cannot_be_read_or_is_given_twice() {
+        let mut sandbox = Sandbox::new("gates-under-test-refused-");
+        let task = sandbox.new_task("refusals", &[]);
+        sandbox
+            .run("prove", &["prove", "--on-read", "hw=false", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("unreadable", EXIT_ERROR)
+            .refuses_with("cannot read hw: `false` failed");
+        sandbox
+            .run("prove", &["prove", "--on-read", "hw=true", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("prints nothing", EXIT_ERROR)
+            .refuses_with("printed nothing");
+        sandbox
+            .run("prove", &["prove", "--on", "hw=A", "--on-read", "hw=echo B", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("twice", EXIT_ERROR)
+            .refuses_with("hw is given twice");
+        sandbox
+            .run("prove", &["prove", "--on", "hw", "--", "test", "-f", "app.txt"], &[])
+            .ends_with("no value", EXIT_ERROR)
+            .refuses_with("is not KEY=VALUE");
+        sandbox
+            .run("dod add", &["dod", "add", "x", "--on", "hw=B", "--check", "test -f app.txt", "--task", &task.id], &[])
+            .ends_with("check and on", EXIT_ERROR)
+            .refuses_with("drop --check");
+        // The gate runs through the same path, and a run that names nothing reads as it always did.
+        sandbox
+            .ok("prove", &["prove", "--on", "env=ci", "--", "test -f app.txt"])
+            .says("on env=ci");
+        let plain = run_id(&sandbox.ok("prove", &["prove", "--", "test", "-d", "."]).out);
+        let shown = sandbox.ok("evidence show", &["evidence", "show", &plain, "--json"]);
+        assert!(!shown.out.contains("under_test"), "{}", shown.out);
+    }
+
     #[test]
     fn bootstrap_environments_lists_what_the_repository_describes_and_writes_nothing() {
         let mut sandbox = Sandbox::new("gates-environments-");
@@ -5394,10 +5555,39 @@ mod command_tests {
                     "PR draft reviewed",
                 ],
             );
+        // Without an independent reverification report the owner-decision ask is refused, and the
+        // refusal names the report it looked for.
+        sandbox
+            .run("rsi adopt", &["rsi", "adopt", &sample], &[])
+            .ends_with("rsi adopt", EXIT_ERROR)
+            .refuses_with("needs an independent reverification report");
+
+        // The verifier's accept report, bound to this candidate's base/candidate SHAs and diff.
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(sample_dir.join("manifest.json")).unwrap())
+                .unwrap();
+        let accept = json!({
+            "schema": crate::rsi_reverify::REPORT_SCHEMA,
+            "candidate": "cand_sample_v1",
+            "parties": {"author": "example", "verifier": "owl"},
+            "base_sha": manifest["source"]["base_sha"],
+            "candidate_sha": manifest["source"]["candidate_sha"],
+            "diff_sha256": manifest["source"]["diff_sha256"],
+            "fold": "fold-a",
+            "repeats": 2,
+            "min_gain": 1.0,
+            "quality": {"mean_delta": 4.0, "min_gain": 1.0},
+            "rollback": {"restored": true, "problem": ""},
+            "verdict": {"decision": "accept", "reasons": ["gain 4.00 >= 1.00"], "evidence": ["E-1"]}
+        });
+        let report_path = sample_dir.join("reverify").join("report.json");
+        fs::create_dir_all(report_path.parent().unwrap()).unwrap();
+        fs::write(&report_path, serde_json::to_string_pretty(&accept).unwrap()).unwrap();
         sandbox
             .run("rsi adopt", &["rsi", "adopt", &sample], &[])
             .ends_with("rsi adopt", EXIT_NOT_DONE)
             .says("adopted prep for cand_sample_v1")
+            .says("independent reverification")
             .says("owner decision still required — harness did not write the base branch and did not merge");
         assert_eq!(util::git_head(&candidate_repo), main_sample_before, "adopt did not write main");
         assert_ne!(

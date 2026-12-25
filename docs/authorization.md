@@ -8,7 +8,7 @@ draws the line with a single question:
 > **Can this be undone?**
 
 If it can — edit a file, create a branch, run a test, restart a dev server, deploy to a sandbox — the agent
-acts. Nothing is asked, nothing is recorded as a request. The exception is what other people are using
+acts. Nothing is asked, and nothing is recorded unless the project [keeps an audit](#what-ran-without-a-question). The exception is what other people are using
 meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
 
 If it cannot, the action belongs to a **scenario** and needs the human's yes.
@@ -288,6 +288,35 @@ harness auth grant external-message --scope sms --project shop      # every chec
 A red line takes no grant. A grant you write covers everything filed under its label (`harness auth policy` shows each rule's). It holds
 in the project you are standing in unless you name another with `--project` or say `--all-projects`;
 `harness doctor` lists the grants that hold everywhere.
+
+### What ran without a question
+
+By default nothing is written about it. A project that wants to look back switches an audit on:
+
+```toml
+[audit]
+on = true        # default: false
+days = 30        # older entries go
+megabytes = 5    # so do the oldest beyond this
+```
+
+`harness auth audit` shows what was let through, `--task <id>` for one task, grouped by why:
+
+| Reason | Meaning |
+|---|---|
+| `unmatched` | No rule knows the program, or it was an edit no rule covers. Look here for what the rules miss |
+| `judged` | A rule knows the program and does not ask about this use |
+| `exempt` | A rule of yours lets it through |
+| `granted`, `approved` | A standing grant covered it, or you said yes to it |
+
+An entry holds the time, the task, the tool, the programs with their verb (`git push`), a digest of the whole command
+and the reason. Arguments and output are left out, because they can hold secrets; an edit names the file, inside the
+repository only. The audit changes no decision. When it cannot be written, the call runs anyway and `harness doctor`
+says so.
+
+`harness auth audit on` or `off` changes it while the work goes on, and `auto` goes back to the project's word. An agent
+may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
+any other weakening of the [contract](#the-project-contract).
 
 ### Credentials by name
 

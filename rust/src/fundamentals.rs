@@ -204,26 +204,73 @@ pub fn is_product_code(path: &str) -> bool {
     is_code(path) && !crate::loosened::is_test(path)
 }
 
+/// The version a package file gives its package. None when it gives none, or one that is not for release.
+fn version_in(path: &str, text: &str) -> Option<String> {
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    static RELEASED: OnceLock<Regex> = OnceLock::new();
+    let toml = |tables: &[&[&str]]| {
+        let held: toml::Table = text.parse().ok()?;
+        tables.iter().find_map(|keys| {
+            let mut value = held.get(keys[0])?;
+            for key in &keys[1..] {
+                value = value.get(key)?;
+            }
+            value.as_str().map(String::from)
+        })
+    };
+    let found = match path.rsplit('/').next()? {
+        "Cargo.toml" => toml(&[&["package", "version"], &["workspace", "package", "version"]]),
+        "pyproject.toml" => toml(&[&["project", "version"], &["tool", "poetry", "version"]]),
+        "package.json" | "plugin.json" | "manifest.json" | "composer.json" => {
+            serde_json::from_str::<serde_json::Value>(text).ok()?.get("version")?.as_str().map(String::from)
+        }
+        "pubspec.yaml" | "Chart.yaml" | "gradle.properties" | "setup.cfg" | "build.gradle" | "build.gradle.kts" => LINE
+            .get_or_init(|| Regex::new(r#"(?m)^\s*version(?:Name)?\s*[:= ]\s*["']?([^"'\s#]+)"#).expect("version lines"))
+            .captures(text)
+            .map(|found| found[1].to_string()),
+        "VERSION" => Some(text.trim().to_string()),
+        _ => None,
+    }?;
+    let released = RELEASED.get_or_init(|| Regex::new(r"^v?\d+(?:\.\d+)+(?:[-+.]?[0-9A-Za-z.]+)*$").expect("versions"));
+    let lower = found.to_lowercase();
+    (released.is_match(&found) && !["snapshot", "dev"].iter().any(|mark| lower.contains(mark))).then_some(found)
+}
+
+fn is_package(path: &str) -> bool {
+    let names = ["Cargo.toml", "pyproject.toml", "package.json", "plugin.json", "manifest.json", "composer.json", "pubspec.yaml", "Chart.yaml", "gradle.properties", "setup.cfg", "build.gradle", "build.gradle.kts", "VERSION"];
+    path.rsplit('/').next().is_some_and(|name| names.contains(&name)) && !is_sample(path) && !is_made(path)
+}
+
+/// A package that only stands in for one: a fixture, an example.
+fn is_sample(path: &str) -> bool {
+    let folders = ["test", "tests", "__tests__", "testdata", "fixtures", "example", "examples"];
+    path.split('/').any(|part| folders.contains(&part.to_lowercase().as_str()))
+}
+
+/// Fetched or generated: nobody wrote it for this change.
+fn is_made(path: &str) -> bool {
+    static MADE: OnceLock<Regex> = OnceLock::new();
+    MADE.get_or_init(|| Regex::new(r"(?i)(?:^|/)(?:vendor|node_modules|third_party|dist|generated|__generated__)/|\.(?:pb|gen|generated|min)\.\w+$|_(?:pb2|generated)\.\w+$").expect("generated paths"))
+        .is_match(path)
+}
+
+/// The release this change makes: a package's version is no longer what it was.
+pub fn release(task: &Task, changed: &[String]) -> Option<String> {
+    if !changed.iter().any(|path| is_package(path)) {
+        return None;
+    }
+    crate::loosened::edited(std::path::Path::new(&task.root), task, is_package).into_iter().find_map(|(path, before, now)| {
+        let (before, now) = (version_in(&path, &before?)?, version_in(&path, &now)?);
+        (before != now).then(|| format!("this releases {now}, {before} before ({path})"))
+    })
+}
+
 /// What in a change costs more than a revert when it is wrong.
 pub fn weights(changed: &[String], core: &[String]) -> Vec<String> {
     changed.iter().filter_map(|path| weight(path, core)).map(|(_, why)| why).collect()
 }
 
-/// The contract others call by that is among these files, said as a reason.
-pub fn contract_in(changed: &[String]) -> Option<String> {
-    changed.iter().filter_map(|path| weight(path, &[])).find(|(weight, _)| *weight == Weight::Contract).map(|(_, why)| why)
-}
-
-/// The data structure or infrastructure among these files, said as a reason.
-pub fn structure_in(changed: &[String]) -> Option<String> {
-    changed.iter().filter_map(|path| weight(path, &[])).find(|(weight, _)| matches!(weight, Weight::Data | Weight::Infrastructure)).map(|(_, why)| why)
-}
-
 /// The basics a layer asks for of this engineer.
-pub fn added_at(layer: &str) -> String {
-    asked_at(layer).join(", ")
-}
-
 fn asked_at(layer: &str) -> Vec<&'static str> {
     let position = crate::position::current();
     let asked = |known: &&Fundamental| {
@@ -336,7 +383,7 @@ fn failed_then_passed(task: &Task) -> Option<String> {
 }
 
 /// Why this basic is asked of this task, or None when it is not.
-fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>) -> Option<String> {
+fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>, release: Option<&String>) -> Option<String> {
     if matches!(known.id, "timeline" | "aftermath") {
         return is_incident(task).then(|| "this is an incident".to_string());
     }
@@ -377,6 +424,9 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
         }
         _ => {}
     }
+    if matches!(known.id, "rollout" | "rollback" | "observed") && release.is_some() {
+        return release.cloned();
+    }
     let from = asked_from(position, known.id, known.from);
     if !from.is_empty() && layer_rank(&task.layer)? >= layer_rank(from)? {
         return Some(format!("asked from {} up", layer_code(from)));
@@ -391,9 +441,10 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
 /// The basics this task owes, each with its verdict.
 pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
     let mut found = Vec::new();
+    let release = changed.as_ref().and_then(|changed| release(task, changed));
     for known in &FUNDAMENTALS {
         let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) { unowned(task) } else { Vec::new() };
-        let why = if unowned.is_empty() { because(known, task, changed, core, position) } else { Some(unowned.join("; ")) };
+        let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref()) } else { Some(unowned.join("; ")) };
         let split = if known.id == "parts" { crate::breakdown::verdict(task, others) } else { None };
         let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
         let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
@@ -549,6 +600,49 @@ mod tests {
         task.layer = String::new();
         for (path, asked) in [("db/migrations/7_drop.sql", true), ("infra/main.tf", true), ("docs/migration.md", false), ("src/helm.rs", false)] {
             assert_eq!(!owed(&task, &[path]).is_empty(), asked, "{}", path);
+        }
+    }
+
+    /// A repository with these files committed, and a task begun on it.
+    fn begun(home: &Home, name: &str, files: &[(&str, &str)]) -> (std::path::PathBuf, Task) {
+        let repo = home.dir.path().join(name);
+        crate::testutil::repository(&repo);
+        put(&repo, files);
+        for args in [&["add", "-A"][..], &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "x"]] {
+            assert_eq!(crate::util::git(&repo, args).0, 0);
+        }
+        let task = tasks::create(&repo, Some(&repo), name, "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        (repo, task)
+    }
+
+    fn put(repo: &std::path::Path, files: &[(&str, &str)]) {
+        for (path, text) in files {
+            std::fs::create_dir_all(repo.join(path).parent().unwrap()).unwrap();
+            std::fs::write(repo.join(path), text).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_new_version_is_a_release_and_owes_how_it_goes_out_whatever_the_layer() {
+        let home = Home::new("basics-release-");
+        for (at, (path, before, after, releases)) in [
+            ("Cargo.toml", "[package]\nname = \"a\"\nversion = \"0.2.7\"\n", "[package]\nname = \"a\"\nversion = \"0.2.8\"\n", true),
+            ("web/package.json", r#"{"version": "1.0.0"}"#, r#"{"version": "1.1.0-rc.1"}"#, true),
+            ("pyproject.toml", "[project]\nversion = \"1.0\"\n", "[project]\nversion = \"1.1\"\n", true),
+            ("app/build.gradle", "android {\n  versionName \"1.0.0\"\n}\n", "android {\n  versionName \"1.0.1\"\n}\n", true),
+            ("VERSION", "1.0.0\n", "1.0.1\n", true),
+            // A dependency, a development version, a fixture and a file of the change's own are not releases.
+            ("Cargo.toml", "[package]\nversion = \"0.2.7\"\n[dependencies.b]\nversion = \"1.0\"\n", "[package]\nversion = \"0.2.7\"\n[dependencies.b]\nversion = \"2.0\"\n", false),
+            ("package.json", r#"{"version": "1.0.0", "dependencies": {"b": "1.0.0"}}"#, r#"{"version": "1.0.0", "dependencies": {"b": "2.0.0"}}"#, false),
+            ("gradle.properties", "version=1.0.0\n", "version=1.1.0-SNAPSHOT\n", false),
+            ("tests/fixtures/package.json", r#"{"version": "1.0.0"}"#, r#"{"version": "1.1.0"}"#, false),
+            ("package.json", "", r#"{"version": "1.1.0"}"#, false),
+        ].into_iter().enumerate() {
+            let held = if before.is_empty() { ("a.py", "a = 1\n") } else { (path, before) };
+            let (repo, task) = begun(&home, &format!("release-{at}"), &[held]);
+            put(&repo, &[(path, after)]);
+            let ids: Vec<String> = owed(&task, &[path]).into_iter().map(|(id, _)| id).collect();
+            assert_eq!(ids, if releases { &["rollback", "rollout", "observed"][..] } else { &[] }, "{at} {path}");
         }
     }
 

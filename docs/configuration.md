@@ -242,12 +242,26 @@ limit = 2                    # background lanes at once: lowers what the time mo
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
 commands = "one"             # or any: every command of the task
 
+# Write down what ran without a question (`harness auth audit`). Off by default; switching it off again asks the human.
+[audit]
+on = true
+days = 30
+megabytes = 5
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+
+# One that must pass on something named: the values are read first, and on anything else it is not run.
+[[dod.item]]
+id = "hil-rev-b"
+text = "Hardware-in-the-loop tests pass on board revision B"
+run = "make hil"
+on = { hw = "B" }                                     # what the run must be about
+read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value is read: never stated
 
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]

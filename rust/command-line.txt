@@ -12,6 +12,7 @@ ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
 auth approve	--always --note --once --shown
+auth audit	--from --json --reason --task -t
 auth channel	--remove
 auth check	--json --path --tool
 auth codex	
@@ -45,7 +46,7 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --task --when -t
+dod add	--check --on --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
@@ -68,6 +69,7 @@ engineer add	--as --bio --focus --force --id --language --name --role
 engineer as	--from
 engineer default	
 engineer list	
+engineer record	--area --layer
 engineer remove	--yes
 evidence	
 evidence list	--json --limit --task -t
@@ -131,7 +133,7 @@ memory rm
 memory search	--limit
 memory show	
 playbook	
-prove	--artifact --label --task --timeout -t
+prove	--artifact --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	
@@ -147,7 +149,7 @@ resource status
 retro	--all --days --hygiene --task -a -t
 route	
 rsi	
-rsi adopt	--baseline --manifest
+rsi adopt	--baseline --manifest --reverify
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out

@@ -135,6 +135,19 @@ pub fn added_lines(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> V
     out
 }
 
+/// The changed files `wanted` names, each as it was before the task (None: it is new) and as it is now.
+pub fn edited(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(String, Option<String>, String)> {
+    let mut out = Vec::new();
+    for one in repositories(root, task) {
+        for file in one.files.iter().filter(|file| wanted(file)) {
+            if let Some(now) = held_now(&one.repo, file) {
+                out.push((one.label(file), held_at(&one.repo, &one.base, file), now));
+            }
+        }
+    }
+    out
+}
+
 pub fn is_test(path: &str) -> bool {
     marks().test_file.is_match(path)
 }

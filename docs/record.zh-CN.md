@@ -17,6 +17,8 @@
 | `blocks` | 记录在该任务上的停止闸门拒绝（`stop.block` / `stop.stall`） |
 | `messages` | 归因到该任务的人类消息：`total`、`decision`、`feedback`（来自收件箱） |
 | `auth` | 该任务提交的授权请求：`requests`、`approvals`、`denials` |
+| `layer`、`areas` | 任务写明的层级，以及它改动了哪些领域的文件（`[[owners.area]]`）；没有就不写 |
+| `harness`、`knows` | 关闭时的 harness 版本，以及这位工程师当时有多少条教训和记忆 |
 
 日志只追加，这一行永不被改写。没有 closure 行的旧日志同样可用：`harness record` 会从任务留下的记录中，为每个 `task.state` done 行推导出一条 closure。
 
@@ -39,6 +41,21 @@ harness record --json                # the same facts as JSON
 **没有单一综合分**，也不会自动放松任何限制：报告是只读的，每个数字各自成立。
 
 一个周期内关闭任务少于 3 个时**不可比较**——报告会明说，而不是用两个数据点算一个比率。跨越模型更换的周期**按模型分别并列报告**，绝不跨模型当作一条趋势：模型只与自身可比，且只有在两个周期内都至少有 3 个已关闭任务时才可比。
+
+## 谁做过这样的事
+
+```sh
+harness engineer record                               # every engineer on this machine
+harness engineer record --area payments --layer P7    # who has done P7 work, or above, on payments
+```
+
+一位工程师靠两样东西成长：harness 本身变好，以及自己积累的上下文。两样都会体现在做成的事上。这一页列出本机每位工程师在哪些领域、哪个层级关闭过任务：多少件没有被纠正，多少件经过别人评审，用的是哪个 harness 版本和模型，以及最近的任务。领域是一个项目，或项目在 `[[owners.area]]` 里写明的一块。同一位工程师可以在一个领域站得很高，在另一个领域还没有记录。
+
+- 它帮你选谁来接下一件事。由你决定：不会自动分配，不打分，也不晋升。
+- 层级是任务写明的。harness 不判断当时的思考是不是真到了那个高度。
+- “没有被纠正”指没有人提反馈、没有重复纠正、没有退回结论、也没有人接手做完。没人看过的工作也算在内，所以要和评审数一起看。
+- 这个版本之前关闭的任务没有层级和领域，列在所属项目下。
+- 不读取其他组织的工程师，也不读取其他机器。
 
 ## 它不做什么
 

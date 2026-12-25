@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **The prune check now asks what the prune promises.** Yesterday's fix made
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` ask that no entry is left without a numeric `pid`,
+  which catches the planted junk entry but is weaker than `note_agent`'s own `retain`: that keeps an entry only
+  where the `pid` reads as a number **and** `lineage::alive` is true of it, so an entry with a numeric but dead
+  `pid` passed the check. It now mirrors the retain. Shown both ways against a state where such an entry survives
+  the prune — the previous check passes there, this one fails.
 - **A test said the junk entry went out with the prune, and could not have noticed if it stayed.** The check in
   `note_agent_remembers_the_runner_once_and_prunes_the_dead` read `all(Value::is_object)`, but the junk entry it
   plants is `{"not-an-object": true}` — itself an object, so the assertion passed whether or not the prune dropped

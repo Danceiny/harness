@@ -9141,9 +9141,10 @@ mod tests {
             .and_then(Value::as_array)
             .expect("agents");
         assert!(
-            !agents
-                .iter()
-                .any(|entry| entry.get("pid").and_then(Value::as_u64).is_none()),
+            !agents.iter().any(|entry| !entry
+                .get("pid")
+                .and_then(Value::as_u64)
+                .is_some_and(|noted| lineage::alive(noted as u32))),
             "the junk entry went out with the prune"
         );
         assert!(

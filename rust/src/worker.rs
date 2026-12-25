@@ -1674,6 +1674,117 @@ mod tests {
         assert!(altered[0].detail.contains("output.log was changed"), "{}", altered[0].detail);
     }
 
+    /// A git repository at `path` whose first commit is `message`, so two of them are two
+    /// repositories: the root commit is what tells one tree from another.
+    fn repo_named(path: &Path, message: &str) {
+        fs::create_dir_all(path).unwrap();
+        crate::testutil::git(path, &["git", "init", "-q", "-b", "main"]);
+        crate::testutil::git(
+            path,
+            &[
+                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                "commit", "-q", "--allow-empty", "-m", message,
+            ],
+        );
+    }
+
+    /// ORG-02 H6: the workspace a deliverable came from, recorded and told apart — here, somewhere
+    /// else, or a path of that name holding another tree.
+    #[test]
+    fn the_workspace_a_deliverable_came_from_is_recorded_and_another_tree_at_that_path_is_caught() {
+        let home = setup_home("worker-workspace-", "harness-rd");
+        let engineer = home.engineer();
+        let root = home.dir.path().join("repo");
+        repo_named(&root, "first project");
+        let file = root.join("retry.py");
+        fs::write(&file, "def retry(): return 1\n").unwrap();
+        let moment = util::parse_iso("2026-12-21T10:00:00Z").unwrap();
+        let mut worker = create("harness-rd", "", "", "").unwrap();
+        let outcome = deliver(
+            &mut worker, &engineer, &root, &file, "T-1", "", "run-1:cand-1", "", moment,
+        )
+        .unwrap();
+        let recorded = workspace_id(&root);
+        assert_eq!(outcome.deliverable.workspace, recorded, "the workspace is recorded as it was seen");
+        assert!(recorded.ends_with(&tree_mark(&root)), "the mark of the tree is in it: {recorded}");
+        assert_ne!(tree_mark(&root), UNMARKED, "a git checkout can be told apart");
+
+        // On the machine that recorded it: the workspace is here, and harness can say so because
+        // the tree is the one it saw.
+        let cwd = home.dir.path().to_path_buf();
+        let places = workspaces_in(&worker, &cwd);
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].state, WORKSPACE_HERE, "{}", places[0].detail);
+        assert!(places[0].told_apart, "{}", places[0].detail);
+        assert!(!places[0].problem);
+        assert!(check_in(&engineer, &worker, &cwd).is_empty(), "{:?}", check_in(&engineer, &worker, &cwd));
+
+        // The workspace is not on this machine: said as that, and never as a missing deliverable.
+        let away = home.dir.path().join("repo-away");
+        fs::rename(&root, &away).unwrap();
+        let moved = workspaces_in(&worker, &cwd);
+        assert_eq!(moved[0].state, WORKSPACE_ELSEWHERE, "{}", moved[0].detail);
+        assert!(!moved[0].problem, "a workspace left behind is not a problem with the record");
+        assert!(moved[0].detail.contains("is not a directory on this machine"), "{}", moved[0].detail);
+        let problems = check_in(&engineer, &worker, &cwd);
+        assert!(
+            !problems.iter().any(|line| line.contains("is missing at")),
+            "the file is not missing, its workspace is elsewhere: {problems:?}"
+        );
+
+        // A path of that name is here and is another tree, holding a file of the same name with
+        // the same content: caught, and never read as the deliverable verified.
+        repo_named(&root, "a different project");
+        fs::write(&file, "def retry(): return 1\n").unwrap();
+        let other = workspaces_in(&worker, &cwd);
+        assert_eq!(other[0].state, WORKSPACE_DIFFERS, "{}", other[0].detail);
+        assert!(other[0].problem, "{}", other[0].detail);
+        assert_eq!(other[0].recorded, recorded);
+        assert_eq!(other[0].found, workspace_id(&root));
+        assert!(other[0].detail.contains("is not the workspace the deliverable came from"), "{}", other[0].detail);
+        let problems = check_in(&engineer, &worker, &cwd);
+        assert!(
+            problems.iter().any(|line| line.contains("is not the workspace the deliverable came from")),
+            "{problems:?}"
+        );
+        assert!(
+            !problems.iter().any(|line| line.contains("changed on disk")),
+            "the content did not change — the tree is another one: {problems:?}"
+        );
+
+        // A workspace nothing can tell apart (not a checkout) is recorded as that, and the line
+        // says so rather than claiming the tree was recognised.
+        let plain = home.dir.path().join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        let loose = plain.join("notes.md");
+        fs::write(&loose, "no repository here\n").unwrap();
+        let mut second = create("harness-rd", "", "", "").unwrap();
+        let outcome = deliver(
+            &mut second, &engineer, &plain, &loose, "T-1", "", "run-1:cand-2", "", moment,
+        )
+        .unwrap();
+        assert!(outcome.deliverable.workspace.ends_with(UNMARKED), "{}", outcome.deliverable.workspace);
+        let unmarked = workspaces_in(&second, &cwd);
+        assert_eq!(unmarked[0].state, WORKSPACE_HERE, "{}", unmarked[0].detail);
+        assert!(!unmarked[0].told_apart, "{}", unmarked[0].detail);
+        assert!(!unmarked[0].problem);
+        assert!(unmarked[0].detail.contains("cannot tell it from another tree"), "{}", unmarked[0].detail);
+
+        // A record written before harness recorded the workspace reads as before: the path is
+        // there or it is not, and nothing claims the tree was recognised.
+        let mut older = worker.clone();
+        older.deliverables[0].workspace.clear();
+        let old_here = workspaces_in(&older, &cwd);
+        assert_eq!(old_here[0].state, WORKSPACE_HERE, "{}", old_here[0].detail);
+        assert!(!old_here[0].told_apart);
+        assert!(old_here[0].detail.contains("records no workspace of its own"), "{}", old_here[0].detail);
+        fs::remove_dir_all(&root).unwrap();
+        let old_gone = workspaces_in(&older, &cwd);
+        assert_eq!(old_gone[0].state, WORKSPACE_ELSEWHERE, "{}", old_gone[0].detail);
+        assert!(!old_gone[0].problem);
+        let _ = away;
+    }
+
     #[test]
     fn open_items_come_from_the_task_records_not_from_the_worker_record() {
         let home = setup_home("worker-open-", "harness-rd");

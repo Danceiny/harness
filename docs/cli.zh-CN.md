@@ -60,7 +60,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness task rollout` | 用一页说明这次发什么、还缺什么 → [工程基本功](fundamentals.zh-CN.md#上线之前) |
 | `harness task watch` | 留下一个任务，到期提醒查看上线效果 |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
-| `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
+| `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--for <audience>`（谁读它的报告）、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
 | `harness task list` | 按优先级列出任务 |
 | `harness task show` | 显示一个任务 |
 | `harness task card` | 一页需求卡：范围、验收项、决定、未决疑问、变更，以及还没人说清的内容 |
@@ -71,7 +71,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外 |
 | `harness task due` | 设置或清除截止时间。把留到以后的事再往后推，要写 `--why` |
-| `harness task edit` | 修改标题、目标、紧急度、重要度、各自的理由（`--why-urgent`、`--why-important`）、损害状态（`--harm now\|possible\|none`）、层级或 severity（`--severity <class> --severity-evidence "<事实>"`；`--severity none` 清除） |
+| `harness task edit` | 修改标题、目标、紧急度、重要度、各自的理由（`--why-urgent`、`--why-important`）、损害状态（`--harm now\|possible\|none`）、读者（`--for <audience>`）、层级或 severity（`--severity <class> --severity-evidence "<事实>"`；`--severity none` 清除） |
 | `harness task order` | 把人自己定的顺序放上看板：依次写任务 id；`--from M-n` 写明是哪条消息（Agent 必须写），`--clear` 取消 |
 | `harness task depth` | 单个任务按 `light`、`full` 或 `deep` 验证，不受项目风险等级限制；`auto` 恢复。少验需要人的消息：`--from M-n` |
 | `harness task escalate` | 记录根因位于该任务层级之上（`--layer <above> --why "<the root cause>"`）；在任务提升到该层级或向该层 owner 发送请示之前不能关闭 |
@@ -193,7 +193,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lane stop` | 结束通道，保留它的工作 |
 | `harness lane resume` | 从交接继续停下或中断的通道 |
 | `harness lane drop` | 取消通道并归还工作树；里面有未提交的内容时拒绝 |
-| `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿，并核对根因引用的是已证实的假设 |
+| `harness report` | 面向受众的结论先行报告骨架，可以一次给几位读者（`--for lead,quality`）；`harness report lint` 按读者检查草稿，比对多个版本，并核对根因引用的是已证实的假设 |
 
 ## 记忆
 

@@ -320,6 +320,12 @@ says so.
 may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
 any other weakening of the [contract](#the-project-contract).
 
+### Operations that say so themselves
+
+A `[tools.<name>]` entry with a `scenario` is a tripwire of its own: the approval comes from the declaration, not from a
+guess at the command text. It holds for `harness x <name>` and for the same command typed directly. The requirements of
+the organization, the engineer and the project add up ([configuration](configuration.md#projecttoml)).
+
 ### Credentials by name
 
 A command sometimes needs a credential. The agent names it, and harness hands the value to that one command. The
@@ -432,6 +438,8 @@ All the rules a line trips count — yours, the project's and the built-ins. An 
 takes one away, except a red line, and only you can write one: a repository adds tripwires in `.harness/project.toml` under
 `[[auth.rule]]`, and project rules can only ask or deny.
 
+Ready-made rule packs for SaaS, China cloud, customer on-site and hardware work — with ask and allow samples, a repository recommendation in `init`/`doctor`, and red lines for irreversible hardware actions — are in [Scenario rule packs](auth-packs.md): `harness auth packs list`, `harness auth packs show <name>` and `harness auth packs apply <name>` (nothing is enabled by itself).
+
 `harness auth check -- <command>` shows how a command would be classified without filing anything — pass the
 command line as one quoted argument to test `&&`, pipes and redirections. `harness doctor` fails when the
 policy file does not load or contains something it had to ignore.
@@ -443,7 +451,7 @@ switches off, its own tripwires, the approvals its operations need — is in `.h
 remembers the contract it accepted for each checkout, and compares:
 
 - **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
-- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check or a tripwire, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
+- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check, a tripwire or an `[[upkeep]]` item, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
   — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
   dispute keeps the task from closing.
 - `harness init --accept`, run by you, takes the file as it stands.
@@ -549,6 +557,14 @@ The authority is the human's, and the agent's session cannot reach it:
 - A task leaves the agent's hands only on your word: pausing or cancelling it, or putting it down for
   another, needs you at a terminal or the message in which you said so (`--from <message id>`). You are told
   what was read as your word.
+- An acceptance item that names who signs it off (`harness dod add "<item>" --signer "<who>"`) is theirs:
+  `harness dod attest`, `harness dod waive` and `harness dod rm` on it all refuse in an agent session, and
+  the refusal names whom to ask. The item stays open, so `harness done` does not close the task without
+  them. They sign it in their own terminal or from a chat bridge they registered, and the record keeps who
+  was taken for them, through what channel, when, and the commit they saw — read from the channel alone, and
+  written as `unverified` where the channel carries no name. A commit after the sign-off ends it: the item
+  fails again, naming the commit they saw and the one the work is now on. An answered authorization request
+  records the approver the same way, beside the channel it came through (`by` next to `via`).
 
 ## When harness itself is broken
 
@@ -581,6 +597,15 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Files only the agent's honesty protects.** Task records in the engineer home can be edited by hand; a
   settings file can be changed by a shell command the gate does not recognise as one. The journal and the
   evidence store show it afterwards.
+- **Who a sign-off is really from.** Under one system user on this machine, a named signer buys you one
+  thing: nothing closes that item through harness's own commands from an agent session, so an agent that
+  wants it closed has to say so instead of doing it quietly. It does not buy you proof that the person
+  signed. A process running as you can write the task record, add its own name to `[auth] channels` in
+  `engineer.toml`, or set `HARNESS_HUMAN_CHANNEL` to one already listed, and nothing in harness can tell
+  that apart from you. Even a sign-off harness accepts names a channel, not a person: `tty` speaks for the
+  engineer this home belongs to, and a chat bridge for nobody in particular, which is why such a record says
+  `unverified` instead of the signer's name. For a sign-off that holds against the machine's own user,
+  separate the accounts, or keep the evidence somewhere harness does not write.
 - **Recognising an agent's shell is best effort.** It rests on environment markers and process ancestry. An
   IDE whose integrated terminal is a child of the process that runs the hooks is treated as the agent: use
   another terminal, or approve in the chat.

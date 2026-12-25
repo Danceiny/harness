@@ -1,0 +1,38 @@
+{
+  "concepts": {
+    "decision": "insufficient_evidence",
+    "declared_valid": false,
+    "due": 7,
+    "label_kinds": [
+      "independent_blind",
+      "observed_measurement",
+      "simulated_blind",
+      "none"
+    ],
+    "labeled_real": 4,
+    "labeled_real_independent_blind": 0,
+    "no_real_independent_blind_labels": true,
+    "predictions": 10,
+    "real_kinds": [
+      "independent_blind",
+      "observed_measurement"
+    ],
+    "rule": "no real independent blind labels exist yet; simulated_blind never validates; observed_measurement scores measurements only",
+    "validation_kinds": [
+      "independent_blind"
+    ]
+  },
+  "frozen_input_sha256": "27579430b96f19ecc5226368ae7a9de53493042019b5136d750728bab8b0eaba",
+  "note": "Minimal frozen concepts/results from T12 backtest (not on main yet; branch taste/t12-backtest@a8b7fc5f). Frozen so T13 stays self-contained; once T12 merges, T13 imports experiments/taste/backtest instead (see INTEGRATION.md).",
+  "provenance": {
+    "commit": "a8b7fc5f970033b416a8bb868663c7e04c719edd",
+    "source_files": {
+      "experiments/taste/backtest/backtest_protocol.json": "fc8d526de573d0ac156e94c49725bb6e646d4935f5c5d4fd6f966c2c19a38b14",
+      "experiments/taste/backtest/predictions.json": "55bfa8d8232ff09012868fa52bcc115db7bf5672ce856df15abd240acd5230e2"
+    },
+    "upstream": "taste/t12-backtest"
+  },
+  "schema": "harness.taste.evolve.frozen_input/v1",
+  "simulated": true,
+  "synthetic": true
+}

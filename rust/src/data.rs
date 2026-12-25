@@ -47,8 +47,16 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/environment.md"),
     ),
     (
+        "estimating.md",
+        include_str!("../data/playbooks/estimating.md"),
+    ),
+    (
         "expression.md",
         include_str!("../data/playbooks/expression.md"),
+    ),
+    (
+        "judgement.md",
+        include_str!("../data/playbooks/judgement.md"),
     ),
     (
         "leadership.md",
@@ -61,6 +69,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
     (
         "priority.md",
         include_str!("../data/playbooks/priority.md"),
+    ),
+    (
+        "review.md",
+        include_str!("../data/playbooks/review.md"),
     ),
     (
         "super-agent.md",
@@ -83,12 +95,20 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/incident.md"),
     ),
     (
+        "takeover.md",
+        include_str!("../data/playbooks/takeover.md"),
+    ),
+    (
         "timeline-rca.md",
         include_str!("../data/playbooks/timeline-rca.md"),
     ),
     (
         "token-efficiency.md",
         include_str!("../data/playbooks/token-efficiency.md"),
+    ),
+    (
+        "upkeep.md",
+        include_str!("../data/playbooks/upkeep.md"),
     ),
     (
         "verifiable-environment.md",

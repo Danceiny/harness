@@ -13,7 +13,7 @@ This page is the MECE map of what to wire, and **how** harness wires it.
 | Step | Rule |
 |------|------|
 | 1. **Declare** | Name, scope, auth `scenario`, timeout — TOML or org pack manifest |
-| 2. **Invoke** | `harness x <op>` · `[notify] command` · `[archive] command` · `harness hook` · MCP (0.5) |
+| 2. **Invoke** | `harness x <op>` · `[notify] command` · `[archive] command` · `harness hook` · MCP read server |
 | 3. **Record** | `prove` / `verify` / journal; evidence ids on tasks |
 | 4. **Authorize** | Irreversible ops match `[[auth.rule]]` or tripwires — declaration beats guessing argv |
 | 5. **Evolve** | Repeatable fixes → site tool or org pack via `evolve keep` |
@@ -44,11 +44,11 @@ All stack touchpoints should be reachable as **named operations** under `harness
 | Scope | Config home | Examples |
 |-------|-------------|----------|
 | **Engineer** | `engineer.toml` | Personal notify, recall backends, deploy keys policy |
-| **Organization** | org pack manifest or `engineer.toml` `[org.tools]` (0.5) | Shared pipeline triggers, doc publish, internal registry |
+| **Organization** | `tools.toml` in the org pack, named by `engineer.toml` `[org] tools` | Shared pipeline triggers, doc publish, internal registry |
 | **Project** | `project.toml` `[tools.*]` | `make verify`, deploy to staging, API smoke |
 
-**Federation:** an existing org-wide CLI registers as a **catalogue source** (0.5): harness imports
-metadata (name, run line, scenario) and exposes `harness x <name>` — the external binary still runs;
+**Federation:** an existing org-wide CLI registers as entries of that file: name, run line, scenario,
+rehearsal, rollback. harness exposes `harness x <name>` — the external binary still runs;
 harness adds **recording, auth, and DoD linkage**.
 
 ```toml
@@ -56,7 +56,7 @@ harness adds **recording, auth, and DoD linkage**.
 [tools.deploy-staging]
 run = "./scripts/deploy-staging.sh"
 about = "Deploy this branch to staging"
-# scenario = "prod-adjacent"   # 0.5: ties to auth.policy
+scenario = "shared-change"
 ```
 
 Org pack `manifest.toml` may list **recommended tool ids** per domain; projects implement or inherit.
@@ -80,6 +80,27 @@ RSI hosts may propose candidates; adoption still goes through `rsi adopt` + econ
 Tools without hooks call harness through **MCP** or subprocess CLI companions (dashboard, program
 board). Same gates: brief, auth, DoD — not a second stop gate ([integrations](integrations.md)).
 
+Two local MCP servers ship today, both on `main` since 0.2:
+
+- **Read server** ([integrations/chatgpt](../integrations/chatgpt/README.md), `server.py`): offers
+  four tools — `harness_resume` (focused task and acceptance criteria), `harness_handoff` (the
+  handoff and checkpoints), `harness_evidence` (up to ten recent evidence records) and
+  `harness_checkpoint` (append a user-requested note to the exact active task; never marks it
+  done). It exposes no approval, no task creation or focus change, no closure, no shell and no
+  arbitrary paths. One selected checkout per OS user (`~/.config/harness-mcp/project`). Local
+  stdio only, no network or telemetry, Python 3.9+ standard library only; it calls the Harness
+  CLI in its default location (`~/.local/share/harness/bin/harness`).
+- **Codex approval host** ([integrations/codex/host.mjs](../integrations/codex/host.mjs)): shows
+  one pending approval request as a form in Codex, pinned to one repository; it cannot approve by
+  itself (see [authorization](authorization.md#inline-mcp-form)).
+
+Neither server is a gate: an agent calls a tool only when it chooses to, so an MCP call never
+counts as a refusal. The read server's test uses the MCP Python SDK, supported in the range
+`>=1.21.1,<2` (CI pins `mcp==1.30.0` in `integrations/chatgpt/requirements-test.txt`; another
+version is refused with a clear message). The Codex plugin install check runs in CI with
+`@openai/codex@0.177.4`. Verified versions, limits and manual steps are in
+[integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md).
+
 ## Onboarding checklist (org)
 
 | Step | Action |
@@ -96,8 +117,8 @@ board). Same gates: brief, auth, DoD — not a second stop gate ([integrations](
 
 | Area | 0.2 | 0.5 |
 |------|-----|-----|
-| Agents | integrate + hooks | + MCP server |
-| Ops | per-project `[tools]` | org catalogue federation |
+| Agents | integrate + hooks + read MCP server | live gate checks per tool |
+| Ops | per-project `[tools]` | org catalogue (built); its distribution with the pack |
 | Knowledge | templates, embed playbooks | pack sync, archive adapters |
 | Planning | tasks, loopx | issue/goal sync ops (declared) |
 | Meta | evolve, economics, RSI | org rev roll-out, pack targets |

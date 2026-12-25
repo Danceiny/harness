@@ -47,6 +47,10 @@ pub struct Found {
 }
 
 impl Found {
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
     pub fn ask(&self) -> String {
         let mut out = self.lines.iter().take(8).map(|line| format!("- {line}")).collect::<Vec<_>>();
         if self.lines.len() > 8 {
@@ -111,10 +115,20 @@ pub fn tests_changed(root: &Path, task: &Task) -> bool {
     repositories(root, task).iter().any(|one| {
         one.files.iter().any(|file| {
             let now = held_now(&one.repo, file).unwrap_or_default();
-            let now = tested(file, &now);
-            !now.is_empty() && now != tested(file, &held_at(&one.repo, &one.base, file).unwrap_or_default())
+            test_edited(file, &held_at(&one.repo, &one.base, file).unwrap_or_default(), &now)
         })
     })
+}
+
+/// Whether a file's tests are there and are not what they were.
+pub fn test_edited(file: &str, before: &str, now: &str) -> bool {
+    let now = tested(file, now);
+    !now.is_empty() && now != tested(file, before)
+}
+
+/// Whether a file may hold tests: one of its own, or Rust, which keeps them beside the code.
+pub fn may_test(file: &str) -> bool {
+    is_test(file) || file.ends_with(".rs")
 }
 
 /// The lines the change adds, each with its file. A line that only moved is not among them.
@@ -148,6 +162,12 @@ pub fn edited(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(S
     out
 }
 
+/// [`edited`] for one repository and a commit, for work that has no task.
+pub fn edited_since(repo: &Path, base: &str) -> Vec<(String, Option<String>, String)> {
+    let base = if base.is_empty() { "HEAD" } else { base };
+    changed(repo, base).into_iter().filter_map(|file| Some((file.clone(), held_at(repo, base, &file), held_now(repo, &file)?))).collect()
+}
+
 pub fn is_test(path: &str) -> bool {
     marks().test_file.is_match(path)
 }
@@ -160,7 +180,7 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
         let gate = tasks::gate_for(&one.repo)?;
         let (low, high) = crate::contract::risk(&Project::new(&one.repo));
         for command in std::iter::once(&gate).chain(&low.run).chain(&high.run) {
-            for (name, now) in gate_changes(&one.repo, &one.base, command)? {
+            for (name, now) in gate_changes(&one.repo, &|file| held_at(&one.repo, &one.base, file), None, command)? {
                 let changed = format!(": {} changed", one.label(&name));
                 // The gate and a risk level often share a makefile: one change is one thing to look at.
                 if !lines.iter().any(|known: &String| known.ends_with(&changed)) {
@@ -169,7 +189,7 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
                 seen.push_str(&now);
             }
         }
-        for (file, line, now) in fewer_tests(&one.repo, &one.base, &one.files) {
+        for (file, line, now) in fewer_tests(&one.files, &|file| held_at(&one.repo, &one.base, file), &|file| held_now(&one.repo, file)) {
             lines.push(format!("{}: {line}", one.label(&file)));
             seen.push_str(&now);
         }
@@ -253,10 +273,21 @@ fn held_now(repo: &Path, file: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// A file as it stood on one side of a change.
+pub type Held<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+/// What a change between two commits loosened: [`found`] for one that is nobody's task here and is not
+/// checked out. `files` are the ones to count tests in; `command` is the gate, empty when none is known.
+pub fn between(repo: &Path, files: &[String], before: Held, now: Held, command: &str) -> Result<Vec<String>> {
+    let gate = gate_changes(repo, before, Some(now), command)?;
+    let gate = gate.into_iter().map(|(name, _)| format!("the gate `{command}` does not run what it ran: {name} changed"));
+    Ok(gate.chain(fewer_tests(files, before, now).into_iter().map(|(file, line, _)| format!("{file}: {line}"))).collect())
+}
+
 // --- what the gate runs ----------------------------------------------------------------------------------
 
 /// The entry points a command reaches, by name, with the text each one runs.
-fn runs(root: &Path, command: &str) -> BTreeMap<String, String> {
+pub fn runs(root: &Path, command: &str) -> BTreeMap<String, String> {
     let root = util::realpath(root).to_string_lossy().into_owned();
     let context = Context::new(&root, &root, Vec::new());
     let mut found = BTreeMap::new();
@@ -319,12 +350,13 @@ fn meaning(text: &str) -> String {
         .join("\n")
 }
 
-/// The entry points that ran something else at `base`, with what each runs now.
+/// The entry points that ran something else `before`, with what each runs now: as `after` holds the files,
+/// or in the working tree without it.
 ///
-/// The files reached now are laid out as they stood at `base`, and the command is followed there. A
+/// The files reached in the working tree are laid out as they stood before, and the command is followed there. A
 /// file only the old gate reached is not among them, and need not be: whatever stopped calling it
 /// changed too, and is.
-fn gate_changes(repo: &Path, base: &str, command: &str) -> Result<Vec<(String, String)>> {
+fn gate_changes(repo: &Path, before: Held, after: Option<Held>, command: &str) -> Result<Vec<(String, String)>> {
     if command.is_empty() {
         return Ok(Vec::new());
     }
@@ -360,17 +392,24 @@ fn gate_changes(repo: &Path, base: &str, command: &str) -> Result<Vec<(String, S
             });
         }
     }
-    let scratch = TempDir::new("harness-gate-")?;
-    for file in &files {
-        if let Some(text) = held_at(repo, base, file) {
-            let path = scratch.path().join(file);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
+    let laid = |held: Held| -> Result<BTreeMap<String, String>> {
+        let scratch = TempDir::new("harness-gate-")?;
+        for file in &files {
+            if let Some(text) = held(file) {
+                let path = scratch.path().join(file);
+                if let Some(parent) = path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                std::fs::write(path, text)?;
             }
-            std::fs::write(path, text)?;
         }
-    }
-    Ok(runs(scratch.path(), command)
+        Ok(runs(scratch.path(), command))
+    };
+    let now = match after {
+        Some(after) => laid(after)?,
+        None => now,
+    };
+    Ok(laid(before)?
         .into_iter()
         .filter_map(|(name, before)| {
             let after = now.get(&name).cloned().unwrap_or_default();
@@ -439,13 +478,13 @@ fn count(text: &str) -> [i64; 3] {
 /// The files that lost tests or assertions, or skip more, with what they hold now. Losses count over
 /// the whole change, so tests that only moved to another file are not a loss. A skip in a new file
 /// loosens nothing that was there, unless tests went away elsewhere: they may have moved into it.
-fn fewer_tests(repo: &Path, base: &str, changed: &[String]) -> Vec<(String, String, String)> {
+fn fewer_tests(changed: &[String], before: Held, now: Held) -> Vec<(String, String, String)> {
     let mut files = Vec::new();
     let mut total = [0i64; 3];
-    for file in changed.iter().filter(|file| marks().test_file.is_match(file) || file.ends_with(".rs")) {
-        let now = held_now(repo, file);
+    for file in changed.iter().filter(|file| may_test(file)) {
+        let now = now(file);
         let now_tests = tested(file, now.as_deref().unwrap_or_default());
-        let before = held_at(repo, base, file);
+        let before = before(file);
         let old = count(tested(file, before.as_deref().unwrap_or_default()));
         files.push((file.clone(), before.is_none(), old, count(now_tests), now.is_none(), now_tests.to_string()));
     }

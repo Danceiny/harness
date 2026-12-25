@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/Danceiny/harness/testbed-protocol/v1/manifest.schema.json",
+  "title": "harness testbed protocol v1: provider manifest",
+  "description": "The TOML file .harness/providers/<name>.toml (repository) or providers/<name>.toml (engineer home), shown as JSON.",
+  "type": "object",
+  "required": ["name", "command"],
+  "properties": {
+    "name": { "type": "string", "pattern": "^[A-Za-z0-9_-]+$" },
+    "command": { "type": "string", "minLength": 1, "description": "Split at white space. The first word is a file beside the manifest, else a program on PATH; harness is the calling binary." },
+    "protocol": { "const": 1 },
+    "dimensions": { "type": "array", "items": { "enum": ["code", "route", "config", "data", "identity", "client", "ext", "net", "time", "traffic", "observe"] } },
+    "ops": { "type": "array", "items": { "enum": ["discover", "identify", "health", "claim", "unclaim", "prepare", "act", "observe", "compensate"] } },
+    "owner": { "type": "string", "description": "Who answers for it." },
+    "timeout_s": { "type": "integer", "minimum": 0, "description": "0: 60 seconds." },
+    "scenario": {
+      "type": "object",
+      "additionalProperties": { "enum": ["money", "external-message", "data-loss", "exposure", "publish", "access", "shared-change", "owner-decision"] },
+      "description": "The authorization scenario of each operation that changes something: claim, unclaim, prepare, act, compensate."
+    }
+  }
+}

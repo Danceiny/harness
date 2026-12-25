@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::bail;
 use crate::claims;
-use crate::config::RiskLevel;
+use crate::config::{self, RiskLevel};
 use crate::contract;
 use crate::journal;
 use crate::paths::Project;
@@ -60,13 +60,15 @@ pub struct Verdict {
     pub level: Level,
     pub why: String,
     pub run: Vec<String>,
+    /// The lowest test level one of the project's checks has to pass at; empty when none is asked for.
+    pub test: String,
     /// Of the checks and of the reasons: a waiver stands for what the human was shown, no more.
     pub digest: String,
 }
 
 impl Verdict {
     fn normal(why: &str) -> Self {
-        Self { level: Level::Normal, why: why.to_string(), run: Vec::new(), digest: String::new() }
+        Self { level: Level::Normal, why: why.to_string(), run: Vec::new(), test: String::new(), digest: String::new() }
     }
 }
 
@@ -83,7 +85,7 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
     let Some(files) = files else {
         return Verdict::normal("cannot tell which files changed");
     };
-    if !high.run.is_empty() {
+    if high.declared() {
         let hit: Vec<&String> = files.iter().filter(|file| high.covers(file)).collect();
         // What a system or an organization owns is shared: its blast radius is not this directory.
         let shared = tasks::layer_rank(&task.layer).is_some_and(|rank| rank >= 2) && !files.is_empty();
@@ -96,9 +98,10 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
             let seen: Vec<&str> = hit.iter().map(|file| file.as_str()).collect();
             return Verdict {
                 level: Level::High,
-                digest: util::digest(&format!("{}\0{}\0{shared}", high.run.join("\0"), seen.join("\0")), 16),
+                digest: util::digest(&format!("{}\0{}\0{shared}{}", high.run.join("\0"), seen.join("\0"), high.level), 16),
                 why,
                 run: high.run.clone(),
+                test: high.level.clone(),
             };
         }
     }
@@ -112,6 +115,7 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
         level: Level::Low,
         why: format!("only {}", some(&files.iter().collect::<Vec<_>>())),
         run: low.run.clone(),
+        test: String::new(),
         digest: String::new(),
     }
 }
@@ -119,7 +123,7 @@ pub fn judge(low: &RiskLevel, high: &RiskLevel, task: &Task, files: Option<&[Str
 /// The level of this repository's change under the contract in force. None when it declares none.
 pub fn of(project: &Project, task: &Task, files: impl FnOnce() -> Option<Vec<String>>) -> Option<Verdict> {
     let (low, high) = contract::risk(project);
-    if low.run.is_empty() && high.run.is_empty() {
+    if !low.declared() && !high.declared() {
         return None;
     }
     let files = files();
@@ -137,14 +141,15 @@ fn adjust(found: Verdict, depth: &Depth, low: &RiskLevel, high: &RiskLevel) -> V
     let why = format!("{} depth asked for by {who}", depth.to);
     match (depth.to.as_str(), found.level) {
         ("light", Level::Normal) if !low.run.is_empty() => {
-            Verdict { level: Level::Low, why, run: low.run.clone(), digest: String::new() }
+            Verdict { level: Level::Low, why, run: low.run.clone(), test: String::new(), digest: String::new() }
         }
         ("full", Level::Low) => Verdict::normal(&why),
-        ("deep", Level::Low | Level::Normal) if !high.run.is_empty() => Verdict {
+        ("deep", Level::Low | Level::Normal) if high.declared() => Verdict {
             level: Level::High,
             why,
-            digest: util::digest(&format!("{}\0deep", high.run.join("\0")), 16),
+            digest: util::digest(&format!("{}\0deep{}", high.run.join("\0"), high.level), 16),
             run: high.run.clone(),
+            test: high.level.clone(),
         },
         _ => found,
     }
@@ -152,6 +157,49 @@ fn adjust(found: Verdict, depth: &Depth, low: &RiskLevel, high: &RiskLevel) -> V
 
 fn rank(to: &str) -> usize {
     ["light", "auto", "full", "deep"].iter().position(|one| *one == to).unwrap_or(1)
+}
+
+/// Hold the verdict on a high-risk change to its lowest test level, once the project's checks have run. `items`
+/// are those checks as accepted, `results` every verdict so far; the one with `id` is made to say what is missing.
+pub fn hold_to_level(id: &str, test: &str, items: Option<&serde_json::Map<String, serde_json::Value>>, results: &mut [tasks::ItemResult]) {
+    let Some(floor) = config::test_level(test) else {
+        let why = format!("`{test}` in [risk.high] is no test level: {}", config::TEST_LEVELS.join(", "));
+        return fail(id, &why, results);
+    };
+    let level = |item: &serde_json::Value| item.get("level").and_then(serde_json::Value::as_str).and_then(config::test_level);
+    let held: Vec<&tasks::ItemResult> = items
+        .into_iter()
+        .flatten()
+        .filter(|(_, item)| level(item).is_some_and(|level| level >= floor))
+        .filter_map(|(name, _)| results.iter().find(|result| result.source == "project" && result.id == *name))
+        .collect();
+    if let Some(passed) = held.iter().find(|result| result.status == "pass") {
+        let more = format!("; `{}` covers the level `{test}`", passed.id);
+        if let Some(verdict) = results.iter_mut().find(|result| result.id == id) {
+            verdict.detail.push_str(&more);
+        }
+        return;
+    }
+    let named = |held: Vec<&&tasks::ItemResult>| held.iter().map(|result| format!("`{}`", result.id)).collect::<Vec<_>>().join(", ");
+    let owed = held.iter().filter(|result| result.status != "skip").collect::<Vec<_>>();
+    let why = if !owed.is_empty() {
+        format!("a passing check at the level `{test}` or above is owed, and {} has not passed on this tree", named(owed))
+    } else if !held.is_empty() {
+        format!("nothing at the level `{test}` or above checks this change: the `when` of {} leaves it out", named(held.iter().collect()))
+    } else {
+        format!(
+            "nothing at the level `{test}` or above checks this change. Add the check to .harness/project.toml, a `[[dod.item]]` with \
+             `level = \"{test}\"` (`harness bootstrap --environments` shows what the repository has)"
+        )
+    };
+    fail(id, &format!("{why}. Without it, the human waives it: `harness dod waive {ITEM} --why \"<why>\"`"), results);
+}
+
+fn fail(id: &str, why: &str, results: &mut [tasks::ItemResult]) {
+    if let Some(verdict) = results.iter_mut().find(|result| result.id == id) {
+        verdict.detail = format!("{}; {why}", verdict.detail);
+        verdict.status = "fail".to_string();
+    }
 }
 
 /// Set how deep `task` is verified. `by` is the human's word, or empty: an agent may ask for more on its own,
@@ -163,7 +211,7 @@ pub fn set_depth(task: &mut Task, project: &Project, to: &str, by: &str) -> Resu
     let (low, high) = contract::risk(project);
     let missing = match to {
         "light" if low.run.is_empty() => "low",
-        "deep" if high.run.is_empty() => "high",
+        "deep" if !high.declared() => "high",
         _ => "",
     };
     if !missing.is_empty() {
@@ -387,6 +435,80 @@ mod tests {
         assert!(waiver.by.contains("Skip the payment e2e today"), "{}", waiver.by);
     }
 
+    /// A new query, tested as the case of M8 has it: `items` are the project's checks.
+    fn query(prefix: &str, items: &str) -> (Home, PathBuf, Task) {
+        let mut home = Home::new(prefix);
+        home.set_more("GIT_CONFIG_GLOBAL", "/dev/null");
+        let root = home.dir.path().join("repo");
+        testutil::repository(&root);
+        write(
+            &root,
+            ".harness/project.toml",
+            &format!("[project]\nid = \"demo\"\n[gates]\nverify = \"true\"\n[risk.high]\npath = \"db/**\"\nlevel = \"integration\"\n{items}"),
+        );
+        write(&root, "docs/a.md", "one\n");
+        commit(&root);
+        let task = tasks::create(&root, None, "Find late orders", "", "", None, true, &[], &[], &[], None).unwrap();
+        (home, root, task)
+    }
+
+    fn item(id: &str, level: &str, run: &str) -> String {
+        format!("[[dod.item]]\nid = \"{id}\"\nlevel = \"{level}\"\nrun = \"{run}\"\nwhen = [\"db/**\"]\n")
+    }
+
+    fn verdict(root: &Path, task: &Task, run: bool) -> (String, String) {
+        let results = tasks::evaluate(root, task, run).unwrap();
+        results.iter().find(|item| item.id == ITEM).map(|item| (item.status.clone(), item.detail.clone())).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_query_with_only_unit_tests_is_told_which_level_is_missing() {
+        let (_home, root, mut task) = query("level-unit-", &item("unit", "unit", "true"));
+        write(&root, "docs/a.md", "two\n");
+        assert_eq!(verdict(&root, &task, true), Default::default(), "prose owes no level");
+        write(&root, "db/late.sql", "select 1\n");
+        let (status, detail) = verdict(&root, &task, true);
+        assert_eq!(status, "fail");
+        assert!(detail.starts_with("high risk (it touches db/late.sql); nothing at the level `integration` or above"), "{detail}");
+        let shown = tasks::evaluate(&root, &task, true).unwrap();
+        assert!(shown.iter().any(|item| item.id == "unit" && item.status == "pass" && item.text == "unit [unit]"));
+        // Skipped in the open: the human's word, with a reason, on the record.
+        let project = Project::new(&root);
+        assert!(waive(&mut task, &project, "no database here", false).is_err());
+        waive(&mut task, &project, "no database here", true).unwrap();
+        let (status, detail) = verdict(&root, &task, true);
+        assert!(status == "waived" && detail.contains("no database here [the human]"), "{detail}");
+    }
+
+    #[test]
+    fn a_check_at_the_level_or_above_counts_on_the_tree_it_ran_on() {
+        for (level, wanted) in [("integration", "pass"), ("e2e", "pass"), ("unit", "fail")] {
+            let (_home, root, task) = query("level-met-", &item("orders", level, "test ! -e red"));
+            write(&root, "db/late.sql", "select 1\n");
+            assert_eq!(verdict(&root, &task, true).0, wanted, "{level}");
+            if wanted == "pass" {
+                assert!(verdict(&root, &task, false).1.contains("`orders` covers the level `integration`"));
+                // Edited after the run: that pass was about another tree.
+                write(&root, "db/late.sql", "select 2\n");
+                let (status, detail) = verdict(&root, &task, false);
+                assert!(status == "fail" && detail.contains("`orders` has not passed on this tree"), "{detail}");
+                write(&root, "red", "");
+                assert_eq!(verdict(&root, &task, true).0, "fail");
+            }
+        }
+    }
+
+    #[test]
+    fn a_check_whose_paths_leave_the_change_out_and_a_level_nobody_knows_are_said() {
+        let elsewhere = item("orders", "integration", "true").replace("db/**", "api/**");
+        let (_home, root, task) = query("level-when-", &elsewhere);
+        write(&root, "db/late.sql", "select 1\n");
+        assert!(verdict(&root, &task, true).1.contains("the `when` of `orders` leaves it out"));
+        let mut results = tasks::evaluate(&root, &task, true).unwrap();
+        hold_to_level(ITEM, "integ", None, &mut results);
+        assert!(results.iter().any(|item| item.id == ITEM && item.detail.contains("`integ` in [risk.high] is no test level")));
+    }
+
     #[test]
     fn the_human_moves_one_task_off_the_baseline_and_an_agent_only_up() {
         let (_home, root, log, mut task) = world("risk-depth-");
@@ -443,6 +565,26 @@ mod tests {
         assert!(asked[0].contains("instead of the gate"), "{asked:?}");
         assert!(asked[1].contains("high-risk path `payments/**` removed"), "{asked:?}");
         assert_eq!(checked(&root, &log, &task), said("gate e2e refund", "pass", "pass"));
+    }
+
+    #[test]
+    fn lowering_the_level_or_relabelling_a_check_asks_the_human() {
+        let (_home, root, task) = query("level-contract-", &item("unit", "unit", "true"));
+        contract::review(&Project::new(&root), "", "").unwrap();
+        let toml = std::fs::read_to_string(root.join(".harness/project.toml")).unwrap();
+        let asked = |text: String| {
+            write(&root, ".harness/project.toml", &text);
+            contract::dispute(&Project::new(&root))
+        };
+        let floor = "path = \"db/**\"\nlevel = \"integration\"";
+        assert!(toml.contains(floor));
+        assert!(asked(toml.replace(floor, "path = \"db/**\"\nlevel = \"unit\""))[0].contains("lowered from `integration` to `unit`"));
+        assert!(asked(toml.replace(floor, "path = \"db/**\"\nrun = \"true\""))[0].contains("at the level `integration` any more"));
+        assert_eq!(asked(toml.replace(floor, "path = \"db/**\"\nlevel = \"e2e\"")), Vec::<String>::new(), "more applies at once");
+        // The unit test under another name does not pass for an integration test meanwhile.
+        assert!(asked(toml.replace("level = \"unit\"", "level = \"integration\""))[0].contains("`unit` changed its test level (`unit` -> `integration`)"));
+        write(&root, "db/late.sql", "select 1\n");
+        assert_eq!(verdict(&root, &task, true).0, "fail");
     }
 
     #[test]

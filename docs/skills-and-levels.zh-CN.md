@@ -8,7 +8,7 @@
 |------|-----|
 | **分区**（字节放在哪里） | [数据组织](data-organization.zh-CN.md) |
 | **种类（Kind）**（craft / stack / domain / site） | 见下文 |
-| **层级（Layer）**（工作中的 P5–P9 责任归属） | 见下文 + [组织分层](org-layers.zh-CN.md) |
+| **层级（Layer）**（工作中的 P5–P10 责任归属） | 见下文 + [组织分层](org-layers.zh-CN.md) |
 
 元 harness [管理并创造](meta-harness.zh-CN.md)组织侧的内容，而且**按分层管理**——不是平铺的 pack 堆。
 
@@ -36,9 +36,9 @@ CLI / `evolve` 里的 `general` 是 **craft 种类**的别名，不是「组织�
 | domain | — | `domains/shared|custom/` | 引用 |
 | site | — | — | `.harness/` |
 
-## 层级阶梯（P5–P9 / 1-2–3-2）
+## 层级阶梯（P5–P10 / 1-2–4-1）
 
-能够**负责**修复的最低层级（记录在 `task.layer` 上；接受规范名、`P5`–`P9` 或 `1-2`–`3-2`）：
+能够**负责**修复的最低层级（记录在 `task.layer` 上；接受规范名、`P5`–`P10` 或 `1-2`–`4-1`）：
 
 | 层级 | 编码 | 负责 |
 |-------|-------|------|
@@ -47,7 +47,8 @@ CLI / `evolve` 里的 `general` 是 **craft 种类**的别名，不是「组织�
 | `system` | `P7` / `2-2` | 一个服务或有边界的系统 |
 | `cross_org` | `P8` / `3-1` | 多个团队 |
 | `platform` | `P9` / `3-2` | 组织组合、领域、pack manifest（P9 / 3-2） |
+| `company` | `P10` / `4-1` | 公司或行业今后数年的技术方向 |
 
-**问题定位：** 在 `task.layer` 修复；根因在更高层 → **升级**——不能用低层级补丁把工单关掉。高层级（`system` / `cross_org` / `platform`）执行时配合 `harness playbook leadership` 以及可选的 `[gates] interrogate_layers` 对抗性审查。组织 pack **提升（promote）** 和新领域 id → 走 **platform** 门禁。
+**问题定位：** 在 `task.layer` 修复；根因在更高层 → **升级**——不能用低层级补丁把工单关掉。高层级（`system` 及以上）执行时配合 `harness playbook leadership` 以及可选的 `[gates] interrogate_layers` 对抗性审查。组织 pack **提升（promote）** 和新领域 id → 走 **platform** 门禁。
 
 完整的组织 pack 树、绑定方式和各层治理见：[组织分层](org-layers.zh-CN.md)。

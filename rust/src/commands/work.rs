@@ -667,6 +667,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let (why_urgent, why_important) =
         (util::one_line(args.opt("why_urgent"), 200), util::one_line(args.opt("why_important"), 200));
     let harm = tasks::normalize_harm(args.opt("harm"), &[&why_urgent, &severity_evidence])?;
+    let reader = crate::readers::named(args.opt("reader"))?;
     let title = args.first("");
     let mut task = tasks::create(
         &project.root,
@@ -706,7 +707,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         }
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    let reasons = [("why_urgent", &why_urgent), ("why_important", &why_important), ("harm", &harm)];
+    let reasons = [("why_urgent", &why_urgent), ("why_important", &why_important), ("harm", &harm), ("reader", &reader)];
     if !layer.is_empty() || !severity.is_empty() || reasons.iter().any(|(_, value)| !value.is_empty()) {
         let mut fields: Vec<(&str, Value)> = Vec::new();
         let mut what: Vec<String> = Vec::new();
@@ -778,6 +779,21 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         state.mode.as_str(),
         clock::guidance(state.mode).first().copied().unwrap_or("")
     ));
+    say_if_dates_slip(args.opt("due"));
+    let bet = crate::bets::reminder(&task.title, "");
+    let judge = crate::judge::start_line(&task, bet.is_some());
+    for line in bet.into_iter().chain(judge) {
+        say(&format!("  {line}"));
+    }
+    // Resolve first (H8): what the checks need of their environments, read now, so a gap a person must
+    // close is asked about in the first minute.
+    let resolved = crate::testbed::resolve::resolve(&project, &task.id);
+    for one in &resolved {
+        say(&format!("  environment: {} — {}", one.item, one.line));
+    }
+    if resolved.iter().any(|one| !one.ready) {
+        say(&format!("  `harness testbed resolve -t {}` reads them again", task.id));
+    }
     let bound = loopx::binding(&project)?;
     let engineer = config::load_engineer()?;
     if !bound.goal_id.is_empty() && engineer.loopx.mirror && !loopx::executable().is_empty() {
@@ -793,6 +809,22 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         }
     }
     Ok(EXIT_OK)
+}
+
+/// One line when a date was just given and the last ones mostly ran over. The date stays as given.
+/// Checks run here anyway, so the triggers of what was left for later run too. One that fails to run stops nothing.
+fn say_debts_due(project: &Project, quiet: bool) {
+    for debt in crate::debt::check_triggers(project, false).unwrap_or_default() {
+        if !quiet {
+            say(&format!("Due now: {} — `harness task debt`.", debt.named()));
+        }
+    }
+}
+
+fn say_if_dates_slip(due: &str) {
+    if let Some(line) = Some(due).filter(|due| !due.is_empty()).and_then(|_| crate::estimate::hint()) {
+        say(&format!("  {line}"));
+    }
 }
 
 pub fn cmd_task_fork(args: &Args) -> Result<i32> {
@@ -837,6 +869,7 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
     if child.state == "active" {
         say("  focus: on the fork — parent stays open; `harness done` writebacks then you can refocus the parent");
     }
+    say_if_dates_slip(args.opt("due"));
     Ok(EXIT_OK)
 }
 
@@ -887,8 +920,22 @@ pub fn cmd_task_watch(args: &Args) -> Result<i32> {
 
 /// Leave something for later, with an owner and a date, and the marker that names it.
 pub fn cmd_task_debt(args: &Args) -> Result<i32> {
+    if args.first("").is_empty() && args.opt("cost").is_empty() {
+        let project = cwd_project();
+        if args.flag("check") {
+            crate::debt::check_triggers(&project, true)?;
+        }
+        say(&crate::debt::render(&project)?);
+        return Ok(EXIT_OK);
+    }
     let from = task_for(args)?;
-    let debt = tasks::debt(&from, &args.first(""), args.opt("cost"), args.opt("in"))?;
+    let terms = crate::debt::Debt {
+        cost: args.opt("cost").to_string(),
+        trigger: args.opt("when").trim().to_string(),
+        owner: util::one_line(args.opt("owner"), 80),
+        ..Default::default()
+    };
+    let debt = tasks::debt(&from, &args.first(""), args.opt("in"), terms)?;
     say(&format!("{} is due {}. Mark the place in the code: `TODO({})`. The task closes when that marker is gone.", debt.named(), debt.deadline.clone().unwrap_or_default(), debt.id));
     Ok(EXIT_OK)
 }
@@ -1154,18 +1201,47 @@ pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
 }
 
 /// Write one task as a portable bundle: to FILE with `--out`, else to stdout (JSON only, so it
-/// can be redirected; warnings go to stderr).
+/// can be redirected; warnings go to stderr). Before writing, the files the bundle would carry
+/// are listed with their sizes, and sensitive content refuses the export unless a person allows
+/// each finding by id (`--allow-sensitive`). Raw logs are not carried unless `--with-logs` is
+/// given; the command, exit code, commit and the log's digest and size always travel.
 pub fn cmd_task_export(args: &Args) -> Result<i32> {
     let reference = args.first("");
     if reference.trim().is_empty() {
-        bail!("name the task: `harness task export <id> [--out FILE]`");
+        bail!("name the task: `harness task export <id> [--out FILE] [--with-logs] [--allow-sensitive ID]`");
     }
-    let exported = bundle::export(reference.trim())?;
+    let options = bundle::ExportOptions {
+        with_logs: args.flag("with_logs"),
+        allow_sensitive: args.list("allow_sensitive"),
+    };
+    let prepared = bundle::prepare_export(reference.trim(), &options)?;
+    let out = args.opt("out").trim();
+    let to_stdout = out.is_empty() || out == "-";
+    let list_inventory = |write: &dyn Fn(&str)| {
+        for item in &prepared.inventory {
+            let carried = if item.carried { "carried" } else { "not carried" };
+            let note = if item.note.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", item.note)
+            };
+            write(&format!(
+                "  {} {}: {} byte(s) — {}{}",
+                item.evidence, item.file, item.size, carried, note
+            ));
+        }
+    };
+    if to_stdout {
+        // stdout is the JSON only; the inventory a person reads goes to stderr.
+        list_inventory(&|line| eprintln!("{line}"));
+    } else {
+        list_inventory(&|line| say(line));
+    }
+    let exported = bundle::render_export(prepared)?;
     let value = serde_json::to_value(&exported.bundle)
         .map_err(|error| HarnessError::new(error.to_string()))?;
     let text = util::json_text(&value)?;
-    let out = args.opt("out").trim();
-    if out.is_empty() || out == "-" {
+    if to_stdout {
         for line in text.trim_end_matches('\n').lines() {
             say(line);
         }
@@ -1175,7 +1251,8 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     let path = paths::expand_user(out);
-    // The bundle inlines evidence logs (which may echo secrets): private, like the evidence store.
+    // The bundle inlines evidence metadata (and logs with --with-logs, which may echo secrets):
+    // private, like the evidence store.
     util::atomic_write(&path, &text, util::PRIVATE_MODE)?;
     say(&format!(
         "wrote {} — task {}: {} evidence record(s){}",
@@ -1188,6 +1265,28 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
             ""
         }
     ));
+    let logs = exported
+        .bundle
+        .evidence
+        .iter()
+        .filter(|package| package.log_included)
+        .count();
+    if logs == 0 && !exported.bundle.evidence.is_empty() {
+        say("  raw logs: not carried; every record carries its command, exit code, commit, log SHA-256 and size (pass --with-logs to carry them)");
+    }
+    if !exported.bundle.sensitive_allowances.is_empty() {
+        for allowance in &exported.bundle.sensitive_allowances {
+            say(&format!(
+                "  allowed {}: {} at {} (by {}, via {}, {})",
+                allowance.finding,
+                allowance.label,
+                allowance.place,
+                allowance.engineer,
+                allowance.via,
+                allowance.at
+            ));
+        }
+    }
     for warning in &exported.warnings {
         say(&format!("  note: {warning}"));
     }
@@ -1231,6 +1330,14 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
         "  evidence: {} written, {} already present",
         imported.evidence_written, imported.evidence_present
     ));
+    if !imported.evidence_omitted.is_empty() {
+        say(&format!(
+            "  raw output not carried for {}: {} — the command, exit code, commit and log SHA-256 \
+             are here; the record is marked omitted, not verified",
+            imported.evidence_omitted.len(),
+            imported.evidence_omitted.join(", ")
+        ));
+    }
     say(&format!("  handoff: {}", imported.handoff.display()));
     if imported.task.state == "done" || imported.task.state == "cancelled" {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
@@ -1692,7 +1799,11 @@ pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
 pub fn cmd_task_due(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let when = args.first("");
-    if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
+    let first = task.deadline.is_none();
+    if task.title.starts_with(crate::fundamentals::DEBT) {
+        let by = if args.opt("said").is_empty() { String::new() } else { human_word(args)? };
+        crate::debt::redate(&mut task, &when, args.opt("why"), &by)?;
+    } else if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
         tasks::amend(&mut task, "deadline removed", &[("deadline", Value::Null)])?;
     } else {
         let deadline = util::iso(util::parse_when(&when, Some(util::now()))?);
@@ -1707,6 +1818,9 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
         task.named(),
         clock::line(times_of(&task), None)?
     ));
+    if first && task.deadline.is_some() {
+        say_if_dates_slip(&when);
+    }
     Ok(EXIT_OK)
 }
 
@@ -1778,11 +1892,16 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
         what.push(format!("harm {}", if harm.is_empty() { "cleared" } else { &harm }));
         fields.push(("harm", Value::String(harm)));
     }
+    if let Some(raw) = args.given("reader") {
+        let reader = crate::readers::named(raw)?;
+        what.push(if reader.is_empty() { "the usual reader".to_string() } else { format!("for {reader}") });
+        fields.push(("reader", Value::String(reader)));
+    }
     let severity_given = args.given("severity").is_some() || args.given("severity_evidence").is_some();
     if fields.is_empty() && !severity_given {
         return Err(HarnessError::new(
             "nothing to change: pass --title, --goal, --urgent/--not-urgent, \
-             --important/--not-important, --why-urgent, --why-important, --harm or --layer",
+             --important/--not-important, --why-urgent, --why-important, --harm, --for or --layer",
         ));
     }
     if severity_given {
@@ -1904,7 +2023,9 @@ fn print_dod(task: &Task, results: &[tasks::ItemResult]) -> Result<()> {
             }
         } else if !result.detail.is_empty()
             && result.status == "pass"
-            && (result.detail.starts_with("cached") || result.detail.starts_with("attested"))
+            && (result.detail.starts_with("cached")
+                || result.detail.starts_with("attested")
+                || result.detail.starts_with("joined in flight"))
         {
             say(&format!("        {}", result.detail));
         }
@@ -1965,7 +2086,15 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
             item.id,
             item.status,
             item.text,
-            if item.check.is_empty() {
+            if !item.signer.is_empty() {
+                match &item.signed {
+                    Some(sign) => format!(
+                        " — signed off by {} ({} on {}, at {})",
+                        sign.signer, sign.by, sign.channel, sign.at
+                    ),
+                    None => format!(" — {} signs it off", item.signer),
+                }
+            } else if item.check.is_empty() {
                 " — attested by hand".to_string()
             } else {
                 format!(" — check: `{}`", item.check)
@@ -1991,12 +2120,18 @@ pub fn cmd_dod_add(args: &Args) -> Result<i32> {
         args.opt("check"),
         &args.list("when"),
         &args.list("on"),
+        args.opt("signer"),
     )?;
     say(&format!(
         "{} {}{}",
         item.id,
         item.text,
-        if !item.on.is_empty() {
+        if !item.signer.is_empty() {
+            format!(
+                " — {} signs it off: only they can attest it, from their own terminal or a chat bridge they listed under [auth] channels",
+                item.signer
+            )
+        } else if !item.on.is_empty() {
             format!(
                 " — on {}: attest it with a passing run that recorded those values, `harness dod attest {} --evidence E-…`",
                 tasks::wanted_text(&item.on),
@@ -2114,6 +2249,67 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_judge(args: &Args) -> Result<i32> {
+    let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
+    say(&crate::judge::page(task.as_ref(), &args.first(""), args.opt("layer"), args.opt("scene"))?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_judge_take(args: &Args) -> Result<i32> {
+    use crate::judge::calls;
+    let task = task_for(args)?;
+    let human = !commands::is_agent() && !auth::human_channel().is_empty();
+    let before = calls::of(&task.id);
+    let new = calls::New { fork: args.opt("fork"), what: args.opt("what"), why: args.opt("why"), from: args.opt("from"), stop_at: args.opt("stop_at") };
+    let call = calls::take(&cwd_project(), &task, &new, human)?;
+    say(&calls::answer(&call, &before));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_bet(args: &Args) -> Result<i32> {
+    use crate::bets;
+    let human = !commands::is_agent() && !auth::human_channel().is_empty();
+    match args.path.rsplit(' ').next().unwrap_or("") {
+        "add" => {
+            let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
+            let new = bets::New { choice: &args.first(""), over: args.opt("over"), expect: args.opt("expect"), when: args.opt("in"), from: args.opt("from") };
+            let bet = bets::add(&cwd_project(), task.as_ref(), &new, human)?;
+            say(&format!("{}: looked at on {}{}. The expectation stays as written.", bet.id, &bet.due[..10], if bet.task.is_empty() { String::new() } else { format!(", with {}", bet.task) }));
+            if let Some(line) = bets::reminder(&format!("{} {}", bet.choice, bet.over), &bet.id) {
+                say(&format!("  {line}"));
+            }
+        }
+        "settle" => {
+            let came = match (args.flag("held"), args.flag("missed"), args.flag("unclear")) {
+                (true, false, false) => bets::HELD,
+                (false, true, false) => bets::MISSED,
+                (false, false, true) => bets::UNCLEAR,
+                _ => bail!("say one of --held, --missed, --unclear"),
+            };
+            let bet = bets::settle(&args.first(""), came, args.opt("saw"), human)?;
+            say(&format!("{} {}: expected {}; saw {}", bet.id, bet.came, bet.expect, bet.saw));
+            if came == bets::MISSED {
+                say("  What was knowable then, and what would you look at first next time? If there is a rule in it: `harness lesson add \"<rule>\"`");
+            }
+        }
+        _ => say(&bets::page(args.flag("all"))),
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_review(args: &Args) -> Result<i32> {
+    let (change, task) = (args.first(""), args.opt("task"));
+    if !change.is_empty() && !task.is_empty() {
+        bail!("name a branch or a task, not both");
+    }
+    say(&if task.is_empty() {
+        crate::review::of_range(&cwd_project().root, &change)?
+    } else {
+        crate::review::of_task(&tasks::resolve(task)?)?
+    });
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let (id, given) = (args.first(""), args.opt("evidence"));
@@ -2129,6 +2325,9 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
         say("Recorded: what verifies this work was looked at, as it stands now.");
         return Ok(EXIT_OK);
     }
+    // An item somebody signs off is theirs, and that is the answer the caller needs: asked for
+    // evidence first, an agent is told to cite a run when what it has to do is ask a person.
+    tasks::only_the_signer(&task, &id)?;
     // The human's word is evidence. So is a file another session read under a review digest: a
     // review of one's own work is one's own word again. Anything else an agent writes has to point
     // at something that can be checked.
@@ -2222,6 +2421,9 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
     let root = PathBuf::from(&task.root);
     // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
     let _ = tasks::record_expired_waivers(&mut task);
+    if !args.flag("no_run") {
+        say_debts_due(&project, args.flag("json"));
+    }
     let results = tasks::evaluate(&root, &task, !args.flag("no_run"))?;
     let open_items = tasks::gaps(&results);
     journal::log(
@@ -2301,6 +2503,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     let root = PathBuf::from(&task.root);
     let _ = tasks::record_expired_waivers(&mut task);
+    say_debts_due(&project, false);
     let results = tasks::evaluate(&root, &task, true)?;
     let open_items = tasks::gaps(&results);
     journal::log(
@@ -2376,6 +2579,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     for assumed in crate::requirements::assumptions(&task) {
         say(&format!("  assumed: {}", assumed));
+    }
+    // Only where a decision was owed for the height the work was thought from: the rest is not asked.
+    let decided = results.iter().any(|item| item.id == "decided" && item.status == "pass");
+    if decided && tasks::layer_rank(&task.layer) >= tasks::layer_rank("system") && crate::bets::of_task(&task.id).is_empty() {
+        say(&format!("  how will you know the choice was right? `harness bet add \"<choice>\" --over \"<what lost>\" --expect \"<what will be seen>\" --in 30d -t {}`", task.id));
     }
     for origin in crate::lifecycle::origins(&task, &tasks::all_tasks()?) {
         say(&format!("  may come from: {} (`harness retro -t <its id>`)", origin));
@@ -2474,9 +2682,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             next.title, next.id, next.id
         ));
     }
-    say(
-        &format!("Report it conclusion-first: `harness report --for {}` (or programmer, architect, quality, business ...).", crate::position::current().map_or("lead", |known| known.reader)),
-    );
+    let named = config::load_engineer().ok().and_then(|cfg| crate::readers::of(Some(&task), &cfg.report)).map(|(reader, _)| reader);
+    let reader = named.unwrap_or_else(|| crate::position::current().map_or("lead", |known| known.reader));
+    say(&format!("Report it conclusion-first: `harness report --for {reader}` (or programmer, architect, quality, business ...)."));
     Ok(EXIT_OK)
 }
 
@@ -2844,6 +3052,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod waive" => cmd_dod_waive,
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
+        "review" => cmd_review,
+        "judge" => cmd_judge,
+        "judge take" => cmd_judge_take,
+        "bet list" | "bet add" | "bet settle" => cmd_bet,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,
         "checkpoint" => cmd_checkpoint,
@@ -3415,6 +3627,112 @@ mod tests {
         // No bundle named: how to call it.
         let error = cmd_task_import(&args("task import", &[], &[])).unwrap_err();
         assert!(error.message.contains("harness task import <bundle>"), "{}", error.message);
+    }
+
+    #[test]
+    fn test_task_export_lists_logs_refuses_sensitive_content_and_import_marks_omitted() {
+        let mut home = Home::new("work-cli-export-redact-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task_id = new_task(&root, &[("dod", word("Retries proven"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        // A run whose output carries a fake phone number, and an attestation that cites it.
+        std::fs::write(root.join("print-phone.sh"), "echo phone=13800000000\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let proof_out = cli_in(&root, &["prove", "--", "sh", "print-phone.sh"]);
+        let at = proof_out.find("E-").expect("prove prints the evidence id");
+        let evidence_id = proof_out[at..at + 17].to_string();
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word(&format!("looked at it, {evidence_id}")))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+
+        // The export is refused: the finding is named by place, never its value, and nothing is written.
+        let bundle_path = home.dir.path().join("retry.task.json");
+        let bundle = bundle_path.to_string_lossy().into_owned();
+        let (result, cell) = run_in(&root, || {
+            cmd_task_export(&args(
+                "task export",
+                &[("out", word(&bundle))],
+                &[&task_id],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("refusing to export"), "{}", error.message);
+        assert!(error.message.contains("cn-phone"), "{}", error.message);
+        assert!(error.message.contains(&format!("{evidence_id} output.log line 1")), "{}", error.message);
+        assert!(!error.message.contains("13800000000"), "the value must not be shown: {}", error.message);
+        assert!(!bundle_path.exists(), "nothing was written");
+        // The inventory was listed before the refusal.
+        let out = out_of(&cell);
+        assert!(out.contains(&format!("{evidence_id} output.log")), "{out}");
+        assert!(out.contains("not carried"), "{out}");
+        assert!(out.contains("--with-logs"), "{out}");
+
+        // An agent cannot allow it; a person can, and the allowance is recorded in the bundle.
+        let finding = error.message
+            .split_whitespace()
+            .find(|word| word.starts_with("S-"))
+            .expect("the refusal names a finding id")
+            .trim_end_matches(',')
+            .to_string();
+        home.set_more("HARNESS_DELEGATED", "1");
+        let error = run_in(&root, || {
+            cmd_task_export(&args(
+                "task export",
+                &[("out", word(&bundle)), ("allow_sensitive", Value::Array(vec![word(&finding)]))],
+                &[&task_id],
+            ))
+        })
+        .0
+        .unwrap_err();
+        assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
+        home.set_more("HARNESS_DELEGATED", "");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (result, cell) = run_in(&root, || {
+            cmd_task_export(&args(
+                "task export",
+                &[("out", word(&bundle)), ("allow_sensitive", Value::Array(vec![word(&finding)]))],
+                &[&task_id],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains(&format!("allowed {finding}")), "{out}");
+        assert!(out.contains("raw logs: not carried"), "{out}");
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&bundle_path).unwrap()).unwrap();
+        assert_eq!(value["evidence"][0]["log_included"], false);
+        assert_eq!(value["sensitive_allowances"][0]["finding"], finding.as_str());
+        assert_eq!(value["sensitive_allowances"][0]["via"], "channel:test");
+
+        // Import: the record keeps command, exit code and log digest; the raw log is not carried and
+        // the import says so. It is not verified.
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_task_import(&args("task import", &[], &[&bundle]))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains("raw output not carried for 1"), "{out}");
+        assert!(out.contains("omitted, not verified"), "{out}");
+        let shown = cli_in(&root, &["evidence", "show", &evidence_id]);
+        assert!(shown.contains("raw output not carried"), "{shown}");
+        assert!(shown.contains("omitted, not verified"), "{shown}");
+        assert!(!shown.contains("phone=13800000000"), "the raw log is not here: {shown}");
     }
 
     #[test]
@@ -4464,6 +4782,69 @@ mod tests {
         assert!(read().is_err(), "the session that did the work opened and read it itself");
         home.set_more("HARNESS_SESSION", "reviewer");
         assert_ok(&read());
+    }
+
+    /// On the command line, an item that names a signer must say whom to ask — before it says
+    /// anything about evidence. Asked for a run first, an agent goes looking for one to cite when
+    /// what it has to do is ask a person (#234).
+    #[test]
+    fn test_an_item_with_a_signer_tells_the_agent_whom_to_ask_not_what_to_cite() {
+        let mut home = Home::new("work-dod-signer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[], "Raise the rate limit");
+        let (added, cell) = run_in(&root, || {
+            cmd_dod_add(&args(
+                "dod add",
+                &[("signer", word("Li, the SRE owner"))],
+                &["Report reviewed by the SRE owner"],
+            ))
+        });
+        assert_ok(&added);
+        assert!(out_of(&cell).contains("Li, the SRE owner signs it off"), "{}", out_of(&cell));
+
+        home.set_more("HARNESS_DELEGATED", "1");
+        let refused = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("SRE owner Li reviewed it in a meeting"))],
+                &["D1"],
+            ))
+        })
+        .0
+        .expect_err("an agent cannot sign in the owner's place");
+        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
+        assert!(
+            refused.message.contains("Li, the SRE owner") && refused.message.contains("Ask Li, the SRE owner to run"),
+            "it says whom to ask, not what to cite: {}",
+            refused.message
+        );
+        assert!(
+            !refused.message.contains("harness prove"),
+            "citing a run is not the answer here: {}",
+            refused.message
+        );
+        assert_eq!(tasks::load(&task).unwrap().dod[0].status, "open");
+
+        // The human, on the channel they registered, signs it: the item closes and says who did.
+        home.set_more("HARNESS_DELEGATED", "");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (signed, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("read the report and the dashboard"))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&signed);
+        let item = tasks::load(&task).unwrap().dod[0].clone();
+        assert_eq!(item.status, "attested");
+        let sign = item.signed.as_ref().expect("a sign-off was recorded");
+        assert_eq!((sign.signer.as_str(), sign.channel.as_str()), ("Li, the SRE owner", "channel:test"));
+        assert_eq!(sign.by, tasks::UNVERIFIED, "a bridge carries no name of its own");
+        let (_listed, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
+        assert!(out_of(&cell).contains("signed off by Li, the SRE owner"), "{}", out_of(&cell));
     }
 
     #[test]

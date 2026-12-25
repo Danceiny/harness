@@ -1,0 +1,40 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "disk-watermark-and-existing-cargo",
+  "repo": "Danceiny/harness",
+  "pr": 226,
+  "group": "disk-budget",
+  "problem": "a-fixed-disk-floor-and-an-unmeasured-build-tree",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "e57a6a61633996e709e957c3386399c00de2ab29",
+  "merge_sha": "e57a6a61633996e709e957c3386399c00de2ab29",
+  "fix_commits": [
+    "a33878f88810e84d1ca4eb06a4ad7ec799dae4af",
+    "6450737f42d2932825ee94d242a0ac483c754729",
+    "662839aa4a54180083824f51d8aa453fa575eeaa",
+    "a42f6d73469c4460bbcbb6cceca4d4b7fc83bfb7",
+    "f7ae76bfa6e1c8a83afd316ec16f28928de6838d",
+    "bc87a23317da28023873f920a74d0262cc2fd01a",
+    "bd814d4881cbdb0bdfd8b50fdddd19c50ea69829",
+    "df7e3308e504f4bb02b133c61c21161a257a05ba"
+  ],
+  "base_tree": "ea7aee177cce8a733373afb20c45613fdf9cb199",
+  "fix_tree": "94906093d5b734fa2e1c3383303016c77082c098",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "environment",
+  "measures_note": "environment: two of its three assertions read the shape of what `resource disk` wrote, but the third reads the doctor line about disk — a sentence this repository may reword, about the filesystem the run happens to be on. Classified by its weakest assertion, as the rule in rsi/README.md says.",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "resource disk reports on the path it is given",
+      "an existing Cargo tree is listed as unmanaged and observed only",
+      "its deps and incremental trees are measured apart",
+      "the doctor line about disk names the capacity it judges against"
+    ]
+  }
+}

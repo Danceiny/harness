@@ -426,7 +426,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 opt("area", "a project, or an area from its [[owners.area]]").with_value_name("AREA"),
-                opt("layer", "only work at this layer or above (P5 to P9)").with_value_name("LAYER"),
+                opt("layer", "only work at this layer or above (P5 to P10)").with_value_name("LAYER"),
             ],
             vec![],
         );
@@ -567,6 +567,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 flag("write", "write .harness/tools.toml and the step scripts"),
                 flag("boundaries", "draft who owns what from CODEOWNERS, and a check for the architecture tool in use"),
+                flag("linters", "draft a check for each linter configured here that nothing runs"),
                 flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
             ],
             vec![],
@@ -692,11 +693,12 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("why_urgent", "why it cannot wait").with_long("why-urgent").with_value_name("REASON"),
                 opt("why_important", "why it matters").with_long("why-important").with_value_name("REASON"),
                 opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk").with_value_name("now|possible"),
+                opt("reader", "who reads the reports: lead, quality, programmer ... (default: [report] audience)").with_long("for").with_value_name("AUDIENCE"),
                 append("origin", "M-n", "the human message it came from").with_long("from"),
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
                     "layer",
-                    "lowest layer that can own the fix: task, module, system, cross_org, platform (P5–P9)",
+                    "lowest layer that can own the fix: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 opt(
@@ -790,14 +792,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "task debt",
-            "Leave something for later as a task with a date; it closes when its marker is gone from the code.",
+            "Leave something for later as a task with a date; it closes when its marker is gone from the code. Without a text: what is owed here.",
             false,
             vec![
-                required("cost", "what it costs while it is there"),
+                opt("cost", "what it costs while it is there"),
                 opt("in", "when it is paid back, e.g. 14d, 30d").with_value_name("WHEN").with_default("30d"),
+                opt("when", "a command that passes once it is due, whatever the date says").with_value_name("COMMAND"),
+                opt("owner", "who pays it back, when that is not you"),
+                flag("check", "run the commands of --when now"),
                 task_opt(),
             ],
-            vec![text("what", "what was left")],
+            vec![text_opt("what", "what was left")],
         );
         entry(
             &mut all,
@@ -864,9 +869,13 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "task export",
-            "Write one task as a portable bundle (schema harness.task.bundle/v1): task record, handoff, asks and the evidence records it references, each file bound by SHA-256. Does not carry leases, auth grants, the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy.",
+            "Write one task as a portable bundle (schema harness.task.bundle/v1): task record, handoff, asks and the evidence records it references, each file bound by SHA-256. Lists the files it will carry with their sizes first; refuses on sensitive content (phone numbers, ID numbers, keys, high-entropy tokens) unless a person allows each finding by id. Raw logs are not carried unless --with-logs is given: every record still carries its command, exit code, commit, log SHA-256 and size, and an import marks it omitted, not verified. Does not carry leases, auth grants, the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy.",
             false,
-            vec![opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE")],
+            vec![
+                opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE"),
+                flag("with_logs", "carry each evidence record's raw output.log in the bundle (default: not carried; its SHA-256 and size still are)"),
+                append("allow_sensitive", "S-…", "a person's allowance for one sensitive finding by id (repeatable; recorded in the bundle)"),
+            ],
             vec![text("task", "task id or a unique part of it")],
         );
         entry(
@@ -1009,7 +1018,11 @@ fn specs() -> &'static Vec<CmdSpec> {
             "task due",
             "Set or remove the deadline.",
             false,
-            vec![task_opt()],
+            vec![
+                opt("why", "why something left for later is put off"),
+                opt("said", "the human's message that puts it off again (M-…)").with_value_name("MESSAGE"),
+                task_opt(),
+            ],
             vec![text("when", "2h, 3d, 18:00, an ISO time — or `none`")],
         );
         entry(
@@ -1020,7 +1033,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required(
                     "layer",
-                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform (P5–P9)",
+                    "the layer that owns the root cause, strictly above this task's layer: task, module, system, cross_org, platform, company (P5–P10)",
                 )
                 .with_value_name("LAYER"),
                 required("why", "what the root cause is, in one line"),
@@ -1053,11 +1066,14 @@ fn specs() -> &'static Vec<CmdSpec> {
                     .with_value_name("REASON"),
                 ArgSpec { default: None, ..opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk; none") }
                     .with_value_name("now|possible|none"),
+                ArgSpec { default: None, ..opt("reader", "who reads the reports; `any`: nobody in particular; none: the usual reader") }
+                    .with_long("for")
+                    .with_value_name("AUDIENCE"),
                 ArgSpec {
                     default: None,
                     ..opt(
                         "layer",
-                        "lowest layer that can own the fix: task, module, system, cross_org, platform (or none)",
+                        "lowest layer that can own the fix: task, module, system, cross_org, platform, company (or none)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -1142,6 +1158,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
                 append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),
+                opt("signer", "who signs this item off; only they can attest it, and no agent session can")
+                    .with_value_name("WHO"),
                 task_opt(),
             ],
             vec![text("text", "")],
@@ -1441,6 +1459,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth packs",
+            "Scenario rule packs for SaaS, China cloud, on-site and hardware: list, show <name>, apply <name> (human).",
+            false,
+            vec![],
+            vec![
+                text_opt("action", "list (default), show or apply").with_choices(&["list", "show", "apply"]),
+                text_opt("name", "saas, cn-cloud, on-site or hardware (for show and apply)"),
+            ],
+        );
+        entry(
+            &mut all,
             "auth audit",
             "What ran without a question, by reason, where the project keeps an audit; `on`, `off` or `auto` switches it.",
             false,
@@ -1581,9 +1610,9 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "tools",
-            "The organization's operations, registered in project.toml or engineer.toml.",
+            "The operations of the organization, the engineer and the project.",
             false,
-            vec![],
+            vec![flag("json", "")],
             vec![],
         );
         entry(
@@ -1591,7 +1620,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "x",
             "Run a registered operation: authorized, recorded.",
             false,
-            vec![],
+            vec![flag("dry-run", "run its declared rehearsal instead")],
             vec![text("name", ""), tail("args", "")],
         );
 
@@ -1691,12 +1720,12 @@ fn specs() -> &'static Vec<CmdSpec> {
             "A conclusion-first report skeleton for an audience; `report lint` checks one.",
             false,
             vec![
-                opt("audience", "").with_long("for").with_value_name("AUDIENCE"),
+                opt("audience", "who reads it; several with commas").with_long("for").with_value_name("AUDIENCE"),
                 task_opt(),
             ],
             vec![
                 text_opt("action", "check a draft instead of printing a skeleton"),
-                text_opt("file", "for lint: a file, or - for stdin"),
+                words("file", "for lint: a file, or - for stdin; several are versions of one report and are compared"),
             ],
         );
         entry(
@@ -1994,6 +2023,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "estimate",
+            "For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date.",
+            false,
+            vec![int("days", "90", "how far back")],
+            vec![],
+        );
+        entry(
+            &mut all,
             "record",
             "The engineer's closure record, read-only: per project, the current period against the previous equal-length one — closed tasks (exposure), corrections, stop-gate blocks, unsupported claims, decisions, kept-check hits and authorization usage; not comparable under 3 closed tasks; per model across a model change; no composite score.",
             false,
@@ -2031,7 +2068,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     default: None,
                     ..opt(
                         "layer",
-                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform (P5–P9)",
+                        "score every task at this ownership layer across the engineers on this machine: task, module, system, cross_org, platform, company (P5–P10)",
                     )
                 }
                 .with_value_name("LAYER"),
@@ -2194,6 +2231,16 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "the verifier's reverification report (default: <dir>/reverify/report.json)",
                 )
                 .with_value_name("PATH"),
+                opt(
+                    "store",
+                    "read the evidence behind the report from this engineer home instead of the verifier's own on this machine: a store a build published, or a home kept read-only",
+                )
+                .with_value_name("DIR"),
+                flag(
+                    "require_independent_store",
+                    "refuse unless that store is one this process could not write",
+                ),
+                flag("json", ""),
             ],
             vec![text("dir", "candidate directory")],
         );
@@ -2401,6 +2448,95 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text("task", "")],
         );
+        entry(&mut all, "testbed", "Verifiable environments: providers, what they read, the task's claims and effects.", true, vec![], vec![]);
+        entry(&mut all, "testbed list", "The providers this project and this engineer can use.", false, vec![], vec![]);
+        entry(&mut all, "testbed discover", "The instances a provider offers.", false, vec![], vec![text("provider", "")]);
+        entry(
+            &mut all,
+            "testbed identify",
+            "What a provider reads of an instance, with versions.",
+            false,
+            vec![
+                opt("instance", "").with_value_name("NAME"),
+                append("key", "KEY", "a fact to read, such as code.search (repeatable; none reads every fact)"),
+            ],
+            vec![text("provider", "")],
+        );
+        entry(
+            &mut all,
+            "testbed conform",
+            "Run the conformance kit against a provider: the level it reaches (L0 to L4).",
+            false,
+            vec![],
+            vec![text("provider", "")],
+        );
+        entry(&mut all, "testbed ledger", "What the task holds claimed and has not undone.", false, vec![task_opt()], vec![]);
+        entry(
+            &mut all,
+            "testbed claim",
+            "Claim single-use resources in their own system, for the task, all or none (asks first).",
+            false,
+            vec![append("key", "KEY", "a spec key these claims satisfy (repeatable)"), task_opt()],
+            vec![text("provider", ""), words_required("resource", "")],
+        );
+        entry(
+            &mut all,
+            "testbed unclaim",
+            "Give claimed resources back.",
+            false,
+            vec![task_opt()],
+            vec![text("provider", ""), words_required("resource", "")],
+        );
+        entry(
+            &mut all,
+            "testbed act",
+            "Drive a business scenario through a provider (asks first); its effects hold the task until undone.",
+            false,
+            vec![append("param", "KEY=VALUE", "what the provider is given (repeatable)"), task_opt()],
+            vec![text("provider", "")],
+        );
+        entry(
+            &mut all,
+            "testbed compensate",
+            "Undo one effect through its provider (asks first).",
+            false,
+            vec![task_opt()],
+            vec![text("provider", ""), text("effect", "")],
+        );
+        entry(
+            &mut all,
+            "testbed resolve",
+            "Read what each project check needs of its environment, now: ready, gaps, asks drafted.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "testbed schema",
+            "Print a JSON Schema of the provider protocol: request, response or manifest.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "testbed serve",
+            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane, compose).",
+            false,
+            vec![
+                opt("baseline", "k8s-lane: the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
+                opt("context", "k8s-lane: the kubectl context").with_value_name("NAME"),
+                opt("kubectl", "k8s-lane: the kubectl program (default kubectl)").with_value_name("PROGRAM"),
+                opt("cluster", "k8s-lane: read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+                opt("docker", "compose: the docker program (default docker)").with_value_name("PROGRAM"),
+                opt("project-dir", "compose: where .harness-compose/ (overrides, claims) goes (default: each compose project's directory)")
+                    .with_value_name("DIR"),
+                opt("snapshot", "compose: read and write a docker snapshot file instead of docker").with_value_name("FILE"),
+            ],
+            vec![text("bridge", "")],
+        );
+        entry(&mut all, "resource costs", "Show the learned p95 cost of cached checks and the executions they avoided in this checkout.", false, vec![flag("json", "machine-readable JSON")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -2687,7 +2823,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 .with_value_name("PATH"),
                 opt(
                     "kind",
-                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P9)",
+                    "skill kind of the lesson: craft | stack | domain | site (routes the keep; ladder tops at P10)",
                 ),
                 opt("stack", "stack pack id when --kind stack (e.g. go, java)"),
                 opt("domain", "problem-domain pack id when --kind domain (not a git path)"),
@@ -2859,10 +2995,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "comments scan",
-            "List restating comments in a file.",
+            "List restating comments in a file, or among those the task in hand added.",
             false,
-            vec![],
-            vec![text("file", "source file")],
+            vec![flag("changed", "only comments added since the task began (without a task: since the branch point)")],
+            vec![text_opt("file", "source file")],
         );
         entry(
             &mut all,
@@ -2918,6 +3054,82 @@ fn specs() -> &'static Vec<CmdSpec> {
                 append("match", "TRACK=PATTERN", "only the lines of an imported file that match (repeatable)"),
             ],
             vec![text_opt("task", "task id (default: this repository)")],
+        );
+        entry(
+            &mut all,
+            "upkeep",
+            "What is due here although nobody asked: dependencies that age, checks that go both ways, and what `[[upkeep]]` declares, each with its fact. Runs and files nothing.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "takeover",
+            "Taking on a system or a directory: how it runs, where to read, what is on record, whom to ask, and what could not be found.",
+            false,
+            vec![int("days", "365", "how far back the changes and repairs are counted")],
+            vec![text_opt("path", "a directory or file of this repository (default: all of it)")],
+        );
+        entry(
+            &mut all,
+            "review",
+            "Somebody else's change on one page: what it touches, its tests, what its author says, what is not known. Runs none of it.",
+            false,
+            vec![opt("task", "a task here instead: its record, and how to sign").with_short('t').with_value_name("ID")],
+            vec![text_opt("change", "a branch, or <base>..<tip> (default: what is checked out, against the main branch)")],
+        );
+        entry(
+            &mut all,
+            "judge",
+            "The question to answer at a fork of the work, seen from its layer or from another.",
+            false,
+            vec![opt("layer", "see it from here instead: P5 to P10"), opt("scene", "the situation it is about, by a name from the page").with_value_name("NAME"), task_opt()],
+            vec![text_opt("fork", "worth, budget, who, option, test or turn (default: the first three)")],
+        );
+        entry(
+            &mut all,
+            "judge take",
+            "Keep an answer beside the task: an agent's as a proposal, the human's as the one that stands. Never edited.",
+            false,
+            vec![
+                opt("why", "the fact it rests on"),
+                opt("from", "the human's message it was said in: M-…").with_value_name("ID"),
+                opt("stop_at", "for a budget: when to think again, e.g. 2d, or a date").with_value_name("WHEN"),
+                task_opt(),
+            ],
+            vec![text("fork", "worth, budget, who, option, test or turn"), text("what", "what is done")],
+        );
+        entry(&mut all, "bet", "What was chosen, what was expected of it, and what came of it.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "bet list",
+            "What to look at now, what is still ahead, and what came back.",
+            false,
+            vec![flag("all", "every settled one, not only the latest")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "bet add",
+            "Write down a choice and what you expect of it, before you know. It cannot be edited.",
+            false,
+            vec![
+                opt("over", "what lost, or what happens when nothing is done"),
+                opt("expect", "what will be seen if the choice is right"),
+                opt("in", "when to look, e.g. 30d, or a date").with_value_name("WHEN"),
+                opt("from", "the human's message the choice was made in: M-…").with_value_name("ID"),
+                task_opt(),
+            ],
+            vec![text("choice", "what was chosen, not doing something included")],
+        );
+        entry(
+            &mut all,
+            "bet settle",
+            "Say what came of it. That it held needs a run or the human's word, on the day or later.",
+            false,
+            vec![flag("held", ""), flag("missed", ""), flag("unclear", ""), opt("saw", "what was seen, with its E-… or M-…")],
+            vec![text("id", "B-1")],
         );
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
@@ -3396,6 +3608,8 @@ Work
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
   ask          what the task needs from someone else: add · send · answer · list · board
+  judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
+  bet          what was chosen and expected, and what came of it: add · settle · list
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve
 
@@ -3406,9 +3620,12 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  testbed      list · discover · identify · resolve · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
+  upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals
   hypothesis   what may have caused it: list · add · confirm · refute
+  review       somebody else's change on one page: facts, claims and what is not known
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools
@@ -3436,7 +3653,9 @@ Remember
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
+  takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
+  estimate     for you alone: how the dates you gave compare with what happened
   record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean

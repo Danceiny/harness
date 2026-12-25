@@ -1,0 +1,342 @@
+//! What a check does to its environment around its run (H8): a party of resources claimed all or
+//! nothing, changes prepared, real actions taken, and every effect undone afterwards, whether the run
+//! passed, failed or never started.
+//!
+//! Each step goes through the provider, and each claim and effect is written to the task's ledger as
+//! it happens, so one that cannot be given back or undone holds the task (`testbed` in the
+//! Definition of Done) until a person does it with `harness testbed unclaim` or `compensate`.
+//!
+//! The project item says it:
+//!
+//! ```toml
+//! [[dod.item]]
+//! id = "delivered"
+//! run = "sh e2e/delivery.sh"
+//! provider = "devices"
+//! claim = ["phone-old", "phone-new", "tablet"]     # all three, or none
+//! prepare = { "config.push" = "sandbox" }          # set before the run, put back after
+//! act = { send = "hello" }                         # a real action, compensated after
+//! ```
+
+use serde_json::{json, Map, Value};
+
+use super::ledger::{Held, Ledger};
+use super::protocol::{Effect, Op, Request, Response};
+use super::provider::{self, Manifest};
+use crate::util::Result;
+
+/// What an item does around its run.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Plan {
+    /// Resources to claim together, in the order written.
+    pub claim: Vec<String>,
+    /// `key → value` to prepare, in the order written.
+    pub prepare: Vec<(String, String)>,
+    /// Parameters of one real action, taken once the environment is checked and before the run.
+    pub act: Option<Value>,
+}
+
+impl Plan {
+    /// The plan of a project item's `claim`, `prepare` and `act`. A wrong type is refused with the field named.
+    pub fn of(item: &Map<String, Value>) -> Result<Plan> {
+        let mut plan = Plan::default();
+        match item.get("claim") {
+            None => {}
+            Some(Value::Array(names)) => {
+                for name in names {
+                    let Some(name) = name.as_str().filter(|name| !name.trim().is_empty()) else {
+                        crate::bail!("claim: every entry is the name of a resource, found {name}");
+                    };
+                    if !plan.claim.iter().any(|known| known == name) {
+                        plan.claim.push(name.to_string());
+                    }
+                }
+            }
+            Some(other) => crate::bail!("claim: wanted a list of resources, found {other}"),
+        }
+        match item.get("prepare") {
+            None => {}
+            Some(Value::Object(pairs)) => {
+                for (key, value) in pairs {
+                    let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+                    plan.prepare.push((key.clone(), value));
+                }
+            }
+            Some(other) => crate::bail!("prepare: wanted a table of key = value, found {other}"),
+        }
+        match item.get("act") {
+            None => {}
+            Some(Value::Object(params)) => plan.act = Some(Value::Object(params.clone())),
+            Some(other) => crate::bail!("act: wanted a table of parameters, found {other}"),
+        }
+        Ok(plan)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.claim.is_empty() && self.prepare.is_empty() && self.act.is_none()
+    }
+
+    /// The operations this plan runs that need authorization: undoing is authorized with doing.
+    pub fn ops(&self) -> Vec<Op> {
+        let mut ops = Vec::new();
+        if !self.claim.is_empty() {
+            ops.push(Op::Claim);
+        }
+        if !self.prepare.is_empty() {
+            ops.push(Op::Prepare);
+        }
+        if self.act.is_some() {
+            ops.push(Op::Act);
+        }
+        if !self.prepare.is_empty() || self.act.is_some() {
+            ops.push(Op::Compensate);
+        }
+        ops
+    }
+
+    /// One line, for the authorization request and messages.
+    pub fn describe(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.claim.is_empty() {
+            parts.push(format!("claim {}", self.claim.join(", ")));
+        }
+        if !self.prepare.is_empty() {
+            let pairs: Vec<String> = self.prepare.iter().map(|(key, value)| format!("{key}={value}")).collect();
+            parts.push(format!("prepare {}", pairs.join(", ")));
+        }
+        if let Some(act) = &self.act {
+            parts.push(format!("act {act}"));
+        }
+        parts.join("; ")
+    }
+}
+
+/// Why a provider said no, in one line.
+fn refusal(response: &Response) -> String {
+    let code = response.code.as_deref().unwrap_or("refused");
+    let error = response.error.as_deref().filter(|error| !error.is_empty()).unwrap_or("no reason given");
+    format!("{code}: {error}")
+}
+
+fn ask(manifest: &Manifest, op: Op, request: Request) -> std::result::Result<Response, String> {
+    match provider::call(manifest, op, request) {
+        Err(error) => Err(error.message),
+        Ok(response) if !response.ok => Err(refusal(&response)),
+        Ok(response) => Ok(response),
+    }
+}
+
+/// Claim every resource of `resources` for `task`, or none: when one is refused, the ones already
+/// claimed are given back, in reverse order, and the refusal is the error. Each claim is on `ledger`
+/// once it is made; one that cannot be given back stays there, holding the task, and the error says so.
+/// `keys` are the spec keys the claims satisfy.
+pub fn claim_party(
+    manifest: &Manifest,
+    task: &str,
+    instance: &str,
+    resources: &[String],
+    keys: &[String],
+    ledger: &mut Ledger,
+) -> std::result::Result<Vec<Held>, String> {
+    let mut held: Vec<Held> = Vec::new();
+    for resource in resources {
+        let request = Request {
+            task: task.to_string(),
+            instance: instance.to_string(),
+            params: json!({ "resource": resource }),
+            ..Default::default()
+        };
+        let claim = match ask(manifest, Op::Claim, request) {
+            Ok(response) => response.claim.ok_or_else(|| format!("{resource}: the provider said ok and gave no claim")),
+            Err(why) => Err(format!("{resource}: {why}")),
+        };
+        match claim {
+            Ok(claim) => {
+                let one = Held { provider: manifest.name.clone(), instance: instance.to_string(), claim, keys: keys.to_vec() };
+                ledger.add_claim(one.clone());
+                held.push(one);
+            }
+            Err(why) => {
+                let mut message = format!("not claimed, so none of {} is: {why}", resources.join(", "));
+                let stuck = release(manifest, task, &held, ledger);
+                if !stuck.is_empty() {
+                    message.push_str(&format!("; and {} could not be given back", stuck.join("; ")));
+                }
+                return Err(message);
+            }
+        }
+    }
+    Ok(held)
+}
+
+/// Give back every claim of `held`, in reverse order. A claim given back leaves `ledger`; the ones
+/// that could not be are returned, each with why, and stay.
+pub fn release(manifest: &Manifest, task: &str, held: &[Held], ledger: &mut Ledger) -> Vec<String> {
+    let mut stuck = Vec::new();
+    for one in held.iter().rev() {
+        let request = Request {
+            task: task.to_string(),
+            instance: one.instance.clone(),
+            token: one.claim.token.clone(),
+            params: json!({ "resource": one.claim.resource }),
+            ..Default::default()
+        };
+        match ask(manifest, Op::Unclaim, request) {
+            Ok(_) => {
+                ledger.release(&manifest.name, &one.claim.resource);
+            }
+            Err(why) => stuck.push(format!("{} ({why})", one.claim.resource)),
+        }
+    }
+    stuck
+}
+
+/// Prepare each `key = value` in order. Every effect goes on `ledger` as it is reported. On a refusal,
+/// what was prepared so far is undone and the refusal is the error.
+pub fn prepare(
+    manifest: &Manifest,
+    task: &str,
+    instance: &str,
+    pairs: &[(String, String)],
+    ledger: &mut Ledger,
+    at: &str,
+) -> std::result::Result<Vec<Effect>, String> {
+    let mut made = Vec::new();
+    for (key, value) in pairs {
+        let request = Request {
+            task: task.to_string(),
+            instance: instance.to_string(),
+            params: json!({ "key": key, "value": value }),
+            ..Default::default()
+        };
+        match ask(manifest, Op::Prepare, request) {
+            Ok(response) => {
+                for effect in response.effects {
+                    ledger.add_effect(&manifest.name, instance, effect.clone(), at);
+                    made.push(effect);
+                }
+            }
+            Err(why) => {
+                let mut message = format!("{key} not prepared: {why}");
+                let stuck = compensate(manifest, task, &made, ledger);
+                if !stuck.is_empty() {
+                    message.push_str(&format!("; and {} could not be undone", stuck.join("; ")));
+                }
+                return Err(message);
+            }
+        }
+    }
+    Ok(made)
+}
+
+/// Take one real action. Its effects go on `ledger`.
+pub fn act(
+    manifest: &Manifest,
+    task: &str,
+    instance: &str,
+    params: &Value,
+    ledger: &mut Ledger,
+    at: &str,
+) -> std::result::Result<Vec<Effect>, String> {
+    let request = Request { task: task.to_string(), instance: instance.to_string(), params: params.clone(), ..Default::default() };
+    let response = ask(manifest, Op::Act, request).map_err(|why| format!("not acted: {why}"))?;
+    for effect in &response.effects {
+        ledger.add_effect(&manifest.name, instance, effect.clone(), at);
+    }
+    Ok(response.effects)
+}
+
+/// Undo every effect of `effects`, newest first. One undone is marked compensated on `ledger`; the
+/// ones that could not be are returned, each with why, and stay open.
+pub fn compensate(manifest: &Manifest, task: &str, effects: &[Effect], ledger: &mut Ledger) -> Vec<String> {
+    let mut stuck = Vec::new();
+    for effect in effects.iter().rev() {
+        let request = Request { task: task.to_string(), token: effect.id.clone(), ..Default::default() };
+        match ask(manifest, Op::Compensate, request) {
+            Ok(_) => {
+                ledger.compensate(&manifest.name, &effect.id, &format!("compensated by the item at {}", crate::util::iso(crate::util::now())));
+            }
+            Err(why) => stuck.push(format!("{} ({why}): `harness testbed compensate {} {}`", effect.what, manifest.name, effect.id)),
+        }
+    }
+    stuck
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn fake(dir: &Path) -> Manifest {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testbed");
+        for name in ["fake.toml", "fake-provider.sh"] {
+            std::fs::copy(fixtures.join(name), dir.join(name)).expect("copy the fake");
+        }
+        Manifest::load(&dir.join("fake.toml")).expect("the fake loads")
+    }
+
+    fn scratch() -> crate::util::TempDir {
+        crate::util::TempDir::new("testbed-stage-").expect("a scratch directory")
+    }
+
+    #[test]
+    fn a_plan_is_read_from_the_item_and_a_wrong_type_is_named() {
+        let item: Map<String, Value> = serde_json::from_value(json!({
+            "claim": ["a", "b", "a"], "prepare": {"route.lane": "lane-x"}, "act": {"order": "1"}
+        }))
+        .unwrap();
+        let plan = Plan::of(&item).unwrap();
+        assert_eq!(plan.claim, ["a", "b"]);
+        assert_eq!(plan.prepare, [("route.lane".to_string(), "lane-x".to_string())]);
+        assert_eq!(plan.ops(), [Op::Claim, Op::Prepare, Op::Act, Op::Compensate]);
+        let bad: Map<String, Value> = serde_json::from_value(json!({"claim": "a"})).unwrap();
+        assert!(Plan::of(&bad).unwrap_err().message.starts_with("claim:"));
+        assert!(Plan::of(&Map::new()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_of_three_claimed_gives_both_back_and_holds_nothing() {
+        let dir = scratch();
+        let manifest = fake(dir.path());
+        let mut other = Ledger::default();
+        claim_party(&manifest, "T-OTHER", "a", &["tablet".to_string()], &[], &mut other).expect("someone else holds the tablet");
+
+        let mut ledger = Ledger::default();
+        let wanted = ["phone-old", "phone-new", "tablet"].map(String::from);
+        let why = claim_party(&manifest, "T-1", "a", &wanted, &[], &mut ledger).unwrap_err();
+        assert!(why.contains("tablet") && why.contains("held"), "{why}");
+        assert!(ledger.claims.is_empty(), "both phones were given back: {:?}", ledger.claims);
+        let again = claim_party(&manifest, "T-2", "a", &["phone-old".to_string(), "phone-new".to_string()], &[], &mut Ledger::default());
+        assert!(again.is_ok(), "the phones are free again: {again:?}");
+    }
+
+    #[test]
+    fn a_whole_party_is_claimed_released_and_claimed_again() {
+        let dir = scratch();
+        let manifest = fake(dir.path());
+        let mut ledger = Ledger::default();
+        let wanted = ["d1", "d2"].map(String::from);
+        let held = claim_party(&manifest, "T-1", "a", &wanted, &["client.device".to_string()], &mut ledger).unwrap();
+        assert_eq!(held.len(), 2);
+        assert_eq!(ledger.claimed_keys(), ["client.device"]);
+        assert!(release(&manifest, "T-1", &held, &mut ledger).is_empty());
+        assert!(ledger.claims.is_empty());
+        assert!(claim_party(&manifest, "T-2", "a", &wanted, &[], &mut Ledger::default()).is_ok());
+    }
+
+    #[test]
+    fn what_is_prepared_and_acted_is_undone_newest_first_and_leaves_the_ledger_clear() {
+        let dir = scratch();
+        let manifest = fake(dir.path());
+        let mut ledger = Ledger::default();
+        let before = provider::call(&manifest, Op::Identify, Request { instance: "a".into(), ..Default::default() }).unwrap();
+        let mut effects =
+            prepare(&manifest, "T-1", "a", &[("route.lane".to_string(), "lane-x".to_string())], &mut ledger, "now").unwrap();
+        effects.extend(act(&manifest, "T-1", "a", &json!({"order": "1"}), &mut ledger, "now").unwrap());
+        assert_eq!(ledger.holds_task().len(), effects.len());
+        assert!(compensate(&manifest, "T-1", &effects, &mut ledger).is_empty());
+        assert!(ledger.holds_task().is_empty(), "{:?}", ledger.holds_task());
+        let after = provider::call(&manifest, Op::Identify, Request { instance: "a".into(), ..Default::default() }).unwrap();
+        assert_eq!(after.facts["route.lane"].value, before.facts["route.lane"].value);
+    }
+}

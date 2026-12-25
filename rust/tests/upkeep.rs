@@ -96,30 +96,6 @@ impl Place {
         lines.first().map(|line| line.to_string())
     }
 
-    /// The line of a brief that has one to say. The brief gives git 300 ms and says nothing when it takes longer,
-    /// which a loaded machine makes it do; the day's look is then taken back, and only that, and it looks again.
-    fn brief_says(&self, now: &str, args: &[&str]) -> String {
-        for _ in 0..20 {
-            if let Some(line) = self.brief(now, args) {
-                return line;
-            }
-            self.forget_the_look(&self.0.join("home"));
-        }
-        panic!("the brief of {now} never spoke of upkeep");
-    }
-
-    fn forget_the_look(&self, dir: &std::path::Path) {
-        for entry in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap()) {
-            if entry.file_type().unwrap().is_dir() {
-                self.forget_the_look(&entry.path());
-            } else if entry.file_name() == "upkeep.json" {
-                let mut told: serde_json::Value = serde_json::from_slice(&std::fs::read(entry.path()).unwrap()).unwrap();
-                told["looked"] = "".into();
-                std::fs::write(entry.path(), told.to_string()).unwrap();
-            }
-        }
-    }
-
     /// Run in a shell what a line of the page says, as somebody would who pastes it.
     fn paste(&self, page: &str, mark: &str) -> String {
         let line = page.lines().find_map(|line| line.trim().strip_prefix(mark)).unwrap_or_else(|| panic!("no {mark}\n{page}"));
@@ -157,12 +133,12 @@ fn an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not() 
     assert!(said.contains("has not changed for 141 days: last commit ") && said.contains("2026-08-01 (git)"), "{said}");
     assert!(said.starts_with("Due here: 1.") && said.contains("not known here: harness looks nothing up online"), "{said}");
     // The brief says it once, not in every session, and again after a month.
-    let line = place.brief_says(TODAY, &[]);
+    let line = place.brief(TODAY, &[]).expect("a line");
     assert!(line.contains("tell the human") && line.contains("`harness upkeep`") && line.chars().count() < 220, "{line}");
     for now in ["2026-12-20T11:00:00Z", "2026-12-21T11:00:00Z", "2027-01-10T10:00:00Z"] {
         assert_eq!(place.brief(now, &[]), None, "{now}");
     }
-    place.brief_says("2027-01-25T10:00:00Z", &["--mode", "trimmed"]);
+    assert!(place.brief("2027-01-25T10:00:00Z", &["--mode", "trimmed"]).is_some());
     // The line to file a task holds what a shell would run in the name, and takes the item off the brief.
     let made = place.paste(&said, "task:");
     assert!(made.contains("Look at the dependencies in web/$(touch pwned) 'x'/yarn.lock"), "{made}");

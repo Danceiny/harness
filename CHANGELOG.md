@@ -24,12 +24,14 @@ All notable changes to this project are recorded here. The format follows
   approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
   Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in
   an emulator only, not on a phone (→ [Android app](docs/android.md)).
-- **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
+- **A Claude Code or Codex session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
   and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
-  it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
-  Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
-  against recorded transcript fixtures, not a live session; Codex is not read yet
-  (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
+  it — and each model call is settled with its model and tokens, read from the transcript Claude Code writes, or from
+  Codex's `PostModelRequest` hook as each request ends (a seventh hook, wired by `harness integrate codex`). A task
+  agent's calls go to the round of the session that spawned it, marked with the agent that made them: counted once,
+  never twice with its parent's. Usage that cannot be read is settled as unknown, never zero; the same usage seen
+  twice is charged once. Tested against fixtures in the shape each tool records, not a live session
+  (→ [metering an agent session](docs/economics.md#metering-an-agent-session-into-a-round)).
 - **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
   hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
   keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on

@@ -320,6 +320,7 @@ const HOOK_EVENTS: &[&str] = &[
     "stop",
     "pre-compact",
     "session-end",
+    "post-model",
     "auto",
 ];
 

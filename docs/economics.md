@@ -230,20 +230,24 @@ reserve/settle/restart order in the other tests of that module, and the 50/10/40
 with actual vs estimated, cost per effective delivery and zero delivery in
 `the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zero_delivery`.
 
-### Metering a Claude Code session into a round
+### Metering an agent session into a round
 
-Nobody has to type `settle` for a Claude Code session. Bind the session to a round in the
+Nobody has to type `settle` for a Claude Code or Codex session. Bind the session to a round in the
 environment it starts from, and the hooks harness already installs reserve each turn and settle each
-model call from the transcript Claude Code writes:
+model call from what the tool itself records:
 
 ```sh
 harness economics round --id round-2 --tokens 2000000 --cost 20 --pricing pricing.json
 export HARNESS_ROUND=round-2 HARNESS_ROUND_POOL=rsi   # HARNESS_ROUND_RUN names the run (default claude-<session id>)
 claude                                                # each turn: reserved at the prompt, settled at Stop
+codex                                                 # or: reserved at the prompt, settled per model request
 harness economics reconcile --round round-2
 ```
 
-**Source.** Every hook event names the session transcript (`transcript_path`). Each assistant
+A session that names no round is not metered and nothing is written. A session under a tool whose
+usage harness cannot read is refused at its prompt rather than spent unmetered.
+
+**Source, under Claude Code.** Every hook event names the session transcript (`transcript_path`). Each assistant
 entry carries the API response's `message.id`, `model` and `usage` (`input_tokens`, `output_tokens`,
 `cache_read_input_tokens`, `cache_creation_input_tokens`), written by Claude Code from the API's
 reply. That is the cheapest reliable record: nothing to wrap, nothing estimated, and a message id
@@ -273,12 +277,40 @@ is folded in, billed once. A cursor per transcript (`sources.json` in the round)
 pricing names only `opus`, `sonnet`, `haiku`, and no name is guessed. Start the round with a pricing
 that names the ids, or every call is settled with an unknown cost and blocks the next turn.
 
-**Integration level.** Tested against synthetic transcripts written in the shape Claude Code writes
-(`rust/src/economics/meter/fixtures/`, tests in `rust/src/economics/meter/tests.rs`: duplicate events,
-a resumed session, unknown usage, a session with no round, over-cap refusal, through the real hook
-entry point), not against a live session. Another agent tool bound to a round is refused at its
-prompt rather than spent unmetered: Codex is not read yet. Subagent transcripts written to files of
-their own are not read.
+**Source, under Codex.** Codex reports usage on a hook instead of in a file, and more finely: its
+`PostModelRequest` hook fires once per model request with the provider's own figures — `token_usage`
+(`input_tokens`, which counts `cached_input_tokens` too, plus `cache_write_input_tokens` and
+`output_tokens`), `response_id`, `model`, `request_id` and `attempt_number`. `harness integrate
+codex` wires it as a seventh hook; it returns at once when the session names no round. Each request
+is one call, `codex:<response id>` (or `codex:<request id>#<attempt>` when the provider named no
+response), so a retry and a model fallback are the separate calls they are, and compaction — which
+spends as well — is recorded with `kind` on the call. Settling happens as each request ends, so by
+the time the turn stops there is nothing left to read: Stop only gives the turn hold back. A Codex
+request that was cancelled or failed carries no `token_usage`; it is settled as unknown, never as
+zero, which blocks the next turn until it is voided. That is the cost of not inventing a number.
+
+A sampling hook cannot refuse anything — Codex treats a model-request hook's output as diagnostic —
+so the prompt is still where a turn is refused, the same as under Claude Code.
+
+**Subagents.** A task agent's calls spend the same budget, and harness charges them to the round of
+the session that spawned it, as calls of their own, marked in the ledger with the agent that made
+them (`made by subagent <agent> of this session`). There is no child round: neither tool gives a
+subagent a budget, a cap or a session id of its own, so a round under it would be an invention.
+Claude Code writes a subagent's messages into the same transcript marked `isSidechain: true`, each
+with its own `message.id`; Codex names the agent on the request itself (`agent_id`, `agent_type`).
+Dedupe is by the provider's id either way, so a subagent's usage is counted once and never twice
+with its parent's.
+
+**Integration level.** Tested against synthetic fixtures written in the shape each tool really
+records — a Claude Code transcript, a Codex `PostModelRequest` event
+(`rust/src/economics/meter/fixtures/`, tests in `rust/src/economics/meter/tests.rs`: duplicate
+events, a resumed session, unknown usage, a subagent's calls counted once, a session with no round,
+over-cap refusal, through the real hook entry point). **Not verified:** a live session of either
+tool. The Codex shape is taken from Codex's published hook contract
+(`codex-rs/hooks/src/events/model_request.rs`, `codex-rs/protocol/src/protocol.rs`), not from a
+Codex run; the Claude Code shape from a 2.1.42 transcript on the author's machine. Treat Codex
+metering as built to the contract until you have seen it settle on your own machine — and trust the
+Codex hooks in `/hooks` after integrating, or the hook never runs.
 
 ### Solution
 
@@ -334,8 +366,9 @@ them separate on the board.
 
 Do not read "partial" on **A3** as "automatic metering." A round's token and cost ledger exists and
 enforces caps when a host calls `economics reserve` before a model call and `economics settle` after
-it, and a Claude Code session bound to a round (`HARNESS_ROUND`) is reserved per turn and settled per
-call from its transcript; ordinary sessions, and other agent tools, are not metered. The score's session-tax line stays
+it, and a Claude Code or Codex session bound to a round (`HARNESS_ROUND`) is reserved per turn and
+settled per call from what the tool records — a subagent's calls with it; ordinary sessions, and
+other agent tools, are not metered. The score's session-tax line stays
 `not metered (A3)`. The same is true for a counted human-attention budget: the case defines the target
 (five decision messages); the board does not yet show the spend.
 
@@ -354,7 +387,7 @@ Same boundaries as the [design brief](design-brief.md#what-is-not-covered):
 
 - [Landed evaluation](#landed-evaluation) — `harness economics` / `--json` / `diff`
 - [Round budgets](#round-budgets-reserve-settle-reconcile-a3-accounting) — `round` · `reserve` · `settle` · `release` · `void` · `reconcile`
-- [Metering a Claude Code session](#metering-a-claude-code-session-into-a-round) — `HARNESS_ROUND`, settled from the transcript
+- [Metering an agent session](#metering-an-agent-session-into-a-round) — `HARNESS_ROUND`, settled from what Claude Code or Codex records
 - [RSI and evolve](#rsi-and-evolve-score-as-fitness) — ΔScore as keep fitness
 - [Command reference](cli.md) — where `economics` sits among the other commands
 - [The benchmark case](case-hotel-benefits.md) — the measured 25-day run and the thirteen causes

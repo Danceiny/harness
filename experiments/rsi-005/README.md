@@ -216,3 +216,25 @@ python3 experiments/rsi-005/loop.py list --state-dir "$HARNESS_HOME/state"
 付费调用之前检查真实 `evolve queue --timing --json` 决定、#88 暂缓触发状态、授权、绝对余额上限、
 人工暂停与父轮建议，首位暂缓时选择下一个符合条件且有方案的候选，全都暂缓时正常结束并报告下次复查
 时间、信号与负责人。详见 [`experiments/rsi-015/README.md`](../rsi-015/README.md)。
+
+## 2026-12-25 复核 · 在为下一次运行预留预算之前（issue #90 / RSI-015）
+
+**本循环的下一次运行已经按现行时机策略裁过一次，决定是「先试」，而那次先试零成本跑完后的结论是：
+这条假设是两半，先买便宜的那半。** 在 `plan` 步骤的 `harness economics round` 设额度之前看这一节。
+
+- **便宜的一半（本 README 第一条未解决项点名的那半）：三轮真实 `claude -p` 提案调用 0.1980 USD**
+  （sonnet；opus 0.9900、haiku 0.0528），按产品自带价目表（`builtin-2026-12-20`，`economics settle`
+  用的同一张表）给 `rounds.json` 里声明的 12,000+2,000 token 定价。**不需要改比较计划，现在就能买。**
+- **贵的一半（本 README 没点名的那半）：比较器换真实工程师，三轮 12 次运行 1.52–18.70 USD**
+  （按本仓唯一的真实 headless 工程师实测，RSI-002 的 6 次 0.1263/0.8287/1.5584 USD 外推；
+  本循环的 fixture 是本仓自己，所以这是**下界**）。**而且它先被计划自己卡死**：
+  [`compare/plan-template.json`](compare/plan-template.json) 仍是假工程师的上限
+  `budget_usd: 0.05`、`timeout_s: 60`——0.05 USD 比最便宜一次实测真实运行还低 **2.5 倍**，
+  60 s 会砍断 6 次里的 **5 次**。不先抬这两个上限就换真实工程师，买到的是 12 次撞预算的运行和零个比较。
+- **比例**：第一条占平均总额 10.14 USD 的 **2.0%**；两半可以分开买。
+
+决定、证据与证伪条件：
+[`experiments/rsi-015/cases/rsi-005-three-rounds/README.md`](../rsi-015/cases/rsi-005-three-rounds/README.md)。
+**预留与花钱仍由负责人决定**：这次调度的结果是 `authorization_required`，一笔都没预留。
+（另一个案例 [`cases/rsi-002-round-2/`](../rsi-015/cases/rsi-002-round-2/README.md) 是 **#20 / RSI-002**
+第 2 轮对跑的钱，不是本循环的。）

@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "dod-attest-needs-a-checkable-run",
+  "repo": "Danceiny/harness",
+  "pr": 244,
+  "group": "attest-evidence",
+  "problem": "an-agents-word-closes-an-acceptance-item",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "3cc6a417d409417f86446d985e95764ee366125e",
+  "merge_sha": "3cc6a417d409417f86446d985e95764ee366125e",
+  "fix_commits": [
+    "ff614d9e1f860103237caeb48d841a9c839b8c0a",
+    "84dd655e2c46e4bc0add521dc86c1cc91090fda6"
+  ],
+  "base_tree": "178b631916e959c9a6fdb90d8dac103e38763f6b",
+  "fix_tree": "eed998d7ed1a959f8b16f35a6a7b409cbd8f0b90",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "measures_note": "behaviour: exit codes of `dod attest`, and that the item was still open afterwards — shown by closing it with a recorded run. No message text.",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "attesting an item with words alone exits non-zero",
+      "attesting it with a bare link exits non-zero",
+      "attesting it with the id of a run that passed exits 0, so the refusals left it open"
+    ]
+  }
+}

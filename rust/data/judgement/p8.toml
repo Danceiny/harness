@@ -1,43 +1,267 @@
 # How P8 sees the forks on the way. Written from that height; see src/judge/mod.rs for the fields.
+#
+# P8 leads one direction across several teams, as an expert or as a manager. Most of what is needed here is in other
+# people's hands, so the questions are about who pays, who agrees when nobody orders it, and who decides next time.
+
+# --- worth ---
 
 [[case]]
 id = "p8-worth"
 fork = "worth"
-ask = "PLACEHOLDER P8: What does the person who asked get from it, and what happens if it waits a month?"
-look = "the message or issue it came from"
-good = "PLACEHOLDER"
+ask = "Which team other than yours is worse off if this is not done, and did they say so before you told them?"
+look = "their issues, incidents and plan for this quarter; a message from them, not your summary of it"
+good = "One team named, with the cost in their words: hours a week, an incident, a customer lost. If only your team gains, that is fine: keep it inside your team, small, and ask nobody else for time."
+
+[[case]]
+id = "p8-worth-shared"
+fork = "worth"
+when = [
+  "shared library", "common library", "shared component", "shared sdk", "internal platform", "self-service platform", "unified platform", "common platform",
+  "standardize", "standardise", "standard across", "standard for all", "for all teams", "for every team", "company-wide", "golden path",
+  "公共库", "公共组件", "中台", "统一平台", "统一规范", "统一标准", "统一框架", "给各团队", "给各业务线", "推广到", "全公司统一", "所有团队用",
+  "teams to adopt", "adopted by", "adoption of", "roll out to all", "shared format", "接入新的", "接入统一", "业务接入", "团队接入",
+  "every team", "每个团队", "各产品",
+]
+ask = "Which team will switch to it first, in which week, and what of its own will it delete that day?"
+look = "a commit or a plan item in that team's repository; two teams' present code for the same thing, side by side"
+good = "A named team that gives a person for it now, and a second one that is waiting. \"Everybody finds it useful\" is a no. Until two teams have the same need today, help one of them inside its own code and lift it out later."
+
+[[case]]
+id = "p8-worth-half"
+fork = "worth"
+when = [
+  "half-year plan", "h1 plan", "h2 plan", "h1 planning", "h2 planning", "quarterly plan", "quarterly planning", "quarter planning", "okr", "roadmap", "plan for next quarter", "plan the next half",
+  "半年规划", "上半年计划", "下半年计划", "下半年规划", "上半年规划", "季度规划", "季度计划", "排期会", "路线图", "明年规划",
+  "next half", "half-year", "h2 priorities", "h1 priorities", "next quarter", "半年计划", "年度规划", "下个季度",
+  "下季度", "砍哪些", "资源不够",
+]
+ask = "With half the people, which three of these would still be done, and which team hears from you this week that theirs will not?"
+look = "`harness board`; the asks as each team wrote them, side by side in one list"
+good = "Three with a result somebody will feel, and a no given in person to each team below the line, in time for them to plan otherwise. A list where everybody gets a little is a no to all of them, told late."
+up = "If two results that both have a promise behind them cannot fit, whoever made those promises picks, from your one page."
+
+[[case]]
+id = "p8-worth-no"
+fork = "worth"
+when = [
+  "say no to", "saying no", "push back on", "turn down the request", "decline the request", "decline to build", "boss wants", "vp wants", "director wants", "boss asked",
+  "回绝", "婉拒", "推掉", "跟老板说不", "需求不做", "需求不接", "不接这个需求", "老板想要", "老板要求", "老板要加", "老板临时", "领导要求",
+  "will not build", "won't build", "not build the", "tell them no", "怎么拒绝", "拒绝业务", "拒绝兄弟", "不想接",
+]
+ask = "What do they need by which date underneath the thing they asked for, and what would drop off your list if you said yes?"
+look = "ten minutes with the person who asked, before any reply; `harness board` for what would drop"
+good = "The swap in one sentence, \"this in, that out, two weeks later\", plus a smaller thing they can have without your people. A sibling team gets the reason and somebody who can help. Said within two days; silence reads as a yes."
+up = "What to swap out of a promised plan is for whoever the plan was promised to. Bring your pick with the question."
+
+[[case]]
+id = "p8-worth-report"
+fork = "worth"
+when = [
+  "report to the boss", "report to the vp", "report to leadership", "status for leadership", "update for leadership", "leadership update", "executive summary", "one-pager", "one pager", "exec review", "report up", "steering committee",
+  "向上汇报", "给老板汇报", "跟老板汇报", "给老板的", "汇报材料", "领导汇报", "一页纸", "管理层汇报",
+  "for the vp", "for the cto", "for the director", "for my boss", "给总监", "给 cto", "给老板看", "汇报给", "汇报一下", "汇报进展",
+]
+ask = "After one minute, what should they decide, or stop worrying about, and is that the first line?"
+look = "`harness report`; what they asked last time and did not get an answer to"
+good = "First line: on track or not, by how much, what you need from them and by when. Bad news stands above good news. Half a page is enough; if nothing is needed from them, say that in the first line and stop early."
+
+# --- budget ---
 
 [[case]]
 id = "p8-budget"
 fork = "budget"
-ask = "PLACEHOLDER P8: How long may it take before you stop and say so?"
-look = "`harness estimate`"
-good = "PLACEHOLDER"
+ask = "Whose days does this take that you do not manage, how many, and has the lead of each said yes to that number?"
+look = "each team's plan, with the item, a name and the days in it; `harness ask board` for who has not answered"
+good = "A number per team, with a yes in writing. \"We support this\" is not a yes to eight days in March. Under a day per team, just ask the person. Count the reviews and meetings too: they are often the larger half."
+up = "A lead who says no is not yours to overrule. Make it cheaper for them, or take both plans to whoever sets both."
+
+[[case]]
+id = "p8-budget-people"
+fork = "budget"
+when = [
+  "headcount", "more people", "more engineers", "hire two", "hire a", "hiring for", "budget request", "ask for budget", "business case",
+  "老板要人", "缺人", "申请人力", "加人手", "增加人手", "招人", "申请预算", "要预算", "预算申请", "立项",
+  "another engineer", "one more engineer", "more hands", "缺人手", "人手不", "人不够",
+]
+ask = "What will be seen in which month if you get all of it, and what will you do if you get half?"
+look = "what the last people or money you asked for brought; `harness bet list`"
+good = "One result per person or sum, with a month, and what stops without it. As a rule a new engineer gives little for three months; count from there. The version for half the money is real work, not a threat."
+up = "Whoever holds the budget decides. Yours is to let them say no cheaply: two options, their results, your pick."
+
+[[case]]
+id = "p8-budget-callers"
+fork = "budget"
+when = [
+  "all callers", "every caller", "remaining callers", "consumers off", "consumers to", "callers to", "callers off", "services off", "services to the new", "teams to the new", "teams off", "move everyone",
+  "个调用方", "调用方迁", "迁移调用方", "接入方迁", "业务方迁", "各业务从", "业务迁到", "服务迁到新", "系统迁到新", "推动迁移",
+  "still on the old", "switch all teams", "move the last", "还在用老", "还在用旧", "业务切换",
+  "teams from", "migration has been", "migration is stuck", "迁移率", "迁移卡在",
+]
+ask = "How many days does the move cost each caller, and who does that work: they, or you?"
+look = "move one caller of another team yourself and time it with `harness clock`; the call log for how many there are"
+good = "Over half a day each, you do it: a script, or ready changes sent to them that they only review. Plan the last tenth to cost as much as the rest. Block new callers of the old way first, or the number never falls."
+up = "A date after which the old way is off needs one person above all the callers. Ask when most have moved, not on day one."
+
+# --- who ---
 
 [[case]]
 id = "p8-who"
 fork = "who"
-ask = "PLACEHOLDER P8: Can you undo it yourself; if not, who says yes?"
-look = "`harness auth check -- <command>`"
-good = "PLACEHOLDER"
+ask = "Who should make this call, so that the next one like it does not need you, and what do they lack to make it today?"
+look = "your last ten decisions here: which came to you only out of habit; `harness decision show`"
+good = "A name, and the one fact or limit you give them so they can. Keep what is hard to undo for several teams at once. If things wait whenever you are on leave, that is the fault to fix. For a small matter: tell them it is theirs."
+
+[[case]]
+id = "p8-who-dispute"
+fork = "who"
+when = [
+  "disagree", "disagreement", "dispute between", "conflict between teams", "cannot agree", "can't agree", "escalate to", "who owns", "boundary between teams",
+  "分歧", "扯皮", "争执", "谈不拢", "达不成一致", "意见不一", "吵架", "上升给", "上升到老板", "上升到总监", "边界不清", "归属不清", "归谁",
+  "blame each other", "blames", "finger-pointing", "both teams say", "甩锅", "推诿", "互相推", "谁来维护",
+  "to agree on", "both want the same", "who pays", "谁出钱", "达成一致",
+]
+ask = "What would each side lose if the other had its way, and can you say it so well that they answer \"yes, that is it\"?"
+look = "each side alone, before the meeting; the goal each team is measured by, which is often the real quarrel"
+good = "Both losses on one page, what is already agreed, the one point left, and your proposal. Often a cheap trial, or one side paying the other's cost, settles it. Give it about a week, not a quarter."
+up = "If it is still open after a week, both leads go up together, to the nearest person over both, with one page and one proposal."
+
+[[case]]
+id = "p8-who-followup"
+fork = "who"
+when = [
+  "postmortem", "postmortem of", "postmortem of the", "post-mortem", "incident review", "incident follow-up", "follow-up actions", "follow-ups from", "action items", "root cause across",
+  "复盘", "整改", "改进项", "事故跟进", "故障跟进", "后续措施",
+]
+ask = "Which action falls to a team that was not in the room, and has its lead put it into that team's own plan?"
+look = "that team's plan, not the minutes; `harness timeline` for what happened, so that nobody argues from memory"
+good = "Two or three actions, each of which would also have stopped the same fault in a third team. One name and date each, and one tried by causing the fault on purpose. Fifteen actions, or \"be more careful\", change nothing. Look again after 30 days."
+up = "An action a lead refuses is a risk somebody keeps. Say to the person over both teams what it could cost, and let them take it or not."
+
+[[case]]
+id = "p8-who-incident"
+fork = "who"
+when = [
+  "outage", "sev1", "sev-1", "incident:", "major incident", "production is down", "is down in production", "cascading failure",
+  "线上事故", "线上故障", "故障影响", "大面积", "全线挂", "宕机了", "都挂了",
+  "all paging", "services are down", "都不可用", "大范围",
+]
+ask = "Who is the one person leading this for all the teams, and which team can stop the harm now, before anybody knows the cause?"
+look = "`harness incident`; the channel: is there one, and has one name been said in it?"
+good = "One name, said aloud, who does not debug. First the team with a switch, a limit or a rollback acts, even when the fault is not theirs. Users and your boss hear something within half an hour, also when it is \"we do not know yet\"."
+up = "Cutting off a customer or a paid service is for the person who answers for it. Get them on the call early."
+
+[[case]]
+id = "p8-who-delegate"
+fork = "who"
+when = [
+  "delegate the", "delegate our", "delegate it", "delegating", "hand over", "handing over", "handover", "new owner for", "take over from me", "let go of",
+  "授权给", "放手", "交给小", "交给老", "交给他", "交给她", "移交", "交接", "接手",
+]
+ask = "Which decision on this system will you hear about only after it is made, and do they know that is fine with you?"
+look = "what they brought you in the last month, and what you changed in it; `harness task transfer` hands over an open task"
+good = "Only what cannot be undone, or costs another team, comes to you first. Look at results on a fixed day, about every two weeks, more in the first month. And tell the other teams: until they stop asking you, nothing was handed over."
+
+# --- option ---
 
 [[case]]
 id = "p8-option"
 fork = "option"
-ask = "PLACEHOLDER P8: Which way is the simplest that meets what was asked, and what would make it fail?"
-look = "the code that already does something like it"
-good = "PLACEHOLDER"
+ask = "Which option would each team pick for its own gain, with nobody from above telling them to?"
+look = "each team's plan and what it is measured by; ask the one that gains least, first"
+good = "For every team that has to do something: what it gets, and when. If one only pays, change the option, do its part for it, or pay it back. What only an order holds up falls when the order is forgotten."
+up = "If the best way for the whole leaves one team worse off for good, the person over all of them has to say so to that team."
+
+[[case]]
+id = "p8-option-contract"
+fork = "option"
+when = [
+  "data contract", "api contract", "shared contract", "contract between", "api version", "breaking change", "shared schema", "event schema", "event format", "public api", "protobuf", "wire format",
+  "backward compatible", "backwards compatible", "api v2", "firmware protocol",
+  "数据契约", "接口契约", "契约测试", "接口协议", "协议升级", "通信协议", "不兼容变更", "向后兼容", "事件格式", "消息格式", "接口规范", "数据标准", "公共接口",
+  "id format", "common format", "one format", "agree on one", "统一格式", "口径", "统一口径",
+  "breaks old", "old clients", "old apps", "老客户端", "旧客户端",
+]
+ask = "What happens to a team that reads none of your messages and changes nothing, on the day this goes live?"
+look = "the real calls or messages of the last month, by team; the oldest client, device or customer site still in use"
+good = "\"Nothing\" is the answer to aim for: add beside, never change in place, and keep both for as long as the slowest one needs. Devices and customer sites may need a year or more. One team writes the contract; the others only propose."
+
+[[case]]
+id = "p8-option-duplicate"
+fork = "option"
+when = [
+  "duplicate system", "duplicated service", "two systems for", "consolidate", "consolidating", "consolidation", "merge the two", "two of the same", "reinvent",
+  "重复建设", "重复造轮子", "两套系统", "多套系统", "合并成一套", "并成一套", "留一套", "合并系统", "二合一",
+  "home-made", "home-grown", "homegrown", "built their own", "have their own", "各自造", "各做了一套", "各写了一套", "各有一套",
+]
+ask = "What does the one you want to close do better, and what will its team own after it is gone?"
+look = "its users, asked by you and not by the winner's team; its open issues against those of the one that stays"
+good = "The gap list comes from the losing side and is closed first, or refused by name. Its people get work they want, or they will keep it alive. If both are cheap and stable, two may be right: merging has to pay back within about a year."
+up = "Which team keeps the field is for the person over both. You bring the facts from both sides, also those against you."
+
+[[case]]
+id = "p8-option-grow"
+fork = "option"
+when = [
+  "mentor", "mentoring", "grow an engineer", "grow a p6", "growing a", "promotion to", "promotion case", "succession", "coach", "coaching", "to p7", "towards p7", "tech lead",
+  "晋升", "带人", "培养", "梯队", "接班", "带教",
+  "ready for p7", "升 p7", "到 p7",
+]
+ask = "Which problem with no known answer will they own from the first question to running it, that you would rather have done yourself?"
+look = "`harness engineer record` if they work on this machine; else what they decided alone last half-year, not what they delivered"
+good = "One whole system with its on-call and its critics, for about half a year. Ask, do not answer; let mistakes that can be undone happen. More tasks of the same height make a faster P6. Their name is on it when it is shown."
+up = "The grade itself is given by others. Do not promise it; promise the problem, and show those others the work early."
+
+# --- test ---
 
 [[case]]
 id = "p8-test"
 fork = "test"
-ask = "PLACEHOLDER P8: Which test fails if this is wrong, and have you seen it fail?"
-look = "`harness playbook testing`"
-good = "PLACEHOLDER"
+ask = "Which thing does each side think the other one does, and what would show today that nobody does it?"
+look = "ask both sides alone, \"what do you expect from them when it fails?\", and lay the answers side by side"
+good = "One real request or record followed through all the teams, failure included: who retries, who alarms, who pays back. The first differing answer is the bug. If each team can be right alone, separate tests are enough."
+
+[[case]]
+id = "p8-test-joint"
+fork = "test"
+when = [
+  "integration test between", "integration environment", "end-to-end test", "end-to-end testing", "e2e test", "joint release", "joint test", "joint testing", "release train", "coordinated release", "cross-team release", "go-live",
+  "联调", "集成测试", "端到端测试", "联合发布", "联合上线", "全链路", "联合验收", "整车测试", "发布火车",
+  "shared staging", "shared test environment", "tested together", "共用环境", "一起上线",
+]
+ask = "When the path through all the teams is red, who by name looks first, and does that work stand in their team's plan?"
+look = "the last red run: how long until somebody said \"mine\"; `harness evidence list` for what was run here"
+good = "Three to five paths, no more, run every day, with one owner who sends a red one on within an hour. Everything else is tested inside one team against the contract. One long test week at the end finds the same faults at their dearest."
+
+[[case]]
+id = "p8-test-retire"
+fork = "test"
+when = [
+  "sunset", "deprecate", "deprecating", "retire", "retiring", "decommission", "decommissioning", "switch off the old", "turn off the old", "shut down the old", "kill the old",
+  "下线旧", "下线老", "旧接口", "老接口", "旧系统", "老系统", "废弃", "停用旧", "停服", "退役",
+  "end of life", "remove the old api", "switch off v1", "关掉旧", "关掉老",
+]
+ask = "How will you find the user who never answered your mail, before the day it is off for good?"
+look = "calls by caller over a full month end and, for money or reports, a year end; not the list of teams that said \"done\""
+good = "Turn it off for ten minutes, then an hour, then a day, announced and with a way back, and see who shouts. After that keep the data and the switch for a month. A caller nobody can name has an owner who will ring you."
+
+# --- turn ---
 
 [[case]]
 id = "p8-turn"
 fork = "turn"
-ask = "PLACEHOLDER P8: What did you learn since you started that you would have wanted to know then?"
-look = "`harness clock`"
-good = "PLACEHOLDER"
+ask = "What has each team changed in its own code or plan since it agreed, and which one has only come to the meetings?"
+look = "their repositories and plans from the last two weeks; not the minutes"
+good = "Nothing changed after two weeks is a no that was not said. Go to that lead alone and ask what it would take. If you had to chase every team, the thing is not worth it to them: make it smaller, or stop it and say so."
+up = "Take it up only when you know the price of a yes and can propose who pays it."
+
+[[case]]
+id = "p8-turn-takeback"
+fork = "turn"
+when = [
+  "take it back", "taking it back", "take back", "i step in", "to step in", "stepping in", "delegate the", "delegated to", "hand over", "handover", "mentor", "mentoring",
+  "收回来", "亲自", "插手", "交给小", "交给老", "交给他", "交给她", "移交", "授权给", "带教", "培养",
+  "do it myself", "自己来做", "自己做",
+]
+ask = "Will it fail the way they do it, or only look different from how you would have done it?"
+look = "the result on the day you agreed to look; what other teams, who have no reason to be polite, say about it"
+good = "Different: say nothing. Failing, but it can be undone: ask one question and wait a day. Harm to others that cannot be undone: step in, for that piece only, say why, and give it back with a date."

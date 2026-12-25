@@ -64,7 +64,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
@@ -75,7 +75,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline. Putting off what was left for later needs `--why` |
-| `harness task edit` | Change title, goal, urgency, importance, their reasons (`--why-urgent`, `--why-important`), harm (`--harm now\|possible\|none`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
+| `harness task edit` | Change title, goal, urgency, importance, their reasons (`--why-urgent`, `--why-important`), harm (`--harm now\|possible\|none`), reader (`--for <audience>`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
 | `harness task order` | Put the human's own order on the board: the task ids, first to last; `--from M-n` names the message (an agent needs one), `--clear` takes it back |
 | `harness task depth` | Verify one task `light`, `full` or `deep`, whatever the project's risk levels say; `auto` goes back. Verifying less needs the human's message: `--from M-n` |
 | `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
@@ -192,7 +192,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lane stop` | End lanes and keep their work |
 | `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
 | `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
-| `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft, and that its root cause cites a confirmed hypothesis |
+| `harness report` | A conclusion-first report skeleton for an audience, or for several (`--for lead,quality`); `harness report lint` checks a draft for its reader, compares several, and that its root cause cites a confirmed hypothesis |
 
 ## Remember
 

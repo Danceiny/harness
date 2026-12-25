@@ -108,6 +108,7 @@ max_chars = 4000             # a longer message is stored truncated
 # --- reports -----------------------------------------------------------------------------------
 [report]
 enforce_on_stop = true       # send back a final message that is not a pyramid (every time, until it fits)
+audience = ""                # who usually reads the reports: lead, quality, programmer ...; empty: nobody in particular
 lint_over_chars = 800        # shorter answers are never linted
 lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
 max_chars = 6000

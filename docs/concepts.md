@@ -854,7 +854,13 @@ conclusion, shaped for who will read it:
 
 `harness report lint <file>` checks a draft: the conclusion comes first and is short, the whole fits its
 budget, and the few things the reader must not miss are marked — a few, not everything. With the stop hook
-installed, a long final message that buries its conclusion is sent back once.
+installed, a long final message that buries its conclusion is sent back.
+
+Name the usual reader once, with `audience` under `[report]` in `engineer.toml`, and both checks use that reader's
+length and look for what they need: a lead's report says what is to be decided, or that nothing is. A refusal names the
+reader. One task for somebody else: `harness task edit --for quality`. One message: `For: quality` as its first line.
+Several readers get several files from `harness report --for lead,quality`; checked together, their numbers and open
+items have to agree.
 
 ## The journal
 

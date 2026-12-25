@@ -139,6 +139,12 @@ pub fn record(task: &Task) -> Vec<String> {
     decided.chain(open).chain(changed).collect()
 }
 
+/// Questions sent and not answered that hold the work up, a line each.
+pub fn waiting(task: &Task) -> Vec<String> {
+    let asks = asks::load(&task.id).unwrap_or_default();
+    asks.iter().filter(|ask| ask.default.is_empty() && ask.status == asks::ASKED).map(|ask| format!("Waiting for {}: {} ({})", ask.who, ask.what, ask.id)).collect()
+}
+
 /// The requirement on one page, from the records, ending with what nobody has said yet.
 pub fn card(task: &Task) -> Result<String> {
     let mut lines = vec![format!("# {} ({})", task.title, task.id)];

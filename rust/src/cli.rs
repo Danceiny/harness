@@ -660,6 +660,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("why_urgent", "why it cannot wait").with_long("why-urgent").with_value_name("REASON"),
                 opt("why_important", "why it matters").with_long("why-important").with_value_name("REASON"),
                 opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk").with_value_name("now|possible"),
+                opt("reader", "who reads the reports: lead, quality, programmer ... (default: [report] audience)").with_long("for").with_value_name("AUDIENCE"),
                 append("origin", "M-n", "the human message it came from").with_long("from"),
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
@@ -1032,6 +1033,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                     .with_value_name("REASON"),
                 ArgSpec { default: None, ..opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk; none") }
                     .with_value_name("now|possible|none"),
+                ArgSpec { default: None, ..opt("reader", "who reads the reports; `any`: nobody in particular; none: the usual reader") }
+                    .with_long("for")
+                    .with_value_name("AUDIENCE"),
                 ArgSpec {
                     default: None,
                     ..opt(
@@ -1681,12 +1685,12 @@ fn specs() -> &'static Vec<CmdSpec> {
             "A conclusion-first report skeleton for an audience; `report lint` checks one.",
             false,
             vec![
-                opt("audience", "").with_long("for").with_value_name("AUDIENCE"),
+                opt("audience", "who reads it; several with commas").with_long("for").with_value_name("AUDIENCE"),
                 task_opt(),
             ],
             vec![
                 text_opt("action", "check a draft instead of printing a skeleton"),
-                text_opt("file", "for lint: a file, or - for stdin"),
+                words("file", "for lint: a file, or - for stdin; several are versions of one report and are compared"),
             ],
         );
         entry(

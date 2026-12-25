@@ -488,6 +488,9 @@ impl Default for InboxConfig {
 #[serde(default)]
 pub struct ReportConfig {
     pub enforce_on_stop: bool,
+    /// Who reads this engineer's reports unless the task names somebody else; empty: nobody in particular.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub audience: String,
     /// Messages up to this width are not judged.
     pub lint_over_chars: i64,
     /// The conclusion, the first paragraph; a paragraph below it may run to three of these.
@@ -502,6 +505,7 @@ impl Default for ReportConfig {
     fn default() -> Self {
         Self {
             enforce_on_stop: true,
+            audience: String::new(),
             lint_over_chars: 800,
             lead_max_chars: 200,
             max_chars: 6000,

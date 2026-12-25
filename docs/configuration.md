@@ -236,6 +236,7 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+level = "integration"        # and a passing `[[dod.item]]` at this test level or above: unit, integration, api, e2e
 
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
@@ -256,6 +257,7 @@ megabytes = 5
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
+level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
@@ -275,6 +277,18 @@ text = "Hardware-in-the-loop tests pass on board revision B"
 run = "make hil"
 on = { hw = "B" }                                     # what the run must be about
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value is read: never stated
+
+# What is due although nobody asks: `harness upkeep` lists it and never runs it (see docs/fundamentals.md).
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                # days or weeks; due when no passing run of `check` is on record within it
+check = "scripts/restore-rehearsal.sh"
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"         # in place of `every` and `check`
+before = "30d"               # due this long before the date (the default)
+who = "the platform team"    # optional, with either form: whom to ask
 
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
@@ -409,15 +423,16 @@ ladder in force, the session brief prints it with the gate-conflict rule, and `h
 first. → [Priority ladder and severity](concepts.md#task)
 
 `[risk.low]` and `[risk.high]` take a `path` (globs from the repository's root, `!` in front leaves files out
-again) and a `run` (commands), one or a list each. A level missing either is not declared.
+again) and a `run` (commands), one or a list each. A level missing either is not declared. `[risk.high]` can take a
+`level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
 
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
-accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, and
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, every `[[upkeep]]`, and
 the `scenario` of every `[tools.<name>]` — and treats a change that **loosens** them (another `verify` command, a
-check, tripwire or owner area removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+check, tripwire, owner area or `[[upkeep]]` item removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
 and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
 `harness init --accept`. → [Authorization](authorization.md#the-project-contract)
 

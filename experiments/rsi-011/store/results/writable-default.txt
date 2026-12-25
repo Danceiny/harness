@@ -1,0 +1,51 @@
+{
+  "schema": "harness.rsi.adopt/v1",
+  "candidate": "cand_sample_v1",
+  "needs_owner": true,
+  "steps": [
+    "independent reverification: /tmp/rsi-004-store/writable/cand/reverify/report.json by owl-vm (fold fold-a, 2 repeat(s), mean delta +2.00 >= min_gain 1.00, rollback restored the base tree) — evidence: E-20261225-3650c3, E-20261225-4d0e3e, E-20261225-5409f1, E-20261225-5be771, E-20261225-5f6269, E-20261225-7fbc34, E-20261225-cd4a4d, E-20261225-e64fd9",
+    "evidence backing: 8 kept run(s) in /tmp/rsi-004-store/writable/machine/engineers/owl, covering 2 holdout point(s) on both arms of 2 repeat(s); recomputed mean delta +2.00",
+    "evidence store: writable (/tmp/rsi-004-store/writable/machine/engineers/owl, found by roster) — this process wrote /tmp/rsi-004-store/writable/machine/engineers while reading it, so the verdict is a bar, not a trust anchor",
+    "PR draft: run `harness rsi pr <dir>`; changed files: src/calc.rs",
+    "rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at 00484bde19f053d11c678036cfabd34c7e483011)",
+    "rollback instruction: git revert --no-edit <candidate_sha>, or `harness rsi rollback <dir>` in a scratch worktree",
+    "owner-decision ask Q-20261225-a037ff filed for source:src/calc.rs (task T-rsi-sample-20261225-review-the-sample-candidate); harness did not write main and did not merge"
+  ],
+  "reverify": {
+    "report": "/tmp/rsi-004-store/writable/cand/reverify/report.json",
+    "verifier": "owl-vm",
+    "author": "example",
+    "fold": "fold-a",
+    "repeats": 2,
+    "min_gain": 1.0,
+    "mean_delta": 2.0,
+    "rollback_restored": true,
+    "evidence": [
+      "E-20261225-3650c3",
+      "E-20261225-4d0e3e",
+      "E-20261225-5409f1",
+      "E-20261225-5be771",
+      "E-20261225-5f6269",
+      "E-20261225-7fbc34",
+      "E-20261225-cd4a4d",
+      "E-20261225-e64fd9"
+    ]
+  },
+  "backing": {
+    "home": "/tmp/rsi-004-store/writable/machine/engineers/owl",
+    "records": 8,
+    "points": 2,
+    "repeats": 2,
+    "mean_delta": 2.0,
+    "store": {
+      "kind": "writable",
+      "found": "roster",
+      "writable": true,
+      "opening": "/tmp/rsi-004-store/writable/machine/engineers",
+      "refused": "",
+      "probed": 5,
+      "owned_here": true
+    }
+  }
+}
+exit=2

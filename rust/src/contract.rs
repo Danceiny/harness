@@ -179,8 +179,13 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     if !config.owners.areas.is_empty() {
         terms.insert("owners".to_string(), serde_json::json!(config.owners.areas));
     }
+    let upkeep = crate::upkeep::entries(&config.upkeep).0;
+    if !upkeep.is_empty() {
+        terms.insert("upkeep".to_string(), Value::Object(upkeep));
+    }
     let risk = config::RiskConfig {
-        low: config.risk.low.neat(),
+        // A test level is asked of what is high: a low-risk change runs less than the gate.
+        low: config::RiskLevel { level: String::new(), ..config.risk.low.clone() }.neat(),
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
@@ -463,6 +468,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     for path in was.high.path.iter().filter(|path| !path.starts_with('!') && !is.high.path.contains(path)) {
         out.push(format!("high-risk path `{path}` removed"));
     }
+    if !was.high.level.is_empty() && config::test_level(&is.high.level) < config::test_level(&was.high.level) {
+        out.push(match is.high.level.as_str() {
+            "" => format!("a high-risk change need not be checked at the level `{}` any more", was.high.level),
+            level => format!("the test level of a high-risk change lowered from `{}` to `{level}`", was.high.level),
+        });
+    }
     if !was.high.path.is_empty() {
         for path in is.high.path.iter().filter(|path| path.starts_with('!') && !was.high.path.contains(path)) {
             out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
@@ -513,6 +524,11 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
             out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
         }
+        // Another name for the same check is how a unit test would pass for an integration test.
+        if item.get("level") != now.get("level") {
+            let level = |item: &Value| item.get("level").and_then(Value::as_str).unwrap_or("none").to_string();
+            out.push(format!("project check `{ident}` changed its test level (`{}` -> `{}`)", level(item), level(now)));
+        }
         // The samples are what shows that a rule catches anything.
         let proof = ["path", "bad", "good"].iter().all(|key| item.get(key) == now.get(key) || item.get(key).is_none());
         if same_option(was, is) && !proof {
@@ -549,6 +565,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     for area in owners_of(old) {
         if !owners_of(new).contains(&area) {
             out.push(format!("owner area of `{}` ({}) removed or changed", area.owner, area.path.join(", ")));
+        }
+    }
+    // A date moved or a rehearsal taken out would be a duty ticked off by hand.
+    for (name, entry) in upkeep_of(old) {
+        if upkeep_of(new).get(&name) != Some(&entry) {
+            out.push(format!("upkeep `{name}` removed or changed"));
         }
     }
     // What a core path may depend on is the human's decision: a path or a pattern taken away
@@ -618,6 +640,10 @@ pub fn operation_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>>
 fn owners_of(terms: &Value) -> Vec<config::OwnerArea> {
     let areas = terms.get("owners").cloned().unwrap_or_default();
     serde_json::from_value(areas).unwrap_or_default()
+}
+
+fn upkeep_of(terms: &Value) -> Map<String, Value> {
+    terms.get("upkeep").and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
 /// Who owns what, as the human accepted it.
@@ -787,9 +813,14 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     if !areas.is_empty() {
         put(&mut terms, "owners", serde_json::json!(areas));
     }
+    let mut upkeep = upkeep_of(new);
+    upkeep.extend(upkeep_of(old));
+    if !upkeep.is_empty() {
+        put(&mut terms, "upkeep", Value::Object(upkeep));
+    }
     let (was, is) = (risk_of(old), risk_of(new));
     let mut high = was.high.clone();
-    if high.run.is_empty() {
+    if !high.declared() {
         high = is.high;
     } else {
         // A `!` the file adds takes something away, so it waits for the human with the rest.
@@ -797,6 +828,9 @@ fn strictest(old: &Value, new: &Value) -> Terms {
             if !high.path.contains(path) {
                 high.path.push(path.clone());
             }
+        }
+        if config::test_level(&is.high.level) > config::test_level(&high.level) {
+            high.level = is.high.level;
         }
         for command in is.high.run {
             if !high.run.contains(&command) {
@@ -1330,6 +1364,35 @@ mod tests {
             assert!(kept.iter().any(|area| area.path == ["infra/**"]), "the accepted area still holds");
         }
         assert_eq!(state_of(&review(&write(gone, "b"), "", "").unwrap()), "pending");
+    }
+
+    #[test]
+    fn a_declared_upkeep_is_not_ticked_off_by_editing_it() {
+        let _home = Home::new("contract-upkeep-");
+        let (_dir, repo) = repo_dir("contract-upkeep-");
+        let project = project_with(&repo, "true");
+        let bare = std::fs::read_to_string(project.config_path()).unwrap();
+        let write = |items: &str| {
+            std::fs::write(project.config_path(), format!("{bare}\n{items}")).unwrap();
+            Project::new(&repo)
+        };
+        let tls = |until: &str| format!("[[upkeep]]\nname = \"tls\"\nuntil = \"{until}\"\n");
+        let restore = "[[upkeep]]\nname = \"restore\"\nevery = \"90d\"\ncheck = \"make restore\"\n";
+        review(&project, "", "").unwrap();
+        // Adding one, and adding or repairing a wrong one, is nobody's question.
+        for items in [tls("2027-03-01"), format!("{}[[upkeep]]\nname = \"restore\"\n", tls("2027-03-01")), format!("{}{restore}", tls("2027-03-01"))] {
+            assert_eq!(state_of(&review(&write(&items), "", "").unwrap()), "ok", "{items}");
+        }
+        let easier = restore.replace("make restore", "true");
+        for (items, told) in [(tls("2037-03-01") + restore, "upkeep `tls`"), (tls("2027-03-01"), "upkeep `restore`"), (tls("2027-03-01") + &easier, "upkeep `restore`")] {
+            let now = write(&items);
+            assert_eq!(dispute(&now).len(), 1);
+            assert!(dispute(&now)[0].contains(told), "{:?}", dispute(&now));
+            let kept = upkeep_of(&in_force(&now));
+            assert_eq!(kept["tls"]["until"], "2027-03-01");
+            assert_eq!(kept["restore"]["check"], "make restore");
+        }
+        assert_eq!(state_of(&review(&write(restore), "", "").unwrap()), "pending");
     }
 
     #[test]

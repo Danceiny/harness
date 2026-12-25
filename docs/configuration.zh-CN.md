@@ -233,6 +233,7 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+level = "integration"        # and a passing `[[dod.item]]` at this test level or above: unit, integration, api, e2e
 
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
@@ -253,6 +254,7 @@ megabytes = 5
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
+level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
@@ -272,6 +274,18 @@ text = "Hardware-in-the-loop tests pass on board revision B"
 run = "make hil"
 on = { hw = "B" }                                     # 这次运行必须测的是什么
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # 每个值怎么读出来：不能只是声明
+
+# 没人提也会到期的事：`harness upkeep` 会列出来，但从不执行（见 docs/fundamentals.zh-CN.md）。
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                # days or weeks; due when no passing run of `check` is on record within it
+check = "scripts/restore-rehearsal.sh"
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"         # in place of `every` and `check`
+before = "30d"               # due this long before the date (the default)
+who = "the platform team"    # optional, with either form: whom to ask
 
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
@@ -365,11 +379,11 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[priority] ladder` 是项目给任务 `severity` 用的优先级阶梯，最高级在前。默认是 `["incident", "exposure", "gate", "hygiene"]`；项目也可以列出自己的等级（小写单词、不重复、至少一个）。`--severity` 必须是阶梯上的等级，并且除阶梯最后一级（默认 `hygiene`）之外，每一级都需要 `--severity-evidence "<事实>"`。`harness doctor` 打印当前生效的阶梯，会话简报打印阶梯与门禁冲突规则，`harness board` 先按等级排序。→ [优先级阶梯与 severity](concepts.zh-CN.md#任务)
 
-`[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
+`[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。`[risk.high]` 还可以写 `level`，与 `run` 并用或代替它：要有一个不低于该测试级别、`when` 匹配这次改动的 `[[dod.item]]` 通过。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线或归属区域、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或 `[[upkeep]]` 项、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 

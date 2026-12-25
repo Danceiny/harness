@@ -158,6 +158,12 @@ that declares no level is verified as before.
 - **The levels are a baseline; one task can leave it while it runs.** When you say "just the quick checks" or "test this
   one thoroughly", the agent records it: `harness task depth light|full|deep --from M-n`, and `auto` goes back. An agent may
   ask for more on its own. Less takes your message, and even then a high-risk file keeps its checks.
+- **Ask for a test level where unit tests prove too little.** Give a `[[dod.item]]` a `level` (`unit`, `integration`, `api`,
+  `e2e`) and `[risk.high]` the lowest one, `level = "integration"`. A new query in a high-risk path that only unit tests
+  cover then stays open, and the `risk` item names the missing level. A pass counts on the tree it was made on. The label
+  is a claim: harness does not see whether the test uses a real database. Changing the label of an accepted check asks you.
+  `harness init` drafts the levels it finds in the names of your scripts, as comments; `harness bootstrap --environments`
+  prints the same drafts for a repository that is set up already.
 - Only the human waives the high-risk checks: `harness dod waive risk --why "<why>"` in their own terminal, or by an
   agent that names their message (`M-…`) in `--why`. The waiver is on the record, and ends when the change
   touches another high-risk file.
@@ -454,7 +460,11 @@ Two rules make it work across sessions, models, agent tools and machines:
 export` / `harness task import` move the task, its handoff and the evidence it cites to another
 machine or engineer; nothing is committed to a repository (`harness sync` says so).
 2. **References are workspace-relative.** `harness handoff --check` — and the `handoff` item of the
-   Definition of Done — reject absolute paths, home directories and links that do not resolve.
+   Definition of Done — reject absolute paths, home directories, any link target that starts with `/` and any
+   link that resolves outside the workspace, through `../` or a symlink. A route in plain text, such as
+   `/api/orders`, is not a file and passes; the roots listed for plain-text paths are `/Users`, `/home`,
+   `/root`, `/private`, `/var/folders`, `/tmp`, `/opt`, `/mnt`, `/Volumes`, `/data`, `/srv`, `/etc`, `/usr`,
+   `/workspace` and network shares.
 
 A session that was compacted or resumed is told to trust the handoff over what it remembers.
 

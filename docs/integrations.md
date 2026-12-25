@@ -250,6 +250,36 @@ that tool's own documentation — it differs per tool and version, and harness d
 ZCode can load Claude-format plugins, which may bring the hooks with it — that route is `experimental`:
 nobody has verified it end to end.
 
+## Local MCP servers (A4)
+
+Two local MCP servers ship in this repository. Neither is a gate: an agent calls a tool only when it
+chooses to, so a call that is not made refuses nothing.
+
+**Read server** — [integrations/chatgpt](../integrations/chatgpt/README.md) (`server.py`). It speaks
+newline-delimited JSON-RPC over stdio, uses only the Python standard library (Python 3.9+, macOS or
+Linux) and has no network service or telemetry. One selected checkout per OS user is written to
+`~/.config/harness-mcp/project`; the server calls the Harness CLI at
+`~/.local/share/harness/bin/harness` in that checkout.
+
+| Tool | Does | Does not |
+|---|---|---|
+| `harness_resume` | Read the focused task: id, title, goal, state, deadline, acceptance criteria | Change the focused task |
+| `harness_handoff` | Read the current task's handoff and checkpoints | Write a handoff |
+| `harness_evidence` | List up to ten recent evidence records for the current task | Run a check or add evidence |
+| `harness_checkpoint` | Append one user-requested note (1–2000 printable characters, one line) to the exact active task | Mark a task done, approve, or close |
+
+It exposes no approval, no task creation or closure, no shell and no arbitrary path; tool results
+are shared with the calling client and may contain private project text. The supported MCP Python
+SDK for its test is `>=1.21.1,<2` (CI pins `mcp==1.30.0`; another version is refused with a clear
+message), and `test_mcp.py` runs in the `mcp` CI job with a throwaway `HOME` and `HARNESS_HOME`.
+
+**Codex approval host** — [integrations/codex/host.mjs](../integrations/codex/host.mjs). One tool,
+`present_request`, shows a pending approval request from any worktree of one pinned repository as a
+form in Codex; the decision comes only from the human-controlled client, never from a tool argument
+(see [authorization](authorization.md#inline-mcp-form)). The Codex plugin install check
+(`test_install.py`) runs in CI with `@openai/codex@0.177.4`; verified versions and manual steps are
+in [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md).
+
 ## Remote outputs
 
 When an adopted host forwards PostToolUse, a successful write records the provider and stable HTTPS entry on the active task. Stop checks each entry in the visible reply, even on retry. Find the links later with `harness task show`. Without a task only the current turn is covered. Common completion phrases prompt a missing-link warning when there is no receipt. This fallback cannot identify an unknown object.

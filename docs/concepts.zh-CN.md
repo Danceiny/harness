@@ -129,6 +129,10 @@ run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
 等级由任务开始以来的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
 
 - **等级只是基准，单个任务可以在运行时调整。** 你说「快速验一下就行」或「这个要仔细测」，Agent 就用 `harness task depth light|full|deep --from M-n` 记录下来，`auto` 恢复基准。Agent 可以自己要求多验；少验必须有你的消息，而且高风险文件的检查仍然保留。
+- **单元测试证明不了的地方，要求更高的测试级别。** 给 `[[dod.item]]` 写上 `level`（`unit`、`integration`、`api`、`e2e`），给 `[risk.high]`
+  写上最低级别，如 `level = "integration"`。高风险路径里新增一条查询，却只有单元测试，任务就不能完成，`risk` 项会指出缺哪一级。通过只对当时那棵树有效。
+  级别只是声明：harness 看不出测试是否用了真实数据库。改动已接受检查项的级别会先问你。`harness init` 按脚本名字起草找到的级别，写成注释；
+  已经初始化过的仓库，用 `harness bootstrap --environments` 打印同样的草稿。
 - 高风险检查只有人能豁免：人在自己的终端运行 `harness dod waive risk --why "<why>"`，或由 Agent 在 `--why` 里写明人的那条消息（`M-…`）。豁免会留下记录；改动又涉及别的高风险文件时，豁免失效。
 - 新增或修改 `low`，以及从 `high` 里拿掉路径或检查，都要先问人。增加 `high` 立即生效。这些检查背后的脚本和门禁脚本一样受到监视。
 - `harness retro` 显示检查占用的工作时间比例。工具的 hook 要能报告回合结束，才有这个数字。
@@ -264,7 +268,7 @@ harness handoff --check    # is it portable?
 两条规则让它跨会话、模型、Agent 工具和机器工作：
 
 1. **它和任务记录一起留在工程师主目录，以任务包形式迁移。** `harness task export` / `harness task import` 把任务、交接及其引用的证据移到另一台机器或另一位工程师；不会向仓库提交任何东西（`harness sync` 会说明）。
-2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录和无法解析的链接。
+2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录、任何以 `/` 开头的链接目标，以及经 `../` 或符号链接解析到工作区外的链接。正文里的接口路由（例如 `/api/orders`）不是文件，可以通过；正文路径检查的根目录名单为 `/Users`、`/home`、`/root`、`/private`、`/var/folders`、`/tmp`、`/opt`、`/mnt`、`/Volumes`、`/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享。
 
 被压缩或恢复的会话会被要求：以交接为准，而不是以自己的记忆为准。
 

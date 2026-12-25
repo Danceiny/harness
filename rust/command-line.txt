@@ -22,6 +22,7 @@ auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
+auth packs	
 auth plan	--evidence --impact --no-rollback --rollback
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t
@@ -30,7 +31,7 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--boundaries --environments --write
+bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
 chain	--from
 channel	
@@ -38,7 +39,7 @@ checkpoint	--message --sync --task -m -t
 clock	--task -t
 comments	
 comments apply	
-comments scan	
+comments scan	--changed
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict
@@ -72,6 +73,7 @@ engineer default
 engineer list	
 engineer record	--area --layer
 engineer remove	--yes
+estimate	--days
 evidence	
 evidence list	--json --limit --task -t
 evidence show	--json --log
@@ -169,9 +171,10 @@ resource reclaim	--apply --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene --task -a -t
+review	--task -t
 route	
 rsi	
-rsi adopt	--baseline --manifest --reverify
+rsi adopt	--baseline --json --manifest --require-independent-store --reverify --store
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
@@ -194,6 +197,7 @@ skill shared
 skill show	
 skill withdraw	
 sync	--no-push --task -t
+takeover	--days
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
@@ -235,6 +239,7 @@ tool generate
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	--json
+upkeep	
 verify	--publishable --task --whole --workspace -t
 version	
 whoami	

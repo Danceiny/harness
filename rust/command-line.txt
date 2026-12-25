@@ -97,6 +97,11 @@ gc	--all --auto --dry-run --release-all --task -a -t
 growth	--days --gaps --layer --out
 handoff	--check --json --path --task -t
 hook	--agent
+hypothesis	
+hypothesis add	--predicts --task -t
+hypothesis confirm	--task --with --without -t
+hypothesis list	--task -t
+hypothesis refute	--by --task -t
 inbox	
 inbox add	--summary
 inbox list	--all --limit -a
@@ -216,6 +221,7 @@ task writeback	--task -t
 task-recall	
 task-recall bridge	
 template	
+timeline	--import --match --since --skew --until --zone
 tool	
 tool check	
 tool generate	

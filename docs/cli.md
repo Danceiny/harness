@@ -116,6 +116,11 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs (`--json`) |
 | `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
+| `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
+| `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
+| `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
+| `harness hypothesis refute` | Refute it, `--by` a run or a record |
+| `harness hypothesis list` | Every hypothesis, what it predicts and what settled it |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
@@ -171,7 +176,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lane stop` | End lanes and keep their work |
 | `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
 | `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
-| `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft |
+| `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft, and that its root cause cites a confirmed hypothesis |
 
 ## Remember
 

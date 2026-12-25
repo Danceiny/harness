@@ -4,15 +4,14 @@
 
 | | |
 |---|---|
-| Status | **advice** |
+| Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#188](https://github.com/Danceiny/harness/issues/188) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `6fcd998` with the change for #188, 2026-12-25 |
 
-**Harness keeps the times and leaves the timeline to the agent.** Every run and every event has a UTC timestamp, yet
-no command puts them side by side, and a root-cause report may name any cause it likes. The plan has two parts: one
-read-only command that merges what is on record and shows the holes, and a small list of hypotheses that a report must
-draw from.
+**One command puts what is on record on one clock and shows the holes, and a report may only name a cause that two runs
+confirmed.** One past incident of this repository has been replayed with it. Nobody has investigated a new one with it, so
+whether it saves time is not known.
 
 ## Requirement and scope
 
@@ -25,37 +24,35 @@ Out of scope: collecting logs from production systems, alerting, and finding the
 
 ### How it works today
 
-- Each recorded run has a start time, a duration, a commit, an exit code and a task. An index line per run makes them
-  cheap to list. The journal has one timestamped line per event, across tasks. Both write UTC.
-- The project's own operations run through harness are recorded as evidence. A deploy started elsewhere is not known.
-- Runs older than the retention period are removed together with their index lines, and nothing marks the hole.
-- The decision ledger beside a task records what was tried, with a verdict and an evidence id. The stop gate refuses a
-  pending verdict or a kept one without evidence. It is about changes, not about causes.
-- The playbook and the `rca` template ask for a timeline and falsified hypotheses. Nothing reads the result.
-
-### Target
-
-A timeline command, read-only, for one task or one time window:
+`harness timeline`, read-only, for one task or one window, prints one row per event:
 
 ```text
-2027-01-10 (UTC)     code              runs                     deploy            logs
-09:41                4f2c91a retry=3
-10:02                                                          v812 to prod
-10:05–10:40                                                                       no data
-10:41                                  E-…a1b2c3 FAIL(1) e2e
+| Time (UTC)          | Track  | What happened              | Source         |
+| 09:00:00 – 10:02:00 | deploy | **no data**                |                |
+| 09:41:00            | code   | retry=3                    | commit 4f2c91a |
+| 10:02:00            | deploy | v812 to prod               | deploys.csv:1  |
+| 10:05:12 – 10:40:00 | logs   | **no data**                |                |
+| ~10:41:00           | runs   | FAIL(1) 3.2 s `make e2e`   | E-…            |
 ```
 
-- **Tracks**: commits from git, runs from the evidence index, events from the journal, and imported files of deploys,
-  configuration changes or logs. Every entry points back to its source.
-- **One clock**: UTC. An imported file must state its time zone. A known clock difference is written on the track.
-- **Holes are shown.** A track without data for a period says `no data`. It never reads as "nothing happened".
+- **Tracks**: commits from git, runs from the evidence index, events from the journal, and imported files under a name of
+  your choice. `deploy`, `config` and `logs` are always listed, so a kind nobody imported is seen to be missing.
+- **One clock**: UTC. A file whose times name no zone is refused until `--zone` states it. `--skew` gives a clock's known
+  difference, and two rows of different tracks within it are marked `~`: which came first is not known.
+- **Holes are shown.** A track says `no data` before its first record and after its last. Runs removed after the
+  retention period took their index lines with them, so the runs track begins at the oldest line left. A log with 20 lines
+  or more also has a hole where it is silent ten times longer than usual, and for at least a minute.
 
-Hypotheses are rows beside the task, only ever added to: statement, prediction, status, evidence. Open becomes
-confirmed only with evidence that the symptom follows the cause, for example one run with it and one without. Order in
-time alone is refused as proof. Refuted needs the run or record that contradicts the prediction.
+`harness hypothesis` keeps the possible causes beside the task, only ever added to: a statement and what it predicts, then
+what settled it.
 
-The check on a root-cause report reads the section on the root cause. It must cite a confirmed hypothesis. Anything
-else belongs under what is still unknown.
+- **Confirmed** takes two recorded runs of the task, one with the cause and one without, whose outcomes differ and which
+  differ in command, commit or what `--on` named. Order in time is refused as proof, and so are two runs that differ in
+  nothing.
+- **Refuted** takes a run or a record that contradicts the prediction. A refuted hypothesis stays refuted.
+
+A stated root cause cites a confirmed hypothesis or says `Unknown:`. `harness report lint` checks that in a report, and
+the Definition-of-Done item `cause` in the handoff of an incident or of a task with hypotheses.
 
 ### Decisions and alternatives
 
@@ -69,8 +66,8 @@ else belongs under what is still unknown.
 ### Failure modes
 
 - **Clocks disagree.** Order within the known difference is shown as unknown, not guessed.
-- **History was rewritten.** The commit time changes on a rebase. The entry shows both author and commit time when they
-  differ.
+- **History was rewritten.** A commit stands at its commit time, and shows when it was written if that differs by more
+  than a minute.
 - **A hypothesis is marked confirmed with an unrelated passing run.** The run must belong to the task, and its command
   is shown next to the prediction, so a reader can see the mismatch.
 - **The cause is never found.** The report passes with an empty root cause and the unknowns listed. A gate that demands a
@@ -82,21 +79,18 @@ else belongs under what is still unknown.
 
 | Part | File | Symbols |
 |---|---|---|
+| The timeline: tracks, zones, holes, unknown order | [timeline.rs](../../rust/src/timeline.rs) | `draw`, `import`, `holes`, `table` |
+| The hypotheses and the check on a root cause | [hypotheses.rs](../../rust/src/hypotheses.rs) | `confirm`, `refute`, `problem`, `judge` |
 | Runs with times, commit and task | [evidence.rs](../../rust/src/evidence.rs) | `started`, `duration_s`, `index_rows` |
 | Events in order | [journal.rs](../../rust/src/journal.rs) | `log`, `tail`, `all` |
-| A ledger with verdicts, to copy | [decisions.rs](../../rust/src/decisions.rs) | `record`, `problems`, `PENDING` |
-| Removal after the retention period | [evidence.rs](../../rust/src/evidence.rs) | `purge`, `expired` |
 | The report skeleton | [rca.md](../../rust/data/templates/rca.md) | `Hypotheses`, `Root cause` |
 | The method | [timeline-rca.md](../../rust/data/playbooks/timeline-rca.md) | `Write each candidate's prediction` |
+| An incident to replay | [examples/incident](../../examples/incident/README.md) | `commits.tsv`, `ci.csv`, `job.log` |
 
 ### What is left
 
-1. The merged timeline from git, evidence and journal. Done when a fixed set of records gives the same text twice, in the
-   right order, with sources.
-2. Import of a deploy or log file with a stated time zone, and holes shown. Done when a file without a zone is refused.
-3. The hypothesis ledger and its rules. Done when time order alone cannot confirm.
-4. The report check. Done when a root cause that cites an open or refuted hypothesis fails.
-5. Replay of one real incident with private details removed.
+1. Use on a new incident, and the same incident investigated with and without it. Done when the times are published.
+2. Times that are not ISO 8601, such as those of nginx and syslog. Done when an unchanged access log can be imported.
 
 ## Evaluation
 
@@ -104,8 +98,8 @@ else belongs under what is still unknown.
 
 | Measure | How it is counted | Target (proposed) |
 |---|---|---|
-| Order | Pairs of neighbouring events in the right order against a hand-made timeline, over all pairs | 100% where clocks are known |
-| Lost events | Events on the hand-made timeline that are neither shown nor covered by a `no data` mark | 0 |
+| Order | Pairs of neighbouring events in the right order against a checked timeline, over all pairs | 100% where clocks are known |
+| Lost events | Events on the checked timeline that are neither shown nor covered by a `no data` mark | 0 |
 | Unproven causes | Reports with a cause that a reviewer finds unproven and the check let through, over all reports | 10% or less |
 | Time to the first correct cause | Minutes from the first look to the confirmed cause, with and without the command, same incident | Reported |
 
@@ -123,15 +117,21 @@ else belongs under what is still unknown.
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: 24 unit tests of `evidence`, 5 of `decisions` and the 2 of `journal`
-passed, among them `events_are_kept_in_order_and_read_back_newest_last`, `keep_without_evidence_is_a_problem` and
-`purge_removes_only_expired_days_and_their_index_lines`. They cover the raw material. The timeline, the hypothesis
-ledger and the report check are not built.
+On 2026-12-25, on Linux:
+
+- **A replay.** On 2026-12-24 a test went red on this repository's main branch right after a merge. Its commits (at
+  `+04:00` and in UTC), CI jobs and job log were put on one clock: 21 of 21 events in order, none lost. The test
+  `a_past_incident_comes_back_in_order_and_only_a_confirmed_cause_passes` repeats it through the binary.
+- **Its cause.** The merge came three minutes before the first failure, and was refuted: its diff holds version numbers
+  and the changelog. The race that the fix names was confirmed: 5 of 700 runs of the old test failed, 0 of 700 of
+  the fixed one.
+- **The cases above**: 4 unit tests of `timeline` and `hypotheses`.
 
 ### What this cannot show
 
-No incident has been replayed, so it is not known whether a merged timeline shortens an investigation. A check on
-citations cannot tell a good experiment from a poor one.
+The incident was already solved when it was replayed, so this shows that the order is right, not that the command helps to
+find a cause. The check sees that the two cited runs differ in the outcome. It cannot tell a good experiment from
+a poor one, nor how often a rare failure must be tried: 60 runs of the broken test passed before one failed.
 
 ## Open questions
 

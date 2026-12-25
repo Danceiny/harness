@@ -119,6 +119,9 @@ lesson add	--everywhere --same
 lesson list	--all -a
 lesson promote	--check --item --text --when
 lesson rm	
+lesson share	--from --run --to
+lesson shared	
+lesson withdraw	
 loopx	
 loopx bind	--registry --runtime-root
 loopx push	--task -t

@@ -1391,9 +1391,6 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         }
         return Ok(code);
     }
-    if args.flag("publishable") {
-        bail!("--publishable is about a LayerFS Workspace: add --workspace <sandbox>:<name>");
-    }
     let project = project()?;
     let mut task: Option<Task> = None;
     if !args.given("task").unwrap_or_default().is_empty()
@@ -1403,7 +1400,16 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
     }
     let root = workspace_of(task.as_ref(), &project);
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
-    let code = say_verdict(&result);
+    let mut code = say_verdict(&result);
+    if args.flag("publishable") && result.status == "pass" {
+        match tasks::push_command(&root) {
+            Ok(command) => say(&format!("  to publish it: {command}")),
+            Err(why) => {
+                say(&format!("  verified, and cannot be published: {}", why.message));
+                code = EXIT_NOT_DONE;
+            }
+        }
+    }
     if let Some(why) = Project::new(&root)
         .config()
         .ok()
@@ -2058,7 +2064,8 @@ pub fn cmd_lesson_list(args: &Args) -> Result<i32> {
         } else {
             format!("seen {}×", lesson.count)
         };
-        say(&format!("{:<5} {:<16} {}", lesson.id, state, lesson.text));
+        let from = lesson.from.as_ref().map(|from| format!(" (from {}, shown by {})", from.engineer, from.run)).unwrap_or_default();
+        say(&format!("{:<5} {:<16} {}{from}", lesson.id, state, lesson.text));
     }
     Ok(EXIT_OK)
 }
@@ -2081,6 +2088,27 @@ pub fn cmd_lesson_promote(args: &Args) -> Result<i32> {
         item.run
     ));
     say("Commit the project contract so every engineer here runs the check.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_share(args: &Args) -> Result<i32> {
+    let by = super::work::human_word(args)?;
+    let project = maybe_project().unwrap_or_else(|| Project::new(std::env::current_dir().unwrap_or_else(|_| ".".into())));
+    for line in crate::share::share(&project, &args.first(""), args.opt("to"), args.opt("run"), &by)? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_shared(_args: &Args) -> Result<i32> {
+    say(&crate::share::page()?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_lesson_withdraw(args: &Args) -> Result<i32> {
+    for line in crate::share::withdraw(&args.first(""))? {
+        say(&line);
+    }
     Ok(EXIT_OK)
 }
 
@@ -3555,6 +3583,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "lesson add" => cmd_lesson_add,
         "lesson list" => cmd_lesson_list,
         "lesson promote" => cmd_lesson_promote,
+        "lesson share" => cmd_lesson_share,
+        "lesson shared" => cmd_lesson_shared,
+        "lesson withdraw" => cmd_lesson_withdraw,
         "lesson rm" => cmd_lesson_rm,
         "lease add" => cmd_lease_add,
         "lease list" => cmd_lease_list,

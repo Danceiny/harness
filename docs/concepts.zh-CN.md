@@ -383,6 +383,24 @@ harness lesson promote L-1 --check "make docs-check" --text "API docs regenerate
 
 把它变成项目里以后每个任务都必须通过的完成标准项。这就是自我改进循环：错误变成检查，而不是提醒。`harness retro` 读取日志并显示时间花在哪里——停止闸门最常抓住哪些项、任务多久停滞一次、豁免了什么。
 
+### 把教训传给别人
+
+教训只属于学到它的工程师，直到人说可以传：
+
+```sh
+harness lesson share L-3 --to bob --run E-20261225-1a2b3c --from M-12   # or --to all
+harness lesson shared                # who holds it, and whether the mistake came back there
+harness lesson withdraw L-3          # take it back from everybody who got it
+```
+
+- **要带证据。** `--run` 写明一次通过的运行，证明这条规则有效。没通过的运行会被拒绝。
+- **由人决定。** Agent 要写明人的那条消息。没有时什么都不会传，harness 会打印教训原文、传给谁和那次运行，方便请示。它不核对那条消息说的是不是这条教训。
+- **在哪里学到，就在哪里有效。** 某个项目的教训只在那个项目里出现；用 `--everywhere` 记下的，在所有项目有效。
+- **接收方看得到出处**，在会话简报和 `harness lesson list` 里都有。如果他们也犯了，用 `harness lesson add --same` 记一次，`harness lesson shared` 就会指出：文字没起作用，该做成检查。“没有再记到”不能证明是这条教训的功劳。
+- **传的是知识，不是层级。** 一位工程师能接什么，仍然只看[他做成过什么](record.zh-CN.md#谁做过这样的事)。
+
+只传给同一台机器上、不属于其他组织的工程师。记忆、playbooks 和其他机器不在范围内：团队知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
+
 ## 租约与回收
 
 Agent 会启动开发服务器、创建临时目录、构建工作树和容器——然后忘记它们。任务启动的任何东西都应登记：

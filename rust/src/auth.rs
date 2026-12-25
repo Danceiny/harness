@@ -1491,12 +1491,14 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
-const AUTHORITY_FILES: [&str; 5] = [
+// `phones.json` is the desktop app's: a phone listed there may pass on the human's answers.
+const AUTHORITY_FILES: [&str; 6] = [
     "auth.json",
     "policy.toml",
     "engineer.toml",
     "secret-leases.json",
     "audit-switch.json",
+    "phones.json",
 ];
 const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
@@ -1629,7 +1631,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|phones\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -2762,6 +2764,59 @@ pub fn unpublishable(project: Option<&Project>, segments: &[Segment]) -> Option<
     decision.reason = format!("This cannot be published: {why}");
     decision.scenario = SHARED_CHANGE.to_string();
     decision.scope = "layerfs-publish".to_string();
+    decision.rule = rule_id.to_string();
+    Some(decision)
+}
+
+/// Why a `git push` among these commands may not put its commit on a protected branch, whoever approves it:
+/// no passing evidence, a contract that is not accepted, or a command that does not name the commit. A
+/// rewrite or a deletion is the red lines' question, and what another machine pushes is asked about: harness
+/// cannot look there. Turning the rule off turns this off.
+pub fn unpushable(project: Option<&Project>, segments: &[Segment], cwd: &str) -> Option<Decision> {
+    let rule_id = "shared-change.protected-push";
+    if !segments.iter().any(|segment| tripwires::git_command(segment).subcommand == "push") {
+        return None;
+    }
+    let policy = load_policy(project, false);
+    if !policy.rules.iter().any(|rule| rule.id == rule_id) {
+        return None;
+    }
+    let root = project.map(|project| project.root.to_string_lossy().into_owned()).unwrap_or_default();
+    let context = tripwires::Context::new(cwd, &root, policy.protected.clone());
+    let refused = |push: &tripwires::Pushed| -> Option<String> {
+        let place = Path::new(&push.directory);
+        if push.forced || push.removed || push.name == "?" || !place.is_dir() {
+            return None;
+        }
+        if push.name != "*" && !context.is_protected(&push.name, &push.directory) {
+            return None;
+        }
+        if push.name == "*" {
+            // Which branches that is, and at which commits, is nowhere on the line.
+            let held = crate::tasks::pushable(place, &push.remote, "*", "HEAD");
+            return (!matches!(held, Ok(None))).then(|| "it pushes every branch: push them by name".to_string());
+        }
+        match crate::tasks::pushable(place, &push.remote, &push.name, &push.source) {
+            Err(error) => Some(error.message),
+            Ok(None) => None,
+            // `git commit … && git push origin main` would push a commit that is not there yet.
+            Ok(Some(commit)) => {
+                let named = push.source.len() >= 7 && commit.starts_with(&push.source);
+                (!named).then(|| {
+                    format!("name what was verified: `git push {} {commit}:refs/heads/{}`", push.remote, push.name)
+                })
+            }
+        }
+    };
+    let why = segments
+        .iter()
+        .filter(|segment| segment.remote.is_empty() && !crate::environments::rehearsed_push(segment))
+        .flat_map(|segment| tripwires::pushed(segment, &context))
+        .find_map(|push| Some(format!("This cannot be pushed to {}: {}", push.name, refused(&push)?)))?;
+    let mut decision = Decision::new(DENY);
+    decision.reason = why;
+    decision.scenario = SHARED_CHANGE.to_string();
+    decision.scope = "protected-push".to_string();
     decision.rule = rule_id.to_string();
     Some(decision)
 }

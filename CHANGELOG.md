@@ -10,11 +10,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- **Boundaries are declared with help and cannot be dropped quietly (#186).** `harness bootstrap --boundaries` drafts who
-  owns what from your CODEOWNERS file, and a check for the architecture tool you already use. A project check with
-  `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before
-  it counts. **If you use `[[owners.area]]`:** every cell of the owner map must now be filled, and removing or changing an
-  area asks you first (→ [configuration](docs/configuration.md)).
+- **An Android app, as a preview built from source.** `apps/android` shows on your phone what the desktop app shows, and
+  approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
+  Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in
+  an emulator only, not on a phone (→ [Android app](docs/android.md)).
+- **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
+  and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
+  it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
+  Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
+  against recorded transcript fixtures, not a live session; Codex is not read yet
+  (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
 - **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
   hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
   keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
@@ -46,6 +51,20 @@ All notable changes to this project are recorded here. The format follows
 - **What you did, for you alone.** `harness growth` drafts what you did over half a year: every line names its source, and a
   result nobody recorded stays blank. `--gaps` says which kinds of experience of a layer are not on record, without a
   score.
+- **An agent's push to `main` has to carry a verified commit.** Where the project states `[gates] verify`, the hook now
+  refuses a push to a protected branch when the commit was not verified as it stands, the contract was weakened, or the
+  command does not name the commit. `harness verify --publishable` checks and prints the command to run. An approval no
+  longer gets an unverified push through (→ [a push to a protected branch](docs/authorization.md#a-push-to-a-protected-branch)).
+  **If you relied on it:** switch the check off, and the question with it, with
+  `disable = ["shared-change.protected-push"]`.
+- **Pass a lesson on.** `harness lesson share L-3 --to bob --run E-…` gives another engineer on this machine what one of
+  them learned, with the run that shows it works, once the human says so. `harness lesson shared` tells whether the
+  mistake came back there, and `harness lesson withdraw` takes it back (→ [concepts](docs/concepts.md#passing-a-lesson-on)).
+- **Boundaries are declared with help and cannot be dropped quietly (#186).** `harness bootstrap --boundaries` drafts who
+  owns what from your CODEOWNERS file, and a check for the architecture tool you already use. A project check with
+  `path`, `bad` and `good` is a rule that proves itself: it has to fail on the bad sample and pass on the good one before
+  it counts. **If you use `[[owners.area]]`:** every cell of the owner map must now be filled, and removing or changing an
+  area asks you first (→ [configuration](docs/configuration.md)).
 
 ### Changed
 

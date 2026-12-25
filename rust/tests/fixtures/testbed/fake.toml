@@ -1,0 +1,14 @@
+# The manifest of the fake provider next to it, for harness's own tests.
+name = "fake"
+command = "fake-provider.sh"
+dimensions = ["route", "code"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "act", "observe", "compensate"]
+owner = "harness tests"
+timeout_s = 20
+
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+act = "irreversible"
+compensate = "shared-change"

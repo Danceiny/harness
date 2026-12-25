@@ -25,7 +25,7 @@ fn mine(days: i64) -> Result<(Vec<Task>, Vec<Task>)> {
         bail!("--days is one or more");
     }
     let me = tasks::me()?;
-    let since = util::now() - chrono::TimeDelta::try_days(days).unwrap_or(chrono::TimeDelta::MAX / 2);
+    let since = chrono::TimeDelta::try_days(days).and_then(|back| util::now().checked_sub_signed(back)).unwrap_or(Moment::MIN_UTC);
     let all = tasks::all_tasks()?;
     let recent = |task: &&Task| closed(task).is_some_and(|at| at >= since);
     let mut mine: Vec<Task> = all.iter().filter(|task| task.owner == me).filter(recent).cloned().collect();
@@ -331,6 +331,7 @@ mod tests {
         home.set_more("HARNESS_NOW", "2026-01-20T09:00:00Z");
         close(&refund, "Buyers can refund a part of an order", &run.id);
         close(&watch, "2 days on average, 9 before", "");
+        assert!(draft(99_999_999_999).is_ok(), "further back than time goes is everything");
         let better = lifecycle::improve(&refund, "Refunds are rehearsed on staging", "14d").unwrap();
         close(&better, "The staging run is part of the release list", "");
 

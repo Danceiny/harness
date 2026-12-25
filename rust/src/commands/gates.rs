@@ -2055,6 +2055,11 @@ pub fn cmd_growth(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_estimate(args: &Args) -> Result<i32> {
+    say(&crate::estimate::page(args.number("days").map_or(crate::estimate::DAYS, |days| days as i64))?);
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
         say(&crate::lifecycle::retro(&tasks::resolve(args.opt("task"))?)?);
@@ -3455,6 +3460,13 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
         say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
         return Ok(EXIT_OK);
     }
+    if args.flag("linters") {
+        let project = crate::paths::Project::new(&root);
+        let items = project.config().map(|config| config.dod.item.clone()).unwrap_or_default();
+        let commands: Vec<String> = std::iter::once(crate::tasks::gate_for(&root)?).chain(items.into_iter().map(|item| item.run)).collect();
+        say(&crate::linters::render(&root, &commands));
+        return Ok(EXIT_OK);
+    }
     if args.flag("boundaries") {
         let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
         say(&crate::boundaries::render(&root, &owners));
@@ -3505,6 +3517,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "report" => cmd_report,
         "retro" => cmd_retro,
         "growth" => cmd_growth,
+        "estimate" => cmd_estimate,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,

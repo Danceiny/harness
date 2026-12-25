@@ -59,6 +59,13 @@ fn worktrees_share_admission_and_collection_skips_live_and_external_data() {
     }
     let scratch = fs::read_to_string(home.join("scratch")).unwrap();
     let path = Path::new(scratch.trim());
+    // The record names the slot's owner the moment the slot is taken; its direct child's pid can
+    // only follow, because `fork` hands the supervisor that pid after the child is already running.
+    // A status call in between reads the owner without it — documented as missing data, null — and
+    // under load that is where this call used to land. Wait for it, as the rest of the file waits.
+    until("the owner's direct child pid", 20, || {
+        report(home, &["status"])["entries"][0]["owner"]["pid"].is_number()
+    });
     let status = report(home, &["status"]);
     assert_eq!(status["entries"][0]["owner"]["task"], "T-fixture");
     assert!(status["entries"][0]["owner"]["pid"].is_number());

@@ -30,7 +30,9 @@ pub const ROLLOUT_ASKS: &str = "which version, the steps and the number checked 
 pub const ROLLBACK: &str = "## Rollback";
 pub const ROLLBACK_ASKS: &str = "the step that undoes it, what tells you to take it, and what it does not undo (data, messages already sent)";
 
-pub const FUNDAMENTALS: [Fundamental; 17] = [
+pub const MEASUREMENTS: &str = "## Measurements";
+
+pub const FUNDAMENTALS: [Fundamental; 18] = [
     Fundamental {
         id: "scope",
         text: "Who it is for, what shows it worked and what is left out are written down",
@@ -44,6 +46,13 @@ pub const FUNDAMENTALS: [Fundamental; 17] = [
         from: "",
         section: "## Reproduction",
         asks: "why it could not be shown failing, and what was seen instead",
+    },
+    Fundamental {
+        id: "measured",
+        text: "What is said to be faster or cheaper was measured before and after",
+        from: "",
+        section: MEASUREMENTS,
+        asks: "the numbers before and after, the command or source of each, the size of the input and the machine",
     },
     Fundamental {
         id: "tested",
@@ -165,7 +174,7 @@ fn hard_to_undo(path: &str) -> bool {
 
 /// What a changed path is, when a mistake in it costs more than a revert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Weight {
+pub(crate) enum Weight {
     Data,
     Contract,
     Infrastructure,
@@ -173,7 +182,7 @@ enum Weight {
     Core,
 }
 
-fn weight(path: &str, core: &[String]) -> Option<(Weight, String)> {
+pub(crate) fn weight(path: &str, core: &[String]) -> Option<(Weight, String)> {
     static DATA: OnceLock<Regex> = OnceLock::new();
     static CONTRACT: OnceLock<Regex> = OnceLock::new();
     static SENSITIVE: OnceLock<Regex> = OnceLock::new();
@@ -242,13 +251,13 @@ fn is_package(path: &str) -> bool {
 }
 
 /// A package that only stands in for one: a fixture, an example.
-fn is_sample(path: &str) -> bool {
+pub(crate) fn is_sample(path: &str) -> bool {
     let folders = ["test", "tests", "__tests__", "testdata", "fixtures", "example", "examples"];
     path.split('/').any(|part| folders.contains(&part.to_lowercase().as_str()))
 }
 
 /// Fetched or generated: nobody wrote it for this change.
-fn is_made(path: &str) -> bool {
+pub(crate) fn is_made(path: &str) -> bool {
     static MADE: OnceLock<Regex> = OnceLock::new();
     MADE.get_or_init(|| Regex::new(r"(?i)(?:^|/)(?:vendor|node_modules|third_party|dist|generated|__generated__)/|\.(?:pb|gen|generated|min)\.\w+$|_(?:pb2|generated)\.\w+$").expect("generated paths"))
         .is_match(path)
@@ -268,6 +277,18 @@ pub fn release(task: &Task, changed: &[String]) -> Option<String> {
 /// What in a change costs more than a revert when it is wrong.
 pub fn weights(changed: &[String], core: &[String]) -> Vec<String> {
     changed.iter().filter_map(|path| weight(path, core)).map(|(_, why)| why).collect()
+}
+
+/// The changed file the project itself names as high-risk (`[risk.high]`), tests and prose left out.
+fn risky(task: &Task, changed: &[String]) -> Option<String> {
+    let read = |path: &&String| !is_prose(path) && !crate::loosened::is_test(path);
+    crate::claims::projects(task).iter().find_map(|project| {
+        let (_, high) = crate::contract::risk(project);
+        let at = project.root.strip_prefix(&task.root).unwrap_or(std::path::Path::new("")).to_string_lossy().into_owned();
+        let within = |path: &&String| if at.is_empty() { true } else { path.starts_with(&format!("{at}/")) };
+        let hit = changed.iter().filter(read).filter(within).find(|path| high.covers(path[at.len()..].trim_start_matches('/')))?;
+        Some(format!("{hit} is high-risk in this project"))
+    })
 }
 
 /// The basics a layer asks for of this engineer.
@@ -357,11 +378,79 @@ pub fn is_incident(task: &Task) -> bool {
 
 /// The title says a defect is fixed, and not one of wording or layout.
 pub fn is_fix(task: &Task) -> bool {
+    says_fix(&task.title)
+}
+
+/// The same of any title: a task's, a commit's.
+pub(crate) fn says_fix(title: &str) -> bool {
     static FIX: OnceLock<Regex> = OnceLock::new();
     static SMALL: OnceLock<Regex> = OnceLock::new();
     let fix = FIX.get_or_init(|| Regex::new(r"(?i)\b(?:fix(?:es|ed|ing)?|bugs?|bugfix|hotfix|regression|defect)\b|修复|修\s*bug|缺陷|故障").expect("fix titles"));
     let small = SMALL.get_or_init(|| Regex::new(r"(?i)\b(?:typos?|wording|lint|format(?:ting)?|comments?|docs?|spelling|warnings?)\b|错别字|文案|注释|格式|排版").expect("small fix titles"));
-    fix.is_match(&task.title) && !small.is_match(&task.title)
+    fix.is_match(title) && !small.is_match(title)
+}
+
+/// What in the task says that something got faster or cheaper: its title, or a number in the handoff.
+fn gain(task: &Task) -> Option<String> {
+    static TITLE: OnceLock<Regex> = OnceLock::new();
+    static NUMBER: OnceLock<Regex> = OnceLock::new();
+    let title = TITLE.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)\bspeed(?:s|ing)?[ -]?up\b|\bfaster\b|\bperf(?:\(|:|ormance (?:improvement|fix|optimi))",
+            r"|\b(?:reduc|cut|lower|improv|optimi[sz]|halv|shrink|decreas|less)\w*\b[^.;]{0,40}\b(?:latency|throughput|performance|memory|allocations?|cpu|(?:run|load|start(?:up)?|build|response|query)[ -]?times?)\b",
+            r"|提速|加速|(?:更|变|加)快|(?:优化|提升|改善|提高)[^，。；]{0,12}(?:性能|速度|吞吐|内存|耗时|延迟|响应时间)|性能(?:优化|提升|改进)|(?:降低|减少|缩短)[^，。；]{0,12}(?:延迟|耗时|内存|响应时间|开销)"
+        ))
+        .expect("titles of a gain")
+    });
+    let number = NUMBER.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)\b\d+(?:\.\d+)?\s*(?:x|×|times|%|percent)\s*(?:faster|quicker|cheaper|smaller|less (?:memory|cpu|time)|lower latency)\b",
+            r"|\b(?:faster|quicker|cheaper) by \d|快了?\s*\d+(?:\.\d+)?\s*(?:倍|%)|(?:延迟|耗时|内存|响应时间)[^，。；]{0,8}(?:降低|减少|缩短|下降)了?\s*\d+(?:\.\d+)?\s*%"
+        ))
+        .expect("a gain in numbers")
+    });
+    if title.is_match(&task.title) {
+        return Some("the title promises a gain".to_string());
+    }
+    let text = std::fs::read_to_string(handoff::path_for(task)).ok()?;
+    let line = text.lines().map(str::trim).filter(|line| !line.starts_with(['_', '#'])).find(|line| number.is_match(line))?;
+    Some(format!("the handoff says \u{201c}{}\u{201d}", crate::util::one_line(line, 80)))
+}
+
+/// Two runs of one benchmark: on the commit the task began at, and on the tree as it stands. Or what is missing.
+fn compared(task: &Task) -> Result<String, String> {
+    static NAMED: OnceLock<Regex> = OnceLock::new();
+    let named = NAMED.get_or_init(|| Regex::new(r"(?i)bench|perf\b|\bhyperfine\b|\bk6\b|\bwrk\b|\bvegeta\b|\blocust\b|\bload[ -]?test|基准|压测|性能").expect("benchmarks"));
+    let how = "`harness prove --label bench -- <command>`, once without the change (`git stash`) and once with it";
+    let mut why = format!("no benchmark is on record: {how}");
+    for project in crate::claims::projects(task) {
+        let base = crate::tasks::change_base(&project.root, task);
+        let runs: Vec<crate::evidence::Evidence> = crate::evidence::entries(&project, 0, &task.id)
+            .iter()
+            .filter_map(|row| crate::evidence::load(&project, row.get("id")?.as_str()?).ok())
+            .filter(|run| run.exit_code == 0 && !run.timed_out && named.is_match(&format!("{} {}", run.label, run.command)))
+            .collect();
+        if runs.is_empty() {
+            continue;
+        }
+        let before: Vec<_> = runs.iter().filter(|run| run.dirty == Some(false) && !base.is_empty() && run.head == base).collect();
+        let after: Vec<_> = runs.iter().filter(|run| (run.head != base || run.dirty != Some(false)) && crate::claims::stale(run, &project).is_none()).collect();
+        why = match (before.last(), after.last()) {
+            (None, _) => format!("no benchmark ran on the commit the task began at: {how}"),
+            (_, None) => format!("no benchmark ran on the tree as it stands: {how}"),
+            (Some(one), Some(other)) => {
+                let pair = after.iter().rev().find_map(|after| Some((before.iter().rev().find(|before| before.command == after.command && before.platform == after.platform)?, after)));
+                if let Some((before, after)) = pair {
+                    return Ok(format!(
+                        "`{}` before: {} ({:.2}s), after: {} ({:.2}s), on {}",
+                        crate::util::one_line(&after.command, 60), before.id, before.duration_s, after.id, after.duration_s, after.platform
+                    ));
+                }
+                format!("{} and {} cannot be compared: the command and the machine have to be the same", one.id, other.id)
+            }
+        };
+    }
+    Err(why)
 }
 
 /// A command of this task that failed and, later, passed.
@@ -383,7 +472,7 @@ fn failed_then_passed(task: &Task) -> Option<String> {
 }
 
 /// Why this basic is asked of this task, or None when it is not.
-fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>, release: Option<&String>) -> Option<String> {
+fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>, release: Option<&String>, risky: Option<&String>) -> Option<String> {
     if matches!(known.id, "timeline" | "aftermath") {
         return is_incident(task).then(|| "this is an incident".to_string());
     }
@@ -398,6 +487,9 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     if known.id == "reproduced" {
         let code = changed.as_ref().is_some_and(|paths| paths.iter().any(|path| !is_prose(path)));
         return (code && is_fix(task)).then(|| "this fixes a defect".to_string());
+    }
+    if known.id == "measured" {
+        return changed.iter().flatten().any(|path| !is_prose(path)).then(|| gain(task)).flatten();
     }
     let code = |paths: &Vec<String>| paths.iter().any(|path| is_product_code(path));
     let weights: Vec<(Weight, String)> = changed.iter().flatten().filter_map(|path| weight(path, core)).collect();
@@ -417,6 +509,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
             }
         }
         "reviewed" if !weights.is_empty() => return Some(weights[0].1.clone()),
+        "reviewed" if risky.is_some() => return risky.cloned(),
         "decided" => {
             if let Some(why) = heavy(&[Weight::Data, Weight::Contract]) {
                 return Some(why);
@@ -442,9 +535,10 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
 pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
     let mut found = Vec::new();
     let release = changed.as_ref().and_then(|changed| release(task, changed));
+    let risky = changed.as_ref().and_then(|changed| risky(task, changed));
     for known in &FUNDAMENTALS {
         let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) { unowned(task) } else { Vec::new() };
-        let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref()) } else { Some(unowned.join("; ")) };
+        let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref(), risky.as_ref()) } else { Some(unowned.join("; ")) };
         let split = if known.id == "parts" { crate::breakdown::verdict(task, others) } else { None };
         let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
         let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
@@ -457,6 +551,10 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                     why, known.section, known.asks
                 )),
             },
+            "measured" if !written => match compared(task) {
+                Ok(runs) => (true, runs),
+                Err(missing) => (false, format!("{why}, and {missing}; or add `{}` to the handoff — {}", known.section, known.asks)),
+            },
             "debt" => (false, format!(
                 "left for later with no owner: {}. Finish it, or `harness task debt \"<what>\" --cost \"<what it costs meanwhile>\" --in 30d` and put the task's id in the comment",
                 crate::util::one_line(&why, 400)
@@ -467,9 +565,9 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 match task.change_review.as_ref().filter(|seen| seen.digest == digest) {
                     Some(seen) => (true, format!("read: {}", crate::util::one_line(&seen.evidence, 140))),
                     None => (false, format!(
-                        "{}{}. A separate agent session reads the diff, or the human says yes in the chat (name the message, M-…) or in their own terminal. \
+                        "{}{}. A separate agent session reads the diff (`harness review -t {}` puts the facts on one page), or the human says yes in the chat (name the message, M-…) or in their own terminal. \
                          Each finding becomes an item, `harness dod add \"<finding>\" -t {}`; when none is open: `harness dod attest reviewed -t {} --review {} --evidence \"<what was read and looked for, or M-…>\"`",
-                        why, if task.change_review.is_some() { ", and it changed after it was read" } else { "" }, task.id, task.id, digest
+                        why, if task.change_review.is_some() { ", and it changed after it was read" } else { "" }, task.id, task.id, task.id, digest
                     )),
                 }
             }
@@ -666,6 +764,66 @@ mod tests {
         }
         assert_eq!(owed(&new("修复重复退款"), &["src/a.rs"]).len(), 1);
         assert!(owed(&new("Fix the guide"), &["guide.md"]).is_empty());
+    }
+
+    #[test]
+    fn a_gain_is_measured_with_one_command_before_and_after() {
+        let home = Home::new("basics-gain-");
+        let (repo, task) = begun(&home, "gain", &[("src/list.py", "slow\n")]);
+        let titled = |title: &str| Task { title: title.to_string(), ..task.clone() };
+        for (title, asked) in [
+            ("Speed up the order list", true), ("Cut the memory of the importer", true), ("perf: batch the lookups", true),
+            ("优化订单列表的查询性能", true), ("缩短启动耗时", true),
+            ("Show the latency on the dashboard", false), ("Improve the wording", false), ("优化文案", false), ("Add a performance page", false),
+        ] {
+            assert_eq!(owed(&titled(title), &["src/list.py"]).iter().any(|(id, _)| id == "measured"), asked, "{title}");
+        }
+        assert!(owed(&titled("Speed up the guide"), &["guide.md"]).is_empty(), "prose is not timed");
+        let task = titled("Speed up the order list");
+        let detail = || {
+            let changed = Some(vec!["src/list.py".to_string()]);
+            let found = results(&task, &changed, &[], &[], None).into_iter().find(|item| item.id == "measured").unwrap();
+            (found.status, found.detail)
+        };
+        let project = crate::paths::Project::new(&repo);
+        let prove = |command: &str, label: &str| tasks::prove(&project, &crate::evidence::CommandSpec::Shell(command.into()), label, &task.id, None, &[]).unwrap();
+        assert!(detail().1.contains("no benchmark is on record"));
+        prove("test -d src", "unit");
+        assert!(detail().1.contains("no benchmark is on record"), "a test is no benchmark");
+        let before = prove("cat src/list.py", "bench");
+        assert!(detail().1.contains("no benchmark ran on the tree as it stands"), "{:?}", detail());
+        put(&repo, &[("src/list.py", "fast\n")]);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        prove("cat src/list.py | head -1", "bench");
+        assert!(detail().1.contains("cannot be compared"), "{:?}", detail());
+        let after = prove("cat src/list.py", "bench");
+        let (status, said) = detail();
+        assert!(status == "pass" && said.contains(&before.id) && said.contains(&after.id), "{said}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        put(&repo, &[("src/list.py", "faster\n")]);
+        assert_eq!(detail().0, "fail", "the tree moved on");
+        write(&task, "## Measurements\np99 from 900 ms to 210 ms in production, 40k orders\n");
+        assert_eq!(detail().0, "pass");
+    }
+
+    #[test]
+    fn a_number_in_the_handoff_is_a_gain_to_measure() {
+        let home = Home::new("basics-gain-said-");
+        let (_, task) = begun(&home, "Batch the lookups", &[("src/list.py", "slow\n")]);
+        let ids = || owed(&task, &["src/list.py"]).into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+        assert!(ids().is_empty());
+        write(&task, "## Notes\nThe list endpoint is 3x faster now.\n");
+        assert_eq!(ids(), ["measured"]);
+    }
+
+    #[test]
+    fn a_path_the_project_calls_high_risk_is_read_by_another() {
+        let home = Home::new("basics-risky-");
+        let contract = "[project]\nid = \"demo\"\n[gates]\nverify = \"true\"\n[risk.high]\npath = \"engine/**\"\nrun = \"true\"\n";
+        let (_, task) = begun(&home, "risky", &[(".harness/project.toml", contract)]);
+        for (path, ids) in [("engine/run.py", &["reviewed"][..]), ("engine/tests/test_run.py", &[]), ("engine/README.md", &[]), ("web/a.py", &[])] {
+            assert_eq!(owed(&task, &[path]).into_iter().map(|(id, _)| id).collect::<Vec<_>>(), ids, "{path}");
+        }
     }
 
     #[test]

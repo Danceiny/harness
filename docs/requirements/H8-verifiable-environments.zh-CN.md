@@ -7,12 +7,12 @@
 | 状态 | **部分** |
 | 版本 | 0.5 |
 | 跟踪 | [#316](https://github.com/Danceiny/harness/issues/316)、[#236](https://github.com/Danceiny/harness/issues/236)、[#189](https://github.com/Danceiny/harness/issues/189) |
-| 核对基线 | `2f5b21d`，2026-12-25 |
+| 核对基线 | `0e659e4` 加 testbed 第一版，2026-12-25 |
 
-**运行记录已经能写明这次测的是什么，值是读出来的而不是声明的，检查项也能拒绝在别处跑出的通过。但这只覆盖
-"一个值、相等比较"。OTA 的一次预订、IM 的一次送达，取决于十个服务、一条泳道、一个供应商账号、一个数据前提、
-一组设备矩阵和一条推送通道。这些今天都写不进规格，没有统一接口去准备，没法在一个时间窗口里观测，真实操作之后
-也没法补偿。** 本页是针对这两类产品的方案。每个难点一行；每行写明由环境的哪一部分回答、桥接哪个系统、
+**项目检查项现在可以用十一个维度上的约束写明它必须在什么上运行：每个事实由命令或说协议第 1 版的提供方读出，
+不符就不运行；运行期间读过的值变了，这次运行作废；矩阵每格跑一次；能观测时间窗口；副作用没撤销，任务就关不了。
+缺的是所有真实桥接器：还没接过任何泳道、配置中心、设备农场、供应商沙箱或推送通道，所以 OTA 的预订、IM 的送达
+还没有端到端检查过。**  本页是针对这两类产品的方案。每个难点一行；每行写明由环境的哪一部分回答、桥接哪个系统、
 通过时怎么证明打到了目标。
 
 ## 需求与范围
@@ -281,27 +281,34 @@ run = "sh e2e/book_with_addon.sh"
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
-| 一次运行测的是什么：读出、声明、写进记录 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test`、`run_recorded_on` |
+| 一次运行测的是什么：读出、声明、写进记录 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test`、`run_recorded_on`、`run_recorded_testbed` |
 | 要求被测对象的任务检查项，以及核对它的签收 | [tasks.rs](../../rust/src/tasks.rs) | `dod_add_on`、`prove_on`、`wanted_text` |
-| 先读后跑的项目检查项 | [tasks.rs](../../rust/src/tasks.rs) | `command_on` |
+| 先读后跑的项目检查项；带规格的项目检查项 | [tasks.rs](../../rust/src/tasks.rs) | `command_on`、`command_env` |
+| 维度、带提供方/时间/版本号的事实、指纹、封印的记录 | [testbed/mod.rs](../../rust/src/testbed/mod.rs) | `DIMENSIONS`、`Fact`、`Fingerprint`、`Record`、`under_test_of` |
+| 规格：八种约束、矩阵、核对 | [testbed/spec.rs](../../rust/src/testbed/spec.rs) | `Constraint`、`parse`、`expand`、`check`、`describe` |
+| 协议第 1 版 | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`、`Request`、`Response`、`Claim`、`Effect`、`NeedsHuman` |
+| 清单、目录、调用提供方、本地提供方、一致性测试套件 | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`、`catalogue`、`call`、`identify_local`、`conform` |
+| 乐观校验和观测窗口 | [testbed/validate.rs](../../rust/src/testbed/validate.rs) | `compare`、`Validation`、`observe`、`Window` |
+| 任务的认领和副作用账本 | [testbed/ledger.rs](../../rust/src/testbed/ledger.rs) | `Ledger`、`holds_task` |
+| 从命令和提供方读出指纹；把代码绑定到任务 | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`、`binding` |
+| `harness testbed`：列出、识别、一致性测试，以及在授权下认领、操作、补偿 | [commands/testbed.rs](../../rust/src/commands/testbed.rs) | `cmd_conform`、`cmd_claim`、`cmd_act`、`cmd_compensate`、`authorized` |
 | 拿检查项的要求核对被引用的运行 | [claims.rs](../../rust/src/claims.rs) | `not_about` |
-| 改检查项要求的被测对象算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
+| 改检查项要求的被测对象或读法，算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | 找出仓库里已有的环境 | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`render_environments` |
 | 一个已有的、对接外部可执行文件的桥 | [loopx.rs](../../rust/src/bridge/loopx.rs) | `executable`、`version`、`status_pull` |
 
 ### 剩余工作
 
-1. **模型和协议第 1 版。** 维度、规格约束、提供方清单、八个操作。`under_test` 扩展成指纹，每个值带提供方和时间。
-   完成标准：今天的 `on` 和 `read` 改写成"相等约束 + 本地命令提供方"，所有现有测试和 golden 用例不改一字照样通过。
-2. **一致性测试套件。** 把 L0 到 L4 做成能对任意提供方运行的检查。完成标准：一个故意写坏的提供方，在它坏掉的
-   那一级失败。
-3. **两个参考桥接器：本地 compose 和 k8s 泳道。** 完成标准：在泳道里，OTA 的版本向量绑定到任务提交；有一个服务
-   跑的是别的提交时，运行被拦下。这就是复现并拦住案例第 8 行。
-4. **观测窗口和补偿。** `observe` 带采样记录；`compensate` 未确认就不能关任务。完成标准："还没生效"和"失败"分开
-   计数；真实操作的补偿没确认，任务保持打开。
-5. **矩阵展开和参与方。** 完成标准：IM 的三方、两版本规格每格产出一条记录；三台设备只认领到两台时，两台都退回。
-6. **先解析和 `needs_human`。** 完成标准：`identity.supplier` 前提不成立的规格，任务开始一分钟内发出请示。
-7. **目录。** 提供方通过 H1 和组织包在全组织登记一次。
+1. **`on` 和 `read` 合成一条路径。** 带 `env` 或 `provider` 的项目检查项走新路径；只有 `on` 和 `read` 的仍走
+   `command_on`。完成标准：`command_on` 删除，所有现有测试和 golden 用例不改一字照样通过。
+2. **两个参考桥接器：本地 compose 和 k8s 泳道。** 完成标准：在泳道里，OTA 的版本向量绑定到任务提交；有一个服务
+   跑的是别的提交时，运行被拦下。这就是复现并拦住案例第 8 行。今天 `bound = "task"` 只核对本检出里各仓库的 head。
+3. **参与方。** 一组资源要么全认领、要么全不认领：三台设备只认领到两台时，两台都退回。今天
+   `harness testbed claim` 一次只认领一个资源。
+4. **由检查项驱动补偿。** `act` 和 `compensate` 已经是需要授权的命令，未撤销的副作用会挡住任务关闭；但检查项
+   本身还不会操作，运行失败时也没有自动补偿。
+5. **先解析。** `needs_human` 在评估检查项时起草请示；任务开始时还没有人去评估规格，所以"一分钟内"这个目标还没达到。
+6. **目录。** 提供方从仓库和工程师主目录里找；通过 H1 和组织包在全组织登记一次，还没做。
 
 ## 评测
 
@@ -337,9 +344,18 @@ run = "sh e2e/book_with_addon.sh"
 
 ### 已经跑过什么
 
-截至 2026-12-25，目标方案一项都没有跑过：没有提供方、没有协议，规格也只有 `on` 和 `read`。已有部分在 PR #293
-合并时由 `make verify` 检查过：要求板子 B 的项目检查项会先读板子，在板子 A 上不运行；在硬件 A 上跑出的运行签收不了
-要求 B 的检查项；读不出或重复给出的值会被拒绝。还没有接过任何泳道、配置中心、供应商沙箱、设备农场或推送通道。
+2026-12-25，本分支上 `make verify` 通过，全部 Rust 测试（1524 个）。用本地命令和 `rust/tests/fixtures/testbed`
+里的模拟提供方，它证明了：
+
+- 规格要 `sandbox`、读出的供应商是 `real` 的检查项不运行；低于 `at_least` 前提的也不运行；
+- 通过的运行把规格、指纹和校验结果封印进记录，代码树不变时走缓存；
+- 运行改了自己读过的值，这次运行作废；提供方版本号变了，也作废；
+- `one_of` 规格每格跑一次，并写明失败的是哪一格；
+- 通过提供方观测的窗口连同采样一起记录；
+- 账本里有未撤销副作用的任务不能关闭；账本损坏时判失败，而不是判通过；
+- 模拟提供方达到 L4，每个故意写坏的变体都停在它坏掉的那一级。
+
+还没有接过任何泳道、配置中心、供应商沙箱、设备农场或推送通道，除模拟提供方外，也没有别的提供方跑过一致性测试。
 
 ### 说明不了什么
 

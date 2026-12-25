@@ -691,6 +691,15 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     for line in bet.into_iter().chain(judge) {
         say(&format!("  {line}"));
     }
+    // Resolve first (H8): what the checks need of their environments, read now, so a gap a person must
+    // close is asked about in the first minute.
+    let resolved = crate::testbed::resolve::resolve(&project, &task.id);
+    for one in &resolved {
+        say(&format!("  environment: {} — {}", one.item, one.line));
+    }
+    if resolved.iter().any(|one| !one.ready) {
+        say(&format!("  `harness testbed resolve -t {}` reads them again", task.id));
+    }
     let bound = loopx::binding(&project)?;
     let engineer = config::load_engineer()?;
     if !bound.goal_id.is_empty() && engineer.loopx.mirror && !loopx::executable().is_empty() {

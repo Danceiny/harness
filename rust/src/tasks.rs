@@ -4615,170 +4615,17 @@ impl<'a> Evaluation<'a> {
         Ok(outcome)
     }
 
-    /// A project check that must run on something named (#236): `on = { hw = "B" }`, with
-    /// `read = { hw = "<command>" }` printing what it runs on now. The values are read first; a run on
-    /// anything else is not started, since it would prove nothing. A pass is remembered for the tree
-    /// and the values wanted together: the tree was shown on B, whatever is plugged in later.
-    #[allow(clippy::too_many_arguments)]
-    fn command_on(
-        &mut self,
-        project: &Project,
-        item_id: &str,
-        text: &str,
-        source: &str,
-        command: &str,
-        timeout_minutes: Option<f64>,
-        wanted: &BTreeMap<String, String>,
-        reads: &BTreeMap<String, String>,
-        live: bool,
-        force: bool,
-    ) -> Result<ItemResult> {
-        let unread: Vec<String> = wanted
-            .keys()
-            .filter(|key| reads.get(*key).is_none_or(|command| command.trim().is_empty()))
-            .map(|key| format!("read.{key}"))
-            .collect();
-        if !unread.is_empty() {
-            return Ok(result(
-                item_id,
-                text,
-                source,
-                "fail",
-                &format!(
-                    "on {} needs {} in .harness/project.toml: a command that prints the value, so it is read and not stated",
-                    wanted_text(wanted),
-                    unread.join(", ")
-                ),
-                "",
-            ));
-        }
-        // A live check is never cached, never remembered and never joined in flight: it always runs.
-        let key = if live {
-            String::new()
-        } else {
-            self.command_key(&format!("{command}\0on {}", wanted_text(wanted)))
-        };
-        if !key.is_empty() {
-            self.distrust(project, &key);
-        }
-        if !key.is_empty() && !force {
-            if let Some(hit) = self.receipt(&key).cloned() {
-                self.answered.insert(key.clone(), hit.clone());
-                let at = hit.get("at").and_then(Value::as_str).unwrap_or("").to_string();
-                let evidence = hit
-                    .get("evidence")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
-                let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
-                return Ok(result(
-                    item_id,
-                    text,
-                    source,
-                    "pass",
-                    &format!("cached: unchanged since {at}, on {}{suffix}", wanted_text(wanted)),
-                    &evidence,
-                ));
-            }
-        }
-        if !self.run {
-            if live {
-                return Ok(result(
-                    item_id,
-                    text,
-                    source,
-                    "skip",
-                    "live check: always runs, never cached — run the check",
-                    "",
-                ));
-            }
-            return Ok(result(item_id, text, source, "fail", "not run on this tree yet", ""));
-        }
-        let mut under_test = BTreeMap::new();
-        for name in wanted.keys() {
-            match evidence::UnderTest::read(&project.root, name, &reads[name]) {
-                Ok(value) => {
-                    under_test.insert(name.clone(), value);
-                }
-                Err(error) => {
-                    return Ok(result(item_id, text, source, "fail", &format!("{}; not run", error.message), ""));
-                }
-            }
-        }
-        let wrong: Vec<String> = wanted
-            .iter()
-            .filter(|(name, value)| under_test[*name].value != **value)
-            .map(|(name, value)| format!("{name}={value} wanted, found {}", under_test[name].describe(name)))
-            .collect();
-        if !wrong.is_empty() {
-            return Ok(result(
-                item_id,
-                text,
-                source,
-                "fail",
-                &format!("{}; not run: a pass there would not show this", wrong.join("; ")),
-                "",
-            ));
-        }
-        let timeout_s = timeout_seconds(timeout_minutes);
-        let claim = if !key.is_empty() && !live && !force {
-            match self.join_check(
-                &key,
-                item_id,
-                text,
-                source,
-                command,
-                item_id,
-                timeout_s,
-                false,
-            )? {
-                JoinedCheck::Reused(outcome, _) => return Ok(outcome),
-                JoinedCheck::Producer(claim) => claim,
-            }
-        } else {
-            None
-        };
-        let slot = if item_id == "verify" {
-            Some(crate::place_slots::admit(&project.root, command, &self.task.id)?)
-        } else {
-            None
-        };
-        let slot_env = slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default();
-        let (mut outcome, duration) = self.execute(
-            project,
-            item_id,
-            text,
-            source,
-            command,
-            timeout_minutes,
-            &slot_env,
-            &under_test,
-        )?;
-        drop(slot);
-        if !key.is_empty() {
-            self.record(&key, command, item_id, duration);
-        }
-        if outcome.status == "pass" {
-            outcome.detail.push_str(&format!(", on {}", wanted_text(wanted)));
-            if !key.is_empty() {
-                if let Some((sealed_key, receipt)) = self.remember(&key, &outcome.evidence, item_id) {
-                    if let Some((sealed, _claim)) = claim {
-                        if sealed_key == sealed {
-                            self.publish(&project.root, &sealed, &receipt);
-                        }
-                    }
-                }
-            }
-        }
-        Ok(outcome)
-    }
-
     /// A project check on a verifiable environment (H8): `[dod.item.env]` says what the run must be on,
     /// `read` and the item's provider read it. The facts are read first and checked against the spec;
     /// a run on anything else is not started. Nothing is locked: the same facts are read again when the
     /// run ends, and a run during which any of them moved is void. A spec with `one_of` runs once per
     /// cell, each cell its own record. Windows are observed through the provider after the run. A pass
     /// is remembered for the tree and the spec together.
+    ///
+    /// `on = { hw = "B" }` with `read = { hw = "<command>" }` (#236) is the same path: each `on` pair is an
+    /// equality read by the local provider. A pass there is remembered for the tree and the values
+    /// together: the tree was shown on B, whatever is plugged in later. A live check is never cached,
+    /// never remembered and never joined in flight.
     #[allow(clippy::too_many_arguments)]
     fn command_env(
         &mut self,
@@ -4790,8 +4637,10 @@ impl<'a> Evaluation<'a> {
         env: &serde_json::Map<String, Value>,
         reads: &BTreeMap<String, String>,
         provider_name: &str,
+        live: bool,
+        plan: &crate::testbed::stage::Plan,
     ) -> Result<ItemResult> {
-        use crate::testbed::{run, spec::Spec, validate};
+        use crate::testbed::{run, spec::Spec, stage, validate};
         let source = "project";
         let fail = |detail: String| result(item_id, text, source, "fail", &detail, "");
         let spec = match Spec::parse(env) {
@@ -4806,27 +4655,105 @@ impl<'a> Evaluation<'a> {
                 Err(error) => return Ok(fail(format!("{}; not run", error.message))),
             }
         };
+        if !plan.is_empty() && manifest.is_none() {
+            return Ok(fail("claim, prepare and act go through a provider, and this item names none; not run".to_string()));
+        }
         let described = spec.describe();
-        let key = self.command_key(&format!("{command}\0env {described}\0provider {provider_name}"));
+        let key = if live {
+            String::new()
+        } else {
+            self.command_key(&format!("{command}\0env {described}\0provider {provider_name}"))
+        };
         if !key.is_empty() {
             self.distrust(project, &key);
             if let Some(hit) = self.receipt(&key).cloned() {
-                self.answered.insert(key, hit.clone());
+                self.answered.insert(key.clone(), hit.clone());
+                let evidence = hit.get("evidence").and_then(Value::as_str).unwrap_or("").to_string();
+                let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
                 return Ok(result(
                     item_id,
                     text,
                     source,
                     "pass",
-                    &format!("cached: unchanged since {}, on {described}", hit.get("at").and_then(Value::as_str).unwrap_or("")),
-                    hit.get("evidence").and_then(Value::as_str).unwrap_or(""),
+                    &format!(
+                        "cached: unchanged since {}, on {described}{suffix}",
+                        hit.get("at").and_then(Value::as_str).unwrap_or("")
+                    ),
+                    &evidence,
                 ));
             }
         }
         if !self.run {
+            if live {
+                return Ok(result(item_id, text, source, "skip", "live check: always runs, never cached — run the check", ""));
+            }
             return Ok(fail("not run on this tree yet".to_string()));
         }
-        let ledger = crate::testbed::ledger::Ledger::load(&task_dir(&self.task.id))?;
+        let claim = if key.is_empty() {
+            None
+        } else {
+            match self.join_check(&key, item_id, text, source, command, item_id, timeout_seconds(timeout_minutes), false)? {
+                JoinedCheck::Reused(outcome, _) => return Ok(outcome),
+                JoinedCheck::Producer(claim) => claim,
+            }
+        };
+        // What the item does around its run: authorized first, without asking at the keyboard; then a
+        // party claimed all or none, and the changes prepared. Everything is given back and undone
+        // after the cells, whatever they did.
+        let dir = task_dir(&self.task.id);
+        let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
+        let mut held = Vec::new();
+        let mut effects = Vec::new();
+        if let Some(manifest) = manifest.as_ref().filter(|_| !plan.is_empty()) {
+            let mut requests = Vec::new();
+            for op in plan.ops() {
+                let Some(scenario) = manifest.scenario.get(op.name()) else {
+                    return Ok(fail(format!(
+                        "provider `{}` declares no scenario for {}, so the item cannot {}; not run",
+                        manifest.name,
+                        op.name(),
+                        op.name()
+                    )));
+                };
+                requests.push([
+                    scenario.clone(),
+                    manifest.name.clone(),
+                    format!("{} on {} for {item_id}: {}", op.name(), manifest.name, plan.describe()),
+                    format!("testbed {} {} {}", op.name(), manifest.name, plan.describe()),
+                    format!("testbed:{}:{}", manifest.name, op.name()),
+                ]);
+            }
+            let waiting = crate::commands::gates::authorized_quietly(project, &requests, &self.task.id)?;
+            if !waiting.is_empty() {
+                return Ok(fail(format!("waiting for authorization: {}; not run", waiting.join("; "))));
+            }
+            let claim_keys: Vec<String> = spec
+                .rules
+                .iter()
+                .filter(|rule| matches!(rule.constraint, crate::testbed::spec::Constraint::Claimed { .. }))
+                .map(|rule| rule.key.clone())
+                .collect();
+            let at = util::iso(util::now());
+            let staged = stage::claim_party(manifest, &self.task.id, "", &plan.claim, &claim_keys, &mut ledger).and_then(|got| {
+                held = got;
+                stage::prepare(manifest, &self.task.id, "", &plan.prepare, &mut ledger, &at)
+            });
+            match staged {
+                Ok(made) => effects = made,
+                Err(why) => {
+                    let stuck = stage::release(manifest, &self.task.id, &held, &mut ledger);
+                    ledger.save(&dir)?;
+                    let mut detail = format!("{why}; not run");
+                    if !stuck.is_empty() {
+                        detail.push_str(&format!("; still held: {}", stuck.join("; ")));
+                    }
+                    return Ok(fail(detail));
+                }
+            }
+            ledger.save(&dir)?;
+        }
         let claimed = ledger.claimed_keys();
+        let outcome = (|| -> Result<ItemResult> {
         let binding = run::binding(&project.root, &self.task.baselines);
         let sources = run::Sources { root: &project.root, reads, provider: manifest.as_ref(), task: &self.task.id };
         let keys = spec.keys_to_read();
@@ -4844,11 +4771,7 @@ impl<'a> Evaluation<'a> {
                 Err(error) => return Ok(fail(format!("{}{at}; not run", error.message))),
             };
             if let Some(needed) = &before.needs_human {
-                let what = format!("{} (for {item_id})", needed.what);
-                let open = crate::asks::open(&self.task.id).unwrap_or_default();
-                if !open.iter().any(|ask| ask.what == util::one_line(&what, 300)) {
-                    let _ = crate::asks::add(&self.task.id, &what, &needed.owner, item_id, "the environment needs it", None);
-                }
+                crate::testbed::resolve::draft_ask(&self.task.id, needed, item_id);
                 return Ok(fail(format!(
                     "needs {} from {}{at}: an ask is drafted (`harness ask list`); not run",
                     needed.what, needed.owner
@@ -4857,7 +4780,8 @@ impl<'a> Evaluation<'a> {
             let now = util::iso(util::now());
             let wrong = cell_spec.check(&before.fingerprint, &binding, &self.task.id, &claimed, &now);
             if !wrong.is_empty() {
-                let wrong: Vec<String> = wrong.iter().map(ToString::to_string).collect();
+                let read = crate::testbed::under_test_of(&before.fingerprint);
+                let wrong: Vec<String> = wrong.iter().map(|miss| run::mismatch_text(cell_spec, miss, &read)).collect();
                 return Ok(fail(format!("{}{at}; not run: a pass there would not show this", wrong.join("; "))));
             }
             let mut record = crate::testbed::Record {
@@ -4911,8 +4835,24 @@ impl<'a> Evaluation<'a> {
                 }
                 Some(record.clone())
             };
+            if let (Some(manifest), Some(params)) = (manifest.as_ref(), plan.act.as_ref()) {
+                let now = util::iso(util::now());
+                let acted = stage::act(manifest, &self.task.id, &before.instance, params, &mut ledger, &now);
+                ledger.save(&dir)?;
+                match acted {
+                    Ok(made) => effects.extend(made),
+                    Err(why) => return Ok(fail(format!("{why}{at}; not run"))),
+                }
+            }
             let under_test = crate::testbed::under_test_of(&before.fingerprint);
             let label = format!("{item_id}{at}");
+            let slot = if item_id == "verify" {
+                Some(crate::place_slots::admit(&project.root, command, &self.task.id)?)
+            } else {
+                None
+            };
+            let mut child_env = run::cell_env(&cell);
+            child_env.extend(slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default());
             let meta = evidence::run_recorded_testbed(
                 project,
                 &CommandSpec::Shell(command.to_string()),
@@ -4922,11 +4862,15 @@ impl<'a> Evaluation<'a> {
                 &[],
                 false,
                 None,
-                &run::cell_env(&cell),
+                &child_env,
                 None,
                 &under_test,
                 &mut after,
             )?;
+            drop(slot);
+            if !key.is_empty() {
+                self.record(&key, command, item_id, meta.duration_s);
+            }
             if meta.exit_code != 0 {
                 return Ok(result(item_id, text, source, "fail", &format!("{}{at}", evidence::receipt(&meta)), &meta.id));
             }
@@ -4971,9 +4915,33 @@ impl<'a> Evaluation<'a> {
             ));
         }
         if !key.is_empty() {
-            self.remember(&key, &evidence_id, item_id);
+            if let Some((sealed_key, receipt)) = self.remember(&key, &evidence_id, item_id) {
+                if let Some((sealed, _claim)) = claim {
+                    if sealed_key == sealed {
+                        self.publish(&project.root, &sealed, &receipt);
+                    }
+                }
+            }
         }
         Ok(result(item_id, text, source, "pass", &detail, &evidence_id))
+        })();
+        // Undo and give back, newest first, whatever happened. What cannot be stays on the ledger and
+        // holds the task.
+        let Some(manifest) = manifest.as_ref().filter(|_| !plan.is_empty()) else {
+            return outcome;
+        };
+        let mut stuck = stage::compensate(manifest, &self.task.id, &effects, &mut ledger);
+        stuck.extend(stage::release(manifest, &self.task.id, &held, &mut ledger));
+        ledger.save(&dir)?;
+        let mut outcome = outcome?;
+        if !effects.is_empty() || !held.is_empty() {
+            outcome.detail.push_str(&if stuck.is_empty() {
+                format!("; {} undone, {} given back", effects.len(), held.len())
+            } else {
+                format!("; not undone, holding the task: {}", stuck.join("; "))
+            });
+        }
+        Ok(outcome)
     }
 
     /// Run one command, recorded as evidence, and say how it went. The second value is its
@@ -5642,19 +5610,22 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         let wanted = table("on");
         let env = extra.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
         let provider = extra.get("provider").and_then(Value::as_str).unwrap_or("").to_string();
-        if !env.is_empty() || !provider.is_empty() {
+        let plan = match crate::testbed::stage::Plan::of(extra.as_object().unwrap_or(&serde_json::Map::new())) {
+            Ok(plan) => plan,
+            Err(error) => {
+                results.push(result(item_id, &text, "project", "fail", &error.message, ""));
+                continue;
+            }
+        };
+        if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
             let mut whole = env.clone();
             for (key, value) in &wanted {
                 whole.entry(key.clone()).or_insert_with(|| Value::String(value.clone()));
             }
-            results.push(ev.command_env(&project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider)?);
+            results.push(ev.command_env(&project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider, live, &plan)?);
             continue;
         }
-        results.push(if wanted.is_empty() {
-            ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?
-        } else {
-            ev.command_on(&project, item_id, &text, "project", &command, Some(minutes), &wanted, &table("read"), live, false)?
-        });
+        results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?);
     }
 
     for (id, test) in &floors {
@@ -8574,7 +8545,7 @@ mod tests {
         std::fs::write(&rows, "5\n").unwrap();
         let on_real = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
         assert_eq!(on_real.status, "fail");
-        assert!(on_real.detail.contains("ext.supplier sandbox wanted, found real"), "{}", on_real.detail);
+        assert!(on_real.detail.contains("ext.supplier=sandbox wanted, found ext.supplier=real (read by `cat "), "{}", on_real.detail);
         assert!(on_real.detail.contains("not run"), "{}", on_real.detail);
         assert_eq!(on_real.evidence, "");
 

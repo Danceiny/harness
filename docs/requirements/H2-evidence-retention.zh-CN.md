@@ -82,7 +82,7 @@
 | 保留下限 | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | 引用运行记录的证明和断言 | [claims.rs](../../rust/src/claims.rs) | `altered`、`problems` |
 | 运行测的是什么 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test` |
-| 要求被测对象的检查项 | [tasks.rs](../../rust/src/tasks.rs)、[claims.rs](../../rust/src/claims.rs) | `dod_add_on`、`wanted_text`、`not_about`、`command_on` |
+| 要求被测对象的检查项 | [tasks.rs](../../rust/src/tasks.rs)、[claims.rs](../../rust/src/claims.rs) | `dod_add_on`、`wanted_text`、`not_about`、`command_env` |
 | 改动它要问人 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | 任务包离开前的敏感内容检查 | [sensitive.rs](../../rust/src/sensitive.rs) | `Finding`、`scan_text`、`scan_value` |
 | 不带原始日志的任务包记录 | [evidence.rs](../../rust/src/evidence.rs) | `LogOmitted`、`write_in` |

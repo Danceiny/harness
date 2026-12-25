@@ -140,8 +140,9 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness testbed identify` | What a provider reads of an instance, with versions (`--key`, `--instance`) |
 | `harness testbed conform` | Run the conformance kit against a provider and print the level it reaches, L0 to L4 |
 | `harness testbed ledger` | What the task holds claimed and has not undone; it cannot close until both are empty |
-| `harness testbed claim` | Claim a single-use resource in its own system, with a fencing token (asks first) |
-| `harness testbed unclaim` | Give a claim back |
+| `harness testbed resolve` | Read what each project check needs of its environment, now: ready, gaps, asks drafted for what only a person gives. `harness task new` does it too |
+| `harness testbed claim` | Claim single-use resources in their own system, each with a fencing token, all or none (asks first) |
+| `harness testbed unclaim` | Give claims back |
 | `harness testbed act` | Drive a business scenario through a provider (asks first); each effect it reports holds the task |
 | `harness testbed compensate` | Undo one effect through its provider (asks first) |
 | `harness testbed schema` | Print a JSON Schema of the provider protocol: `request`, `response` or `manifest` → [protocol](testbed-protocol.md) |

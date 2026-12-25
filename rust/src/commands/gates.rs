@@ -1743,6 +1743,34 @@ fn asks_at_the_keyboard() -> bool {
 }
 
 /// One requirement of an operation. `None`: the human said yes, go on; else the exit code to stop with.
+/// The requests [`ask_for_operation`] files, filed without asking at the keyboard: for a check that
+/// acts on its environment during `harness dod check`, and needs a yes for each operation. Every
+/// request is filed; a yes is spent only once all of them have one, so approving them one by one
+/// never asks for ever. Each request is `(scenario, scope, what, command, rule)`. Empty when the check
+/// may go ahead now; otherwise one line per request still waiting, saying how the person answers.
+pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], focus: &str) -> Result<Vec<String>> {
+    let mut waiting = Vec::new();
+    for [scenario, scope, what, command, rule] in requests {
+        let (request, status) =
+            auth::file_unspent(Some(project), scenario, scope, what, command, rule, "declared", focus, &session())?;
+        if status == auth::PENDING || status == auth::NEEDS_PLAN {
+            waiting.push(format!(
+                "{} ({} / {}): the person answers `harness auth {}`",
+                text_of(&request, "id"),
+                text_of(&request, "scenario"),
+                text_of(&request, "scope"),
+                auth::answer_for(&request)
+            ));
+        }
+    }
+    if waiting.is_empty() {
+        for [scenario, scope, what, command, rule] in requests {
+            file_request(Some(project), scenario, scope, what, command, rule, "declared", focus, &session())?;
+        }
+    }
+    Ok(waiting)
+}
+
 pub(crate) fn ask_for_operation(
     project: &Project,
     scenario: &str,
@@ -5642,6 +5670,111 @@ mod command_tests {
         let moved = find("moved");
         assert_eq!(moved["status"], "fail", "{moved}");
         assert!(moved["detail"].as_str().unwrap().contains("void: code.search search-v1@1 → search-v1@7"), "{moved}");
+    }
+
+    #[test]
+    fn a_check_that_claims_a_party_runs_only_with_all_of_it_and_gives_it_back() {
+        let items = "\n[[dod.item]]\nid = \"delivered\"\ntext = \"Delivered to every device\"\nrun = \"test -d .\"\n\
+                     provider = \"fake\"\nclaim = [\"phone-old\", \"phone-new\", \"tablet\"]\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-party-", items);
+        let other = sandbox.new_task("someone else", &[]);
+        sandbox.run("testbed claim", &["testbed", "claim", "fake", "tablet", "--task", &other.id], &[]).ends_with("asks", auth::EXIT_ASK);
+        approve_everything();
+        sandbox.ok("testbed claim", &["testbed", "claim", "fake", "tablet", "--task", &other.id]).says("claimed tablet");
+        let task = sandbox.new_task("to every device", &[]);
+        let item = |sandbox: &mut Sandbox| -> Value {
+            let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+            let all: Value = serde_json::from_str(&checked.out).expect("json");
+            all.as_array().or_else(|| all.get("results").and_then(Value::as_array)).expect("a list of verdicts").iter().find(|item| item["id"] == "delivered").cloned().expect("the item")
+        };
+        assert!(item(&mut sandbox)["detail"].as_str().unwrap().starts_with("waiting for authorization"));
+        approve_everything();
+        let blocked = item(&mut sandbox);
+        assert_eq!(blocked["status"], "fail", "{blocked}");
+        let detail = blocked["detail"].as_str().unwrap();
+        assert!(detail.contains("tablet: held") && detail.contains("not run"), "{detail}");
+        assert_eq!(blocked["evidence"], "", "nothing ran");
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        sandbox.run("testbed claim", &["testbed", "claim", "fake", "phone-old", "phone-new", "--task", &other.id], &[]);
+        approve_everything();
+        sandbox
+            .ok("testbed claim", &["testbed", "claim", "fake", "phone-old", "phone-new", "--task", &other.id])
+            .says("claimed phone-old")
+            .says("claimed phone-new");
+        sandbox.ok("testbed unclaim", &["testbed", "unclaim", "fake", "phone-old", "phone-new", "tablet", "--task", &other.id]);
+
+        item(&mut sandbox);
+        approve_everything();
+        let passed = item(&mut sandbox);
+        assert_eq!(passed["status"], "pass", "{passed}");
+        assert!(passed["detail"].as_str().unwrap().contains("0 undone, 3 given back"), "{passed}");
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+    }
+
+    #[test]
+    fn a_check_that_prepares_and_acts_undoes_both_after_a_failed_run_too() {
+        let items = "\n[[dod.item]]\nid = \"ordered\"\ntext = \"The order shows in lane x\"\nrun = \"false\"\nprovider = \"fake\"\n\
+                     prepare = { \"route.lane\" = \"lane-x\" }\nact = { order = \"1\" }\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-x\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-act-", items);
+        let task = sandbox.new_task("an order", &[]);
+        let item = |sandbox: &mut Sandbox| -> Value {
+            let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+            let all: Value = serde_json::from_str(&checked.out).expect("json");
+            all.as_array().or_else(|| all.get("results").and_then(Value::as_array)).expect("a list of verdicts").iter().find(|item| item["id"] == "ordered").cloned().expect("the item")
+        };
+        let waiting = item(&mut sandbox);
+        assert_eq!(waiting["status"], "fail", "{waiting}");
+        assert!(waiting["detail"].as_str().unwrap().starts_with("waiting for authorization"), "{waiting}");
+        assert!(waiting["detail"].as_str().unwrap().contains("not run"), "{waiting}");
+        assert_eq!(auth::unanswered(None).unwrap().len(), 3, "prepare, act and compensate are asked about at once");
+        assert_eq!(sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).out.contains("nothing claimed"), true);
+
+        approve_everything();
+        let failed = item(&mut sandbox);
+        assert_eq!(failed["status"], "fail", "{failed}");
+        let detail = failed["detail"].as_str().unwrap();
+        assert!(detail.contains("2 undone, 0 given back"), "the run failed and both were undone: {detail}");
+        assert_ne!(failed["evidence"], "", "the run happened");
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("an order placed");
+        sandbox
+            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "a", "--key", "route.lane"])
+            .says("route.lane=lane-a");
+
+        let again = item(&mut sandbox);
+        assert!(again["detail"].as_str().unwrap().starts_with("waiting for authorization"), "a yes is spent by the run it allowed: {again}");
+    }
+
+    #[test]
+    fn a_task_starts_by_reading_what_its_checks_need_and_asks_for_what_only_a_person_gives() {
+        let items = "\n[[dod.item]]\nid = \"on-lane\"\nrun = \"true\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n\"code.*\" = { bound = \"task\" }\n\
+                     \n[[dod.item]]\nid = \"supplier\"\nrun = \"true\"\nread = { \"ext.supplier\" = \"cat supplier\" }\n\
+                     [dod.item.env]\n\"ext.supplier\" = \"sandbox\"\n\
+                     \n[[dod.item]]\nid = \"account\"\nrun = \"true\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"identity.account\" = \"addon\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-resolve-", items);
+        fs::write(sandbox.repo.join("supplier"), "real\n").unwrap();
+        fs::create_dir_all(sandbox.repo.join(".harness/providers/state")).unwrap();
+        fs::write(sandbox.repo.join(".harness/providers/state/needs_human"), "identity.account\n").unwrap();
+        let started = sandbox.ok("task new", &["task", "new", "Book on the sandbox", "--dod", "booked"]);
+        started
+            .says("environment: on-lane — ready: route.lane=lane-a; 1 more checked when it runs")
+            .says("environment: supplier — ext.supplier=sandbox wanted, found ext.supplier=real (read by `cat supplier`)")
+            .says("environment: account — needs addon on the account from supplier manager: an ask is drafted")
+            .says("reads them again");
+        sandbox.ok("ask list", &["ask", "list"]).says("addon on the account (for account)");
+        fs::write(sandbox.repo.join("supplier"), "sandbox\n").unwrap();
+        sandbox.run("testbed resolve", &["testbed", "resolve"], &[]).ends_with("one gap left", EXIT_ERROR).says("ready supplier");
+        let asks = sandbox.ok("ask list", &["ask", "list"]).out;
+        assert_eq!(asks.matches("addon on the account").count(), 1, "asked once: {asks}");
+    }
+
+    fn approve_everything() {
+        for request in auth::unanswered(None).unwrap() {
+            auth::approve_as_human(request["id"].as_str().unwrap());
+        }
     }
 
     #[test]

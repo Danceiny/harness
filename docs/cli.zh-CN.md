@@ -36,7 +36,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
-| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
+| `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
 | `harness self path` | harness 安装在哪里 |
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |

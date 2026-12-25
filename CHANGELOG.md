@@ -75,6 +75,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Changed
 
+- **A worker record says where its evidence lives, so a move does not read as a loss (#29, ORG-02).** Each evidence id in
+  the record now carries the evidence store it was found in (`evidence_store`: the machine's own name, the engineer home's
+  name and a digest of the store's path), written only when harness looked in that store itself. `harness worker check`
+  reports one of three states for every deliverable and every execution — **proved here** (the evidence resolves in this
+  machine's store), **proved elsewhere** (the record names a store this machine cannot read, and says which), **not
+  proved** (nothing at all, or recorded in this store and gone) — and prints all of them, so nothing reads as proved by
+  saying nothing. Continuing a worker on a second machine keeps the owner, budget, deliverables, open items and evidence
+  pointers; a store this machine cannot read is never called missing and never called proof. What a store id cannot
+  prove: a machine says its own name, so it points at where to look, nothing more
+  (→ [continuing on another machine](docs/worker-record.md#continuing-on-another-machine)).
 - **Another organization's peer mail stays out (#29, ORG-02).** A worker no longer sends an ask to, reads, replies to or
   is briefed with the peer mail of a worker in another organization: `harness ask send --channel engineer` to one is
   refused (exit 4, the ask stays a draft), mail another organization left in the mailbox is not listed, `harness brief`
@@ -91,6 +101,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **`harness worker show` reads back the open items it prints (#29).** A task in no layer made the text view exit 1 with
+  ``missing field `layer` ``: the view is serialized and read again to print it, and the fields that are left out
+  when empty (`layer`, `blocked`) had no default. `--json` was unaffected.
 - **`harness rsi reverify` no longer hangs on a commit dated after the clock (#32).** It fed `tar` the base and
   candidate trees from the thread that also read `tar`'s errors. GNU tar warns once per file when the archive's
   dates are in the future, and a few thousand warnings filled the pipe: both processes waited for ever. The feed now

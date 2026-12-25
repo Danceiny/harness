@@ -33,12 +33,20 @@
 
 ### Changed
 
+- **Worker 记录写明证据在哪，搬一次机器不再被读成丢了（#29，ORG-02）。** 记录里每个证据 id 现在都带上它是在哪个证据库里找到的
+  （`evidence_store`：机器自报的名字、工程师主目录名，以及该库路径的摘要），而且只有 harness 自己查过那个库才会写。`harness worker check`
+  为每个交付物与每次执行报告三种状态之一——**在此已证**（证据在本机的库中可解析）、**在别处已证**（记录指名了一个本机读不到的库，并说是哪一个）、
+  **未证**（根本没有，或者就记在本机这个库里而现在不在了）——并且三种都打印出来，不让任何东西靠沉默被读成"已证"。把 worker 搬到第二台机器上继续，
+  负责人、预算、交付物、未完成项与证据指针都还在；本机读不到的库既不会被叫作"缺失"，也不会被当成证明。证据库 id 不能证明什么：机器自报其名，
+  它只指向该去哪里找，仅此而已（→ [在另一台机器上继续](docs/worker-record.zh-CN.md#在另一台机器上继续)）。
 - **另一组织的同伴邮件不再进来（#29，ORG-02）。** worker 不再向另一组织的 worker 发请示、读取、回复它的同伴邮件，brief 里也不再出现：对它执行 `harness ask send --channel engineer` 被拒绝（退出码 4，请示仍是草稿）；另一组织留在邮箱里的邮件不列出，`harness brief` 只说扣下了几条；对它执行 `harness ask reply` 被拒绝（退出码 4）。没有 worker 记录的工程师没有组织，邮件照旧可读（→ [worker 记录](docs/worker-record.zh-CN.md#三条保证)）。
 - **`harness worker use` 自己找到会话（#29）。** `HARNESS_SESSION` 为空时（例如 Agent 自己运行的命令），这一步记录该 Agent 的 session-start hook 为命令上方的 Agent 进程记下的会话。找不到时这一步不记会话并明说，绝不猜（→ [worker 记录](docs/worker-record.zh-CN.md#命令)）。
 - **一次交付，两边同时记账（#29）。** `harness worker deliver` 把它的交付键在 worker 的轮次里标为有效（`harness economics reconcile` 计数的地方）；该轮次不存在时拒绝交付。无论 `worker deliver` 与 `harness economics round --effective` 谁先，一个键只标一次（→ [经济](docs/economics.zh-CN.md#轮次预算预留结算对账a3-记账)）。
 
 ### Fixed
 
+- **`harness worker show` 能把它打印的未完成项读回来（#29）。** 任务没有层级时，文本视图会以 ``missing field `layer` ``
+  退出码 1 失败：该视图先序列化再读回来打印，而为空时省略的字段（`layer`、`blocked`）没有默认值。`--json` 不受影响。
 - **`harness rsi reverify` 遇到日期晚于本机时钟的提交不再卡住（#32）。** 它把基线树和候选树喂给 `tar` 的线程，同时也是读取 `tar` 报错的线程。归档里的日期在未来时，GNU tar 每个文件警告一次，几千条警告就把管道写满，两个进程永远互相等待。现在喂数据放在单独的线程里。由 RSI-012 第二轮发现：它的临时提交日期晚于本机时钟。
 - **查看 lane 不会再让某个 lane 多花一次 Agent 运行。** `harness lane list` 和前台会话里报告 lane 的 hook 会在每个
   lane 的 worktree 里运行 `git status`，git 这时会短暂锁住那个 worktree 的 index 去更新它。worker 的 `git add` 或

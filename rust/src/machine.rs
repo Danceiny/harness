@@ -55,6 +55,26 @@ pub fn engineer_home(name: &str) -> PathBuf {
     engineers_dir().join(name)
 }
 
+/// What this machine calls itself: the host name, without its domain, lower case; empty when the
+/// system will not say. It is the machine's own word about itself — nothing checks it, so anything
+/// recorded from it is a claim, not proof.
+pub fn host_name() -> String {
+    let mut buffer = [0u8; 256];
+    // SAFETY: the buffer is writable for its whole length, and gethostname terminates what it writes.
+    if unsafe { libc::gethostname(buffer.as_mut_ptr().cast(), buffer.len()) } != 0 {
+        return String::new();
+    }
+    let end = buffer
+        .iter()
+        .position(|byte| *byte == 0)
+        .unwrap_or(buffer.len());
+    String::from_utf8_lossy(&buffer[..end])
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .to_lowercase()
+}
+
 /// The engineers on this machine, by name: every directory under `engineers/` that holds an `engineer.toml`.
 pub fn names() -> Vec<String> {
     let Ok(entries) = fs::read_dir(engineers_dir()) else {

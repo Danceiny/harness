@@ -567,6 +567,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 flag("write", "write .harness/tools.toml and the step scripts"),
                 flag("boundaries", "draft who owns what from CODEOWNERS, and a check for the architecture tool in use"),
+                flag("linters", "draft a check for each linter configured here that nothing runs"),
                 flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
             ],
             vec![],
@@ -1408,6 +1409,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth packs",
+            "Scenario rule packs for SaaS, China cloud, on-site and hardware: list, show <name>, apply <name> (human).",
+            false,
+            vec![],
+            vec![
+                text_opt("action", "list (default), show or apply").with_choices(&["list", "show", "apply"]),
+                text_opt("name", "saas, cn-cloud, on-site or hardware (for show and apply)"),
+            ],
+        );
+        entry(
+            &mut all,
             "auth audit",
             "What ran without a question, by reason, where the project keeps an audit; `on`, `off` or `auto` switches it.",
             false,
@@ -1548,9 +1560,9 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "tools",
-            "The organization's operations, registered in project.toml or engineer.toml.",
+            "The operations of the organization, the engineer and the project.",
             false,
-            vec![],
+            vec![flag("json", "")],
             vec![],
         );
         entry(
@@ -1558,7 +1570,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "x",
             "Run a registered operation: authorized, recorded.",
             false,
-            vec![],
+            vec![flag("dry-run", "run its declared rehearsal instead")],
             vec![text("name", ""), tail("args", "")],
         );
 
@@ -1957,6 +1969,14 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("layer", "the layer to hold it against (default: the one above what you own)").with_value_name("LAYER"),
                 opt("out", "write it to a file only you can read, outside any repository").with_value_name("FILE"),
             ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "estimate",
+            "For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date.",
+            false,
+            vec![int("days", "90", "how far back")],
             vec![],
         );
         entry(
@@ -2836,10 +2856,10 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "comments scan",
-            "List restating comments in a file.",
+            "List restating comments in a file, or among those the task in hand added.",
             false,
-            vec![],
-            vec![text("file", "source file")],
+            vec![flag("changed", "only comments added since the task began (without a task: since the branch point)")],
+            vec![text_opt("file", "source file")],
         );
         entry(
             &mut all,
@@ -2895,6 +2915,30 @@ fn specs() -> &'static Vec<CmdSpec> {
                 append("match", "TRACK=PATTERN", "only the lines of an imported file that match (repeatable)"),
             ],
             vec![text_opt("task", "task id (default: this repository)")],
+        );
+        entry(
+            &mut all,
+            "upkeep",
+            "What is due here although nobody asked: dependencies that age, checks that go both ways, and what `[[upkeep]]` declares, each with its fact. Runs and files nothing.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "takeover",
+            "Taking on a system or a directory: how it runs, where to read, what is on record, whom to ask, and what could not be found.",
+            false,
+            vec![int("days", "365", "how far back the changes and repairs are counted")],
+            vec![text_opt("path", "a directory or file of this repository (default: all of it)")],
+        );
+        entry(
+            &mut all,
+            "review",
+            "Somebody else's change on one page: what it touches, its tests, what its author says, what is not known. Runs none of it.",
+            false,
+            vec![opt("task", "a task here instead: its record, and how to sign").with_short('t').with_value_name("ID")],
+            vec![text_opt("change", "a branch, or <base>..<tip> (default: what is checked out, against the main branch)")],
         );
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
@@ -3384,7 +3428,9 @@ Prove
   x            run one of them: authorized, recorded
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
+  upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals
   hypothesis   what may have caused it: list · add · confirm · refute
+  review       somebody else's change on one page: facts, claims and what is not known
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools
@@ -3412,7 +3458,9 @@ Remember
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
+  takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
+  estimate     for you alone: how the dates you gave compare with what happened
   record       the engineer's closure record: current vs previous period, per project
 
 Keep the machine clean

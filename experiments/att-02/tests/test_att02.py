@@ -227,6 +227,41 @@ class SwitchTest(Scratch):
             path.write_text(text)
             self.assertEqual(scheduler.load_policy(path)[0], PER_ITEM, text)
 
+    def test_rollback_is_one_command_back_to_per_item_and_held_items_are_released(self):
+        policy, path = self.scratch / "policy.json", self.scratch / "state.json"
+        decisions.save_state(str(path), queue(need(5, "a"), need(6, "b"), need(7, "c", harm=True)))
+        self.assertEqual(run("scheduler.py", "policy", "--policy-file", policy, "--set", BATCH).stdout, "batch\n")
+
+        def notices():
+            out = run("scheduler.py", "plan", "--state", path, "--now", 10, "--policy-file", policy)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            return [(n["type"], [i["request"] for i in n["items"]])
+                    for n in json.loads(out.stdout)["notices"]]
+
+        self.assertEqual(notices(), [("item", ["c"])])           # a and b wait for the window
+        out = run("scheduler.py", "policy", "--policy-file", policy, "--rollback")
+        self.assertEqual((out.returncode, out.stdout), (0, "per_item\n"))
+        self.assertEqual(scheduler.load_policy(policy), (PER_ITEM, scheduler.DEFAULT_CONFIG))
+        self.assertEqual(notices(), [("item", ["c"]), ("item", ["a"]), ("item", ["b"])])
+        # Already on the original policy: a second rollback writes nothing.
+        before = policy.read_bytes()
+        self.assertEqual(run("scheduler.py", "policy", "--policy-file", policy, "--rollback").stdout,
+                         "per_item\n")
+        self.assertEqual(policy.read_bytes(), before)
+        # No switch file at all: already the original policy, and no file is created.
+        missing = self.scratch / "never.json"
+        self.assertEqual(scheduler.rollback(str(missing)), PER_ITEM)
+        self.assertFalse(missing.exists())
+        # A damaged switch file is read as the original policy, and rolled back to it cleanly.
+        broken = self.scratch / "broken.json"
+        broken.write_text('{"policy": "batch", "config": {"budget_per_day": 0}}')
+        self.assertEqual(run("scheduler.py", "policy", "--policy-file", broken, "--rollback").stdout,
+                         "per_item\n")
+        self.assertEqual(json.loads(broken.read_text())["policy"], PER_ITEM)
+        # --rollback and --set cannot be combined.
+        self.assertNotEqual(run("scheduler.py", "policy", "--policy-file", policy,
+                                "--set", BATCH, "--rollback").returncode, 0)
+
 
 class ReplayTest(unittest.TestCase):
     @classmethod
@@ -306,6 +341,46 @@ class ReplayTest(unittest.TestCase):
     def test_the_settings_that_break_the_safety_rule_stay_in_the_results(self):
         broken = {(row["setting"], row["value"]) for row in self.result["sensitivity"] if not row["met"]}
         self.assertEqual(broken, {("reaction_minutes", 30), ("budget_per_day", 8), ("reserve_minutes", 0)})
+
+    def test_the_replay_summary_is_the_pinned_target_and_nothing_is_newly_missed(self):
+        summary = replay.summary(self.result)
+        self.assertEqual(summary["scenarios"], 6)
+        self.assertEqual(summary["reduction"], 50.3)
+        self.assertEqual(summary["missed"], 0)
+        self.assertEqual(summary["urgent_latency_s"], 1920)          # 32 modelled minutes
+        self.assertEqual(summary["urgent_latency_per_item_s"], 1740)  # 29 modelled minutes
+        self.assertEqual(summary["urgent_latency_mean_s"], 288)       # 4.8 modelled minutes
+        self.assertEqual(summary["urgent_latency_mean_per_item_s"], 246)
+        self.assertEqual(summary["handling_minutes_reduction"], 15.3)
+        self.assertTrue(summary["verdict_met"])
+        self.assertEqual(summary["recommended_policy"], BATCH)
+        # The summary is what `replay.py --json` prints.
+        out = run("replay.py", "--json")
+        self.assertEqual((out.returncode, json.loads(out.stdout)), (0, summary))
+
+    def test_rollback_restores_per_item_with_the_same_metrics_as_the_original_policy(self):
+        check = replay.rollback_check()
+        self.assertTrue(check["ok"], check)
+        self.assertEqual(check["policy_before"], PER_ITEM)
+        self.assertEqual(check["policy_batched"], BATCH)
+        self.assertEqual(check["policy_after_rollback"], PER_ITEM)
+        self.assertEqual(check["before"], check["after_rollback"])
+        self.assertTrue(check["matches_original_policy"])
+        self.assertTrue(check["matches_replay"])
+        # Same streams, same human model: per_item totals are the replay's per_item totals.
+        table = self.result["streams"]
+        self.assertEqual(check["before"], replay.table_totals(table, PER_ITEM))
+        self.assertEqual(check["batched"], replay.table_totals(table, BATCH))
+        self.assertEqual((check["before"]["interruptions"], check["batched"]["interruptions"],
+                          check["after_rollback"]["interruptions"]), (555, 303, 555))
+        self.assertEqual((check["before"]["missed_deadlines"], check["batched"]["missed_deadlines"],
+                          check["after_rollback"]["missed_deadlines"]), (0, 0, 0))
+        self.assertEqual(check["held_under_batch"], 0)
+        self.assertEqual(check["released_after_rollback"], ["item", "item"])
+        self.assertTrue(check["missing_switch_stays_original"])
+        out = run("replay.py", "--rollback")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout), check)
 
 
 class IdvTest(Scratch):

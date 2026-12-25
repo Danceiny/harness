@@ -185,11 +185,13 @@ after = ""                   # "@ada": wait until that engineer's human vouches 
 max_iterations = 6
 time_limit = "2h"
 
-# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
-# [tools.vpn-up]
-# run = "sudo wg-quick up office"
-# about = "Bring the office VPN up"
-# scenario = "infra"           # 0.5: maps to auth.policy scenario
+# --- operations: yours, and where the organization's are ----------------------------------------
+[org]
+tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+
+[tools.vpn-up]
+run = "sudo wg-quick up office"
+about = "Bring the office VPN up"
 ```
 
 层级是 token 效率的杠杆。一个层级可以是任何 Agent CLI 加任何模型：让 `flash` 指向本地模型、更便宜的厂商，或完全不同的 Agent 工具。`harness route` 显示当前生效的映射，`harness doctor` 在某个层级的 runner 不在 `PATH` 上时给出警告。
@@ -231,6 +233,7 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+level = "integration"        # and a passing `[[dod.item]]` at this test level or above: unit, integration, api, e2e
 
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
@@ -251,6 +254,7 @@ megabytes = 5
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
+level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
@@ -271,10 +275,30 @@ run = "make hil"
 on = { hw = "B" }                                     # 这次运行必须测的是什么
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # 每个值怎么读出来：不能只是声明
 
+# 没人提也会到期的事：`harness upkeep` 会列出来，但从不执行（见 docs/fundamentals.zh-CN.md）。
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                # days or weeks; due when no passing run of `check` is on record within it
+check = "scripts/restore-rehearsal.sh"
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"         # in place of `every` and `check`
+before = "30d"               # due this long before the date (the default)
+who = "the platform team"    # optional, with either form: whom to ask
+
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
 run = "make deploy-staging"
 about = "Deploy the current commit to staging"
+kind = "release"             # logs | monitoring | release | rollback
+args = "[SERVICE=<name>]"    # what it takes, in words
+dry_run = "make deploy-staging DRY_RUN=1"   # `harness x --dry-run deploy-staging`: changes nothing, asks nothing
+rollback = "undo-staging"    # the operation that undoes it; a release without one is listed with a warning
+
+[tools.undo-staging]
+run = "make undo-staging"
+kind = "rollback"
 
 [tools.prod-migrate]
 run = "make migrate-prod"
@@ -340,6 +364,10 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[tools]` 是团队为运维操作拿到一个可发现入口的方式——部署、迁移、日志查询、测试账号——而不是一页 shell 片段 wiki。每次运行都记录为证据，不可撤销的操作照常走授权。
 
+同样的表可以写在三个文件里：组织的（由 `engineer.toml` 的 `[org] tools` 指明）、工程师的、项目的。执行什么，以最近的文件为准，项目优先。`scenario` 则累加：近的文件只能多要求，不能少要求。`harness tools` 显示条目来自哪里、遮住了谁。
+
+`scenario` 不只约束 `harness x`，也约束命令本身：Agent 自己输入 `make migrate-prod`，会遇到同样的询问。与 `dry_run` 完全一致的命令直接放行。命令按声明的开头识别，选项换了顺序就认不出，只剩内置规则检查。一个 `run` 里写了几条命令时，直接输入也认不出，`harness tools` 会指出，应改成脚本。从 `project.toml` 去掉 `scenario` 会先问你。组织的文件在它自己的仓库里改：Agent 不能改正在使用的这一份；这一份读不了时，沿用上次读到的内容。
+
 `[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意即成为长期授权。shell 写入的内容在 Agent 尝试停止时判定：在每一行这样的内容被已批准的 `harness auth request owner-decision "<file>: <the line>" --scope core-path` 覆盖，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）覆盖之前，任务无法关闭。什么都没声明的仓库什么都不会被问。
 
 改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
@@ -351,11 +379,11 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[priority] ladder` 是项目给任务 `severity` 用的优先级阶梯，最高级在前。默认是 `["incident", "exposure", "gate", "hygiene"]`；项目也可以列出自己的等级（小写单词、不重复、至少一个）。`--severity` 必须是阶梯上的等级，并且除阶梯最后一级（默认 `hygiene`）之外，每一级都需要 `--severity-evidence "<事实>"`。`harness doctor` 打印当前生效的阶梯，会话简报打印阶梯与门禁冲突规则，`harness board` 先按等级排序。→ [优先级阶梯与 severity](concepts.zh-CN.md#任务)
 
-`[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
+`[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。`[risk.high]` 还可以写 `level`，与 `run` 并用或代替它：要有一个不低于该测试级别、`when` 匹配这次改动的 `[[dod.item]]` 通过。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线或归属区域、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或 `[[upkeep]]` 项、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 

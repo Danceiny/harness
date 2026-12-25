@@ -69,6 +69,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `tasks` | Task records, states, priority, the Definition of Done and its evaluation |
 | `order` | The board's order: harm, the human's own order, priority, and what moved |
 | `audit` | What ran without a question, written down for the projects that ask |
+| `catalogue` | The operations of the three files as one list, and the tripwires they declare |
 | `secrets` | Credentials by name: reading them, how long a yes holds, taking them out of the output |
 | `risk` | The least a change is checked by, from its risk |
 | `clock` | Time modes, wait budgets, presence |
@@ -81,7 +82,9 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
+| `review` | The facts of somebody else's change on one page, from git and the record; runs nothing, signs nothing |
 | `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
+| `estimate` | The first date each finished task was given against when it closed, for the engineer alone |
 | `timeline`, `hypotheses` | Merges commits, runs, events and imported files on one clock; the ledger of possible causes, and the check on a stated root cause |
 | `brief` | The session brief and the per-message line |
 | `snapshot` | The versioned, read-only JSON a panel or an app reads |

@@ -320,6 +320,12 @@ says so.
 may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
 any other weakening of the [contract](#the-project-contract).
 
+### Operations that say so themselves
+
+A `[tools.<name>]` entry with a `scenario` is a tripwire of its own: the approval comes from the declaration, not from a
+guess at the command text. It holds for `harness x <name>` and for the same command typed directly. The requirements of
+the organization, the engineer and the project add up ([configuration](configuration.md#projecttoml)).
+
 ### Credentials by name
 
 A command sometimes needs a credential. The agent names it, and harness hands the value to that one command. The
@@ -432,6 +438,8 @@ All the rules a line trips count — yours, the project's and the built-ins. An 
 takes one away, except a red line, and only you can write one: a repository adds tripwires in `.harness/project.toml` under
 `[[auth.rule]]`, and project rules can only ask or deny.
 
+Ready-made rule packs for SaaS, China cloud, customer on-site and hardware work — with ask and allow samples, a repository recommendation in `init`/`doctor`, and red lines for irreversible hardware actions — are in [Scenario rule packs](auth-packs.md): `harness auth packs list`, `harness auth packs show <name>` and `harness auth packs apply <name>` (nothing is enabled by itself).
+
 `harness auth check -- <command>` shows how a command would be classified without filing anything — pass the
 command line as one quoted argument to test `&&`, pipes and redirections. `harness doctor` fails when the
 policy file does not load or contains something it had to ignore.
@@ -443,7 +451,7 @@ switches off, its own tripwires, the approvals its operations need — is in `.h
 remembers the contract it accepted for each checkout, and compares:
 
 - **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
-- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check or a tripwire, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
+- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check, a tripwire or an `[[upkeep]]` item, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
   — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
   dispute keeps the task from closing.
 - `harness init --accept`, run by you, takes the file as it stands.

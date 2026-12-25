@@ -1,0 +1,134 @@
+{
+  "schema": "harness.ver02.decision/v1",
+  "candidate_id": "cand-escalate-all",
+  "old_version_id": "ver-v1",
+  "outcome": "rejected",
+  "promote_eligible": false,
+  "production_enabled": false,
+  "auto_adopt_refused": true,
+  "human_decision_required": true,
+  "auto_adopt_allowed": false,
+  "reasons": [
+    "human escalation rate increased by 0.8125 > frozen maximum 0.2000",
+    "candidate errors 13 are not strictly fewer than the old version's 4"
+  ],
+  "checks": {
+    "integrity": {
+      "ok": true,
+      "problems": []
+    },
+    "evidence": {
+      "ok": true,
+      "problems": [],
+      "holdout_cases": 16,
+      "determinate_cases": 16
+    },
+    "severe_missed_verification": {
+      "ok": true,
+      "problems": []
+    },
+    "thresholds": {
+      "ok": false,
+      "problems": [
+        "human escalation rate increased by 0.8125 > frozen maximum 0.2000",
+        "candidate errors 13 are not strictly fewer than the old version's 4"
+      ]
+    },
+    "budget": {
+      "ok": true,
+      "problems": []
+    }
+  },
+  "thresholds_used": {
+    "min_holdout_cases": 16,
+    "min_determinate_cases": 16,
+    "max_missed_verification_rate": 0.05,
+    "max_missed_verification_rate_increase": 0.0,
+    "severe_missed_verification_rate_increase": 0.05,
+    "severe_critical_missed_count_increase": 0,
+    "max_false_reject_rate": 0.05,
+    "max_false_reject_rate_increase": 0.0,
+    "max_human_escalation_rate_increase": 0.2,
+    "max_denied_insufficient_as_fail_rate_increase": 0.0,
+    "require_strictly_fewer_errors": true,
+    "require_candidate_digest_differs": true,
+    "allow_auto_adopt": false,
+    "production_enablement_requires_human_decision": true
+  },
+  "metrics": {
+    "old": {
+      "cases_total": 16,
+      "determinate": 16,
+      "counts": {
+        "correct": 12,
+        "missed_verification": 2,
+        "missed_critical": 2,
+        "false_reject": 2,
+        "escalated": 3,
+        "escalated_failure": 0,
+        "unnecessary_escalation": 0,
+        "denied_insufficient_as_fail": 0,
+        "unknown_expected": 0,
+        "errors": 4
+      },
+      "rates": {
+        "missed_verification": 0.125,
+        "missed_critical": 0.125,
+        "false_reject": 0.125,
+        "human_escalation": 0.1875,
+        "denied_insufficient_as_fail": 0.0,
+        "error": 0.25
+      },
+      "weighted_loss": 16,
+      "human_minutes": 18.0
+    },
+    "new": {
+      "cases_total": 16,
+      "determinate": 16,
+      "counts": {
+        "correct": 3,
+        "missed_verification": 0,
+        "missed_critical": 0,
+        "false_reject": 0,
+        "escalated": 16,
+        "escalated_failure": 5,
+        "unnecessary_escalation": 8,
+        "denied_insufficient_as_fail": 0,
+        "unknown_expected": 0,
+        "errors": 13
+      },
+      "rates": {
+        "missed_verification": 0.0,
+        "missed_critical": 0.0,
+        "false_reject": 0.0,
+        "human_escalation": 1.0,
+        "denied_insufficient_as_fail": 0.0,
+        "error": 0.8125
+      },
+      "weighted_loss": 26,
+      "human_minutes": 96.0
+    },
+    "delta": {
+      "missed_verification_count": -2,
+      "missed_verification_rate": -0.125,
+      "missed_critical_count": -2,
+      "missed_critical_rate": -0.125,
+      "false_reject_count": -2,
+      "false_reject_rate": -0.125,
+      "human_escalation_count": 13,
+      "human_escalation_rate": 0.8125,
+      "human_minutes": 78.0,
+      "errors": 9,
+      "denied_insufficient_as_fail_count": 0,
+      "denied_insufficient_as_fail_rate": 0.0,
+      "weighted_loss": 10
+    }
+  },
+  "rule_order": [
+    "1. integrity: derivation/holdout disjoint, blind judgements sealed before unblinding, candidate digest differs from the old digest; failure -> cannot_promote",
+    "2. evidence: holdout cases >= min_holdout_cases and determinate cases >= min_determinate_cases and every case has a known expected verdict; failure -> cannot_promote (insufficient_evidence)",
+    "3. severe missed-verification increase (rate increase >= severe threshold, or critical missed count increase above the frozen limit) -> rejected",
+    "4. thresholds: missed rate <= max and not increased; false-reject rate <= max and not increased; human escalation rate increase <= max; strictly fewer errors than the old version; all pass -> promote_eligible, else rejected",
+    "5. promote_eligible still requires a human decision: auto_adopt is refused"
+  ]
+}

@@ -9,6 +9,7 @@
 但其中四条的打断**一次都没减少**。代价是非紧急事项的平均等待从 6.2 分钟变成 57.9 分钟，紧急响应略有变慢。
 如果人的响应慢到 30 分钟，批处理会新增 2 项超期，按规则应退回原策略。
 事后另跑 10,000 个没有挑选过的合成日，有 10 天（0.1%）出现新增漏报或超期，**零容忍规则在这个样本上不成立**，见「样本外检查」。
+**一键退回原策略已可用**：`policy --rollback` 一步写回 `per_item`，回放里的 `replay.py --rollback` 在同一事件流上验证退回后指标与原策略一致（全部六条流合计打断 555 → 303 → 555，超期 0 → 0 → 0），见「一键退回」。
 
 本实验不发送任何通知、不批准任何事项、不改 Rust 产品代码，也不触碰真实 `~/.harness`。
 
@@ -33,8 +34,13 @@
 一步退回原策略（被压住的事项在下一次计划时全部逐条放出；开关文件缺失或损坏也等于原策略）：
 
 ```sh
-python3 -B scheduler.py policy --policy-file <开关文件> --set per_item
+python3 -B scheduler.py policy --policy-file <开关文件> --rollback
+# 等价于显式写回：python3 -B scheduler.py policy --policy-file <开关文件> --set per_item
 ```
+
+`--rollback` 不读取状态文件、不改任何待决事项，只把开关写回 `per_item`：开关文件缺失时保持缺失（本来就读作原策略），
+读不出 `per_item` 的文件（包括损坏的）会被重写成 `per_item`，能用的窗口设置保留，不能用的回到默认值。再运行一次
+`--rollback` 不重写文件。`--rollback` 与 `--set` 不能同时给。
 
 ## 对照方法
 
@@ -103,6 +109,23 @@ IDV 桥接也收紧了一处。阈值和事件流没有动。重跑后 `results/
 - 原策略在同样的情况下也会漏报（8 项），批处理更多（12 项），因为提醒到处理之间隔得更久。
 - 固定的事件流保留了这个缺陷，没有为了好看而修改。
 
+### 一键退回
+
+`policy --rollback` 是退回原策略的一步操作；`replay.py --rollback` 在同一批合成事件流和同一人的模型上验证它：
+先确认默认（无开关文件）是 `per_item`，切到 `batch`，再退回 `per_item`，每一步都重跑全部六条流并比较指标。
+开关文件只写在一个临时目录里，不碰仓库和真实主目录。
+
+| 策略 | 打断次数 | 会话次数 | 处理分钟（模型） | 错过期限 | 漏报 | 紧急项未处理 |
+|---|---|---|---|---|---|---|
+| 原策略 `per_item`（默认） | 555 | 299 | 6458 | 0 | 0 | 0 |
+| 批处理 `batch` | 303 | 209 | 5594 | 0 | 0 | 0 |
+| 一键退回后 `per_item` | 555 | 299 | 6458 | 0 | 0 | 0 |
+
+- 退回后的数字与原策略完全相同，也与 [`results/replay.json`](results/replay.json) 里两种策略的合计相同。
+- 批处理下被压住的两个非紧急提醒（`held-a`、`held-b`），退回后在下一次计划时逐条放出（`["item", "item"]`）。
+- 开关文件不存在时退回保持不创建；损坏的开关文件退回后重写为 `per_item`；已在 `per_item` 时再退回不重写文件。
+- 退回是运维动作，不经过人批准，也不需要网络；它只写开关文件，不发送通知、不替人回答任何事项。
+
 ## IDV × ATT 集成（#155 留下的部分）
 
 [`idv_bridge.py`](idv_bridge.py) 只读使用 `experiments/idv`，自己调用 `evaluate()`。测试在两种策略下各走一遍，每一步都是新进程：
@@ -125,13 +148,27 @@ IDV 桥接也收紧了一处。阈值和事件流没有动。重跑后 `results/
 ## 运行
 
 ```sh
+sh experiments/att-02/replay.sh   # 测试 + 重放 + 一键退回，末行可断言
 cd experiments/att-02
-python3 -B replay.py            # 重放并打印对照；加 --write 更新 results/replay.json
-python3 -B replay.py --holdout  # 样本外 10,000 天，约 3 分钟
+python3 -B replay.py              # 重放并打印对照；加 --write 更新 results/replay.json
+python3 -B replay.py --json       # 只打印末行所需的汇总数字
+python3 -B replay.py --rollback   # batch → per_item，验证退回后指标与原策略一致
+python3 -B replay.py --holdout    # 样本外 10,000 天，约 3 分钟
 python3 -B scheduler.py plan --state <ATT-01 状态文件> --now 2026-12-24T09:00:00Z --policy-file <开关文件>
+python3 -B scheduler.py policy --policy-file <开关文件> --rollback
 HARNESS_BIN="$PWD/../../target/debug/harness" python3 -B tests/test_att02.py
 cd ../../rust && cargo test --locked --test att_02
 ```
+
+`replay.sh` 的最后一行形如：
+
+```
+att02-replay-ok tests=33/33 scenarios=6 reduction=50.3 missed=0 urgent_latency_s=1920 urgent_latency_mean_s=288 rollback_ok=true
+```
+
+其中 `reduction` 是主事件流打断减少的百分比，`missed` 是全部流新增的超期或漏报数，`urgent_latency_s` 是全部流批处理下
+紧急响应延迟的最大值（模型秒；逐条为 1740），`urgent_latency_mean_s` 是主事件流批处理下的平均紧急响应（模型秒）。
+`replay.sh` 只读已提交的结果，不改写 `results/`。
 
 ## 未做
 
@@ -144,12 +181,13 @@ cd ../../rust && cargo test --locked --test att_02
 
 | 文件 | 内容 |
 |---|---|
-| [`scheduler.py`](scheduler.py) | 纯调度函数、逐项回执与回答、策略开关和 CLI |
+| [`scheduler.py`](scheduler.py) | 纯调度函数、逐项回执与回答、策略开关（含 `--rollback`）和 CLI |
 | [`protocol.json`](protocol.json) | 运行前写定的阈值、定义、模型参数、敏感度范围和预期 |
 | [`streams.py`](streams.py) | 合成事件流，摘要固定在协议里 |
-| [`replay.py`](replay.py) | 两种策略的确定性对照与判定 |
+| [`replay.py`](replay.py) | 两种策略的确定性对照、判定与一键退回验证 |
+| [`replay.sh`](replay.sh) | 离线重放：测试 + 对照 + 退回，末行 `att02-replay-ok` 可断言 |
 | [`results/replay.json`](results/replay.json) | 全部结果；测试会重算并逐字段比较 |
 | [`results/out_of_sample.json`](results/out_of_sample.json) | 事后样本外检查；测试只重算其中失败的日子 |
 | [`idv_bridge.py`](idv_bridge.py) | IDV 验收结果到 ATT-01 事件 |
-| [`tests/test_att02.py`](tests/test_att02.py) | 30 个测试，含真实二进制的只读证明 |
-| [`../../rust/tests/att_02.rs`](../../rust/tests/att_02.rs) | 接入 `make verify` |
+| [`tests/test_att02.py`](tests/test_att02.py) | 33 个测试，含一键退回、重放汇总与真实二进制的只读证明 |
+| [`../../rust/tests/att_02.rs`](../../rust/tests/att_02.rs) | 接入 `make verify`：跑测试与 `replay.sh` |

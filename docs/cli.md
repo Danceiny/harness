@@ -36,7 +36,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists; `--force` (*human*) rewrites the identity |
 | `harness engineer record` | What each engineer on this machine has done, by area and layer, from closed tasks; `--area` and `--layer` ask who has done such work → [closure record](record.md#who-has-done-such-work-before) |
 | `harness engineer as` | What this engineer works as; choosing is *human* (an agent adds `--from M-n`) → [engineering basics](fundamentals.md#what-you-work-as) |
-| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
+| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`, with the test levels it finds drafted as comments and the missing ones named. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
 | `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired |
 | `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Reports Claude Code `disableAllHooks: true` when that key is readable. Exit 1 on a failure |
 | `harness whoami` | Who this engineer is |
@@ -119,6 +119,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness evidence list` | Recent runs (`--json`) |
 | `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
+| `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
+| `harness review` | Somebody else's change on one page: `harness review <branch>`, `<base>..<tip>`, or `-t <task>`. Shows what weighs more, tests changed or lost, what the author says, what is not known, and the questions that follow. Runs and checks out nothing → [reading a change](fundamentals.md#reading-somebody-elses-change) |
 | `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
 | `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
 | `harness hypothesis refute` | Refute it, `--by` a run or a record |
@@ -126,8 +128,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
-| `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
-| `harness x` | Run a registered operation: authorized, recorded |
+| `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
+| `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 
@@ -211,6 +213,8 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |
+| `harness estimate` | For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date; `--days`, default 90 → [engineering basics](fundamentals.md#dates-that-hold) |
+| `harness takeover` | Take on a system, a directory or a file: how it runs, where to read, what is on record, whom to ask, and what could not be found; `--days` sets how far back changes are counted (default 365) → [engineering basics](fundamentals.md#taking-on-a-system) |
 | `harness record` | The engineer's closure record, read-only: per project, the current period against the previous equal-length one (`--period`, default `7d`) — closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and decisions, kept-check hits, authorization usage; not comparable under 3 closed tasks; per model across a model change; `--project`, `--json` → [closure record](record.md) |
 | `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
@@ -275,7 +279,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
 | `harness rsi compare` | Run two harness binaries on the same task in isolation; itemized JSON diff, A/A noise, 待复验 for unstable results, never adopted |
 | `harness rsi reverify` | Independent reverification of a source candidate on a verifier-side frozen holdout fold |
-| `harness comments scan` | List restating comments in a file (Comment Sicko) |
+| `harness comments scan` | List comments that only repeat the line below, in a file. `--changed`: only those the task in hand added, in every file |
 | `harness comments apply` | Delete whole-line restatements from a file |
 | `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |
 | `harness formal check` | Run `tlc` against a formal skeleton when present |

@@ -9,7 +9,6 @@
 //! `playbook`, `template`, `loopx *`) are ported too, each in the file named after it: a thin
 //! bridge to the tool that does the work, not a second implementation of it.
 
-use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command as ChildCommand;
@@ -17,7 +16,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::asks;
 use crate::audit;
@@ -28,8 +27,8 @@ use crate::commands::{
     maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK,
 };
 use crate::economics;
-use crate::config::{self, Approval, Tool};
-use crate::contract;
+use crate::catalogue;
+use crate::config::{self, Approval};
 use crate::evidence::{self, CommandSpec};
 use crate::rsi;
 use crate::hooks;
@@ -102,84 +101,6 @@ fn word_character() -> &'static Regex {
 /// The task a command is about: `--task`, or the task in hand.
 fn task_ref(args: &Args) -> Result<Task> {
     tasks::resolve(args.given("task").unwrap_or_default())
-}
-
-/// The engineer-level `[tools.*]` tables. The typed `EngineerConfig` does not model them, so the
-/// file is read again here; a broken file fails exactly as `config::load_engineer` would.
-fn engineer_tools() -> Result<Map<String, Value>> {
-    let path = paths::engineer_config();
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(Map::new()); // no engineer yet: no engineer-level tools
-    };
-    let raw = config::parse_toml(&path, &text)?;
-    Ok(raw
-        .get("tools")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default())
-}
-
-fn tool_value(tool: &Tool) -> Value {
-    let mut object = Map::new();
-    for (key, value) in [
-        ("run", &tool.run),
-        ("about", &tool.about),
-        ("scenario", &tool.scenario),
-        ("scope", &tool.scope),
-    ] {
-        if !value.is_empty() {
-            object.insert(key.to_string(), json!(value));
-        }
-    }
-    for (key, value) in &tool.rest {
-        object.insert(key.clone(), value.clone());
-    }
-    Value::Object(object)
-}
-
-/// One operation as `harness x` runs it.
-struct Operation {
-    /// The entry in force: the repository's where it has one, else the engineer's.
-    spec: Value,
-    /// Everything that either file asks for. The human answers each.
-    requires: Vec<Approval>,
-}
-
-/// The operations this engineer may run: engineer.toml first, the repository's `run` and `about` in
-/// place of it. What needs the human's yes adds up instead: a repository file is written by agents, so
-/// it may add a requirement to an operation of the same name and never lift one. Nor can it drop its own
-/// before the human agrees: those are read from the contract in force.
-fn tools_of(project: Option<&Project>) -> Result<BTreeMap<String, Operation>> {
-    let mut found: BTreeMap<String, Operation> = BTreeMap::new();
-    let mut needed: Vec<(String, Approval)> = Vec::new();
-    let mut entries: Vec<(String, Value)> = Vec::new();
-    for (name, spec) in engineer_tools()? {
-        let asked = Approval::new(&name, &text_of(&spec, "scenario"), &text_of(&spec, "scope"));
-        needed.extend(asked.map(|approval| (name.clone(), approval)));
-        entries.push((name, spec));
-    }
-    if let Some(project) = project {
-        for (name, tool) in &project.config()?.tools {
-            entries.push((name.clone(), tool_value(tool)));
-        }
-        for (name, approvals) in contract::operation_approvals(project) {
-            needed.extend(approvals.into_iter().map(|approval| (name.clone(), approval)));
-        }
-    }
-    for (name, spec) in entries {
-        if !text_of(&spec, "run").is_empty() {
-            let requires = Vec::new();
-            found.insert(name, Operation { spec, requires });
-        }
-    }
-    for (name, approval) in needed {
-        if let Some(operation) = found.get_mut(&name) {
-            if !operation.requires.contains(&approval) {
-                operation.requires.push(approval);
-            }
-        }
-    }
-    Ok(found)
 }
 
 fn source_root() -> PathBuf {
@@ -1172,6 +1093,64 @@ fn shlex_split(text: &str) -> Vec<String> {
     words
 }
 
+/// `harness auth packs list|show|apply`: scenario rule packs (issue #233). Listing and showing
+/// write nothing; applying is the human's decision and only tightens `.harness/project.toml`.
+pub fn cmd_auth_packs(args: &Args) -> Result<i32> {
+    let action = args.positionals.first().cloned().unwrap_or_else(|| "list".to_string());
+    match action.as_str() {
+        "list" | "" => {
+            let project = maybe_project();
+            let root = project.as_ref().map(|project| project.root.clone());
+            let suggestions = root.as_deref().map(crate::packs::recommend).unwrap_or_default();
+            say("Rule packs (readable TOML of [[auth.rule]]; nothing is enabled until you run `harness auth packs apply <name>` yourself in your own terminal):");
+            for pack in crate::packs::all() {
+                let red = pack.rules.iter().filter(|rule| rule.level == auth::RED).count();
+                say(&format!(
+                    "  {:<9} {} rule(s), {} red line(s) — {}",
+                    pack.name,
+                    pack.rules.len(),
+                    red,
+                    pack.title
+                ));
+                if let Some(found) = suggestions.iter().find(|found| found.pack == pack.name) {
+                    say(&format!("            {}", found.line()));
+                }
+            }
+            say("");
+            say("  `harness auth packs show <name>` prints the rules; `harness auth packs apply <name>` adds them (human only).");
+            Ok(EXIT_OK)
+        }
+        "show" => {
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let Some(text) = crate::packs::render(&name) else {
+                bail!(
+                    "no rule pack named {} (have: {})",
+                    if name.is_empty() { "''" } else { name.as_str() },
+                    crate::packs::PACKS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+                );
+            };
+            say(&text.trim_end().to_string());
+            Ok(EXIT_OK)
+        }
+        "apply" => {
+            crate::commands::human("Adding rule pack rules to .harness/project.toml")?;
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let project = crate::commands::maybe_project().ok_or_else(|| {
+                crate::util::HarnessError::new(
+                    "not inside an adopted repository: cd into one and run `harness init` first",
+                )
+            })?;
+            let (added, message) = crate::packs::apply(&project, &name)?;
+            say(&message);
+            if !added.is_empty() {
+                say("Next: review .harness/project.toml and commit it; `harness auth check -- <command>` shows what now asks.");
+            }
+            Ok(EXIT_OK)
+        }
+        other => bail!("unknown action '{other}' (use list, show <name> or apply <name>)"),
+    }
+}
+
 pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
     let mut code = 0;
     if args.flag("edit") {
@@ -1635,9 +1614,27 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
 
 // --- the organization's operations ----------------------------------------------------------------
 
-pub fn cmd_tools(_args: &Args) -> Result<i32> {
+pub fn cmd_tools(args: &Args) -> Result<i32> {
     let project = maybe_project();
-    let found = tools_of(project.as_ref())?;
+    let (found, problems) = catalogue::entries(project.as_ref())?;
+    if args.flag("json") {
+        let list: Vec<Value> = found
+            .values()
+            .map(|entry| {
+                let tool = &entry.tool;
+                json!({
+                    "name": entry.name, "about": tool.about, "kind": tool.kind, "run": tool.run, "args": tool.args,
+                    "needs": entry.scenarios(), "dry_run": tool.dry_run, "rollback": tool.rollback,
+                    "source": entry.source, "hides": entry.hides, "warnings": entry.warnings,
+                })
+            })
+            .collect();
+        say(&util::json_text(&json!({"operations": list, "problems": problems}))?);
+        return Ok(EXIT_OK);
+    }
+    for problem in &problems {
+        say(&format!("! {problem}"));
+    }
     if found.is_empty() {
         say("No operations registered. Add them to .harness/project.toml (or engineer.toml):");
         say("  [tools.deploy-staging]");
@@ -1645,44 +1642,35 @@ pub fn cmd_tools(_args: &Args) -> Result<i32> {
         say("  about = \"Deploy the current commit to staging\"");
         return Ok(EXIT_OK);
     }
-    let width = found
-        .keys()
-        .map(|name| name.chars().count())
-        .max()
-        .unwrap_or(0);
-    for (name, Operation { spec, requires }) in &found {
-        let mut scenarios: Vec<&str> = Vec::new();
-        for Approval { scenario, .. } in requires {
-            if !scenarios.contains(&scenario.as_str()) {
-                scenarios.push(scenario);
-            }
+    let width = found.keys().map(|name| name.chars().count()).max().unwrap_or(0);
+    for (name, entry) in &found {
+        let tool = &entry.tool;
+        let about = if tool.about.is_empty() { &tool.run } else { &tool.about };
+        let mut notes = String::new();
+        if !tool.kind.is_empty() {
+            notes.push_str(&format!(" [{}]", tool.kind));
         }
-        let gate = if scenarios.is_empty() {
-            String::new()
-        } else {
-            format!(" [needs approval: {}]", scenarios.join(", "))
-        };
-        let about = {
-            let given = text_of(spec, "about");
-            if given.is_empty() {
-                text_of(spec, "run")
-            } else {
-                given
-            }
-        };
-        say(&format!(
-            "{:<width$}  {}{}",
-            name,
-            about,
-            gate,
-            width = width
-        ));
-        say(&format!(
-            "{:<width$}  $ {}",
-            "",
-            text_of(spec, "run"),
-            width = width
-        ));
+        if !entry.needs.is_empty() {
+            notes.push_str(&format!(" [needs approval: {}]", entry.scenarios().join(", ")));
+        }
+        if entry.source != catalogue::PROJECT {
+            notes.push_str(&format!(" [{}]", entry.source));
+        }
+        if !entry.hides.is_empty() {
+            notes.push_str(&format!(" [instead of the {}'s]", entry.hides.join("'s and the ")));
+        }
+        say(&format!("{name:<width$}  {about}{notes}"));
+        let args = if tool.args.is_empty() { String::new() } else { format!(" {}", tool.args) };
+        say(&format!("{:<width$}  $ {}{args}", "", tool.run));
+        if !tool.dry_run.is_empty() {
+            say(&format!("{:<width$}  rehearse: harness x --dry-run {name}", ""));
+        }
+        if !tool.rollback.is_empty() {
+            say(&format!("{:<width$}  undo: harness x {}", "", tool.rollback));
+        }
+        for warning in &entry.warnings {
+            say(&format!("{:<width$}  ! {warning}", ""));
+        }
     }
     say("");
     say("Run one with `harness x <name> [args]`: it is authorized, recorded as evidence, and returns its exit code.");
@@ -1788,46 +1776,62 @@ fn ask_for_operation(
 
 pub fn cmd_x(args: &Args) -> Result<i32> {
     let project = project()?;
-    let found = tools_of(Some(&project))?;
+    let (found, _) = catalogue::entries(Some(&project))?;
     let name = args.first("");
-    let Some(Operation { spec, requires }) = found.get(&name) else {
+    let Some(entry) = found.get(&name) else {
         bail!("no operation named {} (see `harness tools`)", repr(&name));
     };
+    let tool = &entry.tool;
+    let rehearsal = args.flag("dry-run");
+    if rehearsal && tool.dry_run.trim().is_empty() {
+        bail!("{name} declares no `dry_run`, so it cannot be rehearsed. Nothing ran");
+    }
     let mut extra = remainder(args, "args");
     if extra.first().map(String::as_str) == Some("--") {
         extra.remove(0);
     }
-    let mut command = text_of(spec, "run");
+    let mut command = if rehearsal { tool.dry_run.clone() } else { tool.run.clone() };
     for part in &extra {
         command.push(' ');
         command.push_str(&shell::quote(part));
     }
     let focus = tasks::get_focus_in(&project.root);
-    if !requires.is_empty() {
-        let about = {
-            let given = text_of(spec, "about");
-            if given.is_empty() {
-                command.clone()
-            } else {
-                given
-            }
+    let root = project.root.to_string_lossy();
+    let input = json!({"command": command});
+    // Run by its name, an operation asks for what it declares below; its tripwires are for the command typed directly.
+    // Its rehearsal is let through by those tripwires, or asks like any command.
+    let at_the_gate = if rehearsal { format!("rehearse:{name}") } else { catalogue::called(&name) };
+    let seen = auth::inspect(Some(&project), &at_the_gate, &command, "", Some(&input), &root, None);
+    if seen.action == auth::DENY || rehearsal || entry.needs.is_empty() {
+        let decision = auth::gate(
+            Some(&project), &at_the_gate, &command, "", &session(), &focus, "", false, Some(&input), &root, None, Some(seen),
+        )?;
+        if decision.action == auth::DENY {
+            say(&format!("Not run: {}", decision.reason));
+            return Ok(auth::EXIT_DENY);
+        }
+        if decision.action == auth::ASK {
+            approval_help(&decision.request);
+            return Ok(auth::EXIT_ASK);
+        }
+    } else {
+        let what = util::one_line(if tool.about.is_empty() { &command } else { &tool.about }, 200);
+        let mut requires: Vec<(Approval, String)> =
+            entry.needs.iter().map(|need| (need.clone(), format!("tool:{name}"))).collect();
+        // A milder declaration does not hide what the command is known to do.
+        let policy = auth::load_policy(Some(&project), false);
+        let told = |need: &Approval| {
+            need.scenario == seen.scenario && policy.level_of(&need.scenario, "", &need.scope) == seen.level
         };
-        let what = util::one_line(&about, 200);
-        let rule = format!("tool:{}", name);
+        if seen.action == auth::ASK && !entry.needs.iter().any(told) {
+            requires.push((Approval { scenario: seen.scenario, scope: seen.scope }, seen.rule));
+        }
         if requires.len() > 1 && !asks_at_the_keyboard() {
             // All the questions at once, and no yes spent until every one of them is there.
             let mut waiting = false;
-            for Approval { scenario, scope } in requires {
+            for (Approval { scenario, scope }, rule) in &requires {
                 let (request, status) = auth::file_unspent(
-                    Some(&project),
-                    scenario,
-                    scope,
-                    &what,
-                    &command,
-                    &rule,
-                    "declared",
-                    &focus,
-                    &session(),
+                    Some(&project), scenario, scope, &what, &command, rule, "declared", &focus, &session(),
                 )?;
                 if status == auth::PENDING || status == auth::NEEDS_PLAN {
                     approval_help(&request);
@@ -1838,45 +1842,17 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
                 return Ok(auth::EXIT_ASK);
             }
         }
-        for Approval { scenario, scope } in requires {
-            if let Some(code) =
-                ask_for_operation(&project, scenario, scope, &what, &command, &rule, &focus)?
-            {
+        for (Approval { scenario, scope }, rule) in &requires {
+            if let Some(code) = ask_for_operation(&project, scenario, scope, &what, &command, rule, &focus)? {
                 return Ok(code);
             }
         }
-    } else {
-        let decision = auth::gate(
-            Some(&project),
-            &format!("x:{}", name),
-            &command,
-            "",
-            &session(),
-            &focus,
-            "",
-            false,
-            None,
-            "",
-            None,
-            None,
-        )?;
-        if decision.action == auth::DENY {
-            say(&format!("Not run: {}", decision.reason));
-            return Ok(auth::EXIT_DENY);
-        }
-        if decision.action == auth::ASK {
-            approval_help(&decision.request);
-            return Ok(auth::EXIT_ASK);
-        }
     }
-    let timeout = serde_json::to_value(spec)
-        .ok()
-        .and_then(|value| value.get("timeout_minutes").and_then(Value::as_f64))
-        .map(|minutes| minutes * 60.0);
+    let timeout = tool.rest.get("timeout_minutes").and_then(Value::as_f64).map(|minutes| minutes * 60.0);
     let meta = evidence::run_recorded(
         &project,
         &CommandSpec::Shell(command),
-        &format!("x-{}", name),
+        &format!("{}-{name}", if rehearsal { "rehearse" } else { "x" }),
         &focus,
         timeout,
         &[],
@@ -2134,6 +2110,11 @@ pub fn cmd_growth(args: &Args) -> Result<i32> {
     } else {
         say(&format!("Written to {}, readable by you alone.", crate::growth::write(args.opt("out"), &page)?.display()));
     }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_estimate(args: &Args) -> Result<i32> {
+    say(&crate::estimate::page(args.number("days").map_or(crate::estimate::DAYS, |days| days as i64))?);
     Ok(EXIT_OK)
 }
 
@@ -3598,6 +3579,13 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
         say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
         return Ok(EXIT_OK);
     }
+    if args.flag("linters") {
+        let project = crate::paths::Project::new(&root);
+        let items = project.config().map(|config| config.dod.item.clone()).unwrap_or_default();
+        let commands: Vec<String> = std::iter::once(crate::tasks::gate_for(&root)?).chain(items.into_iter().map(|item| item.run)).collect();
+        say(&crate::linters::render(&root, &commands));
+        return Ok(EXIT_OK);
+    }
     if args.flag("boundaries") {
         let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
         say(&crate::boundaries::render(&root, &owners));
@@ -3639,6 +3627,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth channel" => cmd_auth_channel,
         "auth policy" => cmd_auth_policy,
         "auth check" => cmd_auth_check,
+        "auth packs" => cmd_auth_packs,
         "verify" => cmd_verify,
         "prove" => cmd_prove,
         "evidence list" => cmd_evidence_list,
@@ -3648,6 +3637,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "report" => cmd_report,
         "retro" => cmd_retro,
         "growth" => cmd_growth,
+        "estimate" => cmd_estimate,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
@@ -4078,7 +4068,7 @@ mod command_tests {
             config::forget();
             // Adopting the repository, the way `harness init --verify "test -f app.txt" --id demo` did.
             fs::create_dir_all(repo.join(".harness")).unwrap();
-            let contract = config::project_toml("demo", "Demo", "test -f app.txt", "");
+            let contract = config::project_toml("demo", "Demo", "test -f app.txt", "", "");
             fs::write(repo.join(".harness/project.toml"), contract).unwrap();
             testutil::git(&repo, &["git", "add", "-A"]);
             testutil::git(
@@ -4200,7 +4190,7 @@ mod command_tests {
             fs::create_dir_all(other.join(".harness")).unwrap();
             fs::write(
                 other.join(".harness/project.toml"),
-                config::project_toml("demo", "Demo", "test -f app.txt", ""),
+                config::project_toml("demo", "Demo", "test -f app.txt", "", ""),
             )
             .unwrap();
             testutil::git(&other, &["git", "add", "-A"]);

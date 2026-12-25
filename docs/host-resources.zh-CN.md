@@ -106,6 +106,14 @@ python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 
 
 Rust 集成测试在临时主目录中执行真实命令。Linux CI 通过 make verify 运行，耗时只记录，不作为易波动的通过标准。
 
+## 远程 Linux worker（[#106](https://github.com/Danceiny/harness/issues/106)）
+
+P3-1 目前是**设计与离线模拟器，还没有向真实主机路由**。模型在 [`experiments/host-106/`](../experiments/host-106/README.md)（合成的本地与 Linux worker 替身，不联网）；它镜像的纯策略函数在 `rust/src/remote_route.rs`，尚未接入任何命令或 I/O。
+
+只有证明通过后才启用路由。输入被分为 `public`、`private` 或 `secret`：`private` 永不离开；`secret` 只有对该确切路径和确切内容 SHA-256 单独授权才可离开，内容一变即再次拒绝；`public` 路径必须在显式允许清单内。传输清单只含路径、大小和 SHA-256，不含值。接收方用收到的字节重算清单摘要，不匹配即在执行前拒绝；发送方校验返回的输出摘要，并要求它等于本地运行的摘要。兼容的 worker 必须满足任务的 OS、架构和 toolchain，平台敏感任务只在平台与本地一致处运行。字节数、秒数和请求数都有会话上限：预检估算超限就不发送任何内容、留在本地；尝试后再按实际耗时检查一次。凡是路由被拒绝、失败、被篡改、输出不等价或估算不优于本地，任务都在本地 worker 执行，溯源记录 worker、输入摘要、输出摘要、拒绝原因和各阶段耗时；本地回退仍计入已经花掉的远程阶段。
+
+在合成 23 个用例中，6 个可路由任务的端到端路由耗时（含预检、传出、排队、远程计算、传回与校验）为 15.9 s，仅本地为 51.7 s（3.252×），全部 23 个输出摘要均等于仅本地运行的摘要。其余 17 个用例留在本地并带具名拒绝（`secret-local`、`data-boundary`、`platform-incompatible`、`cost-limit-bytes`、`cost-limit-time`、`cost-limit-requests`、`benefit-below-local`、`local-only`、`routing-not-proven`、`digest-mismatch-input`、`digest-mismatch-output`、`remote-failure`、`runtime-time-limit`、`non-equivalent-output`）。5 个注入的对抗性回退浪费 68.4 s，使包含全部用例的路由总耗时（869.9 s）高于仅本地总耗时（837.2 s）；这一成本如实报告、未隐藏。以上均未在真实远程主机或真实网络上运行。
+
 ## 首次本地测量
 
 在 14 核、48 GiB、arm64 Mac 上使用 Node 26.9.0，每个配置运行 8 个脚本代理、四轮交替对照。下表为直接运行 → 受控运行的中位数。CPU 汇总各 Node 进程的用户态和内核态时间，不含监督进程。RSS 先按批取各 Node 进程峰值的中位数，再跨轮取中位数。每一对输出均逐字节一致。

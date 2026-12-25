@@ -96,6 +96,10 @@ All notable changes to this project are recorded here. The format follows
 - **What one engineer knows reaches other machines.** `harness exchange join <repository>` joins a private git repository
   you share; then `--to @bob` passes a lesson, memory or playbook on to bob's machine, and `harness exchange sync` on
   each side hands over, updates, takes back and reports what came of it (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
+  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
+  `harness self vouch` lets the others have it, and taking it back tells them
+  (→ [updates](docs/updates.md#one-machine-first)).
 
 ### Changed
 

@@ -3261,6 +3261,28 @@ pub fn cmd_self(args: &Args) -> Result<i32> {
         }
         ("rollback", Some(install)) => {
             crate::update::rollback(install, &mut say)?;
+            // Whoever waits for this engineer should not go on to what was just taken off here.
+            if let Some(line) = crate::exchange::unvouch(Some(crate::VERSION))? {
+                say(&line);
+            }
+            Ok(EXIT_OK)
+        }
+        ("trial", _) => {
+            say(&crate::trial::page()?);
+            Ok(EXIT_OK)
+        }
+        ("vouch", _) if args.flag("withdraw") => {
+            match crate::exchange::unvouch(None)? {
+                Some(line) => say(&line),
+                None => bail!("you vouch for no release"),
+            }
+            Ok(EXIT_OK)
+        }
+        ("vouch", _) => {
+            let by = super::work::human_word(args)?;
+            for line in crate::trial::vouch(installed.as_ref().is_some_and(crate::update::Install::is_release), &by)? {
+                say(&line);
+            }
             Ok(EXIT_OK)
         }
         ("rollback", None) => {

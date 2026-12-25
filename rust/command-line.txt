@@ -184,7 +184,7 @@ secret check
 secret list	--json
 secret revoke	
 secret run	--commands --for --from --task --use -t
-self	--short
+self	--from --short --withdraw
 setup	--as --bio --focus --force --id --language --name --role
 sync	--no-push --task -t
 task	

@@ -275,7 +275,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness rsi seeds` | 验证回放种子目录与拆分；`--blind`、`--verify`、`--report`、`--json` |
 | `harness rsi compare` | 在隔离环境中用同一任务运行两个 harness 二进制；逐项 JSON diff、A/A 噪声、不稳定结果标为待复验、永不采用 |
 | `harness rsi reverify` | 在验证方一侧的冻结 holdout 折上独立复验源码候选 |
-| `harness comments scan` | 列出文件中的复述性注释（Comment Sicko） |
+| `harness comments scan` | 列出文件中只复述下一行代码的注释。`--changed`：只看手头任务在各文件里新增的 |
 | `harness comments apply` | 删除文件中整行的复述性注释 |
 | `harness formal init` | 在 `.harness/formal/<name>/` 下写 TLA+ 骨架 |
 | `harness formal check` | 存在时对形式化骨架运行 `tlc` |

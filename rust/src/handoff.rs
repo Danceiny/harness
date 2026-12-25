@@ -631,15 +631,89 @@ pub fn log_entries(text: &str) -> Vec<String> {
 
 // --- portability check -----------------------------------------------------------------
 
-/// Paths people typed for another machine: absolute, under a home, or a drive letter.
+/// Paths people typed for another machine: absolute, under a home, or a drive letter. Plain text
+/// stays a list of roots, because a route such as `/api/orders` is not a file; link targets are
+/// checked on their own.
 fn absolute_pattern() -> &'static FancyRegex {
     static PATTERN: OnceLock<FancyRegex> = OnceLock::new();
     PATTERN.get_or_init(|| {
         FancyRegex::new(
-            r#"(?<![\w./:-])(?:/(?:Users|home|root|private|var/folders|tmp|opt|mnt|Volumes)/[^\s`)"']*|~/[^\s`)"']*|[A-Za-z]:\\[^\s`)"']*|file://[^\s`)"']*)"#,
+            r#"(?<![\w./:-])(?:/(?:Users|home|root|private|var/folders|tmp|opt|mnt|Volumes|data|srv|etc|usr|workspace)/[^\s`)"']*|//[^\s`)"'/]+/[^\s`)"']*|\\\\[^\s`)"'\\]+\\[^\s`)"']*|~/[^\s`)"']*|[A-Za-z]:\\[^\s`)"']*|file://[^\s`)"']*)"#,
         )
         .expect("absolute path pattern")
     })
+}
+
+/// Whether a Markdown link target names an absolute place: any root beginning with `/`, a home
+/// path, a drive letter, a file URL or a UNC share. A link target is always a reference, never a route.
+fn absolute_link_target(target: &str) -> bool {
+    target.starts_with('/')
+        || target.starts_with('\\')
+        || target == "~"
+        || target.starts_with("~/")
+        || target.to_ascii_lowercase().starts_with("file:")
+        || (target.len() >= 3
+            && target.as_bytes()[0].is_ascii_alphabetic()
+            && target.as_bytes()[1] == b':'
+            && matches!(target.as_bytes()[2], b'\\' | b'/'))
+}
+
+/// Resolve `.` and `..` without touching the disk.
+fn lexically_normal(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => match out.components().next_back() {
+                Some(std::path::Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(std::path::Component::RootDir) => {}
+                _ => out.push(component.as_os_str()),
+            },
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Where a relative link target lands under `root`. Symlinks are followed where the target exists,
+/// and a dangling symlink still leads to the place it names; a target with no such component is
+/// settled lexically from its deepest existing ancestor, so `..` is still applied before the check.
+fn resolved_target(root: &Path, target: &str) -> PathBuf {
+    let joined = root.join(target);
+    if let Ok(real) = fs::canonicalize(&joined) {
+        return real;
+    }
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut probe = joined.as_path();
+    loop {
+        if let Ok(real) = fs::canonicalize(probe) {
+            let mut out = real;
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return lexically_normal(&out);
+        }
+        if let Ok(link) = fs::read_link(probe) {
+            let parent = probe.parent().unwrap_or_else(|| Path::new("/"));
+            let base = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            let mut out = if link.is_absolute() { link } else { base.join(link) };
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return lexically_normal(&out);
+        }
+        let Some(name) = probe.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = probe.parent() else {
+            break;
+        };
+        probe = parent;
+    }
+    lexically_normal(&joined)
 }
 
 /// `[text](target)` — but not an image `![text](target)`.
@@ -704,8 +778,20 @@ pub fn check(root: &Path, task: &Task) -> Vec<String> {
         if in_fence {
             continue;
         }
+        // Links are checked as references on their own; their targets are masked out of the plain
+        // text pass so one line is reported once.
+        let links: Vec<(&str, std::ops::Range<usize>)> = link_pattern()
+            .captures_iter(line)
+            .flatten()
+            .filter_map(|found| found.get(1).map(|captured| (captured.as_str(), captured.range())))
+            .collect();
+        let mut prose = line.as_bytes().to_vec();
+        for (_, range) in &links {
+            prose[range.clone()].fill(b' ');
+        }
+        let prose = String::from_utf8(prose).unwrap_or_else(|_| line.to_string());
         let mut hits: Vec<String> = absolute_pattern()
-            .find_iter(line)
+            .find_iter(&prose)
             .flatten()
             .map(|found| found.as_str().to_string())
             .collect();
@@ -714,7 +800,7 @@ pub fn check(root: &Path, task: &Task) -> Vec<String> {
             home.to_string_lossy().into_owned(),
         ] {
             if !prefix.is_empty()
-                && line.contains(&prefix)
+                && prose.contains(&prefix)
                 && !hits.iter().any(|hit| hit.starts_with(&prefix))
             {
                 hits.push(prefix);
@@ -727,16 +813,36 @@ pub fn check(root: &Path, task: &Task) -> Vec<String> {
                 util::truncate(hit, 60)
             ));
         }
-        for found in link_pattern().captures_iter(line).flatten() {
-            let target = found[1].to_string();
-            if scheme_pattern().is_match(&target) || target.starts_with('#') {
-                continue; // URL, mailto:, or an in-page anchor
+        for (target, _) in &links {
+            let target = *target;
+            if target.starts_with('#') {
+                continue; // an in-page anchor
             }
-            let clean = anchor_pattern().replace(&target, "").into_owned();
-            if clean.is_empty() || Path::new(&clean).is_absolute() {
-                continue; // absolute targets were reported above
+            if absolute_link_target(target) {
+                problems.push(format!(
+                    "line {}: link target {} is an absolute path — use a workspace-relative path",
+                    number,
+                    util::truncate(target, 60)
+                ));
+                continue;
+            }
+            if scheme_pattern().is_match(target) {
+                continue; // URL or mailto:
+            }
+            let clean = anchor_pattern().replace(target, "").into_owned();
+            if clean.is_empty() {
+                continue;
             }
             // A reference is resolved against the task's root — that is the workspace another machine sees.
+            let resolved = resolved_target(&root, &clean);
+            if !resolved.starts_with(&root) {
+                problems.push(format!(
+                    "line {}: link target {} resolves outside the workspace",
+                    number,
+                    util::truncate(&clean, 60)
+                ));
+                continue;
+            }
             if !root.join(&clean).exists() {
                 problems.push(format!(
                     "line {}: link target {} does not exist in the workspace",
@@ -1255,6 +1361,137 @@ mod tests {
             .filter(|p| p.contains("link target"))
             .collect();
         assert!(problems.is_empty(), "{:?}", problems);
+    }
+
+    #[test]
+    fn check_refuses_every_absolute_link_target() {
+        let targets = [
+            "/data/shared/x.txt",
+            "/etc/hosts",
+            "/srv/x",
+            "/workspace/x",
+            "//server/share/x",
+            "/var/lib/x",
+            "file:///etc/hosts",
+            "~/notes.md",
+            "C:/Users/ada/x.txt",
+        ];
+        let world = World::new();
+        let body: Vec<String> = targets
+            .iter()
+            .map(|target| format!("See [the file]({}).", target))
+            .collect();
+        world.write_section("## References", &body.join("\n"));
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target"))
+            .collect();
+        assert_eq!(problems.len(), targets.len(), "{:?}", problems);
+        for target in targets {
+            assert!(
+                problems
+                    .iter()
+                    .any(|p| p.contains(&format!("link target {} is an absolute path", target))),
+                "{}: {:?}",
+                target,
+                problems
+            );
+        }
+    }
+
+    #[test]
+    fn check_reports_the_extended_roots_in_prose() {
+        let roots = [
+            "/data/shared/x.txt",
+            "/etc/hosts",
+            "/srv/x",
+            "/usr/bin/python3",
+            "/workspace/app",
+            "//server/share/x.txt",
+        ];
+        let world = World::new();
+        let body: Vec<String> = roots
+            .iter()
+            .map(|root| format!("See {} here.", root))
+            .collect();
+        world.write_section("## References", &body.join("\n"));
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("absolute path"))
+            .collect();
+        assert_eq!(problems.len(), roots.len(), "{:?}", problems);
+        for root in roots {
+            assert!(
+                problems.iter().any(|p| p.contains(root)),
+                "{}: {:?}",
+                root,
+                problems
+            );
+        }
+    }
+
+    #[test]
+    fn check_refuses_a_link_that_resolves_outside_the_workspace() {
+        let world = World::new();
+        fs::write(world.root.parent().unwrap().join("outside.md"), "# Outside\n").unwrap();
+        world.write_section(
+            "## References",
+            "- [outside](../outside.md)\n- [ghost](../missing.md)",
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target"))
+            .collect();
+        assert_eq!(problems.len(), 2, "{:?}", world.problems());
+        for problem in &problems {
+            assert!(problem.contains("resolves outside the workspace"), "{}", problem);
+        }
+    }
+
+    #[test]
+    fn check_accepts_links_inside_the_workspace_and_routes_in_prose() {
+        let world = World::new();
+        std::fs::create_dir_all(world.root.join("docs")).unwrap();
+        fs::write(world.root.join("docs/inside.md"), "# Inside\n").unwrap();
+        fs::write(world.root.join("a.md"), "# A\n").unwrap();
+        world.write_section(
+            "## References",
+            "- [inside](docs/inside.md) and [dot](./a.md) and [parent](docs/../a.md)\n\
+             - GET /api/orders returns 200, and /v1/users too",
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target") || p.contains("absolute path"))
+            .collect();
+        assert!(problems.is_empty(), "{:?}", problems);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn check_refuses_a_link_through_a_symlink_that_leaves_the_workspace() {
+        let world = World::new();
+        std::fs::create_dir_all(world.root.join("docs")).unwrap();
+        let outside = world.root.parent().unwrap().join("outside.md");
+        fs::write(&outside, "# Outside\n").unwrap();
+        std::os::unix::fs::symlink(&outside, world.root.join("docs/escape.md")).unwrap();
+        std::os::unix::fs::symlink("../../elsewhere.md", world.root.join("docs/dangling.md")).unwrap();
+        world.write_section(
+            "## References",
+            "- [escape](docs/escape.md)\n- [dangling](docs/dangling.md)",
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target"))
+            .collect();
+        assert_eq!(problems.len(), 2, "{:?}", world.problems());
+        for problem in &problems {
+            assert!(problem.contains("resolves outside the workspace"), "{}", problem);
+        }
     }
 
     #[test]

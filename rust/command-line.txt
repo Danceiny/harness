@@ -85,6 +85,11 @@ evolve replay	--bad --check --good --quiet
 evolve revert	--bad --check --good --quiet --run
 evolve review	--json --list --note --round
 evolve settle	--check --run
+exchange	
+exchange join	--as --from
+exchange leave	
+exchange list	
+exchange sync	
 formal	
 formal check	
 formal init	

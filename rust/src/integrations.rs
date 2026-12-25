@@ -1825,7 +1825,13 @@ pub const CLAUDE_EVENTS: [EventSpec; 7] = [
     },
 ];
 
-pub const CODEX_EVENTS: [EventSpec; 6] = [
+/// The Codex events harness answers.
+///
+/// Six are the kernel's own (session brief, prompt, before and after a tool, stop, session end).
+/// The seventh, `PostModelRequest`, is where Codex reports what a model request spent
+/// (`economics::meter`): it is the only place harness can read a Codex session's usage, and the hook
+/// returns at once when the session names no round.
+pub const CODEX_EVENTS: [EventSpec; 7] = [
     EventSpec {
         native: "SessionStart",
         event: "session-start",
@@ -1859,6 +1865,12 @@ pub const CODEX_EVENTS: [EventSpec; 6] = [
     EventSpec {
         native: "SessionEnd",
         event: "session-end",
+        matcher: None,
+        timeout_s: 10,
+    },
+    EventSpec {
+        native: "PostModelRequest",
+        event: "post-model",
         matcher: None,
         timeout_s: 10,
     },
@@ -4012,7 +4024,13 @@ mod tests {
         let code = world.integrate(&["claude", "codex"]);
         assert_eq!(code, 0, "{:?}", world.out);
         assert_eq!(our_commands(&world.settings).len(), 7);
-        assert_eq!(our_commands(&world.codex_hooks).len(), 6);
+        // Six kernel hooks and `PostModelRequest`, where Codex reports what a model request spent.
+        assert_eq!(our_commands(&world.codex_hooks).len(), 7);
+        let codex = util::read_json(&world.codex_hooks).unwrap().unwrap();
+        assert!(
+            codex["hooks"]["PostModelRequest"].is_array(),
+            "the metering hook is wired: {codex}"
+        );
         assert!(world
             .out
             .iter()

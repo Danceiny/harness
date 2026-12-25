@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "git-read-leaves-the-index-alone",
+  "repo": "Danceiny/harness",
+  "pr": 311,
+  "group": "git-reads-take-no-lock",
+  "problem": "reading-a-checkout-rewrites-its-git-index",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "385b4b2893dac4b0699d8230fdb2165e423d6486",
+  "merge_sha": "385b4b2893dac4b0699d8230fdb2165e423d6486",
+  "fix_commits": [
+    "74059053708d3a9c22e53d6da076427979fcb1d5"
+  ],
+  "base_tree": "b073c52c6f23195e7f532228daac0d99756c5721",
+  "fix_tree": "db1a04888e7aa69fbceb584c8b9548081dbc3d75",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "measures_note": "behaviour: the bytes of the checkout's git index across one harness command, plus that the command did its work and that git still reports what changed. No message text, no timing.",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "a harness command that reads the checkout leaves its git index byte for byte",
+      "the command still recorded the run it was asked for",
+      "git still reports the file that changed afterwards",
+      "a commit in the same checkout still succeeds"
+    ]
+  }
+}

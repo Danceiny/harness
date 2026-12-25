@@ -15,6 +15,12 @@
 - **k8s 泳道桥接器对真实 API Server 达到 L3（Refs #316）。** `harness testbed conform` 通过 `kubectl` 对 etcd v3.7.5 上的 kube-apiserver 和 kube-controller-manager v1.38.0 跑过它，没有节点（由 [k8s-real.sh](rust/tests/fixtures/testbed/k8s-real.sh) 搭建）；那个服务器拒绝的两种写入——对 `device/1` 这类资源的认领、超过 63 个字符的任务 id——现在都能用了，`code.<repo>` 的 `prepare` 和 `compensate` 会在时限内等发布完成。
 - **compose 桥接器（Refs #316）。** `harness testbed serve compose` 是 k8s 泳道桥接器在笔记本上的对应物：一个实例就是一个 docker compose 项目，归属任务记在其服务的标签 `harness.dev/task` 上。它从标签 `harness.dev/commit` 或镜像标签读 `code.<repo>`，停掉的服务读作 `not running`，`config.<service>.<VAR>` 只按完整键名读，版本号都是容器 id 加启动时间。`prepare` 写一个 override 文件并运行 `docker compose up -d --no-deps`，撤销副作用任何进程都能补偿；写入和认领（带防护令牌）都先拿 `.harness-compose/` 下的锁目录，笔记本上两个会话同时写，总有一个拿到 `conflict`。守护进程不应答是 `unavailable`，用户打不开套接字是 `needs_human`。只对 docker 快照文件（`--snapshot`）跑过，在那里达到 L3；没有接过 docker 守护进程。
 
+- **把分支条目重放到 main 的列表上时，不再丢掉条目的续行。** 十二条分支经同一处 `[Unreleased]` 冲突落地时，取分支自己的条目是按首行取的，于是唯一一条写成多行的条目（#235 的）只带着开头半句进了 main。那十二行已补回；错在判据的主语是「条目的首行」而不是「条目」。
+
+- **测试 playbook 点名了「会因错误原因失败」的那类检查。** 一个复述了自己并不拥有的值的测试——从它所守护的文件里抄来的默认值、从配置里抄来的字面量——能通过反向探针，然后在有人出于正当理由改动那个值的那天变红，并把账算到代码头上。`harness playbook testing` 现在会问：如果有人合法地改了这个测试点名的值，它会不会为错误的原因变红；并把「复述借来的值」与「断言 mock 自己的输出」并列为反模式。
+
+## [0.2.10] - 2026-12-25
+
 - **任务包默认不带原始日志，导出前检查敏感内容（#235）。** `harness task export` 现在先列出将带走的每个文件及大小。原始 `output.log` 默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数；导入不带日志的任务包时，记录写为「原文未附带」、不算已核对（`harness evidence show` 显示 `raw output not carried`）。写入前，导出会读取任务记录、交接、请示，以及将带走的每条证据记录（其 `meta.json` 与日志，含解码后的 base64 片段），检查常见敏感内容——中国大陆手机号、18 位身份证号、PEM 私钥、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JWT）与高熵 token——命中即拒绝（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。人在自己的终端可用 `--allow-sensitive S-…` 按编号逐项放行，放行记入任务包；Agent 会话不能做这个决定。没有新字段的旧任务包仍能导入并通过校验（→ [检查能找到与找不到什么](docs/cli.zh-CN.md#配方)）。**如果你依赖旧行为：** 默认导出不再携带 `output.log`，要像以前一样带上请加 `--with-logs`。
 
 - **桥接器编写指南，附一个达到 L3 的模板（Refs #316）。** [docs/bridge-guide.zh-CN.md](docs/bridge-guide.zh-CN.md) 带企业团队走完全程：把系统映射到模型、如实读取、不加锁的写入、带防护令牌的认领、任何进程都能执行的撤销、用对拒绝错误码，直到发布清单并在 CI 里验收桥接器。模板 `examples/testbed-config-centre` 是一个用 POSIX sh 写的配置中心桥接器，只通过五个待替换的函数访问系统；有测试对它运行一致性测试套件。
@@ -515,7 +521,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7

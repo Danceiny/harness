@@ -39,6 +39,7 @@ pub mod evolve;
 pub mod evidence;
 mod transcript_archive;
 pub mod formal;
+pub mod freeze;
 pub mod fundamentals;
 pub mod handoff;
 mod hypotheses;

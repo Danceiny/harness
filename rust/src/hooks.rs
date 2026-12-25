@@ -1203,7 +1203,7 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                     approve,
                     "chat",
                     answer.mode == "once",
-                    "",
+                    &answer.note,
                     answer.mode == "always",
                     &here,
                     &answer.named,
@@ -1230,6 +1230,17 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                                     " It is now a standing grant ({}): exactly this no \
                                      longer asks.",
                                     grant_id
+                                );
+                            }
+                            if let Some(emergency) = outcome
+                                .request
+                                .get("emergency")
+                                .and_then(Value::as_str)
+                            {
+                                note += &format!(
+                                    " It is an emergency exception during a change freeze, \
+                                     recorded with your reason ({}) and good for this one action only.",
+                                    emergency
                                 );
                             }
                             notes.push(note);
@@ -1574,8 +1585,11 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     // One click in the tool's own prompt is too little for a red line: that is answered in words.
-    let native =
-        preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
+    // Nor is one enough during a change freeze: the exception has to say why.
+    let native = preview.action == auth::ASK
+        && preview.level != auth::RED
+        && preview.freeze.is_none()
+        && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,

@@ -8,6 +8,7 @@
 
 ### Added
 
+- **封网期暂停长期授权，提示写明原因和结束时间（Refs #238）。** 项目在 `.harness/project.toml` 里声明 `[[freeze]]` 窗口（`from`、`until`，可选 `timezone`、`reason`、`mode = "ask" | "deny"`、`scenarios`、`targets`）。窗口内命中的长期授权保留但不生效，结束后立刻恢复，不需要重新积累。`ask` 会重新询问并写明原因和结束时间；紧急放行用 `--note "<理由>"` 批准，只生效一次，不会变成长期授权。`deny` 直接禁止。删除或放松已接受的窗口按削弱契约处理，会先询问（→ [授权](docs/authorization.zh-CN.md#封网期)、[配置](docs/configuration.zh-CN.md)）。
 - **OTA 与 IM 验证环境的需求页（Refs #316）。** H8 列出这两类产品难以验证的原因（预言机在供应商、数据是活的、真实订单不可逆、泳道里的十个服务、多方多端、旧客户端、外部推送、规模），并给每一条写明由环境的哪个维度回答、桥接哪个系统、怎么证明运行打到了目标。方案提出：提供方是说带版本 JSON 协议的可执行文件；先按任务隔离、再乐观校验，不加锁（其他机器上的开发者看不见本机锁）；指纹封印进记录。只有这一页，目标方案还没有实现（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
 - **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
   10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、

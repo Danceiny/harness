@@ -2118,6 +2118,16 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "the verifier's reverification report (default: <dir>/reverify/report.json)",
                 )
                 .with_value_name("PATH"),
+                opt(
+                    "store",
+                    "read the evidence behind the report from this engineer home instead of the verifier's own on this machine: a store a build published, or a home kept read-only",
+                )
+                .with_value_name("DIR"),
+                flag(
+                    "require_independent_store",
+                    "refuse unless that store is one this process could not write",
+                ),
+                flag("json", ""),
             ],
             vec![text("dir", "candidate directory")],
         );

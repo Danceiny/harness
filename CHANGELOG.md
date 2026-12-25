@@ -10,6 +10,22 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **An adoption verdict now says which kind of evidence store held it up (Refs #19 #21).** The gate that came with
+  the evidence-backed verdict is satisfiable with no verification behind it: on one machine the proposing side can
+  record the verifier's runs *as* the verifier (`HARNESS_ENGINEER=owl harness prove …`) and write the `accept`
+  itself, and every check passes, because every record is real. `harness rsi adopt` now **measures** the store it
+  read — it offers a write to every directory from the records up to the one above the store, and reports
+  `writable` or `read-only` in its steps, in the new `--json` and in the journal, with what accepted or refused the
+  write and whether the directories belong to the user it runs as. `--require-independent-store` refuses anything
+  but a store this process could not write, and `--store <engineer home>` reads the records from a store handed in
+  by whoever runs the gate (a build's artifact unpacked where this side cannot write, a second home kept
+  read-only), which also lifts the one-machine limit — the report still never names where its evidence lives. The
+  default is unchanged and still a bar: a writable store adopts, and says so. Four stores were built and measured
+  with privileges dropped to an unprivileged user; what this still does not catch — a store the proposing side
+  wrote and froze afterwards, and anything at all when running as root — is measured and written down, not assumed
+  (→ [which store held it up](docs/rsi-adapter.md#which-store-held-it-up),
+  [`experiments/rsi-011/store/`](experiments/rsi-011/store/README.md))
+
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
   (`integrate-symlink-tracked`, `doctor-broken-cli-not-wired`, `brief-closing-line-room`, `zcode-process-hook-argv`,

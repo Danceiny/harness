@@ -8,6 +8,19 @@
 
 ### Added
 
+- **采用判定现在会说清是哪一种证据库撑住的（Refs #19 #21）。** 上一轮那道「判定必须有留存运行支撑」的闸门，是可以在
+  背后根本没有复验的情况下满足的：在一台机器上，提案方可以**以验证者的身份**记录验证者的运行
+  （`HARNESS_ENGINEER=owl harness prove …`）并自己写下 `accept`，而每一项检查都会通过——因为每条记录都是真的。
+  `harness rsi adopt` 现在会**测量**它读的那个证据库：从记录到证据库上一层的每个目录都试着写一次，并在步骤、新增的
+  `--json` 和 journal 记录里报出 `writable` 还是 `read-only`、是谁接受或拒绝了写入、以及这些目录是否属于它自己运行所用的
+  那个用户。`--require-independent-store` 只接受本进程写不了的证据库；`--store <工程师主目录>` 则从运行闸门的一方交进来的
+  证据库里读记录（解包在本方写不了之处的构建产物，或保持只读的第二个主目录），顺带解除了「复验与采用必须同机」的限制——
+  报告依然无权指定自己的证据在哪。缺省行为不变，仍然是一道门槛：可写的证据库照样采用，只是会说清自己是什么。四种证据库都
+  真的建了出来，并在降权到无特权用户后测量；它**仍然**拦不住什么——提案方自己造完再连同上一层一起冻上的证据库，以及以
+  root 运行时的任何情况——是测出来写下的，不是假定的
+  （→ [是哪一种证据库撑住的](docs/rsi-adapter.zh-CN.md#是哪一种证据库撑住的)、
+  [`experiments/rsi-011/store/`](experiments/rsi-011/store/README.md)）
+
 - **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
   10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、
   `zcode-process-hook-argv`、`hooks-unadopted-directory-quiet`、`triage-task-needs-its-task`；留出：

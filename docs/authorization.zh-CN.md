@@ -266,6 +266,10 @@ megabytes = 5    # so do the oldest beyond this
 
 工作进行中可以用 `harness auth audit on` 或 `off` 调整，`auto` 回到项目的设定。Agent 可以多记，少记要有你的话（`--from M-n`）；从 `project.toml` 删掉 `[audit]`，会像其他放松[契约](#项目契约)的改动一样先问你。
 
+### 由操作自己声明
+
+带 `scenario` 的 `[tools.<name>]` 条目本身就是一条绊线：审批以声明为准，不靠猜命令文本。`harness x <name>` 和直接输入同样的命令都受它约束。组织、工程师、项目三级的要求累加（[配置](configuration.zh-CN.md#projecttoml)）。
+
 ### 按名字使用凭据
 
 有的命令需要凭据。Agent 只写名字，harness 把真值交给那一条命令。真值不进入对话、证据、交接和任务导出包。harness 自己不保存真值，只从你已有的地方读取。每个凭据由你在 `policy.toml` 里登记（`harness auth policy --edit`）：
@@ -368,6 +372,8 @@ command = 'hooks\.slack\.com/services/T000/B000/'
 
 一行触发的所有规则都会计入——你的、项目的和内置的。豁免是唯一能移除一条规则的东西（红线除外），而且只有你能写：仓库在 `.harness/project.toml` 的 `[[auth.rule]]` 下添加绊线，项目规则只能 ask 或 deny。
 
+现成的场景规则包（SaaS、国内云、客户现场和硬件，每条规则带应询问/应放行样例，`init`/`doctor` 按仓库文件推荐，不可恢复的硬件动作按红线处理）见[场景规则包](auth-packs.zh-CN.md)：`harness auth packs list`、`harness auth packs show <name>` 和 `harness auth packs apply <name>`（不会自动启用）。
+
 `harness auth check -- <command>` 显示一条命令会被如何分类而不提交任何东西——把整条命令行作为单个带引号的参数传入以测试 `&&`、管道和重定向。当策略文件无法加载或包含不得不忽略的内容时，`harness doctor` 会失败。
 
 ## 项目契约
@@ -375,7 +381,7 @@ command = 'hooks\.slack\.com/services/T000/B000/'
 仓库里「完成」的含义——`verify` 门禁、`[[dod.item]]` 检查、被关闭的通用项、自己的绊线、操作需要的审批——都在 `.harness/project.toml` 里，而这是 Agent 可以编辑的文件。所以工程师记住每个检出接受的契约，并做比较：
 
 - **收紧**它（更严格的门禁、新检查、新绊线）立即生效。
-- **削弱**它——修改 `verify`、新增或修改 `[[gates.part]]` 或 `[risk.low]`、从 `[risk.high]` 拿掉路径或检查、移除或更改检查或绊线、去掉或更改操作的 `scenario` 或 `scope`、禁用通用项——是一个 `owner-decision` 请求。在你批准之前，已接受的条款继续生效，未决争议会阻止任务关闭。
+- **削弱**它——修改 `verify`、新增或修改 `[[gates.part]]` 或 `[risk.low]`、从 `[risk.high]` 拿掉路径或检查、移除或更改检查、绊线或 `[[upkeep]]` 项、去掉或更改操作的 `scenario` 或 `scope`、禁用通用项——是一个 `owner-decision` 请求。在你批准之前，已接受的条款继续生效，未决争议会阻止任务关闭。
 - 由你运行的 `harness init --accept` 按文件现状接受它。
 
 harness 第一次看到一个仓库时会接受它找到的内容：没有更早的东西可以比较。之后出现的工作树要和兄弟检出已接受的内容比较：相同或更严直接接受，更松则提问。同一 LayerFS 项目的各个分支之间也是这样。

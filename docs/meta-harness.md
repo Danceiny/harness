@@ -16,7 +16,7 @@ bridges to the enterprise stack).
 | **Bytes live** | Harness repo `data/` only | Org pack git (+ site in product repos) |
 
 Meta harness **does not** absorb org bodies into its source tree. It **operates on** org harness as
-a first-class object — **layered** (kind, domain scope, pack tree, P5–P9 ownership), not a flat
+a first-class object — **layered** (kind, domain scope, pack tree, P5–P10 ownership), not a flat
 corpus. See [org layers](org-layers.md).
 
 See [data organization](data-organization.md) for partitions; [enterprise stack](enterprise-stack.md)

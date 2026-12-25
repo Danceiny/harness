@@ -32,9 +32,9 @@ level = ""                   # display shorthand (e.g. P5); structured grade bel
 language = ""                # language for reports to people; empty follows the person
 bio = ""                     # one line on how this engineer works
 
-[engineer.grade]             # normative layer; ladder tops at P9 (platform)
-layer = ""                   # entry | task | module | system | cross_org | platform
-label = ""                   # P5 … P9
+[engineer.grade]             # normative layer; ladder tops at P10 (company)
+layer = ""                   # entry | task | module | system | cross_org | platform | company
+label = ""                   # P5 … P10
 
 # Channel grades by problem-domain × stack (optional)
 # [[profiles]]
@@ -108,6 +108,7 @@ max_chars = 4000             # a longer message is stored truncated
 # --- reports -----------------------------------------------------------------------------------
 [report]
 enforce_on_stop = true       # send back a final message that is not a pyramid (every time, until it fits)
+audience = ""                # who usually reads the reports: lead, quality, programmer ...; empty: nobody in particular
 lint_over_chars = 800        # shorter answers are never linted
 lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
 max_chars = 6000
@@ -185,11 +186,14 @@ after = ""                   # "@ada": wait until that engineer's human vouches 
 max_iterations = 6
 time_limit = "2h"
 
-# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
-# [tools.vpn-up]
-# run = "sudo wg-quick up office"
-# about = "Bring the office VPN up"
-# scenario = "infra"           # 0.5: maps to auth.policy scenario
+# --- operations: yours, and where the organization's are ----------------------------------------
+[org]
+tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+providers = "~/org-pack/providers" # 为所有人登记一次的测试环境桥接器；tools 指向目录时，默认是它旁边的 providers/
+
+[tools.vpn-up]
+run = "sudo wg-quick up office"
+about = "Bring the office VPN up"
 ```
 
 层级是 token 效率的杠杆。一个层级可以是任何 Agent CLI 加任何模型：让 `flash` 指向本地模型、更便宜的厂商，或完全不同的 Agent 工具。`harness route` 显示当前生效的映射，`harness doctor` 在某个层级的 runner 不在 `PATH` 上时给出警告。
@@ -217,6 +221,19 @@ timeout_minutes = 30
 interrogate_layers = []      # optional high-bar layers (e.g. ["system", "cross_org", "platform"] or ["2-2", "3-1", "3-2"]) requiring `harness interrogate`
 require_block_recommendation = false  # require `--recommend` on `harness task block` so escalations carry options/defaults
 
+# 验证缓存键的额外输入（#105）：任一输入变化就强制重新运行检查。
+[[gates.input]]
+kind = "toolchain"           # "toolchain" 或 "command"：在仓库根目录运行 value，对退出码和 stdout 取哈希
+value = "rustc --version"
+
+[[gates.input]]
+kind = "file"                # 对文件内容取哈希；缺失是独立状态，不是空
+value = "Cargo.lock"
+
+[[gates.input]]
+kind = "env"                 # 对环境变量值取哈希（未设置是独立状态）；像密钥的名字会被忽略
+value = "RUSTFLAGS"
+
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
@@ -231,6 +248,7 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+level = "integration"        # and a passing `[[dod.item]]` at this test level or above: unit, integration, api, e2e
 
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
@@ -261,6 +279,7 @@ targets = ["pull-request-merge:*"]     # 可选，按范围匹配的 glob；不�
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
+level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
@@ -281,10 +300,68 @@ run = "make hil"
 on = { hw = "B" }                                     # 这次运行必须测的是什么
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # 每个值怎么读出来：不能只是声明
 
+# 在可验证环境上的检查（H8）：按事实写约束，由 `read` 命令和提供方读出。
+[[dod.item]]
+id = "book-with-addon"
+text = "A rate with the add-on can be booked on the supplier sandbox"
+run = "sh e2e/book_with_addon.sh"
+provider = "lane"                                     # 由 .harness/providers/lane.toml 读出 `read` 没覆盖的值
+read = { "data.rows" = "sh e2e/count_rates.sh" }
+[dod.item.env]
+"code.*" = { bound = "task" }                         # 每个服务跑的都是本任务的提交
+"route.lane" = { isolate = "task" }                   # 本任务自己的泳道，不和任何人共享
+"data.rows" = { at_least = 1, fresh_days = 1 }
+"ext.supplier" = { equals = "sandbox" }
+"client.app" = { one_of = ["oldest-supported", "latest"] }   # 每格跑一次：$HARNESS_TESTBED_CLIENT_APP
+"observe.order" = { within_s = 300, until = "addon present" }
+
+# 检查项在运行前后对环境做的事（H8）：全部经由提供方，每个操作先拿授权；无论运行通过与否，事后都退回、撤销。
+[[dod.item]]
+id = "delivered-everywhere"
+text = "A message reaches the oldest and the newest client"
+run = "sh e2e/delivery.sh"
+provider = "devices"
+claim = ["phone-old", "phone-new", "tablet"]          # 全部认领，或一个都不占：三台里只拿到两台就都退回
+prepare = { "config.push" = "sandbox" }               # 运行前设置，运行后恢复
+act = { send = "hello" }                              # 环境检查通过后的一次真实操作
+# 绝不能缓存的检查：会访问网络、需要密钥或依赖会变化的接口，或者有副作用。
+[[dod.item]]
+id = "smoke"
+text = "Staging smoke test passes"
+run = "make smoke"
+live = true                       # 从不缓存、从不记忆、从不合并运行：每次都运行
+
+# 验证门禁的分片：所读文件不变时按片缓存。
+[[gates.part]]
+id = "docs"
+run = "make docs-check"
+reads = ["docs/**"]
+# live = true                     # 在线的片每次都运行；非在线的片仍按片缓存
+
+# 没人提也会到期的事：`harness upkeep` 会列出来，但从不执行（见 docs/fundamentals.zh-CN.md）。
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                # days or weeks; due when no passing run of `check` is on record within it
+check = "scripts/restore-rehearsal.sh"
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"         # in place of `every` and `check`
+before = "30d"               # due this long before the date (the default)
+who = "the platform team"    # optional, with either form: whom to ask
+
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
 run = "make deploy-staging"
 about = "Deploy the current commit to staging"
+kind = "release"             # logs | monitoring | release | rollback
+args = "[SERVICE=<name>]"    # what it takes, in words
+dry_run = "make deploy-staging DRY_RUN=1"   # `harness x --dry-run deploy-staging`: changes nothing, asks nothing
+rollback = "undo-staging"    # the operation that undoes it; a release without one is listed with a warning
+
+[tools.undo-staging]
+run = "make undo-staging"
+kind = "rollback"
 
 [tools.prod-migrate]
 run = "make migrate-prod"
@@ -330,7 +407,8 @@ task = "P5"
 module = "P6"
 cross_module = "P7"
 cross_org = "P8"
-platform = "P9"              # formal top of the ladder
+platform = "P9"
+company = "P10"              # formal top of the ladder
 
 [org.ladder.aliases]         # ByteDance comparison column — not official
 task = "1-2"
@@ -338,6 +416,7 @@ module = "2-1"
 cross_module = "2-2"
 cross_org = "3-1"
 platform = "3-2"
+company = "4-1"
 
 # Separate git repo of org packs — see docs/data-organization.md
 [packs]
@@ -350,6 +429,10 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[tools]` 是团队为运维操作拿到一个可发现入口的方式——部署、迁移、日志查询、测试账号——而不是一页 shell 片段 wiki。每次运行都记录为证据，不可撤销的操作照常走授权。
 
+同样的表可以写在三个文件里：组织的（由 `engineer.toml` 的 `[org] tools` 指明）、工程师的、项目的。执行什么，以最近的文件为准，项目优先。`scenario` 则累加：近的文件只能多要求，不能少要求。`harness tools` 显示条目来自哪里、遮住了谁。
+
+`scenario` 不只约束 `harness x`，也约束命令本身：Agent 自己输入 `make migrate-prod`，会遇到同样的询问。与 `dry_run` 完全一致的命令直接放行。命令按声明的开头识别，选项换了顺序就认不出，只剩内置规则检查。一个 `run` 里写了几条命令时，直接输入也认不出，`harness tools` 会指出，应改成脚本。从 `project.toml` 去掉 `scenario` 会先问你。组织的文件在它自己的仓库里改：Agent 不能改正在使用的这一份；这一份读不了时，沿用上次读到的内容。
+
 `[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意即成为长期授权。shell 写入的内容在 Agent 尝试停止时判定：在每一行这样的内容被已批准的 `harness auth request owner-decision "<file>: <the line>" --scope core-path` 覆盖，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）覆盖之前，任务无法关闭。什么都没声明的仓库什么都不会被问。
 
 改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
@@ -361,11 +444,85 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[priority] ladder` 是项目给任务 `severity` 用的优先级阶梯，最高级在前。默认是 `["incident", "exposure", "gate", "hygiene"]`；项目也可以列出自己的等级（小写单词、不重复、至少一个）。`--severity` 必须是阶梯上的等级，并且除阶梯最后一级（默认 `hygiene`）之外，每一级都需要 `--severity-evidence "<事实>"`。`harness doctor` 打印当前生效的阶梯，会话简报打印阶梯与门禁冲突规则，`harness board` 先按等级排序。→ [优先级阶梯与 severity](concepts.zh-CN.md#任务)
 
-`[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
+`[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。`[risk.high]` 还可以写 `level`，与 `run` 并用或代替它：要有一个不低于该测试级别、`when` 匹配这次改动的 `[[dod.item]]` 通过。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
+
+### k8s 泳道桥接器
+
+泳道是一个打了 `harness.dev/lane=<名字>` 标签的命名空间，归属任务记在 `harness.dev/task=<任务 id>`。服务是一个
+Deployment：它的仓库取 `harness.dev/repo`（没有就用名字），提交取 Pod 模板上的 `harness.dev/commit`（没有就用镜像
+标签）。声明一次即可：
+
+```toml
+# .harness/providers/lane.toml
+name = "lane"
+command = "harness testbed serve k8s-lane --baseline staging --context staging"
+dimensions = ["code", "route"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`identify` 读的是从任务泳道发出的请求实际打到哪里：泳道里有这个 Deployment 就是它，否则是基线的，并标上
+`(baseline staging)`；发布没完成时标上 `(rolling out: …)`。`bound = "task"` 只绑定任务改过的仓库，七位及以上的
+缩写提交也算同一个提交；未提交的改动永远不会被部署，所以永远对不上。每次写入都是一个 JSON Patch，第一步先测
+对象的 `resourceVersion`：由 API Server 裁决，不管两个写入方在哪台机器上，总有一方拿到 `conflict`。
+任务 id 比标签值允许的长度（63 个字符）还长时（派生任务的 id 就会这样），标签记它的摘要，完整 id 写在注解
+`harness.dev/task` 里。`code.<repo>` 的 `prepare` 和 `compensate` 会等发布完成，最多等提供方 `timeout_s` 的一半。
+
+想在没有集群的情况下对真实 API Server 试一试：[k8s-real.sh](../rust/tests/fixtures/testbed/k8s-real.sh) 把
+etcd、`kube-apiserver`、`kube-controller-manager` 和 `kubectl` 下载到一个目录，在本机启动，写入一个基线和两条
+泳道，并在该目录里生成 kubeconfig 和清单：
+
+```sh
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s       # 打印 kubeconfig 和清单的路径
+cp /tmp/k8s/lane.toml .harness/providers/lane.toml
+KUBECONFIG=/tmp/k8s/kubeconfig harness testbed conform lane
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s stop
+```
+
+这里没有 kubelet，没有任何 Pod 会运行，所以其中的 Deployment 都是 `replicas: 0`，由 controller manager 完成发布。
+在有节点的集群上，`conform` 会把第一条泳道的第一个服务设成 `conformance-target`：请把这个服务的提交写在 Pod 模板的
+`harness.dev/commit` 里，这样发布只是用已有的镜像重启；写在镜像标签里，就会去要一个不存在的镜像，一直停在 `rolling out`。
+
+### compose 桥接器
+
+k8s 泳道桥接器在笔记本上的对应物。一个实例就是一个 docker compose 项目，以 `docker compose ls --all` 列出的为准；
+拥有它的任务记在其服务的标签 `harness.dev/task=<任务 id>` 上（项目名只能小写，任务 id 不是，所以名字装不下它）。
+服务的仓库取标签 `harness.dev/repo`（没有就用服务名），提交取标签 `harness.dev/commit`（没有就用镜像标签）：
+
+```toml
+# .harness/providers/compose.toml
+name = "compose"
+command = "harness testbed serve compose"
+dimensions = ["code", "route", "config"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "the owner of this machine"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`route.lane` 是项目名，有任务拥有时带上 `(task <id>)`。容器没在运行的服务，`code.<repo>` 读作
+`not running (exited)`，绝不是它上次跑过的提交。`config.<service>.<VAR>` 是容器实际运行时的环境变量值，只有按完整
+键名点名时才读：环境变量里有密钥，`config.*` 一个也不读。事实的版本号是每个容器的 id 和启动时间，只有重建或重启
+才会变。`prepare` 写一个 override 文件并运行 `docker compose up -d --no-deps <service>`，来设置 `code.<repo>`（镜像
+标签或标签）或 `config.<service>.<VAR>`；它的撤销副作用自带要恢复的内容，值在此后被别人改过时，撤销以 `conflict`
+拒绝。docker 没有比较并交换，所以每次写入都先拿项目的锁（用 `mkdir` 建的目录），在锁内读版本号，再写：笔记本上两个
+会话同时写，总有一个拿到 `conflict`；中间有人手动跑 `docker compose up`，看不见。认领是 override 旁边的一个文件，
+带只增不减的防护令牌。这些都放在 `--project-dir` 下的 `.harness-compose/<project>/`，没给就放在 compose 项目自己的
+目录下：把 `.harness-compose/` 加进 `.gitignore`。守护进程不应答是 `unavailable`；当前用户打不开套接字是
+`needs_human`，要找这台机器的主人。`--docker` 指定程序；`--snapshot <file>` 改为读写一个形如 `docker compose ls` 和
+`docker inspect` 输出的 JSON 文件，不碰 docker，用来试规格。
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[freeze]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或封网窗口、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[[freeze]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域、`[[upkeep]]` 项或封网窗口、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 

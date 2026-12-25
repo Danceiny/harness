@@ -162,15 +162,30 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         .iter()
         .filter_map(|(name, tool)| Some((name.clone(), serde_json::json!([tool.approval(name)?]))))
         .collect();
+    // A rehearsal runs without the approval, so it is part of the same agreement.
+    let rehearsals: Map<String, Value> = config
+        .tools
+        .iter()
+        .filter(|(name, tool)| tools.contains_key(*name) && !tool.dry_run.trim().is_empty())
+        .map(|(name, tool)| (name.clone(), Value::String(tool.dry_run.trim().to_string())))
+        .collect();
     if !tools.is_empty() {
         terms.insert("tools".to_string(), Value::Object(tools));
+    }
+    if !rehearsals.is_empty() {
+        terms.insert("rehearsals".to_string(), Value::Object(rehearsals));
     }
     // Left out when none is declared, for the same reason.
     if !config.owners.areas.is_empty() {
         terms.insert("owners".to_string(), serde_json::json!(config.owners.areas));
     }
+    let upkeep = crate::upkeep::entries(&config.upkeep).0;
+    if !upkeep.is_empty() {
+        terms.insert("upkeep".to_string(), Value::Object(upkeep));
+    }
     let risk = config::RiskConfig {
-        low: config.risk.low.neat(),
+        // A test level is asked of what is high: a low-risk change runs less than the gate.
+        low: config::RiskLevel { level: String::new(), ..config.risk.low.clone() }.neat(),
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
@@ -422,8 +437,39 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         ));
     }
     // Parts let the gate leave out what did not change. Whether their `reads` name every file that
-    // matters cannot be told from the text, so any new or rewritten set is asked about.
-    let (was, is) = (parts_of(old), parts_of(new));
+    // matters cannot be told from the text, so any new or rewritten set is asked about. A part
+    // marked live runs more, never less: it is not a weakening on its own, but a live part that
+    // stops being live may be cached now.
+    let without_live = |parts: Vec<Value>| -> Vec<Value> {
+        parts
+            .into_iter()
+            .map(|part| {
+                let mut part = part;
+                if let Some(object) = part.as_object_mut() {
+                    object.remove("live");
+                }
+                part
+            })
+            .collect()
+    };
+    let (was_all, is_all) = (parts_of(old), parts_of(new));
+    for item in &was_all {
+        let id = item.get("id").and_then(Value::as_str).unwrap_or("");
+        let was_live = item.get("live").and_then(Value::as_bool).unwrap_or(false);
+        let now = is_all
+            .iter()
+            .find(|part| part.get("id").and_then(Value::as_str) == Some(id));
+        let is_live = now
+            .and_then(|part| part.get("live"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if was_live && !is_live {
+            out.push(format!(
+                "gate part `{id}` is no longer live: it may be cached now"
+            ));
+        }
+    }
+    let (was, is) = (without_live(was_all), without_live(is_all));
     if !old_verify.is_empty() && !is.is_empty() && was != is {
         let told: Vec<String> = is
             .iter()
@@ -457,6 +503,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     }
     for path in was.high.path.iter().filter(|path| !path.starts_with('!') && !is.high.path.contains(path)) {
         out.push(format!("high-risk path `{path}` removed"));
+    }
+    if !was.high.level.is_empty() && config::test_level(&is.high.level) < config::test_level(&was.high.level) {
+        out.push(match is.high.level.as_str() {
+            "" => format!("a high-risk change need not be checked at the level `{}` any more", was.high.level),
+            level => format!("the test level of a high-risk change lowered from `{}` to `{level}`", was.high.level),
+        });
     }
     if !was.high.path.is_empty() {
         for path in is.high.path.iter().filter(|path| path.starts_with('!') && !was.high.path.contains(path)) {
@@ -503,10 +555,29 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         };
         // Narrower or wider cannot be told from the text: any rewrite of an accepted check is asked about,
         // what it must run on and how that is read included.
+        let was_live = item.get("live").and_then(Value::as_bool).unwrap_or(false);
+        let is_live = now.get("live").and_then(Value::as_bool).unwrap_or(false);
+        if was_live && !is_live {
+            out.push(format!(
+                "project check `{}` is no longer live: it may be cached now",
+                ident
+            ));
+        }
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
-        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
+        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read")))
+            || !same_option((item.get("env"), item.get("provider")), (now.get("env"), now.get("provider")))
+        {
             out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
+        // A party that is no longer claimed shares what was isolated; another action does something else.
+        if ["claim", "prepare", "act"].iter().any(|key| item.get(*key) != now.get(*key)) {
+            out.push(format!("project check `{}` changed what it claims, prepares or does in its environment", ident));
+        }
+        // Another name for the same check is how a unit test would pass for an integration test.
+        if item.get("level") != now.get("level") {
+            let level = |item: &Value| item.get("level").and_then(Value::as_str).unwrap_or("none").to_string();
+            out.push(format!("project check `{ident}` changed its test level (`{}` -> `{}`)", level(item), level(now)));
         }
         // The samples are what shows that a rule catches anything.
         let proof = ["path", "bad", "good"].iter().all(|key| item.get(key) == now.get(key) || item.get(key).is_none());
@@ -544,6 +615,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     for area in owners_of(old) {
         if !owners_of(new).contains(&area) {
             out.push(format!("owner area of `{}` ({}) removed or changed", area.owner, area.path.join(", ")));
+        }
+    }
+    // A date moved or a rehearsal taken out would be a duty ticked off by hand.
+    for (name, entry) in upkeep_of(old) {
+        if upkeep_of(new).get(&name) != Some(&entry) {
+            out.push(format!("upkeep `{name}` removed or changed"));
         }
     }
     // What a core path may depend on is the human's decision: a path or a pattern taken away
@@ -585,6 +662,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             }
         }
     }
+    let (asked, known) = (approvals_of(old), rehearsals_of(old));
+    for (name, command) in rehearsals_of(new) {
+        if asked.contains_key(&name) && known.get(&name) != Some(&command) {
+            out.push(format!("operation `{name}` is rehearsed without approval by `{command}`"));
+        }
+    }
     out
 }
 
@@ -609,6 +692,18 @@ fn freeze_label(window: &Value) -> String {
     }
 }
 
+fn rehearsals_of(terms: &Value) -> BTreeMap<String, String> {
+    terms
+        .get("rehearsals")
+        .and_then(|commands| serde_json::from_value(commands.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// The commands that rehearse the project's operations without an approval, as accepted.
+pub fn rehearsals(project: &Project) -> BTreeMap<String, String> {
+    rehearsals_of(&in_force(project))
+}
+
 /// The approvals each operation of the project needs, by its name.
 fn approvals_of(terms: &Value) -> BTreeMap<String, Vec<Approval>> {
     terms
@@ -626,6 +721,10 @@ pub fn operation_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>>
 fn owners_of(terms: &Value) -> Vec<config::OwnerArea> {
     let areas = terms.get("owners").cloned().unwrap_or_default();
     serde_json::from_value(areas).unwrap_or_default()
+}
+
+fn upkeep_of(terms: &Value) -> Map<String, Value> {
+    terms.get("upkeep").and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
 /// Who owns what, as the human accepted it.
@@ -779,6 +878,13 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     if !tools.is_empty() {
         put(&mut terms, "tools", serde_json::json!(tools));
     }
+    let asked = approvals_of(old);
+    let mut rehearsals = rehearsals_of(new);
+    rehearsals.retain(|name, _| !asked.contains_key(name));
+    rehearsals.extend(rehearsals_of(old));
+    if !rehearsals.is_empty() {
+        put(&mut terms, "rehearsals", serde_json::json!(rehearsals));
+    }
     let mut areas = owners_of(old);
     for area in owners_of(new) {
         if !areas.contains(&area) {
@@ -788,9 +894,14 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     if !areas.is_empty() {
         put(&mut terms, "owners", serde_json::json!(areas));
     }
+    let mut upkeep = upkeep_of(new);
+    upkeep.extend(upkeep_of(old));
+    if !upkeep.is_empty() {
+        put(&mut terms, "upkeep", Value::Object(upkeep));
+    }
     let (was, is) = (risk_of(old), risk_of(new));
     let mut high = was.high.clone();
-    if high.run.is_empty() {
+    if !high.declared() {
         high = is.high;
     } else {
         // A `!` the file adds takes something away, so it waits for the human with the rest.
@@ -798,6 +909,9 @@ fn strictest(old: &Value, new: &Value) -> Terms {
             if !high.path.contains(path) {
                 high.path.push(path.clone());
             }
+        }
+        if config::test_level(&is.high.level) > config::test_level(&high.level) {
+            high.level = is.high.level;
         }
         for command in is.high.run {
             if !high.run.contains(&command) {
@@ -1344,6 +1458,35 @@ mod tests {
     }
 
     #[test]
+    fn a_declared_upkeep_is_not_ticked_off_by_editing_it() {
+        let _home = Home::new("contract-upkeep-");
+        let (_dir, repo) = repo_dir("contract-upkeep-");
+        let project = project_with(&repo, "true");
+        let bare = std::fs::read_to_string(project.config_path()).unwrap();
+        let write = |items: &str| {
+            std::fs::write(project.config_path(), format!("{bare}\n{items}")).unwrap();
+            Project::new(&repo)
+        };
+        let tls = |until: &str| format!("[[upkeep]]\nname = \"tls\"\nuntil = \"{until}\"\n");
+        let restore = "[[upkeep]]\nname = \"restore\"\nevery = \"90d\"\ncheck = \"make restore\"\n";
+        review(&project, "", "").unwrap();
+        // Adding one, and adding or repairing a wrong one, is nobody's question.
+        for items in [tls("2027-03-01"), format!("{}[[upkeep]]\nname = \"restore\"\n", tls("2027-03-01")), format!("{}{restore}", tls("2027-03-01"))] {
+            assert_eq!(state_of(&review(&write(&items), "", "").unwrap()), "ok", "{items}");
+        }
+        let easier = restore.replace("make restore", "true");
+        for (items, told) in [(tls("2037-03-01") + restore, "upkeep `tls`"), (tls("2027-03-01"), "upkeep `restore`"), (tls("2027-03-01") + &easier, "upkeep `restore`")] {
+            let now = write(&items);
+            assert_eq!(dispute(&now).len(), 1);
+            assert!(dispute(&now)[0].contains(told), "{:?}", dispute(&now));
+            let kept = upkeep_of(&in_force(&now));
+            assert_eq!(kept["tls"]["until"], "2027-03-01");
+            assert_eq!(kept["restore"]["check"], "make restore");
+        }
+        assert_eq!(state_of(&review(&write(restore), "", "").unwrap()), "pending");
+    }
+
+    #[test]
     fn three_approved_changes_do_not_make_weakening_automatic() {
         let _home = Home::new("contract-three-");
         let (_dir, repo) = repo_dir("contract-three-");
@@ -1831,6 +1974,10 @@ mod tests {
             serde_json::json!({"id": "hil", "run": "make hil"}),
             serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
             serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                               "env": {"ext.supplier": "sandbox"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                               "provider": "lane"}),
         ] {
             let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
             assert_eq!(
@@ -1840,6 +1987,21 @@ mod tests {
             );
         }
         assert_eq!(weakenings(&old, &old), Vec::<String>::new());
+        let party = serde_json::json!({"verify": "make test", "items": {"im": {"id": "im", "run": "make im",
+            "claim": ["phone", "tablet"], "act": {"send": "hi"}}}});
+        for changed in [
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone"], "act": {"send": "hi"}}),
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "all"}}),
+            serde_json::json!({"id": "im", "run": "make im", "claim": ["phone", "tablet"], "act": {"send": "hi"},
+                               "prepare": {"config.push": "real"}}),
+        ] {
+            let new = serde_json::json!({"verify": "make test", "items": {"im": changed}});
+            assert_eq!(
+                weakenings(&party, &new),
+                vec!["project check `im` changed what it claims, prepares or does in its environment".to_string()],
+                "{changed}"
+            );
+        }
     }
 
     #[test]
@@ -2419,6 +2581,7 @@ mod tests {
             id: id.into(),
             run: run.into(),
             reads: reads.iter().map(|glob| glob.to_string()).collect(),
+            live: false,
         };
         let good = part("docs", "make docs", &["docs/**"]);
         let mut config = ProjectConfig::default();

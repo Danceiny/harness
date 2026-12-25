@@ -16,6 +16,11 @@ trap 'rm -rf "$TMP"' EXIT
 
 export PYTHONDONTWRITEBYTECODE=1
 
+# The results directory is overwritten in place and never emptied: `the_taste_judge_tests_hold` reads
+# it from another thread of the same test binary while this runs. `arena.write_json` keeps each file
+# whole across the rewrite (mkstemp + rename) and step 2 holds the content identical between two
+# regenerations, so that reader cannot tell which one it got. An `rm -rf` here, for tidiness, would
+# turn that harmless overlap into an intermittent failure of `make verify` under load.
 # 1. Regenerate results from the frozen protocol + bank (freeze is NOT rerun: the bank is frozen).
 python3 -B "$HERE/judge.py" calibrate >"$TMP/calibrate.out" 2>&1 || { cat "$TMP/calibrate.out" >&2; echo "taste-judge-failed reason=calibrate" >&2; exit 1; }
 grep -E '^(ok - |  qualified|  advisory_only|  disqualified|  needs_reexam)' "$TMP/calibrate.out" || true

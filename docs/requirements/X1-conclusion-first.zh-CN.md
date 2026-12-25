@@ -6,12 +6,12 @@
 |---|---|
 | 状态 | **已建成** |
 | 版本 | 0.3 |
-| 跟踪 | [#192](https://github.com/Danceiny/harness/issues/192)、[#196](https://github.com/Danceiny/harness/issues/196) |
+| 跟踪 | [#196](https://github.com/Danceiny/harness/issues/196) |
 | 核对基准 | `0491cb0`，2026-12-24 |
 
 **最后一条消息如果又长又把结论埋住，停止时会被机械检查退回。** 检查只看形式：开头多长、段落多长、总长多少、加粗几处、
-编号有没有说明。它判断不了第一句话是不是真的结论。上限是每个工程师的一份配置，不随读者变化，这部分属于
-[X2](X2-reader-views.zh-CN.md)。
+编号有没有说明。它判断不了第一句话是不是真的结论。上限取自工程师的配置；指定了读者时，总长按
+这位读者的预算（[X2](X2-reader-views.zh-CN.md)）。
 
 ## 需求与范围
 
@@ -69,9 +69,8 @@
 
 ### 剩余工作
 
-1. 在真实会话里确认哪些工具会把最后一条消息交给停止 hook。完成标准：[#196](https://github.com/Danceiny/harness/issues/196)
-   要求的记录里，每个试过的版本都写明了这一点。
-2. 让上限随读者变化。完成标准：[#192](https://github.com/Danceiny/harness/issues/192) 关闭。
+在真实会话里确认哪些工具会把最后一条消息交给停止 hook。完成标准：[#196](https://github.com/Danceiny/harness/issues/196)
+要求的记录里，每个试过的版本都写明了这一点。
 
 ## 评测
 

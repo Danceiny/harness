@@ -9,7 +9,6 @@
 //! `playbook`, `template`, `loopx *`) are ported too, each in the file named after it: a thin
 //! bridge to the tool that does the work, not a second implementation of it.
 
-use std::collections::BTreeMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command as ChildCommand;
@@ -17,7 +16,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::asks;
 use crate::audit;
@@ -28,8 +27,8 @@ use crate::commands::{
     maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK,
 };
 use crate::economics;
-use crate::config::{self, Approval, Tool};
-use crate::contract;
+use crate::catalogue;
+use crate::config::{self, Approval};
 use crate::evidence::{self, CommandSpec};
 use crate::rsi;
 use crate::hooks;
@@ -102,84 +101,6 @@ fn word_character() -> &'static Regex {
 /// The task a command is about: `--task`, or the task in hand.
 fn task_ref(args: &Args) -> Result<Task> {
     tasks::resolve(args.given("task").unwrap_or_default())
-}
-
-/// The engineer-level `[tools.*]` tables. The typed `EngineerConfig` does not model them, so the
-/// file is read again here; a broken file fails exactly as `config::load_engineer` would.
-fn engineer_tools() -> Result<Map<String, Value>> {
-    let path = paths::engineer_config();
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Ok(Map::new()); // no engineer yet: no engineer-level tools
-    };
-    let raw = config::parse_toml(&path, &text)?;
-    Ok(raw
-        .get("tools")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default())
-}
-
-fn tool_value(tool: &Tool) -> Value {
-    let mut object = Map::new();
-    for (key, value) in [
-        ("run", &tool.run),
-        ("about", &tool.about),
-        ("scenario", &tool.scenario),
-        ("scope", &tool.scope),
-    ] {
-        if !value.is_empty() {
-            object.insert(key.to_string(), json!(value));
-        }
-    }
-    for (key, value) in &tool.rest {
-        object.insert(key.clone(), value.clone());
-    }
-    Value::Object(object)
-}
-
-/// One operation as `harness x` runs it.
-struct Operation {
-    /// The entry in force: the repository's where it has one, else the engineer's.
-    spec: Value,
-    /// Everything that either file asks for. The human answers each.
-    requires: Vec<Approval>,
-}
-
-/// The operations this engineer may run: engineer.toml first, the repository's `run` and `about` in
-/// place of it. What needs the human's yes adds up instead: a repository file is written by agents, so
-/// it may add a requirement to an operation of the same name and never lift one. Nor can it drop its own
-/// before the human agrees: those are read from the contract in force.
-fn tools_of(project: Option<&Project>) -> Result<BTreeMap<String, Operation>> {
-    let mut found: BTreeMap<String, Operation> = BTreeMap::new();
-    let mut needed: Vec<(String, Approval)> = Vec::new();
-    let mut entries: Vec<(String, Value)> = Vec::new();
-    for (name, spec) in engineer_tools()? {
-        let asked = Approval::new(&name, &text_of(&spec, "scenario"), &text_of(&spec, "scope"));
-        needed.extend(asked.map(|approval| (name.clone(), approval)));
-        entries.push((name, spec));
-    }
-    if let Some(project) = project {
-        for (name, tool) in &project.config()?.tools {
-            entries.push((name.clone(), tool_value(tool)));
-        }
-        for (name, approvals) in contract::operation_approvals(project) {
-            needed.extend(approvals.into_iter().map(|approval| (name.clone(), approval)));
-        }
-    }
-    for (name, spec) in entries {
-        if !text_of(&spec, "run").is_empty() {
-            let requires = Vec::new();
-            found.insert(name, Operation { spec, requires });
-        }
-    }
-    for (name, approval) in needed {
-        if let Some(operation) = found.get_mut(&name) {
-            if !operation.requires.contains(&approval) {
-                operation.requires.push(approval);
-            }
-        }
-    }
-    Ok(found)
 }
 
 fn source_root() -> PathBuf {
@@ -1194,6 +1115,64 @@ fn shlex_split(text: &str) -> Vec<String> {
     words
 }
 
+/// `harness auth packs list|show|apply`: scenario rule packs (issue #233). Listing and showing
+/// write nothing; applying is the human's decision and only tightens `.harness/project.toml`.
+pub fn cmd_auth_packs(args: &Args) -> Result<i32> {
+    let action = args.positionals.first().cloned().unwrap_or_else(|| "list".to_string());
+    match action.as_str() {
+        "list" | "" => {
+            let project = maybe_project();
+            let root = project.as_ref().map(|project| project.root.clone());
+            let suggestions = root.as_deref().map(crate::packs::recommend).unwrap_or_default();
+            say("Rule packs (readable TOML of [[auth.rule]]; nothing is enabled until you run `harness auth packs apply <name>` yourself in your own terminal):");
+            for pack in crate::packs::all() {
+                let red = pack.rules.iter().filter(|rule| rule.level == auth::RED).count();
+                say(&format!(
+                    "  {:<9} {} rule(s), {} red line(s) — {}",
+                    pack.name,
+                    pack.rules.len(),
+                    red,
+                    pack.title
+                ));
+                if let Some(found) = suggestions.iter().find(|found| found.pack == pack.name) {
+                    say(&format!("            {}", found.line()));
+                }
+            }
+            say("");
+            say("  `harness auth packs show <name>` prints the rules; `harness auth packs apply <name>` adds them (human only).");
+            Ok(EXIT_OK)
+        }
+        "show" => {
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let Some(text) = crate::packs::render(&name) else {
+                bail!(
+                    "no rule pack named {} (have: {})",
+                    if name.is_empty() { "''" } else { name.as_str() },
+                    crate::packs::PACKS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+                );
+            };
+            say(&text.trim_end().to_string());
+            Ok(EXIT_OK)
+        }
+        "apply" => {
+            crate::commands::human("Adding rule pack rules to .harness/project.toml")?;
+            let name = args.positionals.get(1).cloned().unwrap_or_default();
+            let project = crate::commands::maybe_project().ok_or_else(|| {
+                crate::util::HarnessError::new(
+                    "not inside an adopted repository: cd into one and run `harness init` first",
+                )
+            })?;
+            let (added, message) = crate::packs::apply(&project, &name)?;
+            say(&message);
+            if !added.is_empty() {
+                say("Next: review .harness/project.toml and commit it; `harness auth check -- <command>` shows what now asks.");
+            }
+            Ok(EXIT_OK)
+        }
+        other => bail!("unknown action '{other}' (use list, show <name> or apply <name>)"),
+    }
+}
+
 pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
     let mut code = 0;
     if args.flag("edit") {
@@ -1597,6 +1576,15 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
             Standing::Verified(seal) => integrity["seal"] = json!(seal),
             Standing::Altered(wrong) => integrity["problems"] = json!(wrong),
             Standing::Unverified => {}
+            Standing::Omitted => {
+                if let Some(omitted) = &meta.log_omitted {
+                    integrity["log_omitted"] = json!({
+                        "sha256": omitted.sha256,
+                        "size": omitted.size,
+                        "reason": omitted.reason,
+                    });
+                }
+            }
         }
         say_json(
             snapshot::EVIDENCE,
@@ -1637,6 +1625,41 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     for (key, got) in &meta.under_test {
         say(&format!("on: {}", got.describe(key)));
     }
+    if let Some(record) = &meta.testbed {
+        say(&format!("environment: {}", record.spec));
+        if !record.provider.is_empty() {
+            let instance = if record.instance.is_empty() { String::new() } else { format!(", instance {}", record.instance) };
+            say(&format!("provider: {}{instance}", record.provider));
+        }
+        for (key, value) in &record.cell {
+            say(&format!("cell: {key}={value}"));
+        }
+        for (key, fact) in &record.fingerprint {
+            if !fact.version.is_empty() {
+                say(&format!("version: {key} at {}", fact.version));
+            }
+        }
+        if let Some(validation) = &record.validation {
+            if validation.holds() {
+                say("validated: nothing it read changed during the run");
+            }
+            for drift in &validation.drifted {
+                say(&format!("changed during the run: {} {} → {}", drift.key, drift.before, drift.after));
+            }
+            if !validation.unversioned.is_empty() {
+                say(&format!("no version, compared by value: {}", validation.unversioned.join(", ")));
+            }
+        }
+        for window in &record.windows {
+            let verdict = if window.satisfied { "seen" } else if window.timed_out { "not yet" } else { "failed" };
+            say(&format!(
+                "window: {} within {}s — {verdict}, {} samples",
+                window.until,
+                window.within_s,
+                window.samples.len()
+            ));
+        }
+    }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
     }
@@ -1644,6 +1667,15 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     match &standing {
         Standing::Verified(seal) => say(&format!("unchanged since it was recorded; seal: {seal}")),
         Standing::Unverified => say("not verified: recorded before harness kept digests"),
+        Standing::Omitted => match &meta.log_omitted {
+            Some(omitted) => say(&format!(
+                "raw output not carried ({}): log sha256 {} ({} byte(s)) — omitted, not verified",
+                if omitted.reason.is_empty() { "bundle exported without logs" } else { &omitted.reason },
+                omitted.sha256,
+                omitted.size
+            )),
+            None => say("raw output not carried: omitted, not verified"),
+        },
         Standing::Altered(_) => {}
     }
     let directory = meta
@@ -1653,6 +1685,10 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     say(&format!("kept in: {}", directory));
     let log = Path::new(&directory).join("output.log");
     say("");
+    if matches!(standing, Standing::Omitted) || !log.is_file() && meta.log_omitted.is_some() {
+        say("(the raw output is not carried with this record; only its SHA-256 and size are)");
+        return Ok(code);
+    }
     if args.flag("log") {
         match std::fs::read_to_string(&log) {
             Ok(text) => say(text.trim_end_matches('\n')),
@@ -1675,9 +1711,27 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
 
 // --- the organization's operations ----------------------------------------------------------------
 
-pub fn cmd_tools(_args: &Args) -> Result<i32> {
+pub fn cmd_tools(args: &Args) -> Result<i32> {
     let project = maybe_project();
-    let found = tools_of(project.as_ref())?;
+    let (found, problems) = catalogue::entries(project.as_ref())?;
+    if args.flag("json") {
+        let list: Vec<Value> = found
+            .values()
+            .map(|entry| {
+                let tool = &entry.tool;
+                json!({
+                    "name": entry.name, "about": tool.about, "kind": tool.kind, "run": tool.run, "args": tool.args,
+                    "needs": entry.scenarios(), "dry_run": tool.dry_run, "rollback": tool.rollback,
+                    "source": entry.source, "hides": entry.hides, "warnings": entry.warnings,
+                })
+            })
+            .collect();
+        say(&util::json_text(&json!({"operations": list, "problems": problems}))?);
+        return Ok(EXIT_OK);
+    }
+    for problem in &problems {
+        say(&format!("! {problem}"));
+    }
     if found.is_empty() {
         say("No operations registered. Add them to .harness/project.toml (or engineer.toml):");
         say("  [tools.deploy-staging]");
@@ -1685,44 +1739,35 @@ pub fn cmd_tools(_args: &Args) -> Result<i32> {
         say("  about = \"Deploy the current commit to staging\"");
         return Ok(EXIT_OK);
     }
-    let width = found
-        .keys()
-        .map(|name| name.chars().count())
-        .max()
-        .unwrap_or(0);
-    for (name, Operation { spec, requires }) in &found {
-        let mut scenarios: Vec<&str> = Vec::new();
-        for Approval { scenario, .. } in requires {
-            if !scenarios.contains(&scenario.as_str()) {
-                scenarios.push(scenario);
-            }
+    let width = found.keys().map(|name| name.chars().count()).max().unwrap_or(0);
+    for (name, entry) in &found {
+        let tool = &entry.tool;
+        let about = if tool.about.is_empty() { &tool.run } else { &tool.about };
+        let mut notes = String::new();
+        if !tool.kind.is_empty() {
+            notes.push_str(&format!(" [{}]", tool.kind));
         }
-        let gate = if scenarios.is_empty() {
-            String::new()
-        } else {
-            format!(" [needs approval: {}]", scenarios.join(", "))
-        };
-        let about = {
-            let given = text_of(spec, "about");
-            if given.is_empty() {
-                text_of(spec, "run")
-            } else {
-                given
-            }
-        };
-        say(&format!(
-            "{:<width$}  {}{}",
-            name,
-            about,
-            gate,
-            width = width
-        ));
-        say(&format!(
-            "{:<width$}  $ {}",
-            "",
-            text_of(spec, "run"),
-            width = width
-        ));
+        if !entry.needs.is_empty() {
+            notes.push_str(&format!(" [needs approval: {}]", entry.scenarios().join(", ")));
+        }
+        if entry.source != catalogue::PROJECT {
+            notes.push_str(&format!(" [{}]", entry.source));
+        }
+        if !entry.hides.is_empty() {
+            notes.push_str(&format!(" [instead of the {}'s]", entry.hides.join("'s and the ")));
+        }
+        say(&format!("{name:<width$}  {about}{notes}"));
+        let args = if tool.args.is_empty() { String::new() } else { format!(" {}", tool.args) };
+        say(&format!("{:<width$}  $ {}{args}", "", tool.run));
+        if !tool.dry_run.is_empty() {
+            say(&format!("{:<width$}  rehearse: harness x --dry-run {name}", ""));
+        }
+        if !tool.rollback.is_empty() {
+            say(&format!("{:<width$}  undo: harness x {}", "", tool.rollback));
+        }
+        for warning in &entry.warnings {
+            say(&format!("{:<width$}  ! {warning}", ""));
+        }
     }
     say("");
     say("Run one with `harness x <name> [args]`: it is authorized, recorded as evidence, and returns its exit code.");
@@ -1738,7 +1783,35 @@ fn asks_at_the_keyboard() -> bool {
 }
 
 /// One requirement of an operation. `None`: the human said yes, go on; else the exit code to stop with.
-fn ask_for_operation(
+/// The requests [`ask_for_operation`] files, filed without asking at the keyboard: for a check that
+/// acts on its environment during `harness dod check`, and needs a yes for each operation. Every
+/// request is filed; a yes is spent only once all of them have one, so approving them one by one
+/// never asks for ever. Each request is `(scenario, scope, what, command, rule)`. Empty when the check
+/// may go ahead now; otherwise one line per request still waiting, saying how the person answers.
+pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], focus: &str) -> Result<Vec<String>> {
+    let mut waiting = Vec::new();
+    for [scenario, scope, what, command, rule] in requests {
+        let (request, status) =
+            auth::file_unspent(Some(project), scenario, scope, what, command, rule, "declared", focus, &session())?;
+        if status == auth::PENDING || status == auth::NEEDS_PLAN {
+            waiting.push(format!(
+                "{} ({} / {}): the person answers `harness auth {}`",
+                text_of(&request, "id"),
+                text_of(&request, "scenario"),
+                text_of(&request, "scope"),
+                auth::answer_for(&request)
+            ));
+        }
+    }
+    if waiting.is_empty() {
+        for [scenario, scope, what, command, rule] in requests {
+            file_request(Some(project), scenario, scope, what, command, rule, "declared", focus, &session())?;
+        }
+    }
+    Ok(waiting)
+}
+
+pub(crate) fn ask_for_operation(
     project: &Project,
     scenario: &str,
     scope: &str,
@@ -1828,46 +1901,62 @@ fn ask_for_operation(
 
 pub fn cmd_x(args: &Args) -> Result<i32> {
     let project = project()?;
-    let found = tools_of(Some(&project))?;
+    let (found, _) = catalogue::entries(Some(&project))?;
     let name = args.first("");
-    let Some(Operation { spec, requires }) = found.get(&name) else {
+    let Some(entry) = found.get(&name) else {
         bail!("no operation named {} (see `harness tools`)", repr(&name));
     };
+    let tool = &entry.tool;
+    let rehearsal = args.flag("dry-run");
+    if rehearsal && tool.dry_run.trim().is_empty() {
+        bail!("{name} declares no `dry_run`, so it cannot be rehearsed. Nothing ran");
+    }
     let mut extra = remainder(args, "args");
     if extra.first().map(String::as_str) == Some("--") {
         extra.remove(0);
     }
-    let mut command = text_of(spec, "run");
+    let mut command = if rehearsal { tool.dry_run.clone() } else { tool.run.clone() };
     for part in &extra {
         command.push(' ');
         command.push_str(&shell::quote(part));
     }
     let focus = tasks::get_focus_in(&project.root);
-    if !requires.is_empty() {
-        let about = {
-            let given = text_of(spec, "about");
-            if given.is_empty() {
-                command.clone()
-            } else {
-                given
-            }
+    let root = project.root.to_string_lossy();
+    let input = json!({"command": command});
+    // Run by its name, an operation asks for what it declares below; its tripwires are for the command typed directly.
+    // Its rehearsal is let through by those tripwires, or asks like any command.
+    let at_the_gate = if rehearsal { format!("rehearse:{name}") } else { catalogue::called(&name) };
+    let seen = auth::inspect(Some(&project), &at_the_gate, &command, "", Some(&input), &root, None);
+    if seen.action == auth::DENY || rehearsal || entry.needs.is_empty() {
+        let decision = auth::gate(
+            Some(&project), &at_the_gate, &command, "", &session(), &focus, "", false, Some(&input), &root, None, Some(seen),
+        )?;
+        if decision.action == auth::DENY {
+            say(&format!("Not run: {}", decision.reason));
+            return Ok(auth::EXIT_DENY);
+        }
+        if decision.action == auth::ASK {
+            approval_help(&decision.request);
+            return Ok(auth::EXIT_ASK);
+        }
+    } else {
+        let what = util::one_line(if tool.about.is_empty() { &command } else { &tool.about }, 200);
+        let mut requires: Vec<(Approval, String)> =
+            entry.needs.iter().map(|need| (need.clone(), format!("tool:{name}"))).collect();
+        // A milder declaration does not hide what the command is known to do.
+        let policy = auth::load_policy(Some(&project), false);
+        let told = |need: &Approval| {
+            need.scenario == seen.scenario && policy.level_of(&need.scenario, "", &need.scope) == seen.level
         };
-        let what = util::one_line(&about, 200);
-        let rule = format!("tool:{}", name);
+        if seen.action == auth::ASK && !entry.needs.iter().any(told) {
+            requires.push((Approval { scenario: seen.scenario, scope: seen.scope }, seen.rule));
+        }
         if requires.len() > 1 && !asks_at_the_keyboard() {
             // All the questions at once, and no yes spent until every one of them is there.
             let mut waiting = false;
-            for Approval { scenario, scope } in requires {
+            for (Approval { scenario, scope }, rule) in &requires {
                 let (request, status) = auth::file_unspent(
-                    Some(&project),
-                    scenario,
-                    scope,
-                    &what,
-                    &command,
-                    &rule,
-                    "declared",
-                    &focus,
-                    &session(),
+                    Some(&project), scenario, scope, &what, &command, rule, "declared", &focus, &session(),
                 )?;
                 if status == auth::PENDING || status == auth::NEEDS_PLAN {
                     approval_help(&request);
@@ -1878,45 +1967,17 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
                 return Ok(auth::EXIT_ASK);
             }
         }
-        for Approval { scenario, scope } in requires {
-            if let Some(code) =
-                ask_for_operation(&project, scenario, scope, &what, &command, &rule, &focus)?
-            {
+        for (Approval { scenario, scope }, rule) in &requires {
+            if let Some(code) = ask_for_operation(&project, scenario, scope, &what, &command, rule, &focus)? {
                 return Ok(code);
             }
         }
-    } else {
-        let decision = auth::gate(
-            Some(&project),
-            &format!("x:{}", name),
-            &command,
-            "",
-            &session(),
-            &focus,
-            "",
-            false,
-            None,
-            "",
-            None,
-            None,
-        )?;
-        if decision.action == auth::DENY {
-            say(&format!("Not run: {}", decision.reason));
-            return Ok(auth::EXIT_DENY);
-        }
-        if decision.action == auth::ASK {
-            approval_help(&decision.request);
-            return Ok(auth::EXIT_ASK);
-        }
     }
-    let timeout = serde_json::to_value(spec)
-        .ok()
-        .and_then(|value| value.get("timeout_minutes").and_then(Value::as_f64))
-        .map(|minutes| minutes * 60.0);
+    let timeout = tool.rest.get("timeout_minutes").and_then(Value::as_f64).map(|minutes| minutes * 60.0);
     let meta = evidence::run_recorded(
         &project,
         &CommandSpec::Shell(command),
-        &format!("x-{}", name),
+        &format!("{}-{name}", if rehearsal { "rehearse" } else { "x" }),
         &focus,
         timeout,
         &[],
@@ -1970,6 +2031,7 @@ fn report_facts(
         change: None,
         record: crate::requirements::record(task),
     };
+    facts.record.extend(crate::requirements::waiting(task));
     let base = tasks::change_base(&project.root, task);
     if !base.is_empty() {
         let reference = format!("{}...HEAD", base);
@@ -1981,6 +2043,71 @@ fn report_facts(
     Ok(facts)
 }
 
+/// Judge each file for its reader; several files are versions of one report, and are compared too.
+fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) -> Result<i32> {
+    let mut files: Vec<String> = args.positionals.iter().skip(1).cloned().collect();
+    if files.is_empty() {
+        files.push("-".to_string());
+    }
+    if asked.len() > 1 && asked.len() != files.len() {
+        bail!("--for names {} readers for {} file(s): name one for each file, in the same order", asked.len(), files.len());
+    }
+    let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
+    let usual = crate::readers::of(task.as_ref(), cfg);
+    let mut versions = Vec::new();
+    let mut found = Vec::new();
+    for (at, file) in files.iter().enumerate() {
+        let text = if file == "-" {
+            let mut raw = String::new();
+            std::io::stdin().read_to_string(&mut raw).map_err(|error| HarnessError::new(error.to_string()))?;
+            raw
+        } else {
+            std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
+        };
+        let addressed = crate::readers::addressed(&text);
+        let named = asked.get(at).or(asked.first()).copied().or(addressed.map(|(reader, _)| reader));
+        let text = addressed.map_or(text.clone(), |(_, rest)| rest.to_string());
+        let reader = named.or(usual.map(|(reader, _)| reader));
+        let mut problems = match reader {
+            Some(reader) => crate::readers::lint(&text, cfg, reader)?,
+            None => crate::report::lint(&text, Some(cfg), None)?,
+        };
+        problems.extend(crate::hypotheses::problem(&text, task.as_ref()));
+        if let (false, None, Some((reader, from))) = (problems.is_empty(), named, usual) {
+            problems.push(crate::readers::whose(reader, from));
+        }
+        let before = if files.len() > 1 { format!("{file}: ") } else { String::new() };
+        found.extend(problems.into_iter().map(|problem| format!("{before}{problem}")));
+        versions.push((file.clone(), text));
+    }
+    if versions.len() > 1 {
+        let open = task.as_ref().map(|task| open_items(task)).transpose()?.unwrap_or_default();
+        found.extend(crate::readers::compare(&versions, &open));
+        if let Some(project) = maybe_project() {
+            for (file, text) in &versions {
+                for id in crate::readers::runs(text).into_iter().filter(|id| evidence::locate(&project, id).is_none()) {
+                    found.push(format!("{file} cites {id}, and no such run is on record here"));
+                }
+            }
+        }
+    }
+    if !found.is_empty() {
+        found.iter().for_each(|problem| say(&format!("- {problem}")));
+        return Ok(EXIT_NOT_DONE);
+    }
+    say("A pyramid: conclusion first, key points marked, inside the budget.");
+    if versions.len() > 1 {
+        say("The versions agree on their numbers and on what is open, and every run they cite is on record. Whether they mean the same is for you to read.");
+    }
+    Ok(EXIT_OK)
+}
+
+/// The task's own acceptance items that are not met, by what is on record: nothing is run.
+fn open_items(task: &Task) -> Result<Vec<(String, String)>> {
+    let results = tasks::evaluate(Path::new(&task.root), task, false)?;
+    Ok(tasks::gaps(&results).into_iter().filter(|item| task.dod.iter().any(|own| own.id == item.id)).map(|item| (item.id.clone(), item.text.clone())).collect())
+}
+
 pub fn cmd_report(args: &Args) -> Result<i32> {
     let action = args.first("");
     if action != "" && action != "lint" {
@@ -1990,44 +2117,19 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
             repr(&action)
         );
     }
+    let cfg = config::load_engineer()?.report;
+    let asked = crate::readers::list(args.opt("audience"))?;
     if action == "lint" {
-        let file = args.positionals.get(1).cloned().unwrap_or_default();
-        let text = if file.is_empty() || file == "-" {
-            let mut raw = String::new();
-            std::io::stdin()
-                .read_to_string(&mut raw)
-                .map_err(|error| HarnessError::new(error.to_string()))?;
-            raw
-        } else {
-            std::fs::read_to_string(&file)
-                .map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
-        };
-        let budget = if args.opt("audience").is_empty() {
-            None
-        } else {
-            let key = crate::report::audience(args.opt("audience"))?;
-            let audience = crate::report::AUDIENCES
-                .iter()
-                .find(|(name, _)| *name == key)
-                .map(|(_, audience)| audience)
-                .expect("audience() only returns known names");
-            Some(audience.budget)
-        };
-        let mut problems = crate::report::lint(&text, None, budget)?;
-        let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
-        problems.extend(crate::hypotheses::problem(&text, task.as_ref()));
-        if !problems.is_empty() {
-            for problem in problems {
-                say(&format!("- {}", problem));
-            }
-            return Ok(EXIT_NOT_DONE);
-        }
-        say("A pyramid: conclusion first, key points marked, inside the budget.");
-        return Ok(EXIT_OK);
+        return report_lint(args, &cfg, &asked);
     }
-    let usual = crate::position::current().map_or("", |known| known.reader);
-    let reader = if args.opt("audience").is_empty() { usual } else { args.opt("audience") };
-    if reader.is_empty() {
+    let position = crate::position::current().map(|known| known.reader);
+    let readers = if !asked.is_empty() {
+        asked
+    } else {
+        let task = task_ref(args).ok();
+        crate::readers::of(task.as_ref(), &cfg).map(|(reader, _)| reader).or(position).into_iter().collect()
+    };
+    if readers.is_empty() {
         say("Who reads it decides what goes in. `harness report --for <audience>`:");
         for (name, audience) in crate::report::AUDIENCES {
             say(&format!(
@@ -2051,7 +2153,7 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
             facts = Some(built);
         }
     }
-    say(&crate::report::skeleton(reader, facts.as_ref())?);
+    say(&crate::report::skeletons(&readers, facts.as_ref())?);
     Ok(EXIT_OK)
 }
 
@@ -2177,6 +2279,11 @@ pub fn cmd_growth(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_estimate(args: &Args) -> Result<i32> {
+    say(&crate::estimate::page(args.number("days").map_or(crate::estimate::DAYS, |days| days as i64))?);
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
         say(&crate::lifecycle::retro(&tasks::resolve(args.opt("task"))?)?);
@@ -2262,13 +2369,24 @@ pub fn cmd_rsi_check(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH]");
+        bail!(
+            "usage: harness rsi adopt <dir> [--manifest NAME] [--baseline PATH] [--reverify PATH] \
+             [--store DIR] [--require-independent-store] [--json]"
+        );
     }
     let project = project()?;
     let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
     let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
     let reverify = args.given("reverify").filter(|path| !path.is_empty()).map(Path::new);
-    let report = rsi::adopt_checked(&project, &checked, baseline, reverify)?;
+    let gate = rsi::StoreGate {
+        store: args.given("store").filter(|path| !path.is_empty()).map(Path::new),
+        require_independent: args.flag("require_independent_store"),
+    };
+    let report = rsi::adopt_checked(&project, &checked, baseline, reverify, &gate)?;
+    if args.flag("json") {
+        say(&auth::python_json(&adopt_json(&report), false, false, Some(2)));
+        return Ok(if report.needs_owner { EXIT_NOT_DONE } else { EXIT_OK });
+    }
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
         say(&format!("  · {step}"));
@@ -2282,6 +2400,56 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
         return Ok(EXIT_NOT_DONE);
     }
     Ok(EXIT_OK)
+}
+
+/// What `harness rsi adopt --json` prints: the steps, and — for a source candidate — the accept
+/// it rests on, down to the kind of store that held the measurement up.
+fn adopt_json(report: &rsi::AdoptReport) -> Value {
+    let mut out = serde_json::Map::new();
+    out.insert("schema".to_string(), Value::String(rsi::ADOPT_SCHEMA.to_string()));
+    out.insert("candidate".to_string(), Value::String(report.candidate_id.clone()));
+    out.insert("needs_owner".to_string(), Value::Bool(report.needs_owner));
+    out.insert(
+        "steps".to_string(),
+        Value::Array(report.steps.iter().cloned().map(Value::String).collect()),
+    );
+    if let Some(accepted) = report.accepted.as_ref() {
+        let store = &accepted.backing.store;
+        out.insert(
+            "reverify".to_string(),
+            json!({
+                "report": accepted.path,
+                "verifier": accepted.verifier,
+                "author": accepted.author,
+                "fold": accepted.fold,
+                "repeats": accepted.repeats,
+                "min_gain": accepted.min_gain,
+                "mean_delta": accepted.mean_delta,
+                "rollback_restored": accepted.rollback_restored,
+                "evidence": accepted.evidence,
+            }),
+        );
+        out.insert(
+            "backing".to_string(),
+            json!({
+                "home": accepted.backing.home,
+                "records": accepted.backing.records,
+                "points": accepted.backing.points,
+                "repeats": accepted.backing.repeats,
+                "mean_delta": accepted.backing.mean_delta,
+                "store": {
+                    "kind": store.kind(),
+                    "found": store.found,
+                    "writable": store.writable,
+                    "opening": store.opening,
+                    "refused": store.refused,
+                    "probed": store.probed,
+                    "owned_here": store.owned_here,
+                },
+            }),
+        );
+    }
+    Value::Object(out)
 }
 
 pub fn cmd_rsi_sample(args: &Args) -> Result<i32> {
@@ -3577,6 +3745,13 @@ pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
         say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
         return Ok(EXIT_OK);
     }
+    if args.flag("linters") {
+        let project = crate::paths::Project::new(&root);
+        let items = project.config().map(|config| config.dod.item.clone()).unwrap_or_default();
+        let commands: Vec<String> = std::iter::once(crate::tasks::gate_for(&root)?).chain(items.into_iter().map(|item| item.run)).collect();
+        say(&crate::linters::render(&root, &commands));
+        return Ok(EXIT_OK);
+    }
     if args.flag("boundaries") {
         let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
         say(&crate::boundaries::render(&root, &owners));
@@ -3618,6 +3793,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth channel" => cmd_auth_channel,
         "auth policy" => cmd_auth_policy,
         "auth check" => cmd_auth_check,
+        "auth packs" => cmd_auth_packs,
         "verify" => cmd_verify,
         "prove" => cmd_prove,
         "evidence list" => cmd_evidence_list,
@@ -3627,6 +3803,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "report" => cmd_report,
         "retro" => cmd_retro,
         "growth" => cmd_growth,
+        "estimate" => cmd_estimate,
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
@@ -4057,7 +4234,7 @@ mod command_tests {
             config::forget();
             // Adopting the repository, the way `harness init --verify "test -f app.txt" --id demo` did.
             fs::create_dir_all(repo.join(".harness")).unwrap();
-            let contract = config::project_toml("demo", "Demo", "test -f app.txt", "");
+            let contract = config::project_toml("demo", "Demo", "test -f app.txt", "", "");
             fs::write(repo.join(".harness/project.toml"), contract).unwrap();
             testutil::git(&repo, &["git", "add", "-A"]);
             testutil::git(
@@ -4179,7 +4356,7 @@ mod command_tests {
             fs::create_dir_all(other.join(".harness")).unwrap();
             fs::write(
                 other.join(".harness/project.toml"),
-                config::project_toml("demo", "Demo", "test -f app.txt", ""),
+                config::project_toml("demo", "Demo", "test -f app.txt", "", ""),
             )
             .unwrap();
             testutil::git(&other, &["git", "add", "-A"]);
@@ -5507,6 +5684,178 @@ mod command_tests {
             .find(out)
             .map(|found| found.as_str().to_string())
             .expect("a receipt names its run")
+    }
+
+    /// The sandbox with the fake provider of the testbed fixtures as `.harness/providers/fake`, and
+    /// `items` added to the contract.
+    fn testbed_sandbox(tag: &str, items: &str) -> Sandbox {
+        let sandbox = Sandbox::new(tag);
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testbed");
+        let providers = sandbox.repo.join(".harness/providers");
+        fs::create_dir_all(&providers).unwrap();
+        for name in ["fake.toml", "fake-provider.sh"] {
+            fs::copy(fixtures.join(name), providers.join(name)).unwrap();
+        }
+        let mut contract = fs::read_to_string(sandbox.repo.join(".harness/project.toml")).unwrap();
+        contract.push_str(items);
+        fs::write(sandbox.repo.join(".harness/project.toml"), contract).unwrap();
+        sandbox
+    }
+
+    #[test]
+    fn a_provider_is_listed_identified_and_measured_against_the_protocol() {
+        let mut sandbox = testbed_sandbox("gates-testbed-cli-", "");
+        sandbox.ok("testbed list", &["testbed", "list"]).says("fake").says("route, code");
+        sandbox.ok("testbed discover", &["testbed", "discover", "fake"]).says("instance a").says("instance b");
+        sandbox
+            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "b", "--key", "route.lane"])
+            .says("route.lane=lane-b (version 1)");
+        sandbox.ok("testbed conform", &["testbed", "conform", "fake"]).says("L4 passed").says("fake reaches L4");
+        let task = sandbox.new_task("on the fake", &[]);
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        sandbox
+            .run("testbed identify", &["testbed", "identify", "nowhere"], &[])
+            .ends_with("no such provider", EXIT_ERROR)
+            .refuses_with("no provider `nowhere`");
+    }
+
+    #[test]
+    fn a_project_item_on_a_provider_is_checked_validated_by_version_and_observed() {
+        let items = "\n[[dod.item]]\nid = \"on-lane\"\ntext = \"Works in lane a\"\nrun = \"test -d .\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n\"observe.order\" = { within_s = 5, until = \"order seen\" }\n\
+                     \n[[dod.item]]\nid = \"moved\"\ntext = \"Nothing moves under it\"\n\
+                     run = \"echo 7 > .harness/providers/state/a.code.search.version\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"code.search\" = \"search-v1\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-item-", items);
+        let task = sandbox.new_task("in the lane", &[]);
+        let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+        let verdicts: Value = serde_json::from_str(&checked.out).unwrap_or(Value::Null);
+        let find = |id: &str| {
+            verdicts
+                .as_array()
+                .or_else(|| verdicts.get("results").and_then(Value::as_array))
+                .and_then(|items| items.iter().find(|item| item["id"] == id))
+                .cloned()
+                .unwrap_or_else(|| panic!("no {id} in {}", checked.out))
+        };
+        let on_lane = find("on-lane");
+        assert_eq!(on_lane["status"], "pass", "{on_lane}");
+        let evidence_id = on_lane["evidence"].as_str().unwrap().to_string();
+        sandbox
+            .ok("evidence show", &["evidence", "show", &evidence_id])
+            .says("environment: observe.order within 5s until order seen, route.lane=lane-a")
+            .says("provider: fake")
+            .says("version: route.lane at 1")
+            .says("validated: nothing it read changed during the run")
+            .says("window: order seen within 5s — seen");
+        let moved = find("moved");
+        assert_eq!(moved["status"], "fail", "{moved}");
+        assert!(moved["detail"].as_str().unwrap().contains("void: code.search search-v1@1 → search-v1@7"), "{moved}");
+    }
+
+    #[test]
+    fn a_check_that_claims_a_party_runs_only_with_all_of_it_and_gives_it_back() {
+        let items = "\n[[dod.item]]\nid = \"delivered\"\ntext = \"Delivered to every device\"\nrun = \"test -d .\"\n\
+                     provider = \"fake\"\nclaim = [\"phone-old\", \"phone-new\", \"tablet\"]\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-party-", items);
+        let other = sandbox.new_task("someone else", &[]);
+        sandbox.run("testbed claim", &["testbed", "claim", "fake", "tablet", "--task", &other.id], &[]).ends_with("asks", auth::EXIT_ASK);
+        approve_everything();
+        sandbox.ok("testbed claim", &["testbed", "claim", "fake", "tablet", "--task", &other.id]).says("claimed tablet");
+        let task = sandbox.new_task("to every device", &[]);
+        let item = |sandbox: &mut Sandbox| -> Value {
+            let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+            let all: Value = serde_json::from_str(&checked.out).expect("json");
+            all.as_array().or_else(|| all.get("results").and_then(Value::as_array)).expect("a list of verdicts").iter().find(|item| item["id"] == "delivered").cloned().expect("the item")
+        };
+        assert!(item(&mut sandbox)["detail"].as_str().unwrap().starts_with("waiting for authorization"));
+        approve_everything();
+        let blocked = item(&mut sandbox);
+        assert_eq!(blocked["status"], "fail", "{blocked}");
+        let detail = blocked["detail"].as_str().unwrap();
+        assert!(detail.contains("tablet: held") && detail.contains("not run"), "{detail}");
+        assert_eq!(blocked["evidence"], "", "nothing ran");
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        sandbox.run("testbed claim", &["testbed", "claim", "fake", "phone-old", "phone-new", "--task", &other.id], &[]);
+        approve_everything();
+        sandbox
+            .ok("testbed claim", &["testbed", "claim", "fake", "phone-old", "phone-new", "--task", &other.id])
+            .says("claimed phone-old")
+            .says("claimed phone-new");
+        sandbox.ok("testbed unclaim", &["testbed", "unclaim", "fake", "phone-old", "phone-new", "tablet", "--task", &other.id]);
+
+        item(&mut sandbox);
+        approve_everything();
+        let passed = item(&mut sandbox);
+        assert_eq!(passed["status"], "pass", "{passed}");
+        assert!(passed["detail"].as_str().unwrap().contains("0 undone, 3 given back"), "{passed}");
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+    }
+
+    #[test]
+    fn a_check_that_prepares_and_acts_undoes_both_after_a_failed_run_too() {
+        let items = "\n[[dod.item]]\nid = \"ordered\"\ntext = \"The order shows in lane x\"\nrun = \"false\"\nprovider = \"fake\"\n\
+                     prepare = { \"route.lane\" = \"lane-x\" }\nact = { order = \"1\" }\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-x\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-act-", items);
+        let task = sandbox.new_task("an order", &[]);
+        let item = |sandbox: &mut Sandbox| -> Value {
+            let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+            let all: Value = serde_json::from_str(&checked.out).expect("json");
+            all.as_array().or_else(|| all.get("results").and_then(Value::as_array)).expect("a list of verdicts").iter().find(|item| item["id"] == "ordered").cloned().expect("the item")
+        };
+        let waiting = item(&mut sandbox);
+        assert_eq!(waiting["status"], "fail", "{waiting}");
+        assert!(waiting["detail"].as_str().unwrap().starts_with("waiting for authorization"), "{waiting}");
+        assert!(waiting["detail"].as_str().unwrap().contains("not run"), "{waiting}");
+        assert_eq!(auth::unanswered(None).unwrap().len(), 3, "prepare, act and compensate are asked about at once");
+        assert_eq!(sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).out.contains("nothing claimed"), true);
+
+        approve_everything();
+        let failed = item(&mut sandbox);
+        assert_eq!(failed["status"], "fail", "{failed}");
+        let detail = failed["detail"].as_str().unwrap();
+        assert!(detail.contains("2 undone, 0 given back"), "the run failed and both were undone: {detail}");
+        assert_ne!(failed["evidence"], "", "the run happened");
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("an order placed");
+        sandbox
+            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "a", "--key", "route.lane"])
+            .says("route.lane=lane-a");
+
+        let again = item(&mut sandbox);
+        assert!(again["detail"].as_str().unwrap().starts_with("waiting for authorization"), "a yes is spent by the run it allowed: {again}");
+    }
+
+    #[test]
+    fn a_task_starts_by_reading_what_its_checks_need_and_asks_for_what_only_a_person_gives() {
+        let items = "\n[[dod.item]]\nid = \"on-lane\"\nrun = \"true\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n\"code.*\" = { bound = \"task\" }\n\
+                     \n[[dod.item]]\nid = \"supplier\"\nrun = \"true\"\nread = { \"ext.supplier\" = \"cat supplier\" }\n\
+                     [dod.item.env]\n\"ext.supplier\" = \"sandbox\"\n\
+                     \n[[dod.item]]\nid = \"account\"\nrun = \"true\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"identity.account\" = \"addon\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-resolve-", items);
+        fs::write(sandbox.repo.join("supplier"), "real\n").unwrap();
+        fs::create_dir_all(sandbox.repo.join(".harness/providers/state")).unwrap();
+        fs::write(sandbox.repo.join(".harness/providers/state/needs_human"), "identity.account\n").unwrap();
+        let started = sandbox.ok("task new", &["task", "new", "Book on the sandbox", "--dod", "booked"]);
+        started
+            .says("environment: on-lane — ready: route.lane=lane-a; 1 more checked when it runs")
+            .says("environment: supplier — ext.supplier=sandbox wanted, found ext.supplier=real (read by `cat supplier`)")
+            .says("environment: account — needs addon on the account from supplier manager: an ask is drafted")
+            .says("reads them again");
+        sandbox.ok("ask list", &["ask", "list"]).says("addon on the account (for account)");
+        fs::write(sandbox.repo.join("supplier"), "sandbox\n").unwrap();
+        sandbox.run("testbed resolve", &["testbed", "resolve"], &[]).ends_with("one gap left", EXIT_ERROR).says("ready supplier");
+        let asks = sandbox.ok("ask list", &["ask", "list"]).out;
+        assert_eq!(asks.matches("addon on the account").count(), 1, "asked once: {asks}");
+    }
+
+    fn approve_everything() {
+        for request in auth::unanswered(None).unwrap() {
+            auth::approve_as_human(request["id"].as_str().unwrap());
+        }
     }
 
     #[test]

@@ -41,7 +41,7 @@ fn is_denial(clause: &str) -> bool {
 }
 
 /// What a clause is about: runs of two Chinese characters, and English words that carry meaning.
-fn subjects(text: &str) -> std::collections::BTreeSet<String> {
+pub(crate) fn subjects(text: &str) -> std::collections::BTreeSet<String> {
     const COMMON: [&str; 22] = [
         "that", "this", "with", "when", "then", "test", "tests", "tested", "work", "works", "working", "pass",
         "passes", "passed", "checked", "verified", "have", "been", "does", "from", "into", "ready",
@@ -137,6 +137,12 @@ pub fn record(task: &Task) -> Vec<String> {
     let open = asks.iter().filter_map(assumed).map(|line| format!("Assumed: {}", line));
     let changed = changes(task).into_iter().map(|message| format!("Changed: {} — {}", message.id, util::one_line(&message.text, 120)));
     decided.chain(open).chain(changed).collect()
+}
+
+/// Questions sent and not answered that hold the work up, a line each.
+pub fn waiting(task: &Task) -> Vec<String> {
+    let asks = asks::load(&task.id).unwrap_or_default();
+    asks.iter().filter(|ask| ask.default.is_empty() && ask.status == asks::ASKED).map(|ask| format!("Waiting for {}: {} ({})", ask.who, ask.what, ask.id)).collect()
 }
 
 /// The requirement on one page, from the records, ending with what nobody has said yet.

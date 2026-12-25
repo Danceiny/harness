@@ -13,12 +13,15 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [Task lineage](task-lineage.md) · [中文](task-lineage.zh-CN.md) | Fork sub-tasks, unlimited threads, writeback into the parent handoff |
 | [Task recall bridge](task-recall-bridge.md) · [中文](task-recall-bridge.zh-CN.md) | Runtime hook for semantic multi-task context (JSON subprocess) |
 | [Authorization](authorization.md) · [中文](authorization.zh-CN.md) | You want to know what is asked, what is not, how standing grants appear, and how to tune the policy |
+| [Scenario rule packs](auth-packs.md) · [中文](auth-packs.zh-CN.md) | Ready-made `[[auth.rule]]` packs for SaaS, China cloud, customer on-site and hardware work: samples, recommendation, red lines |
 | [Integrations](integrations.md) · [中文](integrations.zh-CN.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
 | [Ecosystem capability matrix](ecosystem-capability-matrix.md) · [中文](ecosystem-capability-matrix.zh-CN.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |
 | [Updates](updates.md) · [中文](updates.zh-CN.md) | You want to know how harness keeps itself current, or to go back or stop it |
 | [Desktop app](desktop.md) · [中文](desktop.zh-CN.md) | You want to see what waits for you and what is really done, in a window — a preview, built from source |
 | [Android app](android.md) · [中文](android.zh-CN.md) | You want the same on your phone, straight from your computer — a preview, built from source |
 | [Configuration](configuration.md) · [中文](configuration.zh-CN.md) | You are editing `engineer.toml`, `project.toml` or the notify channel |
+| [Testbed provider protocol](testbed-protocol.md) · [中文](testbed-protocol.zh-CN.md) | You are writing a bridge from harness to your company's lanes, config centre, devices or sandboxes |
+| [Writing a bridge](bridge-guide.md) · [中文](bridge-guide.zh-CN.md) | You want to go from an empty file to a bridge the conformance kit accepts, step by step |
 | [Command reference](cli.md) · [中文](cli.zh-CN.md) | You need a command, an exit code or a recipe |
 | [Engineering method](methodology.md) · [中文](methodology.zh-CN.md) | You want the playbooks and how method turns into checks |
 | [Economics](economics.md) · [中文](economics.zh-CN.md) | You want to know why the clock, tiers, handoff and small contract exist — four cost ledgers by who pays, priced by the hotel-benefits case; outer RSI fitness is [rsi-adapter](rsi-adapter.md) · [中文](rsi-adapter.zh-CN.md) |
@@ -29,7 +32,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [Engineering basics](fundamentals.md) · [中文](fundamentals.zh-CN.md) | You want to know which habits harness asks for at each layer, and how an incident runs |
 | [Operating Principles & Leadership](principles.md) · [中文](principles.zh-CN.md) | Six operating principles, five leadership principles, Context not Control, and the anti-bureaucracy invariant |
 | [Meta harness](meta-harness.md) · [中文](meta-harness.zh-CN.md) | 通用 core **管理 & 创造** 非通用 harness（org pack、sync、creator、evolve） |
-| [Org layers](org-layers.md) · [中文](org-layers.zh-CN.md) | 组织分层：kind、shared/custom、pack 树、P5–P9、产品 pin 子集 |
+| [Org layers](org-layers.md) · [中文](org-layers.zh-CN.md) | 组织分层：kind、shared/custom、pack 树、P5–P10、产品 pin 子集 |
 | [Enterprise R&D stack](enterprise-stack.md) · [中文](enterprise-stack.zh-CN.md) | Wire the full internal stack: H1 ops, agents, CI, IM, EKB, data — thin bridges |
 | [Skills and levels](skills-and-levels.md) · [中文](skills-and-levels.zh-CN.md) | Skill kind vs partition; domain shared/custom; ladder pointer |
 | [EKB + lark-cli](ekb-lark-cli.md) · [中文](ekb-lark-cli.zh-CN.md) | Close-task publish to Feishu/Lark or a custom `[archive] command` |

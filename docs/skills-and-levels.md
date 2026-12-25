@@ -8,7 +8,7 @@ Three **orthogonal** axes for any harness (通用 meta + 组织 object):
 |------|-----|
 | **Partition** (where bytes live) | [data organization](data-organization.md) |
 | **Kind** (craft / stack / domain / site) | Below |
-| **Layer** (P5–P9 ownership on work) | Below + [org layers](org-layers.md) |
+| **Layer** (P5–P10 ownership on work) | Below + [org layers](org-layers.md) |
 
 Meta harness [manages & creates](meta-harness.md) the org side **with layering** — not a flat pack dump.
 
@@ -37,9 +37,9 @@ Litmus: strip org nouns — still binds outsiders in the industry? → shared. N
 | domain | — | `domains/shared|custom/` | cite |
 | site | — | — | `.harness/` |
 
-## Layer ladder (P5–P9 / 1-2–3-2)
+## Layer ladder (P5–P10 / 1-2–4-1)
 
-Lowest layer that can **own** the fix (on `task.layer`; accepts canonical names, `P5`–`P9`, or `1-2`–`3-2`):
+Lowest layer that can **own** the fix (on `task.layer`; accepts canonical names, `P5`–`P10`, or `1-2`–`4-1`):
 
 | Layer | Codes | Owns |
 |-------|-------|------|
@@ -48,9 +48,10 @@ Lowest layer that can **own** the fix (on `task.layer`; accepts canonical names,
 | `system` | `P7` / `2-2` | One service or bounded system |
 | `cross_org` | `P8` / `3-1` | Multiple teams |
 | `platform` | `P9` / `3-2` | Org portfolio, domains, pack manifest (P9 / 3-2) |
+| `company` | `P10` / `4-1` | A company's or an industry's direction in technology, over years |
 
 **Problem identification:** fix at `task.layer`; higher root cause → **escalate** — no down-level
-patch to close. Senior layers (`system` / `cross_org` / `platform`) pair execution with
+patch to close. Senior layers (`system` and up) pair execution with
 `harness playbook leadership` and optional `[gates] interrogate_layers` adversarial review. Org pack
 **promote** and new domain ids → **platform** gate.
 

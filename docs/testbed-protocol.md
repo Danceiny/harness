@@ -224,10 +224,11 @@ reaches L3.
 3. Write `identify` first, and reach L1 with `harness testbed conform`.
 4. Add conditional writes and claims in the system of record, and reach L2.
 5. Add `prepare` and `compensate` with self-contained effect ids, and reach L3.
-6. Write the manifest, with an owner and the scenario of each write. Commit it to the repository, or ship it
-   to engineers' homes.
+6. Write the manifest, with an owner and the scenario of each write. Register it once for the organization
+   (`[org] providers`), or commit it to the repository.
 
-There are two reference bridges. One is [the fake provider](../rust/tests/fixtures/testbed/fake-provider.sh),
-about 150 lines of POSIX sh, which reaches L4. The other is
-[the k8s lane bridge](../rust/crates/harness-bridge/src/k8s_lane.rs), which reaches L3 against a cluster
-snapshot (see [configuration](configuration.md)).
+There are four reference bridges. [The fake provider](../rust/tests/fixtures/testbed/fake-provider.sh), about
+150 lines of POSIX sh, reaches L4. [The config centre template](../examples/testbed-config-centre/config-centre.sh)
+reaches L3 on its stand-in. [The k8s lane bridge](../rust/crates/harness-bridge/src/k8s_lane.rs) reaches L3
+through `kubectl` against a real API server with no nodes, and [the compose bridge](../rust/crates/harness-bridge/src/compose.rs)
+reaches L3 on a docker snapshot (see [configuration](configuration.md)).

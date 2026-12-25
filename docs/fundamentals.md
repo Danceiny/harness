@@ -292,6 +292,7 @@ no people and sends nothing. Whoever can read your files can still read it. Task
 happened, not why. The record cannot tell a date you chose from one you were given, nor your work from an agent's.
 `harness playbook estimating` is the method: a range instead of one number, a promise apart from an estimate, and how to
 say that a date is at risk.
+
 ## Upkeep
 
 ```sh
@@ -343,6 +344,7 @@ What it cannot tell:
   never started are not counted, nor are runs with uncommitted changes, because their content is not known to be the same.
 - The record is this engineer's on this machine: a colleague's rehearsal does not show. Runs older than
   `[retention] evidence_days` may be gone, so keep them longer than the longest `every`.
+
 ## Taking on a system
 
 ```sh
@@ -375,6 +377,7 @@ What the page cannot know:
 - A name in a commit can be wrong, a program's, or of somebody who left.
 - It reads the latest 5000 commits and 300 tasks, and gives git 15 seconds for each answer. What was cut, or is missing in a
   shallow clone, is named.
+
 ## Reading somebody else's change
 
 ```sh

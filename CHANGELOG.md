@@ -88,6 +88,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- Text written by somebody else, such as a commit subject in `harness timeline`, could carry escape codes to your terminal.
+  They are taken out wherever harness prints it on one line.
+- `harness growth --days` with a very large number no longer crashes.
 - A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
   standing in it.
 

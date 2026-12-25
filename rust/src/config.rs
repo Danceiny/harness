@@ -1168,6 +1168,9 @@ pub struct ProjectConfig {
     pub secrets: SecretsConfig,
     #[serde(default, skip_serializing_if = "AuditConfig::unset")]
     pub audit: AuditConfig,
+    /// `[[upkeep]]` as written: a wrong item is told by name there and spoils nothing else ([`crate::upkeep`]).
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub upkeep: Value,
 }
 
 /// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
@@ -1256,6 +1259,7 @@ impl Default for ProjectConfig {
             lanes: LanesConfig::default(),
             secrets: SecretsConfig::default(),
             audit: AuditConfig::default(),
+            upkeep: Value::Null,
         }
     }
 }

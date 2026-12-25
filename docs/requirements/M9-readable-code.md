@@ -7,12 +7,11 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#190](https://github.com/Danceiny/harness/issues/190), [#185](https://github.com/Danceiny/harness/issues/185) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `00f1765` with the change for #190, 2026-12-25 |
 
-**A second pair of eyes is enforced where a check was loosened or a file is handed over, not where code was
-written.** For a code change the author can still sign the review. Existing linters are required only if the project
-wires them in, and a claim of speed needs no numbers. The plan is to reuse the project's linters, extend the
-separate-reviewer rule to risky diffs, and ask for two benchmark runs behind every claim of speed.
+**A risky change is read by another session, a task that promises speed shows two comparable runs, and a linter nobody
+runs is named.** What is not known yet is how often these checks ask in vain outside this repository, and whether the
+reviews find defects.
 
 ## Requirement and scope
 
@@ -28,29 +27,21 @@ comments ([M15](M15-comment-sicko.md)).
 ### How it works today
 
 - `detect_gate` picks one command: a `verify`, `check`, `test` or `ci` target, then the usual test command of the
-  language. A Rust project without a Makefile gets `cargo test`. A linter configuration in the repository is not
-  noticed.
-- A project can require its linter with a `[[dod.item]]`, and an agent cannot quietly remove it.
-- When a task loosened its own checks, the item `checks` stays open until a different session, or the human, has
-  looked. When a file is handed to a person, a different session must sign it. Both refuse the session that did the work.
-- `harness dod review` on an ordinary item records a digest of the file, but no author. The session that wrote the file
-  can start the review and sign it.
-- `[gates] interrogate_layers` requires an adversarial report for high layers. The author may write it, and "none found"
-  is accepted without a single challenge.
-- The coding playbook says "no numbers, no performance claim". The claim check at the stop looks for words such as done,
-  fixed or passed. A sentence that says "3x faster" is not among them.
-
-### Target
-
-1. **Linters by detection.** `harness init` and `harness doctor` recognize a linter the repository already configures and
-   print the item for it. A person accepts it. The item runs on changed paths only.
-2. **Independent review by risk.** From medium risk on, the task gains an item `review`. It records the digest of the
-   diff since the task began and the session that wrote it. Only another session, or the human, can sign. Any later edit
-   to the diff opens it again. The reviewer gets the coding playbook and the flagship tier.
-3. **Numbers behind speed.** A final message that claims better speed, memory or cost must cite two runs with the same
-   command: one on the commit where the task began, one on the final tree. Input size and machine are part of the output.
-
-A new check starts as a note. It refuses only when its false-alarm rate on real changes is known.
+  language.
+- **Linters.** harness knows the configuration files of 13 linters. When neither the gate nor a project check reaches
+  one, as far as their scripts can be followed, `harness init` and `harness doctor` say so. `harness bootstrap --linters`
+  drafts the `[[dod.item]]`, with the repository's own `lint` script where it has one, and says whether the configuration
+  limits complexity. A person puts it in; from then on an agent cannot quietly remove it.
+- **Comments.** `harness comments scan --changed` reads only the comments the task added ([M15](M15-comment-sicko.md)).
+  The same draft has it as an item, commented out.
+- **Independent review.** The item `reviewed` holds the digest of the changed code. It is owed from P7 up, by a change
+  that touches data, a contract, production, money, access or `[core]`, and by one under `[risk.high]`. These are this
+  page's "medium risk or more". Only another session or the human signs, and an edit opens it again.
+- **Numbers.** The item `measured` is owed when code changed and the title promises something faster or cheaper, or the
+  handoff gives the gain as a number. It wants two passing runs named as a benchmark: one on the commit the task began
+  at, one on the tree as it stands, same command and platform. Or `## Measurements` in the handoff.
+- `[gates] interrogate_layers` requires an adversarial report for high layers. The author may write it.
+- `[dod] disable = ["measured"]` or `["reviewed"]` switches one off. The human is asked.
 
 ### Decisions and alternatives
 
@@ -59,15 +50,17 @@ A new check starts as a note. It refuses only when its false-alarm rate on real 
 | The project's own linters | A rule set shipped by harness | The team has chosen its rules. A second set starts arguments |
 | Extend the record that `dod review` keeps | A new review record | Digest, signer and reopening already work for handed-over files |
 | Review by session, not by model | Require another model | A fresh context is what removes the author's view. Tiers already send reviews to the flagship |
-| Two cited runs | A benchmark service | The evidence record already keeps command, output, commit and machine |
+| Speed is asked of the title and the handoff | Read every final message | Both stay on record, and a wrong guess there is easy to see |
+| Two recorded runs | A benchmark service | The evidence record already keeps command, output, commit and machine |
 
 ### Failure modes
 
-- **The reviewer signs without reading.** The signature must cite something that can be checked. Findings per review are
-  counted, so a reviewer who never finds anything is visible.
+- **The reviewer signs without reading.** harness asks what was read and looked for, and cannot tell whether it was.
+  Findings per review are not counted yet.
 - **One person has one session.** The human can sign in the chat or the terminal, as for loosened checks.
-- **A linter reports old problems.** Only changed paths count, or the tool's own baseline is used.
-- **A benchmark is noisy.** Both runs show their spread. A difference inside it is reported as no difference.
+- **A linter reports old problems.** The draft says to run it once first. The tool's own baseline is the way on.
+- **A benchmark is noisy.** harness shows both times and does not compare them. The benchmark has to print its spread.
+- **A title only sounds like speed.** `## Measurements` with one honest line closes the item.
 - **The session id is wrong.** A tool that reports no session cannot sign.
 
 ## Implementation
@@ -76,6 +69,8 @@ A new check starts as a note. It refuses only when its false-alarm rate on real 
 
 | Part | File | Symbols |
 |---|---|---|
+| Linters: known, unused, drafted | [linters.rs](../../rust/src/linters.rs) | `find`, `unused`, `render` |
+| Review of the change, and numbers behind a gain | [fundamentals.rs](../../rust/src/fundamentals.rs) | `review`, `risky`, `gain`, `compared` |
 | Finding the gate | [bootstrap.rs](../../rust/src/bootstrap.rs) | `detect_gate`, `node_command` |
 | Review with a digest and a separate signer | [tasks.rs](../../rust/src/tasks.rs) | `dod_review`, `attest_review`, `producer` |
 | Review of handed-over files | [delivery.rs](../../rust/src/delivery.rs) | `require` |
@@ -86,11 +81,9 @@ A new check starts as a note. It refuses only when its false-alarm rate on real 
 
 ### What is left
 
-1. Recognize linters for three languages and print the item. Done when a repository without one is told nothing.
-2. Record an author on a review of a diff, and refuse that session as signer. Done when the cases below pass.
-3. Switch the review on by risk class, after M2 delivers the class. Until then, a project can ask for it by path.
-4. Add claims of speed, memory and cost to the claim check, as a note first.
-5. Publish false alarms from real changes, then decide which of the three may refuse.
+1. False alarms counted in repositories other than this one. Done when each check has a published rate.
+2. Findings per review, so that a reviewer who never finds anything is visible.
+3. A claim of speed made only in the final message. Today nobody notices it.
 
 ## Evaluation
 
@@ -107,19 +100,24 @@ A new check starts as a note. It refuses only when its false-alarm rate on real 
 
 | Case | Expected |
 |---|---|
-| The session that wrote the diff signs the review | Refused. Today: accepted for an ordinary item |
-| Another session signs, then one line of the diff changes | The review is open again |
-| "The list endpoint is 3x faster", no evidence cited | A note asks for two runs |
-| The same sentence with two runs of different commands | A note: the runs cannot be compared |
-| A low-risk change to documentation | No review asked for |
-| A repository with a linter configuration and no item for it | One line in `harness doctor` |
+| The session that wrote a risky diff signs `reviewed` | Refused |
+| Another session signs, then one line of the code changes | The review is open again |
+| A change under `[risk.high]`, at P5 | `reviewed` is owed. A test or prose there owes nothing |
+| "Speed up the order list", no benchmark on record | `measured` is open and says how to run both |
+| Two runs of different commands | They cannot be compared |
+| "The list endpoint is 3x faster" in the handoff | `measured` is owed |
+| A repository with a linter nothing runs | One line in `harness doctor`, a draft on request |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: 6 unit tests of `loosened`, 4 of `interrogate`, 13 of `bootstrap` and the 10
-whose name contains "review" passed, among them `the_session_that_did_it_cannot_be_the_one_that_looks` and
-`none_found_is_legal`. In a scratch repository, one session started `harness dod review` on an ordinary item and signed
-it with a passing run, and `harness done` closed the task.
+On 2026-12-25, on Linux:
+
+- The cases above are tests in `fundamentals` and `linters`; `rust/tests/comments.rs` runs the comment check through the binary.
+- **Real changes.** The last 182 merges of this repository were replayed. The comment check spoke once and was wrong ("9 build
+  flags"). None of 383 commit titles sounds like a gain, so `measured` asked nothing.
+- **Other people's code.** In 3,175 files of Go, Python, Rust and JavaScript not looked at before, the scanner flagged 102
+  distinct comments. One reader, an agent, read 100 of them and would keep about 12. That is 88%, below the 90% asked for.
+  So the item stays off until a project puts it in.
 
 ### What this cannot show
 

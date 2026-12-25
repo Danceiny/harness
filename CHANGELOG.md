@@ -14,6 +14,22 @@ All notable changes to this project are recorded here. The format follows
   the bridge's arguments to commands LoopX has. The documentation now states a limit: the agent holding the claim can
   replace the todo's validation command and close it, so `harness dod check` is the answer that counts
   (→ [integrations](docs/integrations.md#loopx--bridge)).
+- **A silent upkeep brief now says what it had to go on.**
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` failed 16 times in 100 runs under
+  load saying only `a line`, and `upkeep::brief_line` has more than one way to say nothing without saying which:
+  the look gives git 300ms and stays silent when that runs out, and a failed state write silences the line too,
+  deliberately and without a trace (`line.filter(|_| looked.is_ok())`). The assertion is unchanged — the brief
+  must name the lockfile, at that instant, on the first ask — but a failure now prints the state kept for the
+  checkout and what the patient `harness upkeep` made of the same moment, which tells a look that found nothing
+  from a state that could not be written. The 16 failures are **not** explained: instrumenting every `None` that
+  `brief_line` returns, across 100 runs of the original test under the same load, recorded no timed-out look at
+  all, and the test then passed 100 of 100 in a fresh container (Refs #371).
+- **The taste replay says why its results are overwritten in place and never emptied.**
+  `experiments/taste/judge/replay.sh` regenerates into a fixed path that `the_taste_judge_tests_hold` reads from
+  another thread of the same test binary. `arena.write_json` keeps each file whole across the rewrite (mkstemp
+  and rename) and the step after it holds the content identical between two regenerations, so that reader cannot
+  tell which regeneration it got. An `rm -rf` there, for tidiness, would turn a harmless overlap into an
+  intermittent failure of `make verify` under load. Comment only.
 - **A release no longer waits for an Apple Silicon runner.** v0.2.10 was held up twice because GitHub had none to
   give. The release workflow now builds that archive on the Intel macOS runner and checks its architecture and its
   signature. It is no longer started before it is released: an Intel Mac cannot run it.

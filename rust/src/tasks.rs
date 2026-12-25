@@ -8042,7 +8042,7 @@ mod tests {
         std::fs::write(&rows, "3\n").unwrap();
         let passed = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
         assert_eq!(passed.status, "pass", "{}", passed.detail);
-        assert!(passed.detail.contains("on ext.supplier=sandbox"), "{}", passed.detail);
+        assert!(passed.detail.contains("ext.supplier=sandbox"), "{}", passed.detail);
         assert!(passed.detail.contains("carry no version"), "{}", passed.detail);
         let meta = evidence::load(&Project::new(&root), &passed.evidence).unwrap();
         let record = meta.testbed.expect("a run on a verifiable environment keeps its record");

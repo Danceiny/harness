@@ -12,7 +12,7 @@
 //! timeout_s = 60
 //! [scenario]                         # the authorization scenario of each operation that changes something
 //! prepare = "shared-change"
-//! act = "irreversible"
+//! act = "money"
 //! ```
 //!
 //! How a provider is run: the command is the file of that name beside the manifest when there is one,
@@ -94,6 +94,13 @@ impl Manifest {
                 "provider {}: {} change something and name no scenario under [scenario]",
                 self.name,
                 unnamed.join(", ")
+            );
+        }
+        if let Some((op, unknown)) = self.scenario.iter().find(|(_, s)| !super::SCENARIOS.contains(&s.trim())) {
+            crate::bail!(
+                "provider {}: {op} names `{unknown}`, which is not a scenario (one of {})",
+                self.name,
+                super::SCENARIOS.join(", ")
             );
         }
         Ok(())
@@ -691,6 +698,12 @@ mod tests {
     fn a_manifest_with_an_unknown_dimension_is_refused() {
         let error = load_error("name = \"lane\"\ncommand = \"x\"\ndimensions = [\"hw\"]\n");
         assert!(error.contains("`hw` is not a dimension"), "{error}");
+    }
+
+    #[test]
+    fn a_manifest_that_names_a_scenario_authorization_does_not_know_is_refused() {
+        let error = load_error("name = \"lane\"\ncommand = \"x\"\nops = [\"act\"]\n[scenario]\nact = \"irreversible\"\n");
+        assert!(error.contains("`irreversible`, which is not a scenario"), "{error}");
     }
 
     #[test]

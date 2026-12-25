@@ -5480,6 +5480,73 @@ mod command_tests {
             .expect("a receipt names its run")
     }
 
+    /// The sandbox with the fake provider of the testbed fixtures as `.harness/providers/fake`, and
+    /// `items` added to the contract.
+    fn testbed_sandbox(tag: &str, items: &str) -> Sandbox {
+        let sandbox = Sandbox::new(tag);
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testbed");
+        let providers = sandbox.repo.join(".harness/providers");
+        fs::create_dir_all(&providers).unwrap();
+        for name in ["fake.toml", "fake-provider.sh"] {
+            fs::copy(fixtures.join(name), providers.join(name)).unwrap();
+        }
+        let mut contract = fs::read_to_string(sandbox.repo.join(".harness/project.toml")).unwrap();
+        contract.push_str(items);
+        fs::write(sandbox.repo.join(".harness/project.toml"), contract).unwrap();
+        sandbox
+    }
+
+    #[test]
+    fn a_provider_is_listed_identified_and_measured_against_the_protocol() {
+        let mut sandbox = testbed_sandbox("gates-testbed-cli-", "");
+        sandbox.ok("testbed list", &["testbed", "list"]).says("fake").says("route, code");
+        sandbox.ok("testbed discover", &["testbed", "discover", "fake"]).says("instance a").says("instance b");
+        sandbox
+            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "b", "--key", "route.lane"])
+            .says("route.lane=lane-b (version 1)");
+        sandbox.ok("testbed conform", &["testbed", "conform", "fake"]).says("L4 passed").says("fake reaches L4");
+        let task = sandbox.new_task("on the fake", &[]);
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        sandbox
+            .run("testbed identify", &["testbed", "identify", "nowhere"], &[])
+            .ends_with("no such provider", EXIT_ERROR)
+            .refuses_with("no provider `nowhere`");
+    }
+
+    #[test]
+    fn a_project_item_on_a_provider_is_checked_validated_by_version_and_observed() {
+        let items = "\n[[dod.item]]\nid = \"on-lane\"\ntext = \"Works in lane a\"\nrun = \"test -d .\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n\"observe.order\" = { within_s = 5, until = \"order seen\" }\n\
+                     \n[[dod.item]]\nid = \"moved\"\ntext = \"Nothing moves under it\"\n\
+                     run = \"echo 7 > .harness/providers/state/a.code.search.version\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"code.search\" = \"search-v1\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-item-", items);
+        let task = sandbox.new_task("in the lane", &[]);
+        let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+        let verdicts: Value = serde_json::from_str(&checked.out).unwrap_or(Value::Null);
+        let find = |id: &str| {
+            verdicts
+                .as_array()
+                .or_else(|| verdicts.get("results").and_then(Value::as_array))
+                .and_then(|items| items.iter().find(|item| item["id"] == id))
+                .cloned()
+                .unwrap_or_else(|| panic!("no {id} in {}", checked.out))
+        };
+        let on_lane = find("on-lane");
+        assert_eq!(on_lane["status"], "pass", "{on_lane}");
+        let evidence_id = on_lane["evidence"].as_str().unwrap().to_string();
+        sandbox
+            .ok("evidence show", &["evidence", "show", &evidence_id])
+            .says("environment: observe.order within 5s until order seen, route.lane=lane-a")
+            .says("provider: fake")
+            .says("version: route.lane at 1")
+            .says("validated: nothing it read changed during the run")
+            .says("window: order seen within 5s — seen");
+        let moved = find("moved");
+        assert_eq!(moved["status"], "fail", "{moved}");
+        assert!(moved["detail"].as_str().unwrap().contains("void: code.search search-v1@1 → search-v1@7"), "{moved}");
+    }
+
     #[test]
     fn a_run_on_hardware_a_cannot_attest_an_item_that_wants_hardware_b() {
         let mut sandbox = Sandbox::new("gates-under-test-");

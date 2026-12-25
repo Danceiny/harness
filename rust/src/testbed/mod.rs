@@ -26,6 +26,11 @@ pub const DIMENSIONS: [&str; 11] = [
     "code", "route", "config", "data", "identity", "client", "ext", "net", "time", "traffic", "observe",
 ];
 
+/// The authorization scenarios an operation that changes something may declare: those of
+/// [`crate::auth`], so a provider's operation is asked about like any other.
+pub const SCENARIOS: [&str; 8] =
+    ["money", "external-message", "data-loss", "exposure", "publish", "access", "shared-change", "owner-decision"];
+
 /// The dimension of a fact key: `code.search` → `code`; `hw` → `custom`.
 pub fn dimension_of(key: &str) -> &str {
     match key.split_once('.') {

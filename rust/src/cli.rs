@@ -565,6 +565,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 flag("write", "write .harness/tools.toml and the step scripts"),
+                flag("boundaries", "draft who owns what from CODEOWNERS, and a check for the architecture tool in use"),
                 flag("environments", "list the test levels, CI pipelines, services and fixtures the repository describes"),
             ],
             vec![],
@@ -1784,6 +1785,34 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "lesson share",
+            "Pass a lesson on to other engineers on this machine, with the run that shows it works; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("run", "the run that shows the rule works").with_value_name("E-…"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "lesson shared",
+            "The lessons you passed on: who holds them, and whether the mistake came back there.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "lesson withdraw",
+            "Take a lesson you passed on back from everybody who got it.",
+            false,
+            vec![],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
             "lesson rm",
             "Remove a lesson.",
             false,
@@ -2725,6 +2754,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "chain",
+            "Draw the call chain in the handoff and check its times and retries.",
+            false,
+            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![text_opt("task", "task id (default: the task in hand)")],
+        );
+        entry(
+            &mut all,
             "interrogate",
             "Read-only review: every claim cites a failing run.",
             false,
@@ -3167,6 +3204,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  chain        the call chain in the handoff: draw it, check its times and retries
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools

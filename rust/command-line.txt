@@ -30,8 +30,9 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--environments --write
+bootstrap	--boundaries --environments --write
 brief	--mode --resume --source
+chain	--from
 channel	
 checkpoint	--message --sync --task -m -t
 clock	--task -t
@@ -119,6 +120,9 @@ lesson add	--everywhere --same
 lesson list	--all -a
 lesson promote	--check --item --text --when
 lesson rm	
+lesson share	--from --run --to
+lesson shared	
+lesson withdraw	
 loopx	
 loopx bind	--registry --runtime-root
 loopx push	--task -t

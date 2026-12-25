@@ -491,6 +491,26 @@ pub fn run(project: Option<&Project>) -> Report {
                     } else {
                         report.add(OK, format!("verification gate: `{}`", cfg.gates.verify), "");
                     }
+                    match (cfg.owners.areas.len(), crate::boundaries::ownership_file(&project.root)) {
+                        (0, Some(file)) => report.add(
+                            WARN,
+                            format!("{file} names owners, project.toml declares none: a change across teams is not noticed"),
+                            "`harness bootstrap --boundaries` drafts them",
+                        ),
+                        (0, None) => report.add(OK, "no owner areas: a change across teams is not noticed", ""),
+                        (count, _) => report.add(OK, format!("{count} owner area(s)"), ""),
+                    }
+                    for tool in crate::boundaries::tools(&project.root) {
+                        let program = tool.run.split_whitespace().find(|word| !matches!(*word, "npx" | "--no-install"));
+                        let used = cfg.dod.item.iter().any(|item| program.is_some_and(|program| item.run.contains(program)));
+                        if !used {
+                            report.add(
+                                OK,
+                                format!("{} is configured in {}; no project check runs it", tool.name, tool.config),
+                                "unless the gate does, `harness bootstrap --boundaries` drafts one",
+                            );
+                        }
+                    }
                     let ladder = tasks::ladder_for(project);
                     report.add(OK, format!("priority ladder: {}", ladder.join(" > ")), "");
                     let (code, _, _) =

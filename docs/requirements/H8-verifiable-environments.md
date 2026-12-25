@@ -25,11 +25,11 @@ identified, observed and undone on the record.
 
 The [benchmark case](../case-hotel-benefits.md) is an OTA task. Four of its rows are environment failures:
 
-- row 5: a supplier account setting, the real cause, found on day 24;
-- row 6: the one real check, an order that carries benefits, never possible while thousands of synthetic ones ran;
-- row 8: eight queries hit the default environment, a deploy went to the wrong data centre, a service fell back
-  to the default cluster;
-- row 9: a premise unchecked, with 16 hotels qualifying for the headline filter.
+- row 5: the real cause was a setting on the supplier side, found only near the end;
+- row 6: the one real check, a real order, stayed impossible while many synthetic ones ran;
+- row 8: queries reached a default environment instead of the one under test, and deploys and services ended up
+  somewhere other than intended;
+- row 9: a data premise went unchecked until the feature it served had almost nothing to show.
 
 In scope:
 
@@ -59,8 +59,28 @@ Out of scope:
   human.
 - `harness bootstrap --environments` lists what the repository already holds (test scripts, compose services,
   fixtures) and which rungs of the ladder have none. It reads names only.
-- `harness lease add` holds a local process, path or container for a task. `harness ask add` sends an early
+- `harness lease add` holds a local process, path or container for a task, on this machine only: it says nothing to another developer's machine. `harness ask add` sends an early
   ask to whoever owns something. `harness x` runs declared operations under authorization.
+
+### Why OTA and IM
+
+The two are chosen because together they span the space, not because they are popular:
+
+- **They fail in opposite directions.** OTA is a long chain of transactions whose truth sits with someone else:
+  a supplier's inventory, a payment, an order that costs money. IM is a short path whose truth sits in many places
+  at once: several devices, a push channel, the network at that moment. One is deep, the other is wide. A model
+  that covers both is unlikely to miss a kind of environment that matters.
+- **Together they hit all eleven dimensions hard.** OTA stresses `code`, `route`, `config`, `data`, `identity`
+  and `ext` with real money. IM stresses `client`, `net`, `traffic` and `observe`, and `ext` again through push.
+  Neither alone would; most other products sit between them (a payment app is OTA-like, a collaborative editor is
+  IM-like, a game is IM plus scale).
+- **One of them already happened here.** The [benchmark case](../case-hotel-benefits.md) is an OTA task that took weeks,
+  and four of its rows are environment failures. Its numbers are the baseline for the measures below.
+  IM is the counterweight: none of its difficulties (a client nobody can recall, a device that holds the state,
+  a channel that only does its best) shows in the OTA case.
+- **Both resist the usual escape.** Neither can be proven by a local container: the oracle is outside, the scale is
+  only in production, and the decisive check can be irreversible. That is where an agent most often stops at a
+  lower rung and calls it done, which is what harness exists to stop.
 
 ### The difficulties, one row each
 
@@ -74,13 +94,13 @@ Out of scope:
 | O4 | The chain is long and shared: ten services in three languages, lanes, colouring, routing rules. Nobody can say what the environment runs | Case row 8 | The `code` dimension is a version vector, bound to the task's own commits. The `route` dimension is proven by a marked probe that has to come back from the lane |
 | O5 | Caches and indexes are asynchronous: a failure may be "not yet", a pass may be a stale cache | — | `observe` polls within a deadline and records every sample. That is not retrying a failure |
 | O6 | Configuration, flags and experiments are outside Git: one commit behaves differently | — | The `config` dimension: flag values and experiment buckets read from the config centre into the fingerprint |
-| O7 | Production data cannot be used, and masking removes the trait that triggers the bug | Case row 9 | A data premise states the trait (for example, a hotel with an agreement benefit), not the source. A data bridge must show the premise holds on what it prepared |
+| O7 | Production data cannot be used, and masking removes the trait that triggers the bug | Case row 9 | A data premise states the trait (for example, a rate that carries the add-on under test), not the source. A data bridge must show the premise holds on what it prepared |
 
 #### IM
 
 | # | Difficulty | What answers it |
 |---|---|---|
-| I1 | One claim needs several parties present at once: two accounts, three devices, the server | A spec has named parties. Each party is a set of dimensions, acquired together or not at all |
+| I1 | One claim needs several parties present at once: two accounts, three devices, the server | A spec has named parties. Each party is a set of dimensions, claimed together or not at all |
 | I2 | Client versions are not ours: store review, no recall, many old versions in the field. The server must hold for the oldest supported one | The `client` dimension takes a set (`oldest-supported`, `latest`). A spec expands into a matrix, one instance and one record per cell |
 | I3 | Push is external and best effort: APNs, FCM, vendor channels, quotas, killed background processes | The `ext` dimension for the push channel. `observe` reads the delivery receipt within a deadline. Sandbox and production push are recorded apart |
 | I4 | Real time and the network: reconnects, weak networks, ordering, duplicates. Bugs live in timing | The `net` dimension (latency, loss, a cut) prepared by a network bridge and read back. The profile is on the record |
@@ -92,9 +112,9 @@ Out of scope:
 
 | # | Difficulty | What answers it |
 |---|---|---|
-| C1 | Shared environments are contaminated: someone else deploys into the lane or uses the account | `acquire` and `release` on every shared resource, held as a lease with an expiry |
-| C2 | Identity is read, then the run starts: the object can change in between | Identify again after `observe`. A difference voids the run. A resource that cannot be held exclusively is marked so on the record |
-| C3 | The environment needed to prove a claim costs ten times the feature. In the case, all code had a first version on day 1 and the rest was waiting | Resolve the plan before work starts. A dimension that no provider satisfies is a gap, and its ask goes out in the first minute |
+| C1 | Shared environments are contaminated: several developers and agents, on different machines, deploy into the same lane or use the same account | Isolate first: a lane, colour tag and data prefix per task, so most things are not shared. Where something is shared, no lock: every fact carries the resource's own version, every write is conditional on it, and a run counts only if nothing it read changed. A lock on one machine would see none of the others |
+| C2 | Identity is read, then the run starts: the object can change in between | Validate at the end: identify again after `observe` and compare versions. Any change voids the run, which is retried a bounded number of times and then reported with what changed it |
+| C3 | The environment needed to prove a claim costs ten times the feature. In the case, the code had a first version almost at once and most of the time went to environments and waiting | Resolve the plan before work starts. A dimension that no provider satisfies is a gap, and its ask goes out in the first minute |
 
 ### The model
 
@@ -106,7 +126,7 @@ some of them.
 | `code` | Which artifacts run | Image digest of each of ten services | Server build, client build |
 | `route` | Which instances a request reaches | Lane, colour tag, cluster, data centre | Gateway node, region |
 | `config` | Flags, settings, experiment buckets | Config centre keys, A/B bucket | Rollout switches, protocol version |
-| `data` | Which data, which premises, until when | Hotels with a benefit, future stay dates | Accounts with history, a 10 000-member group |
+| `data` | Which data, which premises, until when | Rates with the add-on under test, future stay dates | Accounts with history, a 10 000-member group |
 | `identity` | Whose account, how much quota left | Supplier test account and its settings | Account pool, push tokens |
 | `client` | Which client on which device | App, H5, mini program | iOS and Android, old and new, real devices |
 | `ext` | External dependency: real, sandbox, replay, mock | Supplier, payment | APNs, FCM, vendor push, SMS |
@@ -121,8 +141,8 @@ Five objects:
 |---|---|---|
 | Provider | A bridge. Its manifest says which dimensions it satisfies, which operations it supports, each operation's scenario, and its owner | An org pack, catalogued once for the organization (H1) |
 | Spec | What one claim needs, per dimension | `.harness/project.toml` or a task item, under the contract |
-| Instance | One resolved environment, with a lease | The engineer home, with the task |
-| Plan | Acquire, prepare, identify, run, act, observe, compensate, release | The task record |
+| Instance | One resolved environment, with the versions it was read at | The engineer home, with the task |
+| Plan | Isolate or claim, prepare, identify, run, act, observe, validate, compensate | The task record |
 | Fingerprint | The value of each constrained dimension, each with the provider that read it and when | Sealed into the run's record |
 
 `under_test` today is a fingerprint with one source (a shell command) and one constraint (equality).
@@ -131,16 +151,16 @@ Five objects:
 
 ```toml
 [[dod.item]]
-id = "book-with-benefit"
-run = "sh e2e/book_with_benefit.sh"
+id = "book-with-addon"
+run = "sh e2e/book_with_addon.sh"
 
 [dod.item.env]
 "code.*"        = { bound = "task" }            # every service runs this task's commit for its repository
-"route.lane"    = { acquire = true }            # a lane held for this task
-"data.hotel_with_benefit" = { at_least = 1, fresh_days = 1 }
-"identity.supplier" = { acquire = true, premise = "benefit_enabled" }
+"route.lane"    = { isolate = "task" }          # a lane of this task's own, shared with nobody
+"data.rate_with_addon" = { at_least = 1, fresh_days = 1 }
+"identity.supplier" = { claim = true, premise = "addon_enabled" }  # claimed in the pool, not locked here
 "ext.supplier"  = { equals = "sandbox" }
-"observe.order" = { within_s = 300, until = "benefit_tag present" }
+"observe.order" = { within_s = 300, until = "addon present" }
 ```
 
 | Constraint | Example | What it stops |
@@ -148,7 +168,7 @@ run = "sh e2e/book_with_benefit.sh"
 | Equals | `client.os = "iOS"` | What `on` does today |
 | One of, or a range | `client.app` one of `oldest-supported`, `latest`; `fw >= 2.1` | Version ranges and compatibility matrices |
 | Bound to the task | `code.*` bound to the task | The case's row 8: a service running another commit |
-| Premise | `data.hotel_with_benefit >= 1`, fresh for a day | Checks running on data that cannot trigger the path |
+| Premise | `data.rate_with_addon >= 1`, fresh for a day | Checks running on data that cannot trigger the path |
 | Mode | `ext.supplier = "sandbox"`, or `"real"` with a scenario | A sandbox pass presented as a real one |
 | Window | observed within 300 s until a condition | Waiting for eventual consistency told apart from retrying a failure |
 
@@ -167,8 +187,8 @@ runtime, and a bridge can be written in any language and shipped in an org pack.
 | `discover` | Lists instances: free lanes, idle devices, accounts | Read only | Called freely |
 | `identify` | Reads the instance's value in each dimension asked | Read only | Goes into the fingerprint. Only read values count |
 | `health` | Says whether the instance is usable now | Read only | Unusable is a reason, not a failed check |
-| `acquire`, `release` | Holds and gives back a shared resource | Yes | A lease: expires, released before the task closes |
-| `prepare` | Brings the instance to the spec: deploy branches, load data, set flags, install a build, shape the network | Usually | Each step registers its undo |
+| `claim`, `unclaim` | Marks a single-use resource (one physical device, one supplier account) as taken, in the resource's own system of record, by compare-and-set. Returns a fencing token and an expiry | Yes | Only where isolation is impossible. Recorded on the run, never a lock on this machine. A stale token is refused by the resource |
+| `prepare` | Brings the instance to the spec: deploy branches, load data, set flags, install a build, shape the network | Usually | Each write carries the version it expects and fails with `conflict` if the resource moved. Each step registers its undo |
 | `act` | Drives the business scenario: an order, a message | Maybe not | Authorized per scenario (H5). Registers its compensation |
 | `observe` | Reads results over a window until a condition or the deadline | Read only | One record with every sample. Never a retry of a failure |
 | `compensate` | Undoes what `act` did: cancel, refund, delete | Yes | The task cannot close until confirmed. It is recorded too |
@@ -180,12 +200,12 @@ runtime, and a bridge can be written in any language and shipped in an org pack.
 
 ```json
 {"ok": true,
- "facts": {"code.search": {"value": "sha256:…", "at": "2026-12-25T08:00:00Z"},
-           "route.lane":  {"value": "t42",       "at": "2026-12-25T08:00:00Z"}},
- "lease": null, "effects": [], "needs_human": null}
+ "facts": {"code.search": {"value": "sha256:…", "at": "2026-12-25T08:00:00Z", "version": "rv-88197"},
+           "route.lane":  {"value": "t42",       "at": "2026-12-25T08:00:00Z", "version": "rv-88213"}},
+ "claim": null, "effects": [], "needs_human": null}
 ```
 
-- `needs_human` names an owner and what is missing, such as a supplier account without the benefit enabled.
+- `needs_human` names an owner and what is missing, such as a supplier account without the add-on enabled.
   Harness turns it into an ask (A10) and leaves the item open. The agent does not route around it.
 - Each operation declares its scenario in the provider's manifest. Harness does not guess from arguments, as
   with `[tools.x] scenario` today.
@@ -194,25 +214,25 @@ runtime, and a bridge can be written in any language and shipped in an org pack.
 
 ### The two plans
 
-#### OTA: a rate with an agreement benefit can be booked
+#### OTA: a rate with an add-on can be booked
 
 | Part of the environment | System bridged | Interface used | How a pass proves it reached the target |
 |---|---|---|---|
-| Ten services at the task's commits (O4) | Release platform, image registry, k8s | `prepare` deploys each branch into the held lane. `identify` reads back each image digest | Each digest maps to the task's commit for that repository. One mismatch, no run |
-| The lane and its routing (O4, C1) | Service mesh, colouring, registry | `acquire` a lane. `identify` sends a marked probe | The probe's echo names the lane and every hop. The default environment cannot answer it |
+| Ten services at the task's commits (O4) | Release platform, image registry, k8s | `prepare` deploys each branch into the task's lane. `identify` reads back each image digest | Each digest maps to the task's commit for that repository. One mismatch, no run |
+| The lane and its routing (O4, C1) | Service mesh, colouring, registry | A lane per task: the colour tag is the task's. `identify` sends a marked probe | The probe's echo names the lane and every hop. The default environment cannot answer it |
 | Flags and experiment buckets (O6) | Config centre, A/B platform | `prepare` sets, `identify` reads, undo restores | Values on the record. The test identity sits in the bucket asked for |
-| Hotels with a benefit, future dates (O2, O7) | Test data factory, database branch or snapshot | `prepare` loads. `identify` counts the premise | Premise count of at least 1 and not expired, before the check runs |
-| Supplier test account (O1) | Account pool, `harness secret` | `acquire`. `identify` reads account settings. A wrong setting returns `needs_human` | The setting is on the record. A wrong one is an ask on minute one, not day 24 |
+| Rates with the add-on, future dates (O2, O7) | Test data factory, database branch or snapshot | `prepare` loads. `identify` counts the premise | Premise count of at least 1 and not expired, before the check runs |
+| Supplier test account (O1) | Account pool, `harness secret` | `claim` in the pool by compare-and-set. `identify` reads account settings. A wrong setting returns `needs_human` | The setting is on the record. A wrong one is an ask in the first minute, not weeks later |
 | Supplier in sandbox, then real (O1, O3) | Supplier sandbox or replay, the real supplier | Sandbox: `act`, `observe`. Real: `act` after approval, with `compensate` = cancel | Sandbox and real records are kept apart. The real item closes only with a real order and its confirmed cancellation |
-| The order shows the benefit (O5) | Order service, logs | `observe` within 300 s | Every sample on the record. A timeout fails with the samples, not a silent retry |
+| The order shows the add-on (O5) | Order service, logs | `observe` within 300 s | Every sample on the record. A timeout fails with the samples, not a silent retry |
 
 #### IM: a message to a large group reaches old and new clients, and read state syncs
 
 | Part of the environment | System bridged | Interface used | How a pass proves it reached the target |
 |---|---|---|---|
-| Three parties: sender, receiver, the receiver's second device (I1) | Device farm, emulator pool | `acquire` all three or none. `prepare` installs builds | Each device's build number and OS read back |
+| Three parties: sender, receiver, the receiver's second device (I1) | Device farm, emulator pool | `claim` all three in the farm's reservation system, or unclaim any taken. `prepare` installs builds | Each device's build number and OS read back |
 | Oldest supported and latest client (I2) | Internal distribution, store builds | Matrix: one instance per cell | One record per cell. The item passes when all pass |
-| Accounts, one in a 10 000-member group (I1, I7) | Account pool, data factory, device snapshots | `acquire`. `prepare` from a snapshot with history | Group membership and the snapshot digest on the record |
+| Accounts, one in a 10 000-member group (I1, I7) | Account pool, data factory, device snapshots | Accounts created per task where possible, `claim` otherwise. `prepare` from a snapshot with history | Group membership and the snapshot digest on the record |
 | Weak network on the receiver (I4) | toxiproxy, `tc`, the farm's network shaping | `prepare` a profile. `identify` reads it back | The profile in effect, read during the run |
 | Push via APNs sandbox (I3) | Push test channel, vendor channels | `observe` the delivery receipt | Receipt id and time. Sandbox and production push never mixed |
 | Delivered and read on device (I6) | Device log collection | `observe` within a deadline | Events read from the device, not from the server |
@@ -223,12 +243,12 @@ runtime, and a bridge can be written in any language and shipped in an org pack.
 | Kind | Typical systems | Dimensions | Main operations |
 |---|---|---|---|
 | Artifacts and deploys | Image registry, k8s, release platform | `code` | identify, prepare |
-| Topology | Mesh lanes, colouring, service registry | `route` | acquire, identify |
+| Topology | Mesh lanes, colouring, service registry | `route` | prepare (a lane per task), identify |
 | Configuration | Config centre, flags, A/B platform | `config` | prepare, identify |
 | Data | Test data factory, database branches, snapshots | `data` | prepare, identify |
-| Identity | Account pool, `harness secret` | `identity` | acquire, release |
+| Identity | Account pool, `harness secret` | `identity` | claim, unclaim |
 | External sandboxes | Supplier, payment, push, SMS | `ext` | identify, act, observe, compensate |
-| Clients | Device farm, emulators, browser grid, internal distribution | `client` | acquire, prepare |
+| Clients | Device farm, emulators, browser grid, internal distribution | `client` | claim, prepare |
 | Network | toxiproxy, `tc` | `net` | prepare, identify |
 | Time | Clock control, fixture date rolling | `time` | prepare |
 | Traffic | Load platform, canary platform | `traffic` | prepare, observe, compensate |
@@ -243,7 +263,7 @@ A provider states the level its conformance run reached, not the level it claims
 |---|---|---|
 | L0 | Declared | The manifest parses |
 | L1 | Identifies | Two reads of one instance agree. A read of another instance differs |
-| L2 | Holds | Two concurrent acquires never get one resource. An expired lease is released |
+| L2 | Is safe when shared | A write with a stale version is refused. Of two concurrent claims, one wins. A stale fencing token is refused. An expired claim frees itself in the shared system |
 | L3 | Prepares and undoes | After `prepare`, `identify` reads the target. After the undo, it reads the original |
 | L4 | Acts, observes, compensates | In a sandbox, `act`, `observe` and `compensate` leave no effect |
 
@@ -254,10 +274,11 @@ A provider states the level its conformance run reached, not the level it claims
 | Bridges are executables speaking JSON | Built into the binary per vendor | The kernel stays thin and vendor-free. Every company's lane and config centre differ |
 | Only read values count | Accept declared values | Case row 8: everyone believed they were on the right environment |
 | Identity is a vector bound to the task | One `env = staging` | A named environment says nothing about which commit each of ten services runs |
-| Resolve before work starts | Find gaps when a check fails | Case rows 5 and 6: the gap that decided the task was known on day 2 and acted on day 17 |
+| Resolve before work starts | Find gaps when a check fails | Case rows 5 and 6: the gap that decided the task was known early and acted on weeks later |
 | `observe` is a window with samples | Let agents add retries | A retry hides a real failure. A window states what was waited for and saw |
 | Sandbox and real kept apart in every report | One pass is a pass | A sandbox that differs from production would otherwise close a real claim |
 | Compensation holds the task | Clean up later | A real order left open costs money and trust |
+| Isolate first, then optimistic validation, with any claim in the resource's own system | A lock or lease on the developer's machine | Several developers and agents share one staging from different machines; a local lock sees none of them. A central lock server is one more thing to run and to fail. Versions and conditional writes already exist in the systems bridged (k8s `resourceVersion`, etcd, config centres, Git refs) |
 
 ### Failure modes
 
@@ -265,8 +286,10 @@ A provider states the level its conformance run reached, not the level it claims
   label instead of the running artifact. The marked probe for `route` and digests for `code` reduce this.
 - **The sandbox lies.** Harness cannot fix a supplier sandbox that differs from production. It keeps the two
   records apart, and the real item stays open.
-- **No exclusive hold.** A shared staging environment without lanes cannot be held. The record says "not held",
-  and identity is read again after observing.
+- **No versions.** A system that offers no version or conditional write cannot be validated optimistically. Its
+  facts are recorded as unversioned, and the run says a concurrent change could not be ruled out.
+- **Contention.** Under heavy sharing, validation keeps failing. Retries are bounded; then the run is reported
+  with what changed and by whom, if the system says, and the answer is to isolate, not to lock.
 - **Too much fingerprint, or the wrong dimension missed.** Only the dimensions a spec names are read. A bug in an
   unread dimension is not caught, and the record does not claim it was.
 - **Compensation fails.** The task stays open, with the effect named. A person decides.
@@ -299,7 +322,7 @@ A provider states the level its conformance run reached, not the level it claims
 4. **Windows and compensation.** `observe` recorded with samples. `compensate` holds the task. Done when "not yet"
    and "failed" are counted apart, and a real action without a confirmed compensation keeps the task open.
 5. **Matrix expansion and parties.** Done when the IM three-party, two-version spec yields one record per cell,
-   and acquiring two of three devices releases both.
+   and claiming two of three devices unclaims both.
 6. **Resolve-first and `needs_human`.** Done when a spec whose `identity.supplier` premise fails sends its ask
    within a minute of the task starting.
 7. **The catalogue.** Providers registered once for the organization, through H1 and org packs.
@@ -311,7 +334,7 @@ A provider states the level its conformance run reached, not the level it claims
 | Measure | How it is counted | Target (proposed) |
 |---|---|---|
 | Wrong-target passes | Passes whose fingerprint does not match the spec, over all passes | 0 |
-| Gap found late | Days from task start to the first ask about an environment gap that decided the task | Under 1 day (case: 15 days) |
+| Gap found late | Days from task start to the first ask about an environment gap that decided the task | Under 1 day (case: more than two weeks) |
 | Unread facts | Facts in a record that were declared, not read, for items with a spec | 0 |
 | Waits told apart | Observations that timed out vs. failed, reported separately | Always both |
 | Open effects | Real actions without confirmed compensation at task close | 0 |
@@ -323,13 +346,15 @@ A provider states the level its conformance run reached, not the level it claims
 |---|---|
 | A query from a task in lane t42 reaches the default environment | The marked probe does not come back from t42. No run. Recorded as a route mismatch (case row 8) |
 | One of ten services runs a commit other than the task's | `code` mismatch. No run |
-| The supplier account lacks the benefit setting | `needs_human`. An ask to the supplier owner in the first minute. The item stays open (case row 5) |
-| Only 16 hotels qualify, the premise asks 1 000 | The plan stops before running. The gap is named (case row 9) |
+| The supplier account lacks the add-on setting | `needs_human`. An ask to the supplier owner in the first minute. The item stays open (case row 5) |
+| Far fewer items qualify than the premise asks | The plan stops before running. The gap is named (case row 9) |
 | A sandbox booking passes, the item asks `ext.supplier = "real"` | The item stays open. The report shows the sandbox pass apart |
 | A real order is placed, cancellation is pending | The task cannot close. The pending effect is named |
 | Search index refresh takes 90 s, window 300 s | Pass, with the samples. Not counted as a retry |
 | IM: the oldest supported client fails, latest passes | The item fails, with one record per cell |
-| IM: two of three devices acquired | Both released. No run |
+| IM: two of three devices claimed | Both unclaimed. No run |
+| Two developers on different machines prepare the same shared flag | One write wins; the other gets `conflict`, reads again and either proceeds or reports |
+| A flag changes during a run | Validation after `observe` sees the new version. The run is void |
 | IM: push via sandbox, item asks production push | The item stays open |
 | Negative: a value declared with `--on` where the spec asks a read | Not accepted for the spec. Holds today for project items |
 | Negative: a provider whose `identify` returns a constant | Fails L1 |

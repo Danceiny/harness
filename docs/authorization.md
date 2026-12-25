@@ -183,6 +183,8 @@ or, for what is not a red line, the native prompt. The last word is the target, 
   default.
 - **In the [desktop app](desktop.md)**, once you have run `harness auth channel desktop` in your own terminal: a
   button approves once or denies. A red line still needs its target typed.
+- **In the [Android app](android.md)**, after `harness auth channel phone`: the same, and an approval also asks for the
+  phone's screen lock.
 
 An approval covers exactly that request and is spent when the same action runs again: the same command, from
 the same directory, in the same project. An unused approval expires after four hours (thirty minutes on a red line), an unanswered request

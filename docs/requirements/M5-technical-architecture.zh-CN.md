@@ -7,11 +7,10 @@
 | 状态 | **部分** |
 | 版本 | 0.4 |
 | 跟踪 | [#186](https://github.com/Danceiny/harness/issues/186) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `e9b8b17` 加上 #186 的改动，2026-12-24 |
 
-**执行架构规则的闸门已经有了，缺的是规则。** 项目可以把任何命令设为某些路径上的必过检查，Agent 也没法悄悄放宽。
-但没有东西帮项目提出这类规则，也没有要求证明新规则真能抓到违规，领域驱动设计仍然只是手册。
-方案是调用项目已有的架构检查工具，不自己造一个。
+**项目可以声明一条能自证的架构规则，由项目已有的工具来执行。** 规则要先在违规样例上失败、在正常样例上通过，才算数，
+Agent 也没法悄悄放宽。harness 为认识的工具起草检查项，不自己写引用检查。需要审批的路径，仍然可以用 shell 绕过。
 
 ## 需求与范围
 
@@ -28,8 +27,10 @@
 - 合约会记住已接受的检查项。删除或改写要问人，得到同意之前旧检查继续有效。
 - 带 `path` glob 的 `[[auth.rule]]` 会在工具写入该路径（例如 `migrations/`）之前先问人。用 shell 命令改同一个文件则不会问。
 - 技术架构手册讲了领域、仓库、服务、集群四层，以及新增实体的条件和一份数据只有一个写入方。有没有照做，没有检查。
-- `harness init` 会在文件里留一段注释掉的检查项示例，但不会去找架构检查工具。
-- `harness correct` 和 `harness evolve keep` 会用一次失败和一次通过的运行来证明检查有效。手工写进项目文件的检查项不需要这种证明。
+- 带有 `path`、`bad`、`good` 的检查项是一条规则。`run` 里写 `{path}`，先在违规样例上运行，再在正常样例上运行，最后才检查代码。
+  在前者上通过或在后者上失败，就是未经证明，该项不通过。
+- `harness init` 和 `harness doctor` 能识别已配置的架构工具：import-linter、dependency-cruiser、go-arch-lint、deptrac、
+  packwerk、ArchUnit。`harness bootstrap --boundaries` 打印对应的检查项。没有这类工具的仓库，前两者什么都不说。
 
 ### 目标方案
 
@@ -37,15 +38,15 @@
 [[dod.item]]
 id = "arch-domain"
 text = "The domain does not import infrastructure"
-run = "make arch-check"
-when = ["domain/**"]
+run = "npx --no-install depcruise {path}"
+path = "src/domain"
+bad = "tests/architecture/bad"
+good = "tests/architecture/good"
+when = ["src/domain/**"]
 ```
 
-1. **先识别，再建议。** `harness init` 和 `harness doctor` 识别仓库已在使用的架构检查工具的配置，例如 import-linter、
-   dependency-cruiser、ArchUnit，并打印一段类似上面的检查项，由人决定是否采用。
-2. **先证明，再信任。** 建议附带一个违规样例和一个正常样例。用现有的回放跑一遍，前者失败、后者通过，才算已证明。
-3. **指出位置。** 判定结果显示规则 id 和工具输出的头几行，其中包含文件名。
-4. **路径规则在停止时也检查。** 受保护路径下的文件未经批准就变了，停止时拒绝，做法和现在的 `[core]` 一致。
+1. **已实现：** 识别工具并起草检查项；用两个样例证明规则；指出规则和文件。
+2. **路径规则在停止时也检查。** 受保护路径下的文件未经批准就变了，停止时拒绝，做法和现在的 `[core]` 一致。
 
 ### 决定与备选
 
@@ -73,15 +74,13 @@ when = ["domain/**"]
 | 改动匹配时运行 | [tasks.rs](../../rust/src/tasks.rs) | `applies`、`evaluate` |
 | 不能悄悄放宽 | [contract.rs](../../rust/src/contract.rs) | `weakenings`、`in_force` |
 | 按路径审批 | [auth.rs](../../rust/src/auth.rs) | `on_path` |
-| 用一坏一好两次运行证明检查有效 | [correct.rs](../../rust/src/correct.rs) | `replay`、`prove_then_promote` |
+| 识别工具，用两个样例证明规则 | [boundaries.rs](../../rust/src/boundaries.rs) | `tools`、`proven` |
 | 方法 | [technical-architecture.md](../../rust/data/playbooks/technical-architecture.md) | `Entity gate`、`Blast radius` |
 
 ### 剩余工作
 
-1. 识别已有的架构检查工具并打印检查项。完成标准：两种语言各识别一种工具，没有工具的仓库不收到任何提示。
-2. 提供一个分层规则示例和一个表结构规则示例，各带违规和正常样例。完成标准：两者都由测试回放。
-3. 停止时也检查受保护路径。完成标准：用 shell 改了表结构文件会被拒绝。
-4. 为本仓库定一条规则，并用同样的方法证明。
+1. 停止时也检查受保护路径。完成标准：用 shell 改了表结构文件会被拒绝。
+2. 用真实工具试一遍 go-arch-lint、deptrac、packwerk 和 ArchUnit 的草稿。
 
 ## 评测
 
@@ -107,16 +106,18 @@ when = ["domain/**"]
 
 ### 已经跑过什么
 
-2026-12-24 在 Linux 上，基于 `0491cb0`：合约的 30 个单元测试和 `correct` 的 2 个单元测试通过，其中包括
-`removing_or_rewriting_a_project_check_needs_a_yes` 和 `refuses_when_check_passes_on_bad_tree`。
-另外在临时仓库里设了一条规则，搜索 `domain/` 中对基础设施层的引用。实测无关改动会跳过，违规时不通过，
-命令改写成 `true` 后仍按旧命令执行。`migrations/` 上的路径规则会在写文件前询问，但放过了 `sed -i`。
+2026-12-24 在 Linux 上单元测试通过，其中包括 `an_architecture_rule_proves_itself_and_names_the_file` 和
+`a_rule_is_run_on_its_samples_first`。`rust/tests/architecture.rs` 在各自的样例上回放两个
+[示例](../../examples/architecture/project.toml)（一个管分层，一个管谁能写表），以及本仓库自己的规则 `base-modules`。
+
+在临时仓库里，构建好的程序跑了真实的 import-linter 和 dependency-cruiser。两条规则都完成了自证，在正常代码上通过，
+违规时不通过，并指出引用方和被引用方的文件。两项检查一共用了 2.5 秒，每个工具各跑三次。
 
 ### 说明不了什么
 
-临时仓库里的规则只是一行搜索。还没有通过 harness 跑过任何架构检查工具，所以误拦率和增加的耗时都未知。
+临时仓库只有几个文件，所以大项目里的误拦率和增加的耗时仍然未知。示例只搜索文本，运行时拼出来的表名查不到。
 规则通过，也说明不了没人声明过的边界是否守住了。
 
 ## 待决问题
 
-- 没有证明过的架构检查项，是拒绝还是只标记？建议只标记。新增检查应当保持低成本，`harness doctor` 里有标记就足以跟进。
+- 看起来像架构规则、但没有样例的检查项，要不要标记？建议不要。新增检查应当保持低成本，只有写了样例的规则才声称自己已被证明。

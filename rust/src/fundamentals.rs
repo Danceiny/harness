@@ -344,7 +344,7 @@ fn integration_run(task: &Task) -> Option<String> {
     })
 }
 
-fn is_prose(path: &str) -> bool {
+pub(crate) fn is_prose(path: &str) -> bool {
     let name = path.to_lowercase();
     [".md", ".mdx", ".rst", ".adoc", ".txt"].iter().any(|end| name.ends_with(end))
         && !name.ends_with("requirements.txt")

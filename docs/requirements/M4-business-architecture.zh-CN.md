@@ -7,11 +7,10 @@
 | 状态 | **部分** |
 | 版本 | 0.4 |
 | 跟踪 | [#186](https://github.com/Danceiny/harness/issues/186)、[#258](https://github.com/Danceiny/harness/issues/258) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `e9b8b17` 加上 #186 的改动，2026-12-24 |
 
-**项目只要声明了归属，就已经有闸门；但没有人提醒项目去声明，而且删掉一行声明就能绕过闸门。**
-改动跨了两个已声明的负责人时，交接里不写清双方就不能收尾。还缺三样：帮项目写出声明、保护声明不被悄悄改掉、
-除了名字之外也检查对照表的内容。
+**项目声明归属后就有闸门；harness 会帮着写声明，声明也不能悄悄拿掉。**
+改动跨了两个已声明的负责人时，交接里要有写满每一格的对照表才能收尾。还缺的是使用经验：没有真实团队用过，不知道它会白问多少次。
 
 ## 需求与范围
 
@@ -24,12 +23,13 @@
 ### 现在怎么工作
 
 - `.harness/project.toml` 可以用 `[[owners.area]]` 声明区域：一个负责人，加一条或多条路径 glob。没有声明就什么都不问。
+- 没有声明时 `harness doctor` 会说明。`harness bootstrap --boundaries` 从 CODEOWNERS 起草区域，不写任何文件，由人核对后写入。
+  它会略去把所有文件都归给一个团队的那一行，并列出互相重叠的区域。
 - `evaluate` 拿任务开始以来改过的文件和这些区域比对。涉及两个以上负责人时，`owners` 项不通过，
-  直到交接里有 `## Owner map` 一节，并为每个负责人写了一行。
-- 每行只读第二格，也就是负责人的名字。其他格全空也能通过。用列表写负责人会被拒，而代码注释说列表可以。
-- 用 `[dod] disable` 关掉这一项算放宽，要由人批准。删除一个区域却不算，因为合约记住的条款里没有区域。
-  在同一次改动里删掉一个区域，结果就从不通过变成通过，也没有产生任何请求。
-- 没有被任何区域覆盖的文件不属于任何人，现在也没有提示。
+  直到交接的 `## Owner map` 下有一张表，并为每个负责人写了一行。
+- 每行五格都要填。只写 `unknown` 算没填，`unknown: ask finance` 算填了。
+- 区域是合约条款。删除或修改要问人，得到同意之前已接受的区域继续有效；新增立即生效。
+- 没有区域覆盖的改动文件会列在判定结果里。只提示，不拦截。
 
 ### 目标方案
 
@@ -39,10 +39,7 @@ owner = "payments"
 path = ["payments/**"]
 ```
 
-1. **帮着声明。** 仓库没有声明区域时，`harness doctor` 会指出来。如果有 CODEOWNERS 文件，就据此打印一份草稿，由人写进文件后才生效。
-2. **受保护。** 区域纳入合约条款。删除区域、改负责人或改 glob，都像改写检查项一样要问人；新增区域立即生效。
-3. **写完整。** 每行都要有行为、使用方、决定人和证据。可以写 `unknown`，但要说明怎么查清；不能留空。
-4. **缺口可见。** 判定结果列出没有任何区域覆盖的改动文件。只提示，不拦截。
+已按上面的描述实现。剩下的问题是值不值得：用下面的指标，从真实改动里得出答案。
 
 ### 决定与备选
 
@@ -68,16 +65,15 @@ path = ["payments/**"]
 |---|---|---|
 | 项目文件里的区域声明 | [config.rs](../../rust/src/config.rs) | `OwnersConfig`、`OwnerArea` |
 | 闸门 | [tasks.rs](../../rust/src/tasks.rs) | `owners_result`、`owners_of`、`OWNERS_ITEM` |
-| 读取对照表 | [handoff.rs](../../rust/src/handoff.rs) | `OWNER_MAP`、`owner_map_names` |
-| 人已接受的条款，目前不含区域 | [contract.rs](../../rust/src/contract.rs) | `extract`、`weakenings` |
+| 读取对照表 | [handoff.rs](../../rust/src/handoff.rs) | `OWNER_MAP`、`owner_map_names`、`owner_map_gaps` |
+| 草稿，以及没有负责人的文件 | [boundaries.rs](../../rust/src/boundaries.rs) | `render`、`uncovered` |
+| 人已接受的条款 | [contract.rs](../../rust/src/contract.rs) | `extract`、`weakenings`、`owners` |
 | 方法 | [business-architecture.md](../../rust/data/playbooks/business-architecture.md) | `Map ownership with evidence` |
 
 ### 剩余工作
 
-1. 把区域纳入合约。完成标准：删除一个区域后，旧声明继续有效，并产生一条请求。
-2. 检查整行内容；列表写法要么支持，要么改掉注释。完成标准：下面的用例通过。
-3. 增加 doctor 提示和 CODEOWNERS 草稿。完成标准：没有声明区域的仓库能看到提示，未经人确认不写任何文件。
-4. 为本仓库声明区域，并用一次真实的跨负责人改动验证。
+1. 在本仓库接下来的改动里统计多余的对照表和漏掉的跨界。完成标准：下面的指标有数字。
+2. 用一个多团队项目的 CODEOWNERS 试一次草稿。
 
 ## 评测
 
@@ -95,23 +91,25 @@ path = ["payments/**"]
 |---|---|
 | 同时改了 `payments/` 和 `infra/`，没有对照表 | `owners` 不通过，并指出两个负责人 |
 | 同样的改动，每个负责人都有完整的一行 | `owners` 通过 |
-| 同样的改动，每行只填了负责人 | 不通过，并指出哪些格是空的。现在：通过 |
-| 同样的改动，同时从项目文件里删掉 `infra/` 区域 | 旧区域继续有效，并产生一条请求。现在：通过 |
+| 同样的改动，每行只填了负责人 | 不通过，并指出哪些格是空的 |
+| 同样的改动，同时从项目文件里删掉 `infra/` 区域 | 旧区域继续有效，并产生一条请求 |
 | 只改了 `payments/` | 通过，不要求对照表 |
 | 没有声明任何区域 | 不出现 `owners` 项 |
 
 ### 已经跑过什么
 
-2026-12-24 在 Linux 上，基于 `0491cb0`，闸门的三个单元测试通过：
-`a_project_that_declares_no_owners_is_asked_for_no_owner_map`、
-`a_change_that_crosses_two_owners_needs_an_owner_map_in_the_handoff`、
-`a_project_can_switch_the_owner_map_item_off`。另外在一个声明了两个区域的临时仓库里，用构建好的程序实测：
-没有对照表时拒绝；只填名字、其余留空时通过；用列表写时拒绝；删掉一个区域后通过；关掉该项时会问人。
-闸门本身由 [PR #43](https://github.com/Danceiny/harness/pull/43) 合入。
+2026-12-24 在 Linux 上，闸门、合约和草稿的单元测试通过，其中包括
+`an_owner_map_with_open_cells_is_no_map_and_uncovered_files_are_named`、
+`owner_areas_and_the_samples_of_a_rule_are_part_of_the_contract` 和
+`areas_are_drafted_from_codeowners_and_read_back_as_areas`。
+
+本仓库现在声明了两个区域：`core` 和 `desktop`。在临时克隆里重放 [PR #295](https://github.com/Danceiny/harness/pull/295)
+的改动，它同时涉及两者，构建好的程序拒绝收尾并指出了双方。最近 60 次合并中有 2 次跨越这两个区域。
+如果再给实验目录设一个区域，会变成 12 次，其中大多是误报，所以没有设。
 
 ### 说明不了什么
 
-本仓库没有声明区域，闸门在这里还没遇到过真实改动，也就没有误报率。对照表写得对，也不代表双方已经谈妥。
+这里两个区域由同一个人负责，所以只能说明闸门会触发，说明不了它对两个团队有帮助。对照表写得对，也不代表双方已经谈妥。
 
 ## 待决问题
 

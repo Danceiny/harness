@@ -398,7 +398,20 @@ shape exactly, on a fourteenth branch:
   second time** — this time with no release between, so main's `[Unreleased]` held four entries and this
   branch's line went on top of them. Two merges of main on this branch, two identical conflicts, nothing else
   conflicting either time: the shape §1 measures across nine of thirteen branches, reproduced on this one.
+- **And a third time**, to `e3789db` (#342, #343) — six entries under main's `[Unreleased]` by then. **Three
+  merges of main on this branch, three identical conflicts, nothing else conflicting any of the three times.**
+  One of those merges, #343, is itself *"Move the round-3 replay-seed entry out of the v0.2.9 release notes"*:
+  a second branch met the same release and put its line in the wrong section. After the third, this branch
+  stopped merging: main was moving every few minutes, and chasing it is the cost §1 measures, not work on the
+  report. Whoever merges it takes main again then.
 - **The gate was re-run on each merged tree**, not quoted from before it: see below.
+
+**§3.6's open race is now closed.** `3fc6d92`, *"Let a finished lane's worktree go at once, and end two races
+on macOS"*, changes exactly the assertion this report quoted — `!world.lane(&a).exists()` at
+`tests/lanes.rs:170`, in `two_tasks_are_worked_on_apart_and_each_result_is_told_once`. A lane recorded that it
+had ended while its process still stood in the worktree, so `gc` kept it and `lane drop` refused. The race
+main's first measured run in eleven hours exposed was fixed within two hours of #330 making it visible, which
+is the clearest argument in this report for #330's change: a gate nobody can read buys nothing.
 
 A second session reports that `sh tests/installer.sh` passed **26 of 26 on `6323f9d`**, and that main moved
 on while it ran. What this report can check is only the second half: `git rev-list 6323f9d..44e4074` is

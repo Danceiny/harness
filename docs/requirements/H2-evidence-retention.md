@@ -109,7 +109,6 @@ carries the original chain lines and its own digest of what was sent, and says w
 2. Declared artifacts and the 100-day floor ([#265](https://github.com/Danceiny/harness/issues/265)). Done when the cases below pass, and taking a path off the
    list is asked about like any other weakening of the contract.
 3. The tested subject on the record (#236). Done when a pass on hardware A cannot close an item for hardware B.
-4. The check for sensitive data before a task bundle leaves (#235). The mirror reuses it.
 
 ## Evaluation
 

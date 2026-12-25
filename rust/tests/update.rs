@@ -372,6 +372,8 @@ fn a_machine_that_waits_installs_what_the_first_one_vouches_for() {
     let quiet = [("HARNESS_UPDATE", "off"), ("CLAUDECODE", "1")];
     let text = |out: Output| format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
 
+    // Looked within the hour: `doctor` starts no check of its own, which would hold the lock the ones below need.
+    std::fs::write(bob.base.join("inst/.update-check"), "").unwrap();
     let toml = bob.base.join("home/.harness/engineers/default/engineer.toml");
     let settings = std::fs::read_to_string(&toml).unwrap();
     assert!(!settings.contains("[update]"));

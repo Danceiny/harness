@@ -20,6 +20,17 @@ All notable changes to this project are recorded here. The format follows
   `make verify` jobs now check out with `fetch-depth: 0`. The limits: only the newest dated section is re-checked, it
   being the one an open branch conflicts against, and an edited released entry reads as an addition, which is the same
   finding (→ [contributing](CONTRIBUTING.md#making-a-change)).
+- **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
+  CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
+  `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
+  `integrations/chatgpt/test_mcp.py` with a temporary `HOME` and `HARNESS_HOME`; `codex-plugin` installs
+  `@openai/codex@0.177.4` and runs `integrations/chatgpt/test_install.py` in a throwaway home. The supported
+  MCP SDK range is `>=1.21.1,<2` (`integrations/chatgpt/mcp_compat.py`); `test_mcp.py` checks it before
+  importing the SDK and prints the installed version, the range and the install command on anything else,
+  exiting 2. `test_mcp_version.py` and `rust/tests/mcp_compat.rs` cover the range, the message and the pin.
+  The enterprise-stack and integrations pages (English and Chinese) now say what the read server exposes
+  and what it cannot do; verified versions and manual steps are in `integrations/chatgpt/TESTING.md`.
+  (→ [integrations](docs/integrations.md#local-mcp-servers-a4))
 - **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
   organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
   rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.

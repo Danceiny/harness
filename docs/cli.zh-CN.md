@@ -30,6 +30,7 @@ harness [-C <dir>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness setup` | 创建本机工程师：身份、策略、记忆。再次运行保留已有内容；`--force`（*人的*）重写身份 |
+| `harness engineer record` | 本机每位工程师在各领域、各层级做成过什么，来自已关闭的任务；用 `--area` 和 `--layer` 问谁做过这样的事 → [关闭记录](record.zh-CN.md#谁做过这样的事) |
 | `harness engineer as` | 这位工程师的角色；由*人*选择（Agent 要加 `--from M-n`） → [工程基本功](fundamentals.zh-CN.md#选择角色) |
 | `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |

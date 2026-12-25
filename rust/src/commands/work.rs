@@ -838,6 +838,12 @@ pub fn cmd_engineer_as(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// What each engineer here has done, by area and layer.
+pub fn cmd_engineer_record(args: &Args) -> Result<i32> {
+    say(&crate::track::page(args.opt("area"), args.opt("layer"))?);
+    Ok(EXIT_OK)
+}
+
 /// Do something differently next time, by a date.
 pub fn cmd_task_improve(args: &Args) -> Result<i32> {
     let from = task_for(args)?;
@@ -2154,10 +2160,6 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
         say(&auth::python_json(&payload, false, false, Some(2)));
     } else {
         print_dod(&task, &results)?;
-        if let Some(line) = crate::breakdown::suggestion(&task) {
-            say("");
-            say(&line);
-        }
         if !open_items.is_empty() {
             say("");
             say(&format!(
@@ -2755,6 +2757,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "engineer list" => cmd_engineer_list,
         "engineer add" => cmd_engineer_add,
         "engineer as" => cmd_engineer_as,
+        "engineer record" => cmd_engineer_record,
         "engineer default" => cmd_engineer_default,
         "engineer remove" => cmd_engineer_remove,
         "inbox list" => cmd_inbox_list,

@@ -1125,6 +1125,8 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
                 append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),
+                opt("signer", "who signs this item off; only they can attest it, and no agent session can")
+                    .with_value_name("WHO"),
                 task_opt(),
             ],
             vec![text("text", "")],

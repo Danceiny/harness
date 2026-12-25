@@ -40,6 +40,41 @@ All notable changes to this project are recorded here. The format follows
   are reported in prose, a link target beginning with `/` is refused whatever the root, a link to an existing
   `../outside.md` is refused as resolving outside the workspace, and the routes `/api/orders` and `/v1/users` pass.
   It shipped in 0.2.10 and its five tests still pass unchanged; the issue was open, the behaviour was not missing.
+- **A check that costs nothing is now something the RSI-015 policy can name.** Both gates in front of a pilot
+  required a strictly positive token count, so a round whose next useful action was free — replaying a frozen
+  corpus, recomputing a shipped report — had no legal shape: `budget_check` refused it as `pilot_invalid`, and
+  the scheduling then filed the whole decision under `missing_evidence`, which is a free verification recorded
+  as unverified. Two live decisions hit it and both reported it rather than working around it
+  (`experiments/rsi-015/cases/rsi-002-round-2/`, `.../rsi-005-three-rounds/`). Both pilot caps at `0` is now the
+  registered shape for a check that spends nothing: `zero_spend_pilot`, nothing reserved, no step of the plan run
+  under it, and the ledger not read at all, because every gate below that point is a gate on spending. Zero means
+  the same on both axes, so `0` tokens with `500` micro-USD is refused — nobody reads a spending allowance out of
+  a free check. `plan.reserve_tokens >= 1` is unchanged, and the issue was wrong that it blocked these cases:
+  both declare a real reserve (13,000,000 and 14,000,000 tokens) for the round the free check precedes, so
+  `pilot.max_tokens >= 1` was the only gate that ever fired. `experiments/rsi-005/loop.py` already reserved
+  nothing under a zero cap — nothing fits inside 0 — but filed it as `cap_would_be_exceeded`, which reads as a
+  pilot that ran out of room rather than one that never asked for any; it now stops as `zero_spend_pilot`. The
+  three records that called this a gap in the policy carry dated amendments, and a test asserts those amendments
+  are there, because a pointer that lives in an issue is checked by nothing (Closes #365).
+- **An acceptance item can name who signs it off, and an agent cannot sign in their place.**
+  `harness dod add "<item>" --signer "<who>"` records the person or role whose word closes it. In an agent
+  session `harness dod attest` on such an item is refused with exit 4, naming whom to ask — and so are the two
+  ways round it that close the item just as surely, `harness dod waive` and `harness dod rm`, so `harness done`
+  cannot close the task without them. It is the same test the product already makes for `harness auth approve`
+  and for a sensitive bundle export (`is_agent` plus a registered channel), narrowed to one item rather than a
+  new mechanism. The refusal comes before the evidence check, and an open signed item reads "waiting on
+  <who> to sign it off": asked for a run first, an agent goes looking for one to cite when what it has to do
+  is ask a person. The sign-off keeps who was taken for the signer, the channel, the time and the commit they
+  saw; a commit after it re-opens the item, naming both commits, and a commit that cannot be read at all is
+  refused rather than read as "unchanged" — the shape `lineage::Stop::Unread` has in `auth::agent_origin`,
+  where an ancestry that could not be read is likewise not taken for the human. Identity is read from the channel alone — a
+  terminal speaks for this home's engineer, a chat bridge for nobody — and is written as `unverified` rather
+  than guessed; an answered authorization request now records the approver the same way (`by` beside `via`).
+  An item that names nobody behaves exactly as before, and older records stay byte-identical. What this does
+  and does not prove under one system user is written down in
+  [Authorization](docs/authorization.md#what-it-does-not-catch): it makes an agent say so instead of doing it
+  quietly, and it is not proof that the person signed. Each check was deleted in turn and the test went red for
+  each (Refs #234).
 - **The brief's upkeep look gets 3s, and a look that ran out of time is no longer the day's look.**
   `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` fell silent because
   `upkeep::brief_line` ran its look on a 300ms budget covering three git invocations, and under contention

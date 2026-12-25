@@ -123,6 +123,7 @@ degraded 两臂，各 2 次，约 **5.49 USD**。
 ## 策略没能判定什么：一处策略缺口，一处确实缺证据
 
 1. **策略缺口（不是缺证据）：能定案的那次检查成本为 0，策略却无法执行它，只能上报。**
+   **（这一处缺口已补，见文末 2026-12-25 的补记“策略缺口已补”；同时更正了本条对原因的一处说法。）**
    `pilot` 在策略里是“受绝对上限约束的登记小实验”，默认它会花钱：
    [`schema.json`](../../schema.json) 要求 `plan.reserve_tokens >= 1`，`policy.budget_check` 要求
    `pilot.max_tokens >= 1`，于是一次 0 token / 0 micro-USD 的离线重算在**有额度的轮上也会被判
@@ -164,3 +165,41 @@ degraded 两臂，各 2 次，约 **5.49 USD**。
 `plan.reserve_tokens = 13,000,000` 的来历：第 1 轮 7,275,116 token / 4.9724 USD = 1,463,090 token/USD，
 按上面每臂 3 次的 8.84 USD 折算约 12.93M，向上取整到 13,000,000。它只是映射里登记的预留额，
 本次没有预留。
+
+## 2026-12-25 补记 · 策略缺口已补：0 成本检查现在有合法形状（issue #365）
+
+上面“策略没能判定什么”的第 1 条说这是**策略缺口**，并说最窄的修法是加一类“不预留的离线检查”、
+应当单独立项。那一项立成了 [issue #365](https://github.com/Danceiny/harness/issues/365)，今天按
+第一种形状修好了：**两个上限同时为 0 就是“这次检查不花钱”的登记形状**，不再是“没登记”。
+
+| | 本案例的 0 成本 `pilot` 在策略里的结果 |
+|---|---|
+| 补之前 | `pilot_invalid`（`pilot needs a positive integer max_tokens`），有额度的轮上也一样 |
+| 补之后 | `ok`，理由 `zero_spend_pilot`：**不预留、不派发**，计划里的任何一步都不在它下面跑 |
+
+两份 `decision.json` 的 `policy_limits` 是对真实账本输出直接调用 `budget_check` 量出来的，
+今天重跑后 `against_a_capped_round_of_the_same_shape` 与 `against_the_real_uncapped_round`
+都变成了 `zero_spend_pilot`。没有上限的轮也通过，是因为 `pilot` 之下的每一道门都是**花钱**的门
+（账本读不出、没有绝对上限、份额不够），而一次不花钱的检查碰不到它们。
+
+**本案例的结论没有变**：`先试`、`authorization_required`、预留 0、花费 0。变的是**判不了的那一项
+少了一个**——“最便宜的那个动作策略做不了”不再成立，剩下的是负责人的授权，那是缺证据，不是缺形状。
+
+### 更正：上面第 1 条把两条要求并列为原因，其中只有一条真的拦住了本案例
+
+第 1 条写的是“`schema.json` 要求 `plan.reserve_tokens >= 1`，`policy.budget_check` 要求
+`pilot.max_tokens >= 1`，于是……被判 `pilot_invalid`”。**只有后一条真的拦住了本案例。**
+本案例的 `plan.reserve_tokens = 13,000,000`（来历见本页末尾），是那次检查答完之后**那一轮**要花的钱，
+从来不是 0；`budget_check` 当时返回的理由字面就是 `pilot needs a positive integer max_tokens`。
+所以 `plan.reserve_tokens >= 1` **没有改**，补的只有 `pilot` 的上限：一个要打补丁、要对跑的方案
+不可能一分钱不花，预留写 0 仍然是**映射不完整**（`missing_mapping`），而免费的那次检查并不需要它写 0。
+
+一个相邻的新规矩，补的时候一并立下：0 在两条轴上意思相同，所以**不许一边 0 一边不是 0**。
+`max_tokens: 0` 配 `max_cost_micro: 500` 既不是付费先试也不是免费检查，会让读的人从一次免费检查里
+读出一笔花钱的额度，现在直接判 `pilot_invalid`。
+
+一句话的代价：这一处是**两个真实决定各自撞上一次**才立的项，立项之前已经被反复发现而没有被记下来。
+记下来的那次就是 issue #365，补它的改动在 `experiments/rsi-015/policy.py`（`pilot_caps_gap`、
+`is_zero_spend_pilot`、`budget_check`）、`experiments/rsi-015/schema.json` 与
+`experiments/rsi-005/loop.py`（`_pilot_may_reserve`：0 成本先试在第一步就停住，停止原因
+`zero_spend_pilot`，而不再借用“超出上限”的名字）。

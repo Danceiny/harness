@@ -192,16 +192,16 @@
       "stop_if": "The recomputation shows the named parameters cannot produce an outcome: stop that clause and re-specify before any budget is reserved."
     },
     "against_the_real_uncapped_round": {
-      "ok": false,
-      "reason": "offline_only",
-      "detail": "round has no absolute token and cost cap: replay-only, never dispatch a paid task"
+      "ok": true,
+      "reason": "zero_spend_pilot",
+      "detail": "zero-spend pilot: both caps are 0, so no step of the plan runs under it and nothing is reserved or dispatched; the plan's reserve of 13000000 tokens stays uncommitted until the pilot's answer leads to a start"
     },
     "against_a_capped_round_of_the_same_shape": {
-      "ok": false,
-      "reason": "pilot_invalid",
-      "detail": "pilot needs a positive integer max_tokens"
+      "ok": true,
+      "reason": "zero_spend_pilot",
+      "detail": "zero-spend pilot: both caps are 0, so no step of the plan runs under it and nothing is reserved or dispatched; the plan's reserve of 13000000 tokens stays uncommitted until the pilot's answer leads to a start"
     },
-    "finding": "the zero-cost offline pilot this case needs cannot be expressed: harness.rsi015.policy/v1 requires plan.reserve_tokens >= 1 and budget_check requires pilot.max_tokens >= 1, so a pilot that spends nothing is refused as pilot_invalid even on a capped round. A gap in the policy, not missing evidence."
+    "finding": "the zero-cost offline pilot this case needs is now a registered shape (issue #365, closed 2026-12-25): both pilot caps at 0 mean the check spends nothing, so budget_check allows it as zero_spend_pilot, nothing is reserved and no step of the plan runs under it. Of the two requirements this case reported, only pilot.max_tokens >= 1 ever fired here: plan.reserve_tokens is what the round costs once the check answers (13000000 tokens), it is still required to be positive, and it was never the gate that refused this pilot. The remaining uncertainty is the owner's authorization, which is missing evidence, not a gap in the policy."
   },
   "evidence": {
     "source": "experiments/rsi-002/results/report.json",

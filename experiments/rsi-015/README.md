@@ -143,7 +143,7 @@
 `economics settle` 结算（tokens、cost_micro、cost_kind=estimate）。两者在 `results/summary.json` 的
 每次调度记录中分列，不混算。
 
-## 测试覆盖（`tests/test_rsi015.py`，48 个）
+## 测试覆盖（`tests/test_rsi015.py`，52 个）
 
 纯策略（`policy.py`，真实二进制输出的形状）：
 
@@ -279,6 +279,8 @@ python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results --samples 
   于是 0 成本离线检查在**有额度的轮上也被判 `pilot_invalid`**（对真实账本输出直接调用 `budget_check`
   量出，见两份 `decision.json` 的 `policy_limits`）。表里最便宜的那个改变排期的动作，策略做不了，
   只能上报。最窄的修法是加一类“不预留的离线检查”，但那会改变“登记上限”的含义，应当单独立项。
+  **（已立项并已补：见文末 2026-12-25 补记“0 成本检查现在有合法形状”；那条补记也更正了这里并列的
+  两条要求里，实际只有 `pilot.max_tokens >= 1` 拦住过这两个案例。）**
 - **缺证据，但缺得诚实**：两个案例都没有交付日、都没有已排期的上游变化，于是 #86 余额都是
   `Uncertain`：策略判得了“下一步是先试”，判不了“值不值”，**“等”这一格也按 #14 的依据判不出来**
   （没有被减数就没有最晚开工点）。**一次零成本的补齐**：负责人给出（或明确否认）这两笔运行的交付日。
@@ -336,3 +338,32 @@ sh experiments/rsi-015/replay.sh   # 演示 + 全部测试 + 两个案例，末�
 sha256；`experiments/rsi-015/results/state/s1..s4.json` 与 `summary.json` 一字未动；案例产物写在新目录
 `results/cases/`。`experiments/rsi-002/README.md` 与 `experiments/rsi-005/README.md` 只在末尾各追加了
 一节带日期的复核，原结论与原 `plan_sha256 c320a2b195077cce` 都留在原处。
+
+## 2026-12-25 补记 · 0 成本检查现在有合法形状（issue #365）
+
+上面两个真实案例共同卡住的那一处“策略缺口”，立成了
+[issue #365](https://github.com/Danceiny/harness/issues/365)，今天按它列的第一种形状补好了。
+
+**规则**：`pilot` 的两个绝对上限**同时为 0**，就是“这次检查不花钱”的登记形状。`budget_check` 返回
+`ok`、理由 `zero_spend_pilot`：**不预留、不派发**，计划里的任何一步都不在它下面跑；计划自己的
+`reserve_tokens` 不拿来和 0 上限比，也不要求是 0——那是检查答完、真要开工时才检查的那笔钱。
+不花钱的检查在**没有绝对上限的轮上**也通过：`pilot` 之下的每一道门（账本读不出、没有绝对上限、
+份额不够）都是花钱的门，而一次不花钱的检查碰不到它们。
+
+**相邻的新规矩**：0 在两条轴上意思相同，所以不许一边 0 一边不是 0。`max_tokens: 0` 配
+`max_cost_micro: 500` 既不是付费先试也不是免费检查，判 `pilot_invalid`——否则读的人会从一次免费检查里
+读出一笔花钱的额度。
+
+**`plan.reserve_tokens >= 1` 原样保留，而且它从来没有拦住过这两个案例。** 上面那条缺口把两条要求
+并列成原因，实际只有 `pilot.max_tokens >= 1` 触发过：两个案例的预留分别是 13,000,000 和 14,000,000
+token，是免费检查答完之后**那一轮**的钱，从来不是 0。一个要打补丁、要对跑的方案不可能一分钱不花，
+所以预留写 0 仍然判**映射不完整**。
+
+**执行侧只改了一个名字**：`experiments/rsi-005/loop.py` 的 `_pilot_may_reserve` 本来就会让 0/0 先试在
+第一步前停住、一分钱不预留（0 里装不下任何预留），但它把这件事记成 `cap_would_be_exceeded`——
+“额度用完了”，和“从没要过额度”正好相反。现在记成 `zero_spend_pilot`，行为不变。
+
+**两个案例的结论没有变**：都还是**先试**、`authorization_required`、预留 0、花费 0。变的是判不了的
+那一项少了一个：剩下的是负责人的授权，那是**缺证据**，不是缺形状。两份 `decision.json` 的
+`policy_limits` 已按今天的策略重新量过（`sh experiments/rsi-015/replay.sh`），有上限与无上限两种轮
+都是 `zero_spend_pilot`。

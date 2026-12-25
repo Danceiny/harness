@@ -33,8 +33,62 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "resource prune" => Some(cmd_prune(args)),
         "resource reclaim" => Some(cmd_reclaim(args)),
         "resource disk" => Some(cmd_disk(args)),
+        "resource costs" => Some(cmd_costs(args)),
         _ => None,
     }
+}
+
+/// `harness resource costs [--json]`: the p95 cost of each cached check and how much running it
+/// is avoided, learned from completed executions in this checkout (#105). Read-only.
+fn cmd_costs(args: &Args) -> Result<i32> {
+    let project = super::project()?;
+    let state = tasks::workspace_state_dir(&project.root);
+    let rows = crate::verif_cache::costs_rows(&state)?;
+    if args.flag("json") {
+        say(&crate::auth::python_json(
+            &crate::util::object(vec![
+                ("schema", json!(crate::snapshot::COSTS)),
+                ("checkout", json!(crate::paths::checkout(&project.root))),
+                ("costs", Value::Array(rows)),
+            ]),
+            false,
+            false,
+            Some(2),
+        ));
+        return Ok(super::EXIT_OK);
+    }
+    if rows.is_empty() {
+        say("No learned check costs yet. `harness dod check` and `harness verify` record each completed run.");
+        return Ok(super::EXIT_OK);
+    }
+    for row in &rows {
+        let text = |key: &str| row.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let number = |key: &str| row.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let name = if text("part").is_empty() {
+            text("key")
+        } else {
+            text("part")
+        };
+        let command = text("command");
+        let n = number("n");
+        let p95 = match row.get("p95_s").and_then(Value::as_f64) {
+            Some(p95) => format!("p95 {p95:.1}s"),
+            None => {
+                format!("p95 unknown (n={n}<{})", crate::verif_cache::COST_MIN_SAMPLES)
+            }
+        };
+        let avoided = match row.get("avoided_s").and_then(Value::as_f64) {
+            Some(total) => format!("avoided {} runs ≈ {:.1}s", number("avoided_runs"), total),
+            None => format!("avoided {} runs (saved seconds unknown: no p95 yet)", number("avoided_runs")),
+        };
+        let about = if command.is_empty() {
+            String::new()
+        } else {
+            format!(" — `{}`", crate::util::one_line(&command, 80))
+        };
+        say(&format!("{name}{about}: n={n}, {p95}, {avoided}"));
+    }
+    Ok(super::EXIT_OK)
 }
 
 fn budget(key: &str, default: usize) -> Result<usize> {

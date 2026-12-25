@@ -227,6 +227,7 @@ an independent reverification report accepts it. The report is read from `--reve
 | `parties.author` is the candidate's `host`, and `parties.verifier` names somebody else | *`<path>` was produced by the candidate's own author (…)*, or *reverified a candidate by …* |
 | `verdict.decision` is `accept` | *`<path>` says reject for candidate …: `<reasons>` (evidence: `E-…`)* |
 | The measurement is backed by runs the verifier actually kept | see [what holds the report up](#what-holds-the-report-up) |
+| With `--require-independent-store`: the store those runs sit in is one this process could not write | *adoption of `<id>` was asked for an independent evidence store, and `<home>` is one this process can write: it created `<path>` while reading the records* |
 
 The refusal always names the report it read and what did not match; a `reject` or
 `insufficient-evidence` report is quoted with its reasons and evidence ids, so a failed rollback
@@ -285,23 +286,68 @@ because its records say they were about the other candidate's shas; a run that c
 checks cannot be published as a clean fold; and the numbers in the report have to be the numbers its
 own runs produced.
 
-It does **not** make the verifier a trust anchor. harness runs as the user: whoever can write the
-verifier's home can record runs with any declared binding, any label and any exit code, and can
-rebuild the seal chain from any line to the end (`docs/architecture.md` says the same of the store
-generally). The gate binds a verdict to *work kept in another party's home on this machine*; it does
-not bind it to a party who cannot be impersonated. The same limit shows up at the edges: the
-verification and the adoption have to run on one machine, because an engineer who is nobody here has
-no store to read (*no engineer on this machine answers to "owl-vm"*).
+It does **not** make the verifier a trust anchor by itself. harness runs as the user: whoever can
+write the verifier's home can record runs with any declared binding, any label and any exit code,
+and can rebuild the seal chain from any line to the end (`docs/architecture.md` says the same of the
+store generally). On one machine that is not a theory —
+[`experiments/rsi-011/store/`](../experiments/rsi-011/store/README.md) does it with the shipped
+command line alone: eight `harness prove` runs recorded as the verifier (`HARNESS_ENGINEER=owl`) and
+an `accept` written by hand pass every row above, with no verification behind them at all. What
+holds a verdict up is therefore not only *that* the runs were kept, but **where**.
+
+#### Which store held it up
+
+`harness rsi adopt` measures the store it read and says so, in its steps, in `--json` and in the
+journal record:
+
+| Kind | What it means | What the gate does |
+|---|---|---|
+| `writable` | A probe write succeeded somewhere between the records and the directory above the store: this process can put different bytes at that path | Adopts by default, and prints *this process wrote `<path>` while reading it, so the verdict is a bar, not a trust anchor* |
+| `read-only` | Every directory from the records up to the one above the store refused a write | Adopts, and prints how many refused and what refused first |
+
+The measurement is a **real write**, created and removed under a name nothing else uses: `access(2)`
+answers for the superuser whatever the mode says, and a filesystem can be mounted read-only under
+any mode, so trying is the only answer that means anything. The record directories themselves are
+not touched, because the store's seal chain covers the files in them by name; the directory above a
+record answers the same question. `--json` also carries `owned_here`: whether every directory probed
+belongs to the user this process runs as, who can make it writable again whatever the mode says.
+
+`harness rsi adopt <dir> --require-independent-store` refuses anything but a `read-only` store. The
+store itself is handed to the gate with `--store <engineer home>` — a build's artifact unpacked where
+this side cannot write, or a second home kept read-only — not named by the report, which never gets
+to say where its own evidence lives. With `--store`, verification and adoption no longer have to run
+on one machine: the roster lookup is what needed the verifier to be an engineer here.
+
+**The default stays a bar.** A writable store still adopts, and says what it is. Refusing it by
+default would refuse every verdict harness can produce on one machine, which is the ordinary case;
+the flag is for a deployment that has somewhere else to put the store, and the printed kind is for
+everyone else, so nobody has to read the source to know what the verdict rests on.
 
 What would be a trust anchor: a verifier-side signature over the binding fields with a key the
 proposer cannot read — which means a key the product generates, stores, rotates and distributes, and
 a root to check it against. That is a real key-management entity, and against the attacker who
-controls the verifier's home it buys nothing, because the key sits in that home too. Raising the
-anchor means moving the verifier off the machine entirely (a signing service, or a CI runner whose
-store the proposer cannot write), which is a hosting decision, not a change to this binary. Until
-then this gate is a bar to clear, not a proof. The ask and the journal record of a candidate that passes carry the verifier, the fold and
-the report path. v0 candidates (`playbook:` / `tool:` / `check:` / `config:`) are unchanged: they
-have no source binding to reverify.
+controls the verifier's home it buys nothing, because the key sits in that home too. The other way
+out is the one above: move the store where the proposing side cannot write it. That raises the cost
+of a forged accept from *set one environment variable* to *write a directory somebody else owns* —
+and it stops there. What `--require-independent-store` still does not catch, measured rather than
+assumed in [`experiments/rsi-011/store/`](../experiments/rsi-011/store/README.md):
+
+- **A store the proposing side laid down and froze afterwards.** `chmod` asks for ownership, not for
+  write access. Freezing the home alone is caught (the directory above it is still writable, and the
+  probe reaches it); freezing that directory too is **not** caught — the gate adopts, and prints
+  *it belongs to the user this process runs as, who can make it writable again*. A read-only store
+  is read-only **now**; it is not a record of who wrote it.
+- **The superuser.** As uid 0 no mode stops a write, so every store reads `writable` and the flag
+  refuses every verdict. That is honest, not a bug, and it is why the measurement drops privileges.
+- **Another path to the same bytes.** A bind mount, a symlink into a writable tree, a backup the
+  proposer can restore from, or a filesystem that reports permissions it does not enforce. The probe
+  answers for the paths it was given, nothing else.
+- **A roster the proposer controls.** `--store` is read from whoever runs `rsi adopt`; without it the
+  home comes from the machine's roster, which is a file on the same machine.
+
+The ask and the journal record of a candidate that passes carry the verifier, the fold, the report
+path and the store's kind. v0 candidates (`playbook:` / `tool:` / `check:` / `config:`) are
+unchanged: they have no source binding to reverify.
 
 **Proposer summary.** `proposer-summary.json` (`harness.rsi.reverify.summary/v1`) carries the
 candidate id, fold, repeats, min gain, aggregate quality/noise/cost, screen ids and statuses, the

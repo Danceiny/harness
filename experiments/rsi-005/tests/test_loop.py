@@ -12,6 +12,7 @@ Prints `ok - test_<name>` lines and a final `loop tests: N/N passed` summary.
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -137,7 +138,7 @@ class LoopTest(unittest.TestCase):
         }, indent=2))
         return path
 
-    def run_loop(self, rounds_config, round_id, *extra, state_dir=None):
+    def run_loop(self, rounds_config, round_id, *extra, state_dir=None, loop=None):
         env = os.environ.copy()
         env["HARNESS_HOME"] = str(self.harness_home)
         env["RSI005_STUB_ARMS"] = "1"
@@ -145,7 +146,7 @@ class LoopTest(unittest.TestCase):
         env.pop("HARNESS_NOW", None)
         proc = subprocess.run(
             [
-                sys.executable, str(LOOP), "run",
+                sys.executable, str(loop or LOOP), "run",
                 "--round", round_id,
                 "--config", str(rounds_config),
                 "--state-dir", str(state_dir or self.state_dir),
@@ -211,6 +212,92 @@ class LoopTest(unittest.TestCase):
         return out
 
     # --- tests -----------------------------------------------------------------------------------
+
+    def compare_plan(self, round_id):
+        return json.loads((self.state_dir / "artifacts" / round_id / "compare-plan.json").read_text())
+
+    def test_the_plan_template_still_decides_when_a_round_names_no_runner(self):
+        # The template's own runner values must reach the generated plan. Defaults hardcoded in the
+        # loop would pass the test above — they happen to equal the template's — while making the
+        # file dead: edit it and nothing changes, with no error. So this runs a copy of the
+        # experiment whose template holds values nothing else in the tree does.
+        copied = Path(tempfile.mkdtemp(dir=self.dir, prefix="experiment-"))
+        shutil.copytree(EXPERIMENT, copied / "rsi-005")
+        template = copied / "rsi-005" / "compare" / "plan-template.json"
+        text = template.read_text(encoding="utf-8")
+        # Substitute by shape, not by the value the template happens to hold today, and check each
+        # substitution landed: a setup that quietly matches nothing would make this test report the
+        # loop ignoring the template when in truth the copy was never changed — the very no-op it
+        # exists to catch.
+        text, budget_subs = re.subn(r'"budget_usd":\s*[0-9.]+', '"budget_usd": 7.25', text)
+        text, timeout_subs = re.subn(r'"timeout_s":\s*[0-9]+', '"timeout_s": 999', text)
+        self.assertEqual(budget_subs, 1, "the copied template's budget_usd was not replaced")
+        self.assertEqual(timeout_subs, 1, "the copied template's timeout_s was not replaced")
+        template.write_text(text, encoding="utf-8")
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"}),
+        ])
+        code, out, err = self.run_loop(config, "r1", loop=copied / "rsi-005" / "loop.py")
+        self.assertEqual(code, 0, out + err)
+        runner = self.compare_plan("r1")["runner"]
+        self.assertEqual(runner["budget_usd"], 7.25, "the template's budget never reached the plan")
+        self.assertEqual(runner["timeout_s"], 999, "the template's timeout never reached the plan")
+
+    def test_the_compare_runner_defaults_to_the_offline_stand_in(self):
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"}),
+        ])
+        code, out, err = self.run_loop(config, "r1")
+        self.assertEqual(code, 0, out + err)
+        runner = self.compare_plan("r1")["runner"]
+        # A round that says nothing about its runner gets the template's runner, whatever the
+        # template holds. Asserting today's literals instead would turn a legitimate edit of the
+        # template — such as the patch experiments/rsi-015 recommends — into a failing gate that
+        # only restates the old values.
+        template = json.loads(
+            (EXPERIMENT / "compare" / "plan-template.json").read_text(encoding="utf-8")
+            .replace("__RUNS__", "0")
+        )["runner"]
+        self.assertTrue(runner["cli"].endswith("scripts/fake_agent.sh"), runner["cli"])
+        self.assertEqual(runner["model"], template["model"])
+        self.assertEqual(runner["budget_usd"], template["budget_usd"])
+        self.assertEqual(runner["timeout_s"], template["timeout_s"])
+
+    def test_a_round_can_name_a_real_runner_and_its_caps(self):
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"},
+                      compare={"runs": 2, "reserve_tokens": 15000,
+                               "expectation": {"item": "task_done", "direction": "up"},
+                               "runner": {"cli": str(STUB), "model": "sonnet",
+                                          "budget_usd": 1.5, "timeout_s": 600}}),
+        ])
+        code, out, err = self.run_loop(config, "r1")
+        self.assertEqual(code, 0, out + err)
+        runner = self.compare_plan("r1")["runner"]
+        # Swapping a real engineer in is a round's decision, not an edit of the shared template.
+        self.assertEqual(runner["cli"], str(STUB))
+        self.assertEqual(runner["model"], "sonnet")
+        self.assertEqual(runner["budget_usd"], 1.5)
+        self.assertEqual(runner["timeout_s"], 600)
+
+    def test_a_real_runner_under_a_measured_cap_is_refused_before_it_spends(self):
+        # The trap this guards: the template's 0.05 USD / 60 s belong to the offline stand-in. A real
+        # engineer under them is killed by its cap on every run, which buys spend and no comparison.
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"},
+                      compare={"runs": 2, "reserve_tokens": 15000,
+                               "expectation": {"item": "task_done", "direction": "up"},
+                               "runner": {"cli": str(STUB), "model": "sonnet",
+                                          "budget_usd": 0.05, "timeout_s": 60}}),
+        ])
+        code, out, err = self.run_loop(config, "r1")
+        said = out + err
+        self.assertNotEqual(code, 0, said)
+        self.assertIn("cut short by its own caps", said)
+        self.assertIn("0.1262944", said)
+        self.assertIn("313.5", said)
+        # It stops at the compare step, before the runner is ever called.
+        self.assertFalse((self.state_dir / "artifacts" / "r1" / "compare").exists())
 
     def test_resume_after_interruption_no_double_charge_or_submission(self):
         config = self.write_rounds([

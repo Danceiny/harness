@@ -36,6 +36,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
@@ -1819,6 +1820,160 @@ pub struct Backing {
     pub repeats: usize,
     /// The mean quality delta recomputed from the records' own exit codes.
     pub mean_delta: f64,
+    /// What kind of store those records sit in: measured, not taken on trust ([`Store`]).
+    pub store: Store,
+}
+
+/// Where the records behind a verdict were read from, and whether the process that read them
+/// could also have written them.
+///
+/// The gate answers "could this store have been written by the side that benefits from the
+/// verdict?" the only honest way: by **trying to write it**. A store this process can write is a
+/// bar — it says work was kept, not that nobody could have invented it. A store this process
+/// could not write at the moment it was read is what closes that gap, and `rsi adopt
+/// --require-independent-store` refuses anything else.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Store {
+    /// The engineer home whose `evidence/` store was read.
+    pub home: String,
+    /// How that home was found: `roster` — the verifier's own home on this machine, matched by
+    /// engineer id — or `given`, a store handed to the gate by whoever ran it (an artifact a
+    /// build published, a second home mounted read-only).
+    pub found: String,
+    /// True when a write succeeded somewhere between the records and the store root.
+    pub writable: bool,
+    /// The first directory a probe write succeeded in — where the records could be rewritten.
+    pub opening: String,
+    /// What refused the probe, with its path, when nothing accepted one.
+    pub refused: String,
+    /// Directories in the chain from the records up to the home: all of them were offered a write
+    /// unless one accepted, which ends the measurement.
+    pub probed: usize,
+    /// Whether every directory probed is owned by the user this process runs as. A store this
+    /// user owns can be unfrozen again by that user (`chmod` needs ownership, not write access),
+    /// so a read-only store they own says only that it is read-only *now*. Reported, never part
+    /// of the verdict: a build's artifact unpacked by this user is owned by them too, and
+    /// refusing it would refuse the very case this is for.
+    pub owned_here: bool,
+}
+
+impl Store {
+    /// One word for the kind of backing the gate found, for a person and for `--json`.
+    pub fn kind(&self) -> &'static str {
+        if self.writable {
+            "writable"
+        } else {
+            "read-only"
+        }
+    }
+
+    /// One line saying what the store is and what it is worth.
+    pub fn line(&self) -> String {
+        if self.writable {
+            format!(
+                "evidence store: {} ({}, found by {}) — this process wrote {} while reading it, so \
+                 the verdict is a bar, not a trust anchor",
+                self.kind(),
+                self.home,
+                self.found,
+                self.opening
+            )
+        } else {
+            format!(
+                "evidence store: {} ({}, found by {}) — {} directory(ies), from the records up to \
+                 the one above the store, refused a write ({}){}",
+                self.kind(),
+                self.home,
+                self.found,
+                self.probed,
+                self.refused,
+                if self.owned_here {
+                    "; it belongs to the user this process runs as, who can make it writable again"
+                } else {
+                    ""
+                }
+            )
+        }
+    }
+}
+
+/// Offer `dir` a write and take it back: create one file under a name nothing else uses, then
+/// remove exactly that file. `Ok(())` when the file was created, `Err(reason)` when the attempt
+/// was refused. Nothing that was already there is read, moved or replaced.
+///
+/// Permission bits are not consulted: `access(2)` answers for the superuser whatever the mode
+/// says, and a filesystem can be mounted read-only under any mode. A real write is the only
+/// answer that holds for the process doing the asking.
+fn probe_write(dir: &Path) -> std::result::Result<(), String> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let probe = dir.join(format!(
+        ".harness-write-probe-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+    {
+        Ok(_) => {
+            let _ = fs::remove_file(&probe);
+            Ok(())
+        }
+        Err(error) => Err(format!("{}: {error}", dir.display())),
+    }
+}
+
+/// Measure the store behind a verdict: every directory **above** the records, up to the store
+/// root, the home and the one directory above the home, is offered a write. The first one that
+/// accepts makes the store writable — whoever can write a record's own day directory can replace
+/// that record whole, whoever can write the store root can rewrite the seal chain that would have
+/// caught it, and whoever can write the directory above the home can put a whole store of their
+/// own at that path. The question is not "can these bytes be edited" but "can this side put
+/// different bytes here".
+///
+/// The record directories themselves are not probed. The store's seal chain covers the files in
+/// them by name ([`crate::seal`]), so a probe file left behind by a process that died between
+/// creating and removing it would make that record read as altered ever after. The directory above
+/// a record answers the same question without that cost.
+pub fn measure_store(home: &Path, found: &str, records: &[PathBuf]) -> Store {
+    let store_root = evidence::store_of_home(home);
+    let mut chain: BTreeSet<PathBuf> = BTreeSet::new();
+    for record in records {
+        for directory in record.ancestors().skip(1) {
+            if !directory.starts_with(home) {
+                break;
+            }
+            chain.insert(directory.to_path_buf());
+        }
+    }
+    chain.insert(store_root);
+    chain.insert(home.to_path_buf());
+    if let Some(above) = home.parent() {
+        chain.insert(above.to_path_buf());
+    }
+    // SAFETY: geteuid cannot fail and touches nothing.
+    let us = unsafe { libc::geteuid() };
+    let mut store = Store {
+        home: home.to_string_lossy().into_owned(),
+        found: found.to_string(),
+        probed: chain.len(),
+        owned_here: chain
+            .iter()
+            .all(|directory| fs::metadata(directory).map(|at| at.uid() == us).unwrap_or(true)),
+        ..Store::default()
+    };
+    for directory in &chain {
+        match probe_write(directory) {
+            Ok(()) => {
+                store.writable = true;
+                store.opening = directory.to_string_lossy().into_owned();
+                return store;
+            }
+            Err(refused) => store.refused = util::one_line(&refused, 200),
+        }
+    }
+    store
 }
 
 /// The home on this machine whose engineer id is `verifier`, if there is one. The report does not
@@ -1881,13 +2036,38 @@ fn measured_points(report: &Value) -> Vec<Measured> {
 /// and the quality delta the report claims must be what those exit codes add up to. A report
 /// nobody ran, a report that covers only part of its fold and a report lifted from another
 /// candidate all fail here, each naming what is missing.
-pub fn backing(report: &Value, binding: &Binding, verifier: &str) -> Result<Backing> {
-    let Some(home) = verifier_home(verifier) else {
-        bail!(
-            "no engineer on this machine answers to {verifier:?}, so the evidence behind this report \
-             cannot be read: reverification and adoption must run on one machine (`harness engineer \
-             list` shows who is here)"
-        );
+///
+/// `store` is a home handed to the gate by whoever ran it, in place of the verifier's own home on
+/// this machine — the store a build published, or a second home kept read-only. The records in it
+/// face every check above all the same; what changes is only where they are read from, and the
+/// [`Store`] measurement says which of the two it was and whether this process could write it.
+pub fn backing(
+    report: &Value,
+    binding: &Binding,
+    verifier: &str,
+    store: Option<&Path>,
+) -> Result<Backing> {
+    let (home, found) = match store {
+        Some(given) => {
+            if !evidence::store_of_home(given).is_dir() {
+                bail!(
+                    "{} is not an evidence store: it holds no `evidence/` directory. --store takes \
+                     the engineer home a verification was recorded in",
+                    given.display()
+                );
+            }
+            (given.to_path_buf(), "given")
+        }
+        None => {
+            let Some(home) = verifier_home(verifier) else {
+                bail!(
+                    "no engineer on this machine answers to {verifier:?}, so the evidence behind this report \
+                     cannot be read: reverification and adoption must run on one machine (`harness engineer \
+                     list` shows who is here), or the verifier's store must be handed to `rsi adopt --store <dir>`"
+                );
+            };
+            (home, "roster")
+        }
     };
     let declared: Vec<CoveredPoint> = report
         .pointer("/coverage/points")
@@ -1983,6 +2163,7 @@ pub fn backing(report: &Value, binding: &Binding, verifier: &str) -> Result<Back
     let mut unbacked = Vec::new();
     let mut problems = Vec::new();
     let mut cited: BTreeSet<String> = BTreeSet::new();
+    let mut kept: Vec<PathBuf> = Vec::new();
     let mut quality: BTreeMap<(usize, &'static str), f64> = BTreeMap::new();
     for point in &measured {
         let where_ = format!("{} on {} (repeat {})", point.id, point.arm, point.repeat);
@@ -2052,6 +2233,7 @@ pub fn backing(report: &Value, binding: &Binding, verifier: &str) -> Result<Back
             ));
             continue;
         }
+        kept.push(directory);
         if passed {
             *quality.entry((point.repeat, point.arm)).or_default() += SEED_POINT;
         } else {
@@ -2135,6 +2317,9 @@ pub fn backing(report: &Value, binding: &Binding, verifier: &str) -> Result<Back
         points: declared.len(),
         repeats,
         mean_delta,
+        // Last, and only once everything above held: the records are real, so now ask who else
+        // could have made them.
+        store: measure_store(&home, found, &kept),
     })
 }
 
@@ -2155,6 +2340,7 @@ pub fn accepted_report(
     base_sha: &str,
     candidate_sha: &str,
     diff_sha256: &str,
+    store: Option<&Path>,
 ) -> Result<Accepted> {
     let shown = path.display().to_string();
     if !path.is_file() {
@@ -2234,7 +2420,7 @@ pub fn accepted_report(
         diff_sha256: diff_sha256.to_string(),
         fold: text_at(&report, "/fold"),
     };
-    let backing = backing(&report, &binding, &verifier)
+    let backing = backing(&report, &binding, &verifier, store)
         .map_err(|error| HarnessError::new(format!("{shown}: {}", error.message)))?;
     Ok(Accepted {
         path: shown,
@@ -2441,9 +2627,25 @@ pub(crate) fn backed_report(
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
     use crate::testutil::{self, Home};
     use crate::util::TempDir;
+
+    /// Copy a directory tree, so a test can publish a store somewhere else and leave the original
+    /// where it was.
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap().flatten() {
+            let target = to.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), &target).unwrap();
+            }
+        }
+    }
 
     fn spec_json() -> Value {
         json!({
@@ -2858,11 +3060,125 @@ mod tests {
     #[test]
     fn backing_accepts_a_report_the_verifiers_own_runs_hold_up() {
         let (_home, _repo, binding, verifier, report) = backed("rsi-rv-back-ok-");
-        let held = backing(&report, &binding, &verifier).unwrap();
+        let held = backing(&report, &binding, &verifier, None).unwrap();
         assert_eq!(held.points, 1);
         assert_eq!(held.repeats, 2);
         assert_eq!(held.records, 4, "one run per point per arm per repeat");
         assert_eq!(held.mean_delta, 1.0);
+    }
+
+    /// A write probe answers by trying, not by reading the mode bits: for the superuser
+    /// `access(2)` says yes to a directory nothing may be written to, and a read-only mount says
+    /// no to a directory whose mode says anything goes. The test holds the probe to what the
+    /// filesystem actually did for *this* process, which is the only answer that means anything.
+    #[test]
+    fn a_write_probe_answers_by_trying_not_by_reading_the_mode_bits() {
+        let dir = TempDir::new("rsi-rv-probe-").unwrap();
+        let open = dir.path().join("open");
+        let shut = dir.path().join("shut");
+        fs::create_dir_all(&open).unwrap();
+        fs::create_dir_all(&shut).unwrap();
+        assert!(probe_write(&open).is_ok(), "a fresh directory takes a write");
+        assert!(
+            fs::read_dir(&open).unwrap().next().is_none(),
+            "the probe takes its own file back"
+        );
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o555)).unwrap();
+        // Whatever the mode says, the probe must agree with a plain write attempt made here.
+        let by_hand = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(shut.join("by-hand"))
+            .is_ok();
+        let _ = fs::remove_file(shut.join("by-hand"));
+        assert_eq!(
+            probe_write(&shut).is_ok(),
+            by_hand,
+            "the probe and a real write must answer alike (uid {}: a read-only mode stops \
+             everyone but the superuser)",
+            unsafe { libc::geteuid() }
+        );
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// What the gate says about the store it read: which way it was found, and whether this
+    /// process could have written what it just believed.
+    #[test]
+    fn the_store_behind_a_verdict_is_measured_not_asserted() {
+        let (home, _repo, binding, verifier, report) = backed("rsi-rv-back-store-");
+        let held = backing(&report, &binding, &verifier, None).unwrap();
+        assert_eq!(held.store.found, "roster", "no --store was given");
+        assert_eq!(
+            held.store.home,
+            testutil::engineer_dir(&home.machine(), "owl")
+                .to_string_lossy()
+                .into_owned()
+        );
+        assert!(
+            held.store.writable,
+            "two engineers in one scratch machine home: the proposer's side can write the \
+             verifier's store, which is the gap this measurement reports — {:?}",
+            held.store
+        );
+        assert_eq!(held.store.kind(), "writable");
+        assert!(held.store.line().contains("a bar, not a trust anchor"), "{}", held.store.line());
+        assert!(
+            !held.store.opening.is_empty()
+                && held.store.home.starts_with(&held.store.opening),
+            "the opening names where the write landed — here the directory the verifier's home \
+             sits in, which is enough to put another store at that path: {:?}",
+            held.store
+        );
+        assert!(held.store.owned_here, "one user made this whole scratch machine");
+    }
+
+    /// A store handed to the gate is read in place of the roster's, and the records in it face
+    /// every other check all the same.
+    #[test]
+    fn a_store_handed_to_the_gate_is_read_instead_of_the_roster() {
+        let (home, _repo, binding, verifier, report) = backed("rsi-rv-back-given-");
+        let owl = testutil::engineer_dir(&home.machine(), "owl");
+        let elsewhere = TempDir::new("rsi-rv-given-").unwrap();
+        let published = elsewhere.path().join("owl-home");
+        copy_tree(&owl, &published);
+        let held = backing(&report, &binding, &verifier, Some(&published)).unwrap();
+        assert_eq!(held.store.found, "given");
+        assert_eq!(held.store.home, published.to_string_lossy().into_owned());
+        assert_eq!(held.records, 4, "the published store holds the same four runs");
+
+        // A directory that is not a store at all says so, rather than reading as empty evidence.
+        let empty = elsewhere.path().join("not-a-home");
+        fs::create_dir_all(&empty).unwrap();
+        let error = backing(&report, &binding, &verifier, Some(&empty)).unwrap_err();
+        assert!(error.message.contains("is not an evidence store"), "{}", error.message);
+    }
+
+    /// The read-only side of the measurement, with the facts handed in: what the gate prints when
+    /// nothing between the records and the home would take a write. The filesystem cannot be made
+    /// to refuse the superuser, so the branch is held here by its own values and end to end by
+    /// `rust/tests/rsi_reverify.rs`, which runs the binary against a store it made read-only.
+    #[test]
+    fn a_read_only_store_reads_as_an_independent_one() {
+        let store = Store {
+            home: "/published/owl-home".to_string(),
+            found: "given".to_string(),
+            writable: false,
+            opening: String::new(),
+            refused: "/published/owl-home/evidence: Permission denied (os error 13)".to_string(),
+            probed: 5,
+            owned_here: false,
+        };
+        assert_eq!(store.kind(), "read-only");
+        let line = store.line();
+        assert!(line.contains("read-only"), "{line}");
+        assert!(line.contains("5 directory(ies)"), "{line}");
+        assert!(line.contains("refused a write"), "{line}");
+        assert!(!line.contains("a bar, not a trust anchor"), "{line}");
+        assert!(!line.contains("writable again"), "{line}");
+        // A read-only store its reader owns is read-only *now*: `chmod` asks for ownership, not
+        // for write access, so the line says so.
+        let frozen_by_us = Store { owned_here: true, ..store };
+        assert!(frozen_by_us.line().contains("writable again"), "{}", frozen_by_us.line());
     }
 
     /// Changing a kept record breaks the store's seal chain, and the gate says which record.
@@ -2873,7 +3189,7 @@ mod tests {
         let directory = evidence::locate_in_home(&testutil::engineer_dir(&home.machine(), "owl"), id)
             .expect("the verifier's store holds the record");
         fs::write(directory.join("output.log"), "a different story\n").unwrap();
-        let error = backing(&report, &binding, &verifier)
+        let error = backing(&report, &binding, &verifier, None)
             .expect_err("an altered record must not back a verdict")
             .message;
         assert!(error.contains("not what was written when it ran"), "{error}");
@@ -2884,7 +3200,7 @@ mod tests {
     #[test]
     fn backing_refuses_runs_that_are_not_the_verifiers_own() {
         let (_home, _repo, binding, _verifier, report) = backed("rsi-rv-back-who-");
-        let error = backing(&report, &binding, "sage")
+        let error = backing(&report, &binding, "sage", None)
             .expect_err("a verifier with no home here must be refused")
             .message;
         assert!(error.contains("no engineer on this machine answers to \"sage\""), "{error}");
@@ -2898,7 +3214,7 @@ mod tests {
         // The base arm really failed; claiming it held would shrink the gain, so claim instead
         // that the candidate arm failed while keeping the gain the report prints.
         flipped["pairs"][0]["base"][0]["holds"] = json!(true);
-        let error = backing(&flipped, &binding, &verifier)
+        let error = backing(&flipped, &binding, &verifier, None)
             .expect_err("a point that did not hold may not be reported as holding")
             .message;
         assert!(error.contains("the report says it holds, but"), "{error}");
@@ -2923,7 +3239,7 @@ mod tests {
         let borrowed = other["pairs"][0]["candidate"][0]["evidence"].clone();
         swapped["pairs"][0]["candidate"][0]["evidence"] = borrowed.clone();
         swapped["verdict"]["evidence"] = json!([borrowed]);
-        let error = backing(&swapped, &binding, &verifier)
+        let error = backing(&swapped, &binding, &verifier, None)
             .expect_err("another point's run may not stand in for this one")
             .message;
         assert!(error.contains("rsi.point=c1 wanted"), "{error}");
@@ -2939,7 +3255,7 @@ mod tests {
         let mut doubled = report.clone();
         let point = doubled["pairs"][0]["candidate"][0].clone();
         doubled["pairs"][0]["candidate"].as_array_mut().unwrap().push(point);
-        let error = backing(&doubled, &binding, &verifier)
+        let error = backing(&doubled, &binding, &verifier, None)
             .expect_err("a point counted twice must be refused")
             .message;
         assert!(error.contains("measures the same holdout point more than once"), "{error}");
@@ -2953,7 +3269,7 @@ mod tests {
             reused["pairs"][1]["base"][0]["evidence"],
             once,
         ]);
-        let error = backing(&reused, &binding, &verifier)
+        let error = backing(&reused, &binding, &verifier, None)
             .expect_err("one run may not back two repeats")
             .message;
         assert!(error.contains("already backs another measurement"), "{error}");
@@ -2963,7 +3279,7 @@ mod tests {
         let mut extra = report["pairs"][0]["candidate"][0].clone();
         extra["id"] = json!("c-not-in-the-fold");
         stray["pairs"][0]["candidate"].as_array_mut().unwrap().push(extra);
-        let error = backing(&stray, &binding, &verifier)
+        let error = backing(&stray, &binding, &verifier, None)
             .expect_err("a point outside the fold must be refused")
             .message;
         assert!(error.contains("which the fold fold-a does not name"), "{error}");
@@ -2978,14 +3294,14 @@ mod tests {
             .as_array_mut()
             .unwrap()
             .push(json!("E-20261224-zzzzzz"));
-        let error = backing(&padded, &binding, &verifier)
+        let error = backing(&padded, &binding, &verifier, None)
             .expect_err("a padded evidence list must be refused")
             .message;
         assert!(error.contains("back no measurement"), "{error}");
 
         let mut thinned = report.clone();
         thinned["verdict"]["evidence"] = json!([]);
-        let error = backing(&thinned, &binding, &verifier)
+        let error = backing(&thinned, &binding, &verifier, None)
             .expect_err("an empty evidence list must be refused")
             .message;
         assert!(error.contains("leaves out"), "{error}");

@@ -617,6 +617,10 @@ pub fn init(
         done.push(format!("architecture: {} is configured; `harness bootstrap --boundaries` drafts its check", tool.name));
     }
 
+    for linter in crate::linters::unused(&project.root, std::slice::from_ref(&command)) {
+        done.push(format!("linter: {} is configured and the gate does not run it; `harness bootstrap --linters` drafts its check", linter.name));
+    }
+
     let ignore = project.dir().join(".gitignore");
     let mut wanted = vec!["local/".to_string()];
     if local_state {
@@ -655,6 +659,9 @@ pub fn init(
         paths::home().display()
     ));
 
+    for line in crate::packs::recommendation_lines(&project.root) {
+        done.push(line);
+    }
     let verdict = contract::review(&project, "", "")?;
     let state = verdict
         .get("state")

@@ -714,13 +714,14 @@ fn home_relative(path: &Path) -> String {
     }
 }
 
-/// The engineer-side DoD state of one checkout: the verdict cache, the last verdicts and the
-/// detected gate, under `<engineer home>/projects/<project id>/checkouts/<checkout>/`.
+/// The engineer-side DoD state of one checkout: the verdict cache, the in-flight claims, the
+/// learned costs, the last verdicts and the detected gate, under
+/// `<engineer home>/projects/<project id>/checkouts/<checkout>/`.
 ///
 /// Sibling worktrees of one repository are distinct checkouts ([`paths::checkout`]), so they never
 /// read or write each other's cache. The old project-wide files beside `checkouts/` are read only
 /// as a one-time seed ([`owns_legacy_state`]).
-fn workspace_state_dir(root: &Path) -> PathBuf {
+pub fn workspace_state_dir(root: &Path) -> PathBuf {
     legacy_workspace_state_dir(root)
         .join("checkouts")
         .join(paths::checkout(root))
@@ -2257,6 +2258,7 @@ fn spawn_lineage(
                 "kind",
                 Value::String(child.lineage_kind.clone().unwrap_or_default()),
             ),
+            ("deadline", child.deadline.clone().map_or(Value::Null, Value::String)),
         ],
     );
     Ok(child)
@@ -3729,6 +3731,44 @@ struct RepoState {
     appeared: bool,
 }
 
+/// What joining a check in flight came to: a pass to reuse, or this process claimed the key and
+/// is the producer that runs the command.
+enum JoinedCheck {
+    /// A pass to reuse; the flag says this process waited on a live producer (joined in flight)
+    /// rather than finding the receipt already there.
+    Reused(ItemResult, bool),
+    Producer(Option<(String, crate::verif_cache::ClaimGuard)>),
+}
+
+/// Seconds a check may run for the in-flight claim: `Some(minutes)` → minutes × 60; `0` means no
+/// limit and `None` the default thirty minutes, matching the project's default timeout.
+fn timeout_seconds(timeout_minutes: Option<f64>) -> f64 {
+    match timeout_minutes {
+        Some(minutes) if minutes != 0.0 => minutes * 60.0,
+        Some(_) => 0.0,
+        None => 30.0 * 60.0,
+    }
+}
+
+/// Declared inputs and dirty submodules of one repository, as [`crate::verif_cache::inputs`]
+/// folds them. Empty when the project declares none and has no submodules.
+fn inputs_of(repo: &Path) -> crate::verif_cache::Inputs {
+    let project = Project::new(repo);
+    crate::verif_cache::inputs(repo, project.config().ok())
+}
+
+/// The inputs digest for a reader: empty when there are none, or `unknown` when one has no answer
+/// right now (a reader never runs an input command: it only hashes what is known).
+fn inputs_text(repo: &Path) -> String {
+    let project = Project::new(repo);
+    let inputs = crate::verif_cache::inputs(repo, project.config().ok());
+    if inputs.unknown {
+        "unknown".to_string()
+    } else {
+        inputs.digest
+    }
+}
+
 /// One pass over every item, sharing the tree identity and the change set of the workspace.
 struct Evaluation<'a> {
     task: &'a Task,
@@ -3736,6 +3776,12 @@ struct Evaluation<'a> {
     repos: Vec<RepoState>,
     /// The tree identity the verdict cache is keyed by: every repository's content id.
     content: String,
+    /// Declared toolchain, file, environment inputs and dirty submodules (#105). Empty keeps every
+    /// cache key byte-identical to what it was before these existed; `unknown` (a failing input
+    /// command) turns caching off for the pass: a miss every time, never a false hit.
+    inputs: crate::verif_cache::Inputs,
+    /// Where this checkout's evidence state lives (cache, in-flight claims, learned costs).
+    state_dir: PathBuf,
     /// What a check reads and git does not see, in a LayerFS Workspace: [`crate::layerfs::unseen`].
     unseen: Option<Option<String>>,
     cache: Map<String, Value>,
@@ -3784,6 +3830,7 @@ impl<'a> Evaluation<'a> {
         }
         let mut repos = Vec::new();
         let mut content = String::new();
+        let mut inputs = crate::verif_cache::Inputs::default();
         for record in &records {
             let path = root.join(&record.path);
             let exclude = Project::new(&path)
@@ -3793,6 +3840,7 @@ impl<'a> Evaluation<'a> {
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
             let moved = util::git_head(&path) != record.head || content_id != record.tree;
+            let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
                 path,
@@ -3809,6 +3857,32 @@ impl<'a> Evaluation<'a> {
                 content.push('\u{0}');
                 content.push_str(&content_id);
             }
+            if !repo_inputs.is_empty() {
+                if records.len() == 1 && record.path.is_empty() {
+                    inputs = repo_inputs;
+                } else {
+                    let piece = if repo_inputs.unknown {
+                        format!("{}\u{0}unknown", record.path)
+                    } else {
+                        format!("{}\u{0}{}", record.path, repo_inputs.digest)
+                    };
+                    if inputs.digest.is_empty() && !inputs.unknown {
+                        inputs = crate::verif_cache::Inputs {
+                            digest: util::digest(&piece, 24),
+                            unknown: repo_inputs.unknown,
+                        };
+                    } else {
+                        let digest = util::digest(
+                            &format!("{}\u{0}{piece}", inputs.digest),
+                            24,
+                        );
+                        inputs = crate::verif_cache::Inputs {
+                            digest,
+                            unknown: inputs.unknown || repo_inputs.unknown,
+                        };
+                    }
+                }
+            }
         }
         let cache = read_state_json(root, "dod-cache.json")?
             .and_then(|value| value.as_object().cloned())
@@ -3818,6 +3892,8 @@ impl<'a> Evaluation<'a> {
             run,
             repos,
             content,
+            inputs,
+            state_dir: workspace_state_dir(root),
             unseen: unseen(root),
             cache,
             new_receipts: Map::new(),
@@ -3828,6 +3904,18 @@ impl<'a> Evaluation<'a> {
             altered: BTreeMap::new(),
             dropped: BTreeMap::new(),
         })
+    }
+
+    /// The tree identity a reader compares: the content id, and declared inputs and submodule
+    /// dirt when there are any (empty inputs leave it exactly the content id).
+    fn full_content(&self) -> String {
+        if self.inputs.is_empty() {
+            self.content.clone()
+        } else if self.inputs.unknown {
+            format!("{}\u{0}unknown", self.content)
+        } else {
+            format!("{}\u{0}{}", self.content, self.inputs.digest)
+        }
     }
 
     fn compute_changed(&self) -> Option<Vec<String>> {
@@ -3892,12 +3980,25 @@ impl<'a> Evaluation<'a> {
                 }
             }
         }
+        if self.inputs.unknown {
+            return None;
+        }
         Some(
             parts
                 .iter()
                 .zip(read)
                 .map(|(part, read)| {
-                    util::digest(&format!("part\0{gate}\0{}\0{read}", part.run.trim()), 24)
+                    // Declared inputs and submodule dirt move every part's key: a toolchain bump
+                    // reruns every part. With none, the key is byte-identical to what it was.
+                    let inputs = if self.inputs.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\0{}", self.inputs.digest)
+                    };
+                    util::digest(
+                        &format!("part\0{gate}\0{}\0{read}{inputs}", part.run.trim()),
+                        24,
+                    )
                 })
                 .collect(),
         )
@@ -3987,7 +4088,7 @@ impl<'a> Evaluation<'a> {
         let mut last = String::new();
         let mut failed: Option<ItemResult> = None;
         for command in &risk.run {
-            let outcome = self.command(project, item_id, text, "generic", command, Some(minutes))?;
+            let outcome = self.command(project, item_id, text, "generic", command, Some(minutes), false, false)?;
             if outcome.status == "pass" {
                 last = outcome.evidence;
             } else if failed.is_none() {
@@ -4020,29 +4121,47 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
-        self.distrust(project, &whole);
-        let known = self.receipt(&whole).is_some();
-        if !self.run || (known && !self.whole) {
-            return self.command(project, item_id, text, source, command, timeout_minutes);
-        }
         let parts = contract::gate_parts(project, command);
+        // A live part always runs and is never remembered, so a gate with one has no whole receipt.
+        let any_live = parts.iter().any(|part| part.live);
+        self.distrust(project, &whole);
+        let known = !any_live && self.receipt(&whole).is_some();
+        if !self.run || (known && !self.whole) {
+            return self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole);
+        }
         let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
         for key in &keys {
             self.distrust(project, key);
         }
         let stale: Vec<usize> = (0..keys.len())
-            .filter(|&index| self.whole || self.receipt(&keys[index]).is_none())
+            .filter(|&index| {
+                self.whole || parts[index].live || self.receipt(&keys[index]).is_none()
+            })
             .collect();
         if stale.len() == keys.len() {
-            if self.whole {
+            if any_live {
+                self.disprove(whole.clone());
+            } else if self.whole {
                 if let Some(key) = self.sealed(&whole) {
                     self.cache.remove(&key);
                 }
             }
-            let outcome = self.command(project, item_id, text, source, command, timeout_minutes)?;
+            let outcome =
+                self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole)?;
             if outcome.status == "pass" {
-                for key in &keys {
-                    self.remember(key, &outcome.evidence, item_id);
+                if !any_live {
+                    for key in &keys {
+                        let _ = self.remember(key, &outcome.evidence, item_id);
+                    }
+                    let _ = self.remember(&whole, &outcome.evidence, item_id);
+                } else {
+                    // A live part's answer is never remembered; the non-live parts that ran and
+                    // passed still are.
+                    for (index, key) in keys.iter().enumerate() {
+                        if !parts[index].live {
+                            let _ = self.remember(key, &outcome.evidence, item_id);
+                        }
+                    }
                 }
             } else {
                 self.disprove(whole);
@@ -4057,23 +4176,107 @@ impl<'a> Evaluation<'a> {
             .unwrap_or("")
             .to_string();
         let mut failed: Vec<(String, ItemResult)> = Vec::new();
-        let mut ran: Vec<&str> = Vec::new();
-        if !stale.is_empty() {
-            let slot = crate::place_slots::admit(&project.root, command, &self.task.id)?;
-            for &index in &stale {
-                let part = &parts[index];
-                let label = format!("{item_id}:{}", part.id.trim());
-                let env = slot.child_env();
-                let outcome =
-                    self.execute(project, &label, text, source, &part.run, timeout_minutes, &env, &BTreeMap::new())?;
-                ran.push(part.id.trim());
-                evidence = outcome.evidence.clone();
-                // Every part runs, whatever another says: a red one hides no other.
-                if outcome.status == "pass" {
-                    self.remember(&keys[index], &outcome.evidence, &label);
-                } else {
-                    failed.push((part.id.trim().to_string(), outcome));
+        let mut ran: Vec<String> = Vec::new();
+        let mut joined_parts: Vec<String> = Vec::new();
+        // The verify slot is taken only by a process that actually runs a command: a joiner reuses
+        // the producer's run and takes no second slot.
+        let mut slot: Option<crate::place_slots::Guard> = None;
+        for &index in &stale {
+            let part = &parts[index];
+            let label = format!("{item_id}:{}", part.id.trim());
+            let timeout_s = timeout_seconds(timeout_minutes);
+            if !part.live {
+                // A process waiting on another's check must not hold the place slot it already
+                // took for an earlier part: release it while joining, and admit again if this
+                // process becomes the producer.
+                if let Some(sealed) = self.sealed(&keys[index]) {
+                    if crate::verif_cache::other_claim_live(&self.state_dir, &sealed) {
+                        drop(slot.take());
+                    }
                 }
+                match self.join_check(
+                    &keys[index],
+                    &label,
+                    text,
+                    source,
+                    part.run.trim(),
+                    part.id.trim(),
+                    timeout_s,
+                    self.whole,
+                )? {
+                    JoinedCheck::Reused(outcome, joined) => {
+                        if joined {
+                            joined_parts.push(part.id.trim().to_string());
+                        } else {
+                            ran.push(part.id.trim().to_string());
+                        }
+                        evidence = outcome.evidence.clone();
+                        continue;
+                    }
+                    JoinedCheck::Producer(claim) => {
+                        let guard = match slot.take() {
+                            Some(guard) => guard,
+                            None => {
+                                crate::place_slots::admit(&project.root, command, &self.task.id)?
+                            }
+                        };
+                        let env = guard.child_env();
+                        let (outcome, duration) = self.execute(
+                            project,
+                            &label,
+                            text,
+                            source,
+                            &part.run,
+                            timeout_minutes,
+                            &env,
+                            &BTreeMap::new(),
+                        )?;
+                        slot = Some(guard);
+                        ran.push(part.id.trim().to_string());
+                        evidence = outcome.evidence.clone();
+                        self.record(&keys[index], &part.run, part.id.trim(), duration);
+                        if outcome.status == "pass" {
+                            if let Some((sealed_key, receipt)) =
+                                self.remember(&keys[index], &outcome.evidence, &label)
+                            {
+                                if let Some((sealed, _claim)) = claim {
+                                    if sealed_key == sealed {
+                                        self.publish(&project.root, &sealed, &receipt);
+                                    }
+                                }
+                            }
+                        }
+                        // A failed producer publishes nothing: its claim is released on drop so
+                        // waiters take over and run the command for themselves.
+                        // Every part runs, whatever another says: a red one hides no other.
+                        if outcome.status != "pass" {
+                            failed.push((part.id.trim().to_string(), outcome));
+                        }
+                        continue;
+                    }
+                }
+            }
+            // A live part runs again every time and is never joined, claimed or remembered.
+            let guard = match slot.take() {
+                Some(guard) => guard,
+                None => crate::place_slots::admit(&project.root, command, &self.task.id)?,
+            };
+            let env = guard.child_env();
+            let (outcome, _) = self.execute(
+                project,
+                &label,
+                text,
+                source,
+                &part.run,
+                timeout_minutes,
+                &env,
+                &BTreeMap::new(),
+            )?;
+            slot = Some(guard);
+            ran.push(part.id.trim().to_string());
+            evidence = outcome.evidence.clone();
+            if outcome.status != "pass" {
+                failed.push((part.id.trim().to_string(), outcome));
             }
         }
         if let Some((_, first)) = failed.first() {
@@ -4081,18 +4284,138 @@ impl<'a> Evaluation<'a> {
             let detail = format!("part {}: {}", names.join(", "), first.detail);
             return Ok(result(item_id, text, source, "fail", &detail, &first.evidence));
         }
-        self.remember(&whole, &evidence, item_id);
-        let kept: Vec<&str> = (0..keys.len())
-            .filter(|index| !stale.contains(index))
-            .map(|index| parts[index].id.trim())
-            .collect();
+        if !any_live {
+            let _ = self.remember(&whole, &evidence, item_id);
+        }
+        let kept: Vec<usize> = (0..keys.len()).filter(|index| !stale.contains(index)).collect();
+        let mut suffix = String::new();
+        for &index in &kept {
+            let part = &parts[index];
+            let hit_evidence = self
+                .receipt(&keys[index])
+                .and_then(|hit| hit.get("evidence"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let cost = self.costs_hit(
+                &keys[index],
+                &hit_evidence,
+                part.run.trim(),
+                part.id.trim(),
+                false,
+            );
+            if !cost.is_empty() {
+                suffix = cost;
+            }
+        }
+        let kept_names: Vec<&str> = kept.iter().map(|&index| parts[index].id.trim()).collect();
+        let joined_note = if joined_parts.is_empty() {
+            String::new()
+        } else {
+            format!("; joined in flight: {}", joined_parts.join(", "))
+        };
         let mut detail = format!(
-            "ran {}; unchanged since they passed: {}",
+            "ran {}{joined_note}; unchanged since they passed: {}{suffix}",
             if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
-            kept.join(", ")
+            kept_names.join(", ")
         );
         detail.push_str(&self.why_again(&keys));
         Ok(result(item_id, text, source, "pass", &detail, &evidence))
+    }
+
+    /// Join a non-live check already running in flight for `root_key`: wait for the producer's
+    /// pass and reuse it, or claim the key and be the producer that runs the command.
+    #[allow(clippy::too_many_arguments)]
+    fn join_check(
+        &mut self,
+        root_key: &str,
+        label: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        part: &str,
+        timeout_s: f64,
+        force: bool,
+    ) -> Result<JoinedCheck> {
+        if force {
+            return Ok(JoinedCheck::Producer(None));
+        }
+        let Some(sealed) = self.sealed(root_key) else {
+            return Ok(JoinedCheck::Producer(None));
+        };
+        let allow_cached = !self.dropped.contains_key(root_key);
+        let known = self.receipt(root_key).and_then(|hit| {
+            Some((
+                hit.get("evidence")?.as_str()?.to_string(),
+                hit.get("at").and_then(Value::as_str).unwrap_or("").to_string(),
+            ))
+        });
+        match crate::verif_cache::join(
+            &self.state_dir,
+            &sealed,
+            timeout_s,
+            label,
+            &self.task.id,
+            known,
+            allow_cached,
+        )? {
+            crate::verif_cache::Joined::Producer(claim) => {
+                Ok(JoinedCheck::Producer(Some((sealed, claim))))
+            }
+            crate::verif_cache::Joined::Reused {
+                evidence,
+                at,
+                joined,
+                ..
+            } => {
+                let (item, _) = label.split_once(':').unwrap_or((label, label));
+                let receipt = json!({"at": at, "evidence": evidence, "item": label});
+                self.cache.insert(sealed.clone(), receipt.clone());
+                self.new_receipts.insert(sealed.clone(), receipt.clone());
+                self.answered.insert(root_key.to_string(), receipt);
+                let suffix = self.costs_hit(
+                    root_key,
+                    &evidence,
+                    command,
+                    if part.is_empty() { item } else { part },
+                    joined,
+                );
+                let detail = if joined {
+                    format!("joined in flight: {evidence}{suffix}")
+                } else {
+                    format!("cached: unchanged since {at}{suffix}")
+                };
+                Ok(JoinedCheck::Reused(
+                    ItemResult {
+                        id: item.to_string(),
+                        text: text.to_string(),
+                        source: source.to_string(),
+                        status: "pass".to_string(),
+                        detail,
+                        evidence,
+                        rest: Map::new(),
+                    },
+                    joined,
+                ))
+            }
+        }
+    }
+
+    fn costs_hit(&self, root_key: &str, evidence: &str, command: &str, part: &str, joined: bool) -> String {
+        if !self.run {
+            return String::new();
+        }
+        let key = self.cost_key(root_key);
+        crate::verif_cache::avoided(&self.state_dir, &key, evidence, command, part, joined)
+    }
+
+    /// Record one completed execution of `root_key` for the learned p95.
+    fn record(&self, root_key: &str, command: &str, part: &str, duration_s: f64) {
+        if !self.run {
+            return;
+        }
+        let key = self.cost_key(root_key);
+        crate::verif_cache::record_cost(&self.state_dir, &key, duration_s, command, part);
     }
 
     /// The key the cache holds a receipt under: `key`, and what git does not see. `None` when that is not
@@ -4102,6 +4425,16 @@ impl<'a> Evaluation<'a> {
             _ if key.is_empty() => None,
             None => Some(key.to_string()),
             Some(unseen) => Some(util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24)),
+        }
+    }
+
+    /// The costs key of a cache key: `cost:` and a digest of the key, so learned cost is per cache
+    /// key and local to this checkout.
+    fn cost_key(&self, key: &str) -> String {
+        if key.is_empty() {
+            String::new()
+        } else {
+            format!("cost:{}", util::digest(key, 24))
         }
     }
 
@@ -4127,11 +4460,26 @@ impl<'a> Evaluation<'a> {
     }
 
     fn command_key(&self, command: &str) -> String {
-        if self.content.is_empty() {
+        if self.content.is_empty() || self.inputs.unknown {
             String::new()
-        } else {
+        } else if self.inputs.is_empty() {
             util::digest(&format!("{}\0{}", command, self.content), 24)
+        } else {
+            util::digest(
+                &format!("{}\0{}\0{}", command, self.content, self.inputs.digest),
+                24,
+            )
         }
+    }
+
+    /// Put a pass receipt on disk right away, before this pass finishes, so a waiter joining in
+    /// flight sees the pass the moment it lands. Starts from the legacy seed like [`Self::finish`].
+    fn publish(&self, root: &Path, sealed: &str, receipt: &Value) {
+        let fallback = legacy_seed(root, "dod-cache.json")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| json!({}));
+        crate::verif_cache::publish_receipt(&self.state_dir, sealed, receipt, fallback);
     }
 
     fn disprove(&mut self, key: String) {
@@ -4140,13 +4488,15 @@ impl<'a> Evaluation<'a> {
         }
     }
 
-    fn remember(&mut self, key: &str, evidence: &str, item_id: &str) {
+    /// Remember a pass under `key`; returns the sealed key and what was stored so a producer can
+    /// publish it to disk before releasing its in-flight claim.
+    fn remember(&mut self, key: &str, evidence: &str, item_id: &str) -> Option<(String, Value)> {
         let receipt = json!({"at": util::iso(util::now()), "evidence": evidence, "item": item_id});
-        if let Some(sealed) = self.sealed(key) {
-            self.cache.insert(sealed.clone(), receipt.clone());
-            self.new_receipts.insert(sealed, receipt.clone());
-            self.answered.insert(key.to_string(), receipt);
-        }
+        let sealed = self.sealed(key)?;
+        self.cache.insert(sealed.clone(), receipt.clone());
+        self.new_receipts.insert(sealed.clone(), receipt.clone());
+        self.answered.insert(key.to_string(), receipt.clone());
+        Some((sealed, receipt))
     }
 
     fn command(
@@ -4157,31 +4507,49 @@ impl<'a> Evaluation<'a> {
         source: &str,
         command: &str,
         timeout_minutes: Option<f64>,
+        live: bool,
+        force: bool,
     ) -> Result<ItemResult> {
-        let key = self.command_key(command);
+        // A live check is never cached, never remembered and never joined in flight: it always runs.
+        let key = if live { String::new() } else { self.command_key(command) };
         if !key.is_empty() {
             self.distrust(project, &key);
+        }
+        if !key.is_empty() && !force {
             if let Some(hit) = self.receipt(&key).cloned() {
-                self.answered.insert(key, hit.clone());
+                self.answered.insert(key.clone(), hit.clone());
+                let at = hit.get("at").and_then(Value::as_str).unwrap_or("").to_string();
+                let evidence = hit
+                    .get("evidence")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
                 return Ok(ItemResult {
                     id: item_id.to_string(),
                     text: text.to_string(),
                     source: source.to_string(),
                     status: "pass".to_string(),
-                    detail: format!(
-                        "cached: unchanged since {}",
-                        hit.get("at").and_then(Value::as_str).unwrap_or("")
-                    ),
-                    evidence: hit
-                        .get("evidence")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string(),
+                    detail: format!("cached: unchanged since {at}{suffix}"),
+                    evidence,
                     rest: Map::new(),
                 });
             }
         }
         if !self.run {
+            // Nothing may run (`--no-run`, the stop hook): a live check is never remembered, so
+            // it cannot be answered here — it is skipped rather than left failing forever, and
+            // `harness dod check` / `harness done` run it.
+            if live {
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "skip",
+                    "live check: always runs, never cached — run the check",
+                    "",
+                ));
+            }
             return Ok(result(
                 item_id,
                 text,
@@ -4194,6 +4562,15 @@ impl<'a> Evaluation<'a> {
                 "",
             ));
         }
+        let timeout_s = timeout_seconds(timeout_minutes);
+        let claim = if key.is_empty() {
+            None
+        } else {
+            match self.join_check(&key, item_id, text, source, command, item_id, timeout_s, force)? {
+                JoinedCheck::Reused(outcome, _) => return Ok(outcome),
+                JoinedCheck::Producer(claim) => claim,
+            }
+        };
         // The project's verification gate is the heavy command. Sibling checkouts of one place
         // share a small number of slots; a cached pass never takes one.
         let slot = if item_id == "verify" {
@@ -4209,7 +4586,7 @@ impl<'a> Evaluation<'a> {
             .as_ref()
             .map(|guard| guard.child_env())
             .unwrap_or_default();
-        let mut outcome = self.execute(
+        let (mut outcome, duration) = self.execute(
             project,
             item_id,
             text,
@@ -4220,15 +4597,22 @@ impl<'a> Evaluation<'a> {
             &BTreeMap::new(),
         )?;
         drop(slot);
+        if !key.is_empty() {
+            self.record(&key, command, item_id, duration);
+        }
         if outcome.status == "pass" && !key.is_empty() {
             outcome.detail.push_str(&self.why_again(std::slice::from_ref(&key)));
-            self.remember(&key, &outcome.evidence, item_id);
+            if let Some((sealed_key, receipt)) = self.remember(&key, &outcome.evidence, item_id) {
+                if let Some((sealed, _claim)) = claim {
+                    if sealed_key == sealed {
+                        self.publish(&project.root, &sealed, &receipt);
+                    }
+                }
+            }
         }
         Ok(outcome)
     }
 
-    /// Run one command, recorded as evidence, and say how it went.
-    #[allow(clippy::too_many_arguments)]
     /// A project check that must run on something named (#236): `on = { hw = "B" }`, with
     /// `read = { hw = "<command>" }` printing what it runs on now. The values are read first; a run on
     /// anything else is not started, since it would prove nothing. A pass is remembered for the tree
@@ -4244,6 +4628,8 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
         wanted: &BTreeMap<String, String>,
         reads: &BTreeMap<String, String>,
+        live: bool,
+        force: bool,
     ) -> Result<ItemResult> {
         let unread: Vec<String> = wanted
             .keys()
@@ -4264,26 +4650,46 @@ impl<'a> Evaluation<'a> {
                 "",
             ));
         }
-        let key = self.command_key(&format!("{command}\0on {}", wanted_text(wanted)));
+        // A live check is never cached, never remembered and never joined in flight: it always runs.
+        let key = if live {
+            String::new()
+        } else {
+            self.command_key(&format!("{command}\0on {}", wanted_text(wanted)))
+        };
         if !key.is_empty() {
             self.distrust(project, &key);
+        }
+        if !key.is_empty() && !force {
             if let Some(hit) = self.receipt(&key).cloned() {
-                self.answered.insert(key, hit.clone());
+                self.answered.insert(key.clone(), hit.clone());
+                let at = hit.get("at").and_then(Value::as_str).unwrap_or("").to_string();
+                let evidence = hit
+                    .get("evidence")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
                 return Ok(result(
                     item_id,
                     text,
                     source,
                     "pass",
-                    &format!(
-                        "cached: unchanged since {}, on {}",
-                        hit.get("at").and_then(Value::as_str).unwrap_or(""),
-                        wanted_text(wanted)
-                    ),
-                    hit.get("evidence").and_then(Value::as_str).unwrap_or(""),
+                    &format!("cached: unchanged since {at}, on {}{suffix}", wanted_text(wanted)),
+                    &evidence,
                 ));
             }
         }
         if !self.run {
+            if live {
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "skip",
+                    "live check: always runs, never cached — run the check",
+                    "",
+                ));
+            }
             return Ok(result(item_id, text, source, "fail", "not run on this tree yet", ""));
         }
         let mut under_test = BTreeMap::new();
@@ -4312,17 +4718,61 @@ impl<'a> Evaluation<'a> {
                 "",
             ));
         }
-        let mut outcome =
-            self.execute(project, item_id, text, source, command, timeout_minutes, &[], &under_test)?;
+        let timeout_s = timeout_seconds(timeout_minutes);
+        let claim = if !key.is_empty() && !live && !force {
+            match self.join_check(
+                &key,
+                item_id,
+                text,
+                source,
+                command,
+                item_id,
+                timeout_s,
+                false,
+            )? {
+                JoinedCheck::Reused(outcome, _) => return Ok(outcome),
+                JoinedCheck::Producer(claim) => claim,
+            }
+        } else {
+            None
+        };
+        let slot = if item_id == "verify" {
+            Some(crate::place_slots::admit(&project.root, command, &self.task.id)?)
+        } else {
+            None
+        };
+        let slot_env = slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default();
+        let (mut outcome, duration) = self.execute(
+            project,
+            item_id,
+            text,
+            source,
+            command,
+            timeout_minutes,
+            &slot_env,
+            &under_test,
+        )?;
+        drop(slot);
+        if !key.is_empty() {
+            self.record(&key, command, item_id, duration);
+        }
         if outcome.status == "pass" {
             outcome.detail.push_str(&format!(", on {}", wanted_text(wanted)));
             if !key.is_empty() {
-                self.remember(&key, &outcome.evidence, item_id);
+                if let Some((sealed_key, receipt)) = self.remember(&key, &outcome.evidence, item_id) {
+                    if let Some((sealed, _claim)) = claim {
+                        if sealed_key == sealed {
+                            self.publish(&project.root, &sealed, &receipt);
+                        }
+                    }
+                }
             }
         }
         Ok(outcome)
     }
 
+    /// Run one command, recorded as evidence, and say how it went. The second value is its
+    /// duration in seconds (from the evidence record), for the learned p95.
     #[allow(clippy::too_many_arguments)]
     fn execute(
         &self,
@@ -4334,7 +4784,7 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
         env: &[(String, String)],
         under_test: &BTreeMap<String, evidence::UnderTest>,
-    ) -> Result<ItemResult> {
+    ) -> Result<(ItemResult, f64)> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
@@ -4351,16 +4801,20 @@ impl<'a> Evaluation<'a> {
             None,
             under_test,
         )?;
+        let duration = meta.duration_s;
         if meta.exit_code == 0 {
-            return Ok(ItemResult {
-                id: item_id.to_string(),
-                text: text.to_string(),
-                source: source.to_string(),
-                status: "pass".to_string(),
-                detail: format!("{:.1}s", meta.duration_s),
-                evidence: meta.id.clone(),
-                rest: Map::new(),
-            });
+            return Ok((
+                ItemResult {
+                    id: item_id.to_string(),
+                    text: text.to_string(),
+                    source: source.to_string(),
+                    status: "pass".to_string(),
+                    detail: format!("{:.1}s", meta.duration_s),
+                    evidence: meta.id.clone(),
+                    rest: Map::new(),
+                },
+                duration,
+            ));
         }
         let reason = if meta.timed_out {
             "timed out".to_string()
@@ -4374,15 +4828,18 @@ impl<'a> Evaluation<'a> {
             util::one_line(command.strip_prefix("# ").and_then(|script| script.lines().next()).unwrap_or(command), 120),
             meta.tail.unwrap_or_default()
         );
-        Ok(ItemResult {
-            id: item_id.to_string(),
-            text: text.to_string(),
-            source: source.to_string(),
-            status: "fail".to_string(),
-            detail,
-            evidence: meta.id.clone(),
-            rest: Map::new(),
-        })
+        Ok((
+            ItemResult {
+                id: item_id.to_string(),
+                text: text.to_string(),
+                source: source.to_string(),
+                status: "fail".to_string(),
+                detail,
+                evidence: meta.id.clone(),
+                rest: Map::new(),
+            },
+            duration,
+        ))
     }
 
     fn finish(&mut self, root: &Path) -> Result<()> {
@@ -4949,11 +5406,12 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 })
                 .unwrap_or_default()
         };
+        let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
         let wanted = table("on");
         results.push(if wanted.is_empty() {
-            ev.command(&project, item_id, &text, "project", &command, Some(minutes))?
+            ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?
         } else {
-            ev.command_on(&project, item_id, &text, "project", &command, Some(minutes), &wanted, &table("read"))?
+            ev.command_on(&project, item_id, &text, "project", &command, Some(minutes), &wanted, &table("read"), live, false)?
         });
     }
 
@@ -5002,6 +5460,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     "task",
                     &item.check,
                     Some(minutes),
+                    false,
+                    false,
                 )?);
             }
         } else if item
@@ -5100,7 +5560,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
     ev.finish(root)?;
-    remember(root, task, &results, &with_unseen(ev.content.clone(), &ev.unseen))?;
+    remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;
     Ok(results)
 }
 
@@ -5374,8 +5834,10 @@ pub fn prove_on(
             && Evaluation::new(root, &task, false)?.content == ev.content
             && gate_for(root)? == command
         {
-            for key in keys {
-                ev.remember(&key, &meta.id, "verify");
+            if !parts.iter().any(|part| part.live) {
+                for key in keys {
+                    let _ = ev.remember(&key, &meta.id, "verify");
+                }
             }
         }
         ev.finish(root)?;
@@ -5755,6 +6217,40 @@ pub fn content_unwritten(root: &Path, task: &Task) -> String {
             .collect::<Vec<_>>()
             .join("\u{0}"),
     };
+    let mut inputs = String::new();
+    let mut input_paths: Vec<String> = task
+        .baselines
+        .iter()
+        .map(|record| record.path.clone())
+        .collect();
+    for found in repo_paths(root) {
+        if !input_paths.contains(&found) {
+            input_paths.push(found);
+        }
+    }
+    let single_repo = input_paths.len() == 1;
+    for relative in input_paths {
+        let path = root.join(&relative);
+        let repo_inputs = inputs_text(&path);
+        if repo_inputs.is_empty() {
+            continue;
+        }
+        if relative.is_empty() && single_repo {
+            inputs = repo_inputs;
+        } else {
+            if !inputs.is_empty() {
+                inputs.push('\u{0}');
+            }
+            inputs.push_str(&relative);
+            inputs.push('\u{0}');
+            inputs.push_str(&repo_inputs);
+        }
+    }
+    let content = if inputs.is_empty() {
+        content
+    } else {
+        format!("{content}\u{0}{inputs}")
+    };
     with_unseen(content, &unseen(root))
 }
 
@@ -5821,7 +6317,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
 // --- what "verified" means -------------------------------------------------------------------------------
 
 /// The verification command somebody wrote down: the engineer's own note for the place, else the project's.
-fn stated_gate(root: &Path) -> Option<String> {
+pub(crate) fn stated_gate(root: &Path) -> Option<String> {
     let note = paths::home()
         .join("repos")
         .join(format!("{}.toml", paths::place(root)));
@@ -10380,6 +10876,214 @@ mod tests {
         assert_eq!(get_focus_in(&root), task.id);
         set_focus_in(&root, &other.id).unwrap();
         assert_eq!(get_focus_in(&root), other.id);
+    }
+
+    // --- #105: extended inputs, live checks, learned costs -------------------------------------
+
+    /// Rewrite the project contract with extra TOML appended and commit it; accept it as the human
+    /// (the test channel), so gate parts and items in force are the rewritten ones.
+    fn add_contract(root: &Path, extra: &str) {
+        let file = root.join(".harness/project.toml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, format!("{text}{extra}")).unwrap();
+        commit(root);
+    }
+
+    #[test]
+    fn declared_inputs_move_the_cache_key_and_unknown_inputs_never_hit() {
+        // Each scratch Home holds the test environment lock, so the two passes are scoped apart.
+        {
+            let (_home, root, _log) = sandbox_of_parts("tasks-inputs-");
+            // Nothing declared: the key is the old one, a digest of command and content id only.
+            let task = new_task(&root, "Change the app", NewTask::default());
+            let ev = Evaluation::new(&root, &task, true).unwrap();
+            let command = format!(
+                "echo whole >> {}; test ! -e whole.red",
+                root.parent().unwrap().join("runs.log").display()
+            );
+            assert_eq!(
+                ev.command_key(&command),
+                util::digest(&format!("{command}\0{}", ev.content), 24),
+                "no declarations keeps the old key byte-identical"
+            );
+            assert!(ev.inputs.is_empty());
+            // Declared file input: changes the key; the same file yields the same key.
+            std::fs::write(root.join("Cargo.lock"), "one\n").unwrap();
+            add_contract(&root, "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n");
+            let task = new_task(&root, "With inputs", NewTask::default());
+            let ev = Evaluation::new(&root, &task, true).unwrap();
+            assert!(!ev.inputs.is_empty() && !ev.inputs.unknown);
+            let first_key = ev.command_key(&command);
+            assert_ne!(first_key, util::digest(&format!("{command}\0{}", ev.content), 24));
+            assert_eq!(ev.command_key(&command), first_key);
+            let parts = contract::gate_parts(&Project::new(&root), &command);
+            let first_part = ev.part_keys(&root, &command, &parts);
+            assert!(first_part.is_some());
+            std::fs::write(root.join("Cargo.lock"), "two\n").unwrap();
+            let moved = Evaluation::new(&root, &task, true).unwrap();
+            assert_ne!(moved.command_key(&command), first_key);
+            assert_ne!(moved.part_keys(&root, &command, &parts), first_part);
+            // A failing input command is unknown: no key at all (a miss, never a false hit).
+            add_contract(&root, "[[gates.input]]\nkind = \"command\"\nvalue = \"exit 5\"\n");
+            let unknown = Evaluation::new(&root, &task, true).unwrap();
+            assert!(unknown.inputs.unknown);
+            assert!(unknown.command_key(&command).is_empty());
+            assert!(unknown.part_keys(&root, &command, &parts).is_none());
+        }
+        // The real gate misses with a changed file input and hits with the same one.
+        let (_home, root, log) = sandbox_of_parts("tasks-inputs-run-");
+        std::fs::write(root.join("Cargo.lock"), "one\n").unwrap();
+        add_contract(&root, "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n");
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        assert_eq!(verified(&root, &log, false), pair("pass", ""));
+        std::fs::write(root.join("Cargo.lock"), "two\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        assert_eq!(verified(&root, &log, false), pair("pass", ""));
+    }
+
+    #[test]
+    fn a_live_dod_item_always_runs_and_is_never_cached() {
+        let (home, root) = sandbox("tasks-live-item-");
+        let counter = home.dir.path().join("live-runs");
+        let check = format!("sh -c 'echo run >> {}'", counter.display());
+        let task = new_task(
+            &root,
+            "Live check",
+            NewTask {
+                checks: vec![format!("Live :: {check}")],
+                ..NewTask::default()
+            },
+        );
+        // Task items are cached by default: run, then hit.
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+        assert_eq!(counted_runs(&counter), 1);
+        let hit = evaluate(&root, &task, true).unwrap();
+        assert!(verdicts(&hit, "D1").detail.contains("cached: unchanged since"));
+        assert_eq!(counted_runs(&counter), 1);
+        // A live project item runs on every pass and writes no receipt.
+        let live_counter = home.dir.path().join("live-project");
+        add_contract(
+            &root,
+            &format!(
+                "\n[[dod.item]]\nid = \"liveone\"\ntext = \"Live project one\"\nrun = \"sh -c 'echo run >> {}'\"\nlive = true\n",
+                live_counter.display()
+            ),
+        );
+        let _ = contract::review(&Project::new(&root), "", "test");
+        let _ = contract::accept(&Project::new(&root), "test");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "liveone").status,
+            "pass"
+        );
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "liveone").status, "pass");
+        assert_eq!(counted_runs(&live_counter), 2, "a live item ran on every check");
+        // No receipt was written for its key: the cache has only the task item's entry.
+        let book = util::read_json(&workspace_state_dir(&root).join("dod-cache.json"))
+            .unwrap()
+            .unwrap();
+        for (_key, receipt) in book.as_object().unwrap() {
+            assert_ne!(
+                receipt.get("item").and_then(Value::as_str),
+                Some("liveone"),
+                "a live item never writes a receipt"
+            );
+        }
+    }
+
+    #[test]
+    fn a_live_gate_part_always_runs_and_the_whole_key_is_not_remembered() {
+        let (home, root) = sandbox("tasks-live-part-");
+        let live_counter = home.dir.path().join("live-part");
+        let cached_counter = home.dir.path().join("cached-part");
+        let other_counter = home.dir.path().join("other-part");
+        let whole_counter = home.dir.path().join("whole-part");
+        std::fs::create_dir_all(root.join("live")).unwrap();
+        std::fs::create_dir_all(root.join("cached")).unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join("live/a.txt"), "a\n").unwrap();
+        std::fs::write(root.join("cached/b.txt"), "b\n").unwrap();
+        std::fs::write(root.join("other/c.txt"), "c\n").unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            format!(
+                "[project]\nid = \"demo\"\n[gates]\nverify = \"sh -c 'echo run >> {}'\"\n\
+                 [[gates.part]]\nid = \"livepart\"\nrun = \"sh -c 'echo run >> {}'\"\nreads = [\"live/**\"]\nlive = true\n\
+                 [[gates.part]]\nid = \"cachedpart\"\nrun = \"sh -c 'echo run >> {}'\"\nreads = [\"cached/**\"]\n\
+                 [[gates.part]]\nid = \"otherpart\"\nrun = \"sh -c 'echo run >> {}'\"\nreads = [\"other/**\"]\n",
+                whole_counter.display(),
+                live_counter.display(),
+                cached_counter.display(),
+                other_counter.display()
+            ),
+        )
+        .unwrap();
+        commit(&root);
+        // First pass: nothing remembered, the whole gate runs.
+        let first = run_verify(&root, None, false).unwrap();
+        assert_eq!(first.status, "pass", "{}", first.detail);
+        assert_eq!(counted_runs(&whole_counter), 1);
+        assert_eq!(counted_runs(&live_counter), 0);
+        // Second pass: the live part runs, the cached parts are reused, the whole is not run.
+        let second = run_verify(&root, None, false).unwrap();
+        assert_eq!(second.status, "pass", "{}", second.detail);
+        assert!(second.detail.contains("ran livepart"), "{}", second.detail);
+        assert!(
+            second.detail.contains("unchanged since they passed: cachedpart, otherpart"),
+            "{}",
+            second.detail
+        );
+        assert_eq!(counted_runs(&whole_counter), 1);
+        assert_eq!(counted_runs(&live_counter), 1);
+        // Third pass: the live part again; the cached parts never re-run.
+        let _ = run_verify(&root, None, false).unwrap();
+        assert_eq!(counted_runs(&live_counter), 2);
+        assert_eq!(counted_runs(&cached_counter), 0);
+        assert_eq!(counted_runs(&other_counter), 0);
+        // No whole receipt is ever written for a gate with a live part.
+        let book = util::read_json(&workspace_state_dir(&root).join("dod-cache.json"))
+            .unwrap()
+            .unwrap();
+        assert!(
+            !book
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|receipt| receipt.get("part").is_some()),
+            "unexpected receipts: {book}"
+        );
+    }
+
+    #[test]
+    fn a_cached_hit_counts_an_avoided_execution_and_prints_the_learned_cost() {
+        let (_home, root) = sandbox("tasks-costs-");
+        let task = new_task(&root, "Counted", NewTask::default());
+        let ev = Evaluation::new(&root, &task, true).unwrap();
+        let state = workspace_state_dir(&root);
+        let key = ev.cost_key(&ev.command_key("sh -c 'echo run'"));
+        // Twenty samples 1..20: p95 is nearest rank ceil(0.95 × 20) = 19 → 19.0 s.
+        for index in 1..=20 {
+            crate::verif_cache::record_cost(&state, &key, index as f64, "sh -c 'echo run'", "D1");
+        }
+        let suffix = crate::verif_cache::avoided(&state, &key, "E-1", "sh -c 'echo run'", "D1", false);
+        assert!(suffix.contains("p95 19.0s, n=20; avoided 1 runs ≈ 19.0s"), "{suffix}");
+        let rows = crate::verif_cache::costs_rows(&state).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["p95_s"], 19.0);
+        assert_eq!(rows[0]["n"], 20);
+        assert_eq!(rows[0]["hits"], 1);
+        assert_eq!(rows[0]["avoided_runs"], 1);
+        assert_eq!(rows[0]["avoided_s"], 19.0);
+        // A key with fewer than 20 samples: unknown, never zero.
+        let key2 = "cost:short";
+        crate::verif_cache::record_cost(&state, key2, 2.0, "true", "D2");
+        let suffix = crate::verif_cache::avoided(&state, key2, "E-2", "true", "D2", true);
+        assert_eq!(suffix, " (p95 unknown: n=1<20; avoided 1 runs)");
+        let rows = crate::verif_cache::costs_rows(&state).unwrap();
+        let row = rows.iter().find(|row| row["key"] == key2).unwrap();
+        assert!(row["p95_s"].is_null());
+        assert_eq!(row["unknown"], "n<20");
+        assert!(row["avoided_s"].is_null());
+        assert_eq!(row["joined"], 1);
     }
 }
 

@@ -467,7 +467,11 @@ Two rules make it work across sessions, models, agent tools and machines:
 export` / `harness task import` move the task, its handoff and the evidence it cites to another
 machine or engineer; nothing is committed to a repository (`harness sync` says so).
 2. **References are workspace-relative.** `harness handoff --check` — and the `handoff` item of the
-   Definition of Done — reject absolute paths, home directories and links that do not resolve.
+   Definition of Done — reject absolute paths, home directories, any link target that starts with `/` and any
+   link that resolves outside the workspace, through `../` or a symlink. A route in plain text, such as
+   `/api/orders`, is not a file and passes; the roots listed for plain-text paths are `/Users`, `/home`,
+   `/root`, `/private`, `/var/folders`, `/tmp`, `/opt`, `/mnt`, `/Volumes`, `/data`, `/srv`, `/etc`, `/usr`,
+   `/workspace` and network shares.
 
 A session that was compacted or resumed is told to trust the handoff over what it remembers.
 

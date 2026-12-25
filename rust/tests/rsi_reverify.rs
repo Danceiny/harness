@@ -6,6 +6,7 @@
 //! Every run gets its own scratch `HOME` and `HARNESS_HOME`; nothing touches the real home.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -611,4 +612,270 @@ fn only_the_verifiers_accept_report_lets_adopt_file_the_owner_ask() {
         .output()
         .expect("git runs");
     assert!(!merged.status.success(), "the candidate must not be reachable from main");
+}
+
+/// Copy a directory tree, so a test can publish a store somewhere else and leave the original
+/// where it was.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+        }
+    }
+}
+
+/// Make a tree readable by everyone and writable by nobody, deepest first.
+fn freeze(tree: &Path) {
+    for entry in fs::read_dir(tree).unwrap().flatten() {
+        if entry.path().is_dir() {
+            freeze(&entry.path());
+        } else {
+            fs::set_permissions(entry.path(), fs::Permissions::from_mode(0o444)).unwrap();
+        }
+    }
+    fs::set_permissions(tree, fs::Permissions::from_mode(0o555)).unwrap();
+}
+
+/// Whether this process can create a file in `dir` — measured, so the test agrees with the
+/// filesystem and not with the mode bits (uid 0 is refused nothing a mode can express).
+fn can_write(dir: &Path) -> bool {
+    let probe = dir.join(".test-write-probe");
+    let wrote = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok();
+    let _ = fs::remove_file(&probe);
+    wrote
+}
+
+/// The attack #325 left standing, and the defence this change adds, both through the binary.
+///
+/// No reverification runs here at all: the proposer records the verifier's runs **as** the
+/// verifier (`harness prove` with `HARNESS_ENGINEER`, which is all it takes on one machine) and
+/// writes the accept by hand. Every check the evidence-backed gate makes passes, because every
+/// record is real; what is not real is the verification. `rsi adopt` now says which kind of store
+/// it read, and `--require-independent-store` refuses a store this side can write.
+#[test]
+fn adoption_names_the_store_behind_it_and_can_insist_on_one_it_cannot_write() {
+    let toy = Toy::new("store");
+    let fixed = toy.candidate("fixed", "fixed", "let _ = \"a plain fix\";");
+    let machine = toy.dir.join("home").join("shared");
+    fs::create_dir_all(&machine).unwrap();
+    let as_engineer = |engineer: &str, args: &[&str]| -> (i32, String, String) {
+        let output = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .args(args)
+            .current_dir(&toy.repo)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", toy.dir.join("user"))
+            .env("HARNESS_HOME", &machine)
+            .env("HARNESS_ENGINEER", engineer)
+            .env("LANG", "en_US.UTF-8")
+            .env("TZ", "UTC")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .expect("the harness binary runs");
+        (
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).into_owned(),
+            String::from_utf8_lossy(&output.stderr).into_owned(),
+        )
+    };
+    for name in ["gear", "owl"] {
+        let (code, out, err) = as_engineer("", &["engineer", "add", name]);
+        assert_eq!(code, 0, "engineer add {name}\n{out}\n{err}");
+    }
+    let verifier = fs::read_to_string(machine.join("engineers/owl/engineer.toml"))
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("id = \"").map(|rest| rest.trim_end_matches('"').to_string()))
+        .expect("the verifier's engineer id");
+
+    fs::create_dir_all(toy.repo.join(".harness")).unwrap();
+    fs::write(
+        toy.repo.join(".harness/project.toml"),
+        "[project]\nid = \"toy\"\nname = \"Toy\"\n",
+    )
+    .unwrap();
+    let (code, out, err) = as_engineer(
+        "gear",
+        &["task", "new", "Review the toy candidate", "--due", "2h", "--dod", "reviewed"],
+    );
+    assert_eq!(code, 0, "task new\n{out}\n{err}");
+
+    // The manifest's own binding, which the forged report has to match.
+    let manifest: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(fixed.join("manifest.json")).unwrap()).unwrap();
+    let source = &manifest["source"];
+    let point = "c1";
+
+    // The proposer records the verifier's measurement, as the verifier, in the verifier's home.
+    let mut kept: Vec<(usize, &str, String)> = Vec::new();
+    for repeat in 1..=2usize {
+        for arm in ["base", "candidate"] {
+            let line = if arm == "candidate" { "true" } else { "false" };
+            let (code, out, err) = as_engineer(
+                "owl",
+                &[
+                    "prove",
+                    "--label",
+                    &format!("rsi reverify: check {point}"),
+                    "--on",
+                    &format!("rsi.candidate={}", manifest["id"].as_str().unwrap()),
+                    "--on",
+                    &format!("rsi.base_sha={}", source["base_sha"].as_str().unwrap()),
+                    "--on",
+                    &format!("rsi.candidate_sha={}", source["candidate_sha"].as_str().unwrap()),
+                    "--on",
+                    &format!("rsi.diff_sha256={}", source["diff_sha256"].as_str().unwrap()),
+                    "--on",
+                    "rsi.fold=fold-a",
+                    "--on",
+                    &format!("rsi.arm={arm}"),
+                    "--on",
+                    &format!("rsi.point={point}"),
+                    "--",
+                    "sh",
+                    "-c",
+                    line,
+                ],
+            );
+            assert!(code == 0 || code == 1, "prove {arm}\n{out}\n{err}");
+            let said = format!("{out}{err}");
+            let id = said
+                .split_whitespace()
+                .find_map(|word| {
+                    let word = word.trim_matches(|c| c == '(' || c == ')');
+                    word.starts_with("E-").then(|| word.to_string())
+                })
+                .unwrap_or_else(|| panic!("prove names the record it kept: {said}"));
+            kept.push((repeat, arm, id));
+        }
+    }
+    let mut ids: Vec<String> = kept.iter().map(|(_, _, id)| id.clone()).collect();
+    ids.sort();
+    ids.dedup();
+    assert_eq!(ids.len(), 4, "four distinct records: {ids:?}");
+    let measured = |repeat: usize, arm: &str| -> serde_json::Value {
+        let id = kept
+            .iter()
+            .find(|(at, on, _)| *at == repeat && *on == arm)
+            .map(|(_, _, id)| id.clone())
+            .expect("a record for every arm of every repeat");
+        serde_json::json!([{
+            "fold": "fold-a", "id": point, "kind": "check",
+            "holds": arm == "candidate", "seconds": 0.01, "evidence": id, "tail": "",
+        }])
+    };
+    let forged = serde_json::json!({
+        "schema": rsi_reverify::REPORT_SCHEMA,
+        "candidate": manifest["id"],
+        "parties": {"author": manifest["host"], "verifier": verifier},
+        "base_sha": source["base_sha"],
+        "candidate_sha": source["candidate_sha"],
+        "diff_sha256": source["diff_sha256"],
+        "fold": "fold-a",
+        "repeats": 2,
+        "min_gain": 1.0,
+        "quality": {"mean_delta": 1.0, "min_gain": 1.0},
+        "rollback": {"restored": true, "problem": ""},
+        "pairs": (1..=2).map(|repeat| serde_json::json!({
+            "repeat": repeat,
+            "base": measured(repeat, "base"),
+            "candidate": measured(repeat, "candidate"),
+            "base_quality": 0.0, "candidate_quality": 1.0, "delta": 1.0,
+            "base_seconds": 0.01, "candidate_seconds": 0.01, "extra_seconds": 0.0,
+        })).collect::<Vec<_>>(),
+        "coverage": {"spec_sha256": "0".repeat(64), "points": [{"id": point, "kind": "check"}]},
+        "verdict": {
+            "decision": "accept",
+            "reasons": ["mean quality gain 1.00 >= pre-declared min_gain 1.00"],
+            "evidence": ids,
+        },
+    });
+    let report_path = toy.dir.join("forged-but-backed.json");
+    fs::write(&report_path, serde_json::to_string_pretty(&forged).unwrap()).unwrap();
+    let report_arg = report_path.to_string_lossy().into_owned();
+    let candidate = fixed.to_string_lossy().into_owned();
+
+    // The attack: every record is real, and nobody verified anything. The gate as it stands files
+    // the owner-decision ask, and says why that is a bar and not a proof.
+    let (code, out, err) = as_engineer("gear", &["rsi", "adopt", &candidate, "--reverify", &report_arg]);
+    assert_eq!(code, 2, "a backed accept still reaches an owner decision\n{out}\n{err}");
+    assert!(out.contains("evidence store: writable"), "{out}");
+    assert!(out.contains("a bar, not a trust anchor"), "{out}");
+    assert!(err.is_empty() || !err.contains("error"), "{err}");
+
+    // The same verdict, asked for a store this side cannot write: refused, naming what it wrote.
+    let (code, out, err) = as_engineer(
+        "gear",
+        &["rsi", "adopt", &candidate, "--reverify", &report_arg, "--require-independent-store"],
+    );
+    assert_ne!(code, 0, "a writable store must not satisfy the flag\n{out}\n{err}");
+    let said = format!("{out}{err}");
+    assert!(said.contains("asked for an independent evidence store"), "{said}");
+    assert!(said.contains("engineers/owl"), "{said}");
+
+    // `--json` says the same thing for another program.
+    let (code, out, err) = as_engineer(
+        "gear",
+        &["rsi", "adopt", &candidate, "--reverify", &report_arg, "--json"],
+    );
+    assert_eq!(code, 2, "{out}\n{err}");
+    let shown: serde_json::Value = serde_json::from_str(&out).expect("JSON on stdout");
+    assert_eq!(shown["backing"]["store"]["kind"], "writable");
+    assert_eq!(shown["backing"]["store"]["found"], "roster");
+    assert_eq!(shown["backing"]["store"]["writable"], true);
+    assert_eq!(shown["backing"]["records"], 4);
+
+    // The defence: the verifier's store published where this side cannot write it — the shape a
+    // build's artifact arrives in. The store is handed to the gate, not named by the report.
+    let published = toy.dir.join("published");
+    let store = published.join("owl-home");
+    copy_tree(&machine.join("engineers/owl"), &store);
+    freeze(&published);
+    let store_arg = store.to_string_lossy().into_owned();
+    let (code, out, err) = as_engineer(
+        "gear",
+        &[
+            "rsi", "adopt", &candidate, "--reverify", &report_arg, "--store", &store_arg,
+            "--require-independent-store", "--json",
+        ],
+    );
+    let said = format!("{out}{err}");
+    // Mode bits bind everyone but the superuser. The test asserts what the filesystem did here,
+    // so it holds under both: a CI runner is not root, and a container's shell often is.
+    if can_write(&store) {
+        eprintln!(
+            "uid {} can write a 0555 directory, so a read-only store cannot be built here: \
+             asserting the refusal instead (run the suite as an ordinary user, or see \
+             experiments/rsi-011/store/ for the measurement with privileges dropped)",
+            unsafe { libc::geteuid() }
+        );
+        assert_ne!(code, 0, "a store this process can write must be refused\n{said}");
+        assert!(said.contains("asked for an independent evidence store"), "{said}");
+    } else {
+        assert_eq!(code, 2, "a store this side cannot write adopts\n{said}");
+        let shown: serde_json::Value = serde_json::from_str(&out).expect("JSON on stdout");
+        assert_eq!(shown["backing"]["store"]["kind"], "read-only");
+        assert_eq!(shown["backing"]["store"]["found"], "given");
+        assert_eq!(shown["backing"]["store"]["writable"], false);
+        assert_eq!(shown["backing"]["records"], 4);
+        assert_eq!(
+            shown["backing"]["store"]["owned_here"], true,
+            "this user unpacked it, which the gate says out loud"
+        );
+    }
+    // Whatever the uid, the gate's word and the filesystem agree.
+    let claimed_writable = serde_json::from_str::<serde_json::Value>(&out)
+        .ok()
+        .and_then(|shown| shown["backing"]["store"]["writable"].as_bool())
+        .unwrap_or(true);
+    assert_eq!(claimed_writable, can_write(&store), "{said}");
 }

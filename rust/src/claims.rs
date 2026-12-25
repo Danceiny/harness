@@ -571,7 +571,7 @@ fn short(sha: &str) -> String {
 
 /// Why a passed run no longer stands for the tree: it ran before a commit was made, or before a
 /// file that is still uncommitted was written.
-fn stale(meta: &Evidence, project: &Project) -> Option<String> {
+pub(crate) fn stale(meta: &Evidence, project: &Project) -> Option<String> {
     let root = &project.root;
     let head = util::git_head(root);
     if !head.is_empty() && !meta.head.is_empty() && head != meta.head {

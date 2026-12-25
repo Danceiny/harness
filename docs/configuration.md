@@ -222,6 +222,19 @@ timeout_minutes = 30
 interrogate_layers = []      # optional high-bar layers (e.g. ["system", "cross_org", "platform"] or ["2-2", "3-1", "3-2"]) requiring `harness interrogate`
 require_block_recommendation = false  # require `--recommend` on `harness task block` so escalations carry options/defaults
 
+# Extra inputs of the verification cache key (#105): a changed input forces the check to run again.
+[[gates.input]]
+kind = "toolchain"           # "toolchain" or "command": run `value` in the repo root, hash exit code + stdout
+value = "rustc --version"
+
+[[gates.input]]
+kind = "file"                # hash the file's content; missing is its own state, not empty
+value = "Cargo.lock"
+
+[[gates.input]]
+kind = "env"                 # hash an env var's value (unset is its own state); secret-looking names are ignored
+value = "RUSTFLAGS"
+
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
@@ -277,6 +290,20 @@ text = "Hardware-in-the-loop tests pass on board revision B"
 run = "make hil"
 on = { hw = "B" }                                     # what the run must be about
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value is read: never stated
+
+# A check that must never be cached: it talks to the network, needs secrets or changed API endpoints, or has side effects.
+[[dod.item]]
+id = "smoke"
+text = "Staging smoke test passes"
+run = "make smoke"
+live = true                       # never cached, never remembered, never joined in flight: always runs
+
+# Parts of the verification gate that cache per part while the files they read stay the same.
+[[gates.part]]
+id = "docs"
+run = "make docs-check"
+reads = ["docs/**"]
+# live = true                     # a live part always runs; non-live parts still cache per part
 
 # What is due although nobody asks: `harness upkeep` lists it and never runs it (see docs/fundamentals.md).
 [[upkeep]]

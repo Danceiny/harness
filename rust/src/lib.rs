@@ -110,5 +110,6 @@ mod takeover;
 mod timeline;
 mod upkeep;
 pub mod util;
+pub mod verif_cache;
 pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

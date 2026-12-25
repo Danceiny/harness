@@ -112,7 +112,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` also asks whether what was verified may go to main, as a [LayerFS Commit](integrations.md#check-before-a-publish) or a [git push](authorization.md#a-push-to-a-protected-branch), and prints the command. The gate takes a place slot |
+| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `[[gates.input]]` and dirty submodules extend the cache key; a second process with the same key joins in flight; `live = true` parts always run. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` also asks whether what was verified may go to main, as a [LayerFS Commit](integrations.md#check-before-a-publish) or a [git push](authorization.md#a-push-to-a-protected-branch), and prints the command. The gate takes a place slot |
 | `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
@@ -261,6 +261,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |
+| `harness resource costs` | Learned p95 cost per cached check and the executions avoided by cache hits and in-flight joins in this checkout (`--json`); see [host resources](host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs) |
 
 ## Bridges
 

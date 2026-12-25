@@ -1824,7 +1824,9 @@ fn print_dod(task: &Task, results: &[tasks::ItemResult]) -> Result<()> {
             }
         } else if !result.detail.is_empty()
             && result.status == "pass"
-            && (result.detail.starts_with("cached") || result.detail.starts_with("attested"))
+            && (result.detail.starts_with("cached")
+                || result.detail.starts_with("attested")
+                || result.detail.starts_with("joined in flight"))
         {
             say(&format!("        {}", result.detail));
         }

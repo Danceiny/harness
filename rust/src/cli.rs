@@ -2398,6 +2398,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text("task", "")],
         );
+        entry(&mut all, "resource costs", "Show the learned p95 cost of cached checks and the executions they avoided in this checkout.", false, vec![flag("json", "machine-readable JSON")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,

@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Deterministic checks are coalesced and their costs learned (#105).** A verification cache key now also covers declared toolchain, file and environment inputs (`[[gates.input]]` in `.harness/project.toml`) and every git submodule's HEAD and working-tree dirt; a changed or unknown input forces a miss, and a project that declares none keeps its exact old keys, receipts and output. Two processes in one checkout running the same check at the same time share one execution — the second joins in flight and reuses the evidence; a failed or killed producer is taken over, never turned into a pass. Checks marked `live = true` (`[[dod.item]]` or `[[gates.part]]`) are never cached or joined and always run. The last 50 completed durations per key give a nearest-rank p95 (fewer than 20 samples is unknown, never zero); each cache hit or joined reuse counts as an avoided execution, shown on the cached line and read with `harness resource costs [--json]`. **If you rely on the old behaviour:** `harness resource costs` is new; a project with `[[gates.input]]`, a submodule or `live = true` sees the new misses and detail suffixes; turning an accepted `live = true` item off asks the human (→ [host resources](docs/host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs)).
+
 - **Parallel delivery, measured on this repository (Refs #9 #14).** Thirteen deliveries from two rounds of
 
 - **An adoption verdict now says which kind of evidence store held it up (Refs #19 #21).** The gate that came with

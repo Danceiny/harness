@@ -165,6 +165,7 @@ record	--json --period --project
 report	--for --task -t
 resource	
 resource archive	--apply --restore
+resource costs	--json
 resource disk	--apply --path
 resource prune	--apply --go --ts
 resource reclaim	--apply --path

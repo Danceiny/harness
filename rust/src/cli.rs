@@ -2402,6 +2402,82 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text("task", "")],
         );
+        entry(&mut all, "testbed", "Verifiable environments: providers, what they read, the task's claims and effects.", true, vec![], vec![]);
+        entry(&mut all, "testbed list", "The providers this project and this engineer can use.", false, vec![], vec![]);
+        entry(&mut all, "testbed discover", "The instances a provider offers.", false, vec![], vec![text("provider", "")]);
+        entry(
+            &mut all,
+            "testbed identify",
+            "What a provider reads of an instance, with versions.",
+            false,
+            vec![
+                opt("instance", "").with_value_name("NAME"),
+                append("key", "KEY", "a fact to read, such as code.search (repeatable; none reads every fact)"),
+            ],
+            vec![text("provider", "")],
+        );
+        entry(
+            &mut all,
+            "testbed conform",
+            "Run the conformance kit against a provider: the level it reaches (L0 to L4).",
+            false,
+            vec![],
+            vec![text("provider", "")],
+        );
+        entry(&mut all, "testbed ledger", "What the task holds claimed and has not undone.", false, vec![task_opt()], vec![]);
+        entry(
+            &mut all,
+            "testbed claim",
+            "Claim a single-use resource in its own system, for the task (asks first).",
+            false,
+            vec![append("key", "KEY", "a spec key this claim satisfies (repeatable)"), task_opt()],
+            vec![text("provider", ""), text("resource", "")],
+        );
+        entry(
+            &mut all,
+            "testbed unclaim",
+            "Give a claimed resource back.",
+            false,
+            vec![task_opt()],
+            vec![text("provider", ""), text("resource", "")],
+        );
+        entry(
+            &mut all,
+            "testbed act",
+            "Drive a business scenario through a provider (asks first); its effects hold the task until undone.",
+            false,
+            vec![append("param", "KEY=VALUE", "what the provider is given (repeatable)"), task_opt()],
+            vec![text("provider", "")],
+        );
+        entry(
+            &mut all,
+            "testbed compensate",
+            "Undo one effect through its provider (asks first).",
+            false,
+            vec![task_opt()],
+            vec![text("provider", ""), text("effect", "")],
+        );
+        entry(
+            &mut all,
+            "testbed schema",
+            "Print a JSON Schema of the provider protocol: request, response or manifest.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "testbed serve",
+            "Be a built-in bridge as a provider: one request on stdin, one response on stdout (k8s-lane).",
+            false,
+            vec![
+                opt("baseline", "the namespace a service is reached in when the lane does not run it").with_value_name("NAMESPACE"),
+                opt("context", "the kubectl context").with_value_name("NAME"),
+                opt("kubectl", "the kubectl program (default kubectl)").with_value_name("PROGRAM"),
+                opt("cluster", "read and write a cluster snapshot file instead of a cluster").with_value_name("FILE"),
+            ],
+            vec![text("bridge", "")],
+        );
         entry(&mut all, "resource costs", "Show the learned p95 cost of cached checks and the executions they avoided in this checkout.", false, vec![flag("json", "machine-readable JSON")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
@@ -3431,6 +3507,7 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
+  testbed      list · discover · identify · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals

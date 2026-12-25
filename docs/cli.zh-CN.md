@@ -126,6 +126,17 @@ harness [-C <dir>] <command> [<args>]
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
 | `harness tools` | 组织、工程师和项目的操作：各自执行什么、需要什么批准、怎么预演、怎么撤销（`--json`） |
 | `harness x` | 运行已登记的操作：经过授权、有记录。名称前加 `--dry-run` 则执行它声明的预演 |
+| `harness testbed list` | 本项目和本工程师可用的可验证环境提供方 → [H8](requirements/H8-verifiable-environments.zh-CN.md) |
+| `harness testbed discover` | 提供方有哪些实例 |
+| `harness testbed identify` | 提供方读出的实例取值，带版本号（`--key`、`--instance`） |
+| `harness testbed conform` | 对提供方跑一致性测试，输出它达到的级别（L0 到 L4） |
+| `harness testbed ledger` | 任务还占着哪些认领、还有哪些副作用没撤销；两者都清空才能关闭 |
+| `harness testbed claim` | 在资源自己的系统里认领单用资源，拿到防护令牌（先请示） |
+| `harness testbed unclaim` | 退回认领 |
+| `harness testbed act` | 通过提供方驱动业务场景（先请示）；它报告的每个副作用都会挡住任务关闭 |
+| `harness testbed compensate` | 通过提供方撤销一个副作用（先请示） |
+| `harness testbed schema` | 输出提供方协议的 JSON Schema：`request`、`response` 或 `manifest` → [协议](testbed-protocol.zh-CN.md) |
+| `harness testbed serve` | 作为内置桥接器充当提供方，写在清单的 `command` 里：`harness testbed serve k8s-lane --baseline staging` 用 `kubectl` 读泳道（`--context`、`--kubectl`），加 `--cluster` 则读写一个集群快照文件 |
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 

@@ -7,12 +7,13 @@
 | Status | **partial** |
 | Release | 0.5 |
 | Tracked by | [#316](https://github.com/Danceiny/harness/issues/316), [#236](https://github.com/Danceiny/harness/issues/236), [#189](https://github.com/Danceiny/harness/issues/189) |
-| Read against | `2f5b21d`, 2026-12-25 |
+| Read against | `0e659e4` and the testbed first version, 2026-12-25 |
 
-**A run already records what it was made on, read rather than declared, and a check can refuse a pass from
-anywhere else. That covers one value compared for equality. An OTA booking or an IM delivery depends on ten
-services, a lane, a supplier account, a data premise, a device matrix and a push channel. None of that can be
-stated today, prepared through a common interface, watched over a window, or undone after a real action.**
+**A project check can now state what it must run on as constraints over eleven dimensions, have each fact read
+by a command or by a provider speaking protocol version 1, refuse to run anywhere else, void a run during which
+what it read moved, run once per cell of a matrix, watch a window, and keep a task open while an effect is not
+undone. What is missing is every real bridge: no lane, config centre, device farm, supplier sandbox or push
+channel has been connected, so an OTA booking or an IM delivery is not yet checked end to end.**
 This page is the plan for those two kinds of product. Each difficulty has a row, each row has the part of the
 environment that answers it, the system bridged for it, and how a pass proves it reached that target.
 
@@ -180,7 +181,8 @@ and a changed tree runs again, as project items with `on` do today.
 
 A provider is an executable. It reads one JSON request on stdin and writes one JSON response on stdout. The
 protocol is versioned. This is how the LoopX bridge already works: the kernel stays one binary with no
-runtime, and a bridge can be written in any language and shipped in an org pack.
+runtime, and a bridge can be written in any language and shipped in an org pack. The normative contract a
+company writes its bridges against is [the testbed provider protocol](../testbed-protocol.md).
 
 | Operation | Does | Reversible | How harness treats it |
 |---|---|---|---|
@@ -300,32 +302,42 @@ A provider states the level its conformance run reached, not the level it claims
 
 | Part | File | Symbols |
 |---|---|---|
-| What a run was made on: read, declared, kept on the record | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test`, `run_recorded_on` |
+| What a run was made on: read, declared, kept on the record | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test`, `run_recorded_on`, `run_recorded_testbed` |
 | A task item that requires it, and the attestation that checks it | [tasks.rs](../../rust/src/tasks.rs) | `dod_add_on`, `prove_on`, `wanted_text` |
-| A project item that reads before it runs | [tasks.rs](../../rust/src/tasks.rs) | `command_on` |
+| A project item that reads before it runs; one with a spec | [tasks.rs](../../rust/src/tasks.rs) | `command_on`, `command_env` |
+| Dimensions, facts with provider, time and version, the fingerprint, the sealed record | [testbed/mod.rs](../../rust/src/testbed/mod.rs) | `DIMENSIONS`, `Fact`, `Fingerprint`, `Record`, `under_test_of` |
+| Specs: eight constraint kinds, the matrix, the check | [testbed/spec.rs](../../rust/src/testbed/spec.rs) | `Constraint`, `parse`, `expand`, `check`, `describe` |
+| The protocol, version 1, its codes, schemas and response rules ([spec](../testbed-protocol.md)) | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`, `Request`, `Response`, `Claim`, `Effect`, `NeedsHuman`, `CODES`, `SCHEMAS`, `violations` |
+| Manifests, the catalogue, calling a provider, the local provider, the conformance kit with the protocol rules | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`, `catalogue`, `call`, `identify_local`, `conform`, `protocol_rules` |
+| Optimistic validation and windows | [testbed/validate.rs](../../rust/src/testbed/validate.rs) | `compare`, `Validation`, `observe`, `Window` |
+| The task's ledger of claims and effects | [testbed/ledger.rs](../../rust/src/testbed/ledger.rs) | `Ledger`, `holds_task` |
+| Reading a fingerprint from commands and a provider; binding code to the task | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`, `binding` |
+| `harness testbed`: list, identify, conform, claim, act, compensate under authorization | [commands/testbed.rs](../../rust/src/commands/testbed.rs) | `cmd_conform`, `cmd_claim`, `cmd_act`, `cmd_compensate`, `authorized` |
 | A cited run checked against what an item wants | [claims.rs](../../rust/src/claims.rs) | `not_about` |
-| Changing what an item must run on is a weakening | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
+| Changing what an item must run on, or how it is read, is a weakening | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | Finding environments the repository holds | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`, `render_environments` |
+| The k8s lane bridge: lanes as namespaces, services as Deployments, writes as JSON Patches that test `resourceVersion`, a cluster snapshot | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`, `Kube`, `Kubectl`, `Snapshot` |
+| A built-in bridge run as a provider; a manifest command with arguments | [commands/testbed.rs](../../rust/src/commands/testbed.rs), [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`, `program_of` |
 | An existing bridge to an outside executable | [loopx.rs](../../rust/src/bridge/loopx.rs) | `executable`, `version`, `status_pull` |
 
 ### What is left
 
-1. **The model and the protocol, version 1.** The dimensions, the spec constraints, the provider manifest and the
-   eight operations. `under_test` grows into the fingerprint, with a provider and a time per fact. Done when
-   today's `on` and `read` are rewritten as an equality constraint over a "local command" provider and every
-   existing test and golden case passes unchanged.
-2. **A conformance kit.** Levels L0 to L4 as runnable checks against any provider. Done when a deliberately
-   broken provider fails at the level it breaks.
-3. **Two reference bridges: local compose and a k8s lane.** Done when the OTA version vector is bound to a task's
-   commits in a lane and a service at another commit stops the run. That reproduces row 8 of the case and
-   catches it.
-4. **Windows and compensation.** `observe` recorded with samples. `compensate` holds the task. Done when "not yet"
-   and "failed" are counted apart, and a real action without a confirmed compensation keeps the task open.
-5. **Matrix expansion and parties.** Done when the IM three-party, two-version spec yields one record per cell,
-   and claiming two of three devices unclaims both.
-6. **Resolve-first and `needs_human`.** Done when a spec whose `identity.supplier` premise fails sends its ask
-   within a minute of the task starting.
-7. **The catalogue.** Providers registered once for the organization, through H1 and org packs.
+1. **One path for `on` and `read`.** A project item with `env` or `provider` takes the new path; one with only
+   `on` and `read` still takes `command_on`. Done when `command_on` is gone and every existing test and golden
+   case passes unchanged.
+2. **The local compose bridge, and the k8s lane bridge on a real cluster.** The k8s lane bridge exists
+   (`harness testbed serve k8s-lane`): `bound = "task"` binds every repository of the workspace the task changed,
+   a lane at another commit, or a service the lane leaves to the baseline, stops the run, and a lane that is not
+   the task's fails `isolate`. It has been run against a cluster snapshot file only. Done when it reaches L3 against
+   a real lane, and the compose bridge does the same for a laptop.
+3. **Parties.** Claiming a set of resources all or nothing: claiming two of three devices unclaims both. Today
+   `harness testbed claim` claims one resource at a time.
+4. **Compensation driven by the item.** `act` and `compensate` exist as commands under authorization, and an open
+   effect holds the task; a check item does not yet act, and nothing compensates by itself on a failed run.
+5. **Resolve first.** `needs_human` drafts an ask when the item is evaluated; nothing evaluates the spec when the
+   task starts, so the first-minute target is not met yet.
+6. **The catalogue.** Providers are found in the repository and the engineer's home; registering them once for
+   the organization, through H1 and org packs, is not done.
 
 ## Evaluation
 
@@ -361,11 +373,25 @@ A provider states the level its conformance run reached, not the level it claims
 
 ### What was run
 
-On 2026-12-25, nothing of the target was run: there is no provider, no protocol and no spec beyond `on` and
-`read`. What exists was checked by `make verify` when PR #293 merged: a project item on board B reads the board
-first and is not run on board A; a run on hardware A cannot attest an item that wants B; a value that cannot be
-read or is given twice is refused. No lane, config centre, supplier sandbox, device farm or push channel has been
-connected.
+On 2026-12-25, `make verify` passed with every Rust test (1534, after merging main) on this branch. Against local commands and the
+fake provider in `rust/tests/fixtures/testbed`, it shows that:
+
+- an item whose supplier reads `real` where the spec wants `sandbox` is not run, and one below an `at_least`
+  premise is not run;
+- a passing run keeps its spec, fingerprint and validation sealed, and is cached on an unchanged tree;
+- a run that changes what it read is void, and one whose provider version moved is void;
+- a `one_of` spec runs per cell and names the cell that failed;
+- a window observed through the provider is recorded with its samples;
+- a task with an open effect in its ledger cannot close, and a corrupt ledger fails rather than passes;
+- the fake provider reaches L4, and each deliberately broken variant stops at the level it breaks;
+- through the real binary and the k8s lane bridge, on a cluster snapshot: a check bound to the task passes when
+  the task's lane runs its commit, is not run once the task commits again, and fails on a lane owned by another
+  task; the bridge reaches L3 and leaves the snapshot as it found it. Its own tests show a write at a moved
+  `resourceVersion` refused as a conflict, one claim winning with a token that only grows, and an undo over
+  someone else's change refused.
+
+No real cluster, config centre, supplier sandbox, device farm or push channel has been connected: `kubectl` is
+called by the bridge but was not run here.
 
 ### What this cannot show
 

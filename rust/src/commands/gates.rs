@@ -1585,6 +1585,41 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     for (key, got) in &meta.under_test {
         say(&format!("on: {}", got.describe(key)));
     }
+    if let Some(record) = &meta.testbed {
+        say(&format!("environment: {}", record.spec));
+        if !record.provider.is_empty() {
+            let instance = if record.instance.is_empty() { String::new() } else { format!(", instance {}", record.instance) };
+            say(&format!("provider: {}{instance}", record.provider));
+        }
+        for (key, value) in &record.cell {
+            say(&format!("cell: {key}={value}"));
+        }
+        for (key, fact) in &record.fingerprint {
+            if !fact.version.is_empty() {
+                say(&format!("version: {key} at {}", fact.version));
+            }
+        }
+        if let Some(validation) = &record.validation {
+            if validation.holds() {
+                say("validated: nothing it read changed during the run");
+            }
+            for drift in &validation.drifted {
+                say(&format!("changed during the run: {} {} → {}", drift.key, drift.before, drift.after));
+            }
+            if !validation.unversioned.is_empty() {
+                say(&format!("no version, compared by value: {}", validation.unversioned.join(", ")));
+            }
+        }
+        for window in &record.windows {
+            let verdict = if window.satisfied { "seen" } else if window.timed_out { "not yet" } else { "failed" };
+            say(&format!(
+                "window: {} within {}s — {verdict}, {} samples",
+                window.until,
+                window.within_s,
+                window.samples.len()
+            ));
+        }
+    }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
     }
@@ -1708,7 +1743,7 @@ fn asks_at_the_keyboard() -> bool {
 }
 
 /// One requirement of an operation. `None`: the human said yes, go on; else the exit code to stop with.
-fn ask_for_operation(
+pub(crate) fn ask_for_operation(
     project: &Project,
     scenario: &str,
     scope: &str,
@@ -5540,6 +5575,73 @@ mod command_tests {
             .find(out)
             .map(|found| found.as_str().to_string())
             .expect("a receipt names its run")
+    }
+
+    /// The sandbox with the fake provider of the testbed fixtures as `.harness/providers/fake`, and
+    /// `items` added to the contract.
+    fn testbed_sandbox(tag: &str, items: &str) -> Sandbox {
+        let sandbox = Sandbox::new(tag);
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/testbed");
+        let providers = sandbox.repo.join(".harness/providers");
+        fs::create_dir_all(&providers).unwrap();
+        for name in ["fake.toml", "fake-provider.sh"] {
+            fs::copy(fixtures.join(name), providers.join(name)).unwrap();
+        }
+        let mut contract = fs::read_to_string(sandbox.repo.join(".harness/project.toml")).unwrap();
+        contract.push_str(items);
+        fs::write(sandbox.repo.join(".harness/project.toml"), contract).unwrap();
+        sandbox
+    }
+
+    #[test]
+    fn a_provider_is_listed_identified_and_measured_against_the_protocol() {
+        let mut sandbox = testbed_sandbox("gates-testbed-cli-", "");
+        sandbox.ok("testbed list", &["testbed", "list"]).says("fake").says("route, code");
+        sandbox.ok("testbed discover", &["testbed", "discover", "fake"]).says("instance a").says("instance b");
+        sandbox
+            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "b", "--key", "route.lane"])
+            .says("route.lane=lane-b (version 1)");
+        sandbox.ok("testbed conform", &["testbed", "conform", "fake"]).says("L4 passed").says("fake reaches L4");
+        let task = sandbox.new_task("on the fake", &[]);
+        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        sandbox
+            .run("testbed identify", &["testbed", "identify", "nowhere"], &[])
+            .ends_with("no such provider", EXIT_ERROR)
+            .refuses_with("no provider `nowhere`");
+    }
+
+    #[test]
+    fn a_project_item_on_a_provider_is_checked_validated_by_version_and_observed() {
+        let items = "\n[[dod.item]]\nid = \"on-lane\"\ntext = \"Works in lane a\"\nrun = \"test -d .\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"route.lane\" = \"lane-a\"\n\"observe.order\" = { within_s = 5, until = \"order seen\" }\n\
+                     \n[[dod.item]]\nid = \"moved\"\ntext = \"Nothing moves under it\"\n\
+                     run = \"echo 7 > .harness/providers/state/a.code.search.version\"\nprovider = \"fake\"\n\
+                     [dod.item.env]\n\"code.search\" = \"search-v1\"\n";
+        let mut sandbox = testbed_sandbox("gates-testbed-item-", items);
+        let task = sandbox.new_task("in the lane", &[]);
+        let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+        let verdicts: Value = serde_json::from_str(&checked.out).unwrap_or(Value::Null);
+        let find = |id: &str| {
+            verdicts
+                .as_array()
+                .or_else(|| verdicts.get("results").and_then(Value::as_array))
+                .and_then(|items| items.iter().find(|item| item["id"] == id))
+                .cloned()
+                .unwrap_or_else(|| panic!("no {id} in {}", checked.out))
+        };
+        let on_lane = find("on-lane");
+        assert_eq!(on_lane["status"], "pass", "{on_lane}");
+        let evidence_id = on_lane["evidence"].as_str().unwrap().to_string();
+        sandbox
+            .ok("evidence show", &["evidence", "show", &evidence_id])
+            .says("environment: observe.order within 5s until order seen, route.lane=lane-a")
+            .says("provider: fake")
+            .says("version: route.lane at 1")
+            .says("validated: nothing it read changed during the run")
+            .says("window: order seen within 5s — seen");
+        let moved = find("moved");
+        assert_eq!(moved["status"], "fail", "{moved}");
+        assert!(moved["detail"].as_str().unwrap().contains("void: code.search search-v1@1 → search-v1@7"), "{moved}");
     }
 
     #[test]

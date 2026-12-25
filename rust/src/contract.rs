@@ -560,7 +560,9 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         }
         let was = (item.get("run"), item.get("when"));
         let is = (now.get("run"), now.get("when"));
-        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read"))) {
+        if !same_option((item.get("on"), item.get("read")), (now.get("on"), now.get("read")))
+            || !same_option((item.get("env"), item.get("provider")), (now.get("env"), now.get("provider")))
+        {
             out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
         }
         // Another name for the same check is how a unit test would pass for an integration test.
@@ -1922,6 +1924,10 @@ mod tests {
             serde_json::json!({"id": "hil", "run": "make hil"}),
             serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "A"}, "read": {"hw": "cat rev"}}),
             serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "echo B"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                               "env": {"ext.supplier": "sandbox"}}),
+            serde_json::json!({"id": "hil", "run": "make hil", "on": {"hw": "B"}, "read": {"hw": "cat rev"},
+                               "provider": "lane"}),
         ] {
             let new = serde_json::json!({"verify": "make test", "items": {"hil": changed}});
             assert_eq!(

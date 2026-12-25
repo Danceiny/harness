@@ -23,6 +23,25 @@ All notable changes to this project are recorded here. The format follows
   seal is the store's own — it says the record is unchanged since it was sealed, not that what it recorded
   was true — and `worker check` prints that with the states. Exit codes are unchanged; `--json` gains
   `workspace[]` and `proof[].seal` (→ [worker record](docs/worker-record.md)).
+- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
+  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
+  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
+  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
+  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
+  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
+- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
+  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
+  `harness self vouch` lets the others have it, and taking it back tells them
+  (→ [updates](docs/updates.md#one-machine-first)).
+- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
+  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
+  for; `harness skill accept` installs exactly that, and a change waits for a new yes
+  (→ [concepts](docs/concepts.md#on-another-machine)).
+
+## [0.2.9] - 2026-12-25
+
+### Added
+
 - **A requirement page for verifiable environments in OTA and IM (Refs #316).** H8 lists what makes those two kinds of product hard to verify (a supplier oracle, live data, an irreversible order, ten services in a lane, multi-party devices, old clients, external push, scale) and answers each with a dimension of the environment, a bridged system and a proof that the run reached its target. It proposes providers as executables speaking a versioned JSON protocol, isolation per task and optimistic validation instead of locks (developers on other machines never see a local lock), and the fingerprint sealed on the record. Only the page; nothing of the target is built (→ [H8](docs/requirements/H8-verifiable-environments.md)).
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
@@ -100,23 +119,9 @@ All notable changes to this project are recorded here. The format follows
   a graph, and `harness chain --from <file.py>:<function>` drafts it from Python code. **If your project declares
   `[core]`:** this applies from the next task; `[dod] disable = ["chain"]` turns it off
   (→ [configuration](docs/configuration.md)).
-- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
-  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
-  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
-  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
-  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
-  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
 - **What one engineer knows reaches other machines.** `harness exchange join <repository>` joins a private git repository
   you share; then `--to @bob` passes a lesson, memory or playbook on to bob's machine, and `harness exchange sync` on
   each side hands over, updates, takes back and reports what came of it (→ [concepts](docs/concepts.md#on-another-machine)).
-- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
-  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
-  `harness self vouch` lets the others have it, and taking it back tells them
-  (→ [updates](docs/updates.md#one-machine-first)).
-- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
-  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
-  for; `harness skill accept` installs exactly that, and a change waits for a new yes
-  (→ [concepts](docs/concepts.md#on-another-machine)).
 
 ### Changed
 
@@ -1172,7 +1177,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6

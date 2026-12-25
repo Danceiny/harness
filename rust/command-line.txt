@@ -30,7 +30,7 @@ auth show	--json
 auth wait	--timeout
 auth withdraw	--why
 board	--json --team
-bootstrap	--boundaries --environments --write
+bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
 chain	--from
 channel	
@@ -38,7 +38,7 @@ checkpoint	--message --sync --task -m -t
 clock	--task -t
 comments	
 comments apply	
-comments scan	
+comments scan	--changed
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict

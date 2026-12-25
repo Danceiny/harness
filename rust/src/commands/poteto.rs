@@ -70,8 +70,11 @@ pub fn cmd_decision_resolve(args: &Args) -> Result<i32> {
 
 pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     let path = args.first("");
+    if args.flag("changed") {
+        return scan_changed(&path);
+    }
     if path.is_empty() {
-        bail!("name the file: `harness comments scan <file>`");
+        bail!("name the file, `harness comments scan <file>`, or `--changed`");
     }
     let source = std::fs::read_to_string(&path).map_err(|error| {
         crate::util::HarnessError::new(format!("{path}: {error}"))
@@ -84,6 +87,27 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     for line in problems {
         say(&line);
     }
+    Ok(EXIT_ERROR)
+}
+
+/// The comments this change added, in every file or in `only`. A file nobody can read as text is left out.
+fn scan_changed(only: &str) -> Result<i32> {
+    let root = project()?.root;
+    let base = crate::paths::Project::new(&root).config().map(|config| config.project.base.clone()).unwrap_or_default();
+    let edited = match tasks::focused_in(&root) {
+        Some(task) => crate::loosened::edited(&PathBuf::from(&task.root), &task, |_| true),
+        None => crate::loosened::edited_since(&root, &crate::util::git_base(&root, &base)),
+    };
+    let mut lines = Vec::new();
+    for (path, before, now) in edited.iter().filter(|(path, ..)| only.is_empty() || path == only) {
+        lines.extend(comments::scan_added(path, before.as_deref(), now)?.iter().map(|found| comments::shown(path, found)));
+    }
+    if lines.is_empty() {
+        say("comments: clean");
+        return Ok(EXIT_OK);
+    }
+    lines.iter().for_each(|line| say(line));
+    say("Each only repeats the line below it: delete it, or say what the code cannot.");
     Ok(EXIT_ERROR)
 }
 

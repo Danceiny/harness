@@ -55,6 +55,14 @@ All notable changes to this project are recorded here. The format follows
   lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
   takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
   missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
+- **Readable code and claims of speed are checked with what you already have (#190).** `harness init` and `harness doctor`
+  name a linter that nothing runs, and `harness bootstrap --linters` drafts its check. A change under `[risk.high]` is read
+  by another session. A task that promises something faster owes `measured`: the same benchmark before and after, or
+  `## Measurements` in the handoff. **If this is too much:** `[dod] disable = ["measured"]`
+  (→ [basics](docs/fundamentals.md#a-claim-of-speed)).
+- **`harness comments scan --changed` reads only the comments a task added.** The scanner compares a whole comment with the
+  code below, and `harness comments apply` no longer cuts a comment in half or deletes lines inside strings. About one
+  finding in eight is still wrong, so it is off as a check until you put it in.
 
 ### Fixed
 

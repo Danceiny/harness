@@ -212,6 +212,59 @@ class LoopTest(unittest.TestCase):
 
     # --- tests -----------------------------------------------------------------------------------
 
+    def compare_plan(self, round_id):
+        return json.loads((self.state_dir / "artifacts" / round_id / "compare-plan.json").read_text())
+
+    def test_the_compare_runner_defaults_to_the_offline_stand_in(self):
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"}),
+        ])
+        code, out, err = self.run_loop(config, "r1")
+        self.assertEqual(code, 0, out + err)
+        runner = self.compare_plan("r1")["runner"]
+        # A round that says nothing about its runner gets exactly what it got before: the offline
+        # stand-in, whose caps are its own and cost nothing.
+        self.assertTrue(runner["cli"].endswith("scripts/fake_agent.sh"), runner["cli"])
+        self.assertEqual(runner["model"], "simulated-offline")
+        self.assertEqual(runner["budget_usd"], 0.05)
+        self.assertEqual(runner["timeout_s"], 60)
+
+    def test_a_round_can_name_a_real_runner_and_its_caps(self):
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"},
+                      compare={"runs": 2, "reserve_tokens": 15000,
+                               "expectation": {"item": "task_done", "direction": "up"},
+                               "runner": {"cli": str(STUB), "model": "sonnet",
+                                          "budget_usd": 1.5, "timeout_s": 600}}),
+        ])
+        code, out, err = self.run_loop(config, "r1")
+        self.assertEqual(code, 0, out + err)
+        runner = self.compare_plan("r1")["runner"]
+        # Swapping a real engineer in is a round's decision, not an edit of the shared template.
+        self.assertEqual(runner["cli"], str(STUB))
+        self.assertEqual(runner["model"], "sonnet")
+        self.assertEqual(runner["budget_usd"], 1.5)
+        self.assertEqual(runner["timeout_s"], 600)
+
+    def test_a_real_runner_under_a_measured_cap_is_refused_before_it_spends(self):
+        # The trap this guards: the template's 0.05 USD / 60 s belong to the offline stand-in. A real
+        # engineer under them is killed by its cap on every run, which buys spend and no comparison.
+        config = self.write_rounds([
+            round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"},
+                      compare={"runs": 2, "reserve_tokens": 15000,
+                               "expectation": {"item": "task_done", "direction": "up"},
+                               "runner": {"cli": str(STUB), "model": "sonnet",
+                                          "budget_usd": 0.05, "timeout_s": 60}}),
+        ])
+        code, out, err = self.run_loop(config, "r1")
+        said = out + err
+        self.assertNotEqual(code, 0, said)
+        self.assertIn("cut short by its own caps", said)
+        self.assertIn("0.1262944", said)
+        self.assertIn("313.5", said)
+        # It stops at the compare step, before the runner is ever called.
+        self.assertFalse((self.state_dir / "artifacts" / "r1" / "compare").exists())
+
     def test_resume_after_interruption_no_double_charge_or_submission(self):
         config = self.write_rounds([
             round_def("r1", 1, "rsi-011", "h1", "cand_a", {"accepted": "n1", "rejected": "n1"}),

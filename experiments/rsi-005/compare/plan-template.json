@@ -23,10 +23,10 @@
   },
   "runner": {
     "kind": "custom",
-    "cli": "__FAKE_AGENT__",
-    "model": "simulated-offline",
-    "budget_usd": 0.05,
-    "timeout_s": 60,
+    "cli": "__RUNNER_CLI__",
+    "model": "__RUNNER_MODEL__",
+    "budget_usd": __BUDGET_USD__,
+    "timeout_s": __TIMEOUT_S__,
     "args": ["--prompt", "{prompt}"]
   },
   "runs": __RUNS__,

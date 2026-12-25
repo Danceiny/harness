@@ -1394,6 +1394,38 @@ def step_candidate(ctx):
     return result
 
 
+# The cheapest real engineer run this repository has ever measured, from the six runs recorded in
+# experiments/rsi-002/results/report.json: 0.1262944 USD, and wall times of 44.1 s to 313.5 s. The
+# template's own defaults (0.05 USD, 60 s) belong to scripts/fake_agent.sh, which costs nothing and
+# answers at once. Configure a real runner without raising them and every run is killed by its cap
+# before it can answer, which produces no comparison and still spends the budget it did reach.
+CHEAPEST_MEASURED_RUN_USD = 0.1262944
+LONGEST_MEASURED_RUN_S = 313.5
+
+
+def _check_runner_caps(cli, fake_agent, budget_usd, timeout_s):
+    """Refuse a runner whose caps cannot cover a run this repository has already measured."""
+    if cli == fake_agent:
+        return
+    problems = []
+    if budget_usd < CHEAPEST_MEASURED_RUN_USD:
+        problems.append(
+            f"budget_usd {budget_usd} is below {CHEAPEST_MEASURED_RUN_USD}, the cheapest real run "
+            f"measured in experiments/rsi-002/results/report.json"
+        )
+    if timeout_s < LONGEST_MEASURED_RUN_S:
+        problems.append(
+            f"timeout_s {timeout_s} is below {LONGEST_MEASURED_RUN_S}, the longest real run "
+            f"measured in experiments/rsi-002/results/report.json"
+        )
+    if problems:
+        raise LoopError(
+            "compare.runner would be cut short by its own caps: "
+            + "; ".join(problems)
+            + ". Raise them in the round's compare.runner, or record a cheaper measurement first."
+        )
+
+
 def step_compare(ctx):
     """One comparison; a pilot repeats an inconclusive one inside its registered attempts and caps."""
     while True:
@@ -1450,11 +1482,23 @@ def _compare_once(ctx):
     expectation = compare_def.get("expectation", {"item": "task_done", "direction": "up"})
     fixture = compare_def.get("fixture") or "experiments/rsi-005/fixture/brief-fixture"
     fixture_path = Path(fixture) if Path(fixture).is_absolute() else (ctx.repo / fixture)
+    runner_def = compare_def.get("runner") or {}
+    fake_agent = str((ctx.repo / "experiments/rsi-005/scripts/fake_agent.sh").resolve())
+    runner_cli = str(runner_def.get("cli") or fake_agent)
+    if not Path(runner_cli).is_absolute():
+        runner_cli = str((ctx.repo / runner_cli).resolve())
+    runner_model = str(runner_def.get("model") or "simulated-offline")
+    budget_usd = float(runner_def.get("budget_usd", 0.05))
+    timeout_s = int(runner_def.get("timeout_s", 60))
+    _check_runner_caps(runner_cli, fake_agent, budget_usd, timeout_s)
     replacements = {
         "__PLAN_ID__": json.dumps(f"rsi005-{round_id}")[1:-1],
         "__HYPOTHESIS__": json.dumps(ctx.round_def["hypothesis"])[1:-1],
         "__FIXTURE__": json.dumps(str(fixture_path.resolve()))[1:-1],
-        "__FAKE_AGENT__": json.dumps(str((ctx.repo / "experiments/rsi-005/scripts/fake_agent.sh").resolve()))[1:-1],
+        "__RUNNER_CLI__": json.dumps(runner_cli)[1:-1],
+        "__RUNNER_MODEL__": json.dumps(runner_model)[1:-1],
+        "__BUDGET_USD__": json.dumps(budget_usd),
+        "__TIMEOUT_S__": str(timeout_s),
         "__RUNS__": str(int(compare_def.get("runs", 2))),
         "__BASELINE_BIN__": json.dumps(base_build["binary"])[1:-1],
         "__CANDIDATE_BIN__": json.dumps(cand_build["binary"])[1:-1],

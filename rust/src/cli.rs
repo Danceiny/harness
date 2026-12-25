@@ -2910,6 +2910,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("days", "365", "how far back the changes and repairs are counted")],
             vec![text_opt("path", "a directory or file of this repository (default: all of it)")],
         );
+        entry(
+            &mut all,
+            "review",
+            "Somebody else's change on one page: what it touches, its tests, what its author says, what is not known. Runs none of it.",
+            false,
+            vec![opt("task", "a task here instead: its record, and how to sign").with_short('t').with_value_name("ID")],
+            vec![text_opt("change", "a branch, or <base>..<tip> (default: what is checked out, against the main branch)")],
+        );
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3400,6 +3408,7 @@ Prove
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals
   hypothesis   what may have caused it: list · add · confirm · refute
+  review       somebody else's change on one page: facts, claims and what is not known
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools

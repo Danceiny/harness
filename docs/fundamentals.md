@@ -375,6 +375,37 @@ What the page cannot know:
 - A name in a commit can be wrong, a program's, or of somebody who left.
 - It reads the latest 5000 commits and 300 tasks, and gives git 15 seconds for each answer. What was cut, or is missing in a
   shallow clone, is named.
+## Reading somebody else's change
+
+```sh
+harness review refund-lock                    # a colleague's branch, after `git fetch`
+harness review v1.4..v1.5                     # any two commits, branches or tags
+harness review -t T-20260301-refund           # a task here: its record, and how to sign
+harness playbook review                       # how to read it, and how to write a finding
+```
+
+One page with the facts a reader starts from. harness reads them from git and the record. It runs nothing of the change
+and checks nothing out. This works in a repository that never saw `harness init`.
+
+- **What it touches.** The files, [the weighty ones](#weighty-changes), and whose they are by `[[owners.area]]` or `CODEOWNERS`.
+- **Tests and checks.** Code that changed while no test did, tests lost or skipped, and a verification command that no
+  longer runs what it ran.
+- **Changed often.** Files that at least three commits of the 90 days before say they repaired (a quarter of their commits
+  or more), or that changed ten times and three times as often as the usual file.
+- **What the author says.** Commit subjects and, for a task, its scope. These are claims, and stand apart from the facts.
+- **Not seen.** What harness could not read or cannot know.
+- **Questions.** Only those a fact above asks for. A change to a README gets none.
+
+The change is compared from where it left the main branch, like a pull request. The main branch is `[project] base`, else
+what `origin` calls its default, else `main` or `master`. harness does not fetch: it sees what you last fetched.
+
+There is no verdict, no score and nothing about the author. The page signs nothing: [the rule above](#review-by-somebody-else)
+stands, and the session that did the work cannot sign.
+
+**Limits.** harness counts tests and assertions, so one replaced by a weaker one is not seen. Paths and commit subjects are
+matched by pattern: a payment file named `utils.py` is not called weighty, and a repair whose subject says so in no known
+word is not counted. Tests are not counted when more than 300 files may hold them. For a branch, only commits count; for a
+task, uncommitted work does too. Comments on a pull request are not read.
 
 ## Switching one off
 

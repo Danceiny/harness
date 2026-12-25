@@ -80,6 +80,11 @@ All notable changes to this project are recorded here. The format follows
   run and verified and when that last passed, where to start reading, what is on record about it, and who can be asked.
   What it could not find it names, one question each, with a line that makes a task of them. It writes nothing.
   `harness playbook takeover` is the method (→ [engineering basics](docs/fundamentals.md#taking-on-a-system)).
+- **Somebody else's change on one page.** `harness review <branch>` shows what a reviewer starts from: the files that cost more
+  than a revert when wrong, tests changed or lost, files repaired again and again, what the author claims, what harness
+  could not see, and the questions these facts raise. It reads git, runs nothing and gives no verdict. With `-t <task>` it
+  adds the task's record and how to sign; who may sign has not changed. `harness playbook review` says how to read a change
+  or a design and how to write a finding (→ [basics](docs/fundamentals.md#reading-somebody-elses-change)).
 
 ### Fixed
 

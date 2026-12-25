@@ -2034,6 +2034,19 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_review(args: &Args) -> Result<i32> {
+    let (change, task) = (args.first(""), args.opt("task"));
+    if !change.is_empty() && !task.is_empty() {
+        bail!("name a branch or a task, not both");
+    }
+    say(&if task.is_empty() {
+        crate::review::of_range(&cwd_project().root, &change)?
+    } else {
+        crate::review::of_task(&tasks::resolve(task)?)?
+    });
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let (id, given) = (args.first(""), args.opt("evidence"));
@@ -2762,6 +2775,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod waive" => cmd_dod_waive,
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
+        "review" => cmd_review,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,
         "checkpoint" => cmd_checkpoint,

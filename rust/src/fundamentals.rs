@@ -165,7 +165,7 @@ fn hard_to_undo(path: &str) -> bool {
 
 /// What a changed path is, when a mistake in it costs more than a revert.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Weight {
+pub(crate) enum Weight {
     Data,
     Contract,
     Infrastructure,
@@ -173,7 +173,7 @@ enum Weight {
     Core,
 }
 
-fn weight(path: &str, core: &[String]) -> Option<(Weight, String)> {
+pub(crate) fn weight(path: &str, core: &[String]) -> Option<(Weight, String)> {
     static DATA: OnceLock<Regex> = OnceLock::new();
     static CONTRACT: OnceLock<Regex> = OnceLock::new();
     static SENSITIVE: OnceLock<Regex> = OnceLock::new();
@@ -472,9 +472,9 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 match task.change_review.as_ref().filter(|seen| seen.digest == digest) {
                     Some(seen) => (true, format!("read: {}", crate::util::one_line(&seen.evidence, 140))),
                     None => (false, format!(
-                        "{}{}. A separate agent session reads the diff, or the human says yes in the chat (name the message, M-…) or in their own terminal. \
+                        "{}{}. A separate agent session reads the diff (`harness review -t {}` puts the facts on one page), or the human says yes in the chat (name the message, M-…) or in their own terminal. \
                          Each finding becomes an item, `harness dod add \"<finding>\" -t {}`; when none is open: `harness dod attest reviewed -t {} --review {} --evidence \"<what was read and looked for, or M-…>\"`",
-                        why, if task.change_review.is_some() { ", and it changed after it was read" } else { "" }, task.id, task.id, digest
+                        why, if task.change_review.is_some() { ", and it changed after it was read" } else { "" }, task.id, task.id, task.id, digest
                     )),
                 }
             }

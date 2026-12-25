@@ -80,6 +80,7 @@ source candidate -> both binaries built -> hidden cases (today)
 | The approval before a check is kept | [evolve.rs](../../rust/src/commands/evolve.rs) | `KEEP_RULE`, `cmd_evolve_keep`, `gate_task_for_keep` |
 | Source candidates and protected paths | [rsi.rs](../../rust/src/rsi.rs) | `validate_source`, `default_round`, `round_at_base` |
 | Independent re-check | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `reverify`, `screen_candidate`, `proposer_summary` |
+| What holds a verdict up | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `backing`, `Binding`, `accepted_report` |
 | The corpus | [golden.rs](../../rust/tests/golden.rs) | `replay_case`, `HARNESS_GOLDEN_ACCEPT` |
 
 ### What is left
@@ -122,6 +123,16 @@ independent `rsi reverify` accept bound to the same base/candidate SHAs and diff
 rollback demonstration whose failure is a reject reason; the end-to-end stitch (verifier report → adoption) is tested
 on a toy two-commit repository, not yet replayed through `experiments/rsi-011/run.sh`.
 
+On 2026-12-25 at `24f0c4d` plus the evidence-backed gate, on Linux: `make verify` passed (1411 unit tests in 58
+parts, 0 failed; golden corpus and documentation included). The adoption gate no longer takes the report's word for
+the work: `rsi reverify` declares the candidate binding on every recorded point run and publishes the fold's
+inventory, and `rsi adopt` recomputes the verdict from those records in the verifier's own engineer home. Ten unit
+tests and the end-to-end toy repository cover the refusals — no coverage, invented evidence ids, a half-measured
+fold, a report lifted from another candidate, an altered record, a run swapped in from another point, a point
+measured twice, one run reused across repeats, a point outside the fold, a padded evidence list — and the real
+`rsi reverify` output still adopts end to end through the binary. Not replayed through
+`experiments/rsi-011/run.sh`, and not tried against a verifier the proposer genuinely cannot write to.
+
 Past results, each with its own limits:
 
 - [RSI-011](../../experiments/rsi-011/README.md), 2026-12-21: the re-check accepted one known fix and stopped three
@@ -134,7 +145,10 @@ Past results, each with its own limits:
 ### What this cannot show
 
 The counterexamples in RSI-011 were built for the test. Real candidates may fail in other ways. The corpus shows that
-output changed, not that the change is good. No experiment so far shows that a kept check improved later work.
+output changed, not that the change is good. No experiment so far shows that a kept check improved later work. The
+evidence behind a verdict is kept in the verifier's own home on the same machine, so it binds a verdict to work
+somebody did; it does not bind it to a party nobody can impersonate — whoever can write that home can record
+anything there.
 
 ## Open questions
 

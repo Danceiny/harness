@@ -693,7 +693,7 @@ mod tests {
         let found = rule(&["**"], &[r#"^\s*import\s+".*supplier"#, r"client\.New\("]);
         assert_eq!(
             found
-                .dependency("import \"hotel/trade/client/supplier\"")
+                .dependency("import \"shop/trade/client/supplier\"")
                 .map(str::to_string),
             Some(r#"^\s*import\s+".*supplier"#.to_string())
         );

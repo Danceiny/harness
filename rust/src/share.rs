@@ -1,5 +1,7 @@
-//! A lesson one engineer learned, passed on to others on this machine: with the run that showed it works,
-//! once the human says so. It can be taken back, and it shows whether the mistake came back over there.
+//! What one engineer knows, passed on to others on this machine once the human says so. It can be taken back.
+//!
+//! A lesson is a rule: it goes with the run that showed it works, and shows whether the mistake came back
+//! over there. A memory is a fact: it goes with where it is from, and shows whether it is still the same.
 //!
 //! What goes over is knowledge, never a layer: whoever receives it still has to do the work.
 use std::path::{Path, PathBuf};
@@ -10,7 +12,7 @@ use crate::bail;
 use crate::evidence;
 use crate::journal;
 use crate::machine;
-use crate::memory::{self, Lesson, Origin, EVERYWHERE};
+use crate::memory::{self, Lesson, MemoryMeta, Origin, EVERYWHERE};
 use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
 use crate::worker;
@@ -20,7 +22,7 @@ fn is_mine(home: &Path) -> bool {
 }
 
 /// The homes a list of names stands for. `all` is everybody else here who works for the same organization.
-fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
+pub(crate) fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
     let mut homes = Vec::new();
     if to.trim() == "all" {
         homes.extend(others());
@@ -32,7 +34,7 @@ fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
         }
         let home = machine::engineer_home(name);
         if is_mine(&home) {
-            bail!("{name} is the engineer who learned it");
+            bail!("{name} is the one passing it on");
         }
         if let Some(reason) = worker::cross_org_refusal(&home) {
             return Err(HarnessError::refused(reason));
@@ -45,6 +47,10 @@ fn homes(to: &str) -> Result<Vec<(String, PathBuf)>> {
         bail!("say who gets it: `--to <engineer>`, several with commas, or `--to all` (nobody else here can)");
     }
     Ok(homes)
+}
+
+fn applies(project: &str) -> String {
+    if project == EVERYWHERE { "in every project".to_string() } else { format!("in {project}") }
 }
 
 fn my_lesson(id: &str) -> Result<Lesson> {
@@ -73,7 +79,7 @@ pub fn share(project: &Project, id: &str, to: &str, run: &str, by: &str) -> Resu
         bail!("{run} did not pass: `{}` ended with {}", found.evidence.command, found.evidence.exit_code);
     }
     let names: Vec<&str> = homes.iter().map(|(name, _)| name.as_str()).collect();
-    let applies = if lesson.project == EVERYWHERE { "in every project".to_string() } else { format!("in {}", lesson.project) };
+    let applies = applies(&lesson.project);
     if by.is_empty() {
         return Err(HarnessError::refused(format!(
             "passing a lesson on is the human's to say. Show them this, then name their message (--from M-n):\n  \
@@ -115,12 +121,18 @@ pub fn share(project: &Project, id: &str, to: &str, run: &str, by: &str) -> Resu
     Ok(said)
 }
 
-fn note(kind: &str, id: &str, name: &str, by: &str) {
+pub(crate) fn note(kind: &str, id: &str, name: &str, by: &str) {
     journal::log(kind, None, vec![("lesson", Value::from(id)), ("engineer", Value::from(name)), ("by", Value::from(by))]);
 }
 
+/// What to call it over there: never the name of something of theirs.
+pub(crate) fn free_name(me: &str, name: &str, theirs: &[String]) -> String {
+    let mut names = std::iter::once(name.to_string()).chain((1..).map(|n| util::slugify(&format!("{me}-{n}-{name}"), 60)));
+    names.find(|name| !theirs.contains(name)).unwrap_or_default()
+}
+
 /// Everybody here who may be looked at, and their home.
-fn others() -> impl Iterator<Item = (String, PathBuf)> {
+pub(crate) fn others() -> impl Iterator<Item = (String, PathBuf)> {
     let all = machine::names().into_iter().map(|name| (machine::engineer_home(&name), name));
     all.filter(|(home, _)| !is_mine(home) && worker::cross_org_refusal(home).is_none()).map(|(home, name)| (name, home))
 }
@@ -198,6 +210,104 @@ pub fn page() -> Result<String> {
     Ok(out.join("\n"))
 }
 
+/// My memory as another home holds it. Rewritten over there it is theirs, and no longer found here.
+fn copied(home: &Path, me: &str, name: &str) -> Option<MemoryMeta> {
+    let from = format!("{me}/{name}");
+    memory::memories_in(home).into_iter().find(|meta| meta.from == from)
+}
+
+/// Pass a memory on, or bring the copies up to date with it. `by` is the human's word, as for a lesson.
+pub fn share_memory(name: &str, to: &str, by: &str) -> Result<Vec<String>> {
+    let mine = memory::recall(name)?;
+    if let Some((engineer, _)) = mine.from.split_once('/') {
+        bail!("{name} came from {engineer}: whoever noted it passes it on, so that it can be taken back in one place");
+    }
+    if mine.kind == "user" {
+        return Err(HarnessError::refused(format!("{name} is about a person (type user): it stays with the engineer who was told")));
+    }
+    let homes = homes(to)?;
+    let applies = applies(&mine.project);
+    if by.is_empty() {
+        let names: Vec<&str> = homes.iter().map(|(name, _)| name.as_str()).collect();
+        return Err(HarnessError::refused(format!(
+            "passing a memory on is the human's to say. Show them this, then name their message (--from M-n):\n  \
+             {name}: {}\n  to {}, {applies}\n  noted {}, {}",
+            mine.text,
+            names.join(", "),
+            mine.updated.get(..10).unwrap_or("at an unknown time"),
+            if mine.source.is_empty() { "and nobody wrote down where it is from".to_string() } else { format!("from {}", mine.source) },
+        )));
+    }
+    let me = machine::current()?;
+    let mut said = Vec::new();
+    for (engineer, home) in &homes {
+        let _guard = util::locked(&home.join(paths::MEMORY), util::LOCK_TIMEOUT)?;
+        let held = copied(home, &me, name);
+        if held.as_ref().is_some_and(|held| held.text == mine.text && held.project == mine.project) {
+            said.push(format!("{engineer} has it already."));
+            continue;
+        }
+        let as_name = match &held {
+            Some(held) => held.name.clone(),
+            None => {
+                let theirs: Vec<String> = memory::memories_in(home).into_iter().map(|meta| meta.name).collect();
+                free_name(&me, name, &theirs)
+            }
+        };
+        let copy = MemoryMeta { name: as_name, from: format!("{me}/{name}"), updated: util::iso(util::now()), ..mine.clone() };
+        memory::put_in(home, &copy)?;
+        let what = if held.is_some() { "is up to date with" } else { "has it as" };
+        said.push(format!("{engineer} {what} {}, {applies}.", copy.name));
+        note("memory.share", name, engineer, by);
+    }
+    said.push(format!("Who holds it: `harness memory shared`. Take it back: `harness memory withdraw {name}`."));
+    Ok(said)
+}
+
+/// Take my memory back from everybody who holds it as I gave it.
+pub fn withdraw_memory(name: &str) -> Result<Vec<String>> {
+    let me = machine::current()?;
+    let mut said = Vec::new();
+    for (engineer, home) in others() {
+        if copied(&home, &me, name).is_none() {
+            continue;
+        }
+        let _guard = util::locked(&home.join(paths::MEMORY), util::LOCK_TIMEOUT)?;
+        let Some(held) = copied(&home, &me, name) else { continue };
+        std::fs::remove_file(&held.path)?;
+        said.push(format!("Taken back from {engineer} ({}).", held.name));
+        note("memory.withdraw", name, &engineer, "");
+    }
+    if said.is_empty() {
+        bail!("nobody here holds {name} from {me}");
+    }
+    Ok(said)
+}
+
+/// Each memory I passed on, who holds it, and whether it is still what I know.
+pub fn memories_page() -> Result<String> {
+    let me = machine::current()?;
+    let mine = memory::memories_in(&paths::home());
+    let mut rows = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for (engineer, home) in others() {
+        for held in memory::memories_in(&home) {
+            let Some(name) = held.from.strip_prefix(&format!("{me}/")) else { continue };
+            let now = match mine.iter().find(|meta| meta.name == name) {
+                None => format!("you no longer hold it: `harness memory withdraw {name}`"),
+                Some(meta) if meta.text != held.text || meta.project != held.project => {
+                    format!("you changed yours since: `harness memory share {name} --to {engineer}`")
+                }
+                Some(_) => "the same as yours".to_string(),
+            };
+            rows.entry(name.to_string()).or_default().push(format!("  {engineer} ({}, since {}): {now}", held.name, held.updated.get(..10).unwrap_or("")));
+        }
+    }
+    if rows.is_empty() {
+        return Ok("Nothing passed on yet: `harness memory share <name> --to <engineer>`".to_string());
+    }
+    Ok(rows.into_iter().flat_map(|(name, held)| std::iter::once(name).chain(held)).collect::<Vec<_>>().join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,7 +346,7 @@ mod tests {
         assert!(refused("bob", "", "M-1").contains("--run"));
         assert!(refused("bob", &failed, "M-1").contains("did not pass"));
         assert!(refused("eve", &passed, "M-1").contains("cross-organization"));
-        assert!(refused("ada", &passed, "M-1").contains("who learned it"));
+        assert!(refused("ada", &passed, "M-1").contains("passing it on"));
         assert!(refused("../ada", &passed, "M-1").contains("no engineer named"));
         let shown = refused("bob", &passed, "");
         assert!(shown.contains("Round once, at the end") && shown.contains("to bob, in shop") && shown.contains("`true`"), "{shown}");
@@ -269,5 +379,52 @@ mod tests {
         assert_eq!(withdraw("L-1").unwrap().len(), 2);
         assert!(memory::lessons_in(&at("bob")).is_empty() && memory::lessons_in(&at("cy")).is_empty());
         assert!(withdraw("L-1").is_err());
+    }
+
+    #[test]
+    fn a_memory_goes_over_says_when_it_is_out_of_date_and_never_over_theirs() {
+        let mut home = Home::new("share-memory-");
+        engineers(&mut home, &[("ada", "one"), ("bob", "one"), ("cy", "one"), ("eve", "two")]);
+        home.set_more("HARNESS_NOW", "2026-12-25T08:00:00Z");
+        let machine = home.machine();
+        let of = |name: &str| memory::memories_in(&engineer_dir(&machine, name));
+        memory::remember("Staging resets at 02:00 UTC", "reference", "staging", "shop", "M-3").unwrap();
+        memory::remember("Likes short answers", "user", "style", "", "M-4").unwrap();
+        home.set_more("HARNESS_ENGINEER", "cy");
+        memory::remember("My own staging notes", "project", "staging", "", "").unwrap();
+        home.set_more("HARNESS_ENGINEER", "ada");
+
+        let refused = |name: &str, to: &str, by: &str| share_memory(name, to, by).unwrap_err().message;
+        assert!(refused("style", "bob", "M-9").contains("about a person"));
+        assert!(refused("staging", "eve", "M-9").contains("cross-organization"));
+        let shown = refused("staging", "bob", "");
+        assert!(shown.contains("Staging resets at 02:00 UTC\n  to bob, in shop\n  noted 2026-12-25, from M-3"), "{shown}");
+        assert!(of("bob").is_empty(), "nothing goes over before the human says so");
+
+        let said = share_memory("staging", "all", "M-9").unwrap().join("\n");
+        assert!(said.contains("bob has it as staging, in shop.") && said.contains("cy has it as ada-1-staging") && !said.contains("eve"), "{said}");
+        let (held, theirs) = (of("bob").remove(0), of("cy"));
+        assert_eq!((held.from.as_str(), held.source.as_str(), held.kind.as_str()), ("ada/staging", "M-3", "reference"));
+        assert!(theirs.iter().any(|meta| meta.name == "staging" && meta.text == "My own staging notes"), "{theirs:?}");
+        assert_eq!(share_memory("staging", "bob", "M-9").unwrap()[0], "bob has it already.");
+
+        // It changes: the copies say so until they are brought up to date.
+        memory::remember("Staging resets at 04:00 UTC", "reference", "staging", "shop", "M-5").unwrap();
+        assert!(memories_page().unwrap().contains("bob (staging, since 2026-12-25): you changed yours since"));
+        assert!(share_memory("staging", "all", "M-9").unwrap()[1].contains("cy is up to date with ada-1-staging"));
+        assert!(of("bob")[0].text.contains("04:00") && of("cy").len() == 2);
+
+        home.set_more("HARNESS_ENGINEER", "bob");
+        assert_eq!(memory::for_brief("shop", 4, 480), ["Staging resets at 04:00 UTC (staging, from ada)"]);
+        assert!(refused("staging", "cy", "M-9").contains("came from ada"));
+        assert!(withdraw_memory("staging").is_err(), "only whoever passed it on takes it back");
+        // Rewritten by whoever got it, it is theirs, and stays when the other is taken back.
+        memory::remember("Staging never resets for us", "reference", "staging", "shop", "").unwrap();
+        home.set_more("HARNESS_ENGINEER", "ada");
+        memory::forget("staging").unwrap();
+        let page = memories_page().unwrap();
+        assert!(page.contains("cy (ada-1-staging, since 2026-12-25): you no longer hold it") && !page.contains("bob"), "{page}");
+        assert_eq!(withdraw_memory("staging").unwrap(), ["Taken back from cy (ada-1-staging)."]);
+        assert_eq!((of("bob").len(), of("cy").len()), (1, 1));
     }
 }

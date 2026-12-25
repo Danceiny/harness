@@ -67,6 +67,61 @@ pub const DEFAULT_ROTATE_AFTER: usize = 2;
 /// contributes one point when it holds on the candidate and fails on base.
 pub const SEED_POINT: f64 = 1.0;
 
+// --- what a recorded point run says it was about ---------------------------------------------------
+
+/// The keys `rsi reverify` declares on every recorded point run ([`crate::evidence::UnderTest`],
+/// #236), so each kept record carries the candidate binding it was made for. The adoption gate
+/// reads them back: a record that names another candidate's shas does not back this report.
+pub const ON_CANDIDATE: &str = "rsi.candidate";
+pub const ON_BASE_SHA: &str = "rsi.base_sha";
+pub const ON_CANDIDATE_SHA: &str = "rsi.candidate_sha";
+pub const ON_DIFF: &str = "rsi.diff_sha256";
+pub const ON_FOLD: &str = "rsi.fold";
+pub const ON_ARM: &str = "rsi.arm";
+pub const ON_POINT: &str = "rsi.point";
+
+/// What one measured point was about: the candidate binding, the fold, the arm and the point id.
+/// Declared into the evidence record when the run is kept, and required back by the gate.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Binding {
+    pub candidate_id: String,
+    pub base_sha: String,
+    pub candidate_sha: String,
+    pub diff_sha256: String,
+    pub fold: String,
+}
+
+impl Binding {
+    /// `key -> value` for one arm's run of one point, as the record stores it.
+    pub fn wanted(&self, arm: &str, point: &str) -> BTreeMap<String, String> {
+        BTreeMap::from([
+            (ON_CANDIDATE.to_string(), self.candidate_id.clone()),
+            (ON_BASE_SHA.to_string(), self.base_sha.clone()),
+            (ON_CANDIDATE_SHA.to_string(), self.candidate_sha.clone()),
+            (ON_DIFF.to_string(), self.diff_sha256.clone()),
+            (ON_FOLD.to_string(), self.fold.clone()),
+            (ON_ARM.to_string(), arm.to_string()),
+            (ON_POINT.to_string(), point.to_string()),
+        ])
+    }
+
+    /// The same, as the evidence store wants it when the run is made.
+    fn declared(&self, arm: &str, point: &str) -> BTreeMap<String, evidence::UnderTest> {
+        self.wanted(arm, point)
+            .into_iter()
+            .map(|(key, value)| (key, evidence::UnderTest::declared(&value)))
+            .collect()
+    }
+}
+
+/// The label a kept point run carries, which names the point it ran.
+pub fn point_label(kind: &str, id: &str) -> String {
+    match kind {
+        "hidden-seed" => format!("rsi reverify: hidden seed {id}"),
+        _ => format!("rsi reverify: check {id}"),
+    }
+}
+
 // --- holdout spec ---------------------------------------------------------------------------------
 
 /// One verifier-side assertion: a shell command run in the scratch world of the candidate.
@@ -520,6 +575,7 @@ fn pinned_line(script: &Path, world: &WorldEnv, extra: &[(&str, &str)]) -> Strin
 /// Run one verifier-side check in its own scratch world. Returns `(holds, seconds, output tail,
 /// evidence id or empty)`. When `project` is given the run is recorded through the evidence store
 /// so the report can cite it.
+#[allow(clippy::too_many_arguments)]
 fn run_check(
     check: &Check,
     binary: &Path,
@@ -528,6 +584,8 @@ fn run_check(
     label: &str,
     project: Option<&Project>,
     holdout_dir: &Path,
+    binding: &Binding,
+    arm: &str,
 ) -> Result<(bool, f64, String, String)> {
     let world = WorldEnv::new(root, label)?;
     // The check text is written to a script inside the scratch world and run as a pinned shell
@@ -551,16 +609,18 @@ fn run_check(
     let line = format!("{} {}", pinned_line(&script, &world, &extra), quote_single(&bin));
     if let Some(project) = project {
         let started = Instant::now();
-        let recorded = evidence::run_recorded_env(
+        let recorded = evidence::run_recorded_on(
             project,
             &evidence::CommandSpec::Shell(line),
-            &format!("rsi reverify: check {}", check.id),
+            &point_label("check", &check.id),
             "",
             Some(600.0),
             &[],
             false,
             Some(tree),
             &[],
+            None,
+            &binding.declared(arm, &check.id),
         );
         let elapsed = started.elapsed().as_secs_f64();
         return match recorded {
@@ -597,6 +657,7 @@ fn run_check(
 /// Run one hidden seed's `accept.sh` from the verifier's `rsi/` catalog against `binary`.
 /// Returns `(holds, seconds, output tail, evidence id or empty)`. When `project` is given the
 /// run is recorded through the evidence store so the report can cite it.
+#[allow(clippy::too_many_arguments)]
 fn run_hidden_seed(
     seed: &rsi_seeds::Joined,
     binary: &Path,
@@ -604,6 +665,8 @@ fn run_hidden_seed(
     root: &Path,
     label: &str,
     project: Option<&Project>,
+    binding: &Binding,
+    arm: &str,
 ) -> Result<(bool, f64, String, String)> {
     let script = seed.hidden_dir.join(&seed.reference.acceptance.script);
     if !script.is_file() {
@@ -621,16 +684,18 @@ fn run_hidden_seed(
     );
     if let Some(project) = project {
         let started = Instant::now();
-        let recorded = evidence::run_recorded_env(
+        let recorded = evidence::run_recorded_on(
             project,
             &evidence::CommandSpec::Shell(line),
-            &format!("rsi reverify: hidden seed {}", seed.card.id),
+            &point_label("hidden-seed", &seed.card.id),
             "",
             Some(1800.0),
             &[],
             false,
             Some(tree),
             &[],
+            None,
+            &binding.declared(arm, &seed.card.id),
         );
         let elapsed = started.elapsed().as_secs_f64();
         return match recorded {
@@ -993,12 +1058,14 @@ fn run_point(
     label: &str,
     project: Option<&Project>,
     holdout_dir: &Path,
+    binding: &Binding,
+    arm: &str,
 ) -> Result<Point> {
     match kind {
         "hidden-seed" => {
             let seed = seed.ok_or_else(|| HarnessError::new(format!("seed {id} missing")))?;
             let (holds, seconds, tail, evidence) =
-                run_hidden_seed(seed, binary, tree, root, label, project)?;
+                run_hidden_seed(seed, binary, tree, root, label, project, binding, arm)?;
             Ok(Point {
                 fold: fold_id.to_string(),
                 id: id.to_string(),
@@ -1012,7 +1079,7 @@ fn run_point(
         "check" => {
             let check = check.ok_or_else(|| HarnessError::new(format!("check {id} missing")))?;
             let (holds, seconds, tail, evidence) =
-                run_check(check, binary, tree, root, label, project, holdout_dir)?;
+                run_check(check, binary, tree, root, label, project, holdout_dir, binding, arm)?;
             Ok(Point {
                 fold: fold_id.to_string(),
                 id: id.to_string(),
@@ -1040,6 +1107,7 @@ fn measure_fold(
     root: &Path,
     project: Option<&Project>,
     holdout_dir: &Path,
+    binding: &Binding,
 ) -> Result<FoldReport> {
     let mut pairs = Vec::new();
     let total_points = fold.seeds.len() + fold.checks.len();
@@ -1068,6 +1136,8 @@ fn measure_fold(
                 &format!("{}-base-{repeat}", util::slugify(seed_id, 24)),
                 project,
                 holdout_dir,
+                binding,
+                "base",
             )?);
             candidate_points.push(run_point(
                 "hidden-seed",
@@ -1081,6 +1151,8 @@ fn measure_fold(
                 &format!("{}-cand-{repeat}", util::slugify(seed_id, 24)),
                 project,
                 holdout_dir,
+                binding,
+                "candidate",
             )?);
         }
         for check in &fold.checks {
@@ -1096,6 +1168,8 @@ fn measure_fold(
                 &format!("{}-base-{repeat}", util::slugify(&check.id, 24)),
                 project,
                 holdout_dir,
+                binding,
+                "base",
             )?);
             candidate_points.push(run_point(
                 "check",
@@ -1109,6 +1183,8 @@ fn measure_fold(
                 &format!("{}-cand-{repeat}", util::slugify(&check.id, 24)),
                 project,
                 holdout_dir,
+                binding,
+                "candidate",
             )?);
         }
         let base_quality: f64 = base_points.iter().filter(|p| p.holds).count() as f64 * SEED_POINT;
@@ -1277,6 +1353,16 @@ fn decide(
     }
 }
 
+/// One point the verifier's spec names for the fold that ran: what the measurement had to cover.
+/// The adoption gate requires a resolving, intact record for each of these on both arms of every
+/// repeat, so a report cannot claim a fold it only partly measured.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoveredPoint {
+    pub id: String,
+    /// `hidden-seed` or `check`.
+    pub kind: String,
+}
+
 /// Everything `harness rsi reverify` did for one candidate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReverifyReport {
@@ -1315,6 +1401,8 @@ pub struct ReverifyReport {
     pub evidence: Vec<String>,
     pub next_fold: String,
     pub rotation_uses: usize,
+    /// The fold's point inventory, from the verifier's spec.
+    pub coverage: Vec<CoveredPoint>,
     pub path: String,
     pub summary_path: String,
 }
@@ -1373,6 +1461,10 @@ impl ReverifyReport {
                 "fold": self.fold,
                 "uses": self.rotation_uses,
                 "next_fold": self.next_fold,
+            },
+            "coverage": {
+                "spec_sha256": self.spec_sha256,
+                "points": self.coverage,
             },
             "path": self.path,
             "summary_path": self.summary_path,
@@ -1549,6 +1641,17 @@ pub fn reverify(
             }
         };
 
+    // What every kept point run is declared to be about: this candidate's binding and this fold.
+    // The adoption gate reads it back out of the records, so a report cannot borrow another
+    // candidate's runs.
+    let binding = Binding {
+        candidate_id: candidate.id.clone(),
+        base_sha: source.base_sha.clone(),
+        candidate_sha: source.candidate_sha.clone(),
+        diff_sha256: source.diff_sha256.clone(),
+        fold: fold.id.clone(),
+    };
+
     // Measure the fold (both arms, `repeats` paired passes).
     let measured = measure_fold(
         &fold,
@@ -1561,6 +1664,7 @@ pub fn reverify(
         Path::new(""),
         Some(&project),
         &holdout_dir,
+        &binding,
     );
     remove_tree(&base_tree, &base_lease);
     remove_tree(&candidate_tree, &candidate_lease);
@@ -1625,6 +1729,15 @@ pub fn reverify(
         evidence: verdict.evidence.clone(),
         next_fold,
         rotation_uses,
+        coverage: fold
+            .seeds
+            .iter()
+            .map(|id| CoveredPoint { id: id.clone(), kind: "hidden-seed".to_string() })
+            .chain(fold.checks.iter().map(|check| CoveredPoint {
+                id: check.id.clone(),
+                kind: "check".to_string(),
+            }))
+            .collect(),
         path: report_path.to_string_lossy().into_owned(),
         summary_path: summary_path.to_string_lossy().into_owned(),
     };
@@ -1667,6 +1780,8 @@ pub struct Accepted {
     pub rollback_restored: bool,
     pub reasons: Vec<String>,
     pub evidence: Vec<String>,
+    /// What the verifier's own evidence store says about the measurement ([`backing`]).
+    pub backing: Backing,
 }
 
 fn text_at(report: &Value, pointer: &str) -> String {
@@ -1692,15 +1807,347 @@ fn list_at(report: &Value, pointer: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What the evidence in the verifier's own store says about one report.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Backing {
+    /// The engineer home the records were read from (the verifier's, on this machine).
+    pub home: String,
+    /// Distinct evidence records that back the measurement.
+    pub records: usize,
+    /// Points the fold's spec names, each covered on both arms of every repeat.
+    pub points: usize,
+    pub repeats: usize,
+    /// The mean quality delta recomputed from the records' own exit codes.
+    pub mean_delta: f64,
+}
+
+/// The home on this machine whose engineer id is `verifier`, if there is one. The report does not
+/// get to say where its evidence lives: the lookup goes through the machine's roster, so a proposer
+/// cannot point the gate at a store they wrote themselves without being that engineer on this
+/// machine.
+fn verifier_home(verifier: &str) -> Option<PathBuf> {
+    crate::machine::names().into_iter().find_map(|name| {
+        let home = crate::machine::engineer_home(&name);
+        crate::worker::engineer_id_of(&home)
+            .eq_ignore_ascii_case(verifier)
+            .then_some(home)
+    })
+}
+
+/// One measured point as the report records it, with where it sits.
+struct Measured {
+    arm: &'static str,
+    repeat: usize,
+    id: String,
+    kind: String,
+    holds: bool,
+    evidence: String,
+}
+
+fn measured_points(report: &Value) -> Vec<Measured> {
+    let mut out = Vec::new();
+    for pair in report.get("pairs").and_then(Value::as_array).unwrap_or(&Vec::new()) {
+        let repeat = pair.get("repeat").and_then(Value::as_u64).unwrap_or_default() as usize;
+        for (arm, key) in [("base", "base"), ("candidate", "candidate")] {
+            for point in pair.get(key).and_then(Value::as_array).unwrap_or(&Vec::new()) {
+                out.push(Measured {
+                    arm,
+                    repeat,
+                    id: text_at(point, "/id"),
+                    kind: text_at(point, "/kind"),
+                    holds: point.get("holds").and_then(Value::as_bool).unwrap_or(false),
+                    evidence: text_at(point, "/evidence"),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Require the report's measurement to be backed by runs that were actually kept.
+///
+/// Every point the fold's spec names must be measured on both arms of every repeat; every one of
+/// those measurements must cite an evidence record that
+///
+/// * resolves in the **verifier's own** engineer home on this machine (found through the roster,
+///   not through a path the report names);
+/// * is still what was written when it ran (the store's seal chain, [`crate::seal`]);
+/// * was recorded by the verifier;
+/// * says it was about **this** candidate's binding, this fold, that arm and that point
+///   ([`Binding::wanted`], kept as [`crate::evidence::UnderTest`]);
+/// * carries the label the point run is given ([`point_label`]);
+/// * ended the way the report says the point did (`exit_code == 0` iff `holds`),
+///
+/// and the quality delta the report claims must be what those exit codes add up to. A report
+/// nobody ran, a report that covers only part of its fold and a report lifted from another
+/// candidate all fail here, each naming what is missing.
+pub fn backing(report: &Value, binding: &Binding, verifier: &str) -> Result<Backing> {
+    let Some(home) = verifier_home(verifier) else {
+        bail!(
+            "no engineer on this machine answers to {verifier:?}, so the evidence behind this report \
+             cannot be read: reverification and adoption must run on one machine (`harness engineer \
+             list` shows who is here)"
+        );
+    };
+    let declared: Vec<CoveredPoint> = report
+        .pointer("/coverage/points")
+        .and_then(Value::as_array)
+        .map(|points| {
+            points
+                .iter()
+                .map(|point| CoveredPoint {
+                    id: text_at(point, "/id"),
+                    kind: text_at(point, "/kind"),
+                })
+                .filter(|point| !point.id.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    if declared.is_empty() {
+        bail!(
+            "this report names no holdout coverage (coverage.points), so there is nothing to hold \
+             its verdict to: only `harness rsi reverify` writes a report the adoption gate can check"
+        );
+    }
+    let repeats = report
+        .pointer("/repeats")
+        .and_then(Value::as_u64)
+        .unwrap_or_default() as usize;
+    let pairs = report
+        .get("pairs")
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or_default();
+    if repeats == 0 || pairs != repeats {
+        bail!(
+            "this report claims {repeats} paired repeat(s) but records {pairs}: the measurement it \
+             reports is not the measurement it carries"
+        );
+    }
+    let measured = measured_points(report);
+    // Each declared point is measured once per arm per repeat: no gaps, and no copies either —
+    // a point listed twice would add a second quality point to one real run.
+    let mut missing = Vec::new();
+    let mut doubled = Vec::new();
+    for point in &declared {
+        for arm in ["base", "candidate"] {
+            for repeat in 1..=repeats {
+                let found = measured
+                    .iter()
+                    .filter(|found| {
+                        found.id == point.id && found.arm == arm && found.repeat == repeat
+                    })
+                    .count();
+                match found {
+                    0 => missing.push(format!("{} on {arm}, repeat {repeat}", point.id)),
+                    1 => {}
+                    many => doubled.push(format!(
+                        "{} on {arm}, repeat {repeat} ({many} times)",
+                        point.id
+                    )),
+                }
+            }
+        }
+    }
+    let inventory: BTreeSet<&str> = declared.iter().map(|point| point.id.as_str()).collect();
+    let stray: BTreeSet<&str> = measured
+        .iter()
+        .map(|point| point.id.as_str())
+        .filter(|id| !inventory.contains(id))
+        .collect();
+    if !stray.is_empty() {
+        bail!(
+            "this report measures {} which the fold {} does not name: the quality it reports is not \
+             the fold's",
+            stray.into_iter().collect::<Vec<_>>().join(", "),
+            binding.fold
+        );
+    }
+    if !doubled.is_empty() {
+        bail!(
+            "this report measures the same holdout point more than once: {}. One point of quality \
+             is one kept run",
+            util::one_line(&doubled.join(", "), 400)
+        );
+    }
+    if !missing.is_empty() {
+        bail!(
+            "the holdout fold {} is not covered by this report: no measurement of {}. Every point \
+             the spec names must run on both arms of every repeat",
+            binding.fold,
+            util::one_line(&missing.join(", "), 400)
+        );
+    }
+    // Every measurement must cite a record, and every record must be the verifier's own, intact,
+    // about this candidate, and have ended the way the point says it did.
+    let mut unbacked = Vec::new();
+    let mut problems = Vec::new();
+    let mut cited: BTreeSet<String> = BTreeSet::new();
+    let mut quality: BTreeMap<(usize, &'static str), f64> = BTreeMap::new();
+    for point in &measured {
+        let where_ = format!("{} on {} (repeat {})", point.id, point.arm, point.repeat);
+        if point.evidence.is_empty() {
+            unbacked.push(where_);
+            continue;
+        }
+        let Some(directory) = evidence::locate_in_home(&home, &point.evidence) else {
+            problems.push(format!(
+                "{where_}: no evidence {} in {}",
+                point.evidence,
+                home.display()
+            ));
+            continue;
+        };
+        let record = match evidence::read_at(&directory) {
+            Ok(record) => record,
+            Err(error) => {
+                problems.push(format!("{where_}: {}", util::one_line(&error.message, 160)));
+                continue;
+            }
+        };
+        if let Some(why) = crate::seal::altered(&record) {
+            problems.push(format!(
+                "{where_}: the record of {} is not what was written when it ran ({why})",
+                point.evidence
+            ));
+            continue;
+        }
+        if !record.engineer.trim().eq_ignore_ascii_case(verifier) {
+            problems.push(format!(
+                "{where_}: {} was recorded by {:?}, not by the verifier {verifier:?}",
+                point.evidence,
+                record.engineer.trim()
+            ));
+            continue;
+        }
+        let wanted = binding.wanted(point.arm, &point.id);
+        let wrong = evidence::missing_under_test(&wanted, &record);
+        if !wrong.is_empty() {
+            problems.push(format!("{where_}: {}", wrong.join("; ")));
+            continue;
+        }
+        let label = point_label(&point.kind, &point.id);
+        if record.label.trim() != label {
+            problems.push(format!(
+                "{where_}: {} is labelled {:?}, not {label:?}",
+                point.evidence,
+                record.label.trim()
+            ));
+            continue;
+        }
+        let passed = record.exit_code == 0 && !record.timed_out;
+        if passed != point.holds {
+            problems.push(format!(
+                "{where_}: the report says it {}, but {} exited {}",
+                if point.holds { "holds" } else { "does not hold" },
+                point.evidence,
+                record.exit_code
+            ));
+            continue;
+        }
+        if !cited.insert(point.evidence.clone()) {
+            problems.push(format!(
+                "{where_}: {} already backs another measurement; one point of quality is one kept run",
+                point.evidence
+            ));
+            continue;
+        }
+        if passed {
+            *quality.entry((point.repeat, point.arm)).or_default() += SEED_POINT;
+        } else {
+            quality.entry((point.repeat, point.arm)).or_default();
+        }
+    }
+    if !unbacked.is_empty() {
+        bail!(
+            "this report cites no evidence for {}: a verdict the verifier's store cannot show is \
+             not evidence. Have the verifier run `harness rsi reverify` again",
+            util::one_line(&unbacked.join(", "), 400)
+        );
+    }
+    if !problems.is_empty() {
+        bail!(
+            "the evidence behind this report does not hold it up ({} problem(s)):\n  {}",
+            problems.len(),
+            problems
+                .iter()
+                .take(12)
+                .map(|problem| util::one_line(problem, 300))
+                .collect::<Vec<_>>()
+                .join("\n  ")
+        );
+    }
+    // The quality delta the report claims has to be what those exit codes add up to.
+    let mut deltas = Vec::new();
+    for repeat in 1..=repeats {
+        let base = quality.get(&(repeat, "base")).copied().unwrap_or_default();
+        let candidate = quality
+            .get(&(repeat, "candidate"))
+            .copied()
+            .unwrap_or_default();
+        deltas.push(candidate - base);
+    }
+    let mean_delta = deltas.iter().sum::<f64>() / deltas.len() as f64;
+    let claimed = report
+        .pointer("/quality/mean_delta")
+        .and_then(Value::as_f64)
+        .unwrap_or(f64::NAN);
+    // `!(… <= …)` rather than `>`: a report with no quality block at all reads as NaN, and must
+    // be refused, not let through (the same shape `spec_problems` uses).
+    if !((claimed - mean_delta).abs() <= 1e-6) {
+        bail!(
+            "this report claims a mean quality gain of {claimed:.2}, but its own recorded runs add \
+             up to {mean_delta:+.2}: the numbers are not the ones that were measured"
+        );
+    }
+    let min_gain = report
+        .pointer("/min_gain")
+        .and_then(Value::as_f64)
+        .unwrap_or(f64::NAN);
+    if !(mean_delta >= min_gain) {
+        bail!(
+            "the recorded runs give a mean quality gain of {mean_delta:+.2}, below the \
+             pre-declared min_gain of {min_gain:.2}"
+        );
+    }
+    // The verdict's own evidence list must be the runs the measurement cites, no more and no less.
+    let listed: BTreeSet<String> = list_at(report, "/verdict/evidence").into_iter().collect();
+    if listed != cited {
+        let extra: Vec<&String> = listed.difference(&cited).collect();
+        let absent: Vec<&String> = cited.difference(&listed).collect();
+        bail!(
+            "verdict.evidence is not the measurement's own runs:{}{}",
+            if extra.is_empty() {
+                String::new()
+            } else {
+                format!(" it lists {} that back no measurement;", util::one_line(&extra.iter().map(|id| id.as_str()).collect::<Vec<_>>().join(", "), 200))
+            },
+            if absent.is_empty() {
+                String::new()
+            } else {
+                format!(" it leaves out {}", util::one_line(&absent.iter().map(|id| id.as_str()).collect::<Vec<_>>().join(", "), 200))
+            }
+        );
+    }
+    Ok(Backing {
+        home: home.to_string_lossy().into_owned(),
+        records: cited.len(),
+        points: declared.len(),
+        repeats,
+        mean_delta,
+    })
+}
+
 /// Read the verifier's report at `path` and refuse unless it accepts **this** candidate:
 ///
 /// * the file exists and carries [`REPORT_SCHEMA`];
 /// * `candidate`, `base_sha`, `candidate_sha` and `diff_sha256` match the candidate's own binding;
 /// * `parties.author` matches the candidate's `host` and `parties.verifier` names somebody else;
-/// * `verdict.decision` is `accept` (a `reject` or `insufficient-evidence` report is cited).
+/// * `verdict.decision` is `accept` (a `reject` or `insufficient-evidence` report is cited);
+/// * and the measurement it reports is backed by the verifier's own kept runs ([`backing`]).
 ///
 /// Every refusal names the report path and what did not match, so the proposer can see which
-/// report is missing or stale without reading the verifier's holdout.
+/// report is missing, stale or unbacked without reading the verifier's holdout.
 pub fn accepted_report(
     path: &Path,
     candidate_id: &str,
@@ -1780,6 +2227,15 @@ pub fn accepted_report(
             }
         );
     }
+    let binding = Binding {
+        candidate_id: candidate_id.to_string(),
+        base_sha: base_sha.to_string(),
+        candidate_sha: candidate_sha.to_string(),
+        diff_sha256: diff_sha256.to_string(),
+        fold: text_at(&report, "/fold"),
+    };
+    let backing = backing(&report, &binding, &verifier)
+        .map_err(|error| HarnessError::new(format!("{shown}: {}", error.message)))?;
     Ok(Accepted {
         path: shown,
         candidate_id: reported_candidate,
@@ -1804,6 +2260,7 @@ pub fn accepted_report(
             .unwrap_or(false),
         reasons,
         evidence,
+        backing,
     })
 }
 
@@ -1859,10 +2316,125 @@ pub fn render_report(report: &ReverifyReport) -> Vec<String> {
         lines.push(format!("  evidence: {}", report.evidence.join(", ")));
     }
     lines.push(format!(
+        "  coverage: {} holdout point(s) ({}), each kept on both arms of every repeat",
+        report.coverage.len(),
+        report
+            .coverage
+            .iter()
+            .map(|point| point.id.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    lines.push(format!(
         "  report: {} · proposer summary: {} · next fold: {} (fold used {} time(s))",
         report.path, report.summary_path, report.next_fold, report.rotation_uses
     ));
     lines
+}
+
+// --- test fixtures ---------------------------------------------------------------------------
+
+/// Test-only: make the verifier's side real, so a report can be held to it.
+///
+/// Creates the engineer `verifier` on the scratch machine (keeping `default` the one who answers by
+/// default, so the proposer side is unchanged), then records one real run per point per arm per
+/// repeat in **that** engineer's evidence store, labelled and declared exactly as
+/// `harness rsi reverify` does. Returns the report JSON those runs back: base fails every point,
+/// the candidate passes every point, so the mean delta is one point per declared point.
+#[cfg(test)]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn backed_report(
+    home: &mut crate::testutil::Home,
+    root: &Path,
+    verifier: &str,
+    author: &str,
+    binding: &Binding,
+    points: &[(&str, &str)],
+    repeats: usize,
+    min_gain: f64,
+) -> Value {
+    use crate::config::Identity;
+    crate::machine::create(crate::machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+    crate::machine::create(verifier, &Identity::default(), false).unwrap();
+    let verifier_id = crate::worker::engineer_id_of(&crate::machine::engineer_home(verifier));
+    home.set_more("HARNESS_ENGINEER", verifier);
+    let project = Project::new(root);
+    let mut pairs = Vec::new();
+    let mut evidence_ids: Vec<String> = Vec::new();
+    for repeat in 1..=repeats {
+        let mut arms: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+        for arm in ["base", "candidate"] {
+            for (id, kind) in points {
+                let holds = arm == "candidate";
+                let record = evidence::run_recorded_on(
+                    &project,
+                    &evidence::CommandSpec::Shell(
+                        if holds { "true" } else { "false" }.to_string(),
+                    ),
+                    &point_label(kind, id),
+                    "",
+                    Some(60.0),
+                    &[],
+                    false,
+                    None,
+                    &[],
+                    None,
+                    &binding.declared(arm, id),
+                )
+                .unwrap();
+                evidence_ids.push(record.id.clone());
+                arms.entry(arm).or_default().push(json!({
+                    "fold": binding.fold,
+                    "id": id,
+                    "kind": kind,
+                    "holds": holds,
+                    "seconds": 0.01,
+                    "evidence": record.id,
+                    "tail": "",
+                }));
+            }
+        }
+        let quality = points.len() as f64;
+        pairs.push(json!({
+            "repeat": repeat,
+            "base": arms.remove("base").unwrap_or_default(),
+            "candidate": arms.remove("candidate").unwrap_or_default(),
+            "base_quality": 0.0,
+            "candidate_quality": quality,
+            "delta": quality,
+            "base_seconds": 0.01,
+            "candidate_seconds": 0.01,
+            "extra_seconds": 0.0,
+        }));
+    }
+    home.set_more("HARNESS_ENGINEER", "");
+    evidence_ids.sort();
+    json!({
+        "schema": REPORT_SCHEMA,
+        "candidate": binding.candidate_id,
+        "parties": {"author": author, "verifier": verifier_id},
+        "base_sha": binding.base_sha,
+        "candidate_sha": binding.candidate_sha,
+        "diff_sha256": binding.diff_sha256,
+        "fold": binding.fold,
+        "repeats": repeats,
+        "min_gain": min_gain,
+        "quality": {"mean_delta": points.len() as f64, "min_gain": min_gain},
+        "rollback": {"restored": true, "problem": ""},
+        "pairs": pairs,
+        "coverage": {
+            "spec_sha256": "0".repeat(64),
+            "points": points
+                .iter()
+                .map(|(id, kind)| json!({"id": id, "kind": kind}))
+                .collect::<Vec<_>>(),
+        },
+        "verdict": {
+            "decision": "accept",
+            "reasons": [format!("mean quality gain {:.2} >= pre-declared min_gain {min_gain:.2}", points.len() as f64)],
+            "evidence": evidence_ids,
+        },
+    })
 }
 
 // --- tests ---------------------------------------------------------------------------------------
@@ -2170,6 +2742,7 @@ mod tests {
             evidence: vec!["E-1".to_string()],
             next_fold: "fold-a".to_string(),
             rotation_uses: 1,
+            coverage: vec![CoveredPoint { id: "c1".to_string(), kind: "check".to_string() }],
             path: "/tmp/r.json".to_string(),
             summary_path: "/tmp/s.json".to_string(),
         };
@@ -2193,7 +2766,8 @@ mod tests {
             about: "isolated home".to_string(),
         };
         let (holds, seconds, tail, _evidence) =
-            run_check(&check, &bin, tmp.path(), tmp.path(), "w1", None, tmp.path()).unwrap();
+            run_check(&check, &bin, tmp.path(), tmp.path(), "w1", None, tmp.path(), &Binding::default(), "base")
+                .unwrap();
         assert!(holds, "tail: {tail}");
         assert!(seconds >= 0.0);
         let bad = Check {
@@ -2202,7 +2776,8 @@ mod tests {
             about: "fails".to_string(),
         };
         let (holds, _s, _t, _e) =
-            run_check(&bad, &bin, tmp.path(), tmp.path(), "w2", None, tmp.path()).unwrap();
+            run_check(&bad, &bin, tmp.path(), tmp.path(), "w2", None, tmp.path(), &Binding::default(), "base")
+                .unwrap();
         assert!(!holds);
     }
 
@@ -2249,6 +2824,171 @@ mod tests {
             .expect("export_tree did not finish within two minutes");
         exported.unwrap();
         assert!(target.join("many/file-with-a-long-name-02499.txt").is_file());
+    }
+
+    /// A scratch verifier side: a repository to key the store on, a candidate binding, and the
+    /// report those records back. Returns (home, repo, binding, verifier id, report).
+    fn backed(prefix: &str) -> (Home, TempDir, Binding, String, Value) {
+        let mut home = Home::new(prefix);
+        let repo = TempDir::new(prefix).unwrap();
+        fs::create_dir_all(repo.path()).unwrap();
+        let binding = Binding {
+            candidate_id: "cand_1".to_string(),
+            base_sha: "b".repeat(40),
+            candidate_sha: "c".repeat(40),
+            diff_sha256: "d".repeat(64),
+            fold: "fold-a".to_string(),
+        };
+        let report = backed_report(
+            &mut home,
+            repo.path(),
+            "owl",
+            "gear",
+            &binding,
+            &[("c1", "check")],
+            2,
+            1.0,
+        );
+        let verifier = report["parties"]["verifier"].as_str().unwrap().to_string();
+        (home, repo, binding, verifier, report)
+    }
+
+    /// The happy path: the runs are there, intact, the verifier's own, about this candidate, and
+    /// the quality the report claims is what their exit codes add up to.
+    #[test]
+    fn backing_accepts_a_report_the_verifiers_own_runs_hold_up() {
+        let (_home, _repo, binding, verifier, report) = backed("rsi-rv-back-ok-");
+        let held = backing(&report, &binding, &verifier).unwrap();
+        assert_eq!(held.points, 1);
+        assert_eq!(held.repeats, 2);
+        assert_eq!(held.records, 4, "one run per point per arm per repeat");
+        assert_eq!(held.mean_delta, 1.0);
+    }
+
+    /// Changing a kept record breaks the store's seal chain, and the gate says which record.
+    #[test]
+    fn backing_refuses_a_record_that_changed_since_it_ran() {
+        let (home, _repo, binding, verifier, report) = backed("rsi-rv-back-seal-");
+        let id = report["pairs"][0]["candidate"][0]["evidence"].as_str().unwrap();
+        let directory = evidence::locate_in_home(&testutil::engineer_dir(&home.machine(), "owl"), id)
+            .expect("the verifier's store holds the record");
+        fs::write(directory.join("output.log"), "a different story\n").unwrap();
+        let error = backing(&report, &binding, &verifier)
+            .expect_err("an altered record must not back a verdict")
+            .message;
+        assert!(error.contains("not what was written when it ran"), "{error}");
+        assert!(error.contains(id), "{error}");
+    }
+
+    /// The report says the verifier ran it; the record says somebody else did.
+    #[test]
+    fn backing_refuses_runs_that_are_not_the_verifiers_own() {
+        let (_home, _repo, binding, _verifier, report) = backed("rsi-rv-back-who-");
+        let error = backing(&report, &binding, "sage")
+            .expect_err("a verifier with no home here must be refused")
+            .message;
+        assert!(error.contains("no engineer on this machine answers to \"sage\""), "{error}");
+    }
+
+    /// The outcome the report prints must be the outcome the run had.
+    #[test]
+    fn backing_refuses_an_outcome_the_run_did_not_have() {
+        let (_home, _repo, binding, verifier, report) = backed("rsi-rv-back-flip-");
+        let mut flipped = report.clone();
+        // The base arm really failed; claiming it held would shrink the gain, so claim instead
+        // that the candidate arm failed while keeping the gain the report prints.
+        flipped["pairs"][0]["base"][0]["holds"] = json!(true);
+        let error = backing(&flipped, &binding, &verifier)
+            .expect_err("a point that did not hold may not be reported as holding")
+            .message;
+        assert!(error.contains("the report says it holds, but"), "{error}");
+        assert!(error.contains("exited 1"), "{error}");
+    }
+
+    /// A record kept for another point of the same fold does not back this one.
+    #[test]
+    fn backing_refuses_a_record_kept_for_another_point() {
+        let (mut home, repo, binding, verifier, report) = backed("rsi-rv-back-point-");
+        let other = backed_report(
+            &mut home,
+            repo.path(),
+            "owl",
+            "gear",
+            &binding,
+            &[("c9", "check")],
+            2,
+            1.0,
+        );
+        let mut swapped = report.clone();
+        let borrowed = other["pairs"][0]["candidate"][0]["evidence"].clone();
+        swapped["pairs"][0]["candidate"][0]["evidence"] = borrowed.clone();
+        swapped["verdict"]["evidence"] = json!([borrowed]);
+        let error = backing(&swapped, &binding, &verifier)
+            .expect_err("another point's run may not stand in for this one")
+            .message;
+        assert!(error.contains("rsi.point=c1 wanted"), "{error}");
+    }
+
+    /// One point of quality is one kept run: a point listed twice, or a record reused across
+    /// measurements, would buy quality the verifier never measured.
+    #[test]
+    fn backing_refuses_quality_counted_twice_from_one_run() {
+        let (_home, _repo, binding, verifier, report) = backed("rsi-rv-back-twice-");
+
+        // The same passing candidate point listed twice in one repeat.
+        let mut doubled = report.clone();
+        let point = doubled["pairs"][0]["candidate"][0].clone();
+        doubled["pairs"][0]["candidate"].as_array_mut().unwrap().push(point);
+        let error = backing(&doubled, &binding, &verifier)
+            .expect_err("a point counted twice must be refused")
+            .message;
+        assert!(error.contains("measures the same holdout point more than once"), "{error}");
+
+        // One repeat's record standing in for the other, so `min_repeats` is met on one run.
+        let mut reused = report.clone();
+        let once = reused["pairs"][0]["candidate"][0]["evidence"].clone();
+        reused["pairs"][1]["candidate"][0]["evidence"] = once.clone();
+        reused["verdict"]["evidence"] = json!([
+            reused["pairs"][0]["base"][0]["evidence"],
+            reused["pairs"][1]["base"][0]["evidence"],
+            once,
+        ]);
+        let error = backing(&reused, &binding, &verifier)
+            .expect_err("one run may not back two repeats")
+            .message;
+        assert!(error.contains("already backs another measurement"), "{error}");
+
+        // A point the fold does not name cannot add quality either.
+        let mut stray = report.clone();
+        let mut extra = report["pairs"][0]["candidate"][0].clone();
+        extra["id"] = json!("c-not-in-the-fold");
+        stray["pairs"][0]["candidate"].as_array_mut().unwrap().push(extra);
+        let error = backing(&stray, &binding, &verifier)
+            .expect_err("a point outside the fold must be refused")
+            .message;
+        assert!(error.contains("which the fold fold-a does not name"), "{error}");
+    }
+
+    /// The verdict's evidence list has to be the measurement's own runs.
+    #[test]
+    fn backing_refuses_a_verdict_citing_runs_the_measurement_does_not() {
+        let (_home, _repo, binding, verifier, report) = backed("rsi-rv-back-list-");
+        let mut padded = report.clone();
+        padded["verdict"]["evidence"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("E-20261224-zzzzzz"));
+        let error = backing(&padded, &binding, &verifier)
+            .expect_err("a padded evidence list must be refused")
+            .message;
+        assert!(error.contains("back no measurement"), "{error}");
+
+        let mut thinned = report.clone();
+        thinned["verdict"]["evidence"] = json!([]);
+        let error = backing(&thinned, &binding, &verifier)
+            .expect_err("an empty evidence list must be refused")
+            .message;
+        assert!(error.contains("leaves out"), "{error}");
     }
 
     #[test]

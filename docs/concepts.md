@@ -35,6 +35,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
+| `playbooks/*.md` | The engineer's own playbooks, one page each |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
 | `leases.json` | What tasks started and have not yet given back |
 | `journal/` | An append-only log of what happened |
@@ -628,7 +629,7 @@ turns it into a Definition-of-Done item that every later task in the project mus
 self-improvement loop: mistakes become checks, not reminders. `harness retro` reads the journal and shows
 where time went — which items the stop gate caught most, how often tasks stalled, what was waived.
 
-### Passing a lesson on
+### Passing on what you know
 
 A lesson stays with the engineer who learned it until the human says to pass it on:
 
@@ -649,9 +650,37 @@ harness lesson withdraw L-3          # take it back from everybody who got it
 - **Knowledge goes over, a layer does not.** What an engineer can take on still shows only in
   [what they closed](record.md#who-has-done-such-work-before).
 
-It reaches engineers on the same machine who do not work for another organization. Memories, playbooks and other
-machines are not covered: team knowledge goes into the [organization's repository](data-organization.md), and a check
-goes with the project. harness does not look for private details in the text, so read it before you say yes.
+**A memory** goes the same way, on the human's word:
+
+```sh
+harness memory share staging-reset --to bob --from M-12   # again, after you changed it: brings the copy up to date
+harness memory shared                                     # who holds it, and whether it is still what you know
+harness memory withdraw staging-reset
+```
+
+A memory is a fact, so it goes with where it is from instead of a run, and facts go out of date: `harness memory shared`
+says when you changed or forgot yours. It never replaces a memory of the receiver's, and one the receiver rewrites
+is theirs from then on. Memories about a person (`--type user`) are refused. Copies are not sent to OpenViking.
+
+**A playbook** is how you do a kind of work, on one page. harness ships its own; yours stand beside them:
+
+```sh
+harness playbook add money --file money.md --title "Moving money" --when "refunds, payouts"
+harness playbook                                                     # the ones that ship, yours, and what others gave you
+harness playbook share money --to bob --task T-20261224-refunds --from M-12
+harness playbook shared                                              # who holds it, and how often it was opened there
+harness playbook withdraw money
+```
+
+It goes with a closed task it was used on. harness does not check that the page was followed there. `harness playbook
+shared` counts how often it was opened, because a page nobody reads changes nothing. The receiver finds it in
+`harness playbook`, by the work it is for; the session brief does not print it. As with a memory, sharing again brings
+the copy up to date, and nothing of the receiver's is replaced. A page is at most 12,000 characters, and cannot take
+the name of one that ships.
+
+All three reach engineers on the same machine who do not work for another organization. Other machines are not
+covered: team knowledge goes into the [organization's repository](data-organization.md), and a check goes with
+the project. harness does not look for private details in the text, so read it before you say yes.
 
 ## Leases and reclamation
 

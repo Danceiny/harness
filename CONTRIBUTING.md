@@ -62,6 +62,9 @@ three together, wants an issue on every row that is not built, and checks that t
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.
+- If a release lands on `main` while your branch is open, merging it conflicts in both files. Take main's
+  `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
+  released entries back under `[Unreleased]`, where they are a second time.
 
 ## Adding an integration
 

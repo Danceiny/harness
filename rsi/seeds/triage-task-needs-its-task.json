@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "triage-task-needs-its-task",
+  "start_sha": "bf3587cd1ae9978904b6ea711a56781035f78c90",
+  "task": {
+    "title": "A message triaged as work is filed with no work behind it",
+    "description": "An incoming message can be triaged into a kind. Filing one as work that has to be done is filed successfully even when no task is named: the message leaves the untriaged list, a hint is printed, the command succeeds, and nothing anywhere holds the work it was about, so it is lost. Triaging a message as work should require the task it belongs to — named on the command, or created from the message — and refuse when there is none, leaving the message where it was. The other kinds carry no task and must still be accepted."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the repository under test is a scratch `git init` checkout adopted with `harness init`."
+  }
+}

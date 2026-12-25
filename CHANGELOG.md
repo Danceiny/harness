@@ -128,6 +128,12 @@ All notable changes to this project are recorded here. The format follows
 - **`harness comments scan --changed` reads only the comments a task added.** The scanner compares a whole comment with the
   code below, and `harness comments apply` no longer cuts a comment in half or deletes lines inside strings. About one
   finding in eight is still wrong, so it is off as a check until you put it in.
+- **The everyday forks of the work have a question, asked from your layer.** `harness judge` asks whether it is worth it,
+  what it may cost and who decides; on the way it asks which option, how to test it, and whether to go on. Under each
+  question stand the few facts on record, with their source. `harness judge take` keeps the answer beside the task: an
+  agent's is a proposal, the human's stands, and where they differ the next work like it is told. `--stop-at` on a budget
+  makes the session brief say, once, that it is time to think again. No score, and nothing waits for an answer
+  (→ [basics](docs/fundamentals.md#judgement)).
 
 ### Fixed
 

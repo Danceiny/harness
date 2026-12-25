@@ -663,6 +663,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         body.push(format!("Waiting: {approvals}."));
     }
     let mut tail = Vec::new();
+    let budget = task.as_ref().and_then(crate::judge::calls::brief_line);
+    tail.extend(budget.as_ref().map(|line| line.text.clone()));
     let moment_now = moment;
     let mut others: Vec<Task> = tasks::all_tasks()?
         .into_iter()
@@ -780,6 +782,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
     }
     upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
     bet.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::bets::Line::shown);
+    budget.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::judge::calls::Line::shown);
     if lines.join("\n").chars().count() + 1 + closing.chars().count() <= limit {
         lines.push(closing);
     }
@@ -932,6 +935,8 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
     }
 
     // Optional lines, in priority order: what changed since the task began, then reminders.
+    let budget = open_task.and_then(crate::judge::calls::brief_line);
+    optional.extend(budget.as_ref().map(|line| line.text.clone()));
     let moment_now = moment;
     let mut others: Vec<Task> = tasks::all_tasks()?
         .into_iter()
@@ -1074,6 +1079,7 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
     }
     upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
     bet.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::bets::Line::shown);
+    budget.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::judge::calls::Line::shown);
     if resumed {
         lines.insert(
             1,

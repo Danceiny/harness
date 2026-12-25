@@ -3029,6 +3029,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![opt("layer", "see it from here instead: P5 to P10"), task_opt()],
             vec![text_opt("fork", "worth, budget, who, option, test or turn (default: the first three)")],
         );
+        entry(
+            &mut all,
+            "judge take",
+            "Keep an answer beside the task: an agent's as a proposal, the human's as the one that stands. Never edited.",
+            false,
+            vec![
+                opt("why", "the fact it rests on"),
+                opt("from", "the human's message it was said in: M-…").with_value_name("ID"),
+                opt("stop_at", "for a budget: when to think again, e.g. 2d, or a date").with_value_name("WHEN"),
+                task_opt(),
+            ],
+            vec![text("fork", "worth, budget, who, option, test or turn"), text("what", "what is done")],
+        );
         entry(&mut all, "bet", "What was chosen, what was expected of it, and what came of it.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3536,7 +3549,7 @@ Work
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
   ask          what the task needs from someone else: add · send · answer · list · board
-  judge        what to ask yourself at a fork, seen from your layer: worth · budget · who · option · test · turn
+  judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
   bet          what was chosen and expected, and what came of it: add · settle · list
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve

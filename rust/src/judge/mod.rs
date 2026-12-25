@@ -2,10 +2,14 @@
 //!
 //! A call is made at a fork on the way: is it worth doing, what may it cost, which option, how to test it, who
 //! decides, go on or turn. At each fork every layer has its own question. This page picks the one or two that fit
-//! the work in hand and stops there: it gives no verdict, and it derives no layer.
+//! the work in hand, with the few facts harness has on it ([`facts`]), and stops there: it gives no verdict, and it
+//! derives no layer. An answer can be kept beside the task ([`calls`]).
 //!
 //! One file per layer holds the cases (`data/judgement/p5.toml` … `p10.toml`), so that each can be read, and
 //! written, by somebody who thinks from there.
+pub mod calls;
+mod facts;
+
 use std::sync::OnceLock;
 
 use serde::Deserialize;
@@ -31,6 +35,8 @@ pub const START: [&str; 3] = ["worth", "budget", "who"];
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
+    /// Names the case in the tests and in a review of the texts; the page does not show it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub id: String,
     pub fork: String,
     /// Words of the work that call for this case, English and Chinese. Empty: it fits any work.
@@ -100,14 +106,27 @@ fn about(task: Option<&Task>) -> String {
     task.map(|task| format!("{} {}", task.title, task.goal)).unwrap_or_default()
 }
 
+/// What a fork is about, or which ones there are.
+fn fork(name: &str) -> Result<&'static str> {
+    match FORKS.iter().find(|(known, _)| *known == name) {
+        Some((_, what)) => Ok(what),
+        None => bail!("no fork `{}`: {}", crate::util::one_line(name, 40), FORKS.map(|(known, what)| format!("{known} ({what})")).join(" · ")),
+    }
+}
+
+/// Calls of one fork on the page; the ones before them are counted.
+const CALLS: usize = 4;
+
 /// The page: the forks asked for, or those met before the work starts, from one layer.
-pub fn page(task: Option<&Task>, fork: &str, layer: &str) -> Result<String> {
-    if !fork.is_empty() && !FORKS.iter().any(|(known, _)| *known == fork) {
-        bail!("no fork `{fork}`: {}", FORKS.map(|(known, what)| format!("{known} ({what})")).join(" · "));
+pub fn page(task: Option<&Task>, asked: &str, layer: &str) -> Result<String> {
+    if !asked.is_empty() {
+        fork(asked)?;
     }
     let given = tasks::normalize_layer(layer)?;
     let height = if given.is_empty() { task.map(|task| task.layer.clone()).filter(|layer| !layer.is_empty()).unwrap_or_else(|| "task".to_string()) } else { given };
-    let forks: Vec<&str> = if fork.is_empty() { START.to_vec() } else { vec![fork] };
+    let forks: Vec<&str> = if asked.is_empty() { START.to_vec() } else { vec![asked] };
+    let known = facts::Known::new(task, &height);
+    let taken = task.map(|task| calls::of(&task.id)).unwrap_or_default();
     let mut lines = vec![match task {
         Some(task) => format!("# {} — seen from {}", crate::util::one_line(&task.title, 120), layer_code(&height)),
         None => format!("# Seen from {}", layer_code(&height)),
@@ -115,17 +134,44 @@ pub fn page(task: Option<&Task>, fork: &str, layer: &str) -> Result<String> {
     lines.push("Answer each in a line, with the fact it rests on, and say what you would do. The human changes what they see otherwise.".to_string());
     for name in forks {
         let Some(case) = pick(&height, name, &about(task)) else { continue };
-        let title = FORKS.iter().find(|(known, _)| *known == name).map_or("", |(_, what)| what);
-        lines.push(format!("\n## {title}\n{}\n- Look: {}\n- Good: {}", case.ask, case.look, case.good));
+        lines.push(format!("\n## {}\n{}", fork(name)?, case.ask));
+        lines.extend(known.at(name).into_iter().map(|fact| format!("- Known: {fact}")));
+        let here: Vec<&calls::Call> = taken.iter().filter(|call| call.fork == name).collect();
+        let before = here.len().saturating_sub(CALLS);
+        lines.extend(here[before..].iter().map(|call| format!("- Taken: {}", call.line())));
+        if before > 0 {
+            lines.push(format!("- and {before} call(s) before these"));
+        }
+        lines.extend(known.chosen(name).map(|line| format!("- Before: {line}")));
+        lines.push(format!("- Look: {}\n- Good: {}", case.look, case.good));
         if !case.up.is_empty() {
             lines.push(format!("- Not yours to decide: {}", case.up));
         }
     }
     let later: Vec<&str> = FORKS.iter().map(|(name, _)| *name).filter(|name| !START.contains(name)).collect();
-    if fork.is_empty() {
-        lines.push(format!("\nOn the way: `harness judge {}`. From another height: `--layer P8`.", later.join("`, `harness judge ")));
+    if asked.is_empty() {
+        lines.push(format!("\nOn the way: `harness judge {}`. From another height: `--layer {}`.", later.join("`, `harness judge "), if height == "cross_org" { "P5" } else { "P8" }));
+    }
+    if task.is_some() {
+        let one = if asked.is_empty() { "<fork>" } else { asked };
+        lines.push(format!("{}An answer worth keeping: `harness judge take {one} \"<what is done>\" --why \"<the fact it rests on>\"`.", if asked.is_empty() { "" } else { "\n" }));
     }
     Ok(lines.join("\n"))
+}
+
+/// One line when work is begun, from P6 up. Below that only when work like it was changed by the human, or failed,
+/// and nothing said so already (`told`).
+pub fn start_line(task: &Task, told: bool) -> Option<String> {
+    let high = layer_rank(&task.layer) >= layer_rank("module");
+    if told && !high {
+        return None;
+    }
+    // Another task may be the one in hand.
+    let here = if task.state == "active" { String::new() } else { format!(" -t {}", task.id) };
+    match facts::Known::new(Some(task), &task.layer).lesson() {
+        Some(lesson) => Some(format!("Before you start, {lesson}: `harness judge{here}`")),
+        None => high.then(|| format!("Before you start: `harness judge{here}` has what {} asks about its worth, its cost and who decides", layer_code(&task.layer))),
+    }
 }
 
 #[cfg(test)]

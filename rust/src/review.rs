@@ -23,7 +23,7 @@ const READ: usize = 300;
 /// A file larger than this is not read to count tests in, in bytes.
 const LARGE: u64 = 2_000_000;
 /// How far back a file's history is counted, in days before the change began, and in commits.
-const DAYS: i64 = 90;
+pub(crate) const DAYS: i64 = 90;
 const HISTORY: &str = "--max-count=3000";
 
 /// git, reading only: no program of the repository's configuration, nothing fetched.
@@ -150,7 +150,7 @@ fn is_pipeline(path: &str) -> bool {
 // --- what is known of these files --------------------------------------------------------------------------
 
 /// Repaired often enough, among its other changes, to ask why.
-fn mended(commits: usize, fixes: usize) -> bool {
+pub(crate) fn mended(commits: usize, fixes: usize) -> bool {
     fixes >= 3 && fixes * 4 >= commits
 }
 

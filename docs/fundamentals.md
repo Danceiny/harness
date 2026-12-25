@@ -312,13 +312,81 @@ say that a date is at risk.
 ## Judgement
 
 ```sh
+harness judge                        # before you start: is it worth it, what may it cost, who decides
+harness judge test                   # one fork on the way
+harness judge option --layer P8      # the same work from another height
+```
+
+Most of an engineer's judgement is not one big decision. It is the everyday forks of the work:
+
+| Fork | What it is about |
+|---|---|
+| `worth` | Is it worth doing, and from which height? |
+| `budget` | What may it cost, in time, money and people's attention? |
+| `who` | Who decides, and who has to know? |
+| `option` | Which way, and what carries that choice? |
+| `test` | Where is it likely to be wrong, and what would show it? |
+| `turn` | Go on, take another way, or stop? |
+
+At each fork `harness judge` prints one question, the one that fits the title and goal of the work, with where to look and
+what a good answer looks like. It gives no verdict and no score, and nothing refuses to go on without an answer.
+
+**The layer changes the question, not the size of the work.** Take an import that failed twice this month because of one
+bad row. Seen from P5, the question is which row broke it, and which test fails without the fix. Seen from P7, it is why one
+bad row can stop a whole night's work, and who notices before the customer does. The change may be the same ten lines; what
+is looked at, and what comes after them, is not. The page uses the task's layer (`harness task edit --layer`), and
+harness never suggests one.
+
+**What is already known** stands under the question as `Known:`, at most three lines, each with its source: the words it
+was asked for in, how work like it ended and how long it took, whose files it touches, who has not answered yet, a decision
+on record, files that were repaired often, runs that failed in a row. Where there is nothing, nothing is said. Work is taken
+for alike by the words of its title, so some is missed and some may be beside the point. Git gets half a second for the
+whole page, and what it could not tell in that time is left out.
+
+### Taking a call
+
+```sh
+harness judge take option "One queue for all customers" --why "the largest one sends 40 a minute"
+harness judge take option "One queue per customer" --why "two contracts promise it" --from M-4
+```
+
+A call is what is done and the fact it rests on, kept beside the task. From an agent it is a proposal. With `--from` and the
+human's own message, or in the human's own terminal, it is the human's, and that one stands whatever an agent proposes later.
+Nothing is edited: when the human chose something else, both stay, and `harness judge` on the next work like it shows what
+was proposed, what the human chose, and why. This difference is what teaches the next proposal. The message is quoted, so
+anybody can see whether it says that.
+
+`harness task new` names `harness judge` in one line from P6 up. A smaller task gets that line only when the human changed a
+call on work like it, or such work was called off or had to be repaired. A call is no item of the Definition of Done, and
+one on `option` does not meet `decided`.
+
+### A budget that speaks
+
+```sh
+harness judge take budget "Two days" --why "ten people use the export" --stop-at 2d
+harness judge turn
+```
+
+`--stop-at` is the point at which to think again. When it is past and the task is still open, the session brief says so in
+one line, once. `harness judge turn` then shows what the budget was taken for, next to what has happened since. Going on is a
+fine answer, but it takes a new call with its reason, and the old one stays in sight. If the human set the budget, only their
+new word moves it.
+
+It is not one of the other limits. The task's date (`--due`) is what others count on, and sets the
+[mode of the clock](concepts.md#the-clock). The [reward indicators](economics.md#landed-evaluation) look at a task's time and decision
+messages from outside. A [round budget](economics.md#round-budgets-reserve-settle-reconcile-a3-accounting) caps tokens and
+refuses the next call. This one is what you thought the problem was worth, and it refuses nothing.
+
+### Bets, the last step
+
+```sh
 harness bet add "Keep the queue in Postgres" --over "Kafka" --expect "the lag stays under a second" --in 30d
 harness bet list
 harness bet settle B-1 --missed --saw "4 s at the month's end"
 ```
 
-Whether something should be done, and which way, is not a check that passes. What harness can do is hold the choice against
-what came of it. Before you know, you write down what you chose, what lost, what you expect to see and when to look. On that
+For the few choices that are hard to take back, a call is not enough: whether it was right is not a check that passes. What
+harness can do is hold the choice against what came of it. Before you know, you write down what you chose, what lost, what you expect to see and when to look. On that
 day the session brief says so in one line, and the outcome is put beside the expectation. Choosing not to do something is a
 choice too.
 

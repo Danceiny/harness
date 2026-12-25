@@ -1993,7 +1993,15 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
             item.id,
             item.status,
             item.text,
-            if item.check.is_empty() {
+            if !item.signer.is_empty() {
+                match &item.signed {
+                    Some(sign) => format!(
+                        " — signed off by {} ({} on {}, at {})",
+                        sign.signer, sign.by, sign.channel, sign.at
+                    ),
+                    None => format!(" — {} signs it off", item.signer),
+                }
+            } else if item.check.is_empty() {
                 " — attested by hand".to_string()
             } else {
                 format!(" — check: `{}`", item.check)
@@ -2019,12 +2027,18 @@ pub fn cmd_dod_add(args: &Args) -> Result<i32> {
         args.opt("check"),
         &args.list("when"),
         &args.list("on"),
+        args.opt("signer"),
     )?;
     say(&format!(
         "{} {}{}",
         item.id,
         item.text,
-        if !item.on.is_empty() {
+        if !item.signer.is_empty() {
+            format!(
+                " — {} signs it off: only they can attest it, from their own terminal or a chat bridge they listed under [auth] channels",
+                item.signer
+            )
+        } else if !item.on.is_empty() {
             format!(
                 " — on {}: attest it with a passing run that recorded those values, `harness dod attest {} --evidence E-…`",
                 tasks::wanted_text(&item.on),
@@ -2218,6 +2232,9 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
         say("Recorded: what verifies this work was looked at, as it stands now.");
         return Ok(EXIT_OK);
     }
+    // An item somebody signs off is theirs, and that is the answer the caller needs: asked for
+    // evidence first, an agent is told to cite a run when what it has to do is ask a person.
+    tasks::only_the_signer(&task, &id)?;
     // The human's word is evidence. So is a file another session read under a review digest: a
     // review of one's own work is one's own word again. Anything else an agent writes has to point
     // at something that can be checked.
@@ -4670,6 +4687,69 @@ mod tests {
         assert!(read().is_err(), "the session that did the work opened and read it itself");
         home.set_more("HARNESS_SESSION", "reviewer");
         assert_ok(&read());
+    }
+
+    /// On the command line, an item that names a signer must say whom to ask — before it says
+    /// anything about evidence. Asked for a run first, an agent goes looking for one to cite when
+    /// what it has to do is ask a person (#234).
+    #[test]
+    fn test_an_item_with_a_signer_tells_the_agent_whom_to_ask_not_what_to_cite() {
+        let mut home = Home::new("work-dod-signer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[], "Raise the rate limit");
+        let (added, cell) = run_in(&root, || {
+            cmd_dod_add(&args(
+                "dod add",
+                &[("signer", word("Li, the SRE owner"))],
+                &["Report reviewed by the SRE owner"],
+            ))
+        });
+        assert_ok(&added);
+        assert!(out_of(&cell).contains("Li, the SRE owner signs it off"), "{}", out_of(&cell));
+
+        home.set_more("HARNESS_DELEGATED", "1");
+        let refused = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("SRE owner Li reviewed it in a meeting"))],
+                &["D1"],
+            ))
+        })
+        .0
+        .expect_err("an agent cannot sign in the owner's place");
+        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
+        assert!(
+            refused.message.contains("Li, the SRE owner") && refused.message.contains("Ask Li, the SRE owner to run"),
+            "it says whom to ask, not what to cite: {}",
+            refused.message
+        );
+        assert!(
+            !refused.message.contains("harness prove"),
+            "citing a run is not the answer here: {}",
+            refused.message
+        );
+        assert_eq!(tasks::load(&task).unwrap().dod[0].status, "open");
+
+        // The human, on the channel they registered, signs it: the item closes and says who did.
+        home.set_more("HARNESS_DELEGATED", "");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (signed, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("read the report and the dashboard"))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&signed);
+        let item = tasks::load(&task).unwrap().dod[0].clone();
+        assert_eq!(item.status, "attested");
+        let sign = item.signed.as_ref().expect("a sign-off was recorded");
+        assert_eq!((sign.signer.as_str(), sign.channel.as_str()), ("Li, the SRE owner", "channel:test"));
+        assert_eq!(sign.by, tasks::UNVERIFIED, "a bridge carries no name of its own");
+        let (_listed, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
+        assert!(out_of(&cell).contains("signed off by Li, the SRE owner"), "{}", out_of(&cell));
     }
 
     #[test]

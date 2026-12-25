@@ -130,6 +130,9 @@ pub struct Evidence {
     /// version — by name (#236). Absent in a run that named none, so older records read as before.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub under_test: BTreeMap<String, UnderTest>,
+    /// A run on a verifiable environment (H8): the spec, the fingerprint, the validation, the windows.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub testbed: Option<crate::testbed::Record>,
     /// The record has a line of digests in the store's chain ([`crate::seal`]); absent in a record made
     /// before there were any.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -298,6 +301,7 @@ impl Default for Evidence {
             layerfs: None,
             artifacts_not_kept: Vec::new(),
             under_test: BTreeMap::new(),
+            testbed: None,
             sealed: false,
             path: None,
             tail: None,
@@ -402,6 +406,30 @@ pub fn run_recorded_on(
     about: Option<&Value>,
     under_test: &BTreeMap<String, UnderTest>,
 ) -> Result<Evidence> {
+    run_recorded_testbed(
+        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, about, under_test,
+        &mut |_| None,
+    )
+}
+
+/// [`run_recorded_on`] for a run on a verifiable environment (H8): once the command has ended, and
+/// before the record is written and sealed, `after` is given the exit code and returns what the run
+/// adds — the facts read again, the windows observed — so that it is sealed with the rest.
+#[allow(clippy::too_many_arguments)]
+pub fn run_recorded_testbed(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+    extra_env: &[(String, String)],
+    about: Option<&Value>,
+    under_test: &BTreeMap<String, UnderTest>,
+    after: &mut dyn FnMut(i32) -> Option<crate::testbed::Record>,
+) -> Result<Evidence> {
     let started = util::now();
     let evidence_id = util::new_id("E")?;
     let directory = day_dir(project, started).join(&evidence_id);
@@ -464,6 +492,7 @@ pub fn run_recorded_on(
         layerfs: about.cloned(),
         artifacts_not_kept: Vec::new(),
         under_test: under_test.clone(),
+        testbed: after(exit_code),
         sealed: true,
         path: None,
         tail: None,

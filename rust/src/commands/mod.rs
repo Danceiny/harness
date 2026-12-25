@@ -13,6 +13,7 @@ pub mod memory;
 pub mod poteto;
 pub mod route;
 pub mod secret;
+pub mod testbed;
 pub(crate) mod resource;
 pub mod work;
 pub mod worker;
@@ -31,6 +32,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| work::dispatch(name, args))
         .or_else(|| worker::dispatch(name, args))
         .or_else(|| secret::dispatch(name, args))
+        .or_else(|| testbed::dispatch(name, args))
         .or_else(|| gates::dispatch(name, args))
         .or_else(|| evolve::dispatch(name, args))
         .or_else(|| route::dispatch(name, args))

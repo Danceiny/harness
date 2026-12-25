@@ -766,6 +766,14 @@ pub struct ProjectItem {
     /// For each key of `on`, the command that prints what the run is about now.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub read: BTreeMap<String, String>,
+    /// What the run's environment must satisfy, beyond `on` (H8): constraints per fact key, as
+    /// [`crate::testbed::spec::Spec::parse`] reads them.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub env: Map<String, Value>,
+    /// The provider that identifies the environment for the keys `read` does not cover, by the name
+    /// of its manifest.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -779,6 +787,8 @@ impl Default for ProjectItem {
             when: Vec::new(),
             on: BTreeMap::new(),
             read: BTreeMap::new(),
+            env: Map::new(),
+            provider: String::new(),
             rest: Map::new(),
         }
     }

@@ -2325,6 +2325,61 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text("task", "")],
         );
+        entry(&mut all, "testbed", "Verifiable environments: providers, what they read, the task's claims and effects.", true, vec![], vec![]);
+        entry(&mut all, "testbed list", "The providers this project and this engineer can use.", false, vec![], vec![]);
+        entry(&mut all, "testbed discover", "The instances a provider offers.", false, vec![], vec![text("provider", "")]);
+        entry(
+            &mut all,
+            "testbed identify",
+            "What a provider reads of an instance, with versions.",
+            false,
+            vec![
+                opt("instance", "").with_value_name("NAME"),
+                append("key", "KEY", "a fact to read, such as code.search (repeatable; none reads every fact)"),
+            ],
+            vec![text("provider", "")],
+        );
+        entry(
+            &mut all,
+            "testbed conform",
+            "Run the conformance kit against a provider: the level it reaches (L0 to L4).",
+            false,
+            vec![],
+            vec![text("provider", "")],
+        );
+        entry(&mut all, "testbed ledger", "What the task holds claimed and has not undone.", false, vec![task_opt()], vec![]);
+        entry(
+            &mut all,
+            "testbed claim",
+            "Claim a single-use resource in its own system, for the task (asks first).",
+            false,
+            vec![append("key", "KEY", "a spec key this claim satisfies (repeatable)"), task_opt()],
+            vec![text("provider", ""), text("resource", "")],
+        );
+        entry(
+            &mut all,
+            "testbed unclaim",
+            "Give a claimed resource back.",
+            false,
+            vec![task_opt()],
+            vec![text("provider", ""), text("resource", "")],
+        );
+        entry(
+            &mut all,
+            "testbed act",
+            "Drive a business scenario through a provider (asks first); its effects hold the task until undone.",
+            false,
+            vec![append("param", "KEY=VALUE", "what the provider is given (repeatable)"), task_opt()],
+            vec![text("provider", "")],
+        );
+        entry(
+            &mut all,
+            "testbed compensate",
+            "Undo one effect through its provider (asks first).",
+            false,
+            vec![task_opt()],
+            vec![text("provider", ""), text("effect", "")],
+        );
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,

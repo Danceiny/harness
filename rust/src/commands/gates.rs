@@ -1597,6 +1597,41 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     for (key, got) in &meta.under_test {
         say(&format!("on: {}", got.describe(key)));
     }
+    if let Some(record) = &meta.testbed {
+        say(&format!("environment: {}", record.spec));
+        if !record.provider.is_empty() {
+            let instance = if record.instance.is_empty() { String::new() } else { format!(", instance {}", record.instance) };
+            say(&format!("provider: {}{instance}", record.provider));
+        }
+        for (key, value) in &record.cell {
+            say(&format!("cell: {key}={value}"));
+        }
+        for (key, fact) in &record.fingerprint {
+            if !fact.version.is_empty() {
+                say(&format!("version: {key} at {}", fact.version));
+            }
+        }
+        if let Some(validation) = &record.validation {
+            if validation.holds() {
+                say("validated: nothing it read changed during the run");
+            }
+            for drift in &validation.drifted {
+                say(&format!("changed during the run: {} {} → {}", drift.key, drift.before, drift.after));
+            }
+            if !validation.unversioned.is_empty() {
+                say(&format!("no version, compared by value: {}", validation.unversioned.join(", ")));
+            }
+        }
+        for window in &record.windows {
+            let verdict = if window.satisfied { "seen" } else if window.timed_out { "not yet" } else { "failed" };
+            say(&format!(
+                "window: {} within {}s — {verdict}, {} samples",
+                window.until,
+                window.within_s,
+                window.samples.len()
+            ));
+        }
+    }
     if !meta.artifacts.is_empty() {
         say(&format!("artifacts: {}", meta.artifacts.join(", ")));
     }
@@ -1698,7 +1733,7 @@ fn asks_at_the_keyboard() -> bool {
 }
 
 /// One requirement of an operation. `None`: the human said yes, go on; else the exit code to stop with.
-fn ask_for_operation(
+pub(crate) fn ask_for_operation(
     project: &Project,
     scenario: &str,
     scope: &str,

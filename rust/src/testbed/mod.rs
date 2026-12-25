@@ -11,6 +11,7 @@
 pub mod ledger;
 pub mod protocol;
 pub mod provider;
+pub mod run;
 pub mod spec;
 pub mod validate;
 
@@ -68,4 +69,45 @@ pub type Fingerprint = BTreeMap<String, Fact>;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TaskBinding {
     pub heads: BTreeMap<String, String>,
+}
+
+/// What a run on a verifiable environment adds to its evidence, sealed with the rest of the record.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Record {
+    /// The spec the run was checked against, as [`spec::Spec::describe`] gives it.
+    pub spec: String,
+    /// The provider that identified the instance, if any beyond the local commands.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub instance: String,
+    /// The matrix cell this run is, `key → value`, when the spec expanded into more than one.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub cell: BTreeMap<String, String>,
+    /// Every fact read before the run.
+    pub fingerprint: Fingerprint,
+    /// The same facts read again after the run, compared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub validation: Option<validate::Validation>,
+    /// The observation windows, each with its samples.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub windows: Vec<validate::Window>,
+}
+
+/// The facts as the record of a run before H8 kept them, so `--on` items and claims keep reading
+/// them: a fact read by anyone is `read`, a declared one `declared`.
+pub fn under_test_of(fingerprint: &Fingerprint) -> BTreeMap<String, crate::evidence::UnderTest> {
+    fingerprint
+        .iter()
+        .map(|(key, fact)| {
+            let read = if fact.read.is_empty() { format!("provider {}", fact.provider) } else { fact.read.clone() };
+            let value = if fact.is_read() {
+                crate::evidence::UnderTest { value: fact.value.clone(), source: "read".to_string(), read }
+            } else {
+                crate::evidence::UnderTest::declared(&fact.value)
+            };
+            (key.clone(), value)
+        })
+        .collect()
 }

@@ -628,7 +628,7 @@ turns it into a Definition-of-Done item that every later task in the project mus
 self-improvement loop: mistakes become checks, not reminders. `harness retro` reads the journal and shows
 where time went — which items the stop gate caught most, how often tasks stalled, what was waived.
 
-### Passing a lesson on
+### Passing on what you know
 
 A lesson stays with the engineer who learned it until the human says to pass it on:
 
@@ -649,9 +649,21 @@ harness lesson withdraw L-3          # take it back from everybody who got it
 - **Knowledge goes over, a layer does not.** What an engineer can take on still shows only in
   [what they closed](record.md#who-has-done-such-work-before).
 
-It reaches engineers on the same machine who do not work for another organization. Memories, playbooks and other
-machines are not covered: team knowledge goes into the [organization's repository](data-organization.md), and a check
-goes with the project. harness does not look for private details in the text, so read it before you say yes.
+**A memory** goes the same way, on the human's word:
+
+```sh
+harness memory share staging-reset --to bob --from M-12   # again, after you changed it: brings the copy up to date
+harness memory shared                                     # who holds it, and whether it is still what you know
+harness memory withdraw staging-reset
+```
+
+A memory is a fact, so it goes with where it is from instead of a run, and facts go out of date: `harness memory shared`
+says when you changed or forgot yours. It never replaces a memory of the receiver's, and one the receiver rewrites
+is theirs from then on. Memories about a person (`--type user`) are refused. Copies are not sent to OpenViking.
+
+Both reach engineers on the same machine who do not work for another organization. Playbooks and other machines are
+not covered: team knowledge goes into the [organization's repository](data-organization.md), and a check goes with
+the project. harness does not look for private details in the text, so read it before you say yes.
 
 ## Leases and reclamation
 

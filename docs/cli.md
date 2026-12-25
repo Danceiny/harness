@@ -175,11 +175,14 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory list` | List memories |
 | `harness memory show` | Show one |
 | `harness memory rm` | Forget one that turned out wrong |
+| `harness memory share` | Pass a memory on to other engineers on this machine (`--to`), or bring their copies up to date; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
+| `harness memory shared` | Who holds the memories you passed on, and whether they are still what you know |
+| `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
-| `harness lesson share` | Pass a lesson on to other engineers on this machine: `--to`, and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing a lesson on](concepts.md#passing-a-lesson-on) |
+| `harness lesson share` | Pass a lesson on to other engineers on this machine: `--to`, and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing on what you know](concepts.md#passing-on-what-you-know) |
 | `harness lesson shared` | Who holds the lessons you passed on, and whether the mistake came back there |
 | `harness lesson withdraw` | Take a lesson you passed on back from everybody who got it |
 | `harness lesson rm` | Remove a lesson |

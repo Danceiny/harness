@@ -171,11 +171,14 @@ harness [-C <dir>] <command> [<args>]
 | `harness memory list` | 列出记忆 |
 | `harness memory show` | 显示一条 |
 | `harness memory rm` | 忘掉一条后来发现错误的记忆 |
+| `harness memory share` | 把记忆传给本机其他工程师（`--to`），或更新他们那份；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
+| `harness memory shared` | 你传出的记忆在谁手里，和你现在知道的是否一致 |
+| `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
-| `harness lesson share` | 把教训传给本机其他工程师：`--to` 写给谁，`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把教训传给别人](concepts.zh-CN.md#把教训传给别人) |
+| `harness lesson share` | 把教训传给本机其他工程师：`--to` 写给谁，`--run` 写证明它有效的运行；由*人*决定（Agent 要加 `--from M-n`） → [把知道的传给别人](concepts.zh-CN.md#把知道的传给别人) |
 | `harness lesson shared` | 你传出的教训在谁手里，那边有没有再犯 |
 | `harness lesson withdraw` | 把传出的教训从所有接收方收回 |
 | `harness lesson rm` | 移除教训 |

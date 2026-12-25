@@ -134,7 +134,10 @@ memory add	--everywhere --from --name --type
 memory list	--all --type -a
 memory rm	
 memory search	--limit
+memory share	--from --to
+memory shared	
 memory show	
+memory withdraw	
 playbook	
 prove	--artifact --label --on --on-read --task --timeout -t
 queue	

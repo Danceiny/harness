@@ -128,6 +128,9 @@ pub fn cmd_memory_show(args: &Args) -> Result<i32> {
             format!(" — from {}", meta.source)
         }
     ));
+    if let Some((engineer, name)) = meta.from.split_once('/') {
+        say(&format!("Passed on by {engineer}, who calls it {name}. A message it names is theirs."));
+    }
     say("");
     say(&meta.text);
     Ok(EXIT_OK)
@@ -136,6 +139,26 @@ pub fn cmd_memory_show(args: &Args) -> Result<i32> {
 pub fn cmd_memory_rm(args: &Args) -> Result<i32> {
     memory::forget(&args.first(""))?;
     say(&format!("Forgot {}.", args.first("")));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_memory_share(args: &Args) -> Result<i32> {
+    let by = super::work::human_word(args)?;
+    for line in crate::share::share_memory(&args.first(""), args.opt("to"), &by)? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_memory_shared(_args: &Args) -> Result<i32> {
+    say(&crate::share::memories_page()?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_memory_withdraw(args: &Args) -> Result<i32> {
+    for line in crate::share::withdraw_memory(&args.first(""))? {
+        say(&line);
+    }
     Ok(EXIT_OK)
 }
 
@@ -190,6 +213,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "memory list" => cmd_memory_list,
         "memory show" => cmd_memory_show,
         "memory rm" => cmd_memory_rm,
+        "memory share" => cmd_memory_share,
+        "memory shared" => cmd_memory_shared,
+        "memory withdraw" => cmd_memory_withdraw,
         "memory search" => cmd_memory_search,
         _ => return None,
     };

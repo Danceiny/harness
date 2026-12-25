@@ -1735,6 +1735,33 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "memory share",
+            "Pass a memory on to other engineers on this machine, or bring their copies up to date; the human's to say.",
+            false,
+            vec![
+                required("to", "an engineer, several with commas, or `all`").with_value_name("ENGINEER"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
+            "memory shared",
+            "The memories you passed on: who holds them, and whether they are still what you know.",
+            false,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "memory withdraw",
+            "Take a memory you passed on back from everybody who got it.",
+            false,
+            vec![],
+            vec![text("name", "")],
+        );
+        entry(
+            &mut all,
             "memory search",
             "Search memory (and OpenViking, when configured).",
             false,

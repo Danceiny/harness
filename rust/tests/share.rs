@@ -1,4 +1,4 @@
-//! One engineer's lesson, passed on to another through the real binary: refused until the human's message
+//! One engineer's lesson and memory, passed on to another through the real binary: refused until the human's message
 //! is there, then in the other one's brief, then taken back.
 use std::io::Write;
 use std::path::PathBuf;
@@ -44,7 +44,7 @@ impl Drop for World {
 }
 
 #[test]
-fn a_lesson_reaches_another_engineer_only_on_the_humans_word_and_can_be_taken_back() {
+fn what_one_engineer_knows_reaches_another_only_on_the_humans_word_and_can_be_taken_back() {
     let world = World(std::env::temp_dir().join(format!("harness-share-{}", std::process::id())));
     let repo = world.0.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
@@ -71,4 +71,16 @@ fn a_lesson_reaches_another_engineer_only_on_the_humans_word_and_can_be_taken_ba
 
     world.run("default", &["lesson", "withdraw", "L-1"]);
     assert!(!world.run("bob", &["brief"]).contains("Round once"));
+
+    // A memory goes the same way.
+    world.run("default", &["memory", "add", "--type", "reference", "--name", "staging", "Staging resets at 02:00 UTC"]);
+    let share = ["memory", "share", "staging", "--to", "bob"];
+    let (said, code) = world.told("default", &share, "");
+    assert!(code == Some(4) && said.contains("nobody wrote down where it is from"), "{said}");
+    world.run("default", &[&share[..], &["--from", "M-1"]].concat());
+    assert!(world.run("bob", &["brief"]).contains("Staging resets at 02:00 UTC (staging, from default)"));
+    assert!(world.run("bob", &["memory", "show", "staging"]).contains("Passed on by default"));
+    assert!(world.run("default", &["memory", "shared"]).contains("the same as yours"));
+    world.run("default", &["memory", "withdraw", "staging"]);
+    assert!(!world.run("bob", &["brief"]).contains("Staging resets"));
 }

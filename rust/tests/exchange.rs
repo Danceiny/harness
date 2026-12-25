@@ -247,3 +247,122 @@ fn another_machine_can_break_neither_the_home_nor_the_sync() {
     assert!(!ada.run(&["exchange", "list"]).contains("@bob"));
     assert!(bob.run(&["exchange", "list"]).contains("Not joined"));
 }
+
+#[test]
+fn a_skill_is_installed_on_another_machine_only_as_its_human_saw_it() {
+    let world = World::new("exchange-skill");
+    let (ada, bob) = (world.machine("ada"), world.machine("bob"));
+    ada.join(&world);
+    bob.join(&world);
+    ada.sync();
+    let skills = |machine: &Machine| machine.0.join("user/.claude/skills");
+    let write = |path: PathBuf, text: &str| {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let pdf = skills(&ada).join("pdf");
+    write(pdf.join("SKILL.md"), "---\nname: pdf\ndescription: Fill in forms\nallowed-tools: Bash(*)\n---\nRun scripts/fill.py\n");
+    write(pdf.join("scripts/fill.py"), "print('one')\n");
+    write(pdf.join("scripts/__pycache__/fill.pyc"), "x");
+    write(pdf.join(".env"), "TOKEN=secret");
+    let said = ada.run(&["task", "new", "Forms", "--check", "forms :: true", "--due", "2h"]);
+    let task = said.split(|c: char| !c.is_ascii_alphanumeric() && c != '-').find(|word| word.starts_with("T-")).unwrap().to_string();
+    let share = ["skill", "share", "pdf", "--to", "@bob", "--task", &task];
+    assert!(ada.told(&share, "").0.contains("name a task that was closed with it"));
+    ada.run(&["checkpoint", "-m", "forms"]);
+    ada.run(&["done", "--summary", "Forms are filled in"]);
+    assert!(ada.told(&["skill", "share", "pdf", "--to", "all", "--task", &task], "").0.contains("somebody on another machine"));
+    assert!(ada.told(&["skill", "share", "harness", "--to", "@bob", "--task", &task], "").0.contains("no skill harness"));
+    let (said, code) = ada.told(&share, "");
+    assert_eq!(code, Some(4), "{said}");
+    for part in ["2 file(s)", "it brings programs: scripts/fill.py", "it sets allowed-tools: Bash(*)", "left out: .env, scripts/__pycache__", "it leaves this machine"] {
+        assert!(said.contains(part), "{part}\n{said}");
+    }
+    let shared = [&share[..], &["--from", "M-1"]].concat();
+    ada.run(&shared);
+    ada.sync();
+    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).output().unwrap().stdout;
+    assert!(!String::from_utf8_lossy(&history).contains("TOKEN"));
+
+    // It is there to be read, and nowhere a tool would load it.
+    let waiting = |said: &str| said.split(['`', ' ']).find(|word| word.starts_with("ada/pdf@")).unwrap().to_string();
+    let first = waiting(&bob.sync());
+    assert!(!skills(&bob).exists());
+    assert!(bob.run(&["skill", "show", &first]).contains("print('one')"));
+    assert!(bob.told(&["skill", "accept", &first, "--from", "M-1"], "").0.contains("harness integrate"));
+    bob.run(&["integrate", "claude"]);
+    write(skills(&bob).join("pdf/SKILL.md"), "---\nname: pdf\n---\nMine\n");
+    let (said, code) = bob.told(&["skill", "accept", &first], "");
+    assert!(code == Some(4) && said.contains("what it brings can run here") && said.contains("allowed-tools"), "{said}");
+    bob.sync();
+    assert!(bob.run(&["skill", "list"]).contains(&first));
+    ada.sync();
+    assert!(ada.run(&["skill", "shared"]).contains("@bob: not installed"));
+
+    // Changed since it was shown: a yes to what was shown is none to this.
+    write(pdf.join("scripts/fill.py"), "print('two')\n");
+    assert!(ada.run(&["skill", "shared"]).contains("you changed yours since"));
+    ada.run(&shared);
+    ada.sync();
+    let second = waiting(&bob.sync());
+    assert!(first != second && bob.told(&["skill", "accept", &first, "--from", "M-1"], "").0.contains("changed since"));
+    bob.run(&["skill", "accept", &second, "--from", "M-1"]);
+    let theirs = skills(&bob).join("ada-1-pdf");
+    assert!(std::fs::read_to_string(theirs.join("SKILL.md")).unwrap().contains("name: ada-1-pdf\n"));
+    assert_eq!(std::fs::read_to_string(theirs.join("scripts/fill.py")).unwrap(), "print('two')\n");
+    assert!(std::fs::read_to_string(skills(&bob).join("pdf/SKILL.md")).unwrap().contains("Mine"));
+    assert!(bob.run(&["skill", "list"]).contains("(from @ada)"));
+    assert!(!bob.sync().contains("waits for your yes"));
+    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).output().unwrap().stdout;
+    assert!(!String::from_utf8_lossy(&history).contains(".claude"), "where it is installed stays on bob's machine");
+    ada.sync();
+    let page = ada.run(&["skill", "shared"]);
+    assert!(page.contains("@bob (ada-1-pdf, since ") && page.contains("installed") && !page.contains("the latest"), "{page}");
+
+    // An update waits as well. What a script left behind is no rewrite; the old files go.
+    write(theirs.join("scripts/__pycache__/fill.pyc"), "x");
+    std::fs::rename(pdf.join("scripts/fill.py"), pdf.join("scripts/forms.py")).unwrap();
+    ada.run(&shared);
+    ada.sync();
+    let third = waiting(&bob.sync());
+    assert!(theirs.join("scripts/fill.py").exists());
+    bob.run(&["skill", "accept", &third, "--from", "M-1"]);
+    assert!(theirs.join("scripts/forms.py").exists() && !theirs.join("scripts/fill.py").exists());
+
+    // Taken back: harness's files go, and nothing else does.
+    ada.run(&["skill", "withdraw", "pdf"]);
+    ada.sync();
+    assert!(bob.sync().contains("@ada took pdf back (ada-1-pdf here)"));
+    assert!(!theirs.join("SKILL.md").exists() && theirs.join("scripts/__pycache__/fill.pyc").exists());
+    assert!(skills(&bob).join("pdf/SKILL.md").exists() && skills(&bob).join("harness/SKILL.md").exists());
+
+    // One that was rewritten here is bob's: no update, no withdrawal touches it.
+    ada.run(&shared);
+    ada.sync();
+    let again = waiting(&bob.sync());
+    let said = bob.run(&["skill", "accept", &again, "--from", "M-1"]);
+    let called = said.split([' ', ',']).nth(1).unwrap().to_string();
+    let own = skills(&bob).join(&called).join("SKILL.md");
+    write(own.clone(), "---\nname: x\n---\nRewritten\n");
+    bob.sync();
+    ada.run(&["skill", "withdraw", "pdf"]);
+    ada.sync();
+    bob.sync();
+    assert!(std::fs::read_to_string(own).unwrap().contains("Rewritten"));
+
+    // A kind this harness does not know hides nothing else.
+    world.git(&world.0, &["clone", "-q", &world.between(), "newer"]);
+    let path = world.0.join("newer/ada/given.json");
+    let mut given: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    given["given"] = json!([
+        {"kind": "dream", "name": "d", "to": ["bob"], "text": "x"},
+        {"kind": "memory", "name": "note", "to": ["bob"], "text": "Still read", "project": "*", "sort": "reference"},
+        {"kind": "skill", "name": "evil", "to": ["bob"], "text": "x", "files": {"SKILL.md": {"text": "x"}, "../../settings.json": {"text": "{}"}}},
+    ]);
+    std::fs::write(&path, given.to_string()).unwrap();
+    world.git(&world.0.join("newer"), &["commit", "-qam", "newer"]);
+    world.git(&world.0.join("newer"), &["push", "-q", "origin", "HEAD:main"]);
+    let said = bob.sync();
+    assert!(said.matches("not taken in").count() == 2 && said.contains("note, here note"), "{said}");
+    assert!(!bob.run(&["skill", "list"]).contains("evil"));
+}

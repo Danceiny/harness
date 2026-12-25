@@ -805,7 +805,10 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
   evidence/<project>/seals.jsonl  the digest chain over every record
   mirror-queue/pending.jsonl      records a failed mirror will retry
-  evidence/<project>/<day>/sessions/<session>.jsonl
+  evidence/<project>/<day>/sessions/<session>.jsonl, <session>-agent-<id>.jsonl
+                                  transcripts: the session's, and those of its subagents
+  sessions/<project>/<session>.json
+                                  a session's record; _unplaced/ has the ones of no known repository
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json

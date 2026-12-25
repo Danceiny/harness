@@ -443,6 +443,14 @@ pub fn filed_under(id: &str) -> BTreeSet<String> {
     names
 }
 
+/// How many past sessions of a project a person opened.
+pub fn opened_by_people(project: &Project) -> usize {
+    of(&names_of(project))
+        .iter()
+        .filter(|session| !session.automated())
+        .count()
+}
+
 /// The session `wanted` names: its id, or the start of it when only one begins that way.
 pub fn find(wanted: &str) -> Result<Session> {
     let wanted = tasks::normalize_session(wanted);

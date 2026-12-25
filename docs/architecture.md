@@ -95,6 +95,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `route` | Tiers, work orders, `delegate`, `drive` |
 | `memory` | Memory files, lessons and their promotion |
 | `candidates` | What is written down by itself, kept apart until confirmed |
+| `sessions` | The tools' past sessions: a reader for each way of writing one down, the project it belongs to, its record |
 | `lanes` | Tasks worked on in the background, one worktree each: turn, process, standing, news |
 | `leases`, `reclaim` | What tasks start, finding it, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
@@ -515,6 +516,21 @@ first, sent to a local directory or the human's command, and bound by its own `M
 is carried as the anchor). The mirror is off unless set, a failed send is queued rather than raised, and
 `harness evidence mirror --verify` checks a restored local copy. A lost disk with no mirror is a lost record.
 Session transcripts are not sealed: they are links to files the agent tool still writes.
+
+### Past sessions are linked, not converted
+
+**Decision.** `harness session import` writes a small record for each session and hard-links the tool's own file
+beside the evidence. It reads the start and the end of a file, never writes to a tool's files, and has no format
+of its own. A tool's database is asked through the machine's `sqlite3`, and only for the list.
+
+**Why.** A machine holds gigabytes of sessions, in formats that belong to others and change. A copy doubles them; a
+converted copy also loses whatever the converter did not know. A link takes no space while the tool has the file,
+and is the file once the tool has deleted its own.
+
+**Cost.** No link crosses disks: such a session is listed without its transcript. Every way of writing needs a
+reader, held to made-up files by the tests and to real ones by hand
+([which](sessions.md#what-was-verified-for-each-tool)). One crate came with it, `ruzstd`: Codex and dsh compress
+their files, and a decoder is not something to write here.
 
 ### One portable hook dialect
 

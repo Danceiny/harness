@@ -572,6 +572,7 @@ branch, and any files named with `--artifact` or matched by the project's `[evid
 declaration and written during the run. Records are kept for at least 100 days — the floor cannot be
 configured away; a smaller number, including one written as 90, is raised to 100 and the file says so —
 and `harness gc` removes older ones. Session transcripts are kept alongside when the agent tool hands them over.
+The sessions from before harness come in with one command (→ [past sessions](sessions.md)).
 
 The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
 

@@ -420,6 +420,10 @@ pub fn cmd_init(args: &Args) -> Result<i32> {
         "Next: review .harness/project.toml, commit it, and start work with `harness task new \
          \"<title>\" --due <when> --dod \"<acceptance>\"`.",
     );
+    let past = crate::sessions::opened_by_people(&Project::new(root));
+    if past > 0 {
+        say(&format!("From before: {past} past session(s) of this repository, in `harness session list`."));
+    }
     Ok(EXIT_OK)
 }
 

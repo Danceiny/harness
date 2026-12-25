@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What you did before harness, under harness.** `harness session import` finds the sessions that ten agent tools <!-- cli feature session-import -->
+  keep on this machine (Claude Code, Codex, Qoder, Trae CLI, WorkBuddy, Cursor, dsh, ZCode, Grok Build, Hermes),
+  places each with its repository and links its transcript, which is then still there when the tool has deleted its
+  own. `harness session list` finds one, `harness session show` says how to go on with it, `harness session forget`
+  drops it. The installer counts them and names the command: nothing comes in by itself, and nothing is sent.
+  `harness gc` now keeps a session's record as long as its transcript, where it used to delete it after 30 days, and
+  `harness gc --all` covers every project. The space it says it gave back no longer counts a file that another link
+  still holds, such as a transcript its tool has not deleted (→ [past sessions](docs/sessions.md)).
+
 - **A session taken up again no longer lays claim to older worktrees and containers.** After a `git worktree add` or a <!-- cli fix worktrees-made-before-the-last-message -->
   `docker compose up -d` harness registers what the command made and removes it when the session ends. It took all that
   was made since the session began for the session's own, so one taken up again after weeks could claim a worktree or a

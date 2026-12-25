@@ -12,7 +12,8 @@ harness session list                 # this repository's, latest first (--all: e
 harness session show 3f2a91c0        # where it worked, its transcript, how to go on with it
 ```
 
-The installer counts them and names the command. Nothing comes in until you run it, and nothing is sent anywhere.
+The installer counts them, for ten seconds at most, and names the command. Nothing comes in until you run it, and
+nothing is sent anywhere.
 
 ## What an import does
 

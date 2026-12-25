@@ -33,10 +33,10 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | 板块 | 需求数 | 已建成 | 部分 | 建议 | 待建 | 目标版本 |
 |---|---|---|---|---|---|---|
 | 1. 工程方法 | 16 | 0 | 15 | 1 | 0 | 0.4 |
-| 2. Harness 与授权 | 7 | 3 | 4 | 0 | 0 | 0.3 |
+| 2. Harness 与授权 | 8 | 3 | 5 | 0 | 0 | 0.3 |
 | 3. 如何表达 | 2 | 1 | 1 | 0 | 0 | 0.3 |
 | 4. 模型需要的补充 | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **总计** | **36** | **10** | **25** | **1** | **0** | |
+| **总计** | **37** | **10** | **26** | **1** | **0** | |
 
 **2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行。** 三行下调为「部分」：长期记忆（M12）、核心路径依赖（H7）和交接（A5），
 现有检查都没有做到需求要求的程度。四行从「建议」上调为「部分」：归属对照表（M4）、架构检查（M5）、评审（M9）和技术债（M10）。
@@ -94,6 +94,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [H5](requirements/H5-irreversible-by-scenario.zh-CN.md) | 不可撤销操作：按场景、被记住、可由人调整 | **已建成**——8 个场景、33 条规则、15 个检测器，按 shell 实际执行方式读命令行。其中 5 个场景是红线，每次都问。人用 `policy.toml` 调整。没有规则认识的操作会直接执行 | 检查连接器工具收到的内容；按领域提供规则包；支持封网期；在 Codex、ZCode 真实会话中验证闸门 | [#250](https://github.com/Danceiny/harness/issues/250)、[#233](https://github.com/Danceiny/harness/issues/233)、[#238](https://github.com/Danceiny/harness/issues/238)、[#196](https://github.com/Danceiny/harness/issues/196) | — |
 | [H6](requirements/H6-three-in-a-row.zh-CN.md) | 同一个请示连续批准三次后自动放行 | **已建成**——连续三次同意成为长期授权，按场景、范围和项目累计，消息和共享改动按目标算。红线永远不会自动放行。拒绝即清零，授权可列出、可撤销 | 确认语写明授权覆盖的目标；封网期暂停授权但不清除 | [#238](https://github.com/Danceiny/harness/issues/238)、[#266](https://github.com/Danceiny/harness/issues/266) | — |
 | [H7](requirements/H7-core-path-dependencies.zh-CN.md) | 核心请求路径依赖什么是人的决定 | **部分**——声明 `[core]` 后，用编辑工具增删依赖行要等人同意。但 shell 写入的行只在停止时拦一次，挡不住 `harness done`；连续批准三次，就覆盖整个项目 | 增加完成标准项，每一行都有人同意才能关闭；授权细到文件和行；编辑和停止认可同样的批准 | [#266](https://github.com/Danceiny/harness/issues/266) | 0.3 |
+| [H8](requirements/H8-verifiable-environments.zh-CN.md) | OTA 与 IM 的验证环境 | **部分**——运行记录能写明测的是什么（读出或声明），任务和项目检查项能按相等要求一个值。版本向量、数据前提、设备矩阵、外部依赖模式都写不进规格；共享环境没法隔离，也发现不了别人同时在改；没有观测窗口，真实操作之后也没有补偿 | 十一个维度；带约束、可绑定任务提交的规格；提供方是说带版本 JSON 协议的可执行文件（discover、identify、health、claim、unclaim、prepare、act、observe、compensate）；先隔离、再乐观校验，不在本机加锁；指纹封印进记录；一致性级别 L0–L4 | [#316](https://github.com/Danceiny/harness/issues/316)、[#236](https://github.com/Danceiny/harness/issues/236) | 0.5 |
 
 ## 3. 如何表达
 
@@ -149,7 +150,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 
 ### 工作在哪里跟踪
 
-上面各表的 Issue 一列覆盖全部 36 条需求。它们以及相关工作归在这些路线图下：
+上面各表的 Issue 一列覆盖全部 37 条需求。它们以及相关工作归在这些路线图下：
 
 | 路线图 | 内容 |
 |---|---|

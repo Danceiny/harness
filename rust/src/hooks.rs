@@ -5261,11 +5261,11 @@ mod tests {
     #[test]
     fn short_answers_require_named_apis() {
         let mut world = world();
-        let bad = world.hook("stop", json!({"last_assistant_message": "接口 1000373"}));
-        assert!(bad.stderr.contains("1000373"), "{}", bad.stderr);
+        let bad = world.hook("stop", json!({"last_assistant_message": "接口 7004218"}));
+        assert!(bad.stderr.contains("7004218"), "{}", bad.stderr);
         let good = world.hook(
             "stop",
-            json!({"last_assistant_message": "酒店报价接口（**`1000373`**）"}),
+            json!({"last_assistant_message": "房型报价接口（**`7004218`**）"}),
         );
         assert_eq!(good.code, 0);
     }

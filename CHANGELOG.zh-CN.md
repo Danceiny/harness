@@ -16,6 +16,7 @@
   读到的证明会说明它当初被记录时是经过核对的；被带到本机的证明会与它的印章对照，而不是印章所覆盖的那份记录的副本会被拒绝，不会被当真。
   印章是那个库自己的——它说的是这份记录自封存以来没有被改动，而不是它当初写下的内容为真——`worker check` 会把这一点与状态一起打印。
   退出码不变；`--json` 新增 `workspace[]` 与 `proof[].seal`（→ [worker 记录](docs/worker-record.zh-CN.md)）。
+- **OTA 与 IM 验证环境的需求页（Refs #316）。** H8 列出这两类产品难以验证的原因（预言机在供应商、数据是活的、真实订单不可逆、泳道里的十个服务、多方多端、旧客户端、外部推送、规模），并给每一条写明由环境的哪个维度回答、桥接哪个系统、怎么证明运行打到了目标。方案提出：提供方是说带版本 JSON 协议的可执行文件；先按任务隔离、再乐观校验，不加锁（其他机器上的开发者看不见本机锁）；指纹封印进记录。只有这一页，目标方案还没有实现（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
 - **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
   10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、
   `zcode-process-hook-argv`、`hooks-unadopted-directory-quiet`、`triage-task-needs-its-task`；留出：
@@ -26,7 +27,7 @@
 - **Android app 预览版，需从源码构建。** `apps/android` 在手机上显示桌面 app 的内容，也能批准一次或拒绝。它直接连桌面 app，
   没有服务器，不需要账号，扫码配对。运行 `harness auth channel phone` 之后才有按钮，批准时要通过手机的锁屏验证。只在模拟器里
   运行过，没有在真手机上运行（→ [Android app](docs/android.zh-CN.md)）。
-- **Claude Code 会话自己把用量结算进轮次（Refs #17）。** 用 `HARNESS_ROUND=<轮次>` 和 `HARNESS_ROUND_POOL=<rsi|seller|org>` 启动：每轮在提交提示时预留——轮次容纳不下就拒绝——每次模型调用在 Stop 时按模型和 token 结算，数据来自 Claude Code 写的转录。读不到的用量结算为未知，绝不为零；同一用量出现两次只计费一次。用录制的转录 fixture 测试，没有在真实会话上运行；Codex 还不读取（→ [把 Claude Code 会话计入轮次](docs/economics.zh-CN.md#把-claude-code-会话计入轮次)）。
+- **Claude Code 或 Codex 会话自己把用量结算进轮次（Refs #17）。** 用 `HARNESS_ROUND=<轮次>` 和 `HARNESS_ROUND_POOL=<rsi|seller|org>` 启动：每轮在提交提示时预留——轮次容纳不下就拒绝——每次模型调用按模型和 token 结算，数据来自 Claude Code 写的转录，或来自 Codex 的 `PostModelRequest` hook（第七个 hook，由 `harness integrate codex` 接线），在每次请求结束时结算。任务 Agent 的调用计入派生它的那个会话的轮次，并标明是哪个 Agent 发起的：只算一次，绝不和父会话重复计算。读不到的用量结算为未知，绝不为零；同一用量出现两次只计费一次。用按每个工具真实记录形状写的 fixture 测试，没有在真实会话上运行（→ [把 Agent 会话计入轮次](docs/economics.zh-CN.md#把-agent-会话计入轮次)）。
 - **运行写明测的是什么，检查项可以要求它（Refs #236）。** `harness prove --on-read hw='<命令>'` 在运行前执行命令，保留它输出的第一行和命令本身；
   `--on env=staging` 保留声明的值，没有任何核实。读不出来的值会让运行不进行。`harness dod add "…" --on hw=B` 建的检查项只能由关于 `hw=B`
   的通过运行证明：A 版硬件上的通过会被拒绝，并指出它测的是什么。项目的 `[[dod.item]]` 可以写 `on = { hw = "B" }` 和
@@ -45,6 +46,10 @@
 - **把一位工程师知道的传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回。记忆也一样：`harness memory share`、`shared`、`withdraw`，副本过期会指出来。`harness playbook add` 保存你自己的 playbook，和自带的放在一起；`harness playbook share` 把它传出去，并数它被打开过几次（→ [概念](docs/concepts.zh-CN.md#把知道的传给别人)）。
 - **归属和架构边界有人帮着声明，也不能悄悄拿掉（#186）。** `harness bootstrap --boundaries` 从你的 CODEOWNERS 起草归属，并为你已在用的架构工具起草检查项。带 `path`、`bad`、`good` 的项目检查是一条自证的规则：先在坏样例上失败、在好样例上通过，才算数。**如果你在用 `[[owners.area]]`：** 对照表的每一格现在都要填，删除或修改区域会先问你（→ [配置](docs/configuration.zh-CN.md)）。
 - **改动请求路径要写出调用链（#187）。** 改动了 `[core]` 路径下的代码，交接里就要有一张逐跳表格。完成标准会指出哪一跳有空格、哪些调用超出时限、哪几层重复重试；没有运行能证明的跳标为推断。`harness chain` 把表格画成依赖图，`harness chain --from <file.py>:<函数>` 从 Python 代码起草。**如果你的项目声明了 `[core]`：** 从下一个任务起生效，`[dod] disable = ["chain"]` 可关闭（→ [配置](docs/configuration.zh-CN.md)）。
+- **发生了什么，哪个原因得到了证明（#188）。** `harness timeline` 把提交、有记录的运行、事件，以及你导入的部署、配置或日志文件放到同一个时钟下，每条都带来源。没人记录的时段写 `no data`；时间没写时区的文件会被拒绝。`harness hypothesis` 记录可能的原因：只有两次运行，一次有这个原因、一次没有，才能证实。`harness report lint` 和完成标准会拒绝引用其他内容的根因。**处理事故时：** 交接里的 `## Root cause` 现在必须引用已证实的假设，或写明 `Unknown:`；`[dod] disable = ["cause"]` 可关闭（→ [概念](docs/concepts.zh-CN.md#发生了什么为什么)）。
+- **一位工程师知道的，能传到别的机器。** `harness exchange join <仓库>` 加入一个你们共用的私有 git 仓库；之后用 `--to @bob` 把教训、记忆或 playbook 传到 bob 的机器，两边各跑一次 `harness exchange sync`，完成交付、更新、收回，并回报效果（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
+- **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
+- **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
 
 ### Changed
 
@@ -60,6 +65,7 @@
 
 ### Fixed
 
+- **基准案例不再出现内部标识。** 接口编号、两边的 schema 编号、酒店数、具体日期、测试里的内部包路径、标识规则词表里的厂商名，以及规则测试和表达手册里的真实接口编号，都换成了中性的写法。规则行为不变。仓库历史里仍保留旧文本。
 - **`harness worker show` 能把它打印的未完成项读回来（#29）。** 任务没有层级时，文本视图会以 ``missing field `layer` ``
   退出码 1 失败：该视图先序列化再读回来打印，而为空时省略的字段（`layer`、`blocked`）没有默认值。`--json` 不受影响。
 - **`harness rsi reverify` 遇到日期晚于本机时钟的提交不再卡住（#32）。** 它把基线树和候选树喂给 `tar` 的线程，同时也是读取 `tar` 报错的线程。归档里的日期在未来时，GNU tar 每个文件警告一次，几千条警告就把管道写满，两个进程永远互相等待。现在喂数据放在单独的线程里。由 RSI-012 第二轮发现：它的临时提交日期晚于本机时钟。

@@ -82,6 +82,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `inbox` | The human's messages and their triage |
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
 | `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
+| `timeline`, `hypotheses` | Merges commits, runs, events and imported files on one clock; the ledger of possible causes, and the check on a stated root cause |
 | `brief` | The session brief and the per-message line |
 | `snapshot` | The versioned, read-only JSON a panel or an app reads |
 | `hooks` | The event handlers behind `harness hook` |

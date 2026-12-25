@@ -23,6 +23,7 @@ All notable changes to this project are recorded here. The format follows
   seal is the store's own — it says the record is unchanged since it was sealed, not that what it recorded
   was true — and `worker check` prints that with the states. Exit codes are unchanged; `--json` gains
   `workspace[]` and `proof[].seal` (→ [worker record](docs/worker-record.md)).
+- **A requirement page for verifiable environments in OTA and IM (Refs #316).** H8 lists what makes those two kinds of product hard to verify (a supplier oracle, live data, an irreversible order, ten services in a lane, multi-party devices, old clients, external push, scale) and answers each with a dimension of the environment, a bridged system and a proof that the run reached its target. It proposes providers as executables speaking a versioned JSON protocol, isolation per task and optimistic validation instead of locks (developers on other machines never see a local lock), and the fingerprint sealed on the record. Only the page; nothing of the target is built (→ [H8](docs/requirements/H8-verifiable-environments.md)).
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
   (`integrate-symlink-tracked`, `doctor-broken-cli-not-wired`, `brief-closing-line-room`, `zcode-process-hook-argv`,
@@ -36,12 +37,14 @@ All notable changes to this project are recorded here. The format follows
   approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
   Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in
   an emulator only, not on a phone (→ [Android app](docs/android.md)).
-- **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
+- **A Claude Code or Codex session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
   and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
-  it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
-  Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
-  against recorded transcript fixtures, not a live session; Codex is not read yet
-  (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
+  it — and each model call is settled with its model and tokens, read from the transcript Claude Code writes, or from
+  Codex's `PostModelRequest` hook as each request ends (a seventh hook, wired by `harness integrate codex`). A task
+  agent's calls go to the round of the session that spawned it, marked with the agent that made them: counted once,
+  never twice with its parent's. Usage that cannot be read is settled as unknown, never zero; the same usage seen
+  twice is charged once. Tested against fixtures in the shape each tool records, not a live session
+  (→ [metering an agent session](docs/economics.md#metering-an-agent-session-into-a-round)).
 - **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
   hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
   keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
@@ -97,6 +100,23 @@ All notable changes to this project are recorded here. The format follows
   a graph, and `harness chain --from <file.py>:<function>` drafts it from Python code. **If your project declares
   `[core]`:** this applies from the next task; `[dod] disable = ["chain"]` turns it off
   (→ [configuration](docs/configuration.md)).
+- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
+  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
+  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
+  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
+  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
+  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
+- **What one engineer knows reaches other machines.** `harness exchange join <repository>` joins a private git repository
+  you share; then `--to @bob` passes a lesson, memory or playbook on to bob's machine, and `harness exchange sync` on
+  each side hands over, updates, takes back and reports what came of it (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
+  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
+  `harness self vouch` lets the others have it, and taking it back tells them
+  (→ [updates](docs/updates.md#one-machine-first)).
+- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
+  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
+  for; `harness skill accept` installs exactly that, and a change waits for a new yes
+  (→ [concepts](docs/concepts.md#on-another-machine)).
 
 ### Changed
 
@@ -126,6 +146,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Fixed
 
+- **The benchmark case no longer names internal identifiers.** An interface number, a schema pair, a hotel count, the exact dates, an internal package path in a test, a vendor name in the identifier rule's word list and a real interface number in its tests and the expression playbook are replaced with neutral ones. The rule behaves the same. The repository's history still holds the old text.
 - **`harness worker show` reads back the open items it prints (#29).** A task in no layer made the text view exit 1 with
   ``missing field `layer` ``: the view is serialized and read again to print it, and the fields that are left out
   when empty (`layer`, `blocked`) had no default. `--json` was unaffected.

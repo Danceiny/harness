@@ -35,6 +35,7 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `memory/*.md` | 长期记忆，每文件一条事实 |
 | `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
 | `playbooks/*.md` | 工程师自己的 playbook，每个一页 |
+| `exchange.json`、`exchange/` | 和其他机器共用的仓库、经它传出和收进的内容，以及它的检出目录 |
 | `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |
 | `leases.json` | 任务启动且尚未归还的东西 |
 | `journal/` | 只追加的事件日志 |
@@ -364,6 +365,37 @@ harness lane limit 1                    # fewer at once from now on
 
 因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 
+## 发生了什么，为什么
+
+先把发生的事放到同一个时钟下排好序：
+
+```sh
+harness timeline --since 2027-01-10T09:00:00Z --until 2027-01-10T11:00:00Z \
+  --import deploy=deploys.csv --zone deploy=+08:00 --import logs=app.log --match 'logs=ERROR|timeout'
+```
+
+它把提交、有记录的运行和事件，与你导出的文件合并。文件每行一个事件，文本、CSV、JSON 都行，时间用 ISO 8601。
+每一行都写明来源。有三件事会直接说明，不会猜：
+
+- **`no data`**：这段时间没人记录，不等于没有发生。
+- **时间没写时区**：文件会被拒绝，直到用 `--zone <轨>=<偏移>` 写明。
+- **`~`**：时钟分不出谁先谁后。已知的偏差用 `--skew logs=5s` 给出。
+
+再写下可能的原因。先后顺序证明不了什么：
+
+```sh
+harness hypothesis add "retry=3 floods the bank" --predicts "errors only with retry=3"
+harness hypothesis refute H1 --by "app.log:3, the first error is older than the deploy"
+harness hypothesis confirm H2 --with E-… --without E-…
+```
+
+证实需要这个任务的两次运行：一次有这个原因，一次没有，而且结果不同。两次运行还要在记录上有区别：命令、提交，或
+`harness prove --on <what>=<value>` 写明的内容。什么都没变，却一次通过、一次失败，说明检查不稳定；那是现象，不是原因。
+
+之后，根因要引用已证实的假设（`H2`），或写明 `Unknown:`。`harness report lint` 检查报告，`cause` 项检查交接里的
+`## Root cause`。harness 只核对引用的假设是否已证实；两次运行测的对不对，由评审判断。
+→ [本仓库一次故障的回放](../examples/incident/README.zh-CN.md)
+
 ## 记忆与教训
 
 **记忆**归工程师所有，每个 Markdown 文件存放一条事实，如个人偏好或[共享规则](#记录共享规则)的索引。其他贡献者清空记忆后也应当能从 Git 找到项目要求。
@@ -422,7 +454,44 @@ harness playbook withdraw money
 
 传的时候要附上一个用过它、已经关闭的任务。harness 不核对当时是不是真按这一页做的。没人读的方法什么也改变不了，所以 `harness playbook shared` 会数它在那边被打开过几次。接收方在 `harness playbook` 里按适用的事情找到它，会话简报不会列出。和记忆一样，再传一次就更新对方那份，也不会替换接收方自己的内容。一页最多 12,000 字符，不能和自带的重名。
 
-三者都只传给同一台机器上、不属于其他组织的工程师。其他机器不在范围内：团队知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
+三者都不会传给属于其他组织的工程师。属于团队的知识放进[组织仓库](data-organization.zh-CN.md)，检查跟着项目走。harness 不会检查文字里有没有隐私，同意之前请先读一遍。
+
+#### 传到另一台机器
+
+不同机器上的工程师共用一个 git 仓库，要私有，并且只做这一件事。每人加入一次：
+
+```sh
+harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
+harness memory share staging-reset --to @bob --from M-13    # @ is an engineer on another machine; @all is everybody there
+harness exchange sync                                       # hand over and take in; bob's machine does the same
+harness exchange list                                       # who is there, and when each last synced
+harness exchange leave
+```
+
+- **上面说的跨机器都成立**，只是要两边各 `sync` 一次：更新、收回，以及 `harness lesson shared`、`memory shared`、`playbook shared` 的内容。看到的是对方上次同步时的情况。
+- **不会自动运行。** 不同步，就什么也传不过去，也收不回来。
+- **传出去的就是同意时的那一份。** 之后你改了自己的，对方不会变，要再传一次。
+- **它会离开这台机器。** 能读这个仓库的人都能读到；`withdraw` 之后，仓库的历史里仍然有。回到你这边的只有数字：教训又记了几次、关闭了几个任务、页面打开了几次。
+- **能向这个仓库推送的人，就能把文字放到你的 Agent 面前。** 所以加入要由人决定。收进来的都标明是别人的，不会替换你自己的内容。harness 不核对某个目录是谁推送的。
+- **你移除或改写过的，保持原样**：同步不会把它放回来。
+
+**skill**（Agent 工具里的 `~/.claude/skills/<name>` 等）也这样传，而且只能这样传：同一用户在一台机器上的工程师，本来就共用工具里的 skill。
+
+```sh
+harness skill share pdf --to @bob --task T-20261224-forms --from M-12   # then `harness exchange sync`
+harness skill list                               # on bob's machine: what waits for a yes
+harness skill show ada/pdf@1a2b3c4d5e6f7081      # every file of it
+harness skill accept ada/pdf@1a2b3c4d5e6f7081 --from M-7
+harness skill shared                             # who installed it; `harness skill withdraw pdf` takes it back
+```
+
+- **同步不会安装 skill。** skill 会起作用：工具会自己加载它，它可以带程序，还可以要求免询问使用工具。所以要由那边的人同意，而且只对他看过的那份内容有效。内容变了，要重新同意。
+- **每次同意之前，harness 都会列出它有什么**：哪些文件，其中哪些是程序，`SKILL.md` 还设了什么，例如 `allowed-tools`。它不判断是否安全，请自己读一遍。
+- **装到 harness 已接入的工具里**，重名时换个名字。在那边被改写过的就归那边，更新和收回都不会动它。收回时只删除 harness 写入的文件。
+- **只传文本**，最多 50 个文件、200,000 字节，不能有链接。隐藏文件（`.env`）和 `__pycache__` 不传。用其他文件名存放的密钥发现不了。`harness skill shared` 不知道 skill 有没有被用到。
+- 项目里的 skill 跟着仓库走，插件里的跟着插件走。
+
+某个项目的教训或记忆，只在项目 id 相同的地方出现。目前的测试是在一台 Linux 机器上用两个主目录和一个本地仓库做的，还没有在真实的两台机器之间、或经过代码托管平台跑过。
 
 ## 租约与回收
 

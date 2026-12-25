@@ -24,9 +24,36 @@
 | 马上升级 | `harness self update` |
 | 关闭自动升级 | `engineer.toml` 里写 `[update] auto = false`，或设环境变量 `HARNESS_UPDATE=off` |
 
+## 先在一台机器上试
+
+新版本可以先只在一台机器上跑，那边的人认可后，其他机器才装。几台机器要共用一个 git 仓库（→ [传到另一台机器](concepts.zh-CN.md#传到另一台机器)）。在每台要等的机器上，由人在 `engineer.toml` 里写：
+
+```toml
+[update]
+after = "@ada"               # several with commas: all of them have to say so
+```
+
+先试的那台什么都不用改，照上面的过程升级。用新版本做过一些事之后：
+
+```sh
+harness self trial                   # this release against the one before, by the tasks closed with each
+harness self vouch --from M-12       # let the others have it; the human's to say
+harness self vouch --withdraw        # take that back
+harness exchange sync                # hand either over
+```
+
+- **对比的依据**是[完成记录](record.zh-CN.md)：平均每个任务被关卡拦下、被人纠正、结论被退回、由人手工收尾、卡住、请求授权、豁免检查各几次。新旧版本各要有 3 个已关闭的任务才能比。任务本身不同，所以它只说明发生了什么，不说明原因，也不下结论。`vouch` 至少要有一个用新版本关闭的任务。
+- **等待的机器**在每小时的检查里看有没有认可，安装大家都认可的最新版本，不会超过它，`harness self update` 也一样。读不到仓库时，保持现有版本。
+- **先试的那台会知道谁在等**：`harness exchange sync` 和 `harness self trial` 都会写明。`harness exchange list` 显示哪台在跑哪个版本。
+- **收回认可后**，已经装上的机器会提醒一次，`harness doctor` 里也有。它不会自己退回。在先试的那台上运行 `harness self rollback`，也会一并收回认可。
+- **认可只能指向已发布的版本。** 能向仓库写入的人，可以让某个发布提前装到这里，但换不了别的程序。从源码构建的 harness 不能认可，要先发布。
+
+目前的测试是在一台 Linux 机器上，用各自独立的主目录、安装目录和一个本地发布服务器做的，还没有用真实发布在真实机器上跑过。
+
 ## 哪些不会自动升级
 
 - **0.2.7 及更早的版本。** 它们没有这个能力。再跑一次安装脚本，之后就会自己升级。用 Claude Code 插件的话，新版插件会替你完成这一步，但插件何时更新由 Claude Code 决定。
+- **在等另一台机器认可的**（`[update] after`），认可之前不升级。
 - **从源码构建的**（`--source` 或本地检出）。有新发布时会提醒一次。
 - **CI 环境**（设置了 `CI`），避免任务中途换版本。
 - **你没有写权限的安装位置。** `harness doctor` 会指出来。

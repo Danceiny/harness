@@ -8,6 +8,38 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A handoff that describes earlier code no longer survives putting the work down (#267).** `harness checkpoint`
+  now records a digest of the content the note was written on — the digest alone, no file names, beside the record in
+  `handoff-content.json`. `harness done`, `harness task pause` and `harness task block` refuse (exit 2, nothing
+  changed) while the content has moved on since that note. Git names a tree by its content, so committing exactly what
+  the note described is **not** a change and still passes, and a note no digest was recorded for is not called stale.
+  Nothing changes while the agent is still working — the Stop hook says it once as a `Note:` and the `handoff` item of
+  the Definition of Done is untouched, so a mid-work `harness verify` is not held up — and `harness task export` says
+  it and still writes the bundle, because a task is often exported precisely because the agent that knew it is gone.
+  Pausing an active task is still the human's call first: that refusal is not spoken over. Shown both ways: against
+  `01eeaf0` the same three put-down commands all go through with a note written on code two commits old. **Not in
+  this change:** A5's other half, that an open task must state a next step. The reader is there
+  (`handoff::next_step_text`, which the session brief now shares) and the refusal was written, but nothing writes that
+  line — `harness checkpoint -m` appends to the log, not to "## Next steps" — so it refused a pause nothing could
+  satisfy, and turned fifteen recorded cases of the golden corpus red for that reason alone. It needs
+  a `--next` option on `harness checkpoint`, or the like, first (→ [concepts](docs/concepts.md#handoff),
+  [A5](docs/requirements/A5-task-handoff.md)).
+- **A task bundle carries the evidence its handoff names, or says which it could not (#268).** The export read only
+  the task record, so an evidence id written in the handoff's prose and nowhere in the record travelled as an id with
+  nothing behind it: the receiver read it and could not open it, and no line of either command said so. The export now
+  reads the handoff too and carries those records — `meta.json`, and the raw log with `--with-logs` — and an id this
+  engineer's store cannot produce is listed in the bundle as not carried, with the reason, said once at the export and
+  again at the import. An id the **record** names and the store lacks still refuses the export, because the record is
+  the sender's own claim; one only the handoff names does not, because that is usually why a task is being exported.
+  Bundles written before the new field still import, and the import reads their handoff itself, so their receiver is
+  told too. Shown both ways: against `01eeaf0` the bundle holds only the record's own id (→
+  [concepts](docs/concepts.md#handoff), [A6](docs/requirements/A6-workspace-sync.md)).
+- **`harness handoff --check` already refused every absolute link target and every link that leaves the workspace
+  (#269): verified, not changed.** The check was read against the code and run with the real binary in a scratch
+  workspace: `/data/shared/x.txt`, `/etc/hosts`, `/srv/x`, `/usr/bin/python3`, `/workspace/app` and `//server/share`
+  are reported in prose, a link target beginning with `/` is refused whatever the root, a link to an existing
+  `../outside.md` is refused as resolving outside the workspace, and the routes `/api/orders` and `/v1/users` pass.
+  It shipped in 0.2.10 and its five tests still pass unchanged; the issue was open, the behaviour was not missing.
 - **The testing playbook says how to read a test that only fails sometimes.** Step 6 already said to run
   concurrency tests ten times and treat one failure as a bug; it did not say what the result looks like. A rate is
   a race, but every time — or only under your own launcher — is the measuring harness, and a detached launcher or

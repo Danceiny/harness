@@ -98,32 +98,14 @@ pub fn identity_text(engineer: config::Identity) -> String {
     text
 }
 
-/// The first thing written under "Next steps" in the handoff, if anyone wrote one.
+/// The first thing written under "Next steps" in the handoff, if anyone wrote one. The handoff
+/// owns how that section is read ([`handoff::next_step_text`]), so the brief and the put-down
+/// check never disagree about what counts as a next step.
 pub fn next_step(task: &Task) -> String {
-    let text = match fs::read_to_string(handoff::path_for(task)) {
-        Ok(text) => text,
-        Err(_) => return String::new(),
-    };
-    let Some((_head, rest)) = text.split_once("## Next steps") else {
-        return String::new();
-    };
-    // The heading's own line is skipped, as the Python's `splitlines()[1:]` does.
-    for line in rest.lines().skip(1) {
-        let stripped = line.trim();
-        if stripped.starts_with("## ") {
-            break;
-        }
-        if stripped.is_empty() || (stripped.starts_with('_') && stripped.ends_with('_')) {
-            continue;
-        }
-        return util::one_line(
-            stripped.trim_start_matches([
-                '-', '*', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ' ',
-            ]),
-            200,
-        );
+    match fs::read_to_string(handoff::path_for(task)) {
+        Ok(text) => handoff::next_step_text(&text),
+        Err(_) => String::new(),
     }
-    String::new()
 }
 
 /// A receipt is historical, never a verdict on the current tree. Do not print command arguments

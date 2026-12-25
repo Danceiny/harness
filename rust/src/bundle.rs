@@ -103,6 +103,32 @@ pub struct Bundle {
     /// Sensitive findings the human allowed by id before the export; empty when there were none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sensitive_allowances: Vec<SensitiveAllowance>,
+    /// Evidence the handoff names that this bundle does **not** hold, each with why. The receiver
+    /// is told at import, so an id the next agent reads in the handoff and cannot open was named,
+    /// not dropped. Absent in bundles written before this existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub evidence_not_carried: Vec<MissingEvidence>,
+}
+
+/// One evidence record a bundle names but does not hold.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MissingEvidence {
+    /// The evidence id, as the text names it.
+    pub id: String,
+    /// Where it was named: `handoff`.
+    pub named_in: String,
+    /// Why it is not carried, in the words the export read it with.
+    pub why: String,
+}
+
+impl MissingEvidence {
+    /// One line for a person: what is named, where, and why it stayed behind.
+    pub fn line(&self) -> String {
+        format!(
+            "evidence {} is named in the {} and is not carried: {}",
+            self.id, self.named_in, self.why
+        )
+    }
 }
 
 /// One sensitive finding the human allowed for this export, recorded in the bundle.
@@ -193,6 +219,10 @@ pub struct Imported {
     pub evidence_present: usize,
     /// Evidence records written without their raw output (the bundle carried no logs).
     pub evidence_omitted: Vec<String>,
+    /// Evidence the handoff names that the bundle did not hold: what the sender said it could not
+    /// carry, plus anything this import found named in the handoff with nothing behind it. Said
+    /// again here, because the receiver is the one who will try to open it (#268).
+    pub evidence_not_carried: Vec<MissingEvidence>,
     /// Where the handoff lives.
     pub handoff: PathBuf,
 }
@@ -332,6 +362,15 @@ fn valid_day(day: &str) -> bool {
     day.len() == 10 && chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").is_ok()
 }
 
+/// Every evidence id written in a piece of text — the handoff, for instance. The handoff is
+/// prose, so the ids in it are found the same way as the ids in the record's string fields.
+fn mentioned_evidence(text: &str) -> BTreeSet<String> {
+    evidence_mention_pattern()
+        .find_iter(text)
+        .map(|hit| hit.as_str().to_string())
+        .collect()
+}
+
 /// Every evidence id mentioned anywhere in the task record (any string value).
 fn referenced_evidence(value: &Value) -> BTreeSet<String> {
     fn walk(value: &Value, found: &mut BTreeSet<String>) {
@@ -403,6 +442,8 @@ pub struct Prepared {
     pub refused: Option<SensitiveRefusal>,
     pub allowances: Vec<SensitiveAllowance>,
     pub with_logs: bool,
+    /// Evidence the handoff names that this export cannot carry, each with why.
+    pub evidence_not_carried: Vec<MissingEvidence>,
 }
 
 pub struct PreparedEvidence {
@@ -471,16 +512,54 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
     let mut inventory = Vec::new();
     let home = paths::home();
     let mut evidence = Vec::new();
-    for id in referenced_evidence(&task_value) {
+    let in_record = referenced_evidence(&task_value);
+    for id in &in_record {
         let prepared = prepare_evidence(
             &home,
-            &id,
+            id,
             &task.id,
             options.with_logs,
             &mut warnings,
             &mut inventory,
         )?;
         evidence.push(prepared);
+    }
+    // Evidence the handoff names and the record does not (#268). The next agent reads those ids in
+    // the handoff, so the bundle either carries the record or says why it could not: an id named in
+    // a text the receiver gets, with nothing behind it and no word about it, is the loss this
+    // export used to make in silence. A missing one is **not** a refusal, unlike one the record
+    // names: a task is often exported exactly because the agent that recorded it is gone.
+    let mut evidence_not_carried: Vec<MissingEvidence> = Vec::new();
+    for id in mentioned_evidence(&handoff_text) {
+        if in_record.contains(&id) {
+            continue;
+        }
+        match prepare_evidence(
+            &home,
+            &id,
+            &task.id,
+            options.with_logs,
+            &mut warnings,
+            &mut inventory,
+        ) {
+            Ok(prepared) => evidence.push(prepared),
+            Err(error) => {
+                let missing = MissingEvidence {
+                    id: id.clone(),
+                    named_in: "handoff".to_string(),
+                    why: util::one_line(&error.message, 300),
+                };
+                warnings.push(missing.line());
+                evidence_not_carried.push(missing);
+            }
+        }
+    }
+
+    // A bundle is a put-down: the receiver inherits whatever the note says. A note written on
+    // other content is said here and does not stop the export — a task is often exported precisely
+    // because the agent that knew it is gone (A5, #267).
+    for problem in handoff::put_down_problems(Path::new(&task.root), &task) {
+        warnings.push(problem);
     }
 
     let mut findings: Vec<Finding> = Vec::new();
@@ -578,6 +657,7 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
         refused,
         allowances,
         with_logs: options.with_logs,
+        evidence_not_carried,
     })
 }
 
@@ -680,6 +760,7 @@ pub fn render_export(prepared: Prepared) -> Result<Exported> {
             asks: prepared.asks,
             evidence: files,
             sensitive_allowances: prepared.allowances,
+            evidence_not_carried: prepared.evidence_not_carried,
         },
         warnings: prepared.warnings,
         inventory: prepared.inventory,
@@ -1348,6 +1429,33 @@ pub fn import(
         }
     }
 
+    // Say again what the handoff names and the receiver cannot open (#268). The sender's own list
+    // is repeated, and the handoff is read here too, so a bundle written before that list existed
+    // still tells its receiver instead of handing over ids with nothing behind them.
+    let carried: BTreeSet<String> = checked
+        .bundle
+        .evidence
+        .iter()
+        .map(|package| package.id.clone())
+        .collect();
+    let mut not_carried: Vec<MissingEvidence> = checked
+        .bundle
+        .evidence_not_carried
+        .iter()
+        .filter(|missing| !carried.contains(&missing.id))
+        .cloned()
+        .collect();
+    for id in mentioned_evidence(&checked.handoff) {
+        if carried.contains(&id) || not_carried.iter().any(|missing| missing.id == id) {
+            continue;
+        }
+        not_carried.push(MissingEvidence {
+            id,
+            named_in: "handoff".to_string(),
+            why: "the bundle does not hold it and said nothing about it".to_string(),
+        });
+    }
+
     fs::create_dir_all(&target_tasks).map_err(|error| {
         HarnessError::new(format!("{}: {}", target_tasks.display(), error))
     })?;
@@ -1422,6 +1530,7 @@ pub fn import(
         evidence_written: written,
         evidence_present: present,
         evidence_omitted: omitted,
+        evidence_not_carried: not_carried,
     })
 }
 
@@ -2507,5 +2616,307 @@ mod tests {
             found,
             ["E-20261221-123456", "E-20261221-aaaaaa", "E-20261221-abcdef"]
         );
+    }
+
+    // --- evidence the handoff names (A6, #268) --------------------------------------------
+
+    /// Record a second run for `task` and write its id into the handoff only — the task record
+    /// never names it. This is the shape #268 is about: an id the next agent reads in the prose
+    /// of the handoff, with the record saying nothing about it.
+    ///
+    /// Returns the id and the bytes of the record and the raw log as the store holds them.
+    fn named_only_in_the_handoff(root: &Path, task: &tasks::Task) -> (String, Vec<u8>, Vec<u8>) {
+        let meta = evidence::run_recorded(
+            &Project::new(root),
+            &CommandSpec::Shell("echo the-gateway-timed-out-twice".to_string()),
+            "gateway-probe",
+            &task.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        let id = meta.id.clone();
+        let path = handoff::path_for(task);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            text.replace(
+                "## Current state",
+                &format!("## Current state\n\nThe gateway times out twice in ten ({id}).\n"),
+            ),
+        )
+        .unwrap();
+        // The fixture must be the thing it claims: in the handoff, nowhere in the record.
+        let stored = util::read_json(&tasks::task_dir(&task.id).join(tasks::TASK_FILE))
+            .unwrap()
+            .unwrap();
+        assert!(
+            !referenced_evidence(&stored).contains(&id),
+            "the task record must not name {id}, or this test asks nothing"
+        );
+        assert!(
+            mentioned_evidence(&std::fs::read_to_string(&path).unwrap()).contains(&id),
+            "the handoff must name {id}"
+        );
+        let directory = evidence_dir(&paths::home(), &id);
+        let meta_bytes = std::fs::read(directory.join(META_FILE)).unwrap();
+        let log_bytes = std::fs::read(directory.join(LOG_FILE)).unwrap();
+        assert!(
+            String::from_utf8_lossy(&log_bytes).contains("the-gateway-timed-out-twice"),
+            "the store holds the run's output"
+        );
+        (id, meta_bytes, log_bytes)
+    }
+
+    /// One file of one evidence record in a bundle, decoded, with its own digest and size checked
+    /// against the bytes it actually carries.
+    fn carried_file(bundle: &Bundle, id: &str, name: &str) -> Option<Vec<u8>> {
+        let package = bundle.evidence.iter().find(|package| package.id == id)?;
+        let file = package.files.iter().find(|file| file.name == name)?;
+        let bytes = base64_decode(&file.content_base64).expect("the bundle's base64 decodes");
+        assert_eq!(
+            sha256_hex(&bytes),
+            file.sha256,
+            "{id} {name}: the digest is of the bytes it carries"
+        );
+        assert_eq!(bytes.len() as u64, file.size, "{id} {name}");
+        Some(bytes)
+    }
+
+    /// The record the bundle holds for `id`, or `None` when it holds no such record.
+    fn carried_meta(bundle: &Bundle, id: &str) -> Option<Vec<u8>> {
+        carried_file(bundle, id, META_FILE)
+    }
+
+    /// FAILS IF: the bundle holds no evidence record for the id the handoff names, or the record
+    /// and raw output it holds for that id are not the bytes the store wrote when that command
+    /// ran. What is asserted is those bytes being inside the bundle — not that the export returned
+    /// without an error, and not that it counted something.
+    #[test]
+    fn evidence_named_only_in_the_handoff_is_carried_in_the_bundle() {
+        let (_home, root) = sandbox("bundle-handoff-evidence-");
+        let (original, recorded_in_the_task) = closed_task(&root);
+        let (id, stored_meta, stored_log) = named_only_in_the_handoff(&root, &original);
+
+        let exported = export_with(
+            &original.id,
+            &ExportOptions { with_logs: true, ..Default::default() },
+        )
+        .unwrap();
+        let carried = carried_meta(&exported.bundle, &id).unwrap_or_else(|| {
+            panic!(
+                "the bundle carries no record for {id}: {:?}",
+                exported.bundle.evidence.iter().map(|p| &p.id).collect::<Vec<_>>()
+            )
+        });
+        assert_eq!(
+            carried, stored_meta,
+            "the record in the bundle is the record the store wrote for {id}"
+        );
+        let log = carried_file(&exported.bundle, &id, LOG_FILE)
+            .unwrap_or_else(|| panic!("the bundle carries no output for {id}"));
+        assert_eq!(log, stored_log, "the run's output travelled for {id}");
+        // The record read back from those bytes is that run, not a stub.
+        let read: Evidence = serde_json::from_slice(&carried).unwrap();
+        assert_eq!(read.id, id);
+        assert!(
+            read.command.contains("the-gateway-timed-out-twice"),
+            "the command travelled: {:?}",
+            read.command
+        );
+        // The record's own evidence still travels too, and nothing is reported as left behind.
+        assert!(carried_meta(&exported.bundle, &recorded_in_the_task).is_some());
+        assert!(
+            exported.bundle.evidence_not_carried.is_empty(),
+            "{:?}",
+            exported.bundle.evidence_not_carried
+        );
+
+        // A default export leaves the raw output behind, as it does for every record (#235), and
+        // still carries the record itself with the log's digest and size over the real bytes.
+        let lean = export(&original.id).unwrap();
+        let package = lean
+            .bundle
+            .evidence
+            .iter()
+            .find(|package| package.id == id)
+            .unwrap_or_else(|| panic!("the default export carries no record for {id}"));
+        assert!(!package.log_included, "no raw log without --with-logs");
+        assert_eq!(package.log_sha256, sha256_hex(&stored_log));
+        assert_eq!(package.log_size, stored_log.len() as u64);
+        assert!(carried_file(&lean.bundle, &id, LOG_FILE).is_none());
+    }
+
+    /// FAILS IF: an id the handoff names that this store cannot produce leaves the export without
+    /// a word — the bundle's list of what it could not carry has no entry for it, or the person
+    /// running the export is told nothing. The export must not die: a task is often exported
+    /// because the agent that recorded the run is gone.
+    #[test]
+    fn evidence_the_handoff_names_and_the_store_lacks_is_listed_not_dropped() {
+        let (_home, root) = sandbox("bundle-handoff-evidence-gone-");
+        let (original, _recorded) = closed_task(&root);
+        let (id, _meta, _log) = named_only_in_the_handoff(&root, &original);
+        std::fs::remove_dir_all(evidence_dir(&paths::home(), &id)).unwrap();
+
+        let exported = export(&original.id).expect("a lost run does not stop the export");
+        assert!(
+            carried_meta(&exported.bundle, &id).is_none(),
+            "there is nothing to carry"
+        );
+        let missing = exported
+            .bundle
+            .evidence_not_carried
+            .iter()
+            .find(|missing| missing.id == id)
+            .unwrap_or_else(|| panic!("{id} is not listed as left behind: {:?}", exported.bundle.evidence_not_carried));
+        assert_eq!(missing.named_in, "handoff");
+        assert!(
+            missing.why.contains("not in this engineer's store"),
+            "the reason says why: {:?}",
+            missing.why
+        );
+        assert!(
+            exported.warnings.iter().any(|warning| warning.contains(&id)),
+            "the person running the export is told: {:?}",
+            exported.warnings
+        );
+    }
+
+    /// FAILS IF: after the import, the receiving engineer's store cannot open the id their handoff
+    /// names with the same bytes the sender held. The subject is the evidence arriving where the
+    /// receiver will look for it, not the import's exit code.
+    #[test]
+    fn an_import_leaves_the_handoffs_evidence_in_the_receiving_store() {
+        let (home, root) = sandbox("bundle-handoff-evidence-import-");
+        let (original, _recorded) = closed_task(&root);
+        let (id, stored_meta, stored_log) = named_only_in_the_handoff(&root, &original);
+        let exported = export_with(
+            &original.id,
+            &ExportOptions { with_logs: true, ..Default::default() },
+        )
+        .unwrap();
+        let path = write_bundle(
+            &home,
+            "bundle.json",
+            &serde_json::to_value(&exported.bundle).unwrap(),
+        );
+        let grace = add_engineer("grace", "grace-test");
+
+        let imported = import(&path, "grace", Some(&root), &root).unwrap();
+        let landed = evidence::locate_in_home(&grace, &id)
+            .unwrap_or_else(|| panic!("{id} is not in grace's store"));
+        assert_eq!(
+            std::fs::read(landed.join(META_FILE)).unwrap(),
+            stored_meta,
+            "grace's store holds the record that ran, byte for byte"
+        );
+        assert_eq!(
+            std::fs::read(landed.join(LOG_FILE)).unwrap(),
+            stored_log,
+            "and the output of that run, byte for byte: she can open what her handoff names"
+        );
+        assert!(
+            std::fs::read_to_string(&imported.handoff).unwrap().contains(&id),
+            "grace's handoff names it, and now she can open it"
+        );
+        assert!(
+            imported.evidence_not_carried.is_empty(),
+            "{:?}",
+            imported.evidence_not_carried
+        );
+    }
+
+    /// FAILS IF: a bundle whose handoff names evidence it does not hold imports without telling
+    /// the receiver — including a bundle written before the sender listed what it left behind,
+    /// which must still import.
+    #[test]
+    fn an_import_says_again_what_the_handoff_names_and_the_bundle_lacks() {
+        let (home, root) = sandbox("bundle-handoff-evidence-notice-");
+        let (original, _recorded) = closed_task(&root);
+        let (id, _meta, _log) = named_only_in_the_handoff(&root, &original);
+        let exported = export(&original.id).unwrap();
+        let mut value = serde_json::to_value(&exported.bundle).unwrap();
+        // An older bundle: it carries neither the record nor any word about it.
+        let before = value["evidence"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|package| package["id"] != json!(id))
+            .cloned()
+            .collect::<Vec<Value>>();
+        value["evidence"] = Value::Array(before);
+        value.as_object_mut().unwrap().remove("evidence_not_carried");
+        assert!(
+            util::json_text(&value).unwrap().contains(&id),
+            "the handoff inside the bundle still names it"
+        );
+        let path = write_bundle(&home, "older.json", &value);
+        let grace = add_engineer("grace", "grace-test");
+
+        let imported = import(&path, "grace", Some(&root), &root)
+            .expect("an older bundle still imports");
+        let missing = imported
+            .evidence_not_carried
+            .iter()
+            .find(|missing| missing.id == id)
+            .unwrap_or_else(|| panic!("{id} is not named: {:?}", imported.evidence_not_carried));
+        assert_eq!(missing.named_in, "handoff");
+        assert!(!missing.why.is_empty(), "the notice says why");
+        assert!(
+            evidence::locate_in_home(&grace, &id).is_none(),
+            "nothing was invented to stand in for it"
+        );
+    }
+
+    /// A5 (#267) at an export: a note the work has moved past is a warning here, never a refusal —
+    /// a task is often exported because the agent that knew it is gone.
+    #[test]
+    fn an_export_warns_that_the_handoff_describes_earlier_code_and_still_writes() {
+        let (_home, root) = sandbox("bundle-handoff-stale-");
+        let mut task = tasks::create(
+            &root,
+            None,
+            "Add retry",
+            "Stop the double charge",
+            "3h",
+            None,
+            true,
+            &["Retries proven"],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        handoff::checkpoint(&task, "retry with jitter added").unwrap();
+        let path = handoff::path_for(&task);
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(
+            &path,
+            text.replace(
+                handoff::SECTIONS[2].1,
+                "- ship the retry helper",
+            ),
+        )
+        .unwrap();
+        assert!(
+            export(&task.id).unwrap().warnings.is_empty(),
+            "the note was written on this content"
+        );
+        // The work moves on after the note.
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        commit(&root);
+        let exported = export(&task.id).expect("the export is not refused");
+        assert!(
+            exported
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("other content than the work stands on now")),
+            "{:?}",
+            exported.warnings
+        );
+        assert_eq!(exported.bundle.task_id, task.id, "it still wrote the bundle");
+        let _ = &mut task;
     }
 }

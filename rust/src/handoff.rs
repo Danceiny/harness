@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 
 use fancy_regex::Regex as FancyRegex;
 use regex::{NoExpand, Regex};
+use serde_json::{json, Value};
 
 use crate::paths;
 use crate::tasks::{self, ClosedItem, Task};
@@ -378,6 +379,9 @@ pub fn checkpoint(task: &Task, message: &str) -> Result<PathBuf> {
         &format!("{}{}{}{}", text, eol, entry, eol),
         util::DEFAULT_MODE,
     )?;
+    // What this note was written on, so a later put-down can tell a note that describes the work
+    // from one the work has moved past. Only the digest is kept (A5).
+    note_content(task, &content_digest(Path::new(&task.root)));
     Ok(path)
 }
 
@@ -866,6 +870,137 @@ fn untouched(body: &str) -> bool {
         .all(|(_heading, placeholder)| body.contains(placeholder))
 }
 
+// --- is the note written on the work that is there now? (A5) ----------------------------------
+
+/// Where the digest of the content a note was written on is kept: beside the record, never in a
+/// repository. Only the digest travels into it — no file names, no paths.
+pub const CONTENT_FILE: &str = "handoff-content.json";
+
+/// What the work stands on right now: every repository under `root`, by the content of its working
+/// tree rather than by its commits. Git names a tree by what is in it, so committing exactly what
+/// was there gives the same digest — a note written before that commit still describes the same
+/// work. Empty when there is no repository to read, which is not a change: it is nothing to compare.
+pub fn content_digest(root: &Path) -> String {
+    if root.as_os_str().is_empty() || !root.is_dir() {
+        return String::new();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for baseline in tasks::baselines(root) {
+        let path = if baseline.path.is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(&baseline.path)
+        };
+        let exclude = paths::Project::new(&path)
+            .config()
+            .map(|config| config.state.dir.clone())
+            .unwrap_or_default();
+        let content = util::git_content_id_unwritten(&path, &exclude);
+        if content.is_empty() {
+            continue;
+        }
+        parts.push(format!("{}\u{0}{}", baseline.path, content));
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    util::digest(&parts.join("\u{1}"), 24)
+}
+
+/// Remember what the work stood on when this note was written. Best effort: a note that was
+/// written is worth more than a digest that failed to be, so a write that fails is not an error.
+fn note_content(task: &Task, digest: &str) {
+    let path = tasks::task_dir(&task.id).join(CONTENT_FILE);
+    let _ = util::atomic_write(
+        &path,
+        &format!(
+            "{}\n",
+            json!({"content": digest, "at": util::iso(util::now())})
+        ),
+        util::DEFAULT_MODE,
+    );
+}
+
+/// The content the last note was written on, as [`checkpoint`] recorded it. `None` when no note
+/// has recorded one — a record from before this existed, or a handoff nobody has checkpointed —
+/// and `Some("")` when there was no repository to read at the time.
+pub fn recorded_content(task: &Task) -> Option<String> {
+    let path = tasks::task_dir(&task.id).join(CONTENT_FILE);
+    let text = fs::read_to_string(&path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    Some(
+        value
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+    )
+}
+
+/// The first thing written under "Next steps", if anyone wrote one, with its bullet or number
+/// taken off. The template's own italic line is not one. A line that only holds a placeholder —
+/// `TBD`, `N/A` — is returned as it stands: judging that is the caller's, and no caller judges it
+/// yet (see [`put_down_problems`]). The session brief reads the section through this.
+pub fn next_step_text(text: &str) -> String {
+    let Some((_head, rest)) = text.split_once("## Next steps") else {
+        return String::new();
+    };
+    // The heading's own line is skipped, as the Python's `splitlines()[1:]` does.
+    for line in rest.lines().skip(1) {
+        let stripped = line.trim();
+        if stripped.starts_with("## ") {
+            break;
+        }
+        if stripped.is_empty() || (stripped.starts_with('_') && stripped.ends_with('_')) {
+            continue;
+        }
+        return util::one_line(
+            stripped.trim_start_matches([
+                '-', '*', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ' ',
+            ]),
+            200,
+        );
+    }
+    String::new()
+}
+
+/// What a handoff must also answer when the work is **put down** — completed, paused, blocked, or
+/// carried off the machine in a bundle — on top of what [`check`] asks of it at any time: the note
+/// describes the content the work stands on now. Committing what it described is not a change —
+/// [`content_digest`] names a tree by its content — and there being nothing to compare is not one
+/// either.
+///
+/// While the agent is still working this is not asked: a note per edit is noise, and noise is what
+/// the next reader skips.
+///
+/// The second half of A5's target — a task somebody picks up must state its next step — is **not**
+/// here. [`next_step_text`] reads the section, but refusing a pause or a block for want of a line
+/// under "## Next steps" would need a command that writes one (`harness checkpoint -m` appends to
+/// the log, not to that section), so today it would refuse a pause nothing can satisfy. See
+/// `docs/requirements/A5-task-handoff.md`.
+pub fn put_down_problems(root: &Path, task: &Task) -> Vec<String> {
+    let path = path_for(task);
+    if !path.is_file() {
+        return Vec::new(); // `check` already says the handoff is missing.
+    }
+    let Some(recorded) = recorded_content(task) else {
+        return Vec::new(); // No note recorded a digest: nothing to compare.
+    };
+    if recorded.is_empty() {
+        return Vec::new(); // There was no repository to read when the note was written.
+    }
+    let now = content_digest(root);
+    if now.is_empty() || now == recorded {
+        return Vec::new();
+    }
+    vec![format!(
+        "the handoff was last written on other content than the work stands on now: run \
+         `harness checkpoint -m \"<state, decisions, next>\"` so the next agent reads this code, \
+         not the earlier one ({})",
+        home_relative(&path),
+    )]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -881,11 +1016,27 @@ mod tests {
 
     impl World {
         fn new() -> Self {
+            Self::build(false)
+        }
+
+        /// The same world, with the workspace root a git repository holding one committed file:
+        /// what the A5 content digest reads.
+        fn in_repository() -> Self {
+            Self::build(true)
+        }
+
+        fn build(repository: bool) -> Self {
             let mut home = Home::new("handoff-");
             home.set_more("HARNESS_PROJECT", "");
             home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
             let root = home.dir.path().join("workspace");
-            std::fs::create_dir_all(&root).unwrap();
+            if repository {
+                crate::testutil::repository(&root);
+                std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+                commit_in(&root, "app");
+            } else {
+                std::fs::create_dir_all(&root).unwrap();
+            }
             std::fs::create_dir_all(paths::home()).unwrap();
             std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
             let task = tasks::create(
@@ -934,6 +1085,50 @@ mod tests {
         fn problems(&self) -> Vec<String> {
             check(&self.root, &self.task)
         }
+
+        /// Replace whatever stands under `heading`, whether that is the template's placeholder or
+        /// something written earlier: a test may set the same section twice.
+        fn set_section(&self, heading: &str, body: &str) {
+            let text = self.text();
+            let (head, rest) = text.split_once(heading).expect("the heading is there");
+            let tail: String = rest
+                .match_indices("\n## ")
+                .next()
+                .map(|(at, _)| rest[at..].to_string())
+                .unwrap_or_default();
+            fs::write(
+                self.path(),
+                format!("{head}{heading}\n{body}\n{tail}"),
+            )
+            .unwrap();
+        }
+
+        /// What the handoff still owes when the work is put down.
+        fn put_down(&self) -> Vec<String> {
+            put_down_problems(&self.root, &self.task)
+        }
+
+        fn commit(&self, message: &str) {
+            commit_in(&self.root, message);
+        }
+    }
+
+    fn commit_in(root: &Path, message: &str) {
+        crate::testutil::git(root, &["git", "add", "-A"]);
+        crate::testutil::git(
+            root,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                message,
+            ],
+        );
     }
 
     impl Drop for World {
@@ -1580,5 +1775,128 @@ mod tests {
         let text = world.text();
         assert!(text.contains("line-from-a"), "{text}");
         assert!(text.contains("line-from-b"), "{text}");
+    }
+
+    // --- is the note written on the work that is there now? (A5, #267) -------------------
+
+    /// A note written on the code as it stood, with a next step under the heading: nothing about
+    /// this handoff is open but whether the content has moved since.
+    fn noted(world: &World) {
+        world.set_section("## Next steps", "- ship the retry helper");
+        checkpoint(&world.task, "retry with jitter added").unwrap();
+    }
+
+    #[test]
+    fn a_checkpoint_records_the_content_the_note_was_written_on() {
+        let world = World::in_repository();
+        assert_eq!(recorded_content(&world.task), None, "nothing noted yet");
+        noted(&world);
+        let recorded = recorded_content(&world.task).expect("the checkpoint recorded the content");
+        assert_eq!(
+            recorded,
+            content_digest(&world.root),
+            "the digest is of the content the note was written on"
+        );
+        assert!(!recorded.is_empty(), "a repository has content to digest");
+        // Only the digest: no file names, no paths.
+        let kept = fs::read_to_string(tasks::task_dir(&world.task.id).join(CONTENT_FILE)).unwrap();
+        assert!(!kept.contains("app.txt"), "{kept}");
+        assert!(!kept.contains(&world.root.to_string_lossy().into_owned()), "{kept}");
+    }
+
+    #[test]
+    fn a_note_written_before_the_code_changed_does_not_survive_a_put_down() {
+        let world = World::in_repository();
+        noted(&world);
+        assert!(
+            world.put_down().is_empty(),
+            "the note was written on this content"
+        );
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let problems = world.put_down();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("other content than the work stands on now"),
+            "{problems:?}"
+        );
+        // Committing the change does not make the older note describe it again.
+        world.commit("the retry helper");
+        let after = world.put_down();
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert!(
+            after[0].contains("other content than the work stands on now"),
+            "{after:?}"
+        );
+        // The note is stale whether the work is being finished or parked: it is the same note.
+        assert_eq!(world.put_down().len(), 1);
+    }
+
+    #[test]
+    fn committing_exactly_what_the_note_describes_is_not_a_change() {
+        let world = World::in_repository();
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        noted(&world);
+        assert!(world.put_down().is_empty(), "written on this content");
+        world.commit("the retry helper");
+        assert!(
+            world.put_down().is_empty(),
+            "a commit of the content the note was written on is not a change: {:?}",
+            world.put_down()
+        );
+    }
+
+    #[test]
+    fn an_ordinary_check_says_nothing_about_a_note_the_work_moved_past() {
+        let world = World::in_repository();
+        noted(&world);
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        assert!(
+            !world.put_down().is_empty(),
+            "the put-down sees it"
+        );
+        assert!(
+            world.problems().is_empty(),
+            "an ordinary check does not: {:?}",
+            world.problems()
+        );
+    }
+
+    #[test]
+    fn the_next_step_reader_skips_the_templates_own_line() {
+        // `brief::next_step` reads the section through this, so the brief and anything that comes
+        // to ask about a next step agree on what is written there.
+        let world = World::in_repository();
+        assert_eq!(next_step_text(&world.text()), "", "the template's italic line is not a step");
+        world.set_section("## Next steps", "- ship the retry helper");
+        assert_eq!(next_step_text(&world.text()), "ship the retry helper");
+        assert_eq!(next_step_text("no such heading"), "");
+    }
+
+    #[test]
+    fn a_handoff_with_no_recorded_content_is_not_called_stale() {
+        // A record from before the digest existed, or a handoff nobody checkpointed: there is
+        // nothing to compare, and nothing to compare is not a change.
+        let world = World::in_repository();
+        world.set_section("## Next steps", "- ship the retry helper");
+        assert_eq!(recorded_content(&world.task), None);
+        assert!(world.put_down().is_empty());
+        noted(&world);
+        fs::remove_file(tasks::task_dir(&world.task.id).join(CONTENT_FILE)).unwrap();
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        assert!(
+            world.put_down().is_empty(),
+            "{:?}",
+            world.put_down()
+        );
+    }
+
+    #[test]
+    fn a_workspace_that_is_no_repository_has_no_content_to_compare() {
+        let world = World::new(); // a plain directory, as the other tests use
+        world.set_section("## Next steps", "- ship the retry helper");
+        checkpoint(&world.task, "a note").unwrap();
+        assert_eq!(content_digest(&world.root), "");
+        assert_eq!(recorded_content(&world.task).as_deref(), Some(""));
+        assert!(world.put_down().is_empty());
     }
 }

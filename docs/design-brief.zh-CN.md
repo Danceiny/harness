@@ -32,11 +32,11 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 
 | 板块 | 需求数 | 已建成 | 部分 | 建议 | 待建 | 目标版本 |
 |---|---|---|---|---|---|---|
-| 1. 工程方法 | 16 | 0 | 14 | 2 | 0 | 0.4 |
+| 1. 工程方法 | 16 | 0 | 15 | 1 | 0 | 0.4 |
 | 2. Harness 与授权 | 8 | 3 | 5 | 0 | 0 | 0.3 |
 | 3. 如何表达 | 2 | 1 | 1 | 0 | 0 | 0.3 |
 | 4. 模型需要的补充 | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **总计** | **37** | **10** | **25** | **2** | **0** | |
+| **总计** | **37** | **10** | **26** | **1** | **0** | |
 
 **2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行。** 三行下调为「部分」：长期记忆（M12）、核心路径依赖（H7）和交接（A5），
 现有检查都没有做到需求要求的程度。四行从「建议」上调为「部分」：归属对照表（M4）、架构检查（M5）、评审（M9）和技术债（M10）。
@@ -72,7 +72,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [M4](requirements/M4-business-architecture.zh-CN.md) | 业务架构（康威） | **部分**——声明 `[[owners.area]]` 后，跨两个负责人的改动，交接里没有写满的对照表就不能收尾。删除区域要问人。没有声明时 `harness doctor` 会提示，`harness bootstrap --boundaries` 从 CODEOWNERS 起草 | 用真实改动得出误报率，包括本仓库和多团队项目 | [#186](https://github.com/Danceiny/harness/issues/186)、[#258](https://github.com/Danceiny/harness/issues/258) | 0.4 |
 | [M5](requirements/M5-technical-architecture.zh-CN.md) | 技术架构：领域、仓库、服务、集群 | **部分**——任何命令都能设为某些路径的必过检查，且不能悄悄放宽。带样例的规则要先在坏样例上失败、在好样例上通过；已知架构工具的检查项会自动起草。路径审批管不到 shell 写入 | 停止时也检查受保护路径 | [#186](https://github.com/Danceiny/harness/issues/186) | 0.4 |
 | [M6](requirements/M6-call-chains.zh-CN.md) | 调用链：端到端、强依赖与弱依赖 | **部分**——改动 `[core]` 路径下的代码，交接里要有逐跳表格才能收尾。检查指出哪一跳缺内容、超时超限或重试叠加；没有运行证据的标为推断。`harness chain` 画出依赖图，并能从 Python 代码起草 | 用真实服务得出误报率；提高 Python 起草的识别率 | [#187](https://github.com/Danceiny/harness/issues/187) | 0.4 |
-| [M7](requirements/M7-timeline-root-cause.zh-CN.md) | 时序分析：时间线、相关性、根因 | **建议**——运行和日志事件都有 UTC 时间，但没有命令合并，根因报告写什么原因都行 | 只读时间线合并提交、运行、事件和导入的部署，并标出空白。假设记为待证、证实或证伪，根因只能引用已证实的 | [#188](https://github.com/Danceiny/harness/issues/188) | 0.4 |
+| [M7](requirements/M7-timeline-root-cause.zh-CN.md) | 时序分析：时间线、相关性、根因 | **部分**——`harness timeline` 把提交、运行、事件和导入的文件放到同一个时钟下，并标出没人记录的时段。假设要有「有它」和「没有它」两次运行才能证实，根因只能引用已证实的。已回放本仓库的一次故障，还没有人用它排查过新故障 | 衡量它能否缩短排查时间：同一故障，用与不用各查一次 | [#188](https://github.com/Danceiny/harness/issues/188) | 0.4 |
 | [M8](requirements/M8-test-ladder.zh-CN.md) | 测试：单元 → 集成 → API → 端到端 | **部分**——`harness init` 只找一条命令当闸门。手写带 `when` 的 `[[dod.item]]` 才能要求某一级；跳级不会被发现 | `harness init` 把找到的级别写成草稿，并列出缺失的；检查项标明级别；风险等级规定最低做到哪一级，跳级要有记录在案的豁免 | [#189](https://github.com/Danceiny/harness/issues/189) | 0.4 |
 | [M9](requirements/M9-readable-code.zh-CN.md) | 编码：可读优先；性能是习惯 | **部分**——放宽检查和对外交付的文件必须由另一个会话签字。代码改动作者仍能自签，linter 要自己接入，性能结论不要求数据 | 识别已有 linter 并建议为检查项；中等以上风险由另一个会话给 diff 签字；性能结论须引用两次可比运行。先提示，误报率已知后再拦截 | [#190](https://github.com/Danceiny/harness/issues/190)、[#185](https://github.com/Danceiny/harness/issues/185) | 0.4 |
 | [M10](requirements/M10-long-term.zh-CN.md) | 长期优于短期：债务、短期支撑 | **部分**——豁免的检查可带到期日，到期重新打开并生成后续任务，但任务收尾后就不再提醒。其他捷径没有清单，`TEMPORARY` 标记也没有程序读 | 一笔债就是一个任务，写明本金、利息、负责人、触发条件和位置，与代码标记对应。到期上看板，标记移除后才能关闭 | [#191](https://github.com/Danceiny/harness/issues/191) | 0.4 |
@@ -87,7 +87,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 
 | # | 需求 | 今天 | 如何变成机制 | Issue | 版本 |
 |---|---|---|---|---|---|
-| [H1](requirements/H1-operations-catalogue.zh-CN.md) | 组织操作的一条命令行（组织级运维 CLI——联邦而非内嵌） | **部分**——`harness x` 执行工程师或仓库登记的操作，并授权、留痕，两边的审批要求累加。没有组织一级，日志、监控、发布、回滚也没有约定字段 | 三级目录，审批要求只增不减。直接敲的命令也对应到条目，条目声明预演和回滚。组织现有命令行登记为条目 | [#184](https://github.com/Danceiny/harness/issues/184)、[#28](https://github.com/Danceiny/harness/issues/28)、[#159](https://github.com/Danceiny/harness/issues/159) | 0.5 |
+| [H1](requirements/H1-operations-catalogue.zh-CN.md) | 组织操作的一条命令行（组织级运维 CLI——联邦而非内嵌） | **部分**——组织、工程师、仓库三级文件合成一份目录。审批要求只增不减，直接输入命令也受约束；条目声明类型、预演和回滚 | 组织文件随 pack 同步并固定版本；接入一个真实组织的命令行 | [#184](https://github.com/Danceiny/harness/issues/184)、[#28](https://github.com/Danceiny/harness/issues/28)、[#159](https://github.com/Danceiny/harness/issues/159) | 0.5 |
 | [H2](requirements/H2-evidence-retention.zh-CN.md) | 所有验证轨迹和产物至少保留三个月 | **部分**——运行记录保留 90 天并有链式摘要，被改过就不再算通过，没留住的产物会列出原因。产物仍要点名才保留，所有记录只在本机。运行可以写明测的是什么（`--on`、`--on-read`），任务和项目检查项都可以要求它 | 按项目声明产物路径并自动保留；下限改为 100 天（三个月最长 92 天）；可选的脱敏镜像存到本机之外；记录被测的环境或设备 | [#181](https://github.com/Danceiny/harness/issues/181)、[#236](https://github.com/Danceiny/harness/issues/236)、[#235](https://github.com/Danceiny/harness/issues/235)、[#265](https://github.com/Danceiny/harness/issues/265) | 0.5 |
 | [H3](requirements/H3-reclaimed-environments.zh-CN.md) | 环境被回收 | **部分**——在 Claude Code 里，hook 登记能证明由本会话启动的进程、容器和工作树，会话结束或崩溃后归还。过期租约在下一次 hook 回收，证明不了归属的进程只列出、不动。其他工具里进程仍靠手工登记，也还没有用真实会话和容器引擎验证过 | 每种 Agent 工具跑一次真实会话，结束后什么都不留；用真实容器引擎验证；覆盖前端工作的浏览器、监听进程和开发服务器 | [#182](https://github.com/Danceiny/harness/issues/182)、[#104](https://github.com/Danceiny/harness/issues/104) | 0.3 |
 | [H4](requirements/H4-reversible-allowed.zh-CN.md) | 可撤销操作被允许 | **已建成**——没有规则认出的操作直接执行，不询问。默认也不记录，项目可以开启审计，按任务和原因查看。改动别人正在用的东西和已声明的核心路径，虽能撤销仍会询问，这是有意的 | 在真实使用中看审计：哪些程序总是 `unmatched` | [#183](https://github.com/Danceiny/harness/issues/183) | — |
@@ -145,7 +145,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 |---|---|
 | **0.2 — Rust 内核** | 产品是 Rust 二进制（没有 Python oracle，没有切换闸门）；模型修正（一台机器承载多个工程师，一个工程师在任何仓库工作）；请示、断言、harness 生成的工具和演化循环（A10、A11、M14、M11）；ZCode 按已记录契约接入 hook；本纲要作为诚实记录。**已发布**：2026-12-19 发布 0.2.0，2026-12-23 发布 0.2.7 |
 | **0.3 — 补丁成真** | `main` 上已完成：每次停止检查金字塔（X1），由目标、完成和证据生成任务（`harness intake`），小改动的决定账本（`harness decision`），证据链式摘要（H2），在 Claude Code 里由 hook 回收环境（H3）。未完成：带硬数字的时间感（A9），Token 与成本记账（A3），按读者评判报告（X2），并行通道（A8），核心路径未经同意不能收尾（H7），从失败中学习（M14） |
-| **0.4 — 方法变成机制** | `main` 上已完成：归属对照表闸门（M4），能自证的架构规则（M5），调用链检查（M6），引用失败运行的只读质询（`harness interrogate`），教训升级前先在坏代码上失败（`harness correct`）。未完成：带理由的优先级（M1），按风险决定深度（M2），深挖前的检查点（M3），时间线、四级测试、独立评审和债务台账（M7–M10），安全的注释清理（M15），结果有意义的形式化检查（M16） |
+| **0.4 — 方法变成机制** | `main` 上已完成：归属对照表闸门（M4），能自证的架构规则（M5），调用链检查（M6），时间线与经证实的根因（M7），引用失败运行的只读质询（`harness interrogate`），教训升级前先在坏代码上失败（`harness correct`）。未完成：带理由的优先级（M1），按风险决定深度（M2），深挖前的检查点（M3），四级测试、独立评审和债务台账（M8–M10），安全的注释清理（M15），结果有意义的形式化检查（M16） |
 | **0.5 — 组织** | [元 harness](meta-harness.zh-CN.md)：组织 pack 按固定版本同步、检查和创建（[#272](https://github.com/Danceiny/harness/issues/272)）；H1 操作目录；H2 镜像到本机之外；复验候选时回放 golden 语料（M11）；M13 带依赖的分解；逐个工具实测闸门（A4）。本地 MCP 服务器已在 `main` 上 |
 
 ### 工作在哪里跟踪

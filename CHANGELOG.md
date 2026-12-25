@@ -10,7 +10,57 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
+- **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
+  catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
+  and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
+  the human's to give. Each acceptance is classified in its reference as measuring behaviour (an exit code, a file's
+  bytes, the ids or shape of what was written) or its environment (a sentence, a budget, a path); eight measure
+  behaviour, one also measures the machine. The claim that environment-measuring acceptances break more was tested
+  against wording-only twins of five seeds and did not hold at this distance from `main`
+  (→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)).
+- **A worker record says which workspace a deliverable came from, and carries the seal of the evidence it
+  names (Refs #29).** Two states that used to be one, each: a deliverable records `workspace`
+  (`<machine>:<mark>`, the mark being the repository's own first commit, or `unmarked` when nothing tells
+  that tree apart), and every evidence id records `evidence_seal` beside `evidence_store` — what that store
+  had sealed over the kept run, written only when harness read the record there and the store's chain
+  vouched for it. `harness worker check` now reports three workspace states per deliverable — here,
+  elsewhere, or a path of that name holding **another tree** (a problem) — and reads the file from disk only
+  where its workspace is, so a workspace left on the other machine is no longer called a missing file. Proof
+  read where that store cannot be reached says it was verified when it was recorded; proof carried here is
+  held to its seal, and a copy that is not the record the seal covered is refused rather than believed. A
+  seal is the store's own — it says the record is unchanged since it was sealed, not that what it recorded
+  was true — and `worker check` prints that with the states. Exit codes are unchanged; `--json` gains
+  `workspace[]` and `proof[].seal` (→ [worker record](docs/worker-record.md)).
+- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
+  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
+  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
+  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
+  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
+  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
+- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
+  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
+  `harness self vouch` lets the others have it, and taking it back tells them
+  (→ [updates](docs/updates.md#one-machine-first)).
+- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
+  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
+  for; `harness skill accept` installs exactly that, and a change waits for a new yes
+  (→ [concepts](docs/concepts.md#on-another-machine)).
 - **Scenario rule packs: SaaS, China cloud, customer on-site and hardware (Refs #233).** Four readable TOML packs of ordinary `[[auth.rule]]` entries ship in the binary (`rust/data/packs/`), 26 rules in all, each with a documentation note and at least one ask and one allow sample (`samples.json`): `saas` (Vercel, Wrangler, Supabase, Stripe live, Netlify, Firebase, Fly, Heroku), `cn-cloud` (`aliyun` deletes/stops, `odpscmd` destructive SQL, `ossutil rm/rb`, `lark-cli im`), `on-site` (`scp`/`rsync` of data files to another host, `psql`/`mysql`/`sqlcmd` destructive SQL that is not localhost) and `hardware` (`espefuse.py burn_efuse`, `esptool.py erase_flash`, `fastboot flashing lock|unlock`, `nrfjprog --eraseall`, AWS IoT jobs and registry deletes). Irreversible hardware actions are red lines (`level = "red"` in `data-loss`): always ask, need a plan, take no standing grant, refuse `always`. `harness init` and `harness doctor` recommend a pack from the repository's files and dependencies and enable nothing; the human applies it with `harness auth packs apply <name>` (an agent session is refused, exit 4), and `harness auth packs list|show` read. Offline replay in `experiments/scn-02/` runs 159 samples through the real binary: 47 ask, 55 allow, 57 dev/read-only with 0 false blocks (→ [scenario rule packs](docs/auth-packs.md)).
+
+### Fixed
+
+- A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
+  standing in it.
+
+## [0.2.9] - 2026-12-25
+
+### Added
 - **A requirement page for verifiable environments in OTA and IM (Refs #316).** H8 lists what makes those two kinds of product hard to verify (a supplier oracle, live data, an irreversible order, ten services in a lane, multi-party devices, old clients, external push, scale) and answers each with a dimension of the environment, a bridged system and a proof that the run reached its target. It proposes providers as executables speaking a versioned JSON protocol, isolation per task and optimistic validation instead of locks (developers on other machines never see a local lock), and the fingerprint sealed on the record. Only the page; nothing of the target is built (→ [H8](docs/requirements/H8-verifiable-environments.md)).
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
@@ -25,12 +75,14 @@ All notable changes to this project are recorded here. The format follows
   approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
   Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in
   an emulator only, not on a phone (→ [Android app](docs/android.md)).
-- **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
+- **A Claude Code or Codex session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
   and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
-  it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.
-  Usage that cannot be read is settled as unknown, never zero; the same usage seen twice is charged once. Tested
-  against recorded transcript fixtures, not a live session; Codex is not read yet
-  (→ [metering a Claude Code session](docs/economics.md#metering-a-claude-code-session-into-a-round)).
+  it — and each model call is settled with its model and tokens, read from the transcript Claude Code writes, or from
+  Codex's `PostModelRequest` hook as each request ends (a seventh hook, wired by `harness integrate codex`). A task
+  agent's calls go to the round of the session that spawned it, marked with the agent that made them: counted once,
+  never twice with its parent's. Usage that cannot be read is settled as unknown, never zero; the same usage seen
+  twice is charged once. Tested against fixtures in the shape each tool records, not a live session
+  (→ [metering an agent session](docs/economics.md#metering-an-agent-session-into-a-round)).
 - **A run names what it was made on, and an item can require it (Refs #236).** `harness prove --on-read
   hw='<command>'` keeps the first line the command prints just before the run, with the command; `--on env=staging`
   keeps a value as declared, checked by nobody. A value that cannot be read stops the run. `harness dod add "…" --on
@@ -1144,7 +1196,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.9...HEAD
+[0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6

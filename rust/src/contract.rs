@@ -162,8 +162,18 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         .iter()
         .filter_map(|(name, tool)| Some((name.clone(), serde_json::json!([tool.approval(name)?]))))
         .collect();
+    // A rehearsal runs without the approval, so it is part of the same agreement.
+    let rehearsals: Map<String, Value> = config
+        .tools
+        .iter()
+        .filter(|(name, tool)| tools.contains_key(*name) && !tool.dry_run.trim().is_empty())
+        .map(|(name, tool)| (name.clone(), Value::String(tool.dry_run.trim().to_string())))
+        .collect();
     if !tools.is_empty() {
         terms.insert("tools".to_string(), Value::Object(tools));
+    }
+    if !rehearsals.is_empty() {
+        terms.insert("rehearsals".to_string(), Value::Object(rehearsals));
     }
     // Left out when none is declared, for the same reason.
     if !config.owners.areas.is_empty() {
@@ -570,7 +580,25 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             }
         }
     }
+    let (asked, known) = (approvals_of(old), rehearsals_of(old));
+    for (name, command) in rehearsals_of(new) {
+        if asked.contains_key(&name) && known.get(&name) != Some(&command) {
+            out.push(format!("operation `{name}` is rehearsed without approval by `{command}`"));
+        }
+    }
     out
+}
+
+fn rehearsals_of(terms: &Value) -> BTreeMap<String, String> {
+    terms
+        .get("rehearsals")
+        .and_then(|commands| serde_json::from_value(commands.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// The commands that rehearse the project's operations without an approval, as accepted.
+pub fn rehearsals(project: &Project) -> BTreeMap<String, String> {
+    rehearsals_of(&in_force(project))
 }
 
 /// The approvals each operation of the project needs, by its name.
@@ -742,6 +770,13 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     if !tools.is_empty() {
         put(&mut terms, "tools", serde_json::json!(tools));
+    }
+    let asked = approvals_of(old);
+    let mut rehearsals = rehearsals_of(new);
+    rehearsals.retain(|name, _| !asked.contains_key(name));
+    rehearsals.extend(rehearsals_of(old));
+    if !rehearsals.is_empty() {
+        put(&mut terms, "rehearsals", serde_json::json!(rehearsals));
     }
     let mut areas = owners_of(old);
     for area in owners_of(new) {

@@ -2362,6 +2362,18 @@ pub fn sort_key_cached(
 
 // --- lifecycle -------------------------------------------------------------------------------------------
 
+/// The closed task that shows something was used before it is passed on.
+pub fn closed_with(task: &str, what: &str) -> Result<Task> {
+    if task.is_empty() {
+        bail!("name a closed task it was used on: `--task T-…`. {what} nobody has used yet is not ready to pass on");
+    }
+    let used = resolve(task)?;
+    if used.state != "done" {
+        bail!("{} is {}: name a task that was closed with it", used.id, used.state);
+    }
+    Ok(used)
+}
+
 pub fn me() -> Result<String> {
     Ok(config::load_engineer()?.engineer.id)
 }
@@ -4663,6 +4675,13 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // A root cause that is stated is one that was confirmed (M7).
+    if !disabled.contains(&crate::hypotheses::ITEM.to_string()) {
+        if let Some((status, detail)) = crate::hypotheses::judge(task) {
+            results.push(result(crate::hypotheses::ITEM, crate::hypotheses::TEXT, "generic", status, &detail, ""));
+        }
+    }
+
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
@@ -5013,6 +5032,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .map(|(id, _)| id.to_string())
         .chain(std::iter::once(OWNERS_ITEM.to_string()))
         .chain(std::iter::once(crate::chain::ITEM.to_string()))
+        .chain(std::iter::once(crate::hypotheses::ITEM.to_string()))
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
         .chain(std::iter::once(crate::risk::ITEM.to_string()))

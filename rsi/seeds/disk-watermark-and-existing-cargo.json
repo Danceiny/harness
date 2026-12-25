@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "disk-watermark-and-existing-cargo",
+  "start_sha": "eb83c88218b0f54ba88865cef31f616b499a11dc",
+  "task": {
+    "title": "The disk warning is a fixed number, and a build tree nobody manages is a single lump",
+    "description": "harness warns about free disk below a number fixed in the code, which is wrong on both a small disk and a large one, and it says nothing about how much there is in total. And a Rust build directory that harness did not create is measured as one lump, so a large dependency tree hides behind an incremental one. Judge free space against the filesystem's own capacity, and say what that capacity is; and when a directory a person points at is recognisable as a Rust build directory, measure its parts separately while recognising it grants no ownership — such a path is observed, never touched."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory. The check points the command at a directory it built itself, and reads the doctor report of the filesystem the scratch home is on."
+  }
+}

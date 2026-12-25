@@ -143,6 +143,39 @@ pub fn cmd_chain(args: &Args) -> Result<i32> {
     Ok(if right { EXIT_OK } else { crate::commands::EXIT_NOT_DONE })
 }
 
+pub fn cmd_timeline(args: &Args) -> Result<i32> {
+    let named = !args.first("").is_empty();
+    let task = if named { Some(resolve_task(args)?) } else { None };
+    let (since, until) = (args.opt("since"), args.opt("until"));
+    let from = match &task {
+        _ if !since.is_empty() => crate::timeline::bound(since)?,
+        Some(task) => crate::util::parse_iso(&task.created)?,
+        None => crate::timeline::bound("1d")?,
+    };
+    let to = if until.is_empty() { crate::util::now() } else { crate::timeline::bound(until)? };
+    let here = match &task {
+        Some(_) => PathBuf::new(),
+        None => project()?.root,
+    };
+    let asked = crate::timeline::Asked { imports: args.list("import"), zones: args.list("zone"), skews: args.list("skew"), matches: args.list("match") };
+    say(&crate::timeline::draw(&crate::timeline::roots_of(task.as_ref(), &here), from, to, &asked)?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_hypothesis(args: &Args) -> Result<i32> {
+    use crate::hypotheses as ledger;
+    let task = crate::tasks::resolve(args.opt("task"))?;
+    let what = args.positionals.first().map_or("", String::as_str);
+    let settled = |known: ledger::Hypothesis| say(&format!("{} {}: {}", known.id, known.status, known.because));
+    match args.path.rsplit(' ').next().unwrap_or("") {
+        "add" => say(&format!("{} is open", ledger::add(&task, what, args.opt("predicts"))?)),
+        "confirm" => settled(ledger::confirm(&task, what, args.opt("with"), args.opt("without"))?),
+        "refute" => settled(ledger::refute(&task, what, args.opt("by"))?),
+        _ => say(&ledger::render(&task)),
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_interrogate(args: &Args) -> Result<i32> {
     let project = project()?;
     let task = resolve_task(args)?;
@@ -216,6 +249,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "formal init" => cmd_formal_init,
         "formal check" => cmd_formal_check,
         "chain" => cmd_chain,
+        "timeline" => cmd_timeline,
+        "hypothesis list" | "hypothesis add" | "hypothesis confirm" | "hypothesis refute" => cmd_hypothesis,
         "interrogate" => cmd_interrogate,
         "correct" => cmd_correct,
         _ => return None,

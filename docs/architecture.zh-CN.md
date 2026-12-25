@@ -61,6 +61,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `tasks` | 任务记录、状态、优先级、完成标准及其评估 |
 | `order` | 看板的顺序：损害、人说过的顺序、优先级，以及什么变了 |
 | `audit` | 哪些操作没有询问就执行了，只为开启的项目记录 |
+| `catalogue` | 把三级文件里的操作合成一份目录，并生成它们声明的绊线 |
 | `secrets` | 按名字使用凭据：读取真值、同意管多久、从输出里换掉 |
 | `risk` | 按改动的风险决定最低检查 |
 | `clock` | 时间模式、等待预算、在场状态 |
@@ -74,6 +75,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `inbox` | 人的消息及其归类 |
 | `boundaries` | 起草归属区域和架构检查；让规则先在样例上运行 |
 | `chain`、`chain_python` | 检查交接里的调用链：缺格、时间、重试；画成依赖图，并从 Python 代码起草 |
+| `timeline`、`hypotheses` | 把提交、运行、事件和导入的文件放到同一个时钟下；可能原因的台账，以及对根因的检查 |
 | `brief` | 会话简报与每条消息上的时间行 |
 | `snapshot` | 面板或 app 读取的、带版本的只读 JSON |
 | `hooks` | `harness hook` 背后的事件处理器 |

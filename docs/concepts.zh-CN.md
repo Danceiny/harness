@@ -365,6 +365,37 @@ harness lane limit 1                    # fewer at once from now on
 
 因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 
+## 发生了什么，为什么
+
+先把发生的事放到同一个时钟下排好序：
+
+```sh
+harness timeline --since 2027-01-10T09:00:00Z --until 2027-01-10T11:00:00Z \
+  --import deploy=deploys.csv --zone deploy=+08:00 --import logs=app.log --match 'logs=ERROR|timeout'
+```
+
+它把提交、有记录的运行和事件，与你导出的文件合并。文件每行一个事件，文本、CSV、JSON 都行，时间用 ISO 8601。
+每一行都写明来源。有三件事会直接说明，不会猜：
+
+- **`no data`**：这段时间没人记录，不等于没有发生。
+- **时间没写时区**：文件会被拒绝，直到用 `--zone <轨>=<偏移>` 写明。
+- **`~`**：时钟分不出谁先谁后。已知的偏差用 `--skew logs=5s` 给出。
+
+再写下可能的原因。先后顺序证明不了什么：
+
+```sh
+harness hypothesis add "retry=3 floods the bank" --predicts "errors only with retry=3"
+harness hypothesis refute H1 --by "app.log:3, the first error is older than the deploy"
+harness hypothesis confirm H2 --with E-… --without E-…
+```
+
+证实需要这个任务的两次运行：一次有这个原因，一次没有，而且结果不同。两次运行还要在记录上有区别：命令、提交，或
+`harness prove --on <what>=<value>` 写明的内容。什么都没变，却一次通过、一次失败，说明检查不稳定；那是现象，不是原因。
+
+之后，根因要引用已证实的假设（`H2`），或写明 `Unknown:`。`harness report lint` 检查报告，`cause` 项检查交接里的
+`## Root cause`。harness 只核对引用的假设是否已证实；两次运行测的对不对，由评审判断。
+→ [本仓库一次故障的回放](../examples/incident/README.zh-CN.md)
+
 ## 记忆与教训
 
 **记忆**归工程师所有，每个 Markdown 文件存放一条事实，如个人偏好或[共享规则](#记录共享规则)的索引。其他贡献者清空记忆后也应当能从 Git 找到项目要求。
@@ -443,6 +474,22 @@ harness exchange leave
 - **它会离开这台机器。** 能读这个仓库的人都能读到；`withdraw` 之后，仓库的历史里仍然有。回到你这边的只有数字：教训又记了几次、关闭了几个任务、页面打开了几次。
 - **能向这个仓库推送的人，就能把文字放到你的 Agent 面前。** 所以加入要由人决定。收进来的都标明是别人的，不会替换你自己的内容。harness 不核对某个目录是谁推送的。
 - **你移除或改写过的，保持原样**：同步不会把它放回来。
+
+**skill**（Agent 工具里的 `~/.claude/skills/<name>` 等）也这样传，而且只能这样传：同一用户在一台机器上的工程师，本来就共用工具里的 skill。
+
+```sh
+harness skill share pdf --to @bob --task T-20261224-forms --from M-12   # then `harness exchange sync`
+harness skill list                               # on bob's machine: what waits for a yes
+harness skill show ada/pdf@1a2b3c4d5e6f7081      # every file of it
+harness skill accept ada/pdf@1a2b3c4d5e6f7081 --from M-7
+harness skill shared                             # who installed it; `harness skill withdraw pdf` takes it back
+```
+
+- **同步不会安装 skill。** skill 会起作用：工具会自己加载它，它可以带程序，还可以要求免询问使用工具。所以要由那边的人同意，而且只对他看过的那份内容有效。内容变了，要重新同意。
+- **每次同意之前，harness 都会列出它有什么**：哪些文件，其中哪些是程序，`SKILL.md` 还设了什么，例如 `allowed-tools`。它不判断是否安全，请自己读一遍。
+- **装到 harness 已接入的工具里**，重名时换个名字。在那边被改写过的就归那边，更新和收回都不会动它。收回时只删除 harness 写入的文件。
+- **只传文本**，最多 50 个文件、200,000 字节，不能有链接。隐藏文件（`.env`）和 `__pycache__` 不传。用其他文件名存放的密钥发现不了。`harness skill shared` 不知道 skill 有没有被用到。
+- 项目里的 skill 跟着仓库走，插件里的跟着插件走。
 
 某个项目的教训或记忆，只在项目 id 相同的地方出现。目前的测试是在一台 Linux 机器上用两个主目录和一个本地仓库做的，还没有在真实的两台机器之间、或经过代码托管平台跑过。
 

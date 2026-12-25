@@ -26,6 +26,7 @@
 | `accepted` | 只对 [`field`](#选择角色) | 交接里的 `## Acceptance`：谁在何时、什么环境确认了哪个版本 |
 | `versions` | 只对 [`device`](#选择角色) | 交接里的 `## Versions`：哪些版本一起试过、哪些没试 |
 | `timeline` | 事故 | 交接里的 `## Timeline` |
+| `cause` | 事故，或记了假设的任务，且交接里写了根因 | 交接里的 `## Root cause` 引用[已证实的假设](concepts.zh-CN.md#发生了什么为什么)，或写明 `Unknown:` |
 | `aftermath` | 事故 | 交接里的 `## Temporary changes`，以及一个负责根因、有期限的关联任务 |
 
 按层级要求的条目，在任务改动了文件之后才出现。只改 Markdown 之类的文档时，不要求 `scope`、`tested`、`reviewed`、`rollout`、`rollback`、`observed`、`adoption`、`accepted` 和 `versions`。高层级包含低层级的全部要求。没写层级的任务按 P5 算，除非改动的文件或事故触发，否则不要求这些。用 `harness task edit --layer system` 设置层级，用 `harness dod list` 查看任务要满足什么。

@@ -166,8 +166,13 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
         assert_eq!(told.matches(&format!("Lane {task} done")).count(), 1, "{told}");
     }
     // What is committed is on the branch: the worktree of a closed task goes.
-    world.sh("\"$HARNESS\" gc --auto");
-    assert!(!world.lane(&a).exists());
+    // One that the hooks started may be at it already: then this one leaves it to that.
+    let end = Instant::now() + Duration::from_secs(60);
+    while world.lane(&a).exists() {
+        let said = world.sh("\"$HARNESS\" gc --auto");
+        assert!(!said.contains("KEPT") && Instant::now() < end, "{said}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
     world.sh(&format!("git merge -q --no-edit lane/{a} lane/{b}; test -f alpha.txt -a -f beta.txt"));
 }
 

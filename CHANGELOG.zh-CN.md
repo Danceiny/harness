@@ -8,6 +8,7 @@
 
 ### Added
 
+- **把教训传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回（→ [概念](docs/concepts.zh-CN.md#把教训传给别人)）。
 - **运行写明测的是什么，检查项可以要求它（Refs #236）。** `harness prove --on-read hw='<命令>'` 在运行前执行命令，保留它输出的第一行和命令本身；
   `--on env=staging` 保留声明的值，没有任何核实。读不出来的值会让运行不进行。`harness dod add "…" --on hw=B` 建的检查项只能由关于 `hw=B`
   的通过运行证明：A 版硬件上的通过会被拒绝，并指出它测的是什么。项目的 `[[dod.item]]` 可以写 `on = { hw = "B" }` 和

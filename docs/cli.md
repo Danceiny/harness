@@ -179,6 +179,9 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
+| `harness lesson share` | Pass a lesson on to other engineers on this machine: `--to`, and `--run` for the run that shows it works; *human* (an agent adds `--from M-n`) → [passing a lesson on](concepts.md#passing-a-lesson-on) |
+| `harness lesson shared` | Who holds the lessons you passed on, and whether the mistake came back there |
+| `harness lesson withdraw` | Take a lesson you passed on back from everybody who got it |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |

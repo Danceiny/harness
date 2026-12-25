@@ -1,0 +1,40 @@
+{
+  "as_of": "2026-12-25T00:00:00Z",
+  "cases": [
+    {
+      "id": "external:rsi-005-three-rounds",
+      "version": "rsi-005-three-rounds-2026-12-25",
+      "hypothesis": "The next run of the three-round loop measures its own economics instead of declaring them: the candidate step's fixture-declared proposal_usage is replaced by a real `claude -p` proposal call's reported usage, and the script-replay timings are replaced by a real operator's minutes.",
+      "evidence": [
+        "experiments/rsi-005/README.md: the first unresolved item and next hypothesis, recorded by the experiment itself",
+        "experiments/rsi-005/scripts/fake_agent.sh: round 1's comparison runner is a deterministic fake engineer that calls no model and prints a fixed 3,000 input + 300 output envelope",
+        "experiments/rsi-005/rounds.json: the candidate step's 12,000 input + 2,000 output proposal_usage is fixture-declared, and each round's comparison runs 2 runs over 2 arms",
+        "experiments/rsi-005/README.md: round 1's ledger total is 116,800 tokens / 0.516 USD of simulated usage over a real ledger, with real model spend 0",
+        "experiments/rsi-005/compare/plan-template.json: the comparison runner still carries the fake engineer's caps, budget_usd 0.05 and timeout_s 60",
+        "experiments/rsi-002/results/report.json: the only real headless-engineer runs in this checkout, 0.1263-1.5584 USD and 44.1-563.4 s over six runs",
+        "rust/src/economics/ledger.rs: DEFAULT_PRICING (builtin-2026-12-20), the table economics reserve and settle price a call with"
+      ],
+      "reconsider_if": "A real proposal call for one round settles above 0.35 USD at the round's model, or a real engineer run on this fixture settles inside the plan's 0.05 USD cap.",
+      "authorization": "required",
+      "signal": "none",
+      "costs": {
+        "cost_micro": {
+          "save": {
+            "unknown": "no observable upstream change is scheduled that would make these three rounds cheaper; nothing in the roadmap says a later version of the tooling would measure this loop's economics for us"
+          },
+          "delay": {
+            "unknown": "no customer or roadmap delivery date for the next run of the loop, so the cost of delay cannot be priced; with no delivery date issue #14's latest-start rule has nothing to subtract implementation, re-verification and rollback from"
+          },
+          "review": 0.0,
+          "basis": "no scheduled review: there is nothing observable to wait for, so no review is planned; the unit is micro-USD of model spend, which round 1 measured as 0 because it called no model"
+        }
+      },
+      "pilot": {
+        "question": "What would a real-proposal arm cost for these three rounds, and is any part of it affordable before the comparison plan changes?",
+        "max_tokens": 0,
+        "max_cost_micro": 0,
+        "stop_if": "The recomputation shows one half is blocked by the plan itself or costs more than the round would cap: split the hypothesis and re-specify that half before any budget is reserved."
+      }
+    }
+  ]
+}

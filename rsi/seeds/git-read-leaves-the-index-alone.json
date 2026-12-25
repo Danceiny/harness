@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "git-read-leaves-the-index-alone",
+  "start_sha": "8cbf746186cb41fe0b069da8084c061c57bccf68",
+  "task": {
+    "title": "Reading a checkout with git costs a worker in it its own commit",
+    "description": "harness asks git about a checkout to tell whether it is clean, and git, when it may, writes back a refreshed index while it answers. Writing it takes the checkout's index lock for a moment, and an agent or a background worker whose own `git add` or `git commit` meets that lock fails — its work is lost and the task is run again. Ask git not to take that lock for anything harness only reads with, while every write harness makes still takes the locks it needs. Reading must still report the truth about the checkout."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory. The check compares the bytes of the checkout's index across a harness command, with a tracked file whose recorded stat is stale."
+  }
+}

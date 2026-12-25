@@ -28,9 +28,12 @@
 | [`schema.json`](schema.json) | 版本化 JSON Schema（`$id: harness.rsi015.policy/v1`）：显式候选映射（`candidate_id` ↔ `queue_id` / `timing_case_id`、`authorization`、`pilot`、`plan`、可选 `deferral` 模板） |
 | [`demo.py`](demo.py) | 三次调度（+ 重复触发）的离线演示：真实二进制 `evolve queue --timing` + 真实 `economics round/reserve/settle/reconcile`，输出逐轮决定、被跳过的候选、实际预留与结算、有效交付、人工分钟与下一步 |
 | [`samples/`](samples/) | 隔离样本：队列日志夹具（两个真实队列条目 `Q-edb47abb`（排名）与 `Q-f03f9710`（探索位））、[`mapping.json`](samples/mapping.json)、[`timing.json`](samples/timing.json)、[`timing-s3.json`](samples/timing-s3.json)、[`events.json`](samples/events.json)、[`protocol.json`](samples/protocol.json) |
+| [`case.py`](case.py) | 把 `cases/` 下的**真实待决案例**送进策略（`--all` 跑全部）：真实 `evolve queue --timing`、真实账本、真实 `policy.select`，外加对冻结结果的离线算术；不预留、不花钱 |
+| [`cases/rsi-005-three-rounds/`](cases/rsi-005-three-rounds/README.md) | **真实案例（非合成）**：#14 为 #90 点名的那笔钱——**issue #22 / RSI-005** 三轮循环下一次运行的排期决定、证据与证伪条件 |
+| [`cases/rsi-002-round-2/`](cases/rsi-002-round-2/README.md) | **真实案例（非合成）**：**issue #20 / RSI-002** 第 2 轮对跑的同样一套（简报曾把它误称为 #22，见该 README 开头） |
 | [`results/`](results/) | 运行产物：[`summary.json`](results/summary.json) 与逐次调度的状态/决策/账本对账快照（`results/state/`） |
-| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 42 个自动测试（纯策略 22、循环集成 19、真实二进制 1） |
-| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=42/42 schedulings=4 all_ok=true`；设 `RSI015_OUT=<目录>` 时把产物写到该目录并与 `results/` 逐字节比对（`make verify` 用这种方式，不改写被跟踪文件） |
+| [`tests/test_rsi015.py`](tests/test_rsi015.py) | 47 个自动测试（纯策略 23、循环集成 18、真实二进制 1、真实案例 5） |
+| [`replay.sh`](replay.sh) | 一条命令重跑演示、全部测试与结果断言，末行可断言 `rsi015-replay-ok tests=47/47 schedulings=4 cases=2 all_ok=true`；设 `RSI015_OUT=<目录>` 时把产物写到该目录并与 `results/` 逐字节比对（`make verify` 用这种方式，不改写被跟踪文件） |
 | [`rust/tests/rsi_015.rs`](../../rust/tests/rsi_015.rs) | 接入 `make verify`：运行上面的测试与回放，并向 Python 传入 `CARGO_BIN_EXE_harness` |
 
 `experiments/rsi-005/loop.py` 的改动只新增了开关与策略分支：`--timing-policy off|on`（默认 `off`，
@@ -140,7 +143,7 @@
 `economics settle` 结算（tokens、cost_micro、cost_kind=estimate）。两者在 `results/summary.json` 的
 每次调度记录中分列，不混算。
 
-## 测试覆盖（`tests/test_rsi015.py`，38 个）
+## 测试覆盖（`tests/test_rsi015.py`，47 个）
 
 纯策略（`policy.py`，真实二进制输出的形状）：
 
@@ -253,3 +256,44 @@ python3 experiments/rsi-015/demo.py --out experiments/rsi-015/results --samples 
 `results/state/s1..s4.json`；`results/summary.json` 与全部实测数字（14,000 / 28,000 token、
 66,000 micro-USD、`effective_deliveries=0`、下次复查 `2026-12-23T09:00:00Z`）都没有变化。
 `replay.sh` 现在也可以把产物写进临时目录并与被跟踪的 `results/` 比对，`make verify` 因此不再改写它们。
+
+## 2026-12-25 · 两个真实待决案例：在预留预算之前各执行一次排期
+
+第 1 轮修的是策略“谎报自己证据”的四处毛病；它一直没做过的事，是**裁一个真实的待决案例**。
+本次裁了两个，都在预留预算之前，都由真实二进制给出 #86 决定、真实账本给出余额状态。
+
+> **编号更正。** 交给本次工作的简报把 RSI-002 这个实验称作“#22”。**#22 是 RSI-005**
+> 《连续跑三轮研究》，**#20 才是 RSI-002**《同一任务对跑两版 harness》。#14 给 #90 的勾选项
+> （“在 #22 的三轮实验预留预算前执行排期”）点名的是 **#22**，所以本次**补做了 #22 的那个案例**，
+> 并把先做的那个按它真正的编号 **#20** 存档（分析与数字未改）。两份 README 都写明了这件事，
+> 免得下一个读者照着简报再错一次。
+
+| 案例 | 实验 | #86 决定 | 策略结果 | 先试（0 成本）的答案 |
+|---|---|---|---|---|
+| [`cases/rsi-005-three-rounds/`](cases/rsi-005-three-rounds/README.md) | **#22 / RSI-005** 三轮循环的下一次运行 | **`pilot`**（先试） | `authorization_required`，预留 0 | **这条假设是两半**：真实提案调用三轮 **0.1980 USD**（sonnet）、不改计划即可买；比较器换真实工程师 **1.52–18.70 USD**，且先被计划自己的上限卡死（`budget_usd: 0.05` 比最便宜一次实测真实运行还低 2.5 倍，`timeout_s: 60` 会砍断 6 次里的 5 次）。**先买便宜那半，贵那半抬上限后再报预算。** |
+| [`cases/rsi-002-round-2/`](cases/rsi-002-round-2/README.md) | **#20 / RSI-002** 第 2 轮对跑 | **`pilot`**（先试） | `authorization_required`，预留 0 | 分句 a（更高预算下出现 `timed_out`）**可达但参数给低了**（活到 600 s 需 2.3802 USD，2.50 只留 5%）；分句 b（多跑几次推出噪声带）**加次数做不到，应当停掉**（带宽是 A/A 样本极差，需从 1.2578 降到 0.5540 USD 以下）；同参数实际 **8.84–14.73 USD**，高于 7.5–12.5 的报价。 |
+
+**两个案例卡在同一处，所以不是偶然：**
+
+- **策略缺口**：定案的那次检查成本为 0，而 `pilot` 必须登记正数 `max_tokens`、`plan.reserve_tokens >= 1`，
+  于是 0 成本离线检查在**有额度的轮上也被判 `pilot_invalid`**（对真实账本输出直接调用 `budget_check`
+  量出，见两份 `decision.json` 的 `policy_limits`）。表里最便宜的那个改变排期的动作，策略做不了，
+  只能上报。最窄的修法是加一类“不预留的离线检查”，但那会改变“登记上限”的含义，应当单独立项。
+- **缺证据，但缺得诚实**：两个案例都没有交付日、都没有已排期的上游变化，于是 #86 余额都是
+  `Uncertain`：策略判得了“下一步是先试”，判不了“值不值”，**“等”这一格也按 #14 的依据判不出来**
+  （没有被减数就没有最晚开工点）。**一次零成本的补齐**：负责人给出（或明确否认）这两笔运行的交付日。
+
+**都不是 `insufficient_evidence`**：两次先试都给出了答案。
+
+一条命令复跑：
+
+```sh
+python3 experiments/rsi-015/case.py --all
+sh experiments/rsi-015/replay.sh   # 演示 + 全部测试 + 两个案例，末行 cases=2
+```
+
+**没有改写任何冻结结果**：两个案例读到的每个冻结产物（`experiments/rsi-002/results/report.json`、
+`experiments/rsi-005/rounds.json`、`experiments/rsi-005/compare/plan-template.json`）都在运行前后比对
+sha256；`experiments/rsi-015/results/state/s1..s4.json` 与 `summary.json` 一字未动；案例产物写在新目录
+`results/cases/`。`experiments/rsi-002/README.md` 与 `experiments/rsi-005/README.md` 只在末尾各追加了
+一节带日期的复核，原结论与原 `plan_sha256 c320a2b195077cce` 都留在原处。

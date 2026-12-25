@@ -11,6 +11,27 @@ All notable changes to this project are recorded here. The format follows
 ### Added
 
 - **Experiments: attributing false accepts and false rejects to verifier rule versions (Refs #157).** `experiments/ver-01/` is an offline standard-library experiment with an attribution model: independent verdicts (adapted read-only from `experiments/idv/`), user corrections and production feedback are linked to the original acceptance item, verifier rule version and evidence, deduped by item + version + content digest, and classified as `false_accept`, `false_reject`, `missing_evidence`, `requirement_change` or `unknown`. Only the first two count as verifier errors: missing evidence and requirement changes enter the error-rate denominator but not its numerator, and `unknown`/unattributed stay out of both. Per rule version it reports error rate with explicit numerator and denominator, false-accept/false-reject rates, re-verification agreement, cost and human escalation rate; zero denominators and unrecorded fields are `null` with the unknown IDs listed, never zero. One self-contained reproduction case per kind replays to the same class and rule, and the committed decision basis is kept. A deterministic synthetic stream of 20 fixed seeds covers all four kinds and duplicates: on default seed 1, 25 raw feedback dedupe to 17 (6 verifier errors, 8 non-errors, 3 unknown); the read-only IDV adapter has 0 feedback, so its error rate is `null` and agreement is 12/12. Everything is synthetic, not a measurement of real rule versions. Tests: `experiments/ver-01/tests/test_ver01.py` (68) and `rust/tests/ver_01.rs`; replay: `sh experiments/ver-01/replay.sh`.
+- **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
+  catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
+  and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
+  the human's to give. Each acceptance is classified in its reference as measuring behaviour (an exit code, a file's
+  bytes, the ids or shape of what was written) or its environment (a sentence, a budget, a path); eight measure
+  behaviour, one also measures the machine. The claim that environment-measuring acceptances break more was tested
+  against wording-only twins of five seeds and did not hold at this distance from `main`
+  (→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)).
+- **A worker record says which workspace a deliverable came from, and carries the seal of the evidence it
+  names (Refs #29).** Two states that used to be one, each: a deliverable records `workspace`
+  (`<machine>:<mark>`, the mark being the repository's own first commit, or `unmarked` when nothing tells
+  that tree apart), and every evidence id records `evidence_seal` beside `evidence_store` — what that store
+  had sealed over the kept run, written only when harness read the record there and the store's chain
+  vouched for it. `harness worker check` now reports three workspace states per deliverable — here,
+  elsewhere, or a path of that name holding **another tree** (a problem) — and reads the file from disk only
+  where its workspace is, so a workspace left on the other machine is no longer called a missing file. Proof
+  read where that store cannot be reached says it was verified when it was recorded; proof carried here is
+  held to its seal, and a copy that is not the record the seal covered is refused rather than believed. A
+  seal is the store's own — it says the record is unchanged since it was sealed, not that what it recorded
+  was true — and `worker check` prints that with the states. Exit codes are unchanged; `--json` gains
+  `workspace[]` and `proof[].seal` (→ [worker record](docs/worker-record.md)).
 - **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
   and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
   says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
@@ -25,6 +46,11 @@ All notable changes to this project are recorded here. The format follows
   your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
   for; `harness skill accept` installs exactly that, and a change waits for a new yes
   (→ [concepts](docs/concepts.md#on-another-machine)).
+
+### Fixed
+
+- A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
+  standing in it.
 
 ## [0.2.9] - 2026-12-25
 

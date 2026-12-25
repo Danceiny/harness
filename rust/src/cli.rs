@@ -1946,6 +1946,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "resource prune", "Preview cold Go build entries and ignored TypeScript build metadata.", false, vec![flag("go", "inspect the effective Go build cache"), flag("ts", "inspect this Git checkout for TypeScript metadata"), flag("apply", "remove eligible cold entries while idle")],vec![]);
         entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
+        entry(&mut all, "resource costs", "Show the learned p95 cost of cached checks and the executions they avoided in this checkout.", false, vec![flag("json", "machine-readable JSON")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,

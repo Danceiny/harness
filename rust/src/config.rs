@@ -675,6 +675,29 @@ pub struct Gates {
     /// Parts of the gate that need not run again while the files they read stay the same.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<GatePart>,
+    /// Inputs beyond the tree that decide whether a remembered verification result still holds:
+    /// a toolchain command, a dependency file, an environment variable (#105). Empty keeps the
+    /// cache key exactly what it was before these existed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub input: Vec<CacheInput>,
+}
+
+/// One declared input of the verification cache key: `kind = "command" | "toolchain" | "file" | "env"`.
+/// `command` and `toolchain` run `value` in the repository root and hash its exit code and stdout;
+/// `file` hashes the content of the file at `value` (or an explicit "absent" token); `env` hashes
+/// the value of the environment variable `value` (never the value itself).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CacheInput {
+    pub kind: String,
+    pub value: String,
+}
+
+impl CacheInput {
+    pub fn is_usable(&self) -> bool {
+        matches!(self.kind.trim(), "command" | "toolchain" | "file" | "env")
+            && !self.value.trim().is_empty()
+    }
 }
 
 /// One part of the verification gate: a command, and every tracked or untracked file that can change
@@ -686,6 +709,9 @@ pub struct GatePart {
     pub run: String,
     /// Globs; `!` in front leaves files out again.
     pub reads: Vec<String>,
+    /// A live check: never cached, never remembered, never joined in flight — it always runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
 }
 
 impl GatePart {
@@ -725,6 +751,7 @@ impl Default for Gates {
             interrogate_layers: Vec::new(),
             require_block_recommendation: false,
             part: Vec::new(),
+            input: Vec::new(),
         }
     }
 }
@@ -740,6 +767,8 @@ pub struct ProjectItem {
     /// Limits the item to changes that touch matching paths; empty is every task.
     #[serde(rename = "when")]
     pub when: Vec<String>,
+    /// A live check: never cached, never remembered, never joined in flight — it always runs.
+    pub live: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -751,6 +780,7 @@ impl Default for ProjectItem {
             text: String::new(),
             run: String::new(),
             when: Vec::new(),
+            live: false,
             rest: Map::new(),
         }
     }

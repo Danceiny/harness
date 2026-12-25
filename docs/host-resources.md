@@ -21,7 +21,7 @@ too. A top-level node_modules count alone misses those.
 | Packages | pnpm content store on a compatible volume | keep virtual store links, lifecycle outputs, native addons and writable dependencies checkout-local |
 | Build | immutable artifacts keyed by all inputs | Vite optimizer cache, Next build output, dist, incremental TS state and generated files |
 | Interactive | versioned browser downloads | ports, profiles, cookies, dev servers and watchers by task, checkout and environment |
-| Evidence | identical deterministic checks only | dirty or untracked inputs, changed API endpoints, secrets, live tests and side effects |
+| Evidence | identical deterministic checks only; mark network, secrets, API-endpoint or side-effecting checks `live = true` | dirty or untracked inputs, changed API endpoints, secrets, live tests and side effects |
 
 Start a backend-only task without recursive frontend bootstrap. Before frontend work, compare
 the recorded gitlink with the submodule HEAD and inspect its own status. Stop on conflicting
@@ -198,6 +198,90 @@ parent at 2 heavy holders while the other parent's job waits only **10 ms**. The
 trace drops the dead waiter and admits the job behind it. The Rust tests in
 `rust/tests/resources.rs` exercise the same behaviour through the real binary with a fixture
 pressure file.
+
+## Operating P2-1: coalesce deterministic verification and learn command costs
+
+Builds on the evidence cache described in [architecture](architecture.md#verification-results-are-cached-against-the-tree): a passed check is remembered against the tree identity. P2-1 (#105) extends what that identity covers, lets equivalent checks that run at the same time share one execution, lets a project mark checks that must never be cached, and learns what each check costs. Everything is optional or additive: a project that declares none of the new keys keeps its exact cache keys, receipts and output lines. The offline experiment and replay live in [`experiments/host-105/`](../experiments/host-105/README.md).
+
+### Extended cache inputs
+
+A project declares inputs beyond the tracked and untracked files of its working tree in `.harness/project.toml`:
+
+```toml
+[[gates.input]]
+kind = "toolchain"          # or "command": both run `value` in the repository root
+value = "rustc --version"
+
+[[gates.input]]
+kind = "file"
+value = "Cargo.lock"
+
+[[gates.input]]
+kind = "env"
+value = "RUSTFLAGS"
+```
+
+* `command` and `toolchain` run `value` through `/bin/sh -c` in the repository root with a short timeout (15 s) and hash its exit code and stdout. `toolchain` is a synonym that names the intent. A command that fails or times out is **unknown**.
+* `file` hashes the content of the file at `value` (relative to the repository root); a missing file is the explicit state `absent`, not an empty hash.
+* `env` hashes the value of the environment variable `value`; unset is the explicit state `unset`. Only a digest enters the key — the raw value is never stored in any state file. A name that looks like a secret (`TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY`) is **ignored**: it is never hashed and never decides cache reuse. Prefer non-secret build flags such as `RUSTFLAGS` or `CARGO_BUILD_JOBS`.
+* **Dirty submodules** need no configuration: for every git submodule reported by `git submodule status --recursive`, the submodule's path, HEAD and a digest of its working-tree status and content id are folded into the key. An uncommitted edit inside a submodule changes the superproject's key and forces a miss; reverting it returns to the clean key and hits.
+
+All declared inputs and submodule states are computed once per evaluation pass and are included in `command_key`, in every `part_keys` entry, and in the reader's tree identity (`content_unwritten`). A changed input — a new toolchain output, a changed file, another env value, a dirty submodule — changes the key and forces a miss. An **unknown** input (a failing command, an unreadable file, a malformed declaration) disables the cache for that pass: the key is empty, so every check runs and nothing is remembered — never a false hit. With no declarations and no submodules, the key is byte-identical to what it was before #105.
+
+### Joining equivalent checks in flight and recovering failed producers
+
+Two processes in the same checkout (two sessions, `harness verify`, `harness dod check`, `harness done`) that compute the same cache key at the same time do not both run the command:
+
+* The first **producer** writes an in-flight claim at `<engineer home>/projects/<project>/checkouts/<checkout>/inflight/<sealed key>.json` (pid, start, timeout, label, and the pids waiting on it). It runs the command — taking the place gate slot for `verify`, as before — and, on a pass, publishes the receipt to `dod-cache.json` before releasing the claim.
+* A second process **joins in flight**: it waits on the claim and reuses the producer's evidence id when the receipt lands, with the detail `joined in flight: E-…`. A joiner takes no second place slot; if it already holds one for an earlier part of the same gate, it releases it while waiting.
+* A claim whose process is gone, or whose start is older than the command's timeout plus a short grace, is **stale** and is taken over. A producer that fails, exits non-zero, times out, or dies publishes no receipt, so its waiter takes the claim over and runs the command for itself; a failed run never becomes a pass for a waiter.
+* A waiter waits at most the command's timeout plus grace, so it never hangs forever. Joining applies to `harness verify` (whole and per part), `harness dod check`, `harness done` and the gate's parts.
+
+`--whole` still forces the whole gate to run; it does not wait on a claim someone else holds.
+
+### Live tests are never cached
+
+A check that talks to the network, needs secrets or changed API endpoints, or has side effects can be marked live so it always runs:
+
+```toml
+[[dod.item]]
+id = "smoke"
+text = "Staging smoke test passes"
+run = "make smoke"
+live = true
+
+[[gates.part]]
+id = "e2e"
+run = "make test-e2e"
+reads = ["e2e/**"]
+live = true
+```
+
+A live item is never served from a receipt, never writes a receipt, never joins in flight and always runs when a check is allowed to run. Under `harness dod check --no-run` (and the stop hook, which runs nothing) it is reported `skip` with `live check: always runs, never cached — run the check`, not left failing forever and not a cached pass. A live gate part always runs too; non-live parts still cache per part. A gate with any live part writes no whole-gate receipt (so the whole gate cannot be skipped on a later pass), and `harness prove` does not seed receipts for it. Turning an accepted item from `live = true` to false asks the human, because it lets the check be cached again.
+
+### Learned p95 cost and avoided executions
+
+Each completed execution records its evidence duration (`duration_s`) for its cache key in `<checkout>/dod-costs.json`: the last 50 valid samples per key, the number of avoided executions, and the avoided seconds. With no completed sample, the detail line is exactly what it was before; after the first sample it carries the learned cost:
+
+* **p95** is nearest rank over the last 50 samples: rank = ceil(0.95 × n), 1-based. Twenty samples 1..20 give 19.0 s; fifty samples 1..50 give 48.0 s. Fewer than 20 samples is `unknown` (`n<20`), never zero, following the [disk-budget](disk-budget.md) convention.
+* Every cache hit and every joined-in-flight reuse counts as one **avoided execution**. While the key's p95 is unknown only the run count grows and `avoided_s` stays null; once known, each hit adds the current p95 to `avoided_s`.
+* A cached hit's line reads `cached: unchanged since <at> (p95 12.3s, n=24; avoided 3 runs ≈ 36.9s)`, or `(p95 unknown: n=4<20; avoided 1 runs)` below 20 samples.
+* `harness resource costs` lists each key read-only: part id or key, command, sample count, p95 (or unknown), hits, avoided runs, joined count and avoided seconds; `--json` gives `schema: harness.resource.costs/v1` with one row per key.
+
+```sh
+harness resource costs
+harness resource costs --json
+```
+
+State is local to the checkout under `<engineer home>/projects/<project>/checkouts/<checkout>/`, like the verdict cache: sibling worktrees never share receipts, in-flight claims or learned costs.
+
+### Limits
+
+* A joiner learns of a producer's failure only when the claim is released without a receipt (or its process or timeout goes stale); it then runs the command itself. The client cannot see the producer's output log until then.
+* A live check always runs: it is never cached, never joined, and holds the verify slot each time.
+* Input commands run once per evaluation pass with a 15-second timeout; they are hashed by exit code and stdout, so nondeterministic output (a timestamp in a version banner, say) makes every pass a miss — mark such an input as a `file` or `env` instead.
+* p95 is learned per exact cache key. Editing a check command or any input gives a new key that starts with no samples, so the first hits on a new key report `p95 unknown` until 20 executions of that exact key have completed.
+* All of this is local state on one machine; nothing is shared with other engineers or other machines.
 
 ## Rollout and verification
 

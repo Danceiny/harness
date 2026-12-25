@@ -327,6 +327,19 @@ human repairs first.
 **Decision.** A passed check is reused while the content of the working tree (outside harness's own files)
 is unchanged. Failures are never cached.
 
+**What the key includes (#105).** By default the tree identity is every repository's content id
+(tracked and untracked files), plus what a LayerFS Workspace sees that git does not; a project that declares
+nothing keeps exactly that key. A project may add inputs in `.harness/project.toml` (`[[gates.input]]`:
+a toolchain or other command's exit code and stdout, a dependency file's content, an environment variable's
+value — hashed only, secret-looking names ignored), and every git submodule's HEAD and working-tree dirt is
+always included. A changed input forces a miss; an input that cannot be answered (a failing command) turns
+caching off for that pass rather than risk a false hit. Two processes that compute the same key at the same
+time share one execution: one produces, the other joins in flight and reuses its evidence; a failed or dead
+producer is taken over by the waiter. A check marked `live = true` (or a gate part that is) is never cached,
+never joined and always runs. Per key, the last 50 completed durations give a nearest-rank p95 (fewer than 20
+samples is unknown, never zero), and each cache hit or joined reuse counts as an avoided execution
+(`harness resource costs`).
+
 **Why.** It makes `harness dod check` cheap enough to run often, which removes the incentive to skip it —
 and removes the opposite failure, running a thirty-minute gate after every small edit.
 

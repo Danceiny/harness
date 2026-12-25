@@ -9,6 +9,21 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - **The testing playbook says that a gate on each branch is not a gate on the merged tree.** Two branches that each pass alone have not tested the tree that merges them, and the case that prompted it is the one nobody checks: both edited one file, git merged it with no conflict, and neither branch's own gate ever held both changes, so a loss there would have reached main green behind honest passing gates.
 
+- **The lanes test says which of its two failures it took, and stops waiting out a patience that is not its own.**
+  `two_tasks_are_worked_on_apart_and_each_result_is_told_once` went red on main's only ARM verification
+  (`verify and installer (macOS)` on `059cdd9`, job 160310218599) with **an empty panic message**: one
+  `assert!(!said.contains("KEPT") && Instant::now() < end, "{said}")` held two unrelated causes under a text that
+  described only the first, and the cause that fired was the second. Reproduced on Linux with the same signature —
+  a process parked with its working directory in the lane worktree, 5 of 5 runs red after 66 s with a blank
+  message — and then read off the lease the failure leaves behind: a hook's own `gc --auto` found the worktree
+  occupied a second into the run, printed `KEPT`, wrote `kept: process N works there` on the lease and put the
+  lease off for an hour (`reclaim::RETRY`), after which every one of the 550+ `gc --auto` calls the loop made
+  printed nothing and reclaimed nothing. **The 60 s budget was never the cause and a larger one could not have
+  helped**: nothing under an hour was going to reclaim that lease. The loop now reads the put-off from
+  `harness lease list` instead of waiting it out, and — since `--auto`'s patience is not a fault, while what the
+  product promises is that the worktree of a closed task goes — asks for it with `harness gc --all` and holds it
+  to giving it back. Each of the three ways out names itself and carries the reason the gc gave. 10 of 10 green
+  with the occupier present, in 10 s rather than 66. Same family as the upkeep budget above (Refs #371).
 - **A handoff that describes earlier code no longer survives putting the work down (#267).** `harness checkpoint`
   now records a digest of the content the note was written on — the digest alone, no file names, beside the record in
   `handoff-content.json`. `harness done`, `harness task pause` and `harness task block` refuse (exit 2, nothing

@@ -490,7 +490,12 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
         sensitive::scan_value("asks", asks, &mut findings);
     }
     for item in &evidence {
-        sensitive::scan_text(&format!("{} command", item.id), &item.meta.command, &mut findings);
+        // The whole record the bundle carries: the command, the label, what the run was made on,
+        // and every field a newer harness added. The value found is never kept.
+        match serde_json::from_slice::<Value>(&item.meta_bytes) {
+            Ok(meta_value) => sensitive::scan_value(&format!("{} meta", item.id), &meta_value, &mut findings),
+            Err(_) => sensitive::scan_text(&format!("{} command", item.id), &item.meta.command, &mut findings),
+        }
         // Every log the evidence has is read, carried or not: what it holds is reported and
         // refused until a person allows it or the source is fixed. Base64 runs in a log are
         // decoded and read too.
@@ -578,7 +583,7 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
 
 fn sensitive_refusal_message(findings: &[Finding], with_logs: bool) -> String {
     let mut lines = vec![format!(
-        "refusing to export: {} sensitive finding(s) in the task's record, handoff, asks, commands or logs. Nothing was written.",
+        "refusing to export: {} sensitive finding(s) in the task's record, handoff, asks, or the evidence records and logs it carries. Nothing was written.",
         findings.len()
     )];
     for finding in findings {
@@ -2335,7 +2340,7 @@ mod tests {
         let allowance = &exported.bundle.sensitive_allowances[0];
         assert_eq!(allowance.engineer, "ada-test");
         assert_eq!(allowance.via, "channel:test");
-        assert!(allowance.place.starts_with("E-") && allowance.place.contains("command line 1"), "{}", allowance.place);
+        assert!(allowance.place.starts_with("E-") && allowance.place.contains("meta.command line 1"), "{}", allowance.place);
 
         // An unknown id is refused, and names the findings that exist.
         let unknown = export_with(
@@ -2400,6 +2405,44 @@ mod tests {
             findings.iter().any(|f| f.pattern == "cn-id" && f.place.starts_with("asks.")),
             "{findings:?}"
         );
+
+        // A value in any field of the evidence record the bundle carries — here its label — is
+        // found too, by field path, and never shown.
+        let mut task3 = tasks::create(
+            &root,
+            None,
+            "Third",
+            "goal",
+            "3h",
+            None,
+            true,
+            &["Done"],
+            &[],
+            &["M-7"],
+            Some(true),
+        )
+        .unwrap();
+        let project = Project::new(&root);
+        let meta = evidence::run_recorded(
+            &project,
+            &CommandSpec::Shell("test -f retry.txt".to_string()),
+            "call 13912345678",
+            &task3.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        handoff::checkpoint(&task3, "note").unwrap();
+        tasks::dod_attest(&mut task3, "D1", &format!("checked, {}", meta.id)).unwrap();
+        let prepared = prepare_export(&task3.id, &ExportOptions::default()).unwrap();
+        let findings = prepared.refused.expect("refused").findings;
+        assert!(
+            findings.iter().any(|f| f.pattern == "cn-phone" && f.place == format!("{} meta.label line 1", meta.id)),
+            "{findings:?}"
+        );
+        assert!(!format!("{findings:?}").contains("13912345678"));
     }
 
     #[test]

@@ -326,8 +326,9 @@ needs an intact record refuses it until it is run again. `--allow-sensitive S-�
 finding by id; the allowance (engineer, channel, time, place) is written into the bundle's
 `sensitive_allowances`, and an agent session cannot make it.
 
-The check reads the task record, the handoff, the asks, every evidence command and every log (decoded
-base64 runs included) for: a mainland China mobile number, an 18-digit mainland China resident ID with a
+The check reads the task record, the handoff, the asks, every evidence record's `meta.json` as the
+bundle carries it (`label`, `command`, `under_test` and any other field) and every log (decoded base64
+runs included) for: a mainland China mobile number, an 18-digit mainland China resident ID with a
 plausible birth date, a PEM private key (`-----BEGIN … PRIVATE KEY-----`), keys with a known prefix
 (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JSON Web Token), and a high-entropy token
 (32+ characters of letters, digits and `+ / = _ -`, mixed case with a digit, not hex, not a path, 4.5

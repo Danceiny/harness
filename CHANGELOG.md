@@ -134,8 +134,9 @@ All notable changes to this project are recorded here. The format follows
   every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
   evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
   bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
-  carried`). Before writing, the export reads the task record, handoff, asks, commands and logs (decoded base64 runs
-  included) for common sensitive content — a mainland China mobile number, an 18-digit resident ID, a PEM private key,
+  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
+  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
+  mainland China mobile number, an 18-digit resident ID, a PEM private key,
   keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
   — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
   allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session

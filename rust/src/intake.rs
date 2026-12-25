@@ -166,6 +166,11 @@ fn match_playbook(goal: &str, done: &str) -> (String, String) {
             "the ask is why something broke",
         ),
         (
+            "takeover",
+            &["take over", "takeover", "hand over", "handover", "onboard", "接手", "交接"],
+            "the ask is to take on a system or bring somebody into it",
+        ),
+        (
             "testing",
             &["test plan", "coverage", "flake", "assert"],
             "the ask centres on tests",

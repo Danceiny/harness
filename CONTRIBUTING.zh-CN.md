@@ -44,7 +44,12 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 - 在 `CHANGELOG.md` 和 `CHANGELOG.zh-CN.md` 的 `[Unreleased]` 下各加一行。
 - 发版提交把两个文件里 `[Unreleased]` 的条目移到该版本带日期的小节，并更新文末的比较链接。
 - 你的分支还开着时 `main` 上发了版，合并会让两个文件都冲突：以 main 的 `[Unreleased]` 列表为准，把自己那一行重新加回最前面。
-  保留冲突双方会把已发布的条目又抄回 `[Unreleased]`，变成重复一遍。
+  保留冲突双方会把已发布的条目又抄回 `[Unreleased]`，变成重复一遍。还要看一眼自己那一行落在哪里：合并可能把它放进带日期的小节里，
+  读起来就成了那个版本发布过的东西。
+- 有三道检查守着这件事：`no_changelog_entry_is_listed_twice`（`rust/tests/docs.rs`）只看文件本身，抓同一小节里重复的条目，
+  以及已发布却又抄回 `[Unreleased]` 的条目；`nothing_was_added_to_the_newest_release_after_it_was_dated`
+  （`rust/tests/changelog.rs`）读发版提交当时写下的那一节，抓被合并进最新带日期小节的行。后者需要仓库历史，
+  在浅克隆里会直接报错而不是给个答案；它只重查最新那个带日期的小节，也就是开着的分支会和它冲突的那一个。
 
 ## 添加集成
 

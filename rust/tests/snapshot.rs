@@ -108,6 +108,9 @@ fn an_empty_board_is_a_document_too() {
     let board = world.board();
     assert_eq!(board["schema"], "harness.board/v1");
     assert_eq!(board["engineer"]["name"], "Ada");
+    // The desktop app keeps its paired phones there.
+    let home = std::path::Path::new(board["engineer"]["home"].as_str().unwrap());
+    assert_eq!(home, world.base.join("home/engineers/default"));
     for list in ["requests", "asks", "open", "closed"] {
         assert_eq!(board[list], serde_json::json!([]), "{list}");
     }

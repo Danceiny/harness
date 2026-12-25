@@ -69,6 +69,10 @@ After that the app shows **Approve once** and **Deny**. harness checks each answ
 controls your mouse and keyboard can press the button as it can type in your terminal. If you give an agent
 control of your screen, leave this off.
 
+## Your phone
+
+**Phone** pairs the [Android app](android.md) with this one. Until you do, the app listens on no port.
+
 ## What was verified
 
 | Where | What was run |

@@ -10,6 +10,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **An Android app, as a preview built from source.** `apps/android` shows on your phone what the desktop app shows, and
+  approves once or denies. It talks straight to the desktop app, with no server and no account: scan a code to pair.
+  Buttons are off until you run `harness auth channel phone`, and an approval asks for the phone's screen lock. Run in
+  an emulator only, not on a phone (→ [Android app](docs/android.md)).
 - **A Claude Code session settles its own usage into a round (Refs #17).** Start it with `HARNESS_ROUND=<round>`
   and `HARNESS_ROUND_POOL=<rsi|seller|org>`: each turn is reserved at the prompt — refused when the round cannot hold
   it — and each model call is settled at Stop with its model and tokens, read from the transcript Claude Code writes.

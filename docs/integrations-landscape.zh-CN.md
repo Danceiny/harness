@@ -57,7 +57,7 @@ harness **借用**什么、**桥接**什么、与什么**共存**、又**拒绝�
 
 - **保留：** bind / push / 完成标准作为 `--validation-command`；默认放行；单向租约归属。
 - **升级：** 版本矩阵（见 `loopx::SUPPORTED`）；可选只读状态拉取。
-- **外置：** workspace crate `harness-bridge` 拥有版本矩阵、CLI 调用，以及 todo add/show 的 argv 和响应解析器（`loopx_protocol`）。绑定文件、任务链接和日志留在 `src/bridge/loopx.rs`（工程师状态）。**契约**（todo ↔ 任务 id、验证命令、绑定文件）仍然有文档和测试。
+- **外置：** workspace crate `harness-bridge` 拥有版本矩阵、CLI 调用，以及 todo add/list 的 argv 和响应解析器（`loopx_protocol`）。绑定文件、任务链接和日志留在 `src/bridge/loopx.rs`（工程师状态）。**契约**（todo ↔ 任务 id、验证命令、绑定文件）仍然有文档和测试。
 - **不做：** 第二块可写看板，或把 LoopX 从生态表中删掉。
 
 ### OpenViking

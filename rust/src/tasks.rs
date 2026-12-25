@@ -191,6 +191,9 @@ pub struct Task {
     /// How deep this task is verified when somebody moved it off the project's levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<crate::risk::Depth>,
+    /// Who reads what is said about this task, when that is not the engineer's usual reader ([`crate::readers`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reader: String,
     /// What was left for later, when this task is what pays it back ([`crate::debt`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt: Option<crate::debt::Debt>,
@@ -396,6 +399,7 @@ impl Default for Task {
             risk_waiver: None,
             depth: None,
             debt: None,
+            reader: String::new(),
             rest: Map::new(),
             loaded: None,
         }
@@ -2167,6 +2171,7 @@ fn spawn_lineage(
         risk_waiver: None,
         depth: None,
         debt: None,
+        reader: String::new(),
         rest: Map::new(),
         loaded: None,
     };
@@ -2520,6 +2525,7 @@ pub fn create(
         risk_waiver: None,
         depth: None,
         debt: None,
+        reader: String::new(),
         rest: Map::new(),
         loaded: None,
     };

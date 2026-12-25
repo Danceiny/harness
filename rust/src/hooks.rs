@@ -2592,7 +2592,7 @@ fn stop(run: &mut Run) -> Result<()> {
     }
 
     if reasons.is_empty() {
-        let problems = report_problems(run, &cfg)?;
+        let (problems, whose) = report_problems(run, &cfg, task.as_ref())?;
         if !problems.is_empty() {
             // The shape is judged at every stop. A message that fails again is the same wall, and
             // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
@@ -2602,7 +2602,7 @@ fn stop(run: &mut Run) -> Result<()> {
             } else {
                 format!(
                     "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
-                     first, the key points in bold, the evidence after.",
+                     first, the key points in bold, the evidence after.{whose}",
                     problems
                         .iter()
                         .map(|problem| format!("- {}", problem))
@@ -2852,27 +2852,37 @@ fn stall(run: &Run, task: Option<&Task>, marks: &[String], what: &str) -> Result
     Ok(())
 }
 
-fn report_problems(run: &Run, cfg: &config::EngineerConfig) -> Result<Vec<String>> {
+/// What is wrong with the last message, and whose measure it was judged by when a reader is named.
+fn report_problems(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Result<(Vec<String>, String)> {
     let rules = &cfg.report;
     if !rules.enforce_on_stop {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     let Some(message) = run
         .payload
         .get("last_assistant_message")
         .and_then(Value::as_str)
     else {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     };
+    let addressed = crate::readers::addressed(message);
+    let named = addressed.map(|(reader, _)| (reader, "the message's first line"));
+    let message = addressed.map_or(message, |(_, rest)| rest);
+    if let Some((reader, from)) = named.or_else(|| crate::readers::of(task, rules)) {
+        if report::width(message) as i64 > crate::readers::judged_from(reader, rules) {
+            return Ok((crate::readers::lint(message, rules, reader)?, format!("\n{}", crate::readers::whose(reader, from))));
+        }
+        return Ok((report::identifier_problems(message), String::new()));
+    }
     let budget = if rules.lint_over_chars != 0 {
         rules.lint_over_chars
     } else {
         800
     };
     if report::width(message) as i64 <= budget {
-        return Ok(report::identifier_problems(message));
+        return Ok((report::identifier_problems(message), String::new()));
     }
-    report::lint(message, Some(rules), None)
+    Ok((report::lint(message, Some(rules), None)?, String::new()))
 }
 
 fn pre_compact(run: &mut Run) -> Result<()> {

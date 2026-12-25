@@ -139,13 +139,18 @@ pub fn todo_add_args(
     args
 }
 
-/// Args for a read-only `loopx todo --todo-id <id> show`.
-pub fn todo_show_args(todo_id: &str) -> Vec<String> {
+/// Args for the read-only exact read, `loopx todo --goal-id <goal> --todo-id <id> list`.
+///
+/// LoopX has no `todo show`. `list` with a `--todo-id` answers with that one todo, whatever its
+/// status, archived ones included.
+pub fn todo_read_args(goal_id: &str, todo_id: &str) -> Vec<String> {
     vec![
         "todo".to_string(),
+        "--goal-id".to_string(),
+        goal_id.to_string(),
         "--todo-id".to_string(),
         todo_id.to_string(),
-        "show".to_string(),
+        "list".to_string(),
     ]
 }
 
@@ -158,13 +163,14 @@ pub fn todo_id_from_response(data: &Value) -> String {
     }
 }
 
-/// Status/state string from a `todo show` envelope.
-pub fn status_from_response(data: &Value) -> String {
-    data.get("status")
-        .and_then(Value::as_str)
-        .or_else(|| data.get("state").and_then(Value::as_str))
-        .unwrap_or("")
-        .to_string()
+/// The status of `todo_id` in the answer to [`todo_read_args`]; `None` when the answer does not
+/// hold that todo with a status (LoopX answers `ok` with `matched: false` for an unknown id).
+pub fn status_from_response(data: &Value, todo_id: &str) -> Option<String> {
+    let todo = data.get("todo")?;
+    if todo.get("todo_id").and_then(Value::as_str) != Some(todo_id) {
+        return None;
+    }
+    todo.get("status").and_then(Value::as_str).map(str::to_string)
 }
 
 #[cfg(test)]
@@ -224,7 +230,63 @@ mod tests {
     fn response_parsers_read_todo_id_and_status() {
         assert_eq!(todo_id_from_response(&json!({"todo_id": "todo_1"})), "todo_1");
         assert_eq!(todo_id_from_response(&json!({"todo_id": 9})), "9");
-        assert_eq!(status_from_response(&json!({"status": "open"})), "open");
-        assert_eq!(status_from_response(&json!({"state": "done"})), "done");
+        // The shape LoopX 2.3.0 and 2.4.5 answer an exact read with, cut to what is read here.
+        let found = json!({"ok": true, "command": "list", "status_filter": null, "matched": true,
+            "todo": {"todo_id": "todo_1", "status": "done", "archive_state": "archive"}});
+        assert_eq!(status_from_response(&found, "todo_1").as_deref(), Some("done"));
+        assert_eq!(status_from_response(&found, "todo_2"), None);
+        let unknown = json!({"ok": true, "command": "list", "matched": false, "todo_count": 0});
+        assert_eq!(status_from_response(&unknown, "todo_1"), None);
+    }
+
+    /// The `loopx todo` commands the bridge may use, each with the options it takes there: copied
+    /// from `loopx todo --help` and `loopx todo <command> --help`, and only what 2.3.0, 2.4.0 and
+    /// 2.4.5 all have. Add a line here only after reading it in the real tool's help.
+    const LOOPX_TODO: &[(&str, &[&str])] = &[
+        (
+            "add",
+            &[
+                "--goal-id",
+                "--role",
+                "--text",
+                "--priority",
+                "--validation-command",
+                "--task-repository",
+            ],
+        ),
+        ("list", &["--goal-id", "--todo-id"]),
+    ];
+
+    #[test]
+    fn the_arguments_are_commands_loopx_really_has() {
+        for args in [
+            todo_add_args("G-1", "do it", "P0", "harness dod check", "git:h/r"),
+            todo_read_args("G-1", "todo_1"),
+        ] {
+            assert_eq!(args[0], "todo");
+            let command = args.last().unwrap();
+            let (_, options) = LOOPX_TODO
+                .iter()
+                .find(|(name, _)| name == command)
+                .unwrap_or_else(|| panic!("loopx has no `todo {command}`"));
+            // Between the two words: `--option value` pairs.
+            let pairs = &args[1..args.len() - 1];
+            assert_eq!(pairs.len() % 2, 0, "{args:?}");
+            for pair in pairs.chunks(2) {
+                assert!(
+                    options.contains(&pair[0].as_str()),
+                    "`loopx todo {command}` takes no {}",
+                    pair[0]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_read_names_the_goal_and_the_todo() {
+        assert_eq!(
+            todo_read_args("G-1", "todo_1"),
+            ["todo", "--goal-id", "G-1", "--todo-id", "todo_1", "list"]
+        );
     }
 }

@@ -304,6 +304,12 @@ pub fn run(project: Option<&Project>) -> Report {
                     );
                 }
                 if let Ok(engineer) = config::load_engineer() {
+        let named = &engineer.report.audience;
+        if !named.trim().is_empty() {
+            if let Err(error) = crate::report::audience(named) {
+                report.add(WARN, format!("[report] audience: {error}"), "until it is one of these, reports are judged for nobody in particular");
+            }
+        }
                     if engineer.notify.command.is_empty() {
                         report.add(
                             WARN,

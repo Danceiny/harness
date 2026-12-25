@@ -319,22 +319,30 @@ harness gives each of its todos a real finish line.
 harness loopx bind <goal-id>     # this project's tasks belong to that goal
 harness loopx push               # add the task in hand as a todo
 harness loopx show
+harness loopx status             # how LoopX sees the todo of the task in hand (read-only)
 ```
 
 While a project is bound (and `[loopx] mirror` is on, the default), every new task is added to the goal as a
 todo whose **completion validation command is the task's Definition of Done** — `harness dod check` for that
-task. LoopX cannot complete the todo until harness says the task is done, and a closed task keeps answering
-from its closing record however far the tree has moved on.
+task. While that command is in place, LoopX refuses to complete the todo until harness says the task is done, and
+a closed task keeps answering from its closing record however far the tree has moved on.
 
 The bridge is one-way by design: claiming and completing a todo use LoopX's own lease protocol, so those stay
 with LoopX. The binding belongs to the engineer, not the repository. A refusal or an error from LoopX never
 costs the task.
 
-**Verified** against LoopX 2.3.0 with a throwaway registry: bind, push, mirroring on task creation, priority
-mapping, and the validation command. The Rust bridge keeps a version matrix (`loopx::SUPPORTED`,
-currently `2.3.0`+) and an optional read-only `status_pull` (never claims or completes). Wave 5 may
-move the process wrapper out of the kernel crate; the bridge **contract** stays — this is not
-abandoning LoopX.
+**Limit: the agent holding the claim can replace the validation command.** LoopX lets it run
+`loopx todo update --validation-command true …` on the todo and then complete it, while `harness dod check` still
+fails for the task. So a todo that is `done` in LoopX does not prove the task is done. harness's own answer stays
+authoritative: ask `harness dod check`, not the todo. Seen on 2.3.0, 2.4.0 and 2.4.5.
+
+**Verified** on 2026-12-25 on Linux against the real LoopX 2.3.0, 2.4.0 and 2.4.5, each in a home of its own with
+one registered agent: bind, push, mirroring on task creation, priority and repository mapping, `harness loopx status`
+on an open and on a completed todo (LoopX's revision is the same before and after the read), and LoopX refusing
+`todo complete` while `harness dod check` fails and accepting it once it passes. `harness loopx version-ok` says yes
+to 2.3.x and 2.4.x (`loopx::SUPPORTED`); other 2.4 patch releases were not run. The automated tests use a stand-in
+for LoopX, and hold the bridge's arguments to commands and options copied from the real tool's help. Wave 5 may move
+the process wrapper out of the kernel crate; the bridge **contract** stays — this is not abandoning LoopX.
 
 ## OpenViking — `bridge`
 

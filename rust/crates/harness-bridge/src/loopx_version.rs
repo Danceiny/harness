@@ -1,7 +1,8 @@
 //! LoopX CLI version matrix — kept free of harness state.
 
-/// LoopX CLI versions this bridge was checked against (lowest first).
-pub const SUPPORTED: &[&str] = &["2.3.0"];
+/// The lowest LoopX CLI version of each minor line this bridge was checked against (lowest first).
+/// 2.4 was run on 2.4.0 and 2.4.5.
+pub const SUPPORTED: &[&str] = &["2.3.0", "2.4.0"];
 
 /// Digits `major.minor.patch` from a `loopx --version` line, when present.
 pub fn parse_version_line(line: &str) -> Option<(u32, u32, u32)> {
@@ -49,8 +50,11 @@ mod tests {
     fn matrix_accepts_supported_minor_line() {
         assert!(version_ok("loopx 2.3.0"));
         assert!(version_ok("loopx 2.3.9"));
+        assert!(version_ok("loopx 2.4.0"));
+        assert!(version_ok("loopx 2.4.5"));
         assert!(!version_ok("loopx 2.2.9"));
+        assert!(!version_ok("loopx 2.5.0"));
         assert!(!version_ok("loopx 9.9.9-standin"));
-        assert_eq!(SUPPORTED, &["2.3.0"]);
+        assert_eq!(SUPPORTED, &["2.3.0", "2.4.0"]);
     }
 }

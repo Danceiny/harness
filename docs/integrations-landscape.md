@@ -70,7 +70,7 @@ adapter's own installer. Do not vendor either into the kernel.
 - **Stay:** bind / push / DoD as `--validation-command`; fail-open; one-way lease ownership.
 - **Upgrade:** version matrix (see `loopx::SUPPORTED`); optional read-only status pull.
 - **Externalize:** workspace crate `harness-bridge` owns version matrix, CLI invoke, and the
-  todo add/show argv + response parsers (`loopx_protocol`). Binding files, task links and journals
+  todo add/list argv + response parsers (`loopx_protocol`). Binding files, task links and journals
   stay in `src/bridge/loopx.rs` (engineer state). The **contract** (todo ↔ task id, validation
   command, binding file) remains documented and tested.
 - **Not:** a second writable board, or deleting LoopX from the ecosystem table.

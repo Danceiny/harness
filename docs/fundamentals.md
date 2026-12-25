@@ -255,6 +255,58 @@ harness auth grant shared-change --scope cluster:rollout-undo:prod/pay:deploymen
 `harness playbook incident` is the method on one page, including what to do when a step cannot be taken back, such as
 firmware already on devices.
 
+## Upkeep
+
+```sh
+harness upkeep
+```
+
+What a system needs although nobody asked today. Each line has the fact behind it, where the fact comes from, and the
+command that would make it a task. harness runs none of it and files none of it. With nothing due it says so in one line.
+
+| Due | When | The fact |
+|---|---|---|
+| Dependencies | the last commit that touched a tracked lockfile is more than 90 days old | git |
+| A check that goes both ways | the same command passed and failed on the same commit, with nothing uncommitted, within 30 days | harness's record: both runs |
+| What the project declares | no passing run of its command within its period, its latest run failed, or its date is near | harness's record, or the declaration |
+
+What only people know is declared once, in `.harness/project.toml`:
+
+```toml
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                            # days or weeks
+check = "scripts/restore-rehearsal.sh"   # its passing run is the fact
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"
+before = "30d"                           # due this long before the date; 30d when left out
+who = "the platform team"                # optional: whom to ask
+```
+
+A rehearsal's turn ends with a passing run of exactly that command, from the root of the project: `harness upkeep`
+prints the `harness prove` line. There is no way to mark it done. When another system or person does the work, let
+`check` read their result, such as the date of the last rehearsal report. For a certificate, a `check` that asks the
+certificate itself (`openssl x509 -checkend`) is better than a date somebody has to keep right.
+
+An item with a mistake in it is reported by name, and the others still count. Adding an item is free. Changing or
+removing one asks the human, because it would tick off the duty by hand; until then the accepted one counts.
+
+The session brief looks once a day per checkout. It gives this one line, only when something is due that it has not
+named in the last 30 days and that no open task has in hand. `harness playbook upkeep` says what to ask about it on each layer.
+
+What it cannot tell:
+
+- An old lockfile is not a vulnerable one, and a recent commit to it may have updated little. harness looks nothing up
+  online: run your ecosystem's audit tool.
+- A shallow clone has no reliable dates, so it says "no data". Lockfiles among tests, examples and vendored code are left out,
+  and only the first 20 are read.
+- A check that went both ways may fail because of the test, a service, the network or an ignored file. Runs that were stopped or
+  never started are not counted, nor are runs with uncommitted changes, because their content is not known to be the same.
+- The record is this engineer's on this machine: a colleague's rehearsal does not show. Runs older than
+  `[retention] evidence_days` may be gone, so keep them longer than the longest `every`.
+
 ## Switching one off
 
 `[dod] disable = ["observed"]` in `.harness/project.toml` switches an item off for the project. The human is asked,

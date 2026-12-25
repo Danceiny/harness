@@ -66,6 +66,11 @@ All notable changes to this project are recorded here. The format follows
   lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
   takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
   missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
+- **What is due although nobody asked.** `harness upkeep` lists lockfiles no commit has touched for 90 days, checks that
+  passed and failed on the same commit, and what the project declares under `[[upkeep]]`: a rehearsal with a period and a
+  command, or a date such as a certificate's. Each line has its fact and the command that would make it a task; nothing is run or
+  filed, and only a passing run ends a rehearsal's turn. The brief says it in one line, at most once a month for the same thing.
+  Changing or removing a declared item asks the human (→ [upkeep](docs/fundamentals.md#upkeep)).
 
 ### Fixed
 

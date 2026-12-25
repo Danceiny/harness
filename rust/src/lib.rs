@@ -102,6 +102,7 @@ pub mod tools;
 pub mod tripwires;
 pub mod update;
 mod timeline;
+mod upkeep;
 pub mod util;
 pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

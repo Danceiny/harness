@@ -242,13 +242,13 @@ fn is_package(path: &str) -> bool {
 }
 
 /// A package that only stands in for one: a fixture, an example.
-fn is_sample(path: &str) -> bool {
+pub(crate) fn is_sample(path: &str) -> bool {
     let folders = ["test", "tests", "__tests__", "testdata", "fixtures", "example", "examples"];
     path.split('/').any(|part| folders.contains(&part.to_lowercase().as_str()))
 }
 
 /// Fetched or generated: nobody wrote it for this change.
-fn is_made(path: &str) -> bool {
+pub(crate) fn is_made(path: &str) -> bool {
     static MADE: OnceLock<Regex> = OnceLock::new();
     MADE.get_or_init(|| Regex::new(r"(?i)(?:^|/)(?:vendor|node_modules|third_party|dist|generated|__generated__)/|\.(?:pb|gen|generated|min)\.\w+$|_(?:pb2|generated)\.\w+$").expect("generated paths"))
         .is_match(path)

@@ -84,7 +84,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n<ID:LS> path      <ROOT>/tmp/cache \u2014 gone, expires in 30m\n",
+          "out": "<ID:LS> process   1 — running, expires in 8h\n<ID:LS> path      <ROOT>/tmp/cache — gone, expires in 30m\n",
           "err": ""
         }
       ],
@@ -112,7 +112,7 @@
         {
           "step": 1,
           "exit": 0,
-          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n",
+          "out": "<ID:LS> process   1 — running, expires in 8h\n",
           "err": ""
         }
       ],
@@ -129,7 +129,7 @@
         {
           "step": 1,
           "exit": 0,
-          "out": "<ID:LS> process   1 \u2014 running, expired\n",
+          "out": "<ID:LS> process   1 — running, expired\n",
           "err": ""
         }
       ],
@@ -152,7 +152,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n",
+          "out": "<ID:LS> process   1 — running, expires in 8h\n",
           "err": ""
         }
       ],
@@ -214,7 +214,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "<ID:LS> process   1 \u2014 running, expired\n",
+          "out": "<ID:LS> process   1 — running, expired\n",
           "err": ""
         }
       ],
@@ -237,7 +237,30 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "<ID:LS> process   1 \u2014 running, expires in 8h\n",
+          "out": "<ID:LS> process   1 — running, expires in 8h\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/release-worktree-dirty": {
+      "expect": [
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "<ID:LS> holds worktree <ROOT>/tmp/wt until 2026-12-18T18:00:00Z\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 1,
+          "out": "<ID:LS>: it has uncommitted changes (1 path)\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 1,
+          "out": "<ID:LS>: it has uncommitted changes (1 path)\n",
           "err": ""
         }
       ],

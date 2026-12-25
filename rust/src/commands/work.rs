@@ -1245,6 +1245,9 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
             imported.evidence_omitted.join(", ")
         ));
     }
+    for missing in &imported.evidence_not_carried {
+        say(&format!("  {}", missing.line()));
+    }
     say(&format!("  handoff: {}", imported.handoff.display()));
     if imported.task.state == "done" || imported.task.state == "cancelled" {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
@@ -1582,6 +1585,25 @@ pub fn cmd_task_detach(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// What the handoff still owes before the work is put down (A5). Printed and refused: putting a
+/// task down is the moment the next reader inherits it, and a note about earlier code is what
+/// makes a takeover start with questions.
+fn handoff_put_down_refusal(task: &Task, what: &str) -> Option<i32> {
+    let problems = handoff::put_down_problems(Path::new(&task.root), task);
+    if problems.is_empty() {
+        return None;
+    }
+    say(&format!(
+        "{} {}: the handoff does not describe the work as it stands.",
+        what,
+        task.named()
+    ));
+    for problem in &problems {
+        say(&format!("- {problem}"));
+    }
+    Some(EXIT_NOT_DONE)
+}
+
 pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = task_for(args)?;
@@ -1590,6 +1612,9 @@ pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     }
     let why = args.opt("why").to_string();
     let word = release(&project, &task, args, "Pausing a task", true)?;
+    if let Some(code) = handoff_put_down_refusal(&task, "Not paused") {
+        return Ok(code);
+    }
     tasks::set_state(
         &mut task,
         "paused",
@@ -1621,6 +1646,9 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
             "this project requires a recommendation when escalating (`[gates].require_block_recommendation`): \
              add --recommend \"<your recommended option or default>\""
         );
+    }
+    if let Some(code) = handoff_put_down_refusal(&task, "Not blocked") {
+        return Ok(code);
     }
     tasks::block_with_evidence(&mut task, &reason, &need, &recommend, &tried, &why_human)?;
     let mode = clock::status(times_of(&task), None)?.mode;
@@ -2438,6 +2466,10 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         ));
         return Ok(EXIT_NOT_DONE);
     }
+    if let Some(code) = handoff_put_down_refusal(&task, "Not done") {
+        say("Nothing was closed.");
+        return Ok(code);
+    }
     let notes = std::fs::read_to_string(handoff::path_for(&task)).unwrap_or_default();
     let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
     crate::hooks::remember_outputs(&project, &task)?;
@@ -3189,14 +3221,6 @@ mod tests {
             setup_engineer(home, false);
         }
         let task = new_task(root, &[("dod", word("Retries proven"))], title);
-        let (result, _cell) = run_in(root, || {
-            cmd_checkpoint(&args(
-                "checkpoint",
-                &[("message", word("three attempts with jitter"))],
-                &[],
-            ))
-        });
-        assert_ok(&result);
         let shown = proof(root);
         let (result, _cell) = run_in(root, || {
             cmd_dod_attest(&args(
@@ -3209,6 +3233,16 @@ mod tests {
         std::fs::write(root.join("retry.py"), "x = 1\n").unwrap();
         commit(root);
         push_to(root);
+        // The note comes after the last change, as it must since #267: `harness done` refuses to
+        // close a task whose handoff was last written on other content than the work stands on.
+        let (result, _cell) = run_in(root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
         task
     }
 
@@ -5093,14 +5127,6 @@ mod tests {
             ],
             "Add retry",
         );
-        let (result, _cell) = run_in(&root, || {
-            cmd_checkpoint(&args(
-                "checkpoint",
-                &[("message", word("three attempts with jitter"))],
-                &[],
-            ))
-        });
-        assert_ok(&result);
         let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
@@ -5113,14 +5139,23 @@ mod tests {
         std::fs::write(root.join("retry.txt"), "x = 1\n").unwrap();
         commit(&root);
         push_to(&root);
+        // The note comes after the last change (#267).
         let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || {
             cmd_done(&args(
                 "done",
                 &[("summary", word("Payment client retries three times"))],
                 &[],
             ))
         });
-        assert_ok(&result);
+        assert_eq!(exit_of(&result), EXIT_OK, "{}", out_of(&cell));
         let record = tasks::load(&task).unwrap();
         let head = record.result.as_ref().unwrap().head.clone();
         let closures = journal::tail(50, &["closure"], "");
@@ -6127,5 +6162,188 @@ mod tests {
             &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()}).to_string(),
         );
         assert_eq!(reattached_stop.code, 2, "{}", reattached_stop.stderr);
+    }
+
+    /// A5 (#267): putting the work down checks that the note describes the code in front of the
+    /// next reader. Before this landed, one checkpoint satisfied the handoff item for good: the
+    /// close below passed with a note written on code two commits old.
+    #[test]
+    fn test_done_is_refused_while_the_handoff_describes_earlier_code() {
+        let mut home = Home::new("work-handoff-content-done-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry with jitter added"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        // The work moves on after the note was written, and the change is committed and pushed:
+        // every other item of the Definition of Done is satisfied.
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let shown = proof(&root);
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args("dod attest", &[("evidence", shown)], &["D1"]))
+        });
+        assert_ok(&result);
+        let close = |summary: &str| {
+            args("done", &[("summary", word(summary))], &[])
+        };
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&close("Retries survive a flaky gateway"))
+        });
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(
+            said.contains("other content than the work stands on now"),
+            "{said}"
+        );
+        assert_eq!(
+            tasks::load(&id).unwrap().state,
+            "active",
+            "nothing was closed: {said}"
+        );
+        // A note on the code as it now stands closes it.
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry helper committed and pushed"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&close("Retries survive a flaky gateway"))
+        });
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_OK, "{said}");
+        assert_eq!(tasks::load(&id).unwrap().state, "done", "{said}");
+    }
+
+    /// A5 (#267): pausing a task whose note describes earlier code is refused — but the human's
+    /// word is still asked for first, so that refusal is not swallowed by this one.
+    #[test]
+    fn test_pausing_is_refused_while_the_handoff_describes_earlier_code() {
+        let mut home = Home::new("work-handoff-content-pause-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry with jitter added"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let pause = || {
+            args(
+                "task pause",
+                &[("why", word("waiting on the gateway owner"))],
+                &[],
+            )
+        };
+        let (result, cell) = run_in(&root, || cmd_task_pause(&pause()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(
+            said.contains("other content than the work stands on now"),
+            "{said}"
+        );
+        assert_eq!(tasks::load(&id).unwrap().state, "active", "{said}");
+        // A note on the code as it now stands lets it pause.
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("retry helper written"))], &[]))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || cmd_task_pause(&pause()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_OK, "{said}");
+        assert_eq!(tasks::load(&id).unwrap().state, "paused", "{said}");
+    }
+
+    /// A5 (#267): the handoff check never speaks over the refusal that comes first. Pausing an
+    /// active task is the human's call; an agent session is told that, with exit 1, whatever the
+    /// handoff says.
+    #[test]
+    fn test_pausing_without_the_humans_word_still_says_so_first() {
+        let mut home = Home::new("work-handoff-pause-order-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("retry added"))], &[]))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_pause(&args("task pause", &[("why", word("switching"))], &[]))
+        });
+        let error = result.unwrap_err();
+        assert!(
+            error.message.contains("Pausing a task is the human's call"),
+            "{}",
+            error.message
+        );
+        assert_eq!(tasks::load(&id).unwrap().state, "active");
+    }
+
+    /// A5 (#267): blocking is putting the work down too — the human who is asked for something
+    /// reads the handoff, so it must describe the code as it stands.
+    #[test]
+    fn test_blocking_is_refused_while_the_handoff_describes_earlier_code() {
+        let mut home = Home::new("work-handoff-content-block-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry with jitter added"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let block = || {
+            args(
+                "task block",
+                &[
+                    ("reason", word("the gateway owner sets the retry budget")),
+                    ("need", word("the budget, or permission to pick one")),
+                ],
+                &[],
+            )
+        };
+        let (result, cell) = run_in(&root, || cmd_task_block(&block()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(
+            said.contains("other content than the work stands on now"),
+            "{said}"
+        );
+        assert_eq!(tasks::load(&id).unwrap().state, "active", "{said}");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry helper written, budget unknown"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || cmd_task_block(&block()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_OK, "{said}");
+        assert_eq!(tasks::load(&id).unwrap().state, "blocked", "{said}");
     }
 }

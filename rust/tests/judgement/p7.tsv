@@ -1,2 +1,172 @@
 # P7: titles of real work, and the case each has to meet. See `work_as_people_title_it…` in src/judge/mod.rs.
+
+# A proposal to write it again.
+p7-worth-rewrite	Rewrite the billing service in Go
+p7-worth-rewrite	Proposal: rebuild the scheduler from scratch
+p7-worth-rewrite	把结算系统用 Go 重写一遍
+p7-worth-rewrite	老后台太乱了，想推倒重来
+- worth	Rebuild the search index every night
+- worth	重构订单模块的命名
+- worth	Write the release notes for 4.2
+
+# How reliable, and what not.
+p7-worth-reliability	Set an SLO for the checkout API
+p7-worth-reliability	Make the payment system multi-region
+p7-worth-reliability	Raise availability to 99.99%
+p7-worth-reliability	给下单链路定 SLO
+p7-worth-reliability	核心服务要做高可用和异地多活
+- worth	Show product availability on the item page
+- worth	会议室可用性查询
+- worth	Add a retry to the avatar upload
+
+# Taking a system over.
+p7-worth-takeover	Take over the warehouse system from the contractor
+p7-worth-takeover	We inherited a gateway nobody knows
+p7-worth-takeover	接手老的风控系统
+p7-worth-takeover	下周接管设备网关，先摸清情况
+- worth	Child class ignores inherited colour
+- worth	Settings menu takes over the whole screen
+
+# Room for growth.
+p7-budget-capacity	Capacity plan for next year's sale
+p7-budget-capacity	Can we handle 10x traffic?
+p7-budget-capacity	Prepare for peak traffic in November
+p7-budget-capacity	大促前的容量评估
+p7-budget-capacity	订单库要不要扩容
+- budget	Room capacity field is missing in the booking form
+- budget	限制上传文件的大小
+- budget	Scale the logo on small screens
+- budget	会议室容纳人数显示错误
+
+# Outside callers, old clients and devices in the field.
+p7-who-callers	Breaking change: order ids become strings
+p7-who-callers	Deprecate v1 of the public API
+p7-who-callers	Drop support for old firmware in the sync protocol
+p7-who-callers	废弃开放平台的旧接口
+p7-who-callers	协议改成不兼容的新版本，现场还有老固件
+- who	Fix line breaks in the invoice PDF
+- who	新增一个内部查询接口
+- who	下线过期的活动横幅
+
+# The cause is somebody else's.
+p7-who-elsewhere	Timeouts caused by the identity team's service, need a workaround
+p7-who-elsewhere	Upstream sends duplicate events
+p7-who-elsewhere	上游重复推送，先在我们这边绕过
+p7-who-elsewhere	根因在对方团队的网关
+- who	Add a team page to the site
+- who	绕行路线的图标不对
+
+# Somebody else's design on the table.
+p7-who-review	Design review: notification service
+p7-who-review	Review the RFC for tenant isolation
+p7-who-review	评审小李的库存方案设计
+p7-who-review	周四的方案评审
+- who	Review the copy on the landing page
+- who	Design a new empty state
+- who	商品评论列表分页
+- who	修正方案页的错别字
+
+# Build or buy.
+p7-option-buy	Build or buy: feature flags
+p7-option-buy	Self-hosted or managed service for logs
+p7-option-buy	Pick a vendor for SMS
+p7-option-buy	工单系统自研还是采购
+p7-option-buy	监控是自建还是用托管的
+- option	Buy button does nothing on Safari
+- option	Vendor list does not sort
+- option	采购单导出 Excel
+
+# The shape of the system, and the technology that comes with it.
+p7-option-shape	Split the monolith into microservices
+p7-option-shape	Adopt Kafka for order events
+p7-option-shape	Which database for device telemetry
+p7-option-shape	消息中间件选型
+p7-option-shape	把单体拆成微服务
+p7-option-shape	订单要不要引入 Kafka
+- option	Kafka consumer logs too much
+- option	Update the architecture diagram in the README
+- option	修复上次改动引入的 bug
+- option	组织架构页面加搜索
+
+# Data moving, old and new side by side.
+p7-option-move	Data migration from the old CRM
+p7-option-move	Move orders from MySQL to Postgres
+p7-option-move	Cutover plan for the new ledger
+p7-option-move	用户数据迁移到新库
+p7-option-move	账务库割接方案，先双写
+p7-test-move	Dual write orders to the old and the new store
+p7-test-move	Backfill and data migration for tenants
+p7-test-move	订单数据迁移，双写期间怎么对账
+p7-turn-move	The data migration has been at 80% since spring
+p7-turn-move	Finish the rewrite and switch the old service off
+p7-turn-move	数据迁移做了一半，新旧系统还在并行
+p7-turn-move	重写进行到一半，要不要继续
+- option	Migrate the unit tests to pytest
+- test	Move the button to the left
+- turn	Migrate the docs to a new theme
+- turn	把测试迁移到新框架
+
+# After an incident: the patch and the cure.
+p7-option-cure	Incident: orders stuck after a node restart
+p7-option-cure	Postmortem for Friday's outage
+p7-option-cure	Recurring deadlocks in the ledger
+p7-option-cure	线上事故复盘：库存超卖
+p7-option-cure	定时任务反复挂掉，要根治
+- option	Fix the typo in the error message
+- option	设备故障码列表加翻译
+
+# Slow, or dear.
+p7-option-bottleneck	Checkout is slow at noon
+p7-option-bottleneck	Get p99 latency under 200 ms
+p7-option-bottleneck	Cut the cloud bill by a third
+p7-option-bottleneck	首页接口太慢，加缓存
+p7-option-bottleneck	降低云资源成本
+- option	Show the bill as a PDF
+- option	商品成本字段改为必填
+- option	加一个延迟发送的选项
+
+# Under load.
+p7-test-load	Load test the new gateway
+p7-test-load	Stress test before the November peak traffic
+p7-test-load	大促压测方案
+p7-test-load	新网关上线前做性能测试
+- test	Load more comments on scroll
+- test	修改加载动画
+
+# When a part is gone.
+p7-test-failure	Automatic failover for the primary database
+p7-test-failure	Nightly backups of the ledger
+p7-test-failure	Fault injection for the order path
+p7-test-failure	数据库主备切换
+p7-test-failure	做一次容灾演练
+- test	Restore the scroll position after going back
+- test	切换主题时闪烁
+- test	接入企业单点登录
+- test	恢复默认设置按钮
+- test	Test strategy for the order system
+- test	整理整个系统的测试策略
+
+# Titles that first slipped past the words.
+p7-option-cure	支付回调偶发丢失，这个月第三次了
+p7-option-bottleneck	Storage costs doubled, find out why
+p7-test-failure	Our Redis is a single point of failure
+p7-test-failure	消除登录服务的单点
+p7-option-buy	CRM 换供应商
+p7-budget-capacity	把老订单归档，主库快满了
+p7-budget-capacity	The primary database is running out of disk
+p7-who-callers	Retire the legacy reporting service
+p7-option-move	Upgrade Postgres 12 to 16 with no downtime
+p7-option-shape	Move sessions out of the monolith
+- option	Roll out firmware 3.0 to 40k meters
+- option	给客户现场部署一套离线版本
+
+# Words that sound like a case and are not.
+- option	Recurring payments skip February
+- option	Adopt the new colour palette
+- who	Fix the crash caused by the empty list
+- worth	Read the SLOW flag from the config
+
+- worth	Sort the list by name
 - budget	Sort the list by name
+- turn	Sort the list by name
+- turn	按名称排序

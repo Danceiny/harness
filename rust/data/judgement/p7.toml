@@ -1,43 +1,201 @@
-# How P7 sees the forks on the way. Written from that height; see src/judge/mod.rs for the fields.
+# How P7 sees the forks on the way: somebody who answers for a whole system, its design and its running, over a year.
+# Written from that height; see src/judge/mod.rs for the fields.
+
+# --- worth -----------------------------------------------------------------------------------------
 
 [[case]]
 id = "p7-worth"
 fork = "worth"
-ask = "PLACEHOLDER P7: What does the person who asked get from it, and what happens if it waits a month?"
-look = "the message or issue it came from"
-good = "PLACEHOLDER"
+ask = "What does this problem cost in a month, in incidents, people's hours, money or lost users, and does the whole cure cost less than a year of that?"
+look = "the incident log, the support queue and the bill of the last three months; `harness retro --days 90`"
+good = "One rough figure a month and where it came from. If a small patch twice a year keeps it quiet, patch it and say that you chose to. If nobody can name a cost, ask who wants it before you design."
+
+[[case]]
+id = "p7-worth-rewrite"
+fork = "worth"
+when = ["rewrite", "rewriting", "from scratch", "重写", "推倒重来", "推倒重做"]
+ask = "Which incidents and delays of the last half year would a rewrite have prevented that a change in place would not?"
+look = "the incident log and the last ten late changes, one by one; `harness playbook takeover`, When not to rewrite"
+good = "Named cases that share a cause in the design, not in the style. Then one part cut out first, with real traffic on it within about a quarter. \"Nobody understands it\" speaks against: nobody can say then what the new one must do."
+up = "A stop on new features while it is rewritten: whoever promised those features."
+
+[[case]]
+id = "p7-worth-reliability"
+fork = "worth"
+when = ["slo", "sla", "uptime", "99.9", "99.99", "raise availability", "high availability", "multi-region", "active-active", "高可用", "多活", "几个9", "几个 9"]
+ask = "What does an hour of this system being down cost, and which parts of it may be down for a day without anybody losing anything?"
+look = "past outages and what came of them: orders lost, calls to support, contracts with a penalty; `harness playbook incident`"
+good = "Two lists, and the second is not empty. 99.9% allows about 43 minutes a month, 99.99% about 4: too short for a person to wake up and act. You cannot promise more than what you depend on without a way to run without it."
+up = "The target itself, when customers are promised it: whoever signs the contract. You bring the price of each step."
+
+[[case]]
+id = "p7-worth-takeover"
+fork = "worth"
+when = ["take over", "taking over", "takeover", "we inherited", "inherited system", "接手", "接管"]
+ask = "If nobody changed this system for three months, what would break first, and who would find out?"
+look = "certificates, full disks, manual jobs and lost access, before the code; `harness takeover`, `harness playbook takeover`"
+good = "A short list with dates: what expires, what fills up, what one person does by hand. Then prove two things: you can deploy an unchanged version and you can restore the data. Improve nothing before both."
+up = "Taking it on with no time set aside for it: whoever hands out the work. Say what you will drop for it."
+
+# --- budget ----------------------------------------------------------------------------------------
 
 [[case]]
 id = "p7-budget"
 fork = "budget"
-ask = "PLACEHOLDER P7: How long may it take before you stop and say so?"
-look = "`harness estimate`"
-good = "PLACEHOLDER"
+ask = "Once this is live, what does it take every month in machines, licences, upgrades and nights on call, and what goes away in return?"
+look = "the bill and the on-call log of the most similar thing you run now; `harness estimate` for the building only"
+good = "A monthly figure beside the building time, with a name for who runs it. Expect some years of running to cost more than building. If nothing is switched off, the load only grows. Nothing new to run? Say so and go on."
+up = "A new monthly bill or a new on-call duty: whoever pays it, before the build and not after."
+
+[[case]]
+id = "p7-budget-capacity"
+fork = "budget"
+when = ["capacity plan", "capacity planning", "10x", "peak traffic", "scale out", "running out of", "almost full", "快满了", "容量评估", "容量规划", "扩容", "大促", "峰值流量"]
+ask = "Which part is full first as the load grows, at what load, and how long before that must you start in order to be in time?"
+look = "a year of graphs for connections, disk, write rate and quotas of outside services, not only CPU"
+good = "One part, one number, one date. The first limit is often one that machines do not lift: connections, one hot row, a vendor's quota. Pay for the next doubling; for ten times, know the way and do not build it yet."
+up = "Buying ahead for growth that is only hoped for: whoever made the forecast says how sure it is."
+
+# --- who -------------------------------------------------------------------------------------------
 
 [[case]]
 id = "p7-who"
 fork = "who"
-ask = "PLACEHOLDER P7: Can you undo it yourself; if not, who says yes?"
-look = "`harness auth check -- <command>`"
-good = "PLACEHOLDER"
+ask = "Who will live with this choice without having made it: called at night, changing their code or paying the bill, and what did they say to it?"
+look = "the callers in the access log, the on-call list, the owner of the bill; `harness ask add` to put it to them"
+good = "Names and their answers, one of them a real objection. All inside your system and possible to undo within a day: decide, then tell. If they must do work, silence is not a yes."
+up = "Work for another team, a date promised outside, customers' data kept in a new place: the owner of each."
+
+[[case]]
+id = "p7-who-callers"
+fork = "who"
+when = ["breaking change", "deprecate", "deprecating", "deprecation", "public api", "old firmware", "old clients", "sunset", "retire the", "下线老", "下线旧", "废弃", "不兼容", "旧接口", "老接口", "老固件", "旧固件", "旧版客户端"]
+ask = "Which callers that you cannot deploy yourself still use the old form, how much, and who tells each of them by when?"
+look = "a week or more of access logs by caller and version, with monthly jobs and devices that are seldom online"
+good = "A list with calls a day, and a count that falls. Best is a new form beside the old, so nobody must move at once. Before the end, switch the old one off for an hour, announced: who still calls will tell you. Can you serve it for ever at little cost? Do."
+up = "Breaking a paying customer or a signed contract: whoever holds that contract, not engineering."
+
+[[case]]
+id = "p7-who-elsewhere"
+fork = "who"
+when = ["upstream", "workaround", "another team", "other team", "third-party", "上游", "对方团队", "别的团队", "其他团队", "第三方"]
+ask = "What can you hand the owner of the cause that fails in their system without yours, and what do you do on your side until it is fixed?"
+look = "one request or event with its time and id, seen at the border between the two; `harness playbook call-chain`"
+good = "A case they can run in minutes, sent to a named person, and a guard on your side with a date to take it out. Your system has to stand their next bad day too: a time limit and a check at the border stay after the fix."
+up = "The fix and its date are the other owner's. If they refuse and it keeps costing you: `harness task escalate`."
+
+[[case]]
+id = "p7-who-review"
+fork = "who"
+when = ["design review", "review the design", "review the rfc", "rfc review", "review the proposal", "方案评审", "设计评审", "架构评审", "方案设计", "评审"]
+ask = "For which one thing would you stop this design, and which of your other remarks are only how you would have done it?"
+look = "the design's part on failure, going back and data, before its choice of parts; `harness playbook review`"
+good = "At most one or two that stop it, each with a case that breaks it. The rest is marked as taste, and the author decides. If it does not say what happens when a part is down, ask that first. Do not draw the better design for them."
+up = "The design is its author's to decide, unless it can lose data, cannot be undone or puts load on others."
+
+# --- option ----------------------------------------------------------------------------------------
 
 [[case]]
 id = "p7-option"
 fork = "option"
-ask = "PLACEHOLDER P7: Which way is the simplest that meets what was asked, and what would make it fail?"
-look = "the code that already does something like it"
-good = "PLACEHOLDER"
+ask = "Which one assumption, if it is wrong, sinks this design, and what is the cheapest thing you can run this week that would show it?"
+look = "production figures for load, size and order of events, not the design; then `harness prove -- <command>`"
+good = "One sentence that could be false, such as \"events of one order come in order\", tested before the build. With it a second option and the case where that one wins. No such case? Then there is one option: say so. Easy to undo? Just try it."
+
+[[case]]
+id = "p7-option-buy"
+fork = "option"
+when = ["build or buy", "buy or build", "build vs buy", "managed service", "self-hosted", "self-host", "off the shelf", "vendor for", "switch vendor", "change vendor", "换供应商", "自研", "自建", "采购还是", "买还是"]
+ask = "Which part of this would a user choose you for, and if you buy the rest, what does it take to leave the seller in two years?"
+look = "the seller's export, limits and price at five times your use; for your own build, who keeps it running in year two"
+good = "Build what makes you different, buy the rest. Compare the bill with a person's part time for years, not with the first version. Try the way out once: get all your data and load it elsewhere. No export, or none that is complete: that is the price."
+up = "The contract, and personal data going to an outside firm: whoever signs, with legal and security."
+
+[[case]]
+id = "p7-option-shape"
+fork = "option"
+when = ["microservice", "monolith", "adopt kafka", "adopt kubernetes", "move to kafka", "move to kubernetes", "which database", "message broker", "event sourcing", "target architecture", "选型", "微服务", "单体", "引入 kafka", "引入消息队列", "引入mq", "架构方案", "目标架构"]
+ask = "What must the system do that what you run today cannot, measured, and which new way of failing do you take on to get it?"
+look = "the limit you hit, in a graph or a failed trial; the notes on what you run now; `harness playbook technical-architecture`"
+good = "The need as a number, with no product named in it, then the trial of what you have. Parts split over the network can each fail alone: say what a user sees then. Services that must be released together are still one, only slower."
+up = "A technology that other teams would have to learn or run: agree on it with them, a P8 call."
+
+[[case]]
+id = "p7-option-move"
+fork = "option"
+when = ["data migration", "database migration", "migrate the data", "migrate data", "cutover", "dual write", "dual-write", "backfill", "mysql to", "upgrade postgres", "upgrade mysql", "数据库升级", "oracle to", "postgres to", "mongodb to", "数据迁移", "双写", "割接", "迁移到新库", "迁库"]
+ask = "Once the new side has taken writes for a day, how do you go back without losing that day?"
+look = "every writer of the old store, jobs and hand-run scripts too; `harness playbook technical-architecture`"
+good = "At any moment one side is the truth, and it is written down which. Changes flow back to the old side until you no longer want to return. If you can stop writes for an hour at night, do that: it is far simpler than writing to both."
+up = "The hour of standstill, or the point of no return: whoever answers to the users says yes to the date."
+
+[[case]]
+id = "p7-option-cure"
+fork = "option"
+when = ["incident", "outage", "postmortem", "post-mortem", "recurring failure", "recurring crash", "recurring deadlock", "keeps crashing", "keeps failing", "root cause", "事故", "线上故障", "故障复盘", "反复", "第三次", "third time", "根治", "根因"]
+ask = "What change would make this whole kind of failure impossible, or harmless, and what does it cost against the next two of them?"
+look = "earlier incidents with the same shape, not the same message; `harness lesson list`, `harness playbook timeline-rca`"
+good = "First stop the harm. Then a cure that needs nobody to remember anything: a constraint, a limit, one writer. \"Be careful\" and one more alert are not cures. Rare and cheap: keep the patch and write that down. The third of a kind: take the cure."
+up = "If the cure sits in another system: `harness task escalate --layer P8 --why \"<root cause>\"`."
+
+[[case]]
+id = "p7-option-bottleneck"
+fork = "option"
+when = ["slow", "latency", "throughput", "p99", "p95", "caching", "add a cache", "cloud bill", "cloud cost", "cloud spend", "infrastructure cost", "storage cost", "hosting cost", "太慢", "变慢", "很慢", "性能", "高延迟", "吞吐", "缓存", "降本", "云资源", "云成本", "云账单"]
+ask = "Which single part takes most of the time or the money on real traffic, and how much is gained at best if that part cost nothing?"
+look = "one trace of a slow real request, or the bill sorted by line; not a guess from the code"
+good = "A share: a part with 10% of the time cannot give more than 10%. Do less before you do it faster: fewer calls, less data kept. A cache is a second copy; say who empties it and what happens when it is cold. Good enough for users: stop."
+
+# --- test ------------------------------------------------------------------------------------------
 
 [[case]]
 id = "p7-test"
 fork = "test"
-ask = "PLACEHOLDER P7: Which test fails if this is wrong, and have you seen it fail?"
-look = "`harness playbook testing`"
-good = "PLACEHOLDER"
+ask = "Which failure that would hurt most cannot show before release, and what in production shows it within minutes, before a user does?"
+look = "the last five bugs found by users: which stage could have caught each; `harness playbook testing`"
+good = "Named failures, each with the cheapest place that shows it. Use the real database and queue in tests; stand-ins hide locks, limits and order. For what is left: a small share of traffic first, a signal users would feel, and a way back in minutes."
+
+[[case]]
+id = "p7-test-move"
+fork = "test"
+when = ["data migration", "database migration", "migrate the data", "migrate data", "cutover", "dual write", "dual-write", "backfill", "mysql to", "upgrade postgres", "upgrade mysql", "数据库升级", "oracle to", "postgres to", "mongodb to", "数据迁移", "双写", "割接", "迁移到新库", "迁库"]
+ask = "What compares every record on both sides while both are live, and which differences have you decided to accept?"
+look = "a job that counts and compares by key and by day; old rows, empty values, time zones, rounding, deleted rows"
+good = "All rows, or sums that must agree such as money by day, not a sample. Differences come at the edges: the oldest data and what changed during the copy. Serve reads from the new side only after some quiet days with no unexplained difference."
+
+[[case]]
+id = "p7-test-load"
+fork = "test"
+when = ["load test", "load testing", "stress test", "capacity plan", "capacity planning", "10x", "peak traffic", "压测", "负载测试", "性能测试", "容量评估", "容量规划", "大促"]
+ask = "In what does your test load differ from the real one: size of the data, a few very busy keys, sudden bursts, one dependency gone slow?"
+look = "recorded production traffic and the row counts of the largest tables; `harness playbook testing`"
+good = "Push until it breaks: a run that only passes gives no limit. Send at a fixed rate that does not wait for answers, or the slowness hides itself. Then see what happens past the limit: refusing some is fine, falling over and staying down is not."
+up = "Load on a shared or live system, or on an outside service: its owner agrees to the hour first."
+
+[[case]]
+id = "p7-test-failure"
+fork = "test"
+when = ["failover", "single point of failure", "单点故障", "的单点", "fail over", "backup", "disaster recovery", "fault injection", "chaos", "multi-region", "active-active", "high availability", "备份", "主备", "容灾", "灾备", "故障注入", "故障演练", "故障切换", "高可用", "多活"]
+ask = "When did you last really switch over or restore, how long did it take, and how much data was missing afterwards?"
+look = "the date and log of the last drill; `harness playbook incident`, In quiet times"
+good = "A date within the last half year, with minutes and lost records measured. Never done: call it hoped for, not there. Try slow as well as dead; a slow part does more harm. A copy that repeats a wrong delete at once is not a backup."
+up = "A drill on live users: whoever answers to them, with somebody ready to end it."
+
+# --- turn ------------------------------------------------------------------------------------------
 
 [[case]]
 id = "p7-turn"
 fork = "turn"
-ask = "PLACEHOLDER P7: What did you learn since you started that you would have wanted to know then?"
-look = "`harness clock`"
-good = "PLACEHOLDER"
+ask = "What have you measured since the design was settled that it did not expect, and would you still draw it this way today?"
+look = "the assumption written down at the start, against what runs: `harness bet list`, `harness hypothesis list`"
+good = "One fact, and what it changes. Every exception added to save the design is a sign that it does not fit; at the third, go back to the assumption. What is already spent is no reason. Nothing new learned: go on, no meeting needed."
+up = "Dropping something others already build on: tell them first, and let them say what it costs them."
+
+[[case]]
+id = "p7-turn-move"
+fork = "turn"
+when = ["data migration", "database migration", "rewrite", "cutover", "dual write", "dual-write", "数据迁移", "重写", "双写", "割接", "新旧系统"]
+ask = "How much real traffic no longer touches the old system, and on which day is the old one switched off?"
+look = "requests and writes on the old side today, from its own logs, not the plan's percent done"
+good = "A share that grew this month, and a date with a name. Stuck for two months: move the hardest rest next, or decide to keep it and say so. Half moved is the dearest place to stop: every change is made twice. Going back is an honest choice too."
+up = "Stopping half way for good, or more months of running both: whoever pays for the two systems."

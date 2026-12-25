@@ -71,13 +71,16 @@
 | 链式摘要 | [seal.rs](../../rust/src/seal.rs) | `add`、`forget`、`standing`、`altered` |
 | 保留下限 | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | 引用运行记录的证明和断言 | [claims.rs](../../rust/src/claims.rs) | `altered`、`problems` |
+| 任务包离开前的敏感内容检查 | [sensitive.rs](../../rust/src/sensitive.rs) | `Finding`、`scan_text`、`scan_value` |
+| 不带原始日志的任务包记录 | [evidence.rs](../../rust/src/evidence.rs) | `LogOmitted`、`write_in` |
+| 无日志记录的状态 | [seal.rs](../../rust/src/seal.rs) | `standing`、`omitted` |
 
 ### 剩余工作
 
 1. 镜像，#181 唯一未完成的验收项。完成标准：含假密钥的记录送达时已脱敏，失败的会补发，恢复后能逐条核对。
+   镜像复用 #235 的敏感内容检查（`sensitive::scan_text`）。
 2. 声明产物和 100 天下限（[#265](https://github.com/Danceiny/harness/issues/265)）。完成标准：下面的用例通过；从清单里删掉路径，与其他放松契约的改动一样要先问人。
 3. 记录被测对象（#236）。完成标准：在 A 版硬件上通过，不能关闭 B 版硬件的验收项。
-4. 任务包离开本机前检查敏感数据（#235），镜像复用同一套检查。
 
 ## 评测
 
@@ -98,6 +101,7 @@
 | `--artifact nope.txt` | 运行照常记录，产物列为未保留并写明原因。现已成立 |
 | 日志和它的摘要一起改掉 | 链的下一行会暴露改动。现已成立 |
 | 有摘要之前的旧记录 | 显示为未校验，既不算被改，也不算已校验。现已成立 |
+| 从不带日志的任务包导入的记录 | 显示为原文未附带，不算已核对；`load_intact` 拒绝它。自 #235 起成立 |
 | 闸门把报告写进声明过的目录 | 不用 `--artifact` 也会保留 |
 | 该目录里有一份早于本次运行的报告 | 不当作本次运行的产物 |
 | 镜像目标连不上 | 运行仍然通过，记录留在队列里 |
@@ -107,6 +111,8 @@
 2026-12-24 在 Linux 上，基于 `0491cb0`：`seal::tests` 的 7 个测试、`evidence::tests` 的 24 个测试和
 `golden_evidence_v1` 通过。用构建好的二进制在临时目录里实测：往日志追加一行后，`harness evidence show` 显示 `ALTERED`
 并以 2 退出，`harness dod check --no-run` 判引用它的验收项不通过；恢复文件后又显示为已校验。70 MB 的产物保留了下来，不存在的产物列出了原因。
+
+2026-12-25 在本分支的 macOS 上：#235 的敏感检查 5 个测试及使用它的任务包测试通过；不带日志导出的任务包导入后为原文未附带，`load_intact` 拒绝它。镜像仍未实现。
 
 ### 说明不了什么
 

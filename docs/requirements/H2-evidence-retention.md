@@ -80,15 +80,18 @@ carries the original chain lines and its own digest of what was sent, and says w
 | Digest chain | [seal.rs](../../rust/src/seal.rs) | `add`, `forget`, `standing`, `altered` |
 | Floor | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | Attestations and claims that cite a run | [claims.rs](../../rust/src/claims.rs) | `altered`, `problems` |
+| Sensitive content before a bundle leaves | [sensitive.rs](../../rust/src/sensitive.rs) | `Finding`, `scan_text`, `scan_value` |
+| A bundle record without its raw log | [evidence.rs](../../rust/src/evidence.rs) | `LogOmitted`, `write_in` |
+| Standing of a record without its log | [seal.rs](../../rust/src/seal.rs) | `standing`, `omitted` |
 
 ### What is left
 
 1. The mirror, the one open acceptance item of #181. Done when an export with a planted secret arrives redacted, a
-   failed copy is sent later, and a restored record is checked line by line.
+   failed copy is sent later, and a restored record is checked line by line. The sensitive check of #235
+   (`sensitive::scan_text`) is what the mirror reuses.
 2. Declared artifacts and the 100-day floor ([#265](https://github.com/Danceiny/harness/issues/265)). Done when the cases below pass, and taking a path off the
    list is asked about like any other weakening of the contract.
 3. The tested subject on the record (#236). Done when a pass on hardware A cannot close an item for hardware B.
-4. The check for sensitive data before a task bundle leaves (#235). The mirror reuses it.
 
 ## Evaluation
 
@@ -109,6 +112,7 @@ carries the original chain lines and its own digest of what was sent, and says w
 | `--artifact nope.txt` | The run is recorded, the artifact is listed as not kept with the reason. Holds today |
 | The log and its digest are rewritten together | The next line of the chain gives it away. Holds today |
 | A record from before digests | Shown as unverified, neither altered nor verified. Holds today |
+| A record imported from a bundle exported without logs | Shown as omitted, not verified; `load_intact` refuses it. Holds since #235 |
 | The gate writes a report into a declared directory | Kept without `--artifact` |
 | A report older than the run lies in that directory | Not taken for this run's artifact |
 | The mirror is unreachable | The run still passes; the record waits in the queue |
@@ -119,6 +123,9 @@ On 2026-12-24, at `0491cb0` on Linux: the 7 tests of `seal::tests`, the 24 of `e
 `golden_evidence_v1` passed. With the built binary in a throwaway home, appending a line to a log made
 `harness evidence show` print `ALTERED` and exit 2, and `harness dod check --no-run` failed the item that cited the
 run; restoring the file made it verified again. A 70 MB artifact was kept and a missing one was listed.
+
+On 2026-12-25, at this branch on macOS: the sensitive check of #235 passed its 5 tests and the bundle tests that use
+it; a bundle exported without logs imported as omitted and `load_intact` refused it. The mirror is still not built.
 
 ### What this cannot show
 

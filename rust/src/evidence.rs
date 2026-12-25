@@ -129,12 +129,29 @@ pub struct Evidence {
     /// before there were any.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sealed: bool,
+    /// The record arrived in a task bundle that did not carry its raw output (`harness task export`
+    /// leaves logs out unless `--with-logs`). The command, exit code, commit and the log's digest
+    /// and byte count are here; `output.log` is not, so the record cannot be called verified.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_omitted: Option<LogOmitted>,
     /// Set on the returned record only: the directory holding `output.log`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     /// Set on the returned record only: the last lines of the output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tail: Option<String>,
+}
+
+/// A log the bundle did not carry: what it was, as the sender recorded it, and nothing of its text.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LogOmitted {
+    /// SHA-256 of the log the sender had, hex.
+    pub sha256: String,
+    /// Its size in bytes.
+    pub size: u64,
+    /// Why it is not here: `bundle exported without logs`.
+    pub reason: String,
 }
 
 /// An artifact that is not with the evidence, and why.
@@ -166,6 +183,7 @@ impl Default for Evidence {
             layerfs: None,
             artifacts_not_kept: Vec::new(),
             sealed: false,
+            log_omitted: None,
             path: None,
             tail: None,
         }
@@ -311,6 +329,7 @@ pub fn run_recorded_about(
         layerfs: about.cloned(),
         artifacts_not_kept: Vec::new(),
         sealed: true,
+        log_omitted: None,
         path: None,
         tail: None,
     };
@@ -866,13 +885,15 @@ fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
 }
 
 /// Whether an engineer home already holds `id` in any of its projects, and whether its
-/// `meta.json` and `output.log` are byte-for-byte what a bundle carries: `None` when the id is not
-/// there, `Some(true)` when it is there with the same content, `Some(false)` when it differs.
+/// `meta.json` and (when carried) `output.log` are byte-for-byte what a bundle carries: `None` when
+/// the id is not there, `Some(true)` when it is there with the same content, `Some(false)` when it
+/// differs. `log_bytes` is `None` for a bundle that did not carry the raw log: a record whose log
+/// was omitted matches one that has no `output.log` and says so in `meta.json`.
 pub fn bundled_present(
     home: &Path,
     evidence_id: &str,
     meta_bytes: &[u8],
-    log_bytes: &[u8],
+    log_bytes: Option<&[u8]>,
 ) -> Option<bool> {
     let directory = locate_in_home(home, evidence_id)?;
     Some(bundled_same(&directory, meta_bytes, log_bytes))
@@ -887,7 +908,7 @@ pub fn bundled_at(
     day: &str,
     evidence_id: &str,
     meta_bytes: &[u8],
-    log_bytes: &[u8],
+    log_bytes: Option<&[u8]>,
 ) -> Option<bool> {
     let directory = home
         .join("evidence")
@@ -900,14 +921,23 @@ pub fn bundled_at(
     Some(bundled_same(&directory, meta_bytes, log_bytes))
 }
 
-fn bundled_same(directory: &Path, meta_bytes: &[u8], log_bytes: &[u8]) -> bool {
-    fs::read(directory.join("meta.json")).ok().as_deref() == Some(meta_bytes)
-        && fs::read(directory.join("output.log")).ok().as_deref() == Some(log_bytes)
+fn bundled_same(directory: &Path, meta_bytes: &[u8], log_bytes: Option<&[u8]>) -> bool {
+    if fs::read(directory.join("meta.json")).ok().as_deref() != Some(meta_bytes) {
+        return false;
+    }
+    match log_bytes {
+        Some(log_bytes) => fs::read(directory.join("output.log")).ok().as_deref() == Some(log_bytes),
+        None => !directory.join("output.log").exists(),
+    }
 }
 
 /// Write one evidence record imported from a bundle into the engineer home `home`'s store, under
-/// its original project, day and id: `meta.json` and `output.log` (mode 0600, the directory 0700),
-/// and one line in the project's `index.jsonl` so `harness evidence list` shows it.
+/// its original project, day and id: `meta.json` and, when the bundle carried it, `output.log`
+/// (mode 0600, the directory 0700), and one line in the project's `index.jsonl` so
+/// `harness evidence list` shows it. `log_bytes` is `None` for a bundle exported without logs: the
+/// record then keeps the command, exit code, commit and the log's digest and size (`log_omitted` in
+/// `meta.json`), and has no `output.log`; the seal still covers what is there, and the record
+/// stands as omitted, not verified.
 pub fn write_in(
     home: &Path,
     project: &str,
@@ -915,7 +945,7 @@ pub fn write_in(
     evidence_id: &str,
     meta: &Evidence,
     meta_bytes: &[u8],
-    log_bytes: &[u8],
+    log_bytes: Option<&[u8]>,
 ) -> Result<()> {
     let store = home.join("evidence").join(project);
     let directory = store.join(day).join(evidence_id);
@@ -934,9 +964,11 @@ pub fn write_in(
     util::parse_json(meta_text, &format!("evidence {evidence_id} meta.json"))?;
     util::atomic_write(&directory.join("meta.json"), meta_text, util::PRIVATE_MODE)?;
     let log_path = directory.join("output.log");
-    fs::write(&log_path, log_bytes)
-        .map_err(|error| HarnessError::new(format!("{}: {}", log_path.display(), error)))?;
-    let _ = fs::set_permissions(&log_path, fs::Permissions::from_mode(0o600));
+    if let Some(log_bytes) = log_bytes {
+        fs::write(&log_path, log_bytes)
+            .map_err(|error| HarnessError::new(format!("{}: {}", log_path.display(), error)))?;
+        let _ = fs::set_permissions(&log_path, fs::Permissions::from_mode(0o600));
+    }
     // From here on this store vouches for it: the bundle's own digests were checked before.
     crate::seal::add(&store, evidence_id, &meta.started, &directory)?;
     let index = store.join("index.jsonl");
@@ -973,9 +1005,17 @@ pub fn load(project: &Project, evidence_id: &str) -> Result<Evidence> {
     read_at(&directory)
 }
 
-/// [`load`] for a run something is about to be concluded from: one that changed since is refused.
+/// [`load`] for a run something is about to be concluded from: one that changed since is refused,
+/// and one that arrived without its raw output (a bundle exported without logs) is refused too —
+/// omitted is not verified.
 pub fn load_intact(project: &Project, evidence_id: &str) -> Result<Evidence> {
     let meta = load(project, evidence_id)?;
+    if crate::seal::omitted(&meta) {
+        return Err(HarnessError::new(format!(
+            "the record of {evidence_id} arrived without its raw output (omitted, not verified): \
+             run the check again here"
+        )));
+    }
     match crate::seal::altered(&meta) {
         None => Ok(meta),
         Some(why) => Err(HarnessError::new(format!(

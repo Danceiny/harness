@@ -1055,18 +1055,47 @@ pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
 }
 
 /// Write one task as a portable bundle: to FILE with `--out`, else to stdout (JSON only, so it
-/// can be redirected; warnings go to stderr).
+/// can be redirected; warnings go to stderr). Before writing, the files the bundle would carry
+/// are listed with their sizes, and sensitive content refuses the export unless a person allows
+/// each finding by id (`--allow-sensitive`). Raw logs are not carried unless `--with-logs` is
+/// given; the command, exit code, commit and the log's digest and size always travel.
 pub fn cmd_task_export(args: &Args) -> Result<i32> {
     let reference = args.first("");
     if reference.trim().is_empty() {
-        bail!("name the task: `harness task export <id> [--out FILE]`");
+        bail!("name the task: `harness task export <id> [--out FILE] [--with-logs] [--allow-sensitive ID]`");
     }
-    let exported = bundle::export(reference.trim())?;
+    let options = bundle::ExportOptions {
+        with_logs: args.flag("with_logs"),
+        allow_sensitive: args.list("allow_sensitive"),
+    };
+    let prepared = bundle::prepare_export(reference.trim(), &options)?;
+    let out = args.opt("out").trim();
+    let to_stdout = out.is_empty() || out == "-";
+    let list_inventory = |write: &dyn Fn(&str)| {
+        for item in &prepared.inventory {
+            let carried = if item.carried { "carried" } else { "not carried" };
+            let note = if item.note.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", item.note)
+            };
+            write(&format!(
+                "  {} {}: {} byte(s) — {}{}",
+                item.evidence, item.file, item.size, carried, note
+            ));
+        }
+    };
+    if to_stdout {
+        // stdout is the JSON only; the inventory a person reads goes to stderr.
+        list_inventory(&|line| eprintln!("{line}"));
+    } else {
+        list_inventory(&|line| say(line));
+    }
+    let exported = bundle::render_export(prepared)?;
     let value = serde_json::to_value(&exported.bundle)
         .map_err(|error| HarnessError::new(error.to_string()))?;
     let text = util::json_text(&value)?;
-    let out = args.opt("out").trim();
-    if out.is_empty() || out == "-" {
+    if to_stdout {
         for line in text.trim_end_matches('\n').lines() {
             say(line);
         }
@@ -1076,7 +1105,8 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     let path = paths::expand_user(out);
-    // The bundle inlines evidence logs (which may echo secrets): private, like the evidence store.
+    // The bundle inlines evidence metadata (and logs with --with-logs, which may echo secrets):
+    // private, like the evidence store.
     util::atomic_write(&path, &text, util::PRIVATE_MODE)?;
     say(&format!(
         "wrote {} — task {}: {} evidence record(s){}",
@@ -1089,6 +1119,28 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
             ""
         }
     ));
+    let logs = exported
+        .bundle
+        .evidence
+        .iter()
+        .filter(|package| package.log_included)
+        .count();
+    if logs == 0 && !exported.bundle.evidence.is_empty() {
+        say("  raw logs: not carried; every record carries its command, exit code, commit, log SHA-256 and size (pass --with-logs to carry them)");
+    }
+    if !exported.bundle.sensitive_allowances.is_empty() {
+        for allowance in &exported.bundle.sensitive_allowances {
+            say(&format!(
+                "  allowed {}: {} at {} (by {}, via {}, {})",
+                allowance.finding,
+                allowance.label,
+                allowance.place,
+                allowance.engineer,
+                allowance.via,
+                allowance.at
+            ));
+        }
+    }
     for warning in &exported.warnings {
         say(&format!("  note: {warning}"));
     }
@@ -1132,6 +1184,14 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
         "  evidence: {} written, {} already present",
         imported.evidence_written, imported.evidence_present
     ));
+    if !imported.evidence_omitted.is_empty() {
+        say(&format!(
+            "  raw output not carried for {}: {} — the command, exit code, commit and log SHA-256 \
+             are here; the record is marked omitted, not verified",
+            imported.evidence_omitted.len(),
+            imported.evidence_omitted.join(", ")
+        ));
+    }
     say(&format!("  handoff: {}", imported.handoff.display()));
     if imported.task.state == "done" || imported.task.state == "cancelled" {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
@@ -3310,6 +3370,112 @@ mod tests {
         // No bundle named: how to call it.
         let error = cmd_task_import(&args("task import", &[], &[])).unwrap_err();
         assert!(error.message.contains("harness task import <bundle>"), "{}", error.message);
+    }
+
+    #[test]
+    fn test_task_export_lists_logs_refuses_sensitive_content_and_import_marks_omitted() {
+        let mut home = Home::new("work-cli-export-redact-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task_id = new_task(&root, &[("dod", word("Retries proven"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        // A run whose output carries a fake phone number, and an attestation that cites it.
+        std::fs::write(root.join("print-phone.sh"), "echo phone=13800000000\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let proof_out = cli_in(&root, &["prove", "--", "sh", "print-phone.sh"]);
+        let at = proof_out.find("E-").expect("prove prints the evidence id");
+        let evidence_id = proof_out[at..at + 17].to_string();
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word(&format!("looked at it, {evidence_id}")))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&result);
+
+        // The export is refused: the finding is named by place, never its value, and nothing is written.
+        let bundle_path = home.dir.path().join("retry.task.json");
+        let bundle = bundle_path.to_string_lossy().into_owned();
+        let (result, cell) = run_in(&root, || {
+            cmd_task_export(&args(
+                "task export",
+                &[("out", word(&bundle))],
+                &[&task_id],
+            ))
+        });
+        let error = result.unwrap_err();
+        assert!(error.message.contains("refusing to export"), "{}", error.message);
+        assert!(error.message.contains("cn-phone"), "{}", error.message);
+        assert!(error.message.contains(&format!("{evidence_id} output.log line 1")), "{}", error.message);
+        assert!(!error.message.contains("13800000000"), "the value must not be shown: {}", error.message);
+        assert!(!bundle_path.exists(), "nothing was written");
+        // The inventory was listed before the refusal.
+        let out = out_of(&cell);
+        assert!(out.contains(&format!("{evidence_id} output.log")), "{out}");
+        assert!(out.contains("not carried"), "{out}");
+        assert!(out.contains("--with-logs"), "{out}");
+
+        // An agent cannot allow it; a person can, and the allowance is recorded in the bundle.
+        let finding = error.message
+            .split_whitespace()
+            .find(|word| word.starts_with("S-"))
+            .expect("the refusal names a finding id")
+            .trim_end_matches(',')
+            .to_string();
+        home.set_more("HARNESS_DELEGATED", "1");
+        let error = run_in(&root, || {
+            cmd_task_export(&args(
+                "task export",
+                &[("out", word(&bundle)), ("allow_sensitive", Value::Array(vec![word(&finding)]))],
+                &[&task_id],
+            ))
+        })
+        .0
+        .unwrap_err();
+        assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
+        home.set_more("HARNESS_DELEGATED", "");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (result, cell) = run_in(&root, || {
+            cmd_task_export(&args(
+                "task export",
+                &[("out", word(&bundle)), ("allow_sensitive", Value::Array(vec![word(&finding)]))],
+                &[&task_id],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains(&format!("allowed {finding}")), "{out}");
+        assert!(out.contains("raw logs: not carried"), "{out}");
+        let value: Value = serde_json::from_str(&std::fs::read_to_string(&bundle_path).unwrap()).unwrap();
+        assert_eq!(value["evidence"][0]["log_included"], false);
+        assert_eq!(value["sensitive_allowances"][0]["finding"], finding.as_str());
+        assert_eq!(value["sensitive_allowances"][0]["via"], "channel:test");
+
+        // Import: the record keeps command, exit code and log digest; the raw log is not carried and
+        // the import says so. It is not verified.
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_task_import(&args("task import", &[], &[&bundle]))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        assert!(out.contains("raw output not carried for 1"), "{out}");
+        assert!(out.contains("omitted, not verified"), "{out}");
+        let shown = cli_in(&root, &["evidence", "show", &evidence_id]);
+        assert!(shown.contains("raw output not carried"), "{shown}");
+        assert!(shown.contains("omitted, not verified"), "{shown}");
+        assert!(!shown.contains("phone=13800000000"), "the raw log is not here: {shown}");
     }
 
     #[test]

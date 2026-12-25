@@ -51,16 +51,21 @@ pub enum Standing {
     Verified(String),
     /// Recorded before harness kept digests: nothing to compare with, so neither changed nor verified.
     Unverified,
+    /// The record arrived in a bundle that did not carry its raw output (`harness task export`
+    /// without `--with-logs`): the command, exit code, commit and the log's digest are here, the
+    /// log itself is not. Neither changed nor verified.
+    Omitted,
     /// Not what was recorded, and what differs.
     Altered(Vec<String>),
 }
 
 impl Standing {
-    /// `verified`, `unverified` or `altered`.
+    /// `verified`, `unverified`, `omitted` or `altered`.
     pub fn word(&self) -> &'static str {
         match self {
             Standing::Verified(_) => "verified",
             Standing::Unverified => "unverified",
+            Standing::Omitted => "omitted",
             Standing::Altered(_) => "altered",
         }
     }
@@ -225,10 +230,20 @@ pub fn standing(meta: &Evidence) -> Standing {
         wrong.push(format!("{FILE} was rewritten somewhere before {}", pair[1].id));
     }
     if wrong.is_empty() {
-        Standing::Verified(row.seal.clone())
+        if meta.log_omitted.is_some() && !directory.join("output.log").exists() {
+            Standing::Omitted
+        } else {
+            Standing::Verified(row.seal.clone())
+        }
     } else {
         Standing::Altered(wrong)
     }
+}
+
+/// Whether the record arrived without its raw output: a bundle exported without logs. Neither
+/// changed nor verified, so nothing may rest on it as if it were checked here.
+pub fn omitted(meta: &Evidence) -> bool {
+    matches!(standing(meta), Standing::Omitted)
 }
 
 /// What changed in a record since it was made, as one phrase; None when nothing shows that it did.

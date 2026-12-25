@@ -7,9 +7,17 @@
 //! * `task` — the task record (`task.json`) as stored;
 //! * `handoff` — the text of `HANDOFF.md`;
 //! * `asks` — `asks.json`, when the task has one;
-//! * `evidence` — every evidence record the task references, each with `meta.json` and
-//!   `output.log` inlined (base64) and a SHA-256 digest and byte count for every file, plus the
-//!   evidence id, exit code and commit so the bundle is verifiable without trusting the sender.
+//! * `evidence` — every evidence record the task references, each with `meta.json` inlined
+//!   (base64) and a SHA-256 digest and byte count for every file, plus the evidence id, command,
+//!   exit code and commit so the bundle is verifiable without trusting the sender. `output.log`
+//!   is **not** carried unless the export was asked for it (`--with-logs`); every record always
+//!   carries its log's SHA-256 and byte count (`log_sha256`, `log_size`, `log_included`), and an
+//!   import of a bundle without logs writes the record as omitted, not verified.
+//! * `sensitive_allowances` — findings the human allowed by id before the export, when any.
+//!
+//! Before anything is written the export reads the task record, the handoff, the asks, the
+//! commands and the logs for common sensitive content ([`crate::sensitive`]); a hit refuses the
+//! export and names where it is, never what it is.
 //!
 //! What the bundle deliberately does **not** carry is listed in [`NOT_CARRIED`] and written into
 //! the file: leases, authorization requests and grants, the focus pointer, other tasks, memory,
@@ -37,16 +45,20 @@ use sha2::{Digest as _, Sha256};
 use crate::asks::Ask;
 use crate::bail;
 use crate::config;
-use crate::evidence::{self, Evidence};
+use crate::evidence::{self, Evidence, LogOmitted};
 use crate::handoff;
 use crate::journal;
 use crate::machine;
 use crate::paths::{self, Project};
+use crate::sensitive::{self, Finding};
 use crate::tasks::{self, Task, STATES};
 use crate::util::{self, HarnessError, Result};
 
 /// Schema of a portable task bundle.
 pub const SCHEMA: &str = "harness.task.bundle/v1";
+
+/// Why a record in an imported bundle has no raw output.
+pub const LOG_OMITTED_REASON: &str = "bundle exported without logs";
 
 /// What a task bundle never carries. Written into every bundle and into the command-line help, so
 /// a reader can see what they still have to move themselves.
@@ -63,7 +75,9 @@ pub const NOT_CARRIED: [&str; 10] = [
     "the engineer's identity and policy",
 ];
 
-const REQUIRED_EVIDENCE_FILES: [&str; 2] = ["meta.json", "output.log"];
+const KNOWN_EVIDENCE_FILES: [&str; 2] = ["meta.json", "output.log"];
+const META_FILE: &str = "meta.json";
+const LOG_FILE: &str = "output.log";
 
 /// One portable task bundle, as `harness task export` writes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +100,25 @@ pub struct Bundle {
     /// Every evidence record the task references.
     #[serde(default)]
     pub evidence: Vec<EvidencePackage>,
+    /// Sensitive findings the human allowed by id before the export; empty when there were none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sensitive_allowances: Vec<SensitiveAllowance>,
+}
+
+/// One sensitive finding the human allowed for this export, recorded in the bundle.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SensitiveAllowance {
+    /// The finding's id (`S-…`), as `--allow-sensitive` names it.
+    pub finding: String,
+    /// What kind of thing it was: `cn-phone`, `cn-id`, `private-key`, `api-key`, …
+    pub pattern: String,
+    pub label: String,
+    /// Where it is: a field path or `<file> line N`.
+    pub place: String,
+    pub engineer: String,
+    /// How the human spoke: `tty` or `channel:<name>`.
+    pub via: String,
+    pub at: String,
 }
 
 /// One evidence record inside a bundle.
@@ -96,6 +129,20 @@ pub struct EvidencePackage {
     pub day: String,
     pub exit_code: i32,
     pub head: String,
+    /// The command that was run. Absent in bundles made before the field existed; read from
+    /// `meta.json` then.
+    #[serde(default)]
+    pub command: String,
+    /// SHA-256 of the raw output log, hex, whether or not the log itself is carried.
+    #[serde(default)]
+    pub log_sha256: String,
+    /// Size of the raw output log in bytes.
+    #[serde(default)]
+    pub log_size: u64,
+    /// Whether `files` carries `output.log`. A bundle exported without `--with-logs` says `false`
+    /// and carries only `meta.json`; an older bundle has no such field and carries `output.log`.
+    #[serde(default)]
+    pub log_included: bool,
     pub files: Vec<PackagedFile>,
 }
 
@@ -114,6 +161,20 @@ pub struct Exported {
     pub bundle: Bundle,
     /// Notes for the person: evidence artifacts the bundle could not carry, and the like.
     pub warnings: Vec<String>,
+    /// Every file the export looked at, with its size and whether it is carried: what the command
+    /// prints before writing, so nobody is surprised by what leaves the machine.
+    pub inventory: Vec<InventoryItem>,
+}
+
+/// One file an export considered: what it is and how large, and whether it travels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct InventoryItem {
+    pub evidence: String,
+    pub file: String,
+    pub size: u64,
+    pub carried: bool,
+    /// Why it is or is not carried, when that is not obvious.
+    pub note: String,
 }
 
 /// What an import did.
@@ -130,8 +191,20 @@ pub struct Imported {
     pub evidence_written: usize,
     /// Evidence records already in the store with identical content.
     pub evidence_present: usize,
+    /// Evidence records written without their raw output (the bundle carried no logs).
+    pub evidence_omitted: Vec<String>,
     /// Where the handoff lives.
     pub handoff: PathBuf,
+}
+
+/// What an export asks for beyond the defaults.
+#[derive(Debug, Clone, Default)]
+pub struct ExportOptions {
+    /// Carry each evidence record's raw output (`output.log`) in the bundle. Off by default: the
+    /// command, exit code, commit, log SHA-256 and log size always travel; the raw text does not.
+    pub with_logs: bool,
+    /// Sensitive findings the human allows by id (`S-…`), each recorded in the bundle.
+    pub allow_sensitive: Vec<String>,
 }
 
 // --- small codecs -----------------------------------------------------------------------------
@@ -169,7 +242,7 @@ pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn base64_decode(text: &str) -> std::result::Result<Vec<u8>, String> {
+pub(crate) fn base64_decode(text: &str) -> std::result::Result<Vec<u8>, String> {
     let bytes: Vec<u8> = text
         .bytes()
         .filter(|byte| !byte.is_ascii_whitespace())
@@ -297,9 +370,73 @@ fn read_text(path: &Path) -> Result<String> {
 
 // --- export -----------------------------------------------------------------------------------
 
-/// Write one task — its record, handoff, asks, and every evidence record it references — as a
-/// portable bundle. Read-only: nothing in the engineer home is changed.
-pub fn export(task_reference: &str) -> Result<Exported> {
+/// A sensitive finding that stopped the export, with the allowance check it failed.
+#[derive(Debug, Clone)]
+pub struct SensitiveRefusal {
+    pub findings: Vec<Finding>,
+    /// Findings the human allowed by id, as `--allow-sensitive` named them.
+    pub allowed: Vec<String>,
+    /// The message the command shows: every finding by id, kind and place, never its value.
+    pub message: String,
+}
+
+impl From<SensitiveRefusal> for HarnessError {
+    fn from(refusal: SensitiveRefusal) -> Self {
+        HarnessError::new(refusal.message)
+    }
+}
+
+/// The export in two steps: prepare (read, check, list) without writing, then render the bundle.
+/// The command prints the inventory and any refusal before a file is written.
+pub struct Prepared {
+    pub task_id: String,
+    pub exported_by: String,
+    pub task_value: Value,
+    pub handoff_text: String,
+    pub asks: Option<Value>,
+    /// Every evidence record, its bytes and where it came from.
+    pub evidence: Vec<PreparedEvidence>,
+    /// Every file considered, with size and whether it is carried.
+    pub inventory: Vec<InventoryItem>,
+    pub warnings: Vec<String>,
+    /// Sensitive findings left after the human's allowances; empty when the export may proceed.
+    pub refused: Option<SensitiveRefusal>,
+    pub allowances: Vec<SensitiveAllowance>,
+    pub with_logs: bool,
+}
+
+pub struct PreparedEvidence {
+    pub id: String,
+    pub project: String,
+    pub day: String,
+    pub meta: Evidence,
+    pub meta_bytes: Vec<u8>,
+    /// The raw log, when the store has one.
+    pub log_bytes: Option<Vec<u8>>,
+}
+
+/// Whether this process may allow a sensitive finding: the human at their own terminal, or through
+/// a chat bridge they registered, and never an agent session. Returns how they spoke.
+pub fn human_allowing() -> Result<String> {
+    if crate::commands::is_agent() {
+        return Err(HarnessError::refused(
+            "allowing a sensitive finding in a task bundle is the human's decision; an agent \
+             session cannot make it",
+        ));
+    }
+    let channel = crate::auth::human_channel();
+    if channel.is_empty() {
+        return Err(HarnessError::refused(
+            "allowing a sensitive finding in a task bundle is the human's decision: run the \
+             export with --allow-sensitive in your own terminal",
+        ));
+    }
+    Ok(channel)
+}
+
+/// Read and check one task for export, without writing anything. Lists every file the bundle
+/// would consider, and every sensitive finding not allowed by `options.allow_sensitive`.
+pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<Prepared> {
     let task = tasks::resolve(task_reference)?;
     let directory = tasks::task_dir(&task.id);
     let task_path = directory.join(tasks::TASK_FILE);
@@ -331,37 +468,238 @@ pub fn export(task_reference: &str) -> Result<Exported> {
     };
 
     let mut warnings = Vec::new();
+    let mut inventory = Vec::new();
     let home = paths::home();
-    let mut evidence_packages = Vec::new();
+    let mut evidence = Vec::new();
     for id in referenced_evidence(&task_value) {
-        evidence_packages.push(export_evidence(&home, &id, &task.id, &mut warnings)?);
+        let prepared = prepare_evidence(
+            &home,
+            &id,
+            &task.id,
+            options.with_logs,
+            &mut warnings,
+            &mut inventory,
+        )?;
+        evidence.push(prepared);
     }
 
-    let exported_by = config::load_engineer()
+    let mut findings: Vec<Finding> = Vec::new();
+    sensitive::scan_value("task", &task_value, &mut findings);
+    sensitive::scan_text("handoff", &handoff_text, &mut findings);
+    if let Some(asks) = &asks {
+        sensitive::scan_value("asks", asks, &mut findings);
+    }
+    for item in &evidence {
+        sensitive::scan_text(&format!("{} command", item.id), &item.meta.command, &mut findings);
+        // Every log the evidence has is read, carried or not: what it holds is reported and
+        // refused until a person allows it or the source is fixed. Base64 runs in a log are
+        // decoded and read too.
+        if let Some(bytes) = &item.log_bytes {
+            let log = String::from_utf8_lossy(bytes);
+            sensitive::scan_text(&format!("{} {}", item.id, LOG_FILE), &log, &mut findings);
+        }
+    }
+
+    let engineer = config::load_engineer()
         .map(|config| config.engineer.id)
         .unwrap_or_default();
+    let allow: BTreeSet<String> = options
+        .allow_sensitive
+        .iter()
+        .map(|id| id.trim().to_string())
+        .filter(|id| !id.is_empty())
+        .collect();
+    let unknown: Vec<&String> = allow
+        .iter()
+        .filter(|id| !findings.iter().any(|finding| &finding.id == *id))
+        .collect();
+    if !unknown.is_empty() {
+        let known: Vec<&str> = findings.iter().map(|finding| finding.id.as_str()).collect();
+        bail!(
+            "--allow-sensitive names {} which is not a finding of this export (findings: {}). \
+             Run the export without --allow-sensitive to see the findings and their ids; nothing \
+             was written",
+            unknown
+                .iter()
+                .map(|id| format!("{id:?}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+            if known.is_empty() { "none".to_string() } else { known.join(", ") }
+        );
+    }
+    let allowed_findings: Vec<&Finding> = findings
+        .iter()
+        .filter(|finding| allow.contains(&finding.id))
+        .collect();
+    let remaining: Vec<Finding> = findings
+        .iter()
+        .filter(|finding| !allow.contains(&finding.id))
+        .cloned()
+        .collect();
+    let mut allowances = Vec::new();
+    if !allowed_findings.is_empty() {
+        let via = human_allowing()?;
+        let at = util::iso(util::now());
+        for finding in allowed_findings {
+            allowances.push(SensitiveAllowance {
+                finding: finding.id.clone(),
+                pattern: finding.pattern.clone(),
+                label: finding.label.clone(),
+                place: finding.place.clone(),
+                engineer: engineer.clone(),
+                via: via.clone(),
+                at: at.clone(),
+            });
+        }
+    }
+    let refused = if remaining.is_empty() {
+        None
+    } else {
+        Some(SensitiveRefusal {
+            message: sensitive_refusal_message(&remaining, options.with_logs),
+            findings: remaining,
+            allowed: allow.iter().cloned().collect(),
+        })
+    };
+    Ok(Prepared {
+        task_id: task.id,
+        exported_by: engineer,
+        task_value,
+        handoff_text,
+        asks,
+        evidence,
+        inventory,
+        warnings,
+        refused,
+        allowances,
+        with_logs: options.with_logs,
+    })
+}
+
+fn sensitive_refusal_message(findings: &[Finding], with_logs: bool) -> String {
+    let mut lines = vec![format!(
+        "refusing to export: {} sensitive finding(s) in the task's record, handoff, asks, commands or logs. Nothing was written.",
+        findings.len()
+    )];
+    for finding in findings {
+        lines.push(format!(
+            "  {}  {} ({}) — {}",
+            finding.id, finding.label, finding.pattern, finding.place
+        ));
+    }
+    let log_hint = if !with_logs {
+        " Raw logs are not carried unless --with-logs is given."
+    } else {
+        ""
+    };
+    lines.push(format!(
+        "The value is not shown here. Fix the source (edit the field, re-run the check, edit the \
+         handoff) and export again.{log_hint} Or, if this is safe to share, a person at their own \
+         terminal may allow each finding by id: --allow-sensitive {} (recorded in the bundle).",
+        findings
+            .iter()
+            .map(|finding| finding.id.as_str())
+            .collect::<Vec<_>>()
+            .join(" --allow-sensitive ")
+    ));
+    lines.join("\n")
+}
+
+/// Turn a prepared export into the bundle that is written. Fails when a sensitive finding was not
+/// allowed.
+pub fn render_export(prepared: Prepared) -> Result<Exported> {
+    if let Some(refusal) = prepared.refused {
+        return Err(refusal.into());
+    }
+    let mut files = Vec::new();
+    for item in &prepared.evidence {
+        let log_sha256 = item
+            .log_bytes
+            .as_deref()
+            .map(sha256_hex)
+            .or_else(|| item.meta.log_omitted.as_ref().map(|omitted| omitted.sha256.clone()))
+            .unwrap_or_default();
+        let log_size = item
+            .log_bytes
+            .as_ref()
+            .map(|bytes| bytes.len() as u64)
+            .or_else(|| item.meta.log_omitted.as_ref().map(|omitted| omitted.size))
+            .unwrap_or(0);
+        let package = |name: &str, bytes: &[u8]| PackagedFile {
+            name: name.to_string(),
+            sha256: sha256_hex(bytes),
+            size: bytes.len() as u64,
+            content_base64: base64_encode(bytes),
+        };
+        let meta_bytes = if item.meta.log_omitted.is_none() && !prepared.with_logs {
+            // The carried record says it came without its raw output; a log that stays behind is
+            // not in the bundle, and the record says why.
+            let mut meta = item.meta.clone();
+            meta.log_omitted = Some(LogOmitted {
+                sha256: log_sha256.clone(),
+                size: log_size,
+                reason: LOG_OMITTED_REASON.to_string(),
+            });
+            util::json_text(&serde_json::to_value(&meta).map_err(|error| HarnessError::new(error.to_string()))?)?.into_bytes()
+        } else {
+            item.meta_bytes.clone()
+        };
+        let mut packaged = vec![package(META_FILE, &meta_bytes)];
+        if prepared.with_logs {
+            if let Some(bytes) = &item.log_bytes {
+                packaged.push(package(LOG_FILE, bytes));
+            }
+        }
+        files.push(EvidencePackage {
+            id: item.id.clone(),
+            project: item.project.clone(),
+            day: item.day.clone(),
+            exit_code: item.meta.exit_code,
+            head: item.meta.head.clone(),
+            command: item.meta.command.clone(),
+            log_sha256,
+            log_size,
+            log_included: prepared.with_logs && item.log_bytes.is_some(),
+            files: packaged,
+        });
+    }
     Ok(Exported {
         bundle: Bundle {
             schema: SCHEMA.to_string(),
             exported_at: util::iso(util::now()),
-            exported_by,
-            task_id: task.id,
+            exported_by: prepared.exported_by,
+            task_id: prepared.task_id,
             not_carried: NOT_CARRIED.iter().map(|item| item.to_string()).collect(),
-            task: task_value,
-            handoff: handoff_text,
-            asks,
-            evidence: evidence_packages,
+            task: prepared.task_value,
+            handoff: prepared.handoff_text,
+            asks: prepared.asks,
+            evidence: files,
+            sensitive_allowances: prepared.allowances,
         },
-        warnings,
+        warnings: prepared.warnings,
+        inventory: prepared.inventory,
     })
 }
 
-fn export_evidence(
+/// Export one task in one step: prepare and render. Read-only: nothing in the engineer home is
+/// changed.
+pub fn export(task_reference: &str) -> Result<Exported> {
+    render_export(prepare_export(task_reference, &ExportOptions::default())?)
+}
+
+/// Export one task with options: raw logs only when asked, sensitive findings allowed by id.
+pub fn export_with(task_reference: &str, options: &ExportOptions) -> Result<Exported> {
+    render_export(prepare_export(task_reference, options)?)
+}
+
+fn prepare_evidence(
     home: &Path,
     id: &str,
     task_id: &str,
+    with_logs: bool,
     warnings: &mut Vec<String>,
-) -> Result<EvidencePackage> {
+    inventory: &mut Vec<InventoryItem>,
+) -> Result<PreparedEvidence> {
     let Some(directory) = evidence::locate_in_home(home, id) else {
         bail!(
             "evidence {} referenced by task {} is not in this engineer's store (expired, or \
@@ -397,19 +735,15 @@ fn export_evidence(
             bail!("evidence {id} is not what was written when it ran ({why}): refusing to export it");
         }
     }
-    let meta_bytes = read_bytes(&directory.join("meta.json"))?;
-    let log_bytes = read_bytes(&directory.join("output.log"))?;
+    let meta_bytes = read_bytes(&directory.join(META_FILE))?;
+    let meta_path = directory.join(META_FILE);
     let meta: Evidence = serde_json::from_slice(&meta_bytes).map_err(|error| {
-        HarnessError::new(format!(
-            "{}: {}",
-            directory.join("meta.json").display(),
-            error
-        ))
+        HarnessError::new(format!("{}: {}", meta_path.display(), error))
     })?;
     if meta.id != id {
         bail!(
             "{} names evidence {:?}, not {}: refusing to export an inconsistent record",
-            directory.join("meta.json").display(),
+            meta_path.display(),
             meta.id,
             id
         );
@@ -421,22 +755,54 @@ fn export_evidence(
             meta.artifacts.join(", ")
         ));
     }
-    let package = |name: &str, bytes: &[u8]| PackagedFile {
-        name: name.to_string(),
-        sha256: sha256_hex(bytes),
-        size: bytes.len() as u64,
-        content_base64: base64_encode(bytes),
+    let log_path = directory.join(LOG_FILE);
+    let log_bytes = match fs::read(&log_path) {
+        Ok(bytes) => Some(bytes),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(HarnessError::new(format!("{}: {}", log_path.display(), error)));
+        }
     };
-    Ok(EvidencePackage {
+    let log_size = log_bytes
+        .as_ref()
+        .map(|bytes| bytes.len() as u64)
+        .or_else(|| meta.log_omitted.as_ref().map(|omitted| omitted.size))
+        .unwrap_or(0);
+    inventory.push(InventoryItem {
+        evidence: id.to_string(),
+        file: META_FILE.to_string(),
+        size: meta_bytes.len() as u64,
+        carried: true,
+        note: String::new(),
+    });
+    if let Some(bytes) = &log_bytes {
+        inventory.push(InventoryItem {
+            evidence: id.to_string(),
+            file: LOG_FILE.to_string(),
+            size: bytes.len() as u64,
+            carried: with_logs,
+            note: if with_logs {
+                "raw log (--with-logs)".to_string()
+            } else {
+                "raw log; not carried without --with-logs (its SHA-256 and size travel)".to_string()
+            },
+        });
+    } else if meta.log_omitted.is_some() {
+        inventory.push(InventoryItem {
+            evidence: id.to_string(),
+            file: LOG_FILE.to_string(),
+            size: log_size,
+            carried: false,
+            note: "raw log was not carried by an earlier bundle".to_string(),
+        });
+    }
+    Ok(PreparedEvidence {
         id: id.to_string(),
         project,
         day,
-        exit_code: meta.exit_code,
-        head: meta.head.clone(),
-        files: vec![
-            package("meta.json", &meta_bytes),
-            package("output.log", &log_bytes),
-        ],
+        meta,
+        meta_bytes,
+        log_bytes,
     })
 }
 
@@ -449,7 +815,8 @@ struct CheckedEvidence {
     day: String,
     meta: Evidence,
     meta_bytes: Vec<u8>,
-    log_bytes: Vec<u8>,
+    /// The raw log; `None` when the bundle carried none (exported without logs).
+    log_bytes: Option<Vec<u8>>,
 }
 
 /// A bundle whose every field and digest checked out.
@@ -566,12 +933,12 @@ fn check_bundle(value: Value) -> Result<Checked> {
         }
         let mut files: BTreeMap<String, &PackagedFile> = BTreeMap::new();
         for file in &package.files {
-            if !REQUIRED_EVIDENCE_FILES.contains(&file.name.as_str()) {
+            if !KNOWN_EVIDENCE_FILES.contains(&file.name.as_str()) {
                 bail!(
                     "evidence {} lists an unexpected file {:?}: a bundle carries only {}",
                     package.id,
                     file.name,
-                    REQUIRED_EVIDENCE_FILES.join(" and ")
+                    KNOWN_EVIDENCE_FILES.join(" and ")
                 );
             }
             if files.insert(file.name.clone(), file).is_some() {
@@ -582,13 +949,11 @@ fn check_bundle(value: Value) -> Result<Checked> {
                 );
             }
         }
-        for required in REQUIRED_EVIDENCE_FILES {
-            if !files.contains_key(required) {
-                bail!(
-                    "evidence {} in the bundle is missing the required file {required}",
-                    package.id
-                );
-            }
+        if !files.contains_key(META_FILE) {
+            bail!(
+                "evidence {} in the bundle is missing the required file {META_FILE}",
+                package.id
+            );
         }
         let decode = |name: &str| -> Result<Vec<u8>> {
             let file = files[name];
@@ -634,14 +999,53 @@ fn check_bundle(value: Value) -> Result<Checked> {
             }
             Ok(bytes)
         };
-        let meta_bytes = decode("meta.json")?;
-        let log_bytes = decode("output.log")?;
+        let meta_bytes = decode(META_FILE)?;
         let meta: Evidence = serde_json::from_slice(&meta_bytes).map_err(|error| {
             HarnessError::new(format!(
                 "evidence {} meta.json in the bundle is not a valid record: {error}",
                 package.id
             ))
         })?;
+        let log_bytes = match files.get(LOG_FILE).copied() {
+            Some(_) => {
+                let bytes = decode(LOG_FILE)?;
+                if !package.log_sha256.is_empty()
+                    && (sha256_hex(&bytes) != package.log_sha256
+                        || bytes.len() as u64 != package.log_size)
+                {
+                    bail!(
+                        "evidence {}: the bundle's log_sha256/log_size do not match its output.log",
+                        package.id
+                    );
+                }
+                Some(bytes)
+            }
+            None => {
+                if package.log_included {
+                    bail!(
+                        "evidence {}: the bundle says log_included is true but carries no {LOG_FILE}",
+                        package.id
+                    );
+                }
+                if meta.log_omitted.is_none() {
+                    bail!(
+                        "evidence {} in the bundle is missing the required file {LOG_FILE}",
+                        package.id
+                    );
+                }
+                if !package.log_sha256.is_empty() {
+                    let omitted = meta.log_omitted.as_ref().expect("checked above");
+                    if omitted.sha256 != package.log_sha256 || omitted.size != package.log_size {
+                        bail!(
+                            "evidence {}: the bundle's log_sha256/log_size disagree with meta.json's \
+                             log_omitted — refusing a bundle that does not match its own manifest",
+                            package.id
+                        );
+                    }
+                }
+                None
+            }
+        };
         if meta.id != package.id {
             bail!(
                 "evidence {}: meta.json names {:?}, not the id the bundle lists",
@@ -663,6 +1067,14 @@ fn check_bundle(value: Value) -> Result<Checked> {
                 package.id,
                 package.head,
                 meta.head
+            );
+        }
+        if !package.command.is_empty() && package.command != meta.command {
+            bail!(
+                "evidence {}: the bundle says command {:?}, meta.json says {:?}",
+                package.id,
+                package.command,
+                meta.command
             );
         }
         checked_evidence.push(CheckedEvidence {
@@ -773,19 +1185,19 @@ fn repoint(task: &mut Task, local: &Path) {
 /// Whether the receiving home already holds `record.id` at all, with content other than what the
 /// bundle carries (its own project/day slot, or anywhere else the id is found).
 fn evidence_collides(home: &Path, record: &CheckedEvidence) -> bool {
+    let log = record.log_bytes.as_deref();
     if evidence::bundled_at(
         home,
         &record.project,
         &record.day,
         &record.id,
         &record.meta_bytes,
-        &record.log_bytes,
+        log,
     ) == Some(false)
     {
         return true;
     }
-    evidence::bundled_present(home, &record.id, &record.meta_bytes, &record.log_bytes)
-        == Some(false)
+    evidence::bundled_present(home, &record.id, &record.meta_bytes, log) == Some(false)
 }
 
 /// Import one bundle: validate everything, then place the task in the receiving engineer's home,
@@ -893,19 +1305,23 @@ pub fn import(
     // Everything checked: write the evidence new to this store, then the record itself.
     let mut written = 0usize;
     let mut present = 0usize;
+    let mut omitted: Vec<String> = Vec::new();
     for record in &checked.evidence {
+        let log = record.log_bytes.as_deref();
         let at_slot = evidence::bundled_at(
             &target_home,
             &record.project,
             &record.day,
             &record.id,
             &record.meta_bytes,
-            &record.log_bytes,
+            log,
         );
-        let anywhere =
-            evidence::bundled_present(&target_home, &record.id, &record.meta_bytes, &record.log_bytes);
+        let anywhere = evidence::bundled_present(&target_home, &record.id, &record.meta_bytes, log);
         if at_slot == Some(true) || anywhere == Some(true) {
             present += 1;
+            if record.log_bytes.is_none() {
+                omitted.push(record.id.clone());
+            }
             continue;
         }
         evidence::write_in(
@@ -915,9 +1331,12 @@ pub fn import(
             &record.id,
             &record.meta,
             &record.meta_bytes,
-            &record.log_bytes,
+            log,
         )?;
         written += 1;
+        if record.log_bytes.is_none() {
+            omitted.push(record.id.clone());
+        }
     }
 
     fs::create_dir_all(&target_tasks).map_err(|error| {
@@ -982,6 +1401,7 @@ pub fn import(
                 "exported_by",
                 Value::String(checked.bundle.exported_by.clone()),
             ),
+            ("log_omitted", Value::from(omitted.len())),
         ],
     );
     Ok(Imported {
@@ -992,6 +1412,7 @@ pub fn import(
         root_note: local.note,
         evidence_written: written,
         evidence_present: present,
+        evidence_omitted: omitted,
     })
 }
 
@@ -1174,13 +1595,14 @@ mod tests {
         let original_meta = std::fs::read(source_dir.join("meta.json")).unwrap();
         let original_log = std::fs::read(source_dir.join("output.log")).unwrap();
 
-        let exported = export(&original.id).unwrap();
+        let exported = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
         assert_eq!(exported.bundle.schema, SCHEMA);
         assert_eq!(exported.bundle.task_id, original.id);
         assert_eq!(exported.bundle.exported_by, "ada-test");
         assert_eq!(exported.bundle.evidence.len(), 1);
         assert_eq!(exported.bundle.evidence[0].id, evidence_id);
         assert_eq!(exported.bundle.evidence[0].project, "demo");
+        assert!(exported.bundle.evidence[0].log_included);
         assert!(exported.bundle.asks.is_some());
         assert!(exported.bundle.not_carried.iter().any(|item| item == "leases"));
         assert!(exported.bundle.not_carried.iter().any(|item| item == "the focus pointer"));
@@ -1291,7 +1713,7 @@ mod tests {
     fn import_refuses_a_tampered_evidence_digest_and_leaves_no_record() {
         let (home, root) = sandbox("bundle-tamper-");
         let (original, _evidence_id) = closed_task(&root);
-        let exported = export(&original.id).unwrap();
+        let exported = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
         let mut value = serde_json::to_value(&exported.bundle).unwrap();
         // Same size, one byte changed, the old hash kept: a tampered log.
         let file = &mut value["evidence"][0]["files"][1];
@@ -1348,6 +1770,8 @@ mod tests {
         let (original, _evidence_id) = closed_task(&root);
         let exported = export(&original.id).unwrap();
         let base = serde_json::to_value(&exported.bundle).unwrap();
+        let with_logs = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let base_with_logs = serde_json::to_value(&with_logs.bundle).unwrap();
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
 
         // Missing required top-level file: the handoff, then the task record.
@@ -1370,11 +1794,24 @@ mod tests {
             error.message
         );
 
-        // Missing required evidence file: output.log.
+        // Missing output.log in a bundle that says it carries logs: refused.
         let mut no_log = base.clone();
         let files = no_log["evidence"][0]["files"].as_array_mut().unwrap();
         files.retain(|file| file["name"] != "output.log");
+        no_log["evidence"][0]["log_included"] = json!(true);
         let path = write_bundle(&home, "no-log.json", &no_log);
+        let error = import(&path, "", None, &root).unwrap_err();
+        assert!(
+            error.message.contains("log_included is true but carries no output.log"),
+            "{}",
+            error.message
+        );
+        // And a bundle without output.log whose meta.json does not say the log was omitted is refused too.
+        let mut no_log_plain = base_with_logs.clone();
+        let files = no_log_plain["evidence"][0]["files"].as_array_mut().unwrap();
+        files.retain(|file| file["name"] != "output.log");
+        no_log_plain["evidence"][0]["log_included"] = json!(false);
+        let path = write_bundle(&home, "no-log-plain.json", &no_log_plain);
         let error = import(&path, "", None, &root).unwrap_err();
         assert!(
             error.message.contains("missing the required file output.log"),
@@ -1610,18 +2047,58 @@ mod tests {
     fn a_changed_record_is_not_exported_and_an_imported_one_is_vouched_for() {
         let (home, root) = sandbox("bundle-sealed-");
         let (original, evidence_id) = closed_task(&root);
-        let exported = export(&original.id).unwrap();
-        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+        let with_logs = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let log_path = write_bundle(&home, "bundle-logs.json", &serde_json::to_value(&with_logs.bundle).unwrap());
+        let without_logs = export(&original.id).unwrap();
+        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&without_logs.bundle).unwrap());
         let directory = evidence_dir(&paths::home(), &evidence_id);
         std::fs::write(directory.join("output.log"), "something else entirely\n").unwrap();
         let error = export(&original.id).unwrap_err();
         assert!(error.message.contains("output.log was changed"), "{}", error.message);
 
+        // A bundle with logs is vouched for on import, as before.
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
+        import(&log_path, "", None, &root).unwrap();
+        let record = evidence::load(&Project::new(&root), &evidence_id).unwrap();
+        assert_eq!(crate::seal::standing(&record).word(), "verified");
+
+        // A bundle without logs imports as omitted: the command, exit code, commit and log digest
+        // are here, the raw output is not, and the record is not verified.
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
         std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
         import(&path, "", None, &root).unwrap();
         let record = evidence::load(&Project::new(&root), &evidence_id).unwrap();
+        assert_eq!(crate::seal::standing(&record).word(), "omitted");
+        assert!(record.log_omitted.is_some());
+        assert!(!evidence_dir(&paths::home(), &evidence_id).join("output.log").exists());
+    }
+
+    #[test]
+    fn an_old_bundle_without_the_new_fields_still_imports_and_verifies() {
+        let (home, root) = sandbox("bundle-old-");
+        let (original, evidence_id) = closed_task(&root);
+        let exported = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let mut value = serde_json::to_value(&exported.bundle).unwrap();
+        // Strip every field this change added: command, log_sha256, log_size, log_included, and
+        // the allowance list; the old shape had only files bound by SHA-256.
+        let object = value.as_object_mut().unwrap();
+        object.remove("sensitive_allowances");
+        let package = value["evidence"][0].as_object_mut().unwrap();
+        for key in ["command", "log_sha256", "log_size", "log_included"] {
+            package.remove(key);
+        }
+        assert!(package.get("files").is_some());
+        let path = write_bundle(&home, "old.json", &value);
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
+        let imported = import(&path, "", None, &root).unwrap();
+        assert_eq!(imported.evidence_written, 1);
+        assert!(imported.evidence_omitted.is_empty());
+        let record = evidence::load(&Project::new(&root), &evidence_id).unwrap();
         assert_eq!(crate::seal::standing(&record).word(), "verified");
+        assert_eq!(record.command, "echo retry-ok; echo done >&2");
+        assert!(evidence_dir(&paths::home(), &evidence_id).join("output.log").exists());
     }
 
     #[test]
@@ -1647,6 +2124,282 @@ mod tests {
         std::fs::remove_file(handoff::path_for(&original)).unwrap();
         let error = export(&original.id).unwrap_err();
         assert!(error.message.contains("HANDOFF.md"), "{}", error.message);
+    }
+
+    #[test]
+    fn export_lists_what_it_would_carry_and_leaves_raw_logs_behind_by_default() {
+        let (_home, root) = sandbox("bundle-inventory-");
+        let (original, evidence_id) = closed_task(&root);
+        let source = evidence_dir(&paths::home(), &evidence_id);
+        let log_size = std::fs::metadata(source.join("output.log")).unwrap().len();
+        let meta_size = std::fs::metadata(source.join("meta.json")).unwrap().len();
+        let log_sha = sha256_hex(&std::fs::read(source.join("output.log")).unwrap());
+
+        // The default export: meta.json is carried, output.log is listed and left behind.
+        let prepared = prepare_export(&original.id, &ExportOptions::default()).unwrap();
+        let names: Vec<(&str, &str, bool)> = prepared
+            .inventory
+            .iter()
+            .map(|item| (item.evidence.as_str(), item.file.as_str(), item.carried))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                (evidence_id.as_str(), "meta.json", true),
+                (evidence_id.as_str(), "output.log", false)
+            ],
+            "{:?}",
+            prepared.inventory
+        );
+        let log_item = &prepared.inventory[1];
+        assert_eq!(log_item.size, log_size);
+        assert!(log_item.note.contains("--with-logs"), "{}", log_item.note);
+        assert_eq!(prepared.inventory[0].size, meta_size);
+        assert!(prepared.refused.is_none());
+
+        let exported = render_export(prepared).unwrap();
+        let package = &exported.bundle.evidence[0];
+        assert_eq!(package.command, "echo retry-ok; echo done >&2");
+        assert_eq!(package.log_sha256, log_sha);
+        assert_eq!(package.log_size, log_size);
+        assert!(!package.log_included);
+        assert_eq!(
+            package.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["meta.json"]
+        );
+        let value = serde_json::to_value(&exported.bundle).unwrap();
+        let text = value.to_string();
+        assert!(!text.contains(&base64_encode(b"retry-ok")), "the raw log is not in the bundle");
+
+        // With --with-logs the log is listed as carried and the bundle holds it.
+        let with_logs = prepare_export(
+            &original.id,
+            &ExportOptions { with_logs: true, ..Default::default() },
+        )
+        .unwrap();
+        assert!(with_logs.inventory.iter().all(|item| item.carried));
+        let exported = render_export(with_logs).unwrap();
+        let package = &exported.bundle.evidence[0];
+        assert!(package.log_included);
+        assert_eq!(
+            package.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            ["meta.json", "output.log"]
+        );
+        assert_eq!(package.log_sha256, log_sha);
+        assert_eq!(package.log_size, log_size);
+    }
+
+    #[test]
+    fn a_bundle_without_logs_imports_as_omitted_with_command_exit_commit_and_digest() {
+        let (home, root) = sandbox("bundle-omitted-");
+        let (original, evidence_id) = closed_task(&root);
+        let source = evidence_dir(&paths::home(), &evidence_id);
+        let log_bytes = std::fs::read(source.join("output.log")).unwrap();
+        let log_sha = sha256_hex(&log_bytes);
+        let exported = export(&original.id).unwrap();
+        assert!(!exported.bundle.evidence[0].log_included);
+        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
+        let imported = import(&path, "", None, &root).unwrap();
+        assert_eq!(imported.evidence_written, 1);
+        assert_eq!(imported.evidence_omitted, vec![evidence_id.clone()]);
+
+        // The record keeps command, exit code, commit and the log's digest and size; no output.log.
+        let restored = evidence_dir(&paths::home(), &evidence_id);
+        assert!(!restored.join("output.log").exists());
+        let record = evidence::load(&Project::new(&root), &evidence_id).unwrap();
+        assert_eq!(record.command, "echo retry-ok; echo done >&2");
+        assert_eq!(record.exit_code, 0);
+        assert_eq!(record.head, original.baselines[0].head);
+        let omitted = record.log_omitted.clone().expect("omitted marker");
+        assert_eq!(omitted.sha256, log_sha);
+        assert_eq!(omitted.size, log_bytes.len() as u64);
+        assert_eq!(omitted.reason, LOG_OMITTED_REASON);
+
+        // It is not verified: standing says omitted, and a check that needs an intact record refuses it.
+        assert_eq!(crate::seal::standing(&record).word(), "omitted");
+        let refused = evidence::load_intact(&Project::new(&root), &evidence_id).unwrap_err();
+        assert!(refused.message.contains("omitted, not verified"), "{}", refused.message);
+    }
+
+    #[test]
+    fn sensitive_content_refuses_the_export_with_place_not_value_and_a_person_can_allow_it() {
+        let (mut home, root) = sandbox("bundle-sensitive-");
+        let project = Project::new(&root);
+        let phone = "13800000000";
+        let id_no = "11010519491231002X";
+        let key = "sk-ant-THIS-MUST-NEVER-BE-PRINTED-0123456789";
+        let mut task = tasks::create(
+            &root,
+            None,
+            "Add retry",
+            "Stop the double charge",
+            "3h",
+            None,
+            true,
+            &["Retries proven"],
+            &["Retry tests pass :: test -f retry.txt"],
+            &["M-7"],
+            Some(true),
+        )
+        .unwrap();
+        let meta = evidence::run_recorded(
+            &project,
+            &CommandSpec::Shell(format!("echo phone={phone} id={id_no} key={key}")),
+            "retry-tests",
+            &task.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        let evidence_id = meta.id.clone();
+        handoff::checkpoint(&task, "retry with jitter added; next: ship it").unwrap();
+        // Attach a second log whose phone is only visible after base64 decoding.
+        let encoded = base64_encode(phone.as_bytes());
+        let decoded_log = evidence::run_recorded(
+            &project,
+            &CommandSpec::Shell(format!("echo {encoded}")),
+            "encoded",
+            &task.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        tasks::dod_attest(
+            &mut task,
+            "D1",
+            &format!("looked at it, {} and {}", evidence_id, decoded_log.id),
+        )
+        .unwrap();
+
+        // The export is refused, names where each finding is, and never shows the value.
+        let error = export(&task.id).unwrap_err();
+        for needle in [phone, id_no, key, &encoded] {
+            assert!(!error.message.contains(needle), "the refusal shows a value: {}", error.message);
+        }
+        assert!(error.message.contains("refusing to export"), "{}", error.message);
+        assert!(error.message.contains("cn-phone"), "{}", error.message);
+        assert!(error.message.contains("cn-id"), "{}", error.message);
+        assert!(error.message.contains("api-key"), "{}", error.message);
+        assert!(error.message.contains(&evidence_id), "{}", error.message);
+        assert!(error.message.contains("--allow-sensitive S-"), "{}", error.message);
+        // Logs are read whether or not they would travel; the refusal says raw logs are not carried by default.
+        assert!(error.message.contains("Raw logs are not carried unless --with-logs is given"), "{}", error.message);
+        assert!(error.message.contains("output.log line 1"), "{}", error.message);
+        // The base64-encoded phone in the second log is decoded and found, and its position says so.
+        assert!(
+            error.message.contains("(base64)"),
+            "a decoded finding is named: {}",
+            error.message
+        );
+
+        // The findings are stable and can be listed without writing anything.
+        let prepared = prepare_export(&task.id, &ExportOptions::default()).unwrap();
+        let findings = prepared.refused.as_ref().expect("refused").findings.clone();
+        assert!(findings.iter().any(|f| f.pattern == "cn-phone"), "{findings:?}");
+        assert!(findings.iter().any(|f| f.pattern == "cn-id"), "{findings:?}");
+        assert!(findings.iter().any(|f| f.pattern == "api-key"), "{findings:?}");
+
+        // An agent session cannot allow a finding.
+        home.set_more("HARNESS_DELEGATED", "1");
+        let allow_all: Vec<String> = findings.iter().map(|f| f.id.clone()).collect();
+        let refused = export_with(
+            &task.id,
+            &ExportOptions { with_logs: false, allow_sensitive: allow_all.clone() },
+        )
+        .unwrap_err();
+        assert_eq!(refused.exit_code, util::EXIT_DENY, "{}", refused.message);
+        assert!(refused.message.contains("human's decision"), "{}", refused.message);
+        home.set_more("HARNESS_DELEGATED", "");
+
+        // A person at their own terminal (or a registered bridge) allows them, and the allowance is recorded.
+        std::fs::write(
+            paths::engineer_config(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n\n[auth]\nchannels = [\"test\"]\n",
+        )
+        .unwrap();
+        crate::config::forget();
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let exported = export_with(
+            &task.id,
+            &ExportOptions { with_logs: false, allow_sensitive: allow_all.clone() },
+        )
+        .unwrap();
+        assert_eq!(exported.bundle.sensitive_allowances.len(), allow_all.len());
+        let allowance = &exported.bundle.sensitive_allowances[0];
+        assert_eq!(allowance.engineer, "ada-test");
+        assert_eq!(allowance.via, "channel:test");
+        assert!(allowance.place.starts_with("E-") && allowance.place.contains("command line 1"), "{}", allowance.place);
+
+        // An unknown id is refused, and names the findings that exist.
+        let unknown = export_with(
+            &task.id,
+            &ExportOptions { with_logs: false, allow_sensitive: vec!["S-000000000000".to_string()] },
+        )
+        .unwrap_err();
+        assert!(unknown.message.contains("not a finding"), "{}", unknown.message);
+        assert!(unknown.message.contains(&findings[0].id), "{}", unknown.message);
+
+        // With --with-logs the refusal is the same: the finding in a log already refused the export.
+        let with_logs = prepare_export(&task.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let refused = with_logs.refused.expect("refused");
+        assert!(
+            refused.findings.iter().any(|f| f.place.ends_with("(base64)")),
+            "{:?}",
+            refused.findings
+        );
+        assert!(refused.findings.iter().any(|f| f.place.contains("output.log line 1")));
+    }
+
+    #[test]
+    fn a_sensitive_finding_in_the_handoff_or_an_ask_is_found_by_field_and_place() {
+        let (_home, root) = sandbox("bundle-sensitive-fields-");
+        let (original, _evidence_id) = closed_task(&root);
+        let handoff_path = handoff::path_for(&original);
+        let text = std::fs::read_to_string(&handoff_path).unwrap();
+        let written = format!("{text}\ncall me at 13912345678\n");
+        std::fs::write(&handoff_path, &written).unwrap();
+        let added_line = written
+            .lines()
+            .position(|line| line.contains("13912345678"))
+            .expect("the line was written")
+            + 1;
+        let prepared = prepare_export(&original.id, &ExportOptions::default()).unwrap();
+        let findings = prepared.refused.expect("refused").findings;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].pattern, "cn-phone");
+        assert_eq!(findings[0].place, format!("handoff line {added_line}"));
+        assert!(!format!("{findings:?}").contains("13912345678"));
+
+        // An ask with an ID number is found too.
+        let task2 = tasks::create(
+            &root,
+            None,
+            "Second",
+            "goal",
+            "3h",
+            None,
+            true,
+            &["Done"],
+            &[],
+            &["M-7"],
+            Some(true),
+        )
+        .unwrap();
+        handoff::checkpoint(&task2, "note").unwrap();
+        asks::add(&task2.id, "Call 11010519491231002X", "ops", "Done", "why", None).unwrap();
+        let prepared = prepare_export(&task2.id, &ExportOptions::default()).unwrap();
+        let findings = prepared.refused.expect("refused").findings;
+        assert!(
+            findings.iter().any(|f| f.pattern == "cn-id" && f.place.starts_with("asks.")),
+            "{findings:?}"
+        );
     }
 
     #[test]

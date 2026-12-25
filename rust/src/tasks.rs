@@ -3841,8 +3841,8 @@ impl<'a> Evaluation<'a> {
         )
     }
 
-    /// Forget a remembered pass whose record is no longer what was written when it ran: the check runs
-    /// again, or stands as not run.
+    /// Forget a remembered pass whose record is no longer what was written when it ran (or that
+    /// arrived without its raw output): the check runs again, or stands as not run.
     fn distrust(&mut self, project: &Project, key: &str) {
         let Some(id) = self.receipt(key).and_then(|hit| hit.get("evidence")?.as_str()) else {
             return;
@@ -3850,13 +3850,22 @@ impl<'a> Evaluation<'a> {
         let id = id.to_string();
         let why = self.altered.entry(id.clone()).or_insert_with(|| {
             // A run retention removed, or one recorded under another project, is not a changed one.
-            evidence::load(project, &id).ok().and_then(|meta| crate::seal::altered(&meta))
+            evidence::load(project, &id).ok().and_then(|meta| {
+                if let Some(why) = crate::seal::altered(&meta) {
+                    return Some(format!(
+                        "the record of {id} is not what was written when it ran ({why})"
+                    ));
+                }
+                if crate::seal::omitted(&meta) {
+                    return Some(format!(
+                        "the record of {id} arrived without its raw output (omitted, not verified)"
+                    ));
+                }
+                None
+            })
         });
         if let Some(why) = why {
-            self.dropped.insert(
-                key.to_string(),
-                format!("the record of {id} is not what was written when it ran ({why})"),
-            );
+            self.dropped.insert(key.to_string(), why.clone());
             if let Some(sealed) = self.sealed(key) {
                 self.cache.remove(&sealed);
             }

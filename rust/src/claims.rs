@@ -298,6 +298,8 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
         };
         if meta.timed_out || meta.exit_code != 0 {
             weak.push(format!("{id} did not pass"));
+        } else if crate::seal::omitted(&meta) {
+            weak.push(format!("{id} arrived without its raw output (omitted, not verified)"));
         } else if util::parse_iso(&meta.started)? < util::parse_iso(&task.created)? {
             weak.push(format!("{id} ran before this task existed"));
         } else if proves_nothing(&meta.command) {
@@ -612,13 +614,26 @@ fn changed(id: &str, why: &str) -> String {
     format!("cites {id}, and its record is not what was written when it ran ({why}): run the check again")
 }
 
+/// Why a cited run cannot support a claim here: its record changed, or it arrived without its raw
+/// output (a bundle exported without logs). `None` when it stands as it was written.
+fn not_standing(id: &str, meta: &Evidence) -> Option<String> {
+    if let Some(why) = crate::seal::altered(meta) {
+        return Some(changed(id, &why));
+    }
+    if crate::seal::omitted(meta) {
+        return Some(format!(
+            "cites {id}, and its raw output is not carried (omitted, not verified): run the check again here"
+        ));
+    }
+    None
+}
+
 /// The runs `text` names whose records changed after they were made: an attestation that rests on one
 /// rests on nothing.
 pub fn altered(text: &str, task: &Task) -> Vec<String> {
     found(&rules().evidence, text)
         .iter()
-        .filter_map(|id| Some((id, crate::seal::altered(&find(task, id)?.1)?)))
-        .map(|(id, why)| changed(id, &why))
+        .filter_map(|id| not_standing(id, &find(task, id)?.1))
         .collect()
 }
 
@@ -652,6 +667,10 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
                 ));
             } else if let Some(why) = crate::seal::altered(&meta) {
                 out.push(changed(id, &why));
+            } else if crate::seal::omitted(&meta) {
+                out.push(format!(
+                    "cites {id}, and its raw output is not carried (omitted, not verified): run the check again here"
+                ));
             } else if let Some(why) = stale(&meta, &project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"
@@ -703,6 +722,10 @@ pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
                 ));
             } else if let Some(why) = crate::seal::altered(&meta) {
                 out.push(changed(id, &why));
+            } else if crate::seal::omitted(&meta) {
+                out.push(format!(
+                    "cites {id}, and its raw output is not carried (omitted, not verified): run the check again here"
+                ));
             } else if let Some(why) = stale(&meta, project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"

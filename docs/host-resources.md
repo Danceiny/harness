@@ -313,6 +313,39 @@ python3 scripts/resource-bench.py target/debug/harness --agents 8 --packages 12 
 The Rust integration tests exercise real foreground commands in a temporary home. The repository
 Linux CI runs them through make verify. Benchmark speed is an observation, never a flaky CI gate.
 
+## Remote Linux workers ([#106](https://github.com/Danceiny/harness/issues/106))
+
+P3-1 is a **design and an offline simulator, not routing to real hosts yet**. The model is
+[`experiments/host-106/`](../experiments/host-106/README.md) (synthetic local and Linux worker
+stand-ins, no network); the pure policy functions it mirrors are `rust/src/remote_route.rs`,
+with no command or I/O wired to them.
+
+Routing is enabled only after a proof passes. The job's inputs are classified as `public`,
+`private` or `secret`. `private` data never leaves. A `secret` never leaves unless that exact
+path and content SHA-256 are separately authorized; any change is refused again. `public`
+paths must match an explicit allow-list. The transfer manifest carries paths, sizes and
+SHA-256 only, never values. The receiver recomputes the manifest digest from the bytes it got
+and refuses a mismatch before executing; the sender verifies the returned output digest and
+that it equals the local run's digest. A compatible worker must satisfy the job's OS,
+architecture and toolchain, and a platform-sensitive job only runs where the platform equals
+the local one. Bytes, seconds and requests have session limits; a pre-flight estimate over a
+limit stays local without sending anything, and the actual runtime is checked again after an
+attempt. Whenever routing is refused, fails, is tampered with, is not equivalent or is not
+estimated faster than local, the job runs on the local worker, and provenance records the
+worker, input digest, output digest, refusal and phase times; the local fallback still pays
+for any remote phase already spent.
+
+In the synthetic 23-case workload, 6 eligible jobs take 15.9 s routed end-to-end including
+pre-flight, transfer out, queueing, remote compute, transfer back and verification, against
+51.7 s local-only (3.252×). All 23 outputs equal the local-only digest. The other 17 cases
+stay local with named refusals (`secret-local`, `data-boundary`, `platform-incompatible`,
+`cost-limit-bytes`, `cost-limit-time`, `cost-limit-requests`, `benefit-below-local`,
+`local-only`, `routing-not-proven`, `digest-mismatch-input`, `digest-mismatch-output`,
+`remote-failure`, `runtime-time-limit`, `non-equivalent-output`). Five injected adversarial
+fallbacks waste 68.4 s, so the all-cases routed total (869.9 s) exceeds local-only (837.2 s);
+that cost is reported, not hidden. Nothing here was run against a real remote host or a real
+network.
+
 ## First local measurements
 
 On a 14-core, 48 GiB arm64 Mac with Node 26.9.0, eight scripted agents ran four alternating

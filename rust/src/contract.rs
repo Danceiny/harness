@@ -179,6 +179,10 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
     if !config.owners.areas.is_empty() {
         terms.insert("owners".to_string(), serde_json::json!(config.owners.areas));
     }
+    let upkeep = crate::upkeep::entries(&config.upkeep).0;
+    if !upkeep.is_empty() {
+        terms.insert("upkeep".to_string(), Value::Object(upkeep));
+    }
     let risk = config::RiskConfig {
         // A test level is asked of what is high: a low-risk change runs less than the gate.
         low: config::RiskLevel { level: String::new(), ..config.risk.low.clone() }.neat(),
@@ -602,6 +606,12 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             out.push(format!("owner area of `{}` ({}) removed or changed", area.owner, area.path.join(", ")));
         }
     }
+    // A date moved or a rehearsal taken out would be a duty ticked off by hand.
+    for (name, entry) in upkeep_of(old) {
+        if upkeep_of(new).get(&name) != Some(&entry) {
+            out.push(format!("upkeep `{name}` removed or changed"));
+        }
+    }
     // What a core path may depend on is the human's decision: a path or a pattern taken away
     // takes the question away with it.
     for (key, what) in [("paths", "core path"), ("patterns", "core dependency pattern")] {
@@ -669,6 +679,10 @@ pub fn operation_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>>
 fn owners_of(terms: &Value) -> Vec<config::OwnerArea> {
     let areas = terms.get("owners").cloned().unwrap_or_default();
     serde_json::from_value(areas).unwrap_or_default()
+}
+
+fn upkeep_of(terms: &Value) -> Map<String, Value> {
+    terms.get("upkeep").and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
 /// Who owns what, as the human accepted it.
@@ -837,6 +851,11 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     if !areas.is_empty() {
         put(&mut terms, "owners", serde_json::json!(areas));
+    }
+    let mut upkeep = upkeep_of(new);
+    upkeep.extend(upkeep_of(old));
+    if !upkeep.is_empty() {
+        put(&mut terms, "upkeep", Value::Object(upkeep));
     }
     let (was, is) = (risk_of(old), risk_of(new));
     let mut high = was.high.clone();
@@ -1384,6 +1403,35 @@ mod tests {
             assert!(kept.iter().any(|area| area.path == ["infra/**"]), "the accepted area still holds");
         }
         assert_eq!(state_of(&review(&write(gone, "b"), "", "").unwrap()), "pending");
+    }
+
+    #[test]
+    fn a_declared_upkeep_is_not_ticked_off_by_editing_it() {
+        let _home = Home::new("contract-upkeep-");
+        let (_dir, repo) = repo_dir("contract-upkeep-");
+        let project = project_with(&repo, "true");
+        let bare = std::fs::read_to_string(project.config_path()).unwrap();
+        let write = |items: &str| {
+            std::fs::write(project.config_path(), format!("{bare}\n{items}")).unwrap();
+            Project::new(&repo)
+        };
+        let tls = |until: &str| format!("[[upkeep]]\nname = \"tls\"\nuntil = \"{until}\"\n");
+        let restore = "[[upkeep]]\nname = \"restore\"\nevery = \"90d\"\ncheck = \"make restore\"\n";
+        review(&project, "", "").unwrap();
+        // Adding one, and adding or repairing a wrong one, is nobody's question.
+        for items in [tls("2027-03-01"), format!("{}[[upkeep]]\nname = \"restore\"\n", tls("2027-03-01")), format!("{}{restore}", tls("2027-03-01"))] {
+            assert_eq!(state_of(&review(&write(&items), "", "").unwrap()), "ok", "{items}");
+        }
+        let easier = restore.replace("make restore", "true");
+        for (items, told) in [(tls("2037-03-01") + restore, "upkeep `tls`"), (tls("2027-03-01"), "upkeep `restore`"), (tls("2027-03-01") + &easier, "upkeep `restore`")] {
+            let now = write(&items);
+            assert_eq!(dispute(&now).len(), 1);
+            assert!(dispute(&now)[0].contains(told), "{:?}", dispute(&now));
+            let kept = upkeep_of(&in_force(&now));
+            assert_eq!(kept["tls"]["until"], "2027-03-01");
+            assert_eq!(kept["restore"]["check"], "make restore");
+        }
+        assert_eq!(state_of(&review(&write(restore), "", "").unwrap()), "pending");
     }
 
     #[test]

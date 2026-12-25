@@ -1,0 +1,3148 @@
+{
+ "fetched_at": "2026-12-25T07:46:53Z",
+ "repo": "Danceiny/harness",
+ "window": [
+  "2026-12-24T14:00:00Z",
+  "2026-12-25T08:00:00Z"
+ ],
+ "round2": [
+  304,
+  305,
+  306,
+  307,
+  309,
+  310,
+  311
+ ],
+ "round3": [
+  321,
+  323,
+  325,
+  326,
+  328,
+  330
+ ],
+ "pulls": {
+  "304": {
+   "title": "RSI-008: round 2 — moving resident text out of the first turn is falsified offline (≤19.0%)",
+   "created_at": "2026-12-24T19:27:16Z",
+   "merged_at": "2026-12-24T20:19:27Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/rsi-008-round2-resident-bound",
+   "head_sha": "63214020e00a4af2dff28ade9a7091b85f660840",
+   "merge_commit_sha": "5488064815b0438cee64c6a35b5662cc65cb5f26",
+   "changed_files": 7,
+   "additions": 1281,
+   "deletions": 0,
+   "touches_changelog": false,
+   "commits": [
+    {
+     "sha": "63214020e00a4af2dff28ade9a7091b85f660840",
+     "parents": [
+      "8cbf746186cb41fe0b069da8084c061c57bccf68"
+     ],
+     "committed": "2026-12-24T19:21:54Z",
+     "authored": "2026-12-24T19:21:09Z",
+     "subject": "RSI-008 round 2: moving resident text out of the first turn is falsified offline (Refs #24)"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-24T20:19:22Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "305": {
+   "title": "RSI-011/004: adoption passes the independent verifier",
+   "created_at": "2026-12-24T19:28:24Z",
+   "merged_at": "2026-12-24T20:19:49Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/rsi-adopt-reverify-gate",
+   "head_sha": "9f969a2931690f27c57c9fbdc681ce5a9b90e5ed",
+   "merge_commit_sha": "f16aa39a670e90c47f41667e15b59037c0f83da6",
+   "changed_files": 12,
+   "additions": 803,
+   "deletions": 48,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "59e35a57e565043a1b0b26edf634b6b1ce369cf7",
+     "parents": [
+      "e3bb7d7eac1290e5691446608bd5ec7916fe160a"
+     ],
+     "committed": "2026-12-24T19:27:42Z",
+     "authored": "2026-12-24T19:27:42Z",
+     "subject": "RSI-011/004: adoption passes the independent verifier (Refs #21 #19)"
+    },
+    {
+     "sha": "9f969a2931690f27c57c9fbdc681ce5a9b90e5ed",
+     "parents": [
+      "59e35a57e565043a1b0b26edf634b6b1ce369cf7",
+      "8cbf746186cb41fe0b069da8084c061c57bccf68"
+     ],
+     "committed": "2026-12-24T19:29:05Z",
+     "authored": "2026-12-24T19:29:05Z",
+     "subject": "Merge remote-tracking branch 'origin/main' into claude/rsi-adopt-reverify-gate"
+    }
+   ],
+   "events": [
+    {
+     "event": "base_ref_changed",
+     "at": "2026-12-24T19:28:55Z",
+     "actor": "Danceiny"
+    },
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-24T20:19:42Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "306": {
+   "title": "RSI-003: settle a Claude Code session's usage into a round from its transcript",
+   "created_at": "2026-12-24T19:33:43Z",
+   "merged_at": "2026-12-25T06:19:08Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/rsi-003-auto-settle",
+   "head_sha": "92a5205b66d4c0682ca58dd52e01dde39e7a020b",
+   "merge_commit_sha": "11f14502fe8ab7535e497511f0afd74f88dd9f3a",
+   "changed_files": 15,
+   "additions": 897,
+   "deletions": 9,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "0c5e19091cea349da930a3bd1bfca6b346429d02",
+     "parents": [
+      "47c0d13003d79879d50a7e655ce25af06b4ed5dd"
+     ],
+     "committed": "2026-12-24T19:33:14Z",
+     "authored": "2026-12-24T19:33:14Z",
+     "subject": "RSI-003: settle a Claude Code session's usage into a round from its transcript"
+    },
+    {
+     "sha": "cec762e9249fe282d84654d11ce39309586a9bd7",
+     "parents": [
+      "0c5e19091cea349da930a3bd1bfca6b346429d02",
+      "e3bfab2810867903fed05ed1a2067137de9cd1bb"
+     ],
+     "committed": "2026-12-24T20:26:36Z",
+     "authored": "2026-12-24T20:26:36Z",
+     "subject": "Merge remote-tracking branch 'origin/main' into claude/rsi-003-auto-settle"
+    },
+    {
+     "sha": "92a5205b66d4c0682ca58dd52e01dde39e7a020b",
+     "parents": [
+      "cec762e9249fe282d84654d11ce39309586a9bd7",
+      "24f0c4df66927869a11c986211bd159c5233940f"
+     ],
+     "committed": "2026-12-25T06:15:16Z",
+     "authored": "2026-12-25T06:15:16Z",
+     "subject": "Merge remote-tracking branch 'origin/main' into claude/rsi-003-auto-settle"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-24T20:21:13Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "307": {
+   "title": "ORG-02: peer mail stays inside the organization; worker use finds its session; worker deliver marks the delivery effective",
+   "created_at": "2026-12-24T19:38:30Z",
+   "merged_at": "2026-12-24T20:20:51Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/org-02-boundary-1798139110",
+   "head_sha": "d20a5ecb9283633020358760a4c83c3016092257",
+   "merge_commit_sha": "e3bfab2810867903fed05ed1a2067137de9cd1bb",
+   "changed_files": 17,
+   "additions": 607,
+   "deletions": 61,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "d20a5ecb9283633020358760a4c83c3016092257",
+     "parents": [
+      "47c0d13003d79879d50a7e655ce25af06b4ed5dd"
+     ],
+     "committed": "2026-12-24T19:38:03Z",
+     "authored": "2026-12-24T19:38:03Z",
+     "subject": "ORG-02: peer mail stays inside the organization; worker use finds its session; worker deliver marks the delivery effective"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-24T20:20:43Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": [
+    {
+     "at": "2026-12-24T19:46:39Z",
+     "actor": "Danceiny",
+     "body": "CI note: `verify (Linux)` failed on `d20a5ec` in one part, `tests/lanes.rs::the_board_decides_who_of_the_waiting_goes_first`. The order file listed `lane/…-wait-for-go-1` twice, meaning lane 1's worker ran twice before lanes 3 and 2.\n\nThis PR doesn't touch lane scheduling (`rust/src/lanes.rs`, `rust/tests/lanes.rs`). Its diff is limited to asks, brief, auth's noted-session lookup, the worker commands and `economics::ledger::mark_effective`. I merged current `origin/main` (8cbf746) into this head locally: `cargo test --test lanes` passed 19/19, and the failing test then passed 3/3 more times. It only shows up under CI load, which suggests a timing race in when a lane's worker is (re)run, not something this change does. I'll re-run the failed job once, after the rest of the workflow (macOS) finishes; GitHub refuses a re-run while it is still running. If it fails again, I'll record it as a lanes finding for a separate PR and not change the test here.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+    }
+   ]
+  },
+  "309": {
+   "title": "RSI-001: seven more replay seeds and an independent holdout problem",
+   "created_at": "2026-12-24T19:53:46Z",
+   "merged_at": "2026-12-25T06:59:33Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/rsi-001-seeds-round2-1798141966",
+   "head_sha": "3a4bce4469799cbc12b3c6803ebb47d077c3773f",
+   "merge_commit_sha": "cd3f2691f76b4a97ac9a9de87cfc7ba33059d26f",
+   "changed_files": 30,
+   "additions": 1513,
+   "deletions": 82,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "f70d6ed4132c76e22fa6971685d8c5629c742694",
+     "parents": [
+      "e3bb7d7eac1290e5691446608bd5ec7916fe160a"
+     ],
+     "committed": "2026-12-24T19:52:56Z",
+     "authored": "2026-12-24T19:52:56Z",
+     "subject": "RSI-001: seven more replay seeds and an independent holdout problem (Refs #16 #21)"
+    },
+    {
+     "sha": "4536a6f7493edeed918577fc5862b1c5cbe632d7",
+     "parents": [
+      "f70d6ed4132c76e22fa6971685d8c5629c742694",
+      "8cbf746186cb41fe0b069da8084c061c57bccf68"
+     ],
+     "committed": "2026-12-24T19:54:54Z",
+     "authored": "2026-12-24T19:54:54Z",
+     "subject": "Merge origin/main into the RSI-001 round-2 seeds branch"
+    },
+    {
+     "sha": "1427a7a7eaaaf5fe189088db2128056d3c2df91c",
+     "parents": [
+      "4536a6f7493edeed918577fc5862b1c5cbe632d7"
+     ],
+     "committed": "2026-12-24T20:13:28Z",
+     "authored": "2026-12-24T20:13:28Z",
+     "subject": "Record the post-merge re-verification: 11 of 11 again (Refs #16)"
+    },
+    {
+     "sha": "c3ae68279710225eb3fc6cc65f5ffd7f7214e1e3",
+     "parents": [
+      "1427a7a7eaaaf5fe189088db2128056d3c2df91c",
+      "e3bfab2810867903fed05ed1a2067137de9cd1bb"
+     ],
+     "committed": "2026-12-24T20:29:35Z",
+     "authored": "2026-12-24T20:29:35Z",
+     "subject": "Merge origin/main again into the RSI-001 round-2 seeds branch"
+    },
+    {
+     "sha": "2f0dea703e069ea4fe3bdcb3f2dd36b7443c77ff",
+     "parents": [
+      "c3ae68279710225eb3fc6cc65f5ffd7f7214e1e3"
+     ],
+     "committed": "2026-12-24T20:49:16Z",
+     "authored": "2026-12-24T20:49:16Z",
+     "subject": "Record the second post-merge re-verification: 11 of 11 again (Refs #16)"
+    },
+    {
+     "sha": "4beca0ec618a7c00f50cd0088246c2905d97b9f3",
+     "parents": [
+      "2f0dea703e069ea4fe3bdcb3f2dd36b7443c77ff",
+      "24f0c4df66927869a11c986211bd159c5233940f"
+     ],
+     "committed": "2026-12-25T06:12:22Z",
+     "authored": "2026-12-25T06:12:22Z",
+     "subject": "Merge remote-tracking branch 'origin/main' into claude/rsi-001-seeds-round2-1798141966"
+    },
+    {
+     "sha": "1340c0ebb4064d412ac312a7a84cb2e4c2e2ee2c",
+     "parents": [
+      "4beca0ec618a7c00f50cd0088246c2905d97b9f3"
+     ],
+     "committed": "2026-12-25T06:27:42Z",
+     "authored": "2026-12-25T06:27:42Z",
+     "subject": "Record the third post-merge re-verification, and the changelog merge rule (Refs #16)"
+    },
+    {
+     "sha": "aa21c3cac18a8bcdc9e34dbafe0037eb45774aa4",
+     "parents": [
+      "1340c0ebb4064d412ac312a7a84cb2e4c2e2ee2c",
+      "f39ca9f16e96b962e453e7e68ed3ce6b99a04a5d"
+     ],
+     "committed": "2026-12-25T06:28:47Z",
+     "authored": "2026-12-25T06:28:47Z",
+     "subject": "Merge remote-tracking branch 'origin/main' into claude/rsi-001-seeds-round2-1798141966"
+    },
+    {
+     "sha": "a4dfec89a098b10d0185719e8b108ff9ea93f290",
+     "parents": [
+      "aa21c3cac18a8bcdc9e34dbafe0037eb45774aa4"
+     ],
+     "committed": "2026-12-25T06:42:56Z",
+     "authored": "2026-12-25T06:42:56Z",
+     "subject": "Record the fourth post-merge re-verification: 11 of 11 again (Refs #16)"
+    },
+    {
+     "sha": "3a4bce4469799cbc12b3c6803ebb47d077c3773f",
+     "parents": [
+      "a4dfec89a098b10d0185719e8b108ff9ea93f290",
+      "6fcd9986d76bba25fce84c087945cb530139de71"
+     ],
+     "committed": "2026-12-25T06:46:05Z",
+     "authored": "2026-12-25T06:46:05Z",
+     "subject": "Merge origin/main into the RSI-001 seeds branch"
+    }
+   ],
+   "events": [
+    {
+     "event": "base_ref_changed",
+     "at": "2026-12-24T19:54:09Z",
+     "actor": "Danceiny"
+    },
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-24T21:36:45Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "310": {
+   "title": "ORG-03/RSI-012: one Org Pack candidate across two publish paths; approval policy v2 verified on a frozen holdout",
+   "created_at": "2026-12-24T19:59:09Z",
+   "merged_at": "2026-12-25T06:08:38Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/org03-rsi012-round2",
+   "head_sha": "b62893eccce4aa92c2670d13c7b50d0e52f8d86d",
+   "merge_commit_sha": "24f0c4df66927869a11c986211bd159c5233940f",
+   "changed_files": 57,
+   "additions": 7849,
+   "deletions": 4,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "609787c2a0e936b86d7973d782796a8ea0eae7d5",
+     "parents": [
+      "e3bb7d7eac1290e5691446608bd5ec7916fe160a"
+     ],
+     "committed": "2026-12-24T19:18:56Z",
+     "authored": "2026-12-24T19:18:56Z",
+     "subject": "ORG-03 round 2: one Org Pack candidate across two publish paths, and the negative branch in the full loop (Refs #31)"
+    },
+    {
+     "sha": "fc2c5de4f848ac3f7ca2194d1f5e70308f92afee",
+     "parents": [
+      "609787c2a0e936b86d7973d782796a8ea0eae7d5"
+     ],
+     "committed": "2026-12-24T19:23:38Z",
+     "authored": "2026-12-24T19:23:38Z",
+     "subject": "RSI-012 round 2: freeze B's tests, C's cases and the v2 holdout before the comparison (Refs #32)"
+    },
+    {
+     "sha": "5ee4f44027dd1e7f849435cd738420a608a0079e",
+     "parents": [
+      "fc2c5de4f848ac3f7ca2194d1f5e70308f92afee"
+     ],
+     "committed": "2026-12-24T19:49:27Z",
+     "authored": "2026-12-24T19:49:27Z",
+     "subject": "rsi reverify: feed tar from its own thread so a future-dated commit cannot hang it"
+    },
+    {
+     "sha": "fd8538c1173d011d079fb64acfba50dfef835f8e",
+     "parents": [
+      "5ee4f44027dd1e7f849435cd738420a608a0079e"
+     ],
+     "committed": "2026-12-24T19:49:27Z",
+     "authored": "2026-12-24T19:49:27Z",
+     "subject": "RSI-012 round 2: policy schema v2 verified on a frozen holdout; ORG-03/RSI-012 READMEs"
+    },
+    {
+     "sha": "3609b0b214f12035c18968f6475dec6375e7a1b7",
+     "parents": [
+      "fd8538c1173d011d079fb64acfba50dfef835f8e",
+      "8cbf746186cb41fe0b069da8084c061c57bccf68"
+     ],
+     "committed": "2026-12-24T19:59:43Z",
+     "authored": "2026-12-24T19:59:38Z",
+     "subject": "Merge origin/main into claude/org03-rsi012-round2 (#300 merged)"
+    },
+    {
+     "sha": "b62893eccce4aa92c2670d13c7b50d0e52f8d86d",
+     "parents": [
+      "3609b0b214f12035c18968f6475dec6375e7a1b7",
+      "e3bfab2810867903fed05ed1a2067137de9cd1bb"
+     ],
+     "committed": "2026-12-24T20:22:37Z",
+     "authored": "2026-12-24T20:22:37Z",
+     "subject": "Merge origin/main into claude/org03-rsi012-round2 (#305 and others)"
+    }
+   ],
+   "events": [
+    {
+     "event": "base_ref_changed",
+     "at": "2026-12-24T19:59:24Z",
+     "actor": "Danceiny"
+    },
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-24T21:59:37Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": [
+    {
+     "at": "2026-12-24T21:22:27Z",
+     "actor": "Danceiny",
+     "body": "The macOS job on b62893e failed in `lanes`, in `a_task_closed_on_a_tree_that_no_longer_passes_is_not_done` (`tests/lanes.rs:226`). The test expected the lane to end \"not done\", but it ended \"interrupted — make alpha (its process is gone)\". It passed on Linux.\n\nI don't think this PR caused it:\n\n- The only product file this PR changes is `rust/src/rsi_reverify.rs` (the `tar` feed thread). It changes nothing under lanes, and the `lanes` test is untouched.\n- macOS passes on main at e3bfab2.\n\nI've used the one allowed re-run of the failed job. If the test fails the same way again, it is a lanes timing finding on macOS for a separate fix, not for this PR.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+    }
+   ]
+  },
+  "311": {
+   "title": "Lanes: reading them no longer locks a worker's git index (a lost pass and a second agent run)",
+   "created_at": "2026-12-24T20:10:56Z",
+   "merged_at": "2026-12-24T20:18:00Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/lanes-index-lock",
+   "head_sha": "74059053708d3a9c22e53d6da076427979fcb1d5",
+   "merge_commit_sha": "385b4b2893dac4b0699d8230fdb2165e423d6486",
+   "changed_files": 4,
+   "additions": 39,
+   "deletions": 1,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "74059053708d3a9c22e53d6da076427979fcb1d5",
+     "parents": [
+      "8cbf746186cb41fe0b069da8084c061c57bccf68"
+     ],
+     "committed": "2026-12-24T20:07:02Z",
+     "authored": "2026-12-24T20:07:02Z",
+     "subject": "Read git without locking the index a lane's worker writes"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-24T20:17:53Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "321": {
+   "title": "ORG-02: a worker record says which store its evidence is in, so a move is not a loss",
+   "created_at": "2026-12-25T06:48:16Z",
+   "merged_at": "2026-12-25T06:49:57Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/org-02-evidence-elsewhere",
+   "head_sha": "9465ac168b5e9ab1bd7c55a1aa3b2ea13f411b61",
+   "merge_commit_sha": "99a11226f71ec7fa8cbf9451520c00e3ff8d9c80",
+   "changed_files": 13,
+   "additions": 870,
+   "deletions": 54,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "9465ac168b5e9ab1bd7c55a1aa3b2ea13f411b61",
+     "parents": [
+      "24f0c4df66927869a11c986211bd159c5233940f"
+     ],
+     "committed": "2026-12-25T06:41:35Z",
+     "authored": "2026-12-25T06:34:35Z",
+     "subject": "ORG-02: a worker record says which store its evidence is in"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-25T06:49:52Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "323": {
+   "title": "RSI-003: meter a Codex session and a subagent's calls into a round",
+   "created_at": "2026-12-25T06:50:37Z",
+   "merged_at": "2026-12-25T07:13:28Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/rsi-003-round3-codex-subagents",
+   "head_sha": "0f56c6163e16d388c201ed1a8623daa0e393cdad",
+   "merge_commit_sha": "453202e2ab56f9949acb3469965da63b6b966b4f",
+   "changed_files": 16,
+   "additions": 603,
+   "deletions": 92,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "6b000d384ef66f173ca28600e455628559a6d05b",
+     "parents": [
+      "cec762e9249fe282d84654d11ce39309586a9bd7"
+     ],
+     "committed": "2026-12-25T06:50:02Z",
+     "authored": "2026-12-25T06:50:02Z",
+     "subject": "RSI-003: meter a Codex session and a subagent's calls into a round"
+    },
+    {
+     "sha": "0f56c6163e16d388c201ed1a8623daa0e393cdad",
+     "parents": [
+      "6b000d384ef66f173ca28600e455628559a6d05b",
+      "99a11226f71ec7fa8cbf9451520c00e3ff8d9c80"
+     ],
+     "committed": "2026-12-25T06:51:11Z",
+     "authored": "2026-12-25T06:51:11Z",
+     "subject": "Merge origin/main into claude/rsi-003-round3-codex-subagents"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-25T06:56:49Z",
+     "actor": "Danceiny"
+    },
+    {
+     "event": "convert_to_draft",
+     "at": "2026-12-25T07:02:04Z",
+     "actor": "Danceiny"
+    },
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-25T07:13:12Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "325": {
+   "title": "RSI-004/011: bind a reverification verdict to runs the verifier kept",
+   "created_at": "2026-12-25T06:55:29Z",
+   "merged_at": "2026-12-25T06:56:40Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/rsi-004-011-evidence-backed-gate",
+   "head_sha": "28fc653099b95f171effbbe1aed7186405dea51a",
+   "merge_commit_sha": "019f7b6afbbabbdad352c2e1cebf043ae5c19abb",
+   "changed_files": 10,
+   "additions": 1250,
+   "deletions": 53,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "28fc653099b95f171effbbe1aed7186405dea51a",
+     "parents": [
+      "24f0c4df66927869a11c986211bd159c5233940f"
+     ],
+     "committed": "2026-12-25T06:54:43Z",
+     "authored": "2026-12-25T06:54:43Z",
+     "subject": "RSI-004/011: bind a reverification verdict to runs the verifier kept"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-25T06:56:35Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "326": {
+   "title": "Read a lane's record again before calling its process gone",
+   "created_at": "2026-12-25T06:56:00Z",
+   "merged_at": "2026-12-25T06:56:30Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/lanes-standing-stale-record",
+   "head_sha": "8916cbd34d0a57fe1e118eef26007fc07de48685",
+   "merge_commit_sha": "7b0e42b7ff5a0092035493ea02c37893a0688c82",
+   "changed_files": 3,
+   "additions": 63,
+   "deletions": 0,
+   "touches_changelog": true,
+   "commits": [
+    {
+     "sha": "8916cbd34d0a57fe1e118eef26007fc07de48685",
+     "parents": [
+      "24f0c4df66927869a11c986211bd159c5233940f"
+     ],
+     "committed": "2026-12-25T06:55:27Z",
+     "authored": "2026-12-25T06:55:27Z",
+     "subject": "Read a lane's record again before calling its process gone"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-25T06:56:25Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "328": {
+   "title": "Tests: catch a changelog entry that a merge listed twice",
+   "created_at": "2026-12-25T07:04:36Z",
+   "merged_at": "2026-12-25T07:13:00Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/changelog-check",
+   "head_sha": "720316945e7fb41d4b9c361b662ac21817109200",
+   "merge_commit_sha": "412ce8560b7414cb772b61e979427ba4c4baf6f4",
+   "changed_files": 1,
+   "additions": 137,
+   "deletions": 2,
+   "touches_changelog": false,
+   "commits": [
+    {
+     "sha": "947f57c202927ca1a1459d2896dd6499572dea2e",
+     "parents": [
+      "99a11226f71ec7fa8cbf9451520c00e3ff8d9c80"
+     ],
+     "committed": "2026-12-25T06:58:18Z",
+     "authored": "2026-12-25T06:58:18Z",
+     "subject": "Catch a changelog entry that a merge listed twice"
+    },
+    {
+     "sha": "720316945e7fb41d4b9c361b662ac21817109200",
+     "parents": [
+      "947f57c202927ca1a1459d2896dd6499572dea2e",
+      "5a276b0df6a57e749b33155f46f3d8906cded4e4"
+     ],
+     "committed": "2026-12-25T07:03:44Z",
+     "authored": "2026-12-25T07:03:44Z",
+     "subject": "Merge remote-tracking branch 'origin/main' into claude/changelog-check"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-25T07:12:55Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  },
+  "330": {
+   "title": "Let every commit on main keep its CI answer",
+   "created_at": "2026-12-25T07:16:19Z",
+   "merged_at": "2026-12-25T07:17:30Z",
+   "merged_by": "Danceiny",
+   "base": "main",
+   "head_ref": "claude/ci-keep-main-runs",
+   "head_sha": "a5a68ab8f51ebe21b5e22ff060a8b5cb7763f7d9",
+   "merge_commit_sha": "a622a28f22fa03c811e05d0eddac17d0953ede3e",
+   "changed_files": 3,
+   "additions": 18,
+   "deletions": 6,
+   "touches_changelog": false,
+   "commits": [
+    {
+     "sha": "a5a68ab8f51ebe21b5e22ff060a8b5cb7763f7d9",
+     "parents": [
+      "412ce8560b7414cb772b61e979427ba4c4baf6f4"
+     ],
+     "committed": "2026-12-25T07:15:55Z",
+     "authored": "2026-12-25T07:15:55Z",
+     "subject": "Let every commit on main keep its CI answer"
+    }
+   ],
+   "events": [
+    {
+     "event": "ready_for_review",
+     "at": "2026-12-25T07:17:25Z",
+     "actor": "Danceiny"
+    }
+   ],
+   "comments": []
+  }
+ },
+ "runs": [
+  {
+   "id": 51600865783,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "290721083c19316d64f6a9887ef388f0d8d48456",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:05:24Z",
+   "started_at": "2026-12-24T14:05:24Z",
+   "updated_at": "2026-12-24T14:28:01Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51601374194,
+   "name": "CI",
+   "branch": "claude/admiring-noether-rn47py",
+   "head_sha": "297d204c572a5f8bda588cb906f5b695a64e0517",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T14:08:27Z",
+   "started_at": "2026-12-24T14:08:27Z",
+   "updated_at": "2026-12-24T14:19:19Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51601794267,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "e7cc5f8685f028646b3062bf82160c037fab9d07",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:10:56Z",
+   "started_at": "2026-12-24T14:10:56Z",
+   "updated_at": "2026-12-24T14:31:03Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51601989894,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "2fcd3172766ef1eb9c37b8ffa485324b5d7279c9",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T14:12:05Z",
+   "started_at": "2026-12-24T14:12:05Z",
+   "updated_at": "2026-12-24T14:12:51Z",
+   "event": "push"
+  },
+  {
+   "id": 51602073771,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "3b2cc862df3867a9e0c42995a51917665f79628c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T14:12:34Z",
+   "started_at": "2026-12-24T14:12:34Z",
+   "updated_at": "2026-12-24T14:19:06Z",
+   "event": "push"
+  },
+  {
+   "id": 51602947735,
+   "name": "Release",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "38bd4ec8c95a9b397f1286b4632f8237bbf3278f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T14:17:38Z",
+   "started_at": "2026-12-24T14:17:38Z",
+   "updated_at": "2026-12-24T14:35:55Z",
+   "event": "workflow_dispatch"
+  },
+  {
+   "id": 51602951897,
+   "name": "CI",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "38bd4ec8c95a9b397f1286b4632f8237bbf3278f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:17:40Z",
+   "started_at": "2026-12-24T14:17:40Z",
+   "updated_at": "2026-12-24T14:42:11Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51603148657,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T14:18:49Z",
+   "started_at": "2026-12-24T14:18:49Z",
+   "updated_at": "2026-12-24T15:09:47Z",
+   "event": "push"
+  },
+  {
+   "id": 51603165570,
+   "name": "CI",
+   "branch": "claude/admiring-noether-rn47py",
+   "head_sha": "ec0c1be66e5c6d4cd9215e14e56a183cd6d6ded8",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:18:55Z",
+   "started_at": "2026-12-24T14:18:55Z",
+   "updated_at": "2026-12-24T14:48:50Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51604004833,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "98ece5be7fc33a785f7be2895cddc1b29c6dc92a",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T14:23:50Z",
+   "started_at": "2026-12-24T14:23:50Z",
+   "updated_at": "2026-12-24T14:24:41Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51604103186,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "5e0e54a825f14ed2b4547be207d316c7ef885f76",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:24:25Z",
+   "started_at": "2026-12-24T14:24:25Z",
+   "updated_at": "2026-12-24T15:35:52Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51604535917,
+   "name": "CI",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "e8e9531c35ca628b36e0f89fa0b0c85374f403f9",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:27:00Z",
+   "started_at": "2026-12-24T14:27:00Z",
+   "updated_at": "2026-12-24T14:56:58Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51604785147,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "5669fadb7fcf9e23bc77801e1b9e3036b9b81811",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T14:28:33Z",
+   "started_at": "2026-12-24T14:28:33Z",
+   "updated_at": "2026-12-24T15:34:09Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51604870396,
+   "name": "CI",
+   "branch": "claude/operation-approval-contract",
+   "head_sha": "664e3c969399b728c70af9ffcd719a05d60bfe21",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:29:05Z",
+   "started_at": "2026-12-24T14:29:05Z",
+   "updated_at": "2026-12-24T15:25:59Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51604875479,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "c79a044a7fb65e8790a4729eb334109e7078126f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T14:29:07Z",
+   "started_at": "2026-12-24T14:29:07Z",
+   "updated_at": "2026-12-24T15:22:14Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51604875362,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "c79a044a7fb65e8790a4729eb334109e7078126f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:29:07Z",
+   "started_at": "2026-12-24T14:29:07Z",
+   "updated_at": "2026-12-24T15:11:56Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51605144849,
+   "name": "CI",
+   "branch": "claude/stoic-clarke-h8zybc",
+   "head_sha": "9279b1c2b9309294cabe0870c2540eb9954d8b9a",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:30:42Z",
+   "started_at": "2026-12-24T14:30:42Z",
+   "updated_at": "2026-12-24T15:17:13Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51605469986,
+   "name": "CI",
+   "branch": "claude/project-thread-c6rerw",
+   "head_sha": "446a7b234340c878eb9a8a0fab46bffb28693dab",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:32:35Z",
+   "started_at": "2026-12-24T14:32:35Z",
+   "updated_at": "2026-12-24T15:09:13Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51605944138,
+   "name": "CI",
+   "branch": "claude/hopeful-bardeen-8ez3bx",
+   "head_sha": "1dba7507ec334eaa83b4810d54fc6f7160889dfa",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T14:35:22Z",
+   "started_at": "2026-12-24T14:35:22Z",
+   "updated_at": "2026-12-24T15:04:46Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51611989037,
+   "name": "CI",
+   "branch": "taste/t06-render",
+   "head_sha": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T15:11:28Z",
+   "started_at": "2026-12-24T15:11:28Z",
+   "updated_at": "2026-12-24T15:43:39Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51614207675,
+   "name": "CI",
+   "branch": "taste/t12-backtest",
+   "head_sha": "a8b7fc5f970033b416a8bb868663c7e04c719edd",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T15:24:26Z",
+   "started_at": "2026-12-24T15:24:26Z",
+   "updated_at": "2026-12-24T15:49:40Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51615527721,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "dcd4b914341bc87f32c3de22680652fbc0b892c6",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T15:32:13Z",
+   "started_at": "2026-12-24T15:32:13Z",
+   "updated_at": "2026-12-24T15:32:59Z",
+   "event": "push"
+  },
+  {
+   "id": 51615613842,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "4d0a5a300fc97cece94caf692646596620b34778",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T15:32:43Z",
+   "started_at": "2026-12-24T15:32:43Z",
+   "updated_at": "2026-12-24T15:32:56Z",
+   "event": "push"
+  },
+  {
+   "id": 51615649366,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "8637b17f8c42eb6b4c3040af4baf4d1298a3ab23",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T15:32:55Z",
+   "started_at": "2026-12-24T15:32:55Z",
+   "updated_at": "2026-12-24T15:34:04Z",
+   "event": "push"
+  },
+  {
+   "id": 51615794062,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "bf75f1b9cf400770514afd89a44ed375d0ab9118",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T15:33:47Z",
+   "started_at": "2026-12-24T15:33:47Z",
+   "updated_at": "2026-12-24T15:53:41Z",
+   "event": "push"
+  },
+  {
+   "id": 51615838291,
+   "name": "CI",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "44f201ef821d9782c67b4fcce939df59590da95b",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T15:34:02Z",
+   "started_at": "2026-12-24T15:34:02Z",
+   "updated_at": "2026-12-24T16:02:37Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51616468249,
+   "name": "CI",
+   "branch": "claude/operation-approval-contract",
+   "head_sha": "f5fa0c97954ad164b421abc84db7d465685c5f1d",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T15:37:43Z",
+   "started_at": "2026-12-24T15:37:43Z",
+   "updated_at": "2026-12-24T16:01:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51616696898,
+   "name": "CI",
+   "branch": "claude/project-thread-c6rerw",
+   "head_sha": "e7ece243bc8b3546c8c50c9c7c4f37f7066e4952",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T15:39:07Z",
+   "started_at": "2026-12-24T15:39:07Z",
+   "updated_at": "2026-12-24T16:06:23Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51617664503,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "90316274e692f3b3090c629441d0e8e69cdc67e7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T15:44:58Z",
+   "started_at": "2026-12-24T15:44:58Z",
+   "updated_at": "2026-12-24T16:20:52Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51618363803,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "b4c71040d02e5e472856fead389e04c0aff70e5f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T15:49:11Z",
+   "started_at": "2026-12-24T15:49:11Z",
+   "updated_at": "2026-12-24T16:01:06Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51620239206,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "993407f530aeb4ac1fb8d28902375362f815203f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T16:00:38Z",
+   "started_at": "2026-12-24T16:00:38Z",
+   "updated_at": "2026-12-24T16:14:04Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51622412818,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "61e9a0233bec96f5753142cd8c58e0c3df0be15f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T16:13:37Z",
+   "started_at": "2026-12-24T16:13:37Z",
+   "updated_at": "2026-12-24T16:39:57Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51625515486,
+   "name": "CI",
+   "branch": "claude/project-thread-c6rerw",
+   "head_sha": "61e68843d20bc64f81650b3f1c422b13e2d2abb4",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T16:32:13Z",
+   "started_at": "2026-12-24T16:32:13Z",
+   "updated_at": "2026-12-24T17:06:56Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51638623019,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "c7435a0d44c2f6abc6e7317742a6a58ba8020958",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T17:54:26Z",
+   "started_at": "2026-12-24T17:54:26Z",
+   "updated_at": "2026-12-24T17:55:49Z",
+   "event": "push"
+  },
+  {
+   "id": 51638796198,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "cd8c0f28bfc53d54ce3d8d3a3e57b7c0e3a86526",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T17:55:33Z",
+   "started_at": "2026-12-24T17:55:33Z",
+   "updated_at": "2026-12-24T18:00:33Z",
+   "event": "push"
+  },
+  {
+   "id": 51639236496,
+   "name": "Desktop app",
+   "branch": "claude/great-brown-hd211t",
+   "head_sha": "8d6de91b5cfe84151ae221c5810d5da6791ab68f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T17:58:32Z",
+   "started_at": "2026-12-24T17:58:32Z",
+   "updated_at": "2026-12-24T18:16:11Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51639236485,
+   "name": "CI",
+   "branch": "claude/great-brown-hd211t",
+   "head_sha": "8d6de91b5cfe84151ae221c5810d5da6791ab68f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T17:58:32Z",
+   "started_at": "2026-12-24T17:58:32Z",
+   "updated_at": "2026-12-24T18:30:17Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51639503360,
+   "name": "Desktop app",
+   "branch": "main",
+   "head_sha": "b7a532cdd9a6b59ffca2683caa32d6af5bf5ef53",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T18:00:18Z",
+   "started_at": "2026-12-24T18:00:18Z",
+   "updated_at": "2026-12-24T18:21:29Z",
+   "event": "push"
+  },
+  {
+   "id": 51639503276,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "b7a532cdd9a6b59ffca2683caa32d6af5bf5ef53",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:00:18Z",
+   "started_at": "2026-12-24T18:00:18Z",
+   "updated_at": "2026-12-24T18:08:56Z",
+   "event": "push"
+  },
+  {
+   "id": 51640344985,
+   "name": "Release",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "535d0c183b9e0e7bc827cee035990c9da480b5b6",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:05:34Z",
+   "started_at": "2026-12-24T18:05:34Z",
+   "updated_at": "2026-12-24T18:06:13Z",
+   "event": "workflow_dispatch"
+  },
+  {
+   "id": 51640480132,
+   "name": "Release",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "b252e1b41bda5244fd14031f14316c46b43c7dc5",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:06:25Z",
+   "started_at": "2026-12-24T18:06:25Z",
+   "updated_at": "2026-12-24T18:13:17Z",
+   "event": "workflow_dispatch"
+  },
+  {
+   "id": 51640487521,
+   "name": "CI",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "b252e1b41bda5244fd14031f14316c46b43c7dc5",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:06:28Z",
+   "started_at": "2026-12-24T18:06:28Z",
+   "updated_at": "2026-12-24T18:12:55Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51640583630,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "674ab047941c4400c4364229b2e343cc7152731c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T18:07:05Z",
+   "started_at": "2026-12-24T18:07:05Z",
+   "updated_at": "2026-12-24T18:44:15Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51640631080,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "94fc190c4be90debd0525b99749a652863734eeb",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T18:07:23Z",
+   "started_at": "2026-12-24T18:07:23Z",
+   "updated_at": "2026-12-24T18:39:15Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51640703632,
+   "name": "CI",
+   "branch": "claude/great-brown-hd211t",
+   "head_sha": "47630494f01ff8b3a32157fd65c2b5b7dbcc3822",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T18:07:50Z",
+   "started_at": "2026-12-24T18:07:50Z",
+   "updated_at": "2026-12-24T18:32:53Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51640868236,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "528c76f36876db8b0dfce0e37f0b20a1421b5832",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:08:55Z",
+   "started_at": "2026-12-24T18:08:55Z",
+   "updated_at": "2026-12-24T18:10:06Z",
+   "event": "push"
+  },
+  {
+   "id": 51641007030,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "11cffccbdbc96eae7a06660e74f777e31f9f362c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:09:49Z",
+   "started_at": "2026-12-24T18:09:49Z",
+   "updated_at": "2026-12-24T18:10:45Z",
+   "event": "push"
+  },
+  {
+   "id": 51641112907,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "ec499cd8021d665257d27018ed2bd2fbbcd8dcb8",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:10:28Z",
+   "started_at": "2026-12-24T18:10:28Z",
+   "updated_at": "2026-12-24T18:22:44Z",
+   "event": "push"
+  },
+  {
+   "id": 51641424903,
+   "name": "CI",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "82a13698ee508e7ce32f4a598afcd7e81ce8b2ea",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T18:12:26Z",
+   "started_at": "2026-12-24T18:12:26Z",
+   "updated_at": "2026-12-24T18:52:59Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51641505579,
+   "name": "Release",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "82a13698ee508e7ce32f4a598afcd7e81ce8b2ea",
+   "attempt": 2,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:12:58Z",
+   "started_at": "2026-12-24T18:46:39Z",
+   "updated_at": "2026-12-24T19:11:00Z",
+   "event": "workflow_dispatch"
+  },
+  {
+   "id": 51642558462,
+   "name": "CI",
+   "branch": "claude/project-thread-c6rerw",
+   "head_sha": "27ebc7a265dc5469d54c7dd2c89077289273d028",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T18:19:39Z",
+   "started_at": "2026-12-24T18:19:39Z",
+   "updated_at": "2026-12-24T18:47:55Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51642705024,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "6b81a514e3b4652c9aeb828a5a9202d0c6a59609",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:20:33Z",
+   "started_at": "2026-12-24T18:20:33Z",
+   "updated_at": "2026-12-24T18:25:37Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51642704937,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "6b81a514e3b4652c9aeb828a5a9202d0c6a59609",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:20:33Z",
+   "started_at": "2026-12-24T18:20:33Z",
+   "updated_at": "2026-12-24T18:25:53Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51642718129,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "bb0b76a94de18730181232c6ee32b20470264134",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T18:20:38Z",
+   "started_at": "2026-12-24T18:20:38Z",
+   "updated_at": "2026-12-24T18:57:53Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51642956110,
+   "name": "CI",
+   "branch": "claude/hopeful-bardeen-8ez3bx",
+   "head_sha": "47daa1f7c1c18799a88b0d3eaf8c4ccedb5311be",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:22:10Z",
+   "started_at": "2026-12-24T18:22:10Z",
+   "updated_at": "2026-12-24T18:35:27Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51643037697,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "12c2447d55ef69be9085aa96fd22e3f792e47af5",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:22:42Z",
+   "started_at": "2026-12-24T18:22:42Z",
+   "updated_at": "2026-12-24T18:23:40Z",
+   "event": "push"
+  },
+  {
+   "id": 51643144574,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "90994f63cafbd685e749e13e9c626fd7167d55f9",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:23:23Z",
+   "started_at": "2026-12-24T18:23:23Z",
+   "updated_at": "2026-12-24T18:35:45Z",
+   "event": "push"
+  },
+  {
+   "id": 51643487134,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "31bed229e556939f9b47f48bfdb13f3a580efdfc",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:25:36Z",
+   "started_at": "2026-12-24T18:25:36Z",
+   "updated_at": "2026-12-24T18:33:20Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51643487118,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "31bed229e556939f9b47f48bfdb13f3a580efdfc",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:25:36Z",
+   "started_at": "2026-12-24T18:25:36Z",
+   "updated_at": "2026-12-24T18:33:05Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51644635816,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "c85bc815576263d30ee1f706fcff6450f103ee2a",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T18:33:04Z",
+   "started_at": "2026-12-24T18:33:04Z",
+   "updated_at": "2026-12-24T19:09:18Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51644635792,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "c85bc815576263d30ee1f706fcff6450f103ee2a",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T18:33:04Z",
+   "started_at": "2026-12-24T18:33:04Z",
+   "updated_at": "2026-12-24T19:26:10Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51644822788,
+   "name": "CI",
+   "branch": "claude/project-thread-c6rerw",
+   "head_sha": "46f6c5333b08088aa7da48f15047576dffbfd8c6",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:34:16Z",
+   "started_at": "2026-12-24T18:34:16Z",
+   "updated_at": "2026-12-24T19:18:11Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51645005109,
+   "name": "CI",
+   "branch": "claude/hopeful-bardeen-8ez3bx",
+   "head_sha": "bf5c72102164699d43c89f8dc19e7b2fb2bffc3b",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:35:25Z",
+   "started_at": "2026-12-24T18:35:25Z",
+   "updated_at": "2026-12-24T19:15:35Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51645052017,
+   "name": "Desktop app",
+   "branch": "main",
+   "head_sha": "e9b8b176d258841540ff0aa324d42813970637df",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T18:35:43Z",
+   "started_at": "2026-12-24T18:35:43Z",
+   "updated_at": "2026-12-24T19:23:12Z",
+   "event": "push"
+  },
+  {
+   "id": 51645052200,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "e9b8b176d258841540ff0aa324d42813970637df",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:35:44Z",
+   "started_at": "2026-12-24T18:35:44Z",
+   "updated_at": "2026-12-24T18:54:15Z",
+   "event": "push"
+  },
+  {
+   "id": 51646216597,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "fd62d7e1c538cd994f0c6d63d9c9827ab9905904",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T18:43:25Z",
+   "started_at": "2026-12-24T18:43:25Z",
+   "updated_at": "2026-12-24T19:12:31Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51646420609,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "865c964cdba52f163b0d58a4d0f2fcd229728f36",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:44:48Z",
+   "started_at": "2026-12-24T18:44:48Z",
+   "updated_at": "2026-12-24T19:02:58Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51647836516,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "47c0d13003d79879d50a7e655ce25af06b4ed5dd",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T18:54:13Z",
+   "started_at": "2026-12-24T18:54:13Z",
+   "updated_at": "2026-12-24T19:10:18Z",
+   "event": "push"
+  },
+  {
+   "id": 51649142785,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "f9e57ead637ba81d9fe3b014aba1c69547fdc170",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:02:56Z",
+   "started_at": "2026-12-24T19:02:56Z",
+   "updated_at": "2026-12-24T19:20:13Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51649289211,
+   "name": "CI",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "0fbc9a6a99afe4e6d30f2bf81a814b938fa4121d",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:03:55Z",
+   "started_at": "2026-12-24T19:03:55Z",
+   "updated_at": "2026-12-24T19:39:32Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51650245821,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "afc06ecf6f15fcb9d0be928ffc5572b0781780e8",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:10:16Z",
+   "started_at": "2026-12-24T19:10:16Z",
+   "updated_at": "2026-12-24T19:14:08Z",
+   "event": "push"
+  },
+  {
+   "id": 51650276205,
+   "name": "Release",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "91c6be161d826e7b516f28f0db7eac6dd17acaf5",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:10:28Z",
+   "started_at": "2026-12-24T19:10:28Z",
+   "updated_at": "2026-12-24T19:18:00Z",
+   "event": "workflow_dispatch"
+  },
+  {
+   "id": 51650282909,
+   "name": "CI",
+   "branch": "claude/optimistic-knuth-e9c369",
+   "head_sha": "e166d24862e451240517b2b9950b691d3217e14c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:10:30Z",
+   "started_at": "2026-12-24T19:10:30Z",
+   "updated_at": "2026-12-24T20:25:35Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51650280658,
+   "name": "CI",
+   "branch": "claude/quirky-franklin-q1t7i2",
+   "head_sha": "91c6be161d826e7b516f28f0db7eac6dd17acaf5",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:10:30Z",
+   "started_at": "2026-12-24T19:10:30Z",
+   "updated_at": "2026-12-24T19:57:36Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51650791502,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "81b821b9bff78493bde52f2ea912a8e401f8ef03",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:13:51Z",
+   "started_at": "2026-12-24T19:13:51Z",
+   "updated_at": "2026-12-24T19:15:24Z",
+   "event": "push"
+  },
+  {
+   "id": 51650977833,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "8cbf746186cb41fe0b069da8084c061c57bccf68",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:15:08Z",
+   "started_at": "2026-12-24T19:15:08Z",
+   "updated_at": "2026-12-24T20:18:24Z",
+   "event": "push"
+  },
+  {
+   "id": 51650996627,
+   "name": "CI",
+   "branch": "claude/hopeful-bardeen-8ez3bx",
+   "head_sha": "332de3d60bbac6ae654c587d425adc0fe6a8475f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:15:14Z",
+   "started_at": "2026-12-24T19:15:14Z",
+   "updated_at": "2026-12-24T20:22:31Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51651325713,
+   "name": "CI",
+   "branch": "claude/project-thread-c6rerw",
+   "head_sha": "a3b459e79d41f077e19068707c9b2f901153b50d",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:17:27Z",
+   "started_at": "2026-12-24T19:17:27Z",
+   "updated_at": "2026-12-24T19:50:25Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51651407275,
+   "name": "Release",
+   "branch": "main",
+   "head_sha": "8cbf746186cb41fe0b069da8084c061c57bccf68",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:18:00Z",
+   "started_at": "2026-12-24T19:18:00Z",
+   "updated_at": "2026-12-24T19:58:14Z",
+   "event": "workflow_dispatch"
+  },
+  {
+   "id": 51651728247,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "1af9f11edcb919d972b77718083098d4c4fc2a43",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:20:12Z",
+   "started_at": "2026-12-24T19:20:12Z",
+   "updated_at": "2026-12-24T19:52:51Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51652224443,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "91617925b48e95fe771fdfd56c5ed23da2f22035",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:23:30Z",
+   "started_at": "2026-12-24T19:23:30Z",
+   "updated_at": "2026-12-24T19:59:04Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51652782653,
+   "name": "CI",
+   "branch": "claude/rsi-008-round2-resident-bound",
+   "head_sha": "63214020e00a4af2dff28ade9a7091b85f660840",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:27:19Z",
+   "started_at": "2026-12-24T19:27:19Z",
+   "updated_at": "2026-12-24T20:30:35Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51652938997,
+   "name": "CI",
+   "branch": "claude/rsi-adopt-reverify-gate",
+   "head_sha": "59e35a57e565043a1b0b26edf634b6b1ce369cf7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:28:26Z",
+   "started_at": "2026-12-24T19:28:26Z",
+   "updated_at": "2026-12-24T19:39:28Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51653735015,
+   "name": "CI",
+   "branch": "claude/rsi-003-auto-settle",
+   "head_sha": "0c5e19091cea349da930a3bd1bfca6b346429d02",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:33:47Z",
+   "started_at": "2026-12-24T19:33:47Z",
+   "updated_at": "2026-12-24T20:26:44Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51654430219,
+   "name": "CI",
+   "branch": "claude/org-02-boundary-1798139110",
+   "head_sha": "d20a5ecb9283633020358760a4c83c3016092257",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T19:38:34Z",
+   "started_at": "2026-12-24T19:38:34Z",
+   "updated_at": "2026-12-24T20:43:32Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51654553095,
+   "name": "CI",
+   "branch": "claude/rsi-adopt-reverify-gate",
+   "head_sha": "9f969a2931690f27c57c9fbdc681ce5a9b90e5ed",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T19:39:26Z",
+   "started_at": "2026-12-24T19:39:26Z",
+   "updated_at": "2026-12-24T20:24:08Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51655857521,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "966514026d9acb963d175ea798fa158dd1ba1627",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T19:48:26Z",
+   "started_at": "2026-12-24T19:48:26Z",
+   "updated_at": "2026-12-24T19:57:11Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51655857394,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "966514026d9acb963d175ea798fa158dd1ba1627",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:48:26Z",
+   "started_at": "2026-12-24T19:48:26Z",
+   "updated_at": "2026-12-24T19:59:57Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51655857309,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "966514026d9acb963d175ea798fa158dd1ba1627",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:48:26Z",
+   "started_at": "2026-12-24T19:48:26Z",
+   "updated_at": "2026-12-24T20:00:43Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51657383257,
+   "name": "CI",
+   "branch": "claude/org03-rsi012-round2",
+   "head_sha": "fd8538c1173d011d079fb64acfba50dfef835f8e",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:59:12Z",
+   "started_at": "2026-12-24T19:59:12Z",
+   "updated_at": "2026-12-24T20:05:44Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51657478480,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "21c674f51a8398e56b77ad5ce0123187a877c0cf",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T19:59:55Z",
+   "started_at": "2026-12-24T19:59:55Z",
+   "updated_at": "2026-12-24T20:05:26Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51657478478,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "21c674f51a8398e56b77ad5ce0123187a877c0cf",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:59:55Z",
+   "started_at": "2026-12-24T19:59:55Z",
+   "updated_at": "2026-12-24T20:06:15Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51657478475,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "21c674f51a8398e56b77ad5ce0123187a877c0cf",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T19:59:55Z",
+   "started_at": "2026-12-24T19:59:55Z",
+   "updated_at": "2026-12-24T20:06:30Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51658305192,
+   "name": "CI",
+   "branch": "claude/org03-rsi012-round2",
+   "head_sha": "3609b0b214f12035c18968f6475dec6375e7a1b7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:05:23Z",
+   "started_at": "2026-12-24T20:05:23Z",
+   "updated_at": "2026-12-24T20:33:37Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51658430083,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f7fd09618ad51d62578fc83ba0850d8183d886d7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T20:06:13Z",
+   "started_at": "2026-12-24T20:06:13Z",
+   "updated_at": "2026-12-24T20:10:52Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51658430056,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f7fd09618ad51d62578fc83ba0850d8183d886d7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:06:13Z",
+   "started_at": "2026-12-24T20:06:13Z",
+   "updated_at": "2026-12-24T20:12:14Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51658430055,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f7fd09618ad51d62578fc83ba0850d8183d886d7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:06:13Z",
+   "started_at": "2026-12-24T20:06:13Z",
+   "updated_at": "2026-12-24T20:12:26Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51659120245,
+   "name": "CI",
+   "branch": "claude/lanes-index-lock",
+   "head_sha": "74059053708d3a9c22e53d6da076427979fcb1d5",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:10:59Z",
+   "started_at": "2026-12-24T20:10:59Z",
+   "updated_at": "2026-12-24T20:55:41Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51659304110,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "c51652850b8335f3a29e0a2254edaea267c51cac",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:12:13Z",
+   "started_at": "2026-12-24T20:12:13Z",
+   "updated_at": "2026-12-24T20:26:16Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51659304085,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "c51652850b8335f3a29e0a2254edaea267c51cac",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:12:13Z",
+   "started_at": "2026-12-24T20:12:13Z",
+   "updated_at": "2026-12-24T20:26:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51659304077,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "c51652850b8335f3a29e0a2254edaea267c51cac",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:12:13Z",
+   "started_at": "2026-12-24T20:12:13Z",
+   "updated_at": "2026-12-24T20:26:00Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51659520582,
+   "name": "CI",
+   "branch": "claude/rsi-001-seeds-round2-1798141966",
+   "head_sha": "1427a7a7eaaaf5fe189088db2128056d3c2df91c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:13:42Z",
+   "started_at": "2026-12-24T20:13:42Z",
+   "updated_at": "2026-12-24T20:49:47Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51660158037,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "385b4b2893dac4b0699d8230fdb2165e423d6486",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:18:03Z",
+   "started_at": "2026-12-24T20:18:03Z",
+   "updated_at": "2026-12-24T20:18:55Z",
+   "event": "push"
+  },
+  {
+   "id": 51660244649,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "5a37b39396ae6bd1237c9c71b8b41e58cdd5afc7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:18:39Z",
+   "started_at": "2026-12-24T20:18:39Z",
+   "updated_at": "2026-12-24T20:19:47Z",
+   "event": "push"
+  },
+  {
+   "id": 51660363882,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "5488064815b0438cee64c6a35b5662cc65cb5f26",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:19:29Z",
+   "started_at": "2026-12-24T20:19:29Z",
+   "updated_at": "2026-12-24T20:19:53Z",
+   "event": "push"
+  },
+  {
+   "id": 51660415849,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "f16aa39a670e90c47f41667e15b59037c0f83da6",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:19:51Z",
+   "started_at": "2026-12-24T20:19:51Z",
+   "updated_at": "2026-12-24T20:21:09Z",
+   "event": "push"
+  },
+  {
+   "id": 51660570440,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "e3bfab2810867903fed05ed1a2067137de9cd1bb",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:20:54Z",
+   "started_at": "2026-12-24T20:20:54Z",
+   "updated_at": "2026-12-24T21:09:39Z",
+   "event": "push"
+  },
+  {
+   "id": 51661165924,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "54b39a6d528b8cf754d046e49026238b9f63770a",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:25:00Z",
+   "started_at": "2026-12-24T20:25:00Z",
+   "updated_at": "2026-12-24T20:47:22Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661305784,
+   "name": "CI",
+   "branch": "claude/project-thread-c6rerw",
+   "head_sha": "e1db66f282261ee24dd9fee22ea37a13c4595201",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:25:56Z",
+   "started_at": "2026-12-24T20:25:56Z",
+   "updated_at": "2026-12-24T20:59:07Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661311624,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f17c37ffdeea91b5b4a1db8a803c9aada2669834",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:25:59Z",
+   "started_at": "2026-12-24T20:25:59Z",
+   "updated_at": "2026-12-24T20:26:56Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661311513,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f17c37ffdeea91b5b4a1db8a803c9aada2669834",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:25:59Z",
+   "started_at": "2026-12-24T20:25:59Z",
+   "updated_at": "2026-12-24T20:26:57Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661311485,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f17c37ffdeea91b5b4a1db8a803c9aada2669834",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:25:59Z",
+   "started_at": "2026-12-24T20:25:59Z",
+   "updated_at": "2026-12-24T20:26:58Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661410552,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "a1a24d81ef3fd7602ab63a22e5375acd85d0c178",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:26:40Z",
+   "started_at": "2026-12-24T20:26:40Z",
+   "updated_at": "2026-12-24T20:33:06Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661410504,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "a1a24d81ef3fd7602ab63a22e5375acd85d0c178",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:26:40Z",
+   "started_at": "2026-12-24T20:26:40Z",
+   "updated_at": "2026-12-24T20:32:51Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661410483,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "a1a24d81ef3fd7602ab63a22e5375acd85d0c178",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T20:26:40Z",
+   "started_at": "2026-12-24T20:26:40Z",
+   "updated_at": "2026-12-24T20:32:21Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661416890,
+   "name": "CI",
+   "branch": "claude/rsi-003-auto-settle",
+   "head_sha": "cec762e9249fe282d84654d11ce39309586a9bd7",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:26:43Z",
+   "started_at": "2026-12-24T20:26:43Z",
+   "updated_at": "2026-12-24T21:26:11Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661612554,
+   "name": "CI",
+   "branch": "claude/hopeful-bardeen-8ez3bx",
+   "head_sha": "daeea420a57c0d599f66d2425f5b8635f366c32f",
+   "attempt": 2,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:28:09Z",
+   "started_at": "2026-12-24T21:03:23Z",
+   "updated_at": "2026-12-24T21:46:38Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51661696333,
+   "name": "CI",
+   "branch": "claude/rsi-011-replay-1798144031",
+   "head_sha": "3c7f3e29678713f8e443ba67fc242317e4db0f0b",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:28:45Z",
+   "started_at": "2026-12-24T20:28:45Z",
+   "updated_at": "2026-12-24T21:16:33Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51662282600,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "e743efea3f310b845f1505702fe3ed11425d3eff",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:32:50Z",
+   "started_at": "2026-12-24T20:32:50Z",
+   "updated_at": "2026-12-24T20:43:31Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51662282574,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "e743efea3f310b845f1505702fe3ed11425d3eff",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-24T20:32:50Z",
+   "started_at": "2026-12-24T20:32:50Z",
+   "updated_at": "2026-12-24T20:43:06Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51662282566,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "e743efea3f310b845f1505702fe3ed11425d3eff",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:32:50Z",
+   "started_at": "2026-12-24T20:32:50Z",
+   "updated_at": "2026-12-24T20:43:31Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51662341452,
+   "name": "CI",
+   "branch": "claude/org03-rsi012-round2",
+   "head_sha": "b62893eccce4aa92c2670d13c7b50d0e52f8d86d",
+   "attempt": 2,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:33:14Z",
+   "started_at": "2026-12-24T21:22:12Z",
+   "updated_at": "2026-12-24T21:59:03Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51663796268,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "7d72a80cbc9cf337e13a2ed10cc5b98f77382347",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:43:30Z",
+   "started_at": "2026-12-24T20:43:30Z",
+   "updated_at": "2026-12-24T20:49:07Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51663796227,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "7d72a80cbc9cf337e13a2ed10cc5b98f77382347",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:43:30Z",
+   "started_at": "2026-12-24T20:43:30Z",
+   "updated_at": "2026-12-24T20:48:26Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51663796224,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "7d72a80cbc9cf337e13a2ed10cc5b98f77382347",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-24T20:43:30Z",
+   "started_at": "2026-12-24T20:43:30Z",
+   "updated_at": "2026-12-24T20:48:53Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51664555206,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "53cba7fe47620195cc0122180a9e54c0daa26d56",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:48:51Z",
+   "started_at": "2026-12-24T20:48:51Z",
+   "updated_at": "2026-12-24T20:53:53Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51664555154,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "53cba7fe47620195cc0122180a9e54c0daa26d56",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:48:51Z",
+   "started_at": "2026-12-24T20:48:51Z",
+   "updated_at": "2026-12-24T21:25:21Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51664555096,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "53cba7fe47620195cc0122180a9e54c0daa26d56",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:48:51Z",
+   "started_at": "2026-12-24T20:48:51Z",
+   "updated_at": "2026-12-24T21:30:43Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51664624117,
+   "name": "CI",
+   "branch": "claude/rsi-001-seeds-round2-1798141966",
+   "head_sha": "2f0dea703e069ea4fe3bdcb3f2dd36b7443c77ff",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-24T20:49:21Z",
+   "started_at": "2026-12-24T20:49:21Z",
+   "updated_at": "2026-12-24T21:35:52Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51736969275,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "c352f77bb829777e28ff90633c5424f3e5509397",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:07:37Z",
+   "started_at": "2026-12-25T06:07:37Z",
+   "updated_at": "2026-12-25T06:08:08Z",
+   "event": "push"
+  },
+  {
+   "id": 51736999381,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "88dcb15d0108e4f5316cd1c3f672f773d11b4d80",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:07:51Z",
+   "started_at": "2026-12-25T06:07:51Z",
+   "updated_at": "2026-12-25T06:08:59Z",
+   "event": "push"
+  },
+  {
+   "id": 51737108632,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "24f0c4df66927869a11c986211bd159c5233940f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:08:41Z",
+   "started_at": "2026-12-25T06:08:41Z",
+   "updated_at": "2026-12-25T06:19:29Z",
+   "event": "push"
+  },
+  {
+   "id": 51737983447,
+   "name": "CI",
+   "branch": "claude/rsi-003-auto-settle",
+   "head_sha": "92a5205b66d4c0682ca58dd52e01dde39e7a020b",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:15:24Z",
+   "started_at": "2026-12-25T06:15:24Z",
+   "updated_at": "2026-12-25T06:41:11Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51738030650,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "5fe91a07a92f493818fe0d6feee8c82d065c9790",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:15:44Z",
+   "started_at": "2026-12-25T06:15:44Z",
+   "updated_at": "2026-12-25T06:37:55Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51738271015,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f77e75860b2c4332308c704e99ca068d99acd8e4",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:17:36Z",
+   "started_at": "2026-12-25T06:17:36Z",
+   "updated_at": "2026-12-25T06:22:46Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51738270996,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f77e75860b2c4332308c704e99ca068d99acd8e4",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:17:36Z",
+   "started_at": "2026-12-25T06:17:36Z",
+   "updated_at": "2026-12-25T06:31:05Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51738270977,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "f77e75860b2c4332308c704e99ca068d99acd8e4",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:17:36Z",
+   "started_at": "2026-12-25T06:17:36Z",
+   "updated_at": "2026-12-25T06:31:56Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51738474149,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "11f14502fe8ab7535e497511f0afd74f88dd9f3a",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:19:10Z",
+   "started_at": "2026-12-25T06:19:10Z",
+   "updated_at": "2026-12-25T06:20:29Z",
+   "event": "push"
+  },
+  {
+   "id": 51738494046,
+   "name": "CI",
+   "branch": "claude/stoic-clarke-h8zybc",
+   "head_sha": "ef422b656bb4cbe01f1e46217cabc4ec182c30e4",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:19:20Z",
+   "started_at": "2026-12-25T06:19:20Z",
+   "updated_at": "2026-12-25T06:49:21Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51738606309,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "2f5b21dff965b04bb8d7741a1fd26eed41cf5c6f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:20:11Z",
+   "started_at": "2026-12-25T06:20:11Z",
+   "updated_at": "2026-12-25T06:28:27Z",
+   "event": "push"
+  },
+  {
+   "id": 51739344246,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "c1a6f9e0df4ef6c6db80db7e5aff84f5e648d6ab",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:25:43Z",
+   "started_at": "2026-12-25T06:25:43Z",
+   "updated_at": "2026-12-25T07:09:35Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51739690411,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "f39ca9f16e96b962e453e7e68ed3ce6b99a04a5d",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:28:25Z",
+   "started_at": "2026-12-25T06:28:25Z",
+   "updated_at": "2026-12-25T06:31:26Z",
+   "event": "push"
+  },
+  {
+   "id": 51740039305,
+   "name": "Desktop app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "72191a13c094fb6bd526118bce76831378546d2c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:31:04Z",
+   "started_at": "2026-12-25T06:31:04Z",
+   "updated_at": "2026-12-25T06:34:09Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51740039258,
+   "name": "Android app",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "72191a13c094fb6bd526118bce76831378546d2c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:31:04Z",
+   "started_at": "2026-12-25T06:31:04Z",
+   "updated_at": "2026-12-25T06:37:01Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51740039254,
+   "name": "CI",
+   "branch": "claude/jolly-tesla-tvege3",
+   "head_sha": "72191a13c094fb6bd526118bce76831378546d2c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:31:04Z",
+   "started_at": "2026-12-25T06:31:04Z",
+   "updated_at": "2026-12-25T07:13:48Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51740050306,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "9168158b0001ecca6bdb6feb967bc049d46b09af",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:31:08Z",
+   "started_at": "2026-12-25T06:31:08Z",
+   "updated_at": "2026-12-25T06:44:01Z",
+   "event": "push"
+  },
+  {
+   "id": 51740050299,
+   "name": "Desktop app",
+   "branch": "main",
+   "head_sha": "9168158b0001ecca6bdb6feb967bc049d46b09af",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:31:08Z",
+   "started_at": "2026-12-25T06:31:08Z",
+   "updated_at": "2026-12-25T06:36:49Z",
+   "event": "push"
+  },
+  {
+   "id": 51740050289,
+   "name": "Android app",
+   "branch": "main",
+   "head_sha": "9168158b0001ecca6bdb6feb967bc049d46b09af",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:31:08Z",
+   "started_at": "2026-12-25T06:31:08Z",
+   "updated_at": "2026-12-25T07:12:46Z",
+   "event": "push"
+  },
+  {
+   "id": 51740780887,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "b62f81fdc5fffe57a8d7efa6601fabc9aa6c4f77",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:36:42Z",
+   "started_at": "2026-12-25T06:36:42Z",
+   "updated_at": "2026-12-25T07:16:43Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51740803063,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "1af2f11144af7a672a1c2c25dff0252ca8c4fd05",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:36:52Z",
+   "started_at": "2026-12-25T06:36:52Z",
+   "updated_at": "2026-12-25T06:53:59Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51741146548,
+   "name": "CI",
+   "branch": "rsi/138-adaptive-report",
+   "head_sha": "8b6c5a89b15bb460756ba31aad40f0baa24bd18e",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:39:33Z",
+   "started_at": "2026-12-25T06:39:33Z",
+   "updated_at": "2026-12-25T07:17:08Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51741687000,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "ef031f80e63c1b77e394d3df858ca273a1f5a250",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:43:40Z",
+   "started_at": "2026-12-25T06:43:40Z",
+   "updated_at": "2026-12-25T06:44:49Z",
+   "event": "push"
+  },
+  {
+   "id": 51741738713,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "1d9431165d4f2fa3ce90be8f953036da4cdf4990",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T06:44:04Z",
+   "started_at": "2026-12-25T06:44:04Z",
+   "updated_at": "2026-12-25T06:44:04Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51741799427,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "affe2e16c3c648aa0d2b295a41f1054a8dfc2b48",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:44:33Z",
+   "started_at": "2026-12-25T06:44:33Z",
+   "updated_at": "2026-12-25T06:45:17Z",
+   "event": "push"
+  },
+  {
+   "id": 51741857086,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "1ac20a132da17d0502d5107e1f098d90d9a6fb1c",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:45:00Z",
+   "started_at": "2026-12-25T06:45:00Z",
+   "updated_at": "2026-12-25T06:45:57Z",
+   "event": "push"
+  },
+  {
+   "id": 51741951192,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "6fcd9986d76bba25fce84c087945cb530139de71",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:45:40Z",
+   "started_at": "2026-12-25T06:45:40Z",
+   "updated_at": "2026-12-25T06:50:16Z",
+   "event": "push"
+  },
+  {
+   "id": 51742288411,
+   "name": "CI",
+   "branch": "claude/org-02-evidence-elsewhere",
+   "head_sha": "9465ac168b5e9ab1bd7c55a1aa3b2ea13f411b61",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:48:18Z",
+   "started_at": "2026-12-25T06:48:18Z",
+   "updated_at": "2026-12-25T07:22:05Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51742500438,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "99a11226f71ec7fa8cbf9451520c00e3ff8d9c80",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:49:59Z",
+   "started_at": "2026-12-25T06:49:59Z",
+   "updated_at": "2026-12-25T06:56:10Z",
+   "event": "push"
+  },
+  {
+   "id": 51742676604,
+   "name": "LayerFS demo",
+   "branch": "claude/stoic-clarke-h8zybc",
+   "head_sha": "053673f8055684dbca9e5367d3b4d6f479ee3fa6",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T06:51:18Z",
+   "started_at": "2026-12-25T06:51:18Z",
+   "updated_at": "2026-12-25T06:51:18Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51742676570,
+   "name": "CI",
+   "branch": "claude/stoic-clarke-h8zybc",
+   "head_sha": "053673f8055684dbca9e5367d3b4d6f479ee3fa6",
+   "attempt": 1,
+   "status": "in_progress",
+   "conclusion": null,
+   "created_at": "2026-12-25T06:51:18Z",
+   "started_at": "2026-12-25T06:51:18Z",
+   "updated_at": "2026-12-25T07:21:48Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51742805177,
+   "name": "CI",
+   "branch": "claude/rsi-001-seeds-round2-1798141966",
+   "head_sha": "3a4bce4469799cbc12b3c6803ebb47d077c3773f",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T06:52:20Z",
+   "started_at": "2026-12-25T06:52:20Z",
+   "updated_at": "2026-12-25T06:52:20Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51743011111,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "ebaafe6fd1fbfa2e72f52a71888020ebf12d9ebb",
+   "attempt": 1,
+   "status": "in_progress",
+   "conclusion": null,
+   "created_at": "2026-12-25T06:53:57Z",
+   "started_at": "2026-12-25T06:53:57Z",
+   "updated_at": "2026-12-25T07:13:52Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51743213195,
+   "name": "CI",
+   "branch": "claude/rsi-004-011-evidence-backed-gate",
+   "head_sha": "28fc653099b95f171effbbe1aed7186405dea51a",
+   "attempt": 1,
+   "status": "in_progress",
+   "conclusion": null,
+   "created_at": "2026-12-25T06:55:31Z",
+   "started_at": "2026-12-25T06:55:31Z",
+   "updated_at": "2026-12-25T07:44:29Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51743258279,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "ae603f1f5ce0420e998b361371696553c230b955",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:55:53Z",
+   "started_at": "2026-12-25T06:55:53Z",
+   "updated_at": "2026-12-25T06:56:49Z",
+   "event": "push"
+  },
+  {
+   "id": 51743279456,
+   "name": "CI",
+   "branch": "claude/lanes-standing-stale-record",
+   "head_sha": "8916cbd34d0a57fe1e118eef26007fc07de48685",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T06:56:03Z",
+   "started_at": "2026-12-25T06:56:03Z",
+   "updated_at": "2026-12-25T07:42:45Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51743339815,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "7b0e42b7ff5a0092035493ea02c37893a0688c82",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:56:32Z",
+   "started_at": "2026-12-25T06:56:32Z",
+   "updated_at": "2026-12-25T06:56:43Z",
+   "event": "push"
+  },
+  {
+   "id": 51743358409,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "019f7b6afbbabbdad352c2e1cebf043ae5c19abb",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:56:42Z",
+   "started_at": "2026-12-25T06:56:42Z",
+   "updated_at": "2026-12-25T06:59:52Z",
+   "event": "push"
+  },
+  {
+   "id": 51743684140,
+   "name": "CI",
+   "branch": "claude/hopeful-bardeen-8ez3bx",
+   "head_sha": "5e0aab66afc7a697025c4b318898c7e6a0098160",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:59:25Z",
+   "started_at": "2026-12-25T06:59:25Z",
+   "updated_at": "2026-12-25T07:08:48Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51743706151,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "cd3f2691f76b4a97ac9a9de87cfc7ba33059d26f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T06:59:36Z",
+   "started_at": "2026-12-25T06:59:36Z",
+   "updated_at": "2026-12-25T07:00:36Z",
+   "event": "push"
+  },
+  {
+   "id": 51743803436,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "5a276b0df6a57e749b33155f46f3d8906cded4e4",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T07:00:19Z",
+   "started_at": "2026-12-25T07:00:19Z",
+   "updated_at": "2026-12-25T07:11:07Z",
+   "event": "push"
+  },
+  {
+   "id": 51744031227,
+   "name": "CI",
+   "branch": "claude/rsi-003-round3-codex-subagents",
+   "head_sha": "0f56c6163e16d388c201ed1a8623daa0e393cdad",
+   "attempt": 1,
+   "status": "in_progress",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:01:56Z",
+   "started_at": "2026-12-25T07:01:56Z",
+   "updated_at": "2026-12-25T07:17:14Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51744393318,
+   "name": "CI",
+   "branch": "claude/changelog-check",
+   "head_sha": "720316945e7fb41d4b9c361b662ac21817109200",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:04:39Z",
+   "started_at": "2026-12-25T07:04:39Z",
+   "updated_at": "2026-12-25T07:04:39Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51744945045,
+   "name": "CI",
+   "branch": "claude/hopeful-bardeen-8ez3bx",
+   "head_sha": "6e589b42d5a4f4d8f8019e5f9b4f917f57975efd",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:08:47Z",
+   "started_at": "2026-12-25T07:08:47Z",
+   "updated_at": "2026-12-25T07:08:55Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51745247796,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "0e659e452a240041d7985e330635a7a07edfc07b",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T07:11:05Z",
+   "started_at": "2026-12-25T07:11:05Z",
+   "updated_at": "2026-12-25T07:13:05Z",
+   "event": "push"
+  },
+  {
+   "id": 51745260592,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "0099238c1af6f4c81f1c5291a5b11c31ec656235",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:11:11Z",
+   "started_at": "2026-12-25T07:11:11Z",
+   "updated_at": "2026-12-25T07:11:11Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51745466966,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "808aae1e199fc2da6a84311d356806503d355ca8",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T07:12:47Z",
+   "started_at": "2026-12-25T07:12:47Z",
+   "updated_at": "2026-12-25T07:13:04Z",
+   "event": "push"
+  },
+  {
+   "id": 51745501162,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "412ce8560b7414cb772b61e979427ba4c4baf6f4",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "cancelled",
+   "created_at": "2026-12-25T07:13:02Z",
+   "started_at": "2026-12-25T07:13:02Z",
+   "updated_at": "2026-12-25T07:13:47Z",
+   "event": "push"
+  },
+  {
+   "id": 51745564508,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "453202e2ab56f9949acb3469965da63b6b966b4f",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "failure",
+   "created_at": "2026-12-25T07:13:30Z",
+   "started_at": "2026-12-25T07:13:30Z",
+   "updated_at": "2026-12-25T07:44:24Z",
+   "event": "push"
+  },
+  {
+   "id": 51745950670,
+   "name": "CI",
+   "branch": "claude/ci-keep-main-runs",
+   "head_sha": "a5a68ab8f51ebe21b5e22ff060a8b5cb7763f7d9",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:16:22Z",
+   "started_at": "2026-12-25T07:16:22Z",
+   "updated_at": "2026-12-25T07:16:22Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51745950646,
+   "name": "Android app",
+   "branch": "claude/ci-keep-main-runs",
+   "head_sha": "a5a68ab8f51ebe21b5e22ff060a8b5cb7763f7d9",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T07:16:22Z",
+   "started_at": "2026-12-25T07:16:22Z",
+   "updated_at": "2026-12-25T07:21:33Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51745950599,
+   "name": "Desktop app",
+   "branch": "claude/ci-keep-main-runs",
+   "head_sha": "a5a68ab8f51ebe21b5e22ff060a8b5cb7763f7d9",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:16:22Z",
+   "started_at": "2026-12-25T07:16:22Z",
+   "updated_at": "2026-12-25T07:16:22Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51746104851,
+   "name": "Desktop app",
+   "branch": "main",
+   "head_sha": "a622a28f22fa03c811e05d0eddac17d0953ede3e",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:17:32Z",
+   "started_at": "2026-12-25T07:17:32Z",
+   "updated_at": "2026-12-25T07:17:32Z",
+   "event": "push"
+  },
+  {
+   "id": 51746104816,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "a622a28f22fa03c811e05d0eddac17d0953ede3e",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:17:32Z",
+   "started_at": "2026-12-25T07:17:32Z",
+   "updated_at": "2026-12-25T07:17:32Z",
+   "event": "push"
+  },
+  {
+   "id": 51746104773,
+   "name": "Android app",
+   "branch": "main",
+   "head_sha": "a622a28f22fa03c811e05d0eddac17d0953ede3e",
+   "attempt": 1,
+   "status": "completed",
+   "conclusion": "success",
+   "created_at": "2026-12-25T07:17:32Z",
+   "started_at": "2026-12-25T07:17:32Z",
+   "updated_at": "2026-12-25T07:23:27Z",
+   "event": "push"
+  },
+  {
+   "id": 51747104796,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "1c367c68576f678258b7450664ac94c7db4c8cbb",
+   "attempt": 1,
+   "status": "in_progress",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:25:08Z",
+   "started_at": "2026-12-25T07:25:08Z",
+   "updated_at": "2026-12-25T07:42:51Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51747239434,
+   "name": "CI",
+   "branch": "claude/adoring-bardeen-ltmd6e",
+   "head_sha": "2aae12b92cc40548b8d46645ab1382970dc6655f",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:26:10Z",
+   "started_at": "2026-12-25T07:26:10Z",
+   "updated_at": "2026-12-25T07:26:10Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51748232636,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "77b51f8f96e020edd4692af7f0468c88a68a98eb",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:33:46Z",
+   "started_at": "2026-12-25T07:33:46Z",
+   "updated_at": "2026-12-25T07:33:46Z",
+   "event": "push"
+  },
+  {
+   "id": 51748321146,
+   "name": "CI",
+   "branch": "main",
+   "head_sha": "f9d25dd86830ebdd8a454b1b49f533611cebbb78",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:34:26Z",
+   "started_at": "2026-12-25T07:34:26Z",
+   "updated_at": "2026-12-25T07:34:26Z",
+   "event": "push"
+  },
+  {
+   "id": 51748483777,
+   "name": "CI",
+   "branch": "taste/t13-evolve",
+   "head_sha": "61d03fa167843eddfa685fd9519e4f230be547ca",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:35:39Z",
+   "started_at": "2026-12-25T07:35:39Z",
+   "updated_at": "2026-12-25T07:35:39Z",
+   "event": "pull_request"
+  },
+  {
+   "id": 51749230528,
+   "name": "CI",
+   "branch": "claude/eloquent-hamilton-hhqctg",
+   "head_sha": "cea44055c3dc075c08f62ab82e576c900dd85dd3",
+   "attempt": 1,
+   "status": "queued",
+   "conclusion": null,
+   "created_at": "2026-12-25T07:41:26Z",
+   "started_at": "2026-12-25T07:41:26Z",
+   "updated_at": "2026-12-25T07:41:26Z",
+   "event": "pull_request"
+  }
+ ]
+}

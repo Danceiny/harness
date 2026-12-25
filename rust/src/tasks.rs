@@ -2258,6 +2258,7 @@ fn spawn_lineage(
                 "kind",
                 Value::String(child.lineage_kind.clone().unwrap_or_default()),
             ),
+            ("deadline", child.deadline.clone().map_or(Value::Null, Value::String)),
         ],
     );
     Ok(child)
@@ -6307,7 +6308,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
 // --- what "verified" means -------------------------------------------------------------------------------
 
 /// The verification command somebody wrote down: the engineer's own note for the place, else the project's.
-fn stated_gate(root: &Path) -> Option<String> {
+pub(crate) fn stated_gate(root: &Path) -> Option<String> {
     let note = paths::home()
         .join("repos")
         .join(format!("{}.toml", paths::place(root)));

@@ -685,6 +685,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         state.mode.as_str(),
         clock::guidance(state.mode).first().copied().unwrap_or("")
     ));
+    say_if_dates_slip(args.opt("due"));
     let bound = loopx::binding(&project)?;
     let engineer = config::load_engineer()?;
     if !bound.goal_id.is_empty() && engineer.loopx.mirror && !loopx::executable().is_empty() {
@@ -700,6 +701,13 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         }
     }
     Ok(EXIT_OK)
+}
+
+/// One line when a date was just given and the last ones mostly ran over. The date stays as given.
+fn say_if_dates_slip(due: &str) {
+    if let Some(line) = Some(due).filter(|due| !due.is_empty()).and_then(|_| crate::estimate::hint()) {
+        say(&format!("  {line}"));
+    }
 }
 
 pub fn cmd_task_fork(args: &Args) -> Result<i32> {
@@ -744,6 +752,7 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
     if child.state == "active" {
         say("  focus: on the fork — parent stays open; `harness done` writebacks then you can refocus the parent");
     }
+    say_if_dates_slip(args.opt("due"));
     Ok(EXIT_OK)
 }
 
@@ -1599,6 +1608,7 @@ pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
 pub fn cmd_task_due(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let when = args.first("");
+    let first = task.deadline.is_none();
     if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
         tasks::amend(&mut task, "deadline removed", &[("deadline", Value::Null)])?;
     } else {
@@ -1614,6 +1624,9 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
         task.named(),
         clock::line(times_of(&task), None)?
     ));
+    if first && task.deadline.is_some() {
+        say_if_dates_slip(&when);
+    }
     Ok(EXIT_OK)
 }
 
@@ -2020,6 +2033,19 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
             _ => bail!("comparison failed: {}", String::from_utf8_lossy(&diff.stderr)),
         }
     }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_review(args: &Args) -> Result<i32> {
+    let (change, task) = (args.first(""), args.opt("task"));
+    if !change.is_empty() && !task.is_empty() {
+        bail!("name a branch or a task, not both");
+    }
+    say(&if task.is_empty() {
+        crate::review::of_range(&cwd_project().root, &change)?
+    } else {
+        crate::review::of_task(&tasks::resolve(task)?)?
+    });
     Ok(EXIT_OK)
 }
 
@@ -2751,6 +2777,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod waive" => cmd_dod_waive,
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
+        "review" => cmd_review,
         "dod check" => cmd_dod_check,
         "done" => cmd_done,
         "checkpoint" => cmd_checkpoint,

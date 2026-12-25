@@ -305,6 +305,17 @@ run = "make docs-check"
 reads = ["docs/**"]
 # live = true                     # a live part always runs; non-live parts still cache per part
 
+# What is due although nobody asks: `harness upkeep` lists it and never runs it (see docs/fundamentals.md).
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                # days or weeks; due when no passing run of `check` is on record within it
+check = "scripts/restore-rehearsal.sh"
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"         # in place of `every` and `check`
+before = "30d"               # due this long before the date (the default)
+who = "the platform team"    # optional, with either form: whom to ask
 
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
@@ -446,9 +457,9 @@ again) and a `run` (commands), one or a list each. A level missing either is not
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
-accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, and
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, every `[[upkeep]]`, and
 the `scenario` of every `[tools.<name>]` — and treats a change that **loosens** them (another `verify` command, a
-check, tripwire or owner area removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+check, tripwire, owner area or `[[upkeep]]` item removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
 and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
 `harness init --accept`. → [Authorization](authorization.md#the-project-contract)
 

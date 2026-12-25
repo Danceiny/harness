@@ -8,8 +8,31 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Deterministic checks are coalesced and their costs learned (#105).** A verification cache key now also covers declared toolchain, file and environment inputs (`[[gates.input]]` in `.harness/project.toml`) and every git submodule's HEAD and working-tree dirt; a changed or unknown input forces a miss, and a project that declares none keeps its exact old keys, receipts and output. Two processes in one checkout running the same check at the same time share one execution — the second joins in flight and reuses the evidence; a failed or killed producer is taken over, never turned into a pass. Checks marked `live = true` (`[[dod.item]]` or `[[gates.part]]`) are never cached or joined and always run. The last 50 completed durations per key give a nearest-rank p95 (fewer than 20 samples is unknown, never zero); each cache hit or joined reuse counts as an avoided execution, shown on the cached line and read with `harness resource costs [--json]`. **If you rely on the old behaviour:** `harness resource costs` is new; a project with `[[gates.input]]`, a submodule or `live = true` sees the new misses and detail suffixes; turning an accepted `live = true` item off asks the human (→ [host resources](docs/host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs)).
+
+- **Parallel delivery, measured on this repository (Refs #9 #14).** Thirteen deliveries from two rounds of
+
+- **An adoption verdict now says which kind of evidence store held it up (Refs #19 #21).** The gate that came with
+
+- **Scenario rule packs: SaaS, China cloud, customer on-site and hardware (Refs #233).** Four readable TOML packs of ordinary `[[auth.rule]]` entries ship in the binary (`rust/data/packs/`), 26 rules in all, each with a documentation note and at least one ask and one allow sample (`samples.json`): `saas` (Vercel, Wrangler, Supabase, Stripe live, Netlify, Firebase, Fly, Heroku), `cn-cloud` (`aliyun` deletes/stops, `odpscmd` destructive SQL, `ossutil rm/rb`, `lark-cli im`), `on-site` (`scp`/`rsync` of data files to another host, `psql`/`mysql`/`sqlcmd` destructive SQL that is not localhost) and `hardware` (`espefuse.py burn_efuse`, `esptool.py erase_flash`, `fastboot flashing lock|unlock`, `nrfjprog --eraseall`, AWS IoT jobs and registry deletes). Irreversible hardware actions are red lines (`level = "red"` in `data-loss`): always ask, need a plan, take no standing grant, refuse `always`. `harness init` and `harness doctor` recommend a pack from the repository's files and dependencies and enable nothing; the human applies it with `harness auth packs apply <name>` (an agent session is refused, exit 4), and `harness auth packs list|show` read. Offline replay in `experiments/scn-02/` runs 159 samples through the real binary: 47 ask, 55 allow, 57 dev/read-only with 0 false blocks (→ [scenario rule packs](docs/auth-packs.md)).
+
+- **A model for routing heavy work to remote Linux workers (#106).** Offline simulator
+
+- **Experiments: attributing false accepts and false rejects to verifier rule versions (Refs #157).** `experiments/ver-01/` is an offline standard-library experiment with an attribution model: independent verdicts (adapted read-only from `experiments/idv/`), user corrections and production feedback are linked to the original acceptance item, verifier rule version and evidence, deduped by item + version + content digest, and classified as `false_accept`, `false_reject`, `missing_evidence`, `requirement_change` or `unknown`. Only the first two count as verifier errors: missing evidence and requirement changes enter the error-rate denominator but not its numerator, and `unknown`/unattributed stay out of both. Per rule version it reports error rate with explicit numerator and denominator, false-accept/false-reject rates, re-verification agreement, cost and human escalation rate; zero denominators and unrecorded fields are `null` with the unknown IDs listed, never zero. One self-contained reproduction case per kind replays to the same class and rule, and the committed decision basis is kept. A deterministic synthetic stream of 20 fixed seeds covers all four kinds and duplicates: on default seed 1, 25 raw feedback dedupe to 17 (6 verifier errors, 8 non-errors, 3 unknown); the read-only IDV adapter has 0 feedback, so its error rate is `null` and agreement is 12/12. Everything is synthetic, not a measurement of real rule versions. Tests: `experiments/ver-01/tests/test_ver01.py` (68) and `rust/tests/ver_01.rs`; replay: `sh experiments/ver-01/replay.sh`.
+
+- **The RSI-000 record is held to itself (Refs #15).** Two tests read the Day 0 experiment's own directory: every
+
+- **A changelog line merged into a release's notes is caught (Refs #343).** v0.2.9 was dated and a branch open
+
 ### Added
 
+- **A round can name the engineer its comparison runs (Refs #22).** RSI-005's compare step always ran the offline
+  stand-in, whose runner the plan template named directly along with its 0.05 USD and 60 s caps, so there was no path
+  for a real engineer at all. A round's `compare` block can now name `cli`, `model`, `budget_usd` and `timeout_s`,
+  each defaulting to what the template held, which it still holds byte for byte so the frozen artefact RSI-015 reads
+  is unchanged. Caps that cannot cover a run this repository has already measured — 0.1262944 USD and 313.5 s, from
+  the six runs in `experiments/rsi-002/results/report.json` — are refused before the runner is called, instead of
+  killing every run and buying no comparison.
 - **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
   CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
   `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
@@ -66,12 +89,50 @@ All notable changes to this project are recorded here. The format follows
   lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
   takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
   missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
-- **Deterministic checks are coalesced and their costs learned (#105).** A verification cache key now also covers declared toolchain, file and environment inputs (`[[gates.input]]` in `.harness/project.toml`) and every git submodule's HEAD and working-tree dirt; a changed or unknown input forces a miss, and a project that declares none keeps its exact old keys, receipts and output. Two processes in one checkout running the same check at the same time share one execution — the second joins in flight and reuses the evidence; a failed or killed producer is taken over, never turned into a pass. Checks marked `live = true` (`[[dod.item]]` or `[[gates.part]]`) are never cached or joined and always run. The last 50 completed durations per key give a nearest-rank p95 (fewer than 20 samples is unknown, never zero); each cache hit or joined reuse counts as an avoided execution, shown on the cached line and read with `harness resource costs [--json]`. **If you rely on the old behaviour:** `harness resource costs` is new; a project with `[[gates.input]]`, a submodule or `live = true` sees the new misses and detail suffixes; turning an accepted `live = true` item off asks the human (→ [host resources](docs/host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs)).
+- **Whether your dates hold, for you alone.** `harness estimate` compares the first date you gave each finished task with
+  when it closed: a median and the middle half, the tasks furthest off with what is on record about them, and whether a
+  slip was put on record before the date passed. With fewer than 5 it shows no typical value. A new date gets one line
+  when your last plans clearly ran over; it changes nothing. `harness playbook estimating` is the method
+  (→ [engineering basics](docs/fundamentals.md#dates-that-hold)).
+- **What is due although nobody asked.** `harness upkeep` lists lockfiles no commit has touched for 90 days, checks that
+  passed and failed on the same commit, and what the project declares under `[[upkeep]]`: a rehearsal with a period and a
+  command, or a date such as a certificate's. Each line has its fact and the command that would make it a task; nothing is run or
+  filed, and only a passing run ends a rehearsal's turn. The brief says it in one line, at most once a month for the same thing.
+  Changing or removing a declared item asks the human (→ [upkeep](docs/fundamentals.md#upkeep)).
+- **Taking on a system nobody can explain any more.** `harness takeover [path]` puts on one page how a system or directory is
+  run and verified and when that last passed, where to start reading, what is on record about it, and who can be asked.
+  What it could not find it names, one question each, with a line that makes a task of them. It writes nothing.
+  `harness playbook takeover` is the method (→ [engineering basics](docs/fundamentals.md#taking-on-a-system)).
+- **Somebody else's change on one page.** `harness review <branch>` shows what a reviewer starts from: the files that cost more
+  than a revert when wrong, tests changed or lost, files repaired again and again, what the author claims, what harness
+  could not see, and the questions these facts raise. It reads git, runs nothing and gives no verdict. With `-t <task>` it
+  adds the task's record and how to sign; who may sign has not changed. `harness playbook review` says how to read a change
+  or a design and how to write a finding (→ [basics](docs/fundamentals.md#reading-somebody-elses-change)).
+- **Readable code and claims of speed are checked with what you already have (#190).** `harness init` and `harness doctor`
+  name a linter that nothing runs, and `harness bootstrap --linters` drafts its check. A change under `[risk.high]` is read
+  by another session. A task that promises something faster owes `measured`: the same benchmark before and after, or
+  `## Measurements` in the handoff. **If this is too much:** `[dod] disable = ["measured"]`
+  (→ [basics](docs/fundamentals.md#a-claim-of-speed)).
+- **`harness comments scan --changed` reads only the comments a task added.** The scanner compares a whole comment with the
+  code below, and `harness comments apply` no longer cuts a comment in half or deletes lines inside strings. About one
+  finding in eight is still wrong, so it is off as a check until you put it in.
 
 ### Fixed
 
+- Text written by somebody else, such as a commit subject in `harness timeline`, could carry escape codes to your terminal.
+  They are taken out wherever harness prints it on one line.
+- `harness growth --days` with a very large number no longer crashes.
 - A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
   standing in it.
+
+### Fixed
+
+- **`harness handoff --check` refuses every absolute link target and every link that leaves the workspace (#269).** A
+  Markdown link target that starts with `/` is refused whatever the root is, and a relative target is resolved from
+  the task root through `../` and symlinks before it is accepted, so `/data/shared/x.txt` and a link to
+  `../outside.md` no longer pass. Plain text refuses a longer list of roots — `/data`, `/srv`, `/etc`, `/usr`, `/workspace` and
+  network shares — while a route such as `/api/orders` still passes (→ [concepts](docs/concepts.md#handoff),
+  [A7](docs/requirements/A7-portable-references.md)).
 
 ## [0.2.9] - 2026-12-25
 

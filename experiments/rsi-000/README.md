@@ -198,6 +198,7 @@ harness evidence show E-20261220-c78417
 | `problem-statement.md` | 交给候选的问题描述 |
 | `prompt.txt` | 最终候选（C）的逐字提示词 |
 | `prompts/attempt-A-and-B.txt` | 前两次尝试（A、B）的逐字提示词 |
+| `prompts/attempt-C.txt` | **不是 C 跑的提示词**，见文末 2026-12-25 的补记 |
 | `candidate.diff` | 候选 diff（与 `reference-code.diff` 相同） |
 | `reference-code.diff` | 参考修复 `2b710a9` 的代码部分（仅供复验者对照） |
 | `results.json` | 机器可读的结果汇总 |
@@ -205,3 +206,39 @@ harness evidence show E-20261220-c78417
 | `results/candidate-runs.json` | 三次候选尝试的流统计、用量与最终消息 |
 | `results/verify-old-summary.txt` `results/verify-candidate-summary.txt` | 两次 `make verify` 的摘要行 |
 | `results/evidence/*.meta.json` | `harness prove` 证据记录的元数据副本 |
+
+
+## 补记 2026-12-25
+
+原报告不改一字，以下是后来查出的两件事。
+
+### 一、`prompts/attempt-C.txt` 不是尝试 C 跑的提示词
+
+C 实际用的是 `prompt.txt`（`results.json` 的 `attempts.C.prompt` 和上面第三轮表格都这么记）。
+`prompts/attempt-C.txt` 与它逐字不同，差别正是让 C 从 25 分钟变成 2 分钟的那两处：
+
+- 它没有复述候选自己在 A/B 里量到的字符数（1768 / 1809 / 1554）；
+- 它没有「在头几次工具调用里就动手改、不要重新探索仓库」这条，而是给了「约 20 分钟」，
+  并允许 `cargo test --lib brief::`（一次编译加整组 brief 测试），而不是只跑那一条单测。
+
+这个文件和报告的其余部分同在首个实验提交 `3a19412` 里，`FREEZE.json` 只哈希了 `assert_brief.py`，
+没有覆盖提示词，所以它从一开始就在，没被任何检查拦住。它按尝试编号命名、内容却不是那次尝试跑的东西，
+而且原来的文件清单里没有它。
+
+**已经误导过一名读者**：有人据此认为「窄提示词还没写出来，要先写」，差点让下一轮重做一件已经做完的事。
+要复现 C，用 `prompt.txt`。
+
+### 二、`0.1760 USD` 不是 Claude 的价钱
+
+`results.json` 的 `candidate.model` 记的是 `ccs-claude-openai--deepseek-v4.1-flash-1214[1m]`，
+`provider` 是本地 cc-switch 代理（127.0.0.1:15721）。那个金额来自这个模型，不是 Claude。
+拿同一次记录下来的 token（输入 13494、缓存读 112256、输出 4979）按产品内置价目表
+（`rust/src/economics/ledger.rs` 的 `DEFAULT_PRICING`）重算：
+
+| 模型 | 同一次运行 |
+|---|---|
+| haiku | 0.0397 USD |
+| sonnet | 0.1488 USD |
+| opus | 0.7442 USD |
+
+0.1760 接近 sonnet 是巧合。引用这个实验的花费时必须带上模型名，否则在 opus 上会低估 4.2 倍。

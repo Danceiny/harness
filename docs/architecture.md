@@ -84,6 +84,8 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
 | `review` | The facts of somebody else's change on one page, from git and the record; runs nothing, signs nothing |
 | `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
+| `judge` | The question at a fork of the work, by layer (`data/judgement/`), with the facts on record, and the calls taken, only ever added to |
+| `bets` | Choices with what was expected of them, only ever added to, and what settled them |
 | `estimate` | The first date each finished task was given against when it closed, for the engineer alone |
 | `timeline`, `hypotheses` | Merges commits, runs, events and imported files on one clock; the ledger of possible causes, and the check on a stated root cause |
 | `brief` | The session brief and the per-message line |

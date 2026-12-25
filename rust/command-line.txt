@@ -30,6 +30,10 @@ auth revoke
 auth show	--json
 auth wait	--timeout
 auth withdraw	--why
+bet	
+bet add	--expect --from --in --over --task -t
+bet list	--all
+bet settle	--held --missed --saw --unclear
 board	--json --team
 bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
@@ -114,6 +118,8 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+judge	--layer --scene --task -t
+judge take	--from --stop-at --task --why -t
 lane	
 lane drop	
 lane limit	--from

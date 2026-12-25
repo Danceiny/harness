@@ -517,7 +517,7 @@ pub const DEFAULT_MAX_CHARS: usize = 2400;
 
 /// The last line of the default brief.
 const DEFAULT_CLOSING_LINE: &str = "Method: `harness playbook` lists craft playbooks; stack/domain packs load by project. \
-     Levels run through P9 (platform). See docs/skills-and-levels.md. \
+     Levels run through P10 (company). See docs/skills-and-levels.md. \
      Done is `harness done`, never a sentence.";
 
 /// The head, task and pending approvals always stay. The tail is added while it fits, and the
@@ -664,6 +664,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         body.push(format!("Waiting: {approvals}."));
     }
     let mut tail = Vec::new();
+    let budget = task.as_ref().and_then(crate::judge::calls::brief_line);
+    tail.extend(budget.as_ref().map(|line| line.text.clone()));
     let moment_now = moment;
     let mut others: Vec<Task> = tasks::all_tasks()?
         .into_iter()
@@ -747,6 +749,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
     tail.extend(crate::debt::brief_line(project));
     let upkeep = crate::upkeep::brief_line(project);
     tail.extend(upkeep.as_ref().map(|line| line.text.clone()));
+    let bet = crate::bets::brief_line(project);
+    tail.extend(bet.as_ref().map(|line| line.text.clone()));
     tail.push(crate::tools::line(&project.root)?);
     let lessons = crate::memory::for_brief_lessons(&project.id(), 3);
     if !lessons.is_empty() {
@@ -780,6 +784,8 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
         lines.push(extra);
     }
     upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
+    bet.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::bets::Line::shown);
+    budget.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::judge::calls::Line::shown);
     if lines.join("\n").chars().count() + 1 + closing.chars().count() <= limit {
         lines.push(closing);
     }
@@ -909,10 +915,10 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         } else {
             // The layer line is folded into the level line: one line instead of two.
             let without_top = grade
-                .trim_end_matches("ladder tops at P9 (platform).")
+                .trim_end_matches("ladder tops at P10 (company).")
                 .trim_end();
             must.push(format!(
-                "  {} fix here, escalate if the root cause is above it; ladder tops at P9 (platform).",
+                "  {} fix here, escalate if the root cause is above it; ladder tops at P10 (company).",
                 without_top
             ));
         }
@@ -932,6 +938,8 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
     }
 
     // Optional lines, in priority order: what changed since the task began, then reminders.
+    let budget = open_task.and_then(crate::judge::calls::brief_line);
+    optional.extend(budget.as_ref().map(|line| line.text.clone()));
     let moment_now = moment;
     let mut others: Vec<Task> = tasks::all_tasks()?
         .into_iter()
@@ -1037,6 +1045,8 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
     optional.extend(crate::debt::brief_line(project));
     let upkeep = crate::upkeep::brief_line(project);
     optional.extend(upkeep.as_ref().map(|line| line.text.clone()));
+    let bet = crate::bets::brief_line(project);
+    optional.extend(bet.as_ref().map(|line| line.text.clone()));
     let lessons = crate::memory::for_brief_lessons(&project.id(), 3);
     if !lessons.is_empty() {
         optional.push(format!("Lessons: {}", lessons.join(" | ")));
@@ -1073,6 +1083,8 @@ fn render_trimmed_brief(project: &Project, source: &str, task: Option<&Task>) ->
         lines.push(extra);
     }
     upkeep.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::upkeep::Line::shown);
+    bet.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::bets::Line::shown);
+    budget.filter(|line| lines.contains(&line.text)).into_iter().for_each(crate::judge::calls::Line::shown);
     if resumed {
         lines.insert(
             1,
@@ -2012,7 +2024,7 @@ mod tests {
             brief
         );
         assert!(
-            brief.contains("ladder tops at P9"),
+            brief.contains("ladder tops at P10 (company)"),
             "{}",
             brief
         );

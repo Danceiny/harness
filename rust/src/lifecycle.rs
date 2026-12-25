@@ -227,6 +227,7 @@ pub fn retro(task: &Task) -> Result<String> {
     if better.is_empty() {
         open.push(format!("What will be done differently: `harness task improve \"<what>\" --in 14d -t {}`", task.id));
     }
+    page.section("What was bet on it", crate::bets::of_task(&task.id).iter().map(crate::bets::Bet::outcome).collect());
     page.section("After release", looks);
     page.section("Repairs since", broke);
     page.section("Left for later", left(task, &others, DEBT));

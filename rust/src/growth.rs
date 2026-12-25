@@ -12,6 +12,7 @@ use crate::claims;
 use crate::evidence;
 use crate::fundamentals::{self, DEBT, IMPROVE, WATCH};
 use crate::handoff;
+use crate::bets;
 use crate::lifecycle;
 use crate::memory;
 use crate::position;
@@ -25,12 +26,22 @@ fn mine(days: i64) -> Result<(Vec<Task>, Vec<Task>)> {
         bail!("--days is one or more");
     }
     let me = tasks::me()?;
-    let since = chrono::TimeDelta::try_days(days).and_then(|back| util::now().checked_sub_signed(back)).unwrap_or(Moment::MIN_UTC);
+    let since = since(days);
     let all = tasks::all_tasks()?;
     let recent = |task: &&Task| closed(task).is_some_and(|at| at >= since);
     let mut mine: Vec<Task> = all.iter().filter(|task| task.owner == me).filter(recent).cloned().collect();
     mine.sort_by(|a, b| a.closed.cmp(&b.closed));
     Ok((mine, all))
+}
+
+/// The bets settled in the last `days`, the misses among them.
+fn back(days: i64) -> Vec<bets::Bet> {
+    let since = since(days);
+    bets::all().into_iter().filter(|bet| !bet.came.is_empty() && util::parse_iso(&bet.settled).is_ok_and(|at| at >= since)).collect()
+}
+
+fn since(days: i64) -> Moment {
+    chrono::TimeDelta::try_days(days).and_then(|back| util::now().checked_sub_signed(back)).unwrap_or(Moment::MIN_UTC)
 }
 
 fn closed(task: &Task) -> Option<Moment> {
@@ -151,13 +162,17 @@ pub fn draft(days: i64) -> Result<String> {
         format!("# What the record shows, last {days} days"),
         "For you alone. Each line ends with where it is recorded; what is not recorded is left blank.".to_string(),
     ];
+    let bets: Vec<String> = back(days).iter().map(|bet| format!("- {}", bet.outcome())).collect();
+    let calls = if bets.is_empty() { Vec::new() } else { [vec!["\n## Calls you went back to".to_string()], bets].concat() };
     if done.is_empty() {
+        lines.extend(calls);
         lines.push("\nNo finished work in this time.".to_string());
         return Ok(lines.join("\n"));
     }
     for task in &told {
         lines.extend(piece(task, &all));
     }
+    lines.extend(calls);
     if !rest.is_empty() {
         lines.push(format!("\n## Everyday work\n- {} other finished task(s), with nothing recorded but that they were done [`harness task list --all`]", rest.len()));
     }
@@ -183,7 +198,7 @@ fn work(task: &Task) -> bool {
     task.state == "done" && lifecycle::is_work(task)
 }
 
-const EXPERIENCES: [Experience; 15] = [
+const EXPERIENCES: [Experience; 17] = [
     Experience {
         layer: "task",
         what: "Finished with proof that each acceptance item holds",
@@ -214,8 +229,20 @@ const EXPERIENCES: [Experience; 15] = [
     Experience {
         layer: "platform",
         what: "Went back to see whether a bet paid off",
-        how: "`harness task watch` on work of P9, then close it",
-        shows: |task, all| task.layer == "platform" && work(task) && left(task, all, WATCH).any(|watch| watch.state == "done"),
+        how: "`harness bet` on work of P9 or above, then settle it; or `harness task watch`, then close it",
+        shows: |task, all| layer_rank(&task.layer) >= layer_rank("platform") && work(task) && (left(task, all, WATCH).any(|watch| watch.state == "done") || bets::of_task(&task.id).iter().any(|bet| !bet.came.is_empty())),
+    },
+    Experience {
+        layer: "company",
+        what: "Wrote down what should be seen a year ahead or more, before it was known",
+        how: "`harness bet add … --in 365d` on work of P10",
+        shows: |task, _| task.layer == "company" && work(task) && bets::of_task(&task.id).iter().any(bets::Bet::looks_a_year_ahead),
+    },
+    Experience {
+        layer: "company",
+        what: "Said that a direction was wrong",
+        how: "`harness bet settle --missed` on a bet of work of P10; `--days` reaches back to that work",
+        shows: |task, _| task.layer == "company" && bets::of_task(&task.id).iter().any(|bet| bet.came == bets::MISSED),
     },
 ];
 
@@ -253,6 +280,9 @@ pub fn gaps(days: i64, wanted: &str) -> Result<String> {
     if !missing.is_empty() {
         lines.push("\n## Not on record: not done, or done and not written down".to_string());
         lines.extend(missing);
+    }
+    if layer == "company" {
+        lines.push("\nMost of P10 is on no record here: whether a company did better for a direction shows years later, and outside its tasks.".to_string());
     }
     lines.push("\nWhat a record cannot show: whether the direction was right, how you worked with people, what you talked somebody out of.".to_string());
     Ok(lines.join("\n"))
@@ -380,6 +410,35 @@ mod tests {
         assert!(missing.contains("Showed a defect failing") && missing.contains("Brought several teams"), "a waived item shows nothing\n{page}");
         assert!(!page.contains("P9") && !page.contains('%') && !page.contains("Their platform"), "{page}");
         assert!(draft(1).unwrap().contains("No finished work") && draft(0).is_err());
+    }
+
+    /// P10 is above P9: what shows P9 shows on its work too, and the page says how little of P10 a record can hold.
+    #[test]
+    fn at_the_top_of_the_ladder_the_record_shows_little_and_says_so() {
+        let mut home = Home::new("growth-top-");
+        let repo = home.dir.path().join("repo");
+        crate::testutil::repository(&repo);
+        home.set_more("HARNESS_NOW", "2026-01-10T09:00:00Z");
+        let mut task = tasks::create(&repo, Some(&repo), "Leave our own cloud", "", "", None, true, &["it holds"], &[], &[], Some(false)).unwrap();
+        task.layer = "company".into();
+        tasks::save(&mut task).unwrap();
+        let project = crate::paths::Project::new(&repo);
+        let new = bets::New { choice: "rent", over: "own data centres", expect: "half the cost", when: "365d", from: "" };
+        let bet = bets::add(&project, Some(&task), &new, true).unwrap();
+        tasks::close(&repo, &mut tasks::load(&task.id).unwrap(), "decided", &[]).unwrap();
+
+        std::fs::write(crate::paths::engineer_config_in(&crate::paths::home()), format!("[engineer]\nid = \"{}\"\n[engineer.grade]\nlayer = \"P9\"\n", task.owner)).unwrap();
+        crate::config::reload_engineer().unwrap();
+        let page = gaps(180, "").unwrap();
+        let (shown, missing) = page.split_once("## Not on record").unwrap();
+        assert!(page.starts_with("# The record held against P10") && page.contains("Most of P10 is on no record here"), "above P9 comes P10\n{page}");
+        assert!(shown.contains("## On record, P10\n- Wrote down what should be seen a year ahead") && missing.contains("Said that a direction was wrong (P10)"), "{page}");
+
+        bets::settle(&bet.id, bets::MISSED, "twice the cost", true).unwrap();
+        let page = gaps(180, "P10").unwrap();
+        let shown = page.split("## Not on record").next().unwrap();
+        assert!(shown.contains("Said that a direction was wrong") && shown.contains("Went back to see whether a bet paid off"), "{page}");
+        assert!(!gaps(180, "P9").unwrap().contains("P10"), "a layer is held against itself and what is below");
     }
 
     #[test]

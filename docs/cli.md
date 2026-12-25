@@ -64,7 +64,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
@@ -121,6 +121,11 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
 | `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
 | `harness review` | Somebody else's change on one page: `harness review <branch>`, `<base>..<tip>`, or `-t <task>`. Shows what weighs more, tests changed or lost, what the author says, what is not known, and the questions that follow. Runs and checks out nothing → [reading a change](fundamentals.md#reading-somebody-elses-change) |
+| `harness judge` | The questions before the start, seen from the task's layer or `--layer`: `worth`, `budget`, `who`. Name one of these, or `option`, `test`, `turn`, for that fork alone; `--scene` names the situation when the title did not find it. Each with the facts on record → [judgement](fundamentals.md#judgement) |
+| `harness judge take` | Keep the answer at a fork beside the task, with the fact it rests on (`--why`). An agent's is a proposal; the human's (`--from M-n`, or their own terminal) stands. On `budget`, `--stop-at` says when to think again |
+| `harness bet add` | Write down a choice, what lost (`--over`), what will be seen (`--expect`) and when to look (`--in`) → [judgement](fundamentals.md#judgement) |
+| `harness bet list` | Bets to look at now, those still ahead, and what came back |
+| `harness bet settle` | Say what came of one: `--held`, `--missed` or `--unclear`, with what was seen (`--saw`) |
 | `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
 | `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
 | `harness hypothesis refute` | Refute it, `--by` a run or a record |
@@ -228,7 +233,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness estimate` | For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date; `--days`, default 90 → [engineering basics](fundamentals.md#dates-that-hold) |
 | `harness takeover` | Take on a system, a directory or a file: how it runs, where to read, what is on record, whom to ask, and what could not be found; `--days` sets how far back changes are counted (default 365) → [engineering basics](fundamentals.md#taking-on-a-system) |
 | `harness record` | The engineer's closure record, read-only: per project, the current period against the previous equal-length one (`--period`, default `7d`) — closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and decisions, kept-check hits, authorization usage; not comparable under 3 closed tasks; per model across a model change; `--project`, `--json` → [closure record](record.md) |
-| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
+| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform\|company>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
 | `harness economics round` | Start a capped round (`--id` with `--tokens`, `--cost`, optional `--pricing`), or `--uncapped` for replay-only; show one round; `--effective <run:candidate\|mainline:run>` marks a delivery that counted; `--list`; `--json` |
 | `harness economics reserve` | Hold a token and cost upper bound against a round's cap and the session's 50/10/40 share before dispatching a model call. Exit 2 and `REFUSED (reason)` when over budget, unpriced, already held, usage unknown, or replay-only; `--no-write` checks without writing |

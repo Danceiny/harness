@@ -44,6 +44,23 @@ All notable changes to this project are recorded here. The format follows
 
 - **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
 
+### Added
+
+- **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
+  right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
+  outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
+  outcome back. No score, and nobody has to bet. `harness playbook judgement` starts with whether to do it at all
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The everyday forks of the work have a question, asked from your layer.** `harness judge` asks whether it is worth it,
+  what it may cost and who decides; on the way it asks which option, how to test it, and whether to go on. Under each
+  question stand the few facts on record, with their source. `harness judge take` keeps the answer beside the task: an
+  agent's is a proposal, the human's stands, and where they differ the next work like it is told. `--stop-at` on a budget
+  makes the session brief say, once, that it is time to think again. The page lists the situations it knows; `--scene`
+  picks one when the title did not find it. No score, and nothing waits for an answer
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The ladder goes up to P10, `company` (`4-1`):** a company's direction in technology, over years. Whatever P9 owes, P10
+  owes too, `harness growth --gaps` holds a P9's record against it, and the `cio` position now owns up to it. Records and
+  `[org.ladder]` tables without the new layer work as before (→ [layers](docs/org-layers.md)).
 - **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
   and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
   Putting it off needs `--why`, from the second time the human's word. It closes when a commit took its marker out, no

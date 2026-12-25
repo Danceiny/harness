@@ -115,6 +115,9 @@ python3 experiments/rsi-002/sanitize_report.py /tmp/rsi-002-run/report.json expe
 
 ## 2026-12-25 复核 · 在为第 2 轮预留预算之前（issue #90 / RSI-015）
 
+> 这一节说的是**本实验（issue #20）**下一笔钱。路线图 #14 给 #90 点名的是 **#22 / RSI-005** 的三轮循环，
+> 那笔钱另有一份决定：[`experiments/rsi-015/cases/rsi-005-three-rounds/README.md`](../rsi-015/cases/rsi-005-three-rounds/README.md)。
+
 **先别按上面“下一条假设”里的参数预留 7.5–12.5 USD。** 上面那条假设（每臂 3–5 次、预算 2.50 USD、
 超时 600 s）被原样送进 RSI-015 的时机策略，在预留预算之前裁了一次；**本节不改写上面的任何结论或数字**，
 冻结结果 `results/report.json` 一字未动（`plan_sha256 c320a2b195077cce`，sha256

@@ -5,7 +5,8 @@
 #   sh experiments/rsi-015/replay.sh                      # regenerate the shipped results/
 #   RSI015_OUT=<dir> sh experiments/rsi-015/replay.sh      # write there and compare with results/
 #
-# It also replays the real pending case in `cases/` (issue #22's next spend) through the policy.
+# It also replays every real pending case in `cases/` through the policy (#22/RSI-005's three
+# rounds, the spend roadmap #14 names, and #20/RSI-002's round 2).
 #
 # With RSI015_OUT set the tracked `results/` is only read: the demo writes into that directory and
 # the replay fails if what it produced differs from the shipped results. That is how
@@ -34,16 +35,21 @@ python3 "$HERE/policy.py" check-mapping --mapping "$HERE/samples/mapping.json" >
 mkdir -p "$OUT"
 python3 "$HERE/demo.py" --binary "$BIN" --out "$OUT" --samples "$HERE/samples" >/dev/null
 
-# The real pending case (issue #22's next spend) through the policy as it stands. Prints its own
-# `ok - ` lines and a `rsi015-case-ok ` line; reserves nothing and spends nothing.
+# Every real pending case through the policy as it stands: #22/RSI-005's three rounds (the spend
+# roadmap #14 names) and #20/RSI-002's round 2. Each prints its own `ok - ` lines and a
+# `rsi015-case-ok ` line; nothing is reserved and nothing is spent.
 CASE_OUT="$(mktemp "${TMPDIR:-/tmp}/rsi015-case.XXXXXX")"
-python3 "$HERE/case.py" --binary "$BIN" --case "$HERE/cases/rsi-002-round-2" \
-  --out "$OUT/cases/rsi-002-round-2" | tee "$CASE_OUT"
-if ! grep -q '^rsi015-case-ok case=rsi-002-round-2 timing=pilot policy=authorization_required reserved=0$' "$CASE_OUT"; then
-  rm -f "$CASE_OUT"
-  echo "rsi015-replay-failed reason=case" >&2
-  exit 1
-fi
+python3 "$HERE/case.py" --binary "$BIN" --all --out "$OUT/cases" | tee "$CASE_OUT"
+CASES=0
+for case_id in rsi-005-three-rounds rsi-002-round-2; do
+  if grep -q "^rsi015-case-ok case=$case_id timing=pilot policy=authorization_required reserved=0$" "$CASE_OUT"; then
+    CASES=$((CASES + 1))
+  else
+    rm -f "$CASE_OUT"
+    echo "rsi015-replay-failed reason=case:$case_id" >&2
+    exit 1
+  fi
+done
 rm -f "$CASE_OUT"
 
 if [ "$OUT" != "$RESULTS" ]; then
@@ -103,4 +109,4 @@ print("ok - effective_deliveries=%s (measured from the ledger; no candidate reve
 PY
 
 TESTS_COUNT="$(printf '%s' "$TESTS_LINE" | sed -E 's/.*rsi015 tests: ([0-9]+)\/([0-9]+) passed/\1\/\2/')"
-echo "rsi015-replay-ok tests=$TESTS_COUNT schedulings=4 cases=1 all_ok=true"
+echo "rsi015-replay-ok tests=$TESTS_COUNT schedulings=4 cases=$CASES all_ok=true"

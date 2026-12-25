@@ -3,7 +3,7 @@
   "case_id": "rsi-002-round-2",
   "kind": "real",
   "at": "2026-12-25T00:00:00Z",
-  "issue": "#90 (the scheduling), #22 (the budget this decision comes before), #20 (the experiment being re-run)",
+  "issue": "#90 (the scheduling), #20 / RSI-002 (the comparison being re-run); roadmap #14's box for #90 names #22, which is a different experiment — see the case README",
   "live_queue": {
     "ranked": [],
     "exploration": [],

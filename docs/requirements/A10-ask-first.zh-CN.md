@@ -7,7 +7,7 @@
 | 状态 | **已建成** |
 | 版本 | 0.3 |
 | 跟踪 | [#155](https://github.com/Danceiny/harness/issues/155)、[#156](https://github.com/Danceiny/harness/issues/156)、[#270](https://github.com/Danceiny/harness/issues/270) |
-| 核对基准 | `8cbf746`，2026-12-25 |
+| 核对基准 | `0c32b29`，2026-12-26 |
 
 **任务需要别人做的事都有记录；还没问过任何人，就不能以“阻塞”为由放下任务。** 阻塞要指明承载它的那条已发请示，
 发一条不相干的请示不再能换来放行。请示过了期限要有一个动作——跟进、约新期限、答复或撤回——每个期限只提醒一次。
@@ -112,7 +112,7 @@
 
 ### 已经跑过什么
 
-2026-12-25 在 macOS 上，基于 `8cbf746`：`cargo test --lib` 全部单元测试通过，包括新增的
+2026-12-26 在 macOS 上，基于 `0c32b29`：`cargo test --lib` 全部 1708 个单元测试通过，包括新增的
 `a_block_names_its_ask_and_an_unrelated_sent_ask_does_not_release_it`、
 `an_overdue_ask_is_reminded_once_per_date_and_followup_or_reschedule_moves_it`、
 `a_blocked_task_is_released_only_by_the_ask_it_names`、
@@ -123,7 +123,7 @@
 `task_block_names_a_sent_ask_and_refuses_a_draft_unknown_or_answered_one`，
 黄金语料、文档测试和 `make verify` 也都通过；证据编号见拉取请求。在临时主目录里用真实二进制和固定时钟跑过上面的用例：
 借椅子的请示没有换来放行，指明已发的路由请示才放行；过期请示被拦一次、给出动作、之后安静；改期后的请示在新期限前不出声；
-两条草稿在不写编号的 `ask send` 里一起发出；没有请示也没有阻塞的任务照常通过。
+两条草稿在不写编号的 `ask send` 里一起发出；没有请示也没有阻塞的任务照常通过。所有引导 Agent 去阻塞的提示，现在都要求先发请示再用 `--ask <id>` 指明它。
 
 [ATT-01](../../experiments/att-01/README.md) 用 20 条合成事件回放了一个待人决定的队列。它不联系任何人，也不属于产品。
 

@@ -7,7 +7,7 @@
 | Status | **built** |
 | Release | 0.3 |
 | Tracked by | [#155](https://github.com/Danceiny/harness/issues/155), [#156](https://github.com/Danceiny/harness/issues/156), [#270](https://github.com/Danceiny/harness/issues/270) |
-| Read against | `8cbf746`, 2026-12-25 |
+| Read against | `0c32b29`, 2026-12-26 |
 
 **What a task needs from other people is a record, and a task cannot be put down as blocked while nobody has been
 asked.** A block names the sent ask that carries it, so an unrelated sent ask no longer releases the stop. An ask
@@ -129,7 +129,7 @@ Both open items are outside [#270](https://github.com/Danceiny/harness/issues/27
 
 ### What was run
 
-On 2026-12-25, at `8cbf746` on macOS: `cargo test --lib` (all unit tests, among them the new
+On 2026-12-26, at `0c32b29` on macOS: `cargo test --lib` (all 1708 unit tests, among them the new
 `a_block_names_its_ask_and_an_unrelated_sent_ask_does_not_release_it`,
 `an_overdue_ask_is_reminded_once_per_date_and_followup_or_reschedule_moves_it`,
 `a_blocked_task_is_released_only_by_the_ask_it_names`,
@@ -138,10 +138,11 @@ On 2026-12-25, at `8cbf746` on macOS: `cargo test --lib` (all unit tests, among 
 `ask_send_with_no_id_sends_every_draft_of_the_task`,
 `ask_followup_and_reschedule_record_the_act_and_move_the_date`,
 `task_block_names_a_sent_ask_and_refuses_a_draft_unknown_or_answered_one`), the golden corpus, the docs tests and
-`make verify` passed; the evidence id is in the pull request. With the real binary in a scratch home and a fixed
+`make verify` passed; the evidence ids are in the pull request. With the real binary in a scratch home and a fixed
 clock, the cases above were run: the chair ask did not release the stop, the named sent ask did, an overdue ask was
 refused once with the acts and then silent, a rescheduled ask was silent until its new date, two drafts went out on
-`ask send` with no id, and a task with no ask and no block passed untouched.
+`ask send` with no id, and a task with no ask and no block passed untouched. Every hint that sends the agent to
+block now names `--ask <id>` after asking and sending.
 
 [ATT-01](../../experiments/att-01/README.md) replayed 20 synthetic events through its queue for human decisions. It
 contacts nobody and is not part of the product.

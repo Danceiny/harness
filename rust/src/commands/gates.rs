@@ -1642,6 +1642,24 @@ fn say_not_kept(meta: &evidence::Evidence) {
     }
 }
 
+fn say_evidence_row(project: Option<&str>, entry: &Value) {
+    let prefix = project.map(|name| format!("{name} — ")).unwrap_or_default();
+    say(&format!(
+        "{prefix}{} — {} ({}) {} exit={} {}s @{}",
+        text_of(entry, "label"),
+        text_of(entry, "command"),
+        text_of(entry, "id"),
+        text_of(entry, "at"),
+        py_number(&field_or_zero(entry, "exit_code")),
+        py_number(&field_or_zero(entry, "duration_s")),
+        if text_of(entry, "head").is_empty() {
+            "-".to_string()
+        } else {
+            text_of(entry, "head")
+        }
+    ));
+}
+
 /// Show a record whose `meta.json` cannot be read, or whose directory is gone, when the chain says
 /// it was sealed: altered, with the files that differ or the line that is missing.
 fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[String], as_json: bool) -> Result<i32> {
@@ -1670,45 +1688,132 @@ fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[
 }
 
 pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
-    let project = project()?;
     let limit = match args.number("limit") {
         Some(limit) if limit > 0.0 => limit as usize,
         _ => 20,
     };
-    let listed = evidence::entries(&project, limit, args.given("task").unwrap_or_default());
+    let task = args.given("task").unwrap_or_default();
+    if args.flag("all") {
+        // Every project this engineer has evidence for, across the engineer home.
+        let mut stores: Vec<String> = evidence::store_dirs();
+        stores.sort();
+        let mut rows: Vec<Value> = Vec::new();
+        for project_id in &stores {
+            for mut row in evidence::entries_by_id(project_id, 0, task) {
+                if let Some(object) = row.as_object_mut() {
+                    object.insert("project".to_string(), Value::String(project_id.clone()));
+                }
+                rows.push(row);
+            }
+        }
+        rows.sort_by(|a, b| text_of(a, "at").cmp(&text_of(b, "at")));
+        if limit > 0 && rows.len() > limit {
+            rows.drain(..rows.len() - limit);
+        }
+        if args.flag("json") {
+            return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(rows))]);
+        }
+        if rows.is_empty() {
+            say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
+        }
+        for entry in &rows {
+            say_evidence_row(Some(&text_of(entry, "project")), entry);
+        }
+        return Ok(EXIT_OK);
+    }
+    let resolved = crate::projects::resolution();
+    let Some(project_id) = resolved
+        .project
+        .as_ref()
+        .map(|_| resolved.project_id.clone())
+        .filter(|id| !id.is_empty())
+    else {
+        // No repository in the working directory and no usable current project: say so, list what
+        // there is, and exit 0 with an empty listing.
+        let hint = crate::projects::no_project_hint();
+        if args.flag("json") {
+            return say_json(
+                snapshot::EVIDENCE_LIST,
+                vec![
+                    ("evidence", Value::Array(Vec::new())),
+                    ("project", Value::Null),
+                    ("note", Value::String(hint)),
+                ],
+            );
+        }
+        for line in hint.lines() {
+            say(line);
+        }
+        return Ok(EXIT_OK);
+    };
+    let listed = evidence::entries_by_id(&project_id, limit, task);
     if args.flag("json") {
-        return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(listed))]);
+        return say_json(
+            snapshot::EVIDENCE_LIST,
+            vec![
+                ("evidence", Value::Array(listed)),
+                ("project", Value::String(project_id.clone())),
+            ],
+        );
+    }
+    // The project is named only when it was selected rather than found from the working directory,
+    // so a `-C`/`HARNESS_PROJECT` run prints exactly what it always printed.
+    if matches!(
+        resolved.source,
+        crate::projects::Source::Chosen | crate::projects::Source::Current
+    ) {
+        say(&format!(
+            "Project: {} ({})",
+            project_id,
+            if resolved.source == crate::projects::Source::Chosen {
+                "selected with --project"
+            } else {
+                "current project"
+            }
+        ));
     }
     if listed.is_empty() {
         say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
     }
     for entry in &listed {
-        say(&format!(
-            "{} — {} ({}) {} exit={} {}s @{}",
-            text_of(entry, "label"),
-            text_of(entry, "command"),
-            text_of(entry, "id"),
-            text_of(entry, "at"),
-            py_number(&field_or_zero(entry, "exit_code")),
-            py_number(&field_or_zero(entry, "duration_s")),
-            if text_of(entry, "head").is_empty() {
-                "-".to_string()
-            } else {
-                text_of(entry, "head")
-            }
-        ));
+        say_evidence_row(None, entry);
     }
     Ok(EXIT_OK)
 }
 
 pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
-    let project = project()?;
+    let resolved = crate::projects::resolution();
     let id = args.first("");
-    let found = match evidence::load_anywhere(&project, &id) {
+    // Which store the id is read from: the checkout in hand, the project named by id (`--project`,
+    // the registry's current project), or every project this engineer has when there is none.
+    // `store_id` is that project's id, so a record the chain sealed but cannot be read is still
+    // reported as altered below; it is empty only when no project applies at all.
+    let (loaded, store_id) = match resolved.project.as_ref() {
+        Some(project)
+            if resolved.source == crate::projects::Source::CwdRepo
+                || resolved.source == crate::projects::Source::Env =>
+        {
+            (evidence::load_anywhere(project, &id), project.id())
+        }
+        Some(_) => (
+            evidence::load_anywhere_by_id(&resolved.project_id, &id),
+            resolved.project_id.clone(),
+        ),
+        None => {
+            let prefer = crate::commands::read_project()
+                .map(|(_, id)| id)
+                .unwrap_or_default();
+            (evidence::load_somewhere(&id, &prefer), prefer)
+        }
+    };
+    let found = match loaded {
         Ok(found) => found,
         Err(error) => {
             // An unreadable or missing record that the chain sealed is altered, not unknown.
-            if let Some((directory, engineer)) = evidence::locate_anywhere(&project, &id) {
+            if store_id.is_empty() {
+                return Err(error);
+            }
+            if let Some((directory, engineer)) = evidence::locate_anywhere_by_id(&store_id, &id) {
                 let mut wrong = Vec::new();
                 if let crate::seal::Standing::Altered(more) = seal::standing_at(&directory) {
                     wrong.extend(more);
@@ -1724,8 +1829,8 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 }
                 return say_unreadable(&directory, engineer.as_deref(), &id, &wrong, args.flag("json"));
             }
-            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&project.id()), &id) {
-                return say_unreadable(&paths::evidence_dir(&project.id()).join(&id), None, &id, &[why], args.flag("json"));
+            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&store_id), &id) {
+                return say_unreadable(&paths::evidence_dir(&store_id).join(&id), None, &id, &[why], args.flag("json"));
             }
             return Err(error);
         }

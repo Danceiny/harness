@@ -260,6 +260,13 @@ All notable changes to this project are recorded here. The format follows
 
 - **Codex now gets the session brief.** Codex takes hook output that begins with `[` for JSON and drops it without a word,
   and every brief and message line of harness begins with `[harness]`. It never reached the model (#196).
+- **A change on another machine is rehearsed, and a broken connection is no result (#197).** A question about a command over `ssh`
+  now names the host, shows a recorded rehearsal (or says why there is none) and the way back, before the human is asked.
+  Looking asks nothing. When the connection breaks, the result is unknown, and the change does not run again until the host was
+  looked at (→ [on another machine](docs/authorization.md#on-another-machine)).
+- **The stop gate no longer refuses for ever in dsh (#197).** dsh sends a refusal back as a prompt, which started the count
+  again. Both gates fired in a dsh `0.3.0-rc.5` session with a scripted model; the level stays `contract`
+  (→ [dsh](docs/integrations.md#dsh--contract)).
 
 ## [0.2.10] - 2026-12-25
 

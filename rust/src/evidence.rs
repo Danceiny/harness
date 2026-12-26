@@ -145,6 +145,9 @@ pub struct Evidence {
     /// Set on the returned record only: the directory holding `output.log`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Set on the returned record only: what is unknown when a change on another machine lost its connection.
+    #[serde(skip)]
+    pub unknown: Option<String>,
     /// Set on the returned record only: the last lines of the output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tail: Option<String>,
@@ -322,6 +325,7 @@ impl Default for Evidence {
             sealed: false,
             log_omitted: None,
             path: None,
+            unknown: None,
             tail: None,
         }
     }
@@ -514,6 +518,7 @@ pub fn run_recorded_testbed(
         sealed: true,
         log_omitted: None,
         path: None,
+        unknown: None,
         tail: None,
     };
     for artifact in artifacts {
@@ -564,6 +569,9 @@ pub fn run_recorded_testbed(
             TAIL_LINES_FAIL
         },
     ));
+    let output = meta.tail.clone().unwrap_or_default();
+    // The record stands whatever becomes of this note.
+    meta.unknown = crate::far::ended(Some(project), &meta.command, &meta.cwd, exit_code, timed_out, &output).unwrap_or(None);
     Ok(meta)
 }
 
@@ -948,6 +956,8 @@ pub fn tail(log_path: &Path, lines: usize) -> String {
 pub fn receipt(meta: &Evidence) -> String {
     let verdict = if meta.exit_code == 0 {
         "PASS".to_string()
+    } else if crate::far::unknown(meta).is_some() {
+        format!("RESULT UNKNOWN({})", meta.exit_code)
     } else if meta.timed_out {
         "TIMEOUT".to_string()
     } else {

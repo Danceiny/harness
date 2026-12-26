@@ -78,6 +78,7 @@
 | 判断环境 | [environments.rs](../../rust/src/environments.rs) | `is_production`、`cluster_change`、`cluster_access`、`production_script` |
 | 策略、红线、闸门 | [auth.rs](../../rust/src/auth.rs) | `load_policy`、`hold_the_red_lines`、`read_reclassified`、`gate`、`failsafe` |
 | 封网期 | [freeze.rs](../../rust/src/freeze.rs) | `Window`、`windows`、`active` |
+| 另一台机器上的改动 | [far.rs](../../rust/src/far.rs) | `changes`、`rehearsal`、`ended`、`held` |
 | Agent 不能碰的东西 | [auth.rs](../../rust/src/auth.rs) | `tamper_reason`、`AUTHORITY_FILES` |
 
 ### 剩余工作
@@ -125,9 +126,13 @@
 `contract::tests`（3 个）和 `tests/freeze.rs`（3 个，真实二进制）通过。固定时钟测试覆盖 `+08:00` 下的开始和结束那一秒、
 `-05:00` 下的同一时刻、带理由且只生效一次的紧急放行、`deny`，以及删除窗口按削弱契约向人提问。
 
+另一台机器（#197）方面，2026-12-26 在 Linux 上：[far.rs](../../rust/tests/far.rs) 通过（6 个，真实二进制，`ssh` 用替身）。
+[remote-drill.sh](../../tests/remote-drill.sh) 在一次性容器里的真实 sshd 上通过：一次发布经过预演、批准并执行；一次发布失败后回滚；
+一次中途断开连接，核对主机之前不能重跑。运行记录都留在本机。
+
 ### 说明不了什么
 
-这些清单是挑出来的，不是抽样，得不出真实工作中的漏拦率。这次的 hook 由手工调用，不是真实的 Agent 工具触发的。
+这些清单是挑出来的，不是抽样，得不出真实工作中的漏拦率。这次的 hook 由手工调用，不是真实的 Agent 工具触发的。还没有人用它改过真实的生产主机。
 
 ## 待决问题
 

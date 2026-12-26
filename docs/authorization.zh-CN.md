@@ -207,6 +207,24 @@ reason = "a branch only I use"
 
 旧版本留下的、覆盖红线的长期授权会保留，但不再生效；`harness doctor` 会点名并给出删除命令。你自己的场景和规则、仓库的规则也可以设成红线：`level = "red"`。仓库只能把问题升为红线，不能降低。
 
+### 在另一台机器上
+
+通过 `ssh` 执行、且需要询问的命令，不管是不是红线，都要先写计划。这不会增加询问：只是查看主机不会问，哪些命令要问仍由同一套[绊线](#绊线)决定。
+
+```sh
+harness prove -- ssh prod-1 'docker compose --dry-run up -d'      # the rehearsal, recorded
+harness auth plan R-20260301-a1b2c3 --impact "The API restarts; two seconds of errors" \
+  --rollback "docker compose up -d with the previous tag" --rehearsal E-20260301-9f8e7d
+```
+
+- **你会看到**目标主机，以及预演的命令、退出码和输出，都从运行记录里读出。在别的主机上跑的，或者跑的就是这次改动本身，不算预演。
+  没法预演的要明说：`--no-rehearsal "<原因>"`。
+- **你要用文字答复**，不能在 Agent 工具里点一下了事。连续三次同意仍会变成长期授权，授权覆盖的操作不再写计划。
+- **连接中断后，结果未知。** `ssh` 以 255 退出，或命令在本机这边被切断时，harness 会告诉 Agent，运行记录写明 `RESULT UNKNOWN`。
+  在有只读命令成功连上那台主机之前，同一条命令，以及那台主机上其他需要询问的改动，都不会再执行。再次请求时，你会看到它可能已经执行过。
+
+这里只管 `ssh`。用专门客户端访问的集群或云账号，适用该客户端的规则。harness 判断不了核对时看的是不是该看的地方。
+
 ### 封网期
 
 发布、大促或客户停机窗口，不是自动放行的好时候。项目在 `.harness/project.toml` 里声明**封网窗口**：

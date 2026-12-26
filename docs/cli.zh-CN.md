@@ -159,7 +159,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness auth check` | 任何人 | 这个操作需要批准吗？不改变任何东西。单个参数会被当作整条命令行（`'cd pkg && npm publish'`）；多个参数是同一命令的多个词 |
 | `harness auth request` | Agent | 在绊线抓不到的不可撤销操作前请示 |
 | `harness auth wait` | Agent | 阻塞直到请求被答复；Agent 最多等到[时间模式](concepts.zh-CN.md#时钟)允许的时长 |
-| `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人 |
+| `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人。[在另一台机器上](authorization.zh-CN.md#在另一台机器上)的改动还要 `--rehearsal <运行编号>`，或用 `--no-rehearsal` 写明原因 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
 | `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |

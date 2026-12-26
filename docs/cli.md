@@ -163,7 +163,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth check` | anyone | Would this action need approval? Changes nothing. One argument is read as a command line (`'cd pkg && npm publish'`); several are the words of one command |
 | `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
 | `harness auth wait` | agent | Block until a request is answered; an agent waits no longer than its [time mode](concepts.md#the-clock) allows |
-| `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked |
+| `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked. A change [on another machine](authorization.md#on-another-machine) also takes `--rehearsal <run>`, or `--no-rehearsal` and why |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |

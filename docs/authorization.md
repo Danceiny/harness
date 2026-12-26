@@ -276,6 +276,28 @@ A standing grant from an earlier version that covers a red line is kept and no l
 doctor` names it with the command that removes it. Your own scenarios and rules, and a repository's rules, can
 be red too: `level = "red"`. A repository can raise a question to a red line, never lower one.
 
+### On another machine
+
+A question about a command that runs over `ssh` needs a plan too, red line or not. It adds no question of its own: looking at
+a host asks nothing, and which commands ask is decided by the same [tripwires](#tripwires).
+
+```sh
+harness prove -- ssh prod-1 'docker compose --dry-run up -d'      # the rehearsal, recorded
+harness auth plan R-20260301-a1b2c3 --impact "The API restarts; two seconds of errors" \
+  --rollback "docker compose up -d with the previous tag" --rehearsal E-20260301-9f8e7d
+```
+
+- **You see** the host and the rehearsal's command, exit code and output, read from the record. A run on another host, or of the
+  change itself, is not taken as a rehearsal. What cannot be rehearsed says so: `--no-rehearsal "<why>"`.
+- **You answer in words**, not with one click in the agent tool. Three yeses in a row still make a standing grant, and what a
+  grant covers runs without a plan.
+- **A broken connection leaves the result unknown.** When `ssh` ends with 255, or the command is cut off on this side, the agent
+  is told so and the record reads `RESULT UNKNOWN`. The same command, and any other change there that asks, does not run
+  again until a command that only reads has reached that host. If it is asked for again, you see that it may have run before.
+
+This covers `ssh`. A cluster or a cloud account reached by its own client has the rules of that client. harness cannot tell
+whether the look that settled an unknown result was the right one.
+
 ### Change freezes
 
 A release, a big sale or a customer outage is a bad time for an automatic yes. A project declares a **freeze window** in `.harness/project.toml`:

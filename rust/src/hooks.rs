@@ -1305,6 +1305,9 @@ fn prompt(run: &mut Run) -> Result<()> {
     if !raw_text.trim().is_empty() && text.is_empty() {
         return Ok(());
     }
+    // dsh sends the refusal of a stop back as a prompt. It is the same stretch of work: counted as a new one, the
+    // stop gate would refuse for ever.
+    let refused = text.starts_with(&format!("{MARK} {STOP_REFUSED}"));
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
@@ -1366,13 +1369,15 @@ fn prompt(run: &mut Run) -> Result<()> {
     if let Ok(moved) = crate::order::moved(task.as_ref().map_or("", |task| task.id.as_str())) {
         notes.extend(moved.into_iter().take(3));
     }
-    let spoke = util::iso(util::now());
-    state.turn = spoke.clone();
-    state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
-    state.stop = StopState {
-        prompted: spoke,
-        ..StopState::default()
-    };
+    if !refused {
+        let spoke = util::iso(util::now());
+        state.turn = spoke.clone();
+        state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+        state.stop = StopState {
+            prompted: spoke,
+            ..StopState::default()
+        };
+    }
     save_session(run, &mut state)?;
     let line = brief::prompt_line_for(
         run.project.as_ref().expect("the project is found"),
@@ -1614,6 +1619,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     let native = preview.action == auth::ASK
         && preview.level != auth::RED
         && preview.freeze.is_none()
+        && preview.remote.is_empty()
         && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
@@ -1649,11 +1655,32 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     refuse_until_answered(run, &decision, task.as_ref())
 }
 
-/// How an agent files the plan of a red line.
-pub fn plan_command(ident: &str) -> String {
+/// How an agent files the plan of a red line, or of a change on another machine.
+pub fn plan_command(request: &Value) -> String {
+    let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    let command = format!(
+        "harness auth plan {ident} --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")"
+    );
+    let remote = auth::remote_of(request);
+    if remote.is_empty() {
+        return command;
+    }
     format!(
-        "harness auth plan {} --impact \"<who and what changes>\" --rollback \"<the steps>\"   (or --no-rollback \"<why>\")",
-        ident
+        "{command}\n    and --rehearsal <run>: the id of `harness prove -- ssh {} '<a dry run, or a look at what it would change>'`   \
+         (or --no-rehearsal \"<why it cannot be rehearsed>\")",
+        remote.split(',').next().unwrap_or_default()
+    )
+}
+
+/// Why the human has not been asked yet.
+pub fn plan_first(request: &Value) -> String {
+    let remote = auth::remote_of(request);
+    if remote.is_empty() {
+        return "is on a red line. The human has not been asked yet: first say what it affects and how it is undone.".to_string();
+    }
+    format!(
+        "{} {remote}. The human has not been asked yet: first say what it affects, how it was rehearsed and how it is undone.",
+        if auth::red(request) { "is on a red line and changes" } else { "changes another machine:" }
     )
 }
 
@@ -1674,14 +1701,13 @@ fn refuse_until_answered(
                 decision.reason.trim_end_matches(['.', ' '])
             ),
             format!(
-                "Request {} (scenario {}, scope {}) is on a red line. The human has not been asked yet: \
-                 first say what it affects and how it is undone.",
-                ident, decision.scenario, decision.scope
+                "Request {} (scenario {}, scope {}) {}",
+                ident, decision.scenario, decision.scope, plan_first(request)
             ),
         ];
         lines.extend(decision.facts.iter().map(|fact| format!("  {}", fact)));
         lines.extend([
-            format!("  {}", plan_command(ident)),
+            format!("  {}", plan_command(request)),
             "Look before you write it: the human reads your words next to what harness read itself."
                 .to_string(),
             format!(
@@ -1878,6 +1904,9 @@ fn written_output(run: &Run, state: &SessionState) -> Result<Option<String>> {
 }
 
 fn post_tool(run: &mut Run) -> Result<()> {
+    if let Some(told) = quiet("far", || ran_far(run)).flatten() {
+        run.say(&told);
+    }
     let tool_use_id = run.text("tool_use_id");
     let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
     let outcome = outcome.flatten();
@@ -2722,6 +2751,9 @@ fn turn_ends_note() -> String {
 /// the way out on purpose: an agent that cannot close its task must end up in front of the human as
 /// "stalled", not in a loop. The tool's own ceiling is no substitute: Claude Code ends a turn after
 /// eight continuations in a row, and any tool call starts that count over.
+/// How every refusal of a stop begins.
+const STOP_REFUSED: &str = "Do not stop here.";
+
 fn refuse_stop(
     run: &mut Run,
     state: &mut SessionState,
@@ -2801,7 +2833,7 @@ fn refuse_stop(
         fields.push(("why", Value::String(why.to_string())));
     }
     journal::log("stop.block", run.project.as_ref(), fields);
-    let mut text = format!("{} Do not stop here.\n{}", MARK, reasons.join("\n\n"));
+    let mut text = format!("{MARK} {STOP_REFUSED}\n{}", reasons.join("\n\n"));
     if final_refusal {
         text += &turn_ends_note();
     }
@@ -3187,7 +3219,8 @@ fn permission_request(run: &mut Run) -> Result<()> {
         None
     };
     let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
-    let red = preview.level == auth::RED;
+    // A red line and a change on another machine are explained first and answered in words.
+    let red = preview.level == auth::RED || !preview.remote.is_empty();
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -3250,7 +3283,55 @@ fn post_tool_failure(run: &mut Run) -> Result<()> {
             ("error", Value::String(error_text)),
         ],
     );
+    if let Some(told) = quiet("far", || ran_far(run)).flatten() {
+        run.say_json(json!({"hookSpecificOutput": {
+            "hookEventName": "PostToolUseFailure",
+            "additionalContext": told,
+        }}));
+    }
     Ok(())
+}
+
+/// A command ended: whether it changed another machine and nobody knows how that went.
+fn ran_far(run: &Run) -> Result<Option<String>> {
+    let (command, _) = acted(&run.text("tool_name"), run.payload.get("tool_input"));
+    if command.is_empty() {
+        return Ok(None);
+    }
+    let (exit, cut, output) = how_it_ended(&run.payload);
+    let told = crate::far::ended(run.project.as_ref(), &command, &run.cwd, exit, cut, &output)?;
+    Ok(told.map(|told| format!("{MARK} {told}")))
+}
+
+/// Exit code, whether it was cut off, and the output of a command, as far as the agent tool says.
+fn how_it_ended(payload: &Value) -> (i32, bool, String) {
+    static EXIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let mut said = String::new();
+    for from in [&payload["error"], &payload["message"], &payload["tool_response"]] {
+        match from {
+            Value::String(text) => said.push_str(text),
+            Value::Object(_) => {
+                for key in ["stdout", "stderr", "output", "content", "error"] {
+                    if let Some(text) = from[key].as_str() {
+                        said.push_str(text);
+                        said.push('\n');
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let response = &payload["tool_response"];
+    let given = ["exit_code", "exitCode"].iter().find_map(|key| response[*key].as_i64().or(response["metadata"][*key].as_i64()));
+    let read = || {
+        EXIT.get_or_init(|| regex::Regex::new(r"(?mi)^(?:.*\b)?exit(?:ed with)? code:? (\d+)").expect("an exit code in words"))
+            .captures(&said)
+            .and_then(|found| found[1].parse().ok())
+    };
+    let cut = truthy(response.get("interrupted"))
+        || truthy(payload.get("is_interrupt"))
+        || said.lines().any(|line| line.starts_with("Command timed out"));
+    (given.or_else(read).unwrap_or(0) as i32, cut, said)
 }
 
 /// A hook failed. Whatever it still has to say (a refusal); nothing, to stay out of the way.
@@ -5777,6 +5858,8 @@ mod tests {
             "Two commits of a colleague leave main",
             "",
             "their only copy is on main",
+            "",
+            None,
             "",
         )
         .unwrap();

@@ -86,6 +86,7 @@ pipes. Every rule is then tried on each of them. Connector tools are matched by 
 | Which environment | [environments.rs](../../rust/src/environments.rs) | `is_production`, `cluster_change`, `cluster_access`, `production_script` |
 | Policy, red lines, the gate | [auth.rs](../../rust/src/auth.rs) | `load_policy`, `hold_the_red_lines`, `read_reclassified`, `gate`, `failsafe` |
 | Change freezes | [freeze.rs](../../rust/src/freeze.rs) | `Window`, `windows`, `active` |
+| A change on another machine | [far.rs](../../rust/src/far.rs) | `changes`, `rehearsal`, `ended`, `held` |
 | What an agent may not touch | [auth.rs](../../rust/src/auth.rs) | `tamper_reason`, `AUTHORITY_FILES` |
 
 ### What is left
@@ -138,10 +139,15 @@ For change freezes (#238), on 2026-12-26 on macOS: `freeze::tests` (6), the free
 second in `+08:00`, the same instants in `-05:00`, an emergency approval with a reason that is single-use, `deny`, and
 removing a window asking as a contract weakening.
 
+For another machine (#197), on 2026-12-26 on Linux: [far.rs](../../rust/tests/far.rs) passed (6, real binary, a stand-in for
+`ssh`). [remote-drill.sh](../../tests/remote-drill.sh) passed against a real sshd in a container that is thrown away: one
+release rehearsed, approved and run, one that failed and was rolled back, and one whose connection was cut half-way and was
+held until the host was looked at. The records stayed on this machine.
+
 ### What this cannot show
 
 The lists are chosen, not sampled, so they give no miss rate for real work. The hook was driven by hand here, not by
-a live agent tool.
+a live agent tool. Nobody has changed a real production host through it.
 
 ## Open questions
 

@@ -45,6 +45,20 @@ All notable changes to this project are recorded here. The format follows
   nothing inside it, `sh build.sh`, runs a script this cannot read and still stands, as does one handed real work,
   `sh -c 'make verify'`. Searching the command itself is unchanged: it is the documented contract
   (→ [signing off](docs/fundamentals.md#signing-off)).
+- **`make verify` now checks formatting, and says which files it is not checking (#432).** The gate said nothing about
+  format, and nothing in the repository recorded that the crate is formatted with rustfmt's defaults — a decision f5278adc
+  had already made and acted on, in a commit message. So `cargo fmt`, the first thing many contributors run, rewrote
+  **206 of 249 files** (5,080 hunks, 41,095 lines added) and the gate called it green: reformatting changes no behaviour, so
+  no test can see it, and with several branches open that diff conflicts with all of them and with nothing to resolve.
+  Three of the five files f5278adc hand-formatted had drifted back within eight days. The new `fmt` part is a ratchet, not
+  a sweep: `scripts/fmt-debt.txt` holds the 206 files that are not formatted yet, and the part is red for any unformatted
+  file that is *not* on that list — one just added, or one that was clean and drifted. It costs about 6 s beside parts that
+  run for minutes, needs nothing built, and refuses to report a clean tree when rustfmt is missing or its output stops
+  parsing. `rust/rustfmt.toml` records the decision where a tool reads it; it states `edition`, without which a bare
+  `rustfmt src/lib.rs` assumes 2015 and calls three files clean that the gate calls unformatted. Paying the 206 down is a
+  coordinated whole-tree change and is **not** in this one: no `rust/src/*.rs` file is touched here. Measured: no
+  `max_width` fits this tree better than the default — 100 leaves 206 files unformatted, 160 leaves 243 — so there is no
+  configuration that records the tree as it stands (→ [Formatting](CONTRIBUTING.md#formatting)).
 - **`harness review` no longer counts the upstream work a branch merged in as the task's own change (#443).** The change was read from
   the commit the task began at whenever that reached further back than the branch point, so every commit a branch took in from the default
   branch to stay current — which is what the gate asks for each time main moves — sat inside the task's diff. In a reproduction where main

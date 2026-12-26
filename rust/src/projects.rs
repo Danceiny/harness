@@ -71,11 +71,20 @@ pub struct Listed {
 pub enum Current {
     None,
     /// The current project and a root of it that exists on disk.
-    Ready { id: String, name: String, root: PathBuf },
+    Ready {
+        id: String,
+        name: String,
+        root: PathBuf,
+    },
     /// The current project is recorded, but none of its registered roots exists any more.
-    RootGone { id: String, roots: Vec<String> },
+    RootGone {
+        id: String,
+        roots: Vec<String>,
+    },
     /// The pointer names an id that is not in the registry (removed, or registered nowhere).
-    Unregistered { id: String },
+    Unregistered {
+        id: String,
+    },
 }
 
 /// Where a command's project came from, in precedence order.
@@ -159,7 +168,11 @@ pub fn state_dirs() -> Vec<String> {
 
 /// Every project id this engineer knows: the registry's, then state directories not registered.
 pub fn known_ids() -> Vec<String> {
-    let mut ids: Vec<String> = entries().unwrap_or_default().into_iter().map(|e| e.id).collect();
+    let mut ids: Vec<String> = entries()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|e| e.id)
+        .collect();
     for id in state_dirs() {
         if !ids.contains(&id) {
             ids.push(id);
@@ -249,42 +262,53 @@ pub fn register(id: &str, name: &str, root: &Path) -> Result<bool> {
     let now = util::iso(util::now());
     let name = name.trim().to_string();
     let mut changed = false;
-    util::update_json(&registry_file(), registry_value(), util::PRIVATE_MODE, |value| {
-        if value.get("schema").and_then(serde_json::Value::as_str).is_none() {
-            value["schema"] = serde_json::Value::String(SCHEMA.to_string());
-        }
-        let list = value
-            .as_object_mut()
-            .expect("registry is an object")
-            .entry("projects")
-            .or_insert_with(|| serde_json::Value::Array(Vec::new()));
-        let Some(items) = list.as_array_mut() else {
-            *list = serde_json::Value::Array(Vec::new());
-            return Ok(());
-        };
-        let before = items.clone();
-        let existing = items.iter_mut().find(|item| {
-            item.get("id").and_then(serde_json::Value::as_str) == Some(id)
-        });
-        match existing {
-            Some(item) => {
-                let roots = item
-                    .as_object_mut()
-                    .expect("entry is an object")
-                    .entry("roots")
-                    .or_insert_with(|| serde_json::Value::Array(Vec::new()));
-                if let Some(array) = roots.as_array_mut() {
-                    if !array.iter().any(|known| known.as_str() == Some(root.as_str())) {
-                        array.push(serde_json::Value::String(root.clone()));
-                    }
-                }
-                if !name.is_empty() {
-                    item["name"] = serde_json::Value::String(name.clone());
-                }
-                item["last_seen"] = serde_json::Value::String(now.clone());
+    util::update_json(
+        &registry_file(),
+        registry_value(),
+        util::PRIVATE_MODE,
+        |value| {
+            if value
+                .get("schema")
+                .and_then(serde_json::Value::as_str)
+                .is_none()
+            {
+                value["schema"] = serde_json::Value::String(SCHEMA.to_string());
             }
-            None => {
-                items.push(serde_json::json!({
+            let list = value
+                .as_object_mut()
+                .expect("registry is an object")
+                .entry("projects")
+                .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+            let Some(items) = list.as_array_mut() else {
+                *list = serde_json::Value::Array(Vec::new());
+                return Ok(());
+            };
+            let before = items.clone();
+            let existing = items
+                .iter_mut()
+                .find(|item| item.get("id").and_then(serde_json::Value::as_str) == Some(id));
+            match existing {
+                Some(item) => {
+                    let roots = item
+                        .as_object_mut()
+                        .expect("entry is an object")
+                        .entry("roots")
+                        .or_insert_with(|| serde_json::Value::Array(Vec::new()));
+                    if let Some(array) = roots.as_array_mut() {
+                        if !array
+                            .iter()
+                            .any(|known| known.as_str() == Some(root.as_str()))
+                        {
+                            array.push(serde_json::Value::String(root.clone()));
+                        }
+                    }
+                    if !name.is_empty() {
+                        item["name"] = serde_json::Value::String(name.clone());
+                    }
+                    item["last_seen"] = serde_json::Value::String(now.clone());
+                }
+                None => {
+                    items.push(serde_json::json!({
                     "id": id,
                     "name": if name.is_empty() {
                         Path::new(&root).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
@@ -294,15 +318,21 @@ pub fn register(id: &str, name: &str, root: &Path) -> Result<bool> {
                     "roots": [root.clone()],
                     "last_seen": now.clone(),
                 }));
+                }
             }
-        }
-        items.sort_by(|a, b| {
-            let key = |v: &serde_json::Value| v.get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
-            key(a).cmp(&key(b))
-        });
-        changed = *items != before;
-        Ok(())
-    })?;
+            items.sort_by(|a, b| {
+                let key = |v: &serde_json::Value| {
+                    v.get("id")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                        .to_string()
+                };
+                key(a).cmp(&key(b))
+            });
+            changed = *items != before;
+            Ok(())
+        },
+    )?;
     Ok(changed)
 }
 
@@ -311,14 +341,22 @@ pub fn register(id: &str, name: &str, root: &Path) -> Result<bool> {
 pub fn unregister(id: &str) -> Result<bool> {
     let id = id.trim();
     let mut removed = false;
-    util::update_json(&registry_file(), registry_value(), util::PRIVATE_MODE, |value| {
-        if let Some(items) = value.get_mut("projects").and_then(serde_json::Value::as_array_mut) {
-            let before = items.len();
-            items.retain(|item| item.get("id").and_then(serde_json::Value::as_str) != Some(id));
-            removed = items.len() != before;
-        }
-        Ok(())
-    })?;
+    util::update_json(
+        &registry_file(),
+        registry_value(),
+        util::PRIVATE_MODE,
+        |value| {
+            if let Some(items) = value
+                .get_mut("projects")
+                .and_then(serde_json::Value::as_array_mut)
+            {
+                let before = items.len();
+                items.retain(|item| item.get("id").and_then(serde_json::Value::as_str) != Some(id));
+                removed = items.len() != before;
+            }
+            Ok(())
+        },
+    )?;
     if raw_current_id().as_deref() == Some(id) {
         clear_current()?;
     }
@@ -600,7 +638,10 @@ pub fn no_project_hint() -> String {
     if known.is_empty() {
         format!("{first}\nNo projects registered yet: run `harness init` in a repository, or `harness project add <path>`.")
     } else {
-        format!("{first}\nKnown projects: {} — `harness project list` shows where they are.", known.join(", "))
+        format!(
+            "{first}\nKnown projects: {} — `harness project list` shows where they are.",
+            known.join(", ")
+        )
     }
 }
 
@@ -621,8 +662,13 @@ mod tests {
         let stored = entries().unwrap();
         assert_eq!(stored.len(), 1);
         assert_eq!(stored[0].id, "alpha");
-        assert_eq!(stored[0].roots, vec![util::realpath(&repo_a).to_string_lossy().to_string()]);
-        let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(registry_file()).unwrap().permissions()) & 0o777;
+        assert_eq!(
+            stored[0].roots,
+            vec![util::realpath(&repo_a).to_string_lossy().to_string()]
+        );
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &fs::metadata(registry_file()).unwrap().permissions(),
+        ) & 0o777;
         assert_eq!(mode, 0o600, "the registry is readable by this user alone");
         // A second root for the same id is kept beside the first.
         let nested = repo_a.join("nested");
@@ -631,7 +677,11 @@ mod tests {
         assert_eq!(entries().unwrap()[0].roots.len(), 2);
         // Another id is added beside it, sorted by id.
         register("beta", "", &repo_b).unwrap();
-        let ids: Vec<String> = entries().unwrap().into_iter().map(|entry| entry.id).collect();
+        let ids: Vec<String> = entries()
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
         assert_eq!(ids, vec!["alpha", "beta"]);
         // Several threads registering at once all land: every update is under the lock.
         let handles: Vec<_> = (0..8)
@@ -644,9 +694,16 @@ mod tests {
         for handle in handles {
             handle.join().unwrap();
         }
-        let ids: Vec<String> = entries().unwrap().into_iter().map(|entry| entry.id).collect();
+        let ids: Vec<String> = entries()
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
         for index in 0..8 {
-            assert!(ids.contains(&format!("many-{index}")), "lost many-{index}: {ids:?}");
+            assert!(
+                ids.contains(&format!("many-{index}")),
+                "lost many-{index}: {ids:?}"
+            );
         }
     }
 
@@ -657,10 +714,19 @@ mod tests {
         fs::create_dir_all(&repo).unwrap();
         register("demo", "Demo", &repo).unwrap();
         let root = use_project("demo").unwrap();
-        assert_eq!(current_status(), Current::Ready { id: "demo".into(), name: "Demo".into(), root });
+        assert_eq!(
+            current_status(),
+            Current::Ready {
+                id: "demo".into(),
+                name: "Demo".into(),
+                root
+            }
+        );
         assert_eq!(raw_current_id().as_deref(), Some("demo"));
         // The mode of the pointer is private too.
-        let mode = std::os::unix::fs::PermissionsExt::mode(&fs::metadata(current_file()).unwrap().permissions()) & 0o777;
+        let mode = std::os::unix::fs::PermissionsExt::mode(
+            &fs::metadata(current_file()).unwrap().permissions(),
+        ) & 0o777;
         assert_eq!(mode, 0o600);
         // A removed directory is reported, not silently used.
         fs::remove_dir_all(&repo).unwrap();
@@ -676,9 +742,15 @@ mod tests {
         let listed = listed().unwrap();
         assert_eq!(listed.len(), 1);
         assert!(!listed[0].registered);
-        assert!(use_project("demo").is_err(), "an unregistered state dir has no root to use");
+        assert!(
+            use_project("demo").is_err(),
+            "an unregistered state dir has no root to use"
+        );
         // Unknown ids name the known ones.
         let message = root_for("nope").unwrap_err();
-        assert!(message.contains("nope") && message.contains("demo"), "{message}");
+        assert!(
+            message.contains("nope") && message.contains("demo"),
+            "{message}"
+        );
     }
 }

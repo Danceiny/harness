@@ -155,7 +155,11 @@ pub fn cmd_project_add(args: &Args) -> Result<i32> {
     let changed = register_root(&root, &id, &name)?;
     say(&format!(
         "{} {} at {}",
-        if changed { "registered" } else { "already registered" },
+        if changed {
+            "registered"
+        } else {
+            "already registered"
+        },
         id,
         root.display()
     ));
@@ -166,11 +170,15 @@ pub fn cmd_project_remove(args: &Args) -> Result<i32> {
     let id = args.first("");
     let id = id.trim();
     if id.is_empty() {
-        return Err(HarnessError::new("name a project: `harness project remove <id>`"));
+        return Err(HarnessError::new(
+            "name a project: `harness project remove <id>`",
+        ));
     }
     let removed = projects::unregister(id)?;
     if removed {
-        say(&format!("removed {id} from the registry; its state is kept"));
+        say(&format!(
+            "removed {id} from the registry; its state is kept"
+        ));
     } else {
         say(&format!("{id} was not in the registry; nothing to remove"));
     }
@@ -180,7 +188,9 @@ pub fn cmd_project_remove(args: &Args) -> Result<i32> {
 pub fn cmd_project_use(args: &Args) -> Result<i32> {
     if args.flag("none") {
         if !args.first("").trim().is_empty() {
-            return Err(HarnessError::new("choose one: `harness project use <id>` or `harness project use --none`"));
+            return Err(HarnessError::new(
+                "choose one: `harness project use <id>` or `harness project use --none`",
+            ));
         }
         projects::clear_current()?;
         say("No current project.");
@@ -196,18 +206,30 @@ pub fn cmd_project_current(args: &Args) -> Result<i32> {
     let status = projects::current_status();
     if args.flag("json") {
         let value = match &status {
-            projects::Current::None => util::object(vec![("schema", Value::String(projects::SCHEMA.to_string())), ("current", Value::Null)]),
+            projects::Current::None => util::object(vec![
+                ("schema", Value::String(projects::SCHEMA.to_string())),
+                ("current", Value::Null),
+            ]),
             projects::Current::Ready { id, name, root } => util::object(vec![
                 ("schema", Value::String(projects::SCHEMA.to_string())),
-                ("current", json!({"id": id, "name": name, "root": root.to_string_lossy(), "available": true})),
+                (
+                    "current",
+                    json!({"id": id, "name": name, "root": root.to_string_lossy(), "available": true}),
+                ),
             ]),
             projects::Current::RootGone { id, roots } => util::object(vec![
                 ("schema", Value::String(projects::SCHEMA.to_string())),
-                ("current", json!({"id": id, "roots": roots, "available": false, "reason": "root is gone"})),
+                (
+                    "current",
+                    json!({"id": id, "roots": roots, "available": false, "reason": "root is gone"}),
+                ),
             ]),
             projects::Current::Unregistered { id } => util::object(vec![
                 ("schema", Value::String(projects::SCHEMA.to_string())),
-                ("current", json!({"id": id, "available": false, "reason": "not registered"})),
+                (
+                    "current",
+                    json!({"id": id, "available": false, "reason": "not registered"}),
+                ),
             ]),
         };
         say(&crate::auth::python_json(&value, false, false, Some(2)));

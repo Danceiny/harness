@@ -36,6 +36,20 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 
 [设计纲要](docs/design-brief.zh-CN.md)的每条需求在 `docs/requirements/` 下都有一份双语文档。改动影响到某条需求时，在同一个拉取请求里更新它在纲要中的行、计数和文档。测试保证三者一致，要求没有建成的行都有 issue，并检查文档点名的代码是否存在。
 
+## 代码格式
+
+Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt.toml` 里。目前树里大部分文件还不符合：
+`cargo fmt --all --check` 会改写 249 个文件里的 206 个，共 41,095 行。`scripts/fmt-debt.txt` 列出了这些文件，
+而 `make verify` 的 `fmt` part（单独跑是 `make fmt-check`，约 6 秒）只在**不在这份清单上**的文件格式不合规时变红——
+也就是新加的文件，或者本来干净、后来漂移回去的文件。
+
+- **不要运行 `cargo fmt --all`。** 那就是整树改写。它会同时和所有打开的分支冲突，而且没有东西可以解——
+  重新格式化不改变行为，也不会让任何测试变红。
+- 只格式化你改过的文件，一个一个来：`rustfmt rust/src/foo.rs`。
+- 如果某个文件因此达标了，就把它那一行从 `scripts/fmt-debt.txt` 里删掉。这份清单只许变短；
+  part 会告诉你哪些文件已经可以移出去了。
+- 剩下的债要还，是一次需要协调的整树改动，不是别的 pull request 的副产品。
+
 ## 做一项改动
 
 - 任何会改变用户所依赖行为的改动，先开 issue。

@@ -1,0 +1,14 @@
+# The crate is formatted with rustfmt's defaults.
+#
+# That decision was already made and already acted on — f5278adc, "Rust kernel: one formatter for
+# the whole crate", hand-formatted the foundation files to the default so that `cargo fmt --check`
+# could be a gate — but it was recorded only in a commit message, where no tool reads it, and the
+# gate never followed. Most of the tree has not met the default since. `scripts/fmt-debt.txt` is
+# the list of files that have not, and `scripts/fmt-check.sh` is the part that keeps it from
+# growing.
+#
+# `edition` is the only line here, and it is not a default: `cargo fmt` reads the edition from
+# `Cargo.toml`, but a bare `rustfmt src/lib.rs` assumes 2015 and then calls `src/lib.rs`,
+# `src/commands/mod.rs` and `src/commands/resource.rs` clean when the gate calls them unformatted.
+# Stating it is what makes the formatter you run by hand agree with the one in the gate.
+edition = "2021"

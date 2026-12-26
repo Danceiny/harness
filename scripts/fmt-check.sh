@@ -2,8 +2,8 @@
 # The formatter, as a gate part: a ratchet, not a sweep.
 #
 # The crate is formatted with rustfmt's defaults (`rust/rustfmt.toml`). Most of it does not meet
-# them yet, and `scripts/fmt-debt.txt` says which files those are. Paying that down rewrites 205
-# of 247 files, which has to be coordinated with the branches in flight, so this part does not ask
+# them yet, and `scripts/fmt-debt.txt` says which files those are. Paying that down rewrites 206
+# of 249 files, which has to be coordinated with the branches in flight, so this part does not ask
 # for it. It asks for one thing: that the set does not grow.
 #
 # Red when a file that is not on the list is unformatted — a file just added, or one that was

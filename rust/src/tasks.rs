@@ -5076,6 +5076,12 @@ impl<'a> Evaluation<'a> {
     }
 
     fn disprove(&mut self, key: String) {
+        // A red whole gate also contradicts earlier development runs of its parts.
+        if !key.is_empty() {
+            if let Some(sealed) = self.sealed(&format!("development:{key}")) {
+                self.disproved.push(sealed);
+            }
+        }
         if let Some(sealed) = self.sealed(&key) {
             self.disproved.push(sealed);
         }
@@ -5105,6 +5111,22 @@ impl<'a> Evaluation<'a> {
     ) -> Result<ItemResult> {
         // A live check is never cached, never remembered and never joined in flight: it always runs.
         let key = if live { String::new() } else { self.command_key(command) };
+        self.command_with_key(project, item_id, text, source, command, timeout_minutes, live, force, key)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn command_with_key(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        timeout_minutes: Option<f64>,
+        live: bool,
+        force: bool,
+        key: String,
+    ) -> Result<ItemResult> {
         if !key.is_empty() {
             self.distrust(project, &key);
         }
@@ -5166,7 +5188,7 @@ impl<'a> Evaluation<'a> {
         };
         // The project's verification gate is the heavy command. Sibling checkouts of one place
         // share a small number of slots; a cached pass never takes one.
-        let slot = if item_id == "verify" {
+        let slot = if item_id == "verify" || item_id.starts_with("development:") {
             Some(crate::place_slots::admit(
                 &project.root,
                 command,
@@ -6818,6 +6840,43 @@ pub(crate) fn prove_with_output(
         ev.finish(root)?;
     }
     Ok(meta)
+}
+
+/// A focused development run. Read the accepted partition of the entire tree so
+/// that unclaimed files affect every key. Reuse a gate pass in this direction
+/// only: focused checks must never add up to a verification receipt.
+pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<ItemResult> {
+    let project = Project::new(root);
+    let gate = gate_for(root)?;
+    let parts = contract::gate_parts(&project, &gate);
+    let Some(index) = parts.iter().position(|part| part.id.trim() == id) else {
+        bail!("no accepted gate part named `{id}`; use a declared id or run the whole gate");
+    };
+    let part = &parts[index];
+    let stand_in = Task::default();
+    let mut ev = Evaluation::new(root, task.unwrap_or(&stand_in), true)?;
+    let Some(keys) = ev.part_keys(root, &gate, &parts) else {
+        let mut result = run_verify(root, task, true)?;
+        result.detail = format!("part inputs unknown, ran the whole gate: {}", result.detail);
+        return Ok(result);
+    };
+    let key = &keys[index];
+    ev.distrust(&project, key);
+    let selected = if part.live {
+        String::new()
+    } else if ev.receipt(key).is_some() {
+        key.clone()
+    } else {
+        format!("development:{key}")
+    };
+    let minutes = project.config()?.gates.timeout_minutes as f64;
+    let mut outcome = ev.command_with_key(
+        &project, &format!("development:{id}"), "Development check", "generic", &part.run,
+        Some(minutes), part.live, false, selected,
+    )?;
+    outcome.detail = format!("part {id} only (development): {}", outcome.detail);
+    ev.finish(root)?;
+    Ok(outcome)
 }
 
 /// Run the verification gate, recorded as evidence and remembered for this tree. `whole` runs the whole

@@ -56,7 +56,7 @@ three together, wants an issue on every row that is not built, and checks that t
 ## Formatting
 
 The crate is formatted with **rustfmt's defaults**, and `rust/rustfmt.toml` is where that is written down.
-Most of the tree does not meet them yet: `cargo fmt --all --check` rewrites 205 of 247 files, 40,876 lines.
+Most of the tree does not meet them yet: `cargo fmt --all --check` rewrites 206 of 249 files, 41,095 lines.
 `scripts/fmt-debt.txt` lists those files, and the `fmt` part of `make verify` (`make fmt-check` on its own,
 about 6 s) is red for any unformatted file that is *not* on the list — a file just added, or one that was
 clean and drifted.

@@ -1,7 +1,7 @@
 # Files the formatter still rewrites, and the only ones it is allowed to.
 #
 # The crate is formatted with rustfmt's defaults (rust/rustfmt.toml). These files are not, and
-# making them so is a whole-tree rewrite — 5,053 hunks, 40,876 lines added — that has to be
+# making them so is a whole-tree rewrite — 5,080 hunks, 41,095 lines added — that has to be
 # coordinated with every branch in flight, so it is not done here. scripts/fmt-check.sh reads
 # this list and fails on any *other* unformatted file: a new one, or one that was clean and
 # drifted. The list is a ceiling, so it may only shrink.
@@ -10,7 +10,13 @@
 # only whitespace, and delete its line here. Never run `cargo fmt --all` while other branches
 # are open — that is the rewrite, and it conflicts with all of them silently.
 #
-# Measured on main at acc01952 with rustfmt 1.11.0-stable: 205 of 247 files.
+# Measured on main at b888e7f6 with rustfmt 1.11.0-stable: 206 of 249 files.
+#
+# 205 of those were measured at acc01952. `rust/tests/rec_01.rs` joined them when #465
+# landed while this list was being written — a new file in the wide style, with the gate
+# green, which is the thing the part exists to stop. It is inherited rather than formatted
+# here only because this change reformats nobody's code; once the part is in the gate, a
+# file cannot arrive this way again, and the list can only shrink.
 
 rust/crates/harness-bridge/src/compose.rs
 rust/crates/harness-bridge/src/k8s_lane.rs
@@ -180,6 +186,7 @@ rust/tests/org_x1.rs
 rust/tests/plan_text.rs
 rust/tests/positions.rs
 rust/tests/readers.rs
+rust/tests/rec_01.rs
 rust/tests/reclaim.rs
 rust/tests/remote_delivery.rs
 rust/tests/resources.rs

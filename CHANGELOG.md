@@ -10,17 +10,27 @@ All notable changes to this project are recorded here. The format follows
 - **`make verify` now checks formatting, and says which files it is not checking (#432).** The gate said nothing about
   format, and nothing in the repository recorded that the crate is formatted with rustfmt's defaults — a decision f5278adc
   had already made and acted on, in a commit message. So `cargo fmt`, the first thing many contributors run, rewrote
-  **205 of 247 files** (5,053 hunks, 40,876 lines added) and the gate called it green: reformatting changes no behaviour, so
+  **206 of 249 files** (5,080 hunks, 41,095 lines added) and the gate called it green: reformatting changes no behaviour, so
   no test can see it, and with several branches open that diff conflicts with all of them and with nothing to resolve.
   Three of the five files f5278adc hand-formatted had drifted back within eight days. The new `fmt` part is a ratchet, not
-  a sweep: `scripts/fmt-debt.txt` holds the 205 files that are not formatted yet, and the part is red for any unformatted
+  a sweep: `scripts/fmt-debt.txt` holds the 206 files that are not formatted yet, and the part is red for any unformatted
   file that is *not* on that list — one just added, or one that was clean and drifted. It costs about 6 s beside parts that
   run for minutes, needs nothing built, and refuses to report a clean tree when rustfmt is missing or its output stops
   parsing. `rust/rustfmt.toml` records the decision where a tool reads it; it states `edition`, without which a bare
-  `rustfmt src/lib.rs` assumes 2015 and calls three files clean that the gate calls unformatted. Paying the 205 down is a
+  `rustfmt src/lib.rs` assumes 2015 and calls three files clean that the gate calls unformatted. Paying the 206 down is a
   coordinated whole-tree change and is **not** in this one: no `rust/src/*.rs` file is touched here. Measured: no
-  `max_width` fits this tree better than the default — 100 leaves 205 files unformatted, 160 leaves 241 — so there is no
+  `max_width` fits this tree better than the default — 100 leaves 206 files unformatted, 160 leaves 243 — so there is no
   configuration that records the tree as it stands (→ [Formatting](CONTRIBUTING.md#formatting)).
+- **A bridge or mirror command that does not read what harness writes it no longer outlasts its timeout (#450).** Both budgets were
+  taken and then blocked past: the request was written to the child on the thread that watches the clock, ahead of the loop that reads it, so a
+  command that never read its stdin filled the pipe buffer and the write waited for the child to end whenever it liked. Measured against a child
+  that sleeps 10 s under a 1 s budget: `[task_recall]` took 10 s and returned `Ok` with no timeout reported, and now ends it in 1 s. `[mirror]`
+  had both of its waits ahead of the deadline — that write, and a read of the child's stderr to an end only the child's exit brings — so a mirror
+  command that never exited hung the send for as long as it liked (10 s under the same 1 s budget, reported as `Ok`), and one that never read the
+  payload reported `Broken pipe` rather than a timeout. The payload now goes to a feeder thread and each stream is drained on one of its own, so
+  the poll that reads the clock is the only wait left on it. That also stops a bridge being killed for a timeout its own answer caused: a reply
+  larger than one pipeful (64 KiB) blocked in the bridge's own write and so never exited, because harness read the reply only once it had.
+- **Acceptance resumes on its own once cross-repository dependencies are ready (#419, `experiments/rec-01/`).** Nothing followed a delivery up after its last pull request merged: whether the environment ran the change, and who should accept it, was left to whoever remembered. An ordered event stream now gives a read-only, replayable decision — check the deployments once the last required pull request is merged, dispatch acceptance once the environment runs every required revision — with stable keys (`deploy:<env>:<repo>@<sha>`, `accept:<task>:<rev>`) for the host to deduplicate. An event out of order, repeated, or pointing at something the stream never carried is refused and reported; a rollback, a reverted merge or a later deployment that moves the environment takes the pending acceptance back and keeps the audit. 33 tests and eight fixtures (a two-repository history, two desensitized samples of real merges, five counterexamples); no product code changed.
 - **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
   `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it
   is now judged as it came: a lone answer counts with notices on one side, and is refused with notices on both, or when it
@@ -29,6 +39,8 @@ All notable changes to this project are recorded here. The format follows
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
   0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
+- **Check one declared part while editing.** `harness verify --part web` reuses matching inputs without turning development checks into verification of the whole project.
+
 - **If you wrote patterns of your own, in a policy or under `[core]`: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
   `ship NOW` and no longer does, so the rule catches less; one turned off inside a group is on again after it, and an `unless` like that exempts more. This comes with the newer `fancy-regex`. `harness doctor` and
   `harness auth policy` name such a rule, and for a `[core]` dependency pattern every changed line counts until it is mended; put the flag at

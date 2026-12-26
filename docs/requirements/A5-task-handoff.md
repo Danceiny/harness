@@ -150,10 +150,9 @@ On 2026-12-26, on Linux, with `--next` in: `make verify` was green on the tree t
 merged tree is the one that counts: two branches that each pass alone have not tested the tree that merges them, and
 this was re-gated against main five times as main moved (`6d28817`, `c220a55`, `b067fcf`, `9ae4353`, `0c32b29`), the
 last three of them after the `heading_at` fix below, which reaches four functions beyond `--next` itself. The option
-landed in [#401](https://github.com/Danceiny/harness/pull/401) and the heading fix in
-[#402](https://github.com/Danceiny/harness/pull/402); what review of #402 found is in the paragraph after next. The option itself
 landed in [#401](https://github.com/Danceiny/harness/pull/401) at the figure for `c220a55`, with the bug the fix
-below takes out. Eight unit tests hold the option
+below takes out, and the heading fix in
+[#402](https://github.com/Danceiny/harness/pull/402); what review of #402 found is in the paragraph after next. Eight unit tests hold the option
 (`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`,
 `next_goes_above_what_somebody_already_wrote_there`, `next_is_one_line_however_it_was_typed`,
 `next_brings_back_a_deleted_section`, `next_keeps_the_line_endings_of_a_file_saved_with_crlf`,
@@ -182,8 +181,10 @@ held two headings) and after it (the step visible, one heading, its trailing bla
 its line is the heading once trailing blanks are taken off, and the fallback leaves the blank line the file keeps
 before the log. `a_heading_with_a_trailing_blank_is_still_that_heading` and
 `the_invented_section_keeps_the_blank_line_before_the_log` hold them, and both fail against the matcher as it was.
-The same `start + heading.len()` arithmetic still drops a trailing blank in `replace_section_placeholder` and
-`insert_after_heading_block`; those place headings harness writes itself, which never carry one, so they are left. **What this gate did not exercise**: target 3's
+The same `start + heading.len()` arithmetic still drops a trailing blank in `replace_section_placeholder`; its one
+caller writes `## Current state`, so meeting a blank there needs a hand-edited heading whose section still holds its
+placeholder — narrow, and untested, so it is named rather than changed blind. `insert_after_heading_block` shares the
+arithmetic but not the defect: it writes `text[..end]`, so a trailing blank stays inside the prefix it preserves. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
 

@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Acceptance resumes on its own once cross-repository dependencies are ready (#419, `experiments/rec-01/`).** Nothing followed a delivery up after its last pull request merged: whether the environment ran the change, and who should accept it, was left to whoever remembered. An ordered event stream now gives a read-only, replayable decision — check the deployments once the last required pull request is merged, dispatch acceptance once the environment runs every required revision — with stable keys (`deploy:<env>:<repo>@<sha>`, `accept:<task>:<rev>`) for the host to deduplicate. An event out of order, repeated, or pointing at something the stream never carried is refused and reported; a rollback, a reverted merge or a later deployment that moves the environment takes the pending acceptance back and keeps the audit. 33 tests and eight fixtures (a two-repository history, two desensitized samples of real merges, five counterexamples); no product code changed.
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

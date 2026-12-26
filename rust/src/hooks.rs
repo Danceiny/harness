@@ -1207,16 +1207,11 @@ fn chat_refusal(run: &Run, text: &str, alone: bool) -> Option<String> {
 
 /// `raw` is the prompt as it came; `text` is it without the notices the agent tool put in.
 fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
-    let (mut decisions, mut alone) = auth::chat_decisions(text);
+    let (decisions, alone) = auth::prompt_decisions(raw, text);
     if decisions.is_empty() {
         return false;
     }
-    if !alone {
-        if let Some(answer) = auth::answer_beside_context(raw) {
-            (decisions, alone) = (vec![answer], true);
-        }
-    }
-    match chat_refusal(run, text, alone) {
+    match chat_refusal(run, raw, alone) {
         Some(refusal) => {
             notes.push(refusal);
             false

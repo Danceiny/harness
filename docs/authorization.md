@@ -175,7 +175,9 @@ or, for what is not a red line, the native prompt. The last word is the target, 
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
   approval, and you are told so. Context your chat client adds does not make your message longer when the answer is
   the whole first or last line and the rest is whole blocks whose tag has a `_` or `-` in its name, such as
-  `<environment_context>…</environment_context>`; `<context>` and `<pasted_content>` do. If the answer did not count,
+  `<environment_context>…</environment_context>`; `<context>` and `<pasted_content>` do. With blocks both
+  before and after it, notices of the agent tool such as `<system-reminder>` included, an answer is refused: a text
+  quoted in a block can look exactly like that. Answer in your terminal then. If the answer did not count,
   you are shown what stood beside it, so that you can tell whether you wrote it. A chat answers only the requests of the project it is typed in. Sessions
   nobody is typing into — a headless run, a worker another agent started — never count as you. Switch chat
   approval off with `[auth] chat_approval = false`.

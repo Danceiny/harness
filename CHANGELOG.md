@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
+  `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it
+  is now judged as it came: a lone answer counts with notices on one side, and is refused with notices on both, or when it
+  is more than one line. The refusal points to your terminal (→ [authorization](docs/authorization.md#answering)).
 - **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
   approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
   loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last

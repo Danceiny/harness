@@ -793,12 +793,17 @@ fn timed_out(timeout: Duration) -> String {
     }
 }
 
-/// How long the parent sleeps between looks at a running child: at first `FIRST_LOOK`, then half as long
-/// again each time, up to `POLL_STEP`. Most children are a `git` that ends in under 2 ms, and every hook waits
+/// How long the parent sleeps between looks at a running child: `FIRST_LOOK`, then what [`next_step`] says, up
+/// to `POLL_STEP`. Most children are a `git` that ends in under 2 ms, and every hook waits
 /// for two or three of them: a flat 5 ms was most of what they cost. It never sleeps past the deadline, so
 /// this is a ceiling on the gap between looks, not a floor under the budget.
 const FIRST_LOOK: Duration = Duration::from_micros(200);
 const POLL_STEP: Duration = Duration::from_millis(5);
+
+/// The sleep after one of `step`: half as long again.
+fn next_step(step: Duration) -> Duration {
+    (step * 3 / 2).min(POLL_STEP)
+}
 
 /// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
 /// parent waits, so waiting for a hung child costs no more than the timeout. Starting it, killing it and
@@ -834,7 +839,7 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
                     return Err(timed_out(timeout));
                 }
                 std::thread::sleep(left.min(step));
-                step = (step * 3 / 2).min(POLL_STEP);
+                step = next_step(step);
             }
             Err(error) => {
                 let _ = child.kill();
@@ -1447,18 +1452,15 @@ mod tests {
     }
 
     #[test]
-    fn a_quick_child_is_not_waited_for_a_whole_step() {
-        // The first look comes right after the start, when no child has ended yet, so a flat 5 ms step was the
-        // least a `git` that ends in 2 ms could cost. The quickest of twenty, as above.
-        let quickest = (0..20)
-            .map(|_| {
-                let start = Instant::now();
-                assert_eq!(capture(&strings(&["true"]), Path::new("."), GIT_TIMEOUT, &[]).0, 0);
-                start.elapsed()
-            })
-            .min()
-            .expect("twenty runs");
-        assert!(quickest < POLL_STEP, "the quickest of twenty runs of `true` took {:?}", quickest);
+    fn a_quick_child_is_looked_at_early_and_a_slow_one_rarely() {
+        // Read from the steps and not from a clock: what starting a child costs on a busy machine is more than
+        // the 5 ms this is about. A `git` ends in under 2 ms and is looked at several times by then.
+        let steps: Vec<Duration> = std::iter::successors(Some(FIRST_LOOK), |step| Some(next_step(*step))).take(40).collect();
+        let mut slept = Duration::ZERO;
+        let early = steps.iter().take_while(|step| { slept += **step; slept <= Duration::from_millis(2) }).count();
+        assert!(early >= 4, "only {early} looks in the first 2 ms: {steps:?}");
+        assert!(steps.iter().all(|step| *step <= POLL_STEP));
+        assert_eq!(steps.last(), Some(&POLL_STEP), "a long child is looked at every 5 ms, not more");
     }
 
     #[test]

@@ -397,6 +397,50 @@ fn alternatives(pattern: &str) -> Option<Vec<&str>> {
     Some(found)
 }
 
+/// Whether a pattern sets a flag inside a group and goes on after it, as `^(ship(?i)) now` does. The flag ends with
+/// its group. Until `fancy-regex` 0.20 it held for the rest of the pattern, so a rule written then may catch less now.
+fn flag_ends_early(pattern: &str) -> bool {
+    let mut class = false;
+    let mut groups: Vec<bool> = Vec::new(); // for each open group, whether a flag was set in it
+    let mut ended = false; // a group that had set one is closed
+    let mut chars = pattern.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if ended && c != ')' {
+            return true;
+        }
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '[' if !class => {
+                class = true;
+                chars.next_if(|(_, c)| *c == '^');
+                chars.next_if(|(_, c)| *c == ']');
+            }
+            ']' => class = false,
+            _ if class => {}
+            '(' => {
+                let flags = pattern[at + 1..].strip_prefix('?').map(|rest| {
+                    rest.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-')
+                });
+                match (flags, groups.last_mut()) {
+                    (Some(rest), Some(set)) if rest.starts_with(')') => {
+                        *set = true;
+                        chars.by_ref().find(|(_, c)| *c == ')');
+                    }
+                    (Some(rest), None) if rest.starts_with(')') => {
+                        chars.by_ref().find(|(_, c)| *c == ')');
+                    }
+                    _ => groups.push(false),
+                }
+            }
+            ')' => ended |= groups.pop().unwrap_or(false),
+            _ => {}
+        }
+    }
+    false
+}
+
 /// `text` as a rule's pattern. One a person wrote is compiled now, so that a mistake in it is
 /// reported when the policy is read (`lazy` is for the built-in rules, which a test compiles).
 fn pattern(
@@ -1056,6 +1100,17 @@ fn add_rules(
                 continue;
             }
         };
+        let patterns = [&rule.command, &rule.unless, &rule.tool];
+        for pattern in patterns.into_iter().flatten().chain(&rule.targets) {
+            if source != BUILT_IN && pattern.literal.is_none() && flag_ends_early(&pattern.text) {
+                policy.problems.push(format!(
+                    "{source} rule {}: a flag set inside a group ends with the group, so the rest of `{}` is read without \
+                     it; put the flag at the start of the pattern, or in a group around what it is for",
+                    repr(raw.get("id").unwrap_or(&Value::Null)),
+                    pattern.text
+                ));
+            }
+        }
         if rule.id.is_empty() {
             policy
                 .problems
@@ -5945,6 +6000,26 @@ mod tests {
             }
         }
         assert!(seen > 15, "only {seen} patterns were read");
+    }
+
+    #[test]
+    fn a_flag_that_ends_before_the_pattern_does_is_noticed() {
+        for early in [r"^(shipit(?i)) now\b", "((a(?i)b))c", "(?:a|(?i)b)c", "((?i)a)|b", "((?s-i)a)+"] {
+            assert!(flag_ends_early(early), "{early}");
+        }
+        for fine in [r"^(?i)shipit now\b", "(?i:ship) now", "(?:(?i)ship now)", "((a(?i)b))", r"(\(?i)a", "([(?i)]a)b", "(?!a)b", "(?P<n>a)b"] {
+            assert!(!flag_ends_early(fine), "{fine}");
+        }
+        for raw in builtin_policy()["rule"].as_array().expect("rules") {
+            let rule = Rule::from_raw(raw, BUILT_IN).expect("a built-in rule");
+            for pattern in [&rule.command, &rule.unless, &rule.tool].into_iter().flatten().chain(&rule.targets) {
+                assert!(!flag_ends_early(&pattern.text), "{}: {}", rule.id, pattern.text);
+            }
+        }
+        let raw = json!([{"id": "ship", "scenario": "shared-change", "decision": "ask", "command": r"^(shipit(?i)) now\b"}]);
+        let mut policy = Policy::default();
+        add_rules(&mut policy, raw.as_array(), "policy.toml", &mut Vec::new(), false);
+        assert!(policy.problems.iter().any(|problem| problem.contains("'ship'") && problem.contains("ends with the group")), "{:?}", policy.problems);
     }
 
     #[test]

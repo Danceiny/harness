@@ -8,12 +8,15 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 - **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
-  from about 32 ms to 11 ms on a four-core Linux machine, and `harness auth check` from 47 ms to 15 ms. harness waited a flat 5 ms for
+  from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
   0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
+- **If you wrote policy rules of your own: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
+  `ship NOW` and no longer does, so the rule catches less. This comes with the newer `fancy-regex`. `harness doctor` and
+  `harness auth policy` name such a rule; put the flag at the start, as in `(?i)^(ship) now`. No rule harness ships is affected.
 - **One command of harness was built in MoonBit, and harness stays in Rust (#81).** `report lint` in MoonBit gives the same bytes as
-  the Rust one on 12,695 reports in less than half the time. The hooks would not get that gain: their patterns come from a policy read
-  while running, and MoonBit's engine takes none of the 39 as written (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not)).
+  the Rust one in 12,695 comparisons and less than half the time, and hooks could gain some 5 ms each by estimate. That does not pay for writing
+  173k lines again, with a regular expression engine for the rules users write (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not)).
 - **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
   approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
   loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last

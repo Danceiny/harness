@@ -1,12 +1,12 @@
 4 cores of a 2.30 GHz Xeon, Linux x86_64, 2026-12-26. rustc 1.100.1; moonc v1.0.0-rc3+59b6157b9, moon 0.1.20261218.
 product: the harness binary of a9d99a78, asked for `report lint`. rust, moonbit: the slices.
 
-== the same answers (diff.py; three seeds, 12,695 different reports)
+== the same answers (diff.py; three seeds; 12,695 comparisons, the documents counted once)
 product, rust, moonbit  --seed 81                2685 reports: 1180 golden cases and tracked documents, 1505 made   different: 0
 rust, moonbit           --seed 1 --count 5000    6185 reports: 1180 golden cases and tracked documents, 5005 made   different: 0
 rust, moonbit           --seed 2 --count 5000    6185 reports: 1180 golden cases and tracked documents, 5005 made   different: 0
 
-== time of a process (run.py)
+== time of a process (run.py; 17 runs for the 656k document)
 runs 100; load 1.79; wall ms: minimum, median, 95th percentile
 true                                           0.91    1.06    1.38
 git itself                                     1.16    1.47    1.91
@@ -41,37 +41,50 @@ ten.md rust: first 128629 then 77647 | moonbit: first 22340 then 25121
 ten.md rust: first 83956 then 77325 | moonbit: first 32395 then 28480
 ten.md rust: first 81985 then 77300 | moonbit: first 22897 then 19581
 
-== the default policy's patterns, compiled while running and tried on one command (policy.py; `patterns`)
-policy rust: 39 of 39 compiled, 2 match, 12734 us
-policy moonbit: 0 of 39 compiled, 0 match, 90 us
-policy rust: 39 of 39 compiled, 2 match, 17052 us
-policy moonbit: 0 of 39 compiled, 0 match, 85 us
-policy rust: 39 of 39 compiled, 2 match, 17813 us
-policy moonbit: 0 of 39 compiled, 0 match, 90 us
-policy rust: 39 of 39 compiled, 2 match, 17441 us
-policy moonbit: 0 of 39 compiled, 0 match, 160 us
-policy rust: 39 of 39 compiled, 2 match, 17819 us
-policy moonbit: 0 of 39 compiled, 0 match, 97 us
-policy--posix rust: 39 of 39 compiled, 2 match, 10750 us
-policy--posix moonbit: 23 of 39 compiled, 2 match, 6174 us
-policy--posix rust: 39 of 39 compiled, 2 match, 11632 us
-policy--posix moonbit: 23 of 39 compiled, 2 match, 5452 us
-policy--posix rust: 39 of 39 compiled, 2 match, 10721 us
-policy--posix moonbit: 23 of 39 compiled, 2 match, 5491 us
-policy--posix rust: 39 of 39 compiled, 2 match, 10393 us
-policy--posix moonbit: 23 of 39 compiled, 2 match, 5541 us
-policy--posix rust: 39 of 39 compiled, 2 match, 9784 us
-policy--posix moonbit: 23 of 39 compiled, 2 match, 6406 us
-policy--common rust: 23 of 23 compiled, 2 match, 6181 us
-policy--common moonbit: 23 of 23 compiled, 2 match, 5384 us
-policy--common rust: 23 of 23 compiled, 2 match, 6398 us
-policy--common moonbit: 23 of 23 compiled, 2 match, 6012 us
-policy--common rust: 23 of 23 compiled, 2 match, 6228 us
-policy--common moonbit: 23 of 23 compiled, 2 match, 3902 us
-policy--common rust: 23 of 23 compiled, 2 match, 4131 us
-policy--common moonbit: 23 of 23 compiled, 2 match, 4420 us
-policy--common rust: 23 of 23 compiled, 2 match, 4194 us
-policy--common moonbit: 23 of 23 compiled, 2 match, 3828 us
+== the default policy's patterns: built, and tried on `gh repo delete a/b` (policy.py; `patterns`, `policy`); ten runs of each
+23 as written | rust 23 of 23 compiled, 2 match, 11421 us
+23 as written | rust 23 of 23 compiled, 2 match, 14922 us
+23 as written | rust 23 of 23 compiled, 2 match, 8592 us
+23 as written | rust 23 of 23 compiled, 2 match, 8604 us
+23 as written | rust 23 of 23 compiled, 2 match, 8695 us
+23 as written | rust 23 of 23 compiled, 2 match, 8741 us
+23 as written | rust 23 of 23 compiled, 2 match, 8815 us
+23 as written | rust 23 of 23 compiled, 2 match, 8872 us
+23 as written | rust 23 of 23 compiled, 2 match, 8876 us
+23 as written | rust 23 of 23 compiled, 2 match, 9129 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4364 us | moonbit 23 of 23 compiled, 2 match, 4288 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4375 us | moonbit 23 of 23 compiled, 2 match, 4273 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4381 us | moonbit 23 of 23 compiled, 2 match, 4150 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4440 us | moonbit 23 of 23 compiled, 2 match, 3944 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4443 us | moonbit 23 of 23 compiled, 2 match, 4008 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4446 us | moonbit 23 of 23 compiled, 2 match, 4718 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4448 us | moonbit 23 of 23 compiled, 2 match, 4412 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 4753 us | moonbit 23 of 23 compiled, 2 match, 4176 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 5991 us | moonbit 23 of 23 compiled, 2 match, 4284 us
+23 in ASCII classes | rust 23 of 23 compiled, 2 match, 6306 us | moonbit 23 of 23 compiled, 2 match, 6031 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 18 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 21 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 22 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 22 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 24 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 24 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 25 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 27 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 27 us
+23 in ASCII classes, ahead of time | moonbit compiled with the program, 2 match, 49 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 12621 us | moonbit 0 of 39 compiled, 0 match, 124 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 12632 us | moonbit 0 of 39 compiled, 0 match, 97 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 12919 us | moonbit 0 of 39 compiled, 0 match, 92 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 12961 us | moonbit 0 of 39 compiled, 0 match, 87 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 12987 us | moonbit 0 of 39 compiled, 0 match, 102 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 13004 us | moonbit 0 of 39 compiled, 0 match, 90 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 13339 us | moonbit 0 of 39 compiled, 0 match, 98 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 13789 us | moonbit 0 of 39 compiled, 0 match, 147 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 17755 us | moonbit 0 of 39 compiled, 0 match, 101 us
+all 39 as written | rust 39 of 39 compiled, 2 match, 18187 us | moonbit 0 of 39 compiled, 0 match, 93 us
+
+== where a `pre-tool` hook of the Rust binary with both fixes spends its own instructions (callgrind, inclusive, 30.0 million)
+64.4% auth::compile    8.9% regex::Regex::new    3.6% fancy_regex::Regex::new
 
 == size, bytes, before `twice` and `patterns` were added
 rust 2285744   moonbit 1518584, 1106800 with its symbols stripped as Rust's are

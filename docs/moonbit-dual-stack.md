@@ -2,10 +2,10 @@
 
 [简体中文](moonbit-dual-stack.zh-CN.md)
 
-**Do not rewrite harness in MoonBit.** This is now the result of building it, not of planning it
+**Do not rewrite harness in MoonBit, though it would be faster.** This is the result of building it
 ([section 9](#9-built-what-moonbit-gives-and-does-not)): on 2026-12-26 one command was built in MoonBit and gives the same
-answers as the Rust one in less than half the time, but the hooks, which run on every tool call, would not get that gain, and an identical
-harness would need its own regular expression engine. Sections 1 to 8 are the plan of 2026-12-22 as it was accepted.
+answers as the Rust one in less than half the time. Hooks could gain some 5 ms each by estimate. Against that stand 173k lines
+to write again and a regular expression engine for the rules users write. Sections 1 to 8 are the plan of 2026-12-22 as it was accepted.
 
 ## 1. Baseline
 
@@ -315,14 +315,14 @@ result as a valid outcome of issue #81.
 
 ## 9. Built: what MoonBit gives, and does not
 
-On 2026-12-26 the slice was built: `harness report lint` in MoonBit, held to the Rust code on 12,695 reports, with the same
-stdout, stderr and exit code on every one (2,685 of them against the whole product, the rest against its `report.rs` alone). Code, scripts and raw numbers are in
-[`experiments/81-moonbit-slice`](../experiments/81-moonbit-slice/README.md). To compare languages and not programs, the
-Rust side is a binary with the product's own `report.rs` and nothing else around it.
+On 2026-12-26 the slice was built: `harness report lint` in MoonBit, held to the Rust code in 12,695 comparisons, with the same
+stdout, stderr and exit code in every one (2,685 of them against the whole product, the rest against its `report.rs` alone). Code, scripts
+and raw numbers are in [`experiments/81-moonbit-slice`](../experiments/81-moonbit-slice/README.md). To compare languages and not
+programs, the Rust side is a binary with the product's own `report.rs` and nothing else around it.
 
-**Would harness, built again from nothing in MoonBit and identical, beat the Rust one? Not overall.** It would check text
-faster and give an author quicker type checks. It would gain nothing measurable in the hooks, which is where harness spends its users'
-time, and it would first need a regular expression engine of its own.
+**Would harness, built again from nothing in MoonBit and identical, beat the Rust one? In speed, yes.** Text checks take less than
+half the time, and a hook would by estimate take about half. It would not be cheaper to build or to look after, and it would
+need a regular expression engine of its own for the rules users write. For a harness that already exists in Rust, that is not worth a rewrite.
 
 **Where MoonBit is ahead:**
 
@@ -331,51 +331,56 @@ time, and it would first need a regular expression engine of its own.
 | `report lint` on a 928-character draft, the whole process | 2.8 ms | 6.7 ms |
 | The same check again in one process | 0.04 ms | 0.11 ms |
 | A 656k-character document | 29 ms | 86 ms |
+| Building 23 of the default policy's patterns and trying one command | 0.02 ms, built with the program | 9 ms as written, 4.4 ms in ASCII classes |
 | Peak memory on the draft | 3.4 MB | 5.1 MB |
 | Binary, stripped | 1.1 MB | 2.3 MB |
-| Type check of a large code base | 2.5 s for 397k lines, 0.2–0.8 s after an edit | 15 s after an edit for harness's 173k, 3 s with `CARGO_INCREMENTAL=1` |
 
-Most of the first row is one feature: MoonBit turns a regular expression in the source into code when it compiles. Rust
-builds it at every start, about 5 ms here.
+Nearly all of it is one feature: MoonBit turns a regular expression in the source into code when it compiles, and Rust builds it
+at every start. About three quarters of the instructions of a `pre-tool` hook are still spent on that, so a hook of 10 ms could
+come to about 5. That is an estimate: no hook was built in MoonBit.
 
 **Where it is not:**
 
-- **The hooks and `auth check`.** Their time goes to the patterns of a policy, and a policy is a file read while running, so
-  nothing can be compiled ahead. On the 23 patterns of the default policy that both engines take, MoonBit needs 3.8–6.0 ms and Rust 4.1–6.4 ms.
-- **The patterns themselves.** The engine in MoonBit's core takes 0 of the default policy's 39 patterns as they are written:
-  `\s` and `\w` have to be spelled as POSIX classes, and there is no look-ahead. Users write policies in this syntax, so
-  an identical harness needs an engine for it.
+- **The rules users write.** They are read while running, so nothing is built ahead. The engine in MoonBit's core takes none of the
+  default policy's 39 command patterns as they are written: `\s` and `\w` have to be spelled as POSIX classes, and there is no look-ahead.
+  An identical harness needs an engine for this syntax. On the 23 it takes once they are respelled, the two engines cost the same, about 4 ms.
+- **The other 16 built-in patterns** look ahead or set a flag, and would be rewritten by hand, in the code that decides what needs a human.
 - **Unicode.** `\w`, `\s`, `\b` and `(?i)` are ASCII only, and display width is not in core. The slice carries 397 generated lines of tables for this.
 - **Asking `git` for the root**, which nearly every command does: 3.5 ms, against 3.2 ms in Rust.
-- **Builds of the slice.** After an edit, debug takes 1.6–2.1 s against 0.2 s, and release 12–15 s against 5–6 s. An edit in a
-  leaf package of MoonBit's core rebuilds its tests in 34 s, of 39 s from nothing.
+- **The edit loop of the slice.** After an edit a type check takes 0.8 s against 0.1 s, a debug build 1.6–2.1 s against 0.2 s, and a release
+  build 12–15 s against 5–6 s.
 - **Large inputs take more memory**: 11 MB against 6 MB on the 656k characters.
 - **The toolchain** is a release candidate, and none is published for Intel Macs, which harness ships for.
+
+**The edit loop at scale is open.** Checking MoonBit's core library, 397k lines, takes 2.5 s, and 0.2–0.8 s after an edit; harness's
+173k lines take 15 s after an edit, or 3 s with `CARGO_INCREMENTAL=1`. But core is many small packages and harness is one crate, so this
+compares the layouts as much as the compilers. Rebuilding core's tests after an edit in a leaf package takes 34 s, of 39 s from nothing.
 
 **What section 7 has wrong by now.** Core has regular expressions, file locks, child processes, an argument parser and SHA hashes, so a
 MoonBit harness needs less C than was thought. It still has no TOML.
 
-**The size of it.** The slice is 0.6% of the 173k lines of `rust/src`, tests included. Those went from 99,730 to 173,231 in the four days
-after the plan, and 17 of the 18 commits that touched a candidate module touched others too: two stacks would mean most changes made twice.
+**The size of it.** The slice is 0.6% of the 173k lines of `rust/src`, tests included, which were 99,730 four days before. Keeping two
+stacks instead would split work: of the 18 commits in those days that touched a candidate module, 17 touched other modules too.
+Most commits, 199 of 217, touched no candidate at all.
 
 **Against the conditions of section 8:**
 
 | Condition | Finding |
 |---|---|
 | Byte-for-byte parity | Yes, on this command |
-| Equal or better speed, size, memory | Yes for checking text. No gain where hooks spend their time |
-| A repeatable gain in development speed | Mixed: faster type checks, slower builds of a small program |
-| A toolchain that can be pinned and built | On Linux x86_64, by checksum. Not tried elsewhere |
+| Equal or better speed, size, memory | Yes, except memory on large inputs |
+| A repeatable gain in development speed | Not shown: slower on the slice, unclear at scale. The follow-up rule in both stacks was not written |
+| A toolchain that can be pinned and built | On Linux x86_64, by checksum. macOS arm64, which section 8 asks for, was not tried |
 | A named maintainer | None |
 
-**What to do with it.** Keep one stack, in Rust. The two costs found on the way, a flat 5 ms wait for every `git` and a DFA built for a
-pattern used once, are fixed there: a `pre-tool` hook went from 32 ms to 11 ms
-([how that was found](../experiments/81-moonbit-ceiling/README.md)). A new tool that mostly checks text against fixed rules
-is a case where MoonBit would be the better start.
+**What to do with it.** Keep one stack, in Rust. Two costs found on the way, a flat 5 ms wait for every `git` and a DFA built for a
+pattern used once, are fixed there: a `pre-tool` hook went from about 30 ms to 10 ms
+([how that was found](../experiments/81-moonbit-ceiling/README.md)). What MoonBit would still save is some 5 ms on a tool call. A new tool that
+mostly checks text against fixed rules is a case where MoonBit would be the better start.
 
-**What this does not show.** No whole harness was built, and no hook: that row is the cost of compiling its patterns, not of
-running one. The MoonBit code was written second, with the Rust to read, which favours it; how much of its lead on a
-repeated check is the language and how much the second try was not separated. macOS and ARM were not run.
+**What this does not show.** No whole harness was built, and no hook. The MoonBit code was written second, with the Rust to read, which
+favours it; how much of its lead on a repeated check is the language and how much the second try was not separated. Rust can build
+patterns ahead too, with more work; that was not tried. macOS and ARM were not run.
 
-**Open it again when** somebody takes ownership of a MoonBit stack, or core's regular expressions take the syntax policies are written in, or a
-part of harness has to run where a Rust binary cannot.
+**Open it again when** somebody takes ownership of a MoonBit stack, or core's regular expressions take the syntax policies are written in, or 5 ms
+on a tool call starts to matter, or a part of harness has to run where a Rust binary cannot.

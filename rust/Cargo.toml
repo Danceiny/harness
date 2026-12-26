@@ -27,7 +27,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"
 regex = "1"
 # Leave its `perf-dfa-full` off: it builds a whole DFA for every small pattern, and a hook uses a pattern once
-# and exits. Before 0.19.1 it could not be turned off, and it was half of what a pre-tool hook cost.
+# and exits. Before 0.19.1 it could not be turned off, and it was half of the instructions of a pre-tool hook.
 fancy-regex = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 libc = "0.2"

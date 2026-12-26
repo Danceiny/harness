@@ -7,6 +7,13 @@ fn main {
   if @env.args() is [_, "patterns", file, command] {
     return patterns(file, command)
   }
+  if @env.args() is [_, "policy", command] {
+    let start = @bench.monotonic_clock_start()
+    let hits = @slice.policy_hits(command)
+    let took = @bench.monotonic_clock_end(start).to_int()
+    println("compiled with the program, \{hits} match, \{took} us")
+    return
+  }
   if @env.args() is [_, "twice", file, reader] {
     return twice(file, reader)
   }

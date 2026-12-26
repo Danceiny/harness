@@ -5,11 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-- **钩子和授权检查的耗时降到原来的三分之一。** 每次工具调用都要跑的 `pre-tool` 钩子，在 4 核 Linux 上从约 32 毫秒降到 11 毫秒，`harness auth check` 从 47 毫秒降到 15 毫秒。
+- **钩子和授权检查的耗时降到原来的三分之一。** 每次工具调用都要跑的 `pre-tool` 钩子，在 4 核 Linux 上从约 30 毫秒降到 10 毫秒，`harness auth check` 从约 45 毫秒降到 15 毫秒。
   原来每等一次 `git` 固定睡 5 毫秒，而它不到 2 毫秒就结束：现在 0.2 毫秒后就再看一眼，逐步加到 5 毫秒。`fancy-regex` 从 0.14 升到 0.22，
   不再为只用一次的正则生成完整 DFA。2,449 条命令在新旧两版上得到的判定完全相同。
-- **用 MoonBit 做出了一条 harness 命令，harness 仍留在 Rust（#81）。** MoonBit 版 `report lint` 在 12,695 份报告上和 Rust 版逐字节一致，耗时不到一半。
-  但钩子拿不到这份收益：它们的正则来自运行时读取的策略，而 MoonBit 的引擎按原样 39 条都不接受（→ [MoonBit 与 Rust](docs/moonbit-dual-stack.zh-CN.md#9-实做之后moonbit-能给什么不能给什么)）。
+- **如果你自己写过策略规则：写在分组里的标志现在只管到分组结束。** `^(ship(?i)) now` 以前能匹配 `ship NOW`，现在不能了，规则拦到的会变少。
+  这是新版 `fancy-regex` 带来的。`harness doctor` 和 `harness auth policy` 会点名这样的规则；把标志移到开头即可，例如 `(?i)^(ship) now`。harness 自带的规则都不受影响。
+- **用 MoonBit 做出了一条 harness 命令，harness 仍留在 Rust（#81）。** MoonBit 版 `report lint` 对拍 12,695 次都和 Rust 版逐字节一致，耗时不到一半；钩子估计每次能省约 5 毫秒。
+  这不足以抵消 17.3 万行重写，外加为用户写的规则自带一个正则引擎（→ [MoonBit 与 Rust](docs/moonbit-dual-stack.zh-CN.md#9-实做之后moonbit-能给什么不能给什么)）。
 - **`harness auth plan` 会说明上限把回滚计划的末尾截掉了（#428）。** 人在批准红线前据以判断的每个字段都被限制在 500 字符，而
   `util::one_line` 截的是**末尾**，所以 `--rollback "<the steps>"` 丢掉的是它最后几步——一份步骤清单按构造就是末尾承重的：让撤销
   完成的那一步正是最后一步。这次端到端地跑了一遍（立案时没有跑过）：一份 559 字符的计划被存成截断在 `verify t…`，说「撤销已完成」

@@ -1,7 +1,7 @@
 # 81 · `report lint`, built in MoonBit
 
-**The MoonBit program says exactly what the Rust one says, and says it in less than half the time. The hooks, which run
-most, would not get that gain.** What follows from it is in
+**The MoonBit program says exactly what the Rust one says, in less than half the time.** Most of the lead is that MoonBit
+builds its regular expressions with the program, and Rust at every start. What follows from it is in
 [MoonBit and Rust, section 9](../../docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not).
 
 | | |
@@ -11,7 +11,7 @@ most, would not get that gain.** What follows from it is in
 | `tables/` | Prints `moon/tables.mbt`: the Unicode classes and widths, from the crates the Rust binary uses |
 | `diff.py` | Holds the binaries to each other: stdout, stderr and exit code |
 | `run.py`, `peak.c` | Time and peak memory of a process |
-| `policy.py` | The patterns of the default policy, to compile in both |
+| `policy.py` | The patterns of the default policy, to compile in both; prints `moon/policy.mbt`, where they are compiled ahead |
 | `results.txt` | What was measured |
 
 ## Run it
@@ -38,7 +38,8 @@ Then, from this directory, with `$MOON_HOME/bin` on the path:
 M=moon/_build/native/release/build/cmd/main/main.exe R=rust-slice/target/release/rust-slice
 python3 diff.py ../../rust/target/release/harness $R $M
 python3 run.py product=../../rust/target/release/harness rust=$R moonbit=$M
-python3 -I policy.py --common > policy.lst && $R patterns policy.lst "gh repo delete a/b" && $M patterns policy.lst "gh repo delete a/b"
+python3 -I policy.py --common --posix > policy.lst && $R patterns policy.lst "gh repo delete a/b" && $M patterns policy.lst "gh repo delete a/b"
+$M policy "gh repo delete a/b"  # the same patterns, compiled with the program
 ```
 
 ## What to know before trusting the numbers

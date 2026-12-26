@@ -21,5 +21,6 @@ The shares of instructions are from `valgrind --tool=callgrind` on B, built with
 cost of `regex_automata::meta::regex::Builder::build` is 82.6% in `report lint`, 95.4% in `hook pre-tool` and 95.1% in
 `auth check`; `dfa::dense::Builder::build_from_nfa` is 58.1% and 60.7% in the last two.
 
-**Limits.** One machine, Linux only. The CPU column counts in steps of 10 ms, so read its mean and not its decimals. The two
-changes are a trial: neither is in the product, and the test suite was not run on them.
+**Limits.** One machine, Linux only. The CPU column counts in steps of 10 ms, so read its mean and not its decimals. B and C
+are the trial. Both changes are in the product since, with `fancy-regex` 0.22 instead of the patched 0.14: `landed.txt` measures that
+one, and `authdiff.py` compares what it decides with what the old one did.

@@ -1816,6 +1816,94 @@
       ]
     },
     {
+      "id": "tasks-v1/checkpoint-next",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "retries in",
+            "--next",
+            "load test the refund path"
+          ]
+        }
+      ],
+      "after": [
+        ".harness/tasks/T-demo-20261218-add-retry/HANDOFF.md"
+      ]
+    },
+    {
+      "id": "tasks-v1/checkpoint-next-empty",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Add retry",
+            "--goal",
+            "Stop the double charge",
+            "--due",
+            "3h",
+            "--dod",
+            "Retries proven",
+            "--check",
+            "Retry file :: test -f retry.txt"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "retries in",
+            "--next",
+            ""
+          ]
+        }
+      ],
+      "after": [
+        ".harness/tasks/T-demo-20261218-add-retry/HANDOFF.md"
+      ]
+    },
+    {
       "id": "tasks-v1/handoff",
       "steps": [
         {

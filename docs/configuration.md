@@ -466,11 +466,19 @@ copy cannot be read, the one last read stays in force.
 `[core]` names the paths whose dependencies are the human's to decide: a `path` is a glob from the
 repository's root, a `dependency` a regular expression tried against one line at a time. An edit that adds
 or removes a line matching one there is asked about like an action that cannot be undone — once per edit;
-three yeses in a row make it standing. What a shell wrote is judged when the agent tries to stop: the task
-cannot close until each such line is covered by an approved
-`harness auth request owner-decision "<file>: <the line>" --scope core-path`, or by the human's own message
-triaged as a decision for the task (`--kind decision`, naming the file). A repository that declares nothing
-is asked nothing.
+three yeses in a row make a standing grant for that one line, scoped `core-path:<file>#<digest>`, so
+three different lines never add up to a grant for the project. A line written by a shell is judged at
+every stop and by `harness done`, with the same coverage the edit reads: an approval, a standing grant,
+or the human's own message triaged as a decision for the task (`--kind decision`, naming the file). During a
+`[[freeze]]` window an edit does not count standing grants and asks again; the stop still counts them, so
+work begun before the window can be finished. While
+any dependency line is uncovered, the Definition of Done carries a `core-deps` item and the task cannot
+close. Answer one line with
+`harness auth request owner-decision "<file>: <line>" --scope core-path:<file>`, or write a wider grant
+yourself: `harness auth grant owner-decision --scope core-path` (every core path) or `--scope
+core-path:<file>` (one file). A project-wide grant made by counting before scopes named a line
+(`core-path@<project>`) is kept on record and not honoured; `harness doctor` names it. A repository that
+declares nothing is asked nothing.
 
 Code changed under a `[core]` path also needs its **call chain** in the handoff, with or without `dependency`. Under
 `## Call chain`, write `Entry: POST /orders, limit 3 s` and a table `hop | from → to | group | strength | timeout |

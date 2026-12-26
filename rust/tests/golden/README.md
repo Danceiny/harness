@@ -131,7 +131,7 @@ the documentation names must be on the Rust command line.
 | `report` (17) | report skeletons and lint, playbooks, templates |
 | `leases` (16) | lease add/list/release, gc |
 | `setup` (21) | whoami, doctor, route, setup, integrate, tools, usage errors |
-| `tasks-v1` (61) | the task lifecycle, DoD, handoff, sync, inbox, board, brief, clock, delegate `--dry-run` |
+| `tasks-v1` (64) | the task lifecycle, DoD, handoff, sync, inbox, board, brief, clock, delegate `--dry-run` |
 | `hooks-v1` (40) | every hook event: session-start, prompt, pre-tool, post-tool, stop, pre-compact, session-end |
 | `evidence-v1` (17) | verify, prove, evidence list/show, tools and `x` |
 | `init-v1` (11) | `harness init` itself and the project contract in `.harness/project.toml` |

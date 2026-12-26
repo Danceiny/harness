@@ -7,6 +7,29 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness checkpoint --next "<line>"` writes the next step, not just the log line (#267).** Until now nothing wrote
+  under "## Next steps": `harness checkpoint -m` appended to the log, and the one line a successor reads first — what
+  do I do now? — could only be put there by hand-editing `HANDOFF.md`. `--next` writes it, **first** under that
+  heading, above whatever already stands there, and appends the dated log line as it always did, both under one lock.
+  What a person wrote in that section is kept, in its order; the template's own italic line goes, because it is the
+  template's and not theirs. `--next ""` is refused rather than ignored — an empty line would satisfy the very check
+  that exists to make somebody write one. The session brief already reads that first line as `Next:`, so what you
+  write is what the next session is told. Which "## Next steps" a handoff means is now settled in one place
+  (`heading_at`): the heading on its own line **below the managed block**, never a mention of those words inside it.
+  Using the option on a real task whose own goal named that section found the difference the hard way — the step was
+  written into `**Goal** — …`, the real section kept its placeholder, and a reader with the same flaw reported the step
+  from the wrong place and so hid that nothing had been written. The reader and the three other writers that place a
+  section (`insert_before_log`, `insert_after_heading_block`, `replace_section_placeholder`) go through it too, so a
+  task that talks about its own handoff can no longer cut that handoff in half. Strict does not mean brittle: a
+  heading line carrying a trailing blank — what a hand-edit leaves, and what many editors strip — is still that
+  heading, and it keeps its own bytes when the line is written above it. Without that, the reader reported **no next
+  step at all** where a person had written one, and the writer invented a second "## Next steps" beside theirs; both
+  are held by tests that fail against the matcher as it was.
+  **This is the prerequisite of A5's target 3, not the target**: putting a
+  task down with no next step is still allowed, because switching that refusal on means writing the line into every
+  fixture of the golden corpus that pauses or blocks (→ [concepts](docs/concepts.md#handoff),
+  [A5](docs/requirements/A5-task-handoff.md)).
+
 - **A worktree dirtied only by content git ignores is given back, and the release says so (#182).** The promise harness
   makes in its own voice — a worktree with uncommitted work is kept — never covered what `.gitignore` names, and nothing
   said so. Measured, not read off the code: a real worktree whose only dirt was a `target/` was removed, and so was one
@@ -221,6 +244,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A dependency line of a core path cannot close a task without your yes (#266).** With `[core]` declared, a line
+  added or removed by a shell or an edit tool holds every stop and `harness done` through a new `core-deps`
+  Definition-of-Done item, until an approval, a standing grant or your triaged message covers it. A grant names the
+  file and the line (`core-path:<file>#<digest>`), so three yeses to three lines no longer add up to a grant for the
+  project. A project-wide grant made by counting before this change is kept on record and not honoured; `harness
+  doctor` names it. `harness auth grant owner-decision --scope core-path` (or `--scope core-path:<file>`) still
+  writes a wide grant by hand. `harness auth approve`, the chat confirmation, `harness auth list` and `harness auth
+  grants` now say what is covered — the line, the recipient, or the shared-change target — instead of "exactly
+  this". A repository without `[core]` is asked nothing and sees no new item
+  (→ [configuration](docs/configuration.md)).
 - **Experiments: export and import a versioned organization acceptance pack (Refs #159).** `experiments/org-x1/` packages approved reusable acceptance assets (acceptance contract, rule, check and regression cases) into a versioned Org Pack bundle that records its id, version, source org, conditions, maintainer and revocation method, with a sha256 digest over the manifest and every item. Raw logs, customer data, credentials, grants/authorizations and old pass verdicts are excluded by default, each listed with a class and a reason; an unapproved asset or one changed after approval never travels, and sensitive content in the payload refuses the export without echoing the value. Import into an empty workspace replays the regression cases through the real binary (`harness prove`); tampered bundles and version conflicts (same version with another digest, a downgrade) are refused without touching the installed tree, a second import is a no-op with the same state digest, and a newer version upgrades in place. An offline experiment only: no product Rust behaviour changed (→ [ORG-X1](experiments/org-x1/README.md)).
 - **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
 - **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex

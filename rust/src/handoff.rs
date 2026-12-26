@@ -30,6 +30,13 @@ pub const META_BEGIN: &str =
 pub const META_END: &str = "<!-- harness:meta:end -->";
 pub const LOG_HEADING: &str = "## Log";
 pub const INQUIRY_ARCHIVE: &str = "## Inquiry archive";
+/// The section whose first line is what whoever picks the task up does next — what
+/// [`next_step_text`] reads and `harness checkpoint --next` writes.
+pub const NEXT_STEPS: &str = "## Next steps";
+/// The template's own line under [`NEXT_STEPS`]. It is the template's, not the writer's: writing a
+/// next step takes it out.
+pub const NEXT_STEPS_PLACEHOLDER: &str =
+    "_Ordered. The first line is what whoever picks this up does next._";
 
 pub const SECTIONS: [(&str, &str); 4] = [
     (
@@ -37,10 +44,7 @@ pub const SECTIONS: [(&str, &str); 4] = [
         "_What works, what does not, what was tried. Facts with evidence ids, not narration._",
     ),
     ("## Decisions", "_Decision — why — alternatives rejected._"),
-    (
-        "## Next steps",
-        "_Ordered. The first line is what whoever picks this up does next._",
-    ),
+    (NEXT_STEPS, NEXT_STEPS_PLACEHOLDER),
     (
         "## References",
         "_Workspace-relative paths, URLs, evidence ids. No absolute paths._",
@@ -360,9 +364,26 @@ fn read(path: &Path) -> Result<(String, String)> {
 
 /// Append one dated line to the log: the cheapest way to keep a handoff current.
 pub fn checkpoint(task: &Task, message: &str) -> Result<PathBuf> {
+    checkpoint_with_next(task, message, None)
+}
+
+/// [`checkpoint`], and — given `next` — the first line of "## Next steps" with it.
+///
+/// Both halves under one lock, so a successor never reads a next step the log does not account
+/// for, nor a log line whose next step was lost to the other session saving at the same moment.
+/// The digest is recorded once, at the end, as [`checkpoint`] records it: it names the content the
+/// work stands on, which neither half changes.
+pub fn checkpoint_with_next(task: &Task, message: &str, next: Option<&str>) -> Result<PathBuf> {
     let path = path_for(task);
     let _guard = locked_handoff(&path)?;
     refresh_at(&path, task)?;
+    if let Some(step) = next {
+        let (text, eol) = read(&path)?;
+        let updated = put_next_step(&text, step, &eol);
+        if updated != text {
+            util::atomic_write(&path, &updated, util::DEFAULT_MODE)?;
+        }
+    }
     let (text, eol) = read(&path)?;
     let mut text = text.trim_end_matches(['\r', '\n']).to_string();
     if !text.contains(LOG_HEADING) {
@@ -488,8 +509,90 @@ pub fn append_inquiry_entry(parent: &Task, child: &Task, answer: &str) -> Result
     Ok(path)
 }
 
+/// Where `heading` stands as a heading of its own, below the managed block: the byte index of its
+/// line, or `None` when the handoff has no such heading.
+///
+/// **Not any mention of those words.** The block harness writes from the task record quotes the
+/// task — its goal, its acceptance items — and a task about this very section names it there (this
+/// one did). A plain substring search then finds the mention first, and a write aimed at it cuts
+/// the managed block in half: the step lands inside `**Goal** — …` and the real section keeps its
+/// placeholder, while a reader with the same flaw reports the step from the wrong place and so
+/// hides it. So the search starts below `META_END` and takes only a line that is the heading and
+/// nothing else.
+fn heading_at(text: &str, heading: &str) -> Option<usize> {
+    let mut at = text
+        .find(META_END)
+        .map(|index| index + META_END.len())
+        .unwrap_or(0);
+    while let Some(index) = text[at..].find(heading) {
+        let start = at + index;
+        // The heading's own line, and nothing else on it. Trailing blanks are not something else:
+        // a hand-edited heading often carries one, and refusing it would hide the section from the
+        // reader and send the writer off to invent a second one.
+        let rest_of_line = text[start + heading.len()..]
+            .split('\n')
+            .next()
+            .unwrap_or_default();
+        let on_its_own_line = (start == 0 || text[..start].ends_with('\n'))
+            && rest_of_line.trim().is_empty();
+        if on_its_own_line {
+            return Some(start);
+        }
+        at = start + heading.len();
+    }
+    None
+}
+
+/// Write `step` as the first line under "## Next steps", above whatever already stands there.
+///
+/// What a person wrote is kept, in its order, below the new line: the section is ordered, and the
+/// line that goes first is the one whoever picks this up does next. The template's own italic line
+/// is not something a person wrote, so it goes. A handoff whose section somebody deleted gets it
+/// back above the log, as [`refresh_at`] puts the managed block back under the title.
+fn put_next_step(text: &str, step: &str, eol: &str) -> String {
+    // One line, whatever the shell passed: the section's first line is read as one (`next_step_text`).
+    let line = format!("- {}", step.split_whitespace().collect::<Vec<_>>().join(" "));
+    let Some(start) = heading_at(text, NEXT_STEPS) else {
+        return insert_before_log(text, &format!("{NEXT_STEPS}{eol}{eol}{line}{eol}{eol}"), eol);
+    };
+    // Past the heading and any blanks it carries on its line, so a hand-edited heading keeps its
+    // own bytes: this rebuilds the text around the body, and what a person wrote is theirs.
+    let mut body_start = start + NEXT_STEPS.len();
+    while text[body_start..].starts_with([' ', '\t']) {
+        body_start += 1;
+    }
+    let mut end = text[body_start..]
+        .find("\n## ")
+        .map(|index| body_start + index)
+        .unwrap_or(text.len());
+    // On a file saved with CRLF the `\r` of that blank line belongs to the line ending the tail
+    // carries, not to the body: leave it with the tail, so the blank line keeps both characters.
+    if text[body_start..end].ends_with('\r') {
+        end -= 1;
+    }
+    let body_lines: Vec<&str> = text[body_start..end]
+        .lines()
+        .filter(|line| line.trim() != NEXT_STEPS_PLACEHOLDER)
+        .collect();
+    let mut kept: &[&str] = &body_lines;
+    // The blank lines around the body are the shape, not content: rebuilt below.
+    while kept.first().is_some_and(|line| line.trim().is_empty()) {
+        kept = &kept[1..];
+    }
+    while kept.last().is_some_and(|line| line.trim().is_empty()) {
+        kept = &kept[..kept.len() - 1];
+    }
+    let mut body = format!("{eol}{eol}{line}");
+    for line in kept {
+        body.push_str(eol);
+        body.push_str(line);
+    }
+    body.push_str(eol);
+    format!("{}{}{}", &text[..body_start], body, &text[end..])
+}
+
 fn insert_before_log(text: &str, block: &str, eol: &str) -> String {
-    if let Some(index) = text.find(LOG_HEADING) {
+    if let Some(index) = heading_at(text, LOG_HEADING) {
         let mut out = String::new();
         out.push_str(&text[..index]);
         out.push_str(block);
@@ -504,7 +607,7 @@ fn insert_before_log(text: &str, block: &str, eol: &str) -> String {
 }
 
 fn insert_after_heading_block(text: &str, heading: &str, block: &str, eol: &str) -> String {
-    let Some(start) = text.find(heading) else {
+    let Some(start) = heading_at(text, heading) else {
         return insert_before_log(text, &format!("{heading}{eol}{eol}{block}"), eol);
     };
     let body_start = start + heading.len();
@@ -527,7 +630,7 @@ fn insert_after_heading_block(text: &str, heading: &str, block: &str, eol: &str)
 }
 
 fn replace_section_placeholder(text: &str, heading: &str, body: &str, eol: &str) -> String {
-    let Some(start) = text.find(heading) else {
+    let Some(start) = heading_at(text, heading) else {
         return text.to_string();
     };
     let body_start = start + heading.len();
@@ -938,13 +1041,15 @@ pub fn recorded_content(task: &Task) -> Option<String> {
 }
 
 /// The first thing written under "Next steps", if anyone wrote one, with its bullet or number
-/// taken off. The template's own italic line is not one. A line that only holds a placeholder —
+/// taken off. The section is the heading on its own line below the managed block
+/// ([`heading_at`]), not a mention of those words in the block's quotation of the task. The template's own italic line is not one. A line that only holds a placeholder —
 /// `TBD`, `N/A` — is returned as it stands: judging that is the caller's, and no caller judges it
 /// yet (see [`put_down_problems`]). The session brief reads the section through this.
 pub fn next_step_text(text: &str) -> String {
-    let Some((_head, rest)) = text.split_once("## Next steps") else {
+    let Some(start) = heading_at(text, NEXT_STEPS) else {
         return String::new();
     };
+    let rest = &text[start + NEXT_STEPS.len()..];
     // The heading's own line is skipped, as the Python's `splitlines()[1:]` does.
     for line in rest.lines().skip(1) {
         let stripped = line.trim();
@@ -974,9 +1079,10 @@ pub fn next_step_text(text: &str) -> String {
 /// the next reader skips.
 ///
 /// The second half of A5's target — a task somebody picks up must state its next step — is **not**
-/// here. [`next_step_text`] reads the section, but refusing a pause or a block for want of a line
-/// under "## Next steps" would need a command that writes one (`harness checkpoint -m` appends to
-/// the log, not to that section), so today it would refuse a pause nothing can satisfy. See
+/// here yet, but what it was waiting on now exists: `harness checkpoint --next "<line>"` writes the
+/// first line of "## Next steps" (see [`checkpoint_with_next`]), so a refusal here would be one a
+/// pause can satisfy with one command. Switching it on is a change of its own, because every
+/// fixture of the golden corpus pauses or blocks without that line. See
 /// `docs/requirements/A5-task-handoff.md`.
 pub fn put_down_problems(root: &Path, task: &Task) -> Vec<String> {
     let path = path_for(task);
@@ -1068,6 +1174,16 @@ mod tests {
             let text = self.text();
             assert!(text.contains(old), "{} not in the handoff", old);
             fs::write(self.path(), text.replacen(old, new, 1)).unwrap();
+        }
+
+        /// [`write_section`] for a heading whose text in the file is not one of [`SECTIONS`]'
+        /// — a hand-edited one, say — with the placeholder of the section it stands for.
+        fn write_section_raw(&self, heading: &str, body: &str) {
+            let placeholder = NEXT_STEPS_PLACEHOLDER;
+            self.edit(
+                &format!("{}\n{}", heading, placeholder),
+                &format!("{}\n{}", heading, body),
+            );
         }
 
         fn write_section(&self, heading: &str, body: &str) {
@@ -1429,6 +1545,203 @@ mod tests {
         assert!(world
             .text()
             .contains("## Next steps\n1. Wire refunds\n2. Load test\n"));
+    }
+
+    #[test]
+    fn next_writes_the_first_line_of_the_section_and_logs_as_before() {
+        let mut world = World::new();
+        world.home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
+        checkpoint_with_next(&world.task, "attempts in", Some("ship the retry helper")).unwrap();
+        world.home.set_more("HARNESS_NOW", "");
+        assert_eq!(next_step_text(&world.text()), "ship the retry helper");
+        assert!(
+            world.text().contains(&format!(
+                "{NEXT_STEPS}\n\n- ship the retry helper\n\n## References"
+            )),
+            "{}",
+            world.text()
+        );
+        assert!(
+            !world.text().contains(NEXT_STEPS_PLACEHOLDER),
+            "the template's own line is the template's, not the writer's"
+        );
+        // Both halves, one command: the log line is still written.
+        assert_eq!(
+            log_entries(&world.text()).last().map(String::as_str),
+            Some("- 2026-03-01T10:00:00Z attempts in")
+        );
+    }
+
+    #[test]
+    fn next_goes_above_what_somebody_already_wrote_there() {
+        // The section is ordered and what a person wrote is theirs: the new line goes first,
+        // nothing of theirs is overwritten.
+        let world = World::new();
+        world.write_section(NEXT_STEPS, "1. Wire refunds\n2. Load test");
+        checkpoint_with_next(&world.task, "refunds wired", Some("load test the refund path"))
+            .unwrap();
+        let text = world.text();
+        assert!(
+            text.contains(
+                "## Next steps\n\n- load test the refund path\n1. Wire refunds\n2. Load test\n"
+            ),
+            "{text}"
+        );
+        assert_eq!(next_step_text(&text), "load test the refund path");
+    }
+
+    #[test]
+    fn next_is_one_line_however_it_was_typed() {
+        let world = World::new();
+        checkpoint_with_next(
+            &world.task,
+            "noted",
+            Some("  wire\n  the   refusal\tinto pause  "),
+        )
+        .unwrap();
+        assert_eq!(next_step_text(&world.text()), "wire the refusal into pause");
+        assert_eq!(
+            world.text().matches("## References").count(),
+            1,
+            "a step over several lines must not break the section apart"
+        );
+    }
+
+    #[test]
+    fn next_brings_back_a_deleted_section() {
+        let world = World::new();
+        let text = world.text();
+        let (head, rest) = text.split_once(NEXT_STEPS).unwrap();
+        let tail = rest.split_once("## References").unwrap().1;
+        fs::write(world.path(), format!("{head}## References{tail}")).unwrap();
+        assert!(!world.text().contains(NEXT_STEPS));
+        checkpoint_with_next(&world.task, "noted", Some("ship the retry helper")).unwrap();
+        assert_eq!(next_step_text(&world.text()), "ship the retry helper");
+        assert_eq!(world.text().matches(NEXT_STEPS).count(), 1);
+        assert!(
+            world.text().find(NEXT_STEPS) < world.text().find(LOG_HEADING),
+            "it comes back above the log: {}",
+            world.text()
+        );
+    }
+
+    /// Found while using the option on a real task of this repository, whose goal named the very
+    /// section it was about: the step was written into `**Goal** — …` inside the managed block, the
+    /// real section kept its placeholder, and the brief reported the step from the wrong place and
+    /// so hid that the section was still empty.
+    #[test]
+    fn next_is_not_fooled_by_the_managed_block_naming_the_section() {
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.goal = "Give checkpoint a way to write the first line of ## Next steps".to_string();
+        tasks::save(&mut task).unwrap();
+        refresh(&task).unwrap();
+        let before = fs::read_to_string(path_for(&task)).unwrap();
+        assert!(
+            before.contains("## Next steps\n_Ordered."),
+            "the real section is still the template's: {before}"
+        );
+        assert!(
+            before[..before.find(META_END).unwrap()].contains("## Next steps"),
+            "the block must quote the goal for this test to mean anything: {before}"
+        );
+
+        checkpoint_with_next(&task, "noted", Some("ship the retry helper")).unwrap();
+
+        let text = fs::read_to_string(path_for(&task)).unwrap();
+        let (block, below) = text.split_once(META_END).expect("the managed block");
+        assert!(
+            !block.contains("- ship the retry helper"),
+            "nothing is written inside the block harness owns: {block}"
+        );
+        assert!(
+            below.contains("## Next steps\n\n- ship the retry helper\n"),
+            "the step goes under the real heading: {below}"
+        );
+        assert_eq!(
+            next_step_text(&text),
+            "ship the retry helper",
+            "and the reader finds it in the same place the writer put it"
+        );
+    }
+
+    /// Found in review of the change that made the matching strict: a heading line often carries a
+    /// trailing blank after a hand-edit, and many editors leave one. Refusing it hid the person's
+    /// own step from the reader and sent the writer off to invent a second section beside theirs.
+    #[test]
+    fn a_heading_with_a_trailing_blank_is_still_that_heading() {
+        let world = World::new();
+        world.edit("## Next steps\n", "## Next steps \n");
+        world.write_section_raw("## Next steps ", "- wire the refund path");
+
+        // The reader finds what they wrote, rather than reporting no next step at all.
+        assert_eq!(next_step_text(&world.text()), "wire the refund path");
+
+        // And the writer writes into their section, rather than inventing a second one below it.
+        checkpoint_with_next(&world.task, "noted", Some("ship the retry helper")).unwrap();
+        let text = world.text();
+        assert_eq!(
+            text.matches("## Next steps").count(),
+            1,
+            "one section, not two: {text}"
+        );
+        assert!(
+            text.contains("## Next steps \n\n- ship the retry helper\n- wire the refund path\n"),
+            "the heading keeps the blank it was written with: {text}"
+        );
+        assert_eq!(next_step_text(&text), "ship the retry helper");
+    }
+
+    #[test]
+    fn the_invented_section_keeps_the_blank_line_before_the_log() {
+        let world = World::new();
+        let text = world.text();
+        let (head, rest) = text.split_once(NEXT_STEPS).unwrap();
+        let tail = rest.split_once("## References").unwrap().1;
+        fs::write(world.path(), format!("{head}## References{tail}")).unwrap();
+        checkpoint_with_next(&world.task, "noted", Some("ship the retry helper")).unwrap();
+        assert!(
+            world
+                .text()
+                .contains("- ship the retry helper\n\n## Log"),
+            "a section put back must not sit flush against the log: {}",
+            world.text()
+        );
+    }
+
+    #[test]
+    fn next_keeps_the_line_endings_of_a_file_saved_with_crlf() {
+        let world = World::new();
+        let text = world.text().replace('\n', "\r\n");
+        fs::write(world.path(), &text).unwrap();
+        checkpoint_with_next(&world.task, "noted", Some("ship the retry helper")).unwrap();
+        let text = world.text();
+        assert!(
+            text.contains("## Next steps\r\n\r\n- ship the retry helper\r\n\r\n## References"),
+            "{text:?}"
+        );
+        assert!(
+            !text.replace("\r\n", "").contains('\n'),
+            "no line was left with a bare newline: {text:?}"
+        );
+        assert_eq!(next_step_text(&text), "ship the retry helper");
+    }
+
+    #[test]
+    fn a_checkpoint_without_next_leaves_the_section_alone() {
+        let world = World::new();
+        let before = world.text();
+        let section = |text: &str| {
+            text.split_once(NEXT_STEPS)
+                .unwrap()
+                .1
+                .split_once("## References")
+                .unwrap()
+                .0
+                .to_string()
+        };
+        checkpoint(&world.task, "attempts in").unwrap();
+        assert_eq!(section(&world.text()), section(&before));
     }
 
     #[test]

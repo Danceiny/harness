@@ -1295,9 +1295,10 @@ fn prompt(run: &mut Run) -> Result<()> {
         quiet("housekeeping", || auth::settle_native(&run.session));
         return Ok(());
     }
-    // A prompt whose entire payload was `<system-reminder>…</system-reminder>` (subagent report,
-    // background task notification, MCP notice) is not human input: do not log it to inbox and do
-    // not reset the stop-gate stall counter.
+    // A prompt whose entire payload was blocks the agent tool injected about this session's own
+    // activity (subagent report, background task notification, MCP notice) is not human input: do
+    // not log it to inbox and do not reset the stop-gate stall counter. They do not all arrive
+    // inside one `<system-reminder>`; see `inbox::strip_system_reminders`.
     if !raw_text.trim().is_empty() && text.is_empty() {
         return Ok(());
     }
@@ -6810,6 +6811,33 @@ mod tests {
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].id, "M-1");
         assert_eq!(msgs[0].text, "What should I reply?");
+    }
+
+    /// #405 end to end: the agent tool announces a finished background command as a
+    /// `<task-notification>` *beside* its `<system-reminder>` preamble. Filed, it became an
+    /// untriaged human message and refused the next stop — and the next `harness done` with it, so
+    /// every attempt to close armed the block again. Nothing here was written by a human.
+    #[test]
+    fn a_background_task_notification_is_not_logged_and_does_not_block_the_stop() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+
+        let delivered = "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an \
+automated background-task event, NOT a message from the user.\n</system-reminder>\n\
+<task-notification>\n<task-id>bt87xtgkc</task-id>\n<status>completed</status>\n<summary>Background \
+command \"make verify\" completed (exit code 0)</summary>\n</task-notification>";
+        let outcome = world.hook("prompt", json!({"prompt": delivered}));
+        assert_eq!((outcome.code, outcome.stdout.as_str()), (0, ""));
+        assert!(inbox::messages(&project).is_empty());
+        assert_eq!(world.hook("stop", json!({})).code, 0);
+
+        // The human's own words in the same delivery still arrive, and still hold the stop.
+        let mixed = format!("{delivered}\n\nDid the gate pass?");
+        let outcome = world.hook("prompt", json!({"prompt": mixed}));
+        assert_eq!(outcome.code, 0);
+        let msgs = inbox::messages(&project);
+        assert_eq!(msgs.len(), 1);
+        assert_eq!(msgs[0].text, "Did the gate pass?");
     }
 
     #[test]

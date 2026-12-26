@@ -170,7 +170,18 @@ now takes the heading only on its own line below `META_END`, and `next_step_text
 (`insert_before_log`, `insert_after_heading_block`, `replace_section_placeholder`) read it through the same function,
 so writer and reader cannot disagree about which heading they mean.
 `handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` holds it, and was run against the
-unfixed writer first, where it fails. **What this gate did not exercise**: target 3's
+unfixed writer first, where it fails.
+
+**What review of that fix found.** Making the match strict made it brittle in one place the tests did not reach: a
+heading line carrying a trailing blank stopped matching, so the reader answered with no next step where a person had
+written one, and `put_next_step` fell through to the fallback and invented a second "## Next steps" beside theirs.
+Both were reproduced with the real binary before the fix (`harness brief` printed no `Next:` line at all; the file
+held two headings) and after it (the step visible, one heading, its trailing blank kept). A heading now matches when
+its line is the heading once trailing blanks are taken off, and the fallback leaves the blank line the file keeps
+before the log. `a_heading_with_a_trailing_blank_is_still_that_heading` and
+`the_invented_section_keeps_the_blank_line_before_the_log` hold them, and both fail against the matcher as it was.
+The same `start + heading.len()` arithmetic still drops a trailing blank in `replace_section_placeholder` and
+`insert_after_heading_block`; those place headings harness writes itself, which never carry one, so they are left. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
 

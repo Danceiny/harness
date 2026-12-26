@@ -526,11 +526,15 @@ fn heading_at(text: &str, heading: &str) -> Option<usize> {
         .unwrap_or(0);
     while let Some(index) = text[at..].find(heading) {
         let start = at + index;
+        // The heading's own line, and nothing else on it. Trailing blanks are not something else:
+        // a hand-edited heading often carries one, and refusing it would hide the section from the
+        // reader and send the writer off to invent a second one.
+        let rest_of_line = text[start + heading.len()..]
+            .split('\n')
+            .next()
+            .unwrap_or_default();
         let on_its_own_line = (start == 0 || text[..start].ends_with('\n'))
-            && text[start + heading.len()..]
-                .chars()
-                .next()
-                .is_none_or(|next| next == '\n' || next == '\r');
+            && rest_of_line.trim().is_empty();
         if on_its_own_line {
             return Some(start);
         }
@@ -549,9 +553,14 @@ fn put_next_step(text: &str, step: &str, eol: &str) -> String {
     // One line, whatever the shell passed: the section's first line is read as one (`next_step_text`).
     let line = format!("- {}", step.split_whitespace().collect::<Vec<_>>().join(" "));
     let Some(start) = heading_at(text, NEXT_STEPS) else {
-        return insert_before_log(text, &format!("{NEXT_STEPS}{eol}{eol}{line}{eol}"), eol);
+        return insert_before_log(text, &format!("{NEXT_STEPS}{eol}{eol}{line}{eol}{eol}"), eol);
     };
-    let body_start = start + NEXT_STEPS.len();
+    // Past the heading and any blanks it carries on its line, so a hand-edited heading keeps its
+    // own bytes: this rebuilds the text around the body, and what a person wrote is theirs.
+    let mut body_start = start + NEXT_STEPS.len();
+    while text[body_start..].starts_with([' ', '\t']) {
+        body_start += 1;
+    }
     let mut end = text[body_start..]
         .find("\n## ")
         .map(|index| body_start + index)
@@ -1167,6 +1176,16 @@ mod tests {
             fs::write(self.path(), text.replacen(old, new, 1)).unwrap();
         }
 
+        /// [`write_section`] for a heading whose text in the file is not one of [`SECTIONS`]'
+        /// — a hand-edited one, say — with the placeholder of the section it stands for.
+        fn write_section_raw(&self, heading: &str, body: &str) {
+            let placeholder = NEXT_STEPS_PLACEHOLDER;
+            self.edit(
+                &format!("{}\n{}", heading, placeholder),
+                &format!("{}\n{}", heading, body),
+            );
+        }
+
         fn write_section(&self, heading: &str, body: &str) {
             let placeholder = SECTIONS
                 .iter()
@@ -1643,6 +1662,50 @@ mod tests {
             next_step_text(&text),
             "ship the retry helper",
             "and the reader finds it in the same place the writer put it"
+        );
+    }
+
+    /// Found in review of the change that made the matching strict: a heading line often carries a
+    /// trailing blank after a hand-edit, and many editors leave one. Refusing it hid the person's
+    /// own step from the reader and sent the writer off to invent a second section beside theirs.
+    #[test]
+    fn a_heading_with_a_trailing_blank_is_still_that_heading() {
+        let world = World::new();
+        world.edit("## Next steps\n", "## Next steps \n");
+        world.write_section_raw("## Next steps ", "- wire the refund path");
+
+        // The reader finds what they wrote, rather than reporting no next step at all.
+        assert_eq!(next_step_text(&world.text()), "wire the refund path");
+
+        // And the writer writes into their section, rather than inventing a second one below it.
+        checkpoint_with_next(&world.task, "noted", Some("ship the retry helper")).unwrap();
+        let text = world.text();
+        assert_eq!(
+            text.matches("## Next steps").count(),
+            1,
+            "one section, not two: {text}"
+        );
+        assert!(
+            text.contains("## Next steps \n\n- ship the retry helper\n- wire the refund path\n"),
+            "the heading keeps the blank it was written with: {text}"
+        );
+        assert_eq!(next_step_text(&text), "ship the retry helper");
+    }
+
+    #[test]
+    fn the_invented_section_keeps_the_blank_line_before_the_log() {
+        let world = World::new();
+        let text = world.text();
+        let (head, rest) = text.split_once(NEXT_STEPS).unwrap();
+        let tail = rest.split_once("## References").unwrap().1;
+        fs::write(world.path(), format!("{head}## References{tail}")).unwrap();
+        checkpoint_with_next(&world.task, "noted", Some("ship the retry helper")).unwrap();
+        assert!(
+            world
+                .text()
+                .contains("- ship the retry helper\n\n## Log"),
+            "a section put back must not sit flush against the log: {}",
+            world.text()
         );
     }
 

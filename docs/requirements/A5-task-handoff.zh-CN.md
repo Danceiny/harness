@@ -147,6 +147,14 @@
 和另外三个定位小节的写入方（`insert_before_log`、`insert_after_heading_block`、`replace_section_placeholder`）都走同一个函数，
 写入方和读取方不可能再对「哪个标题」各执一词。回归测试
 `handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` 盯住这一点，并且先在未修复的写入方上跑过，确实是红的。
+
+**那个修复经评审又发现了什么。** 把匹配改严，在测试没有覆盖到的一处变成了死板：标题行末尾带空白就不再匹配，于是人明明写了下一步，
+读取方却答没有下一步，而 `put_next_step` 落到兜底分支，在人的小节旁边另起了一个「## Next steps」。两种情况都用真实二进制复现过
+——修复前 `harness brief` 一行 `Next:` 都不打印，文件里有两个标题；修复后那一步看得见、只有一个标题，而且末尾那个空白原样保留。
+现在的规则是：去掉行末空白后等于标题，就算这个标题；兜底写回小节时也会留下文件在日志前保留的那个空行。
+`a_heading_with_a_trailing_blank_is_still_that_heading` 和 `the_invented_section_keeps_the_blank_line_before_the_log`
+盯住这两点，并且在改之前的匹配上都是红的。`replace_section_placeholder` 和 `insert_after_heading_block` 里同样的
+`start + heading.len()` 算术仍会吃掉行末空白；它们定位的是 harness 自己写的标题，不会带空白，所以保持原样。
 **这次门禁没有测到什么**：目标第 3 条的拒绝不在这棵树里——下面那个 82 个部分里红 14 个的数字，仍然是打开它要付的唯一一次测量，
 而且取自 2026-12-25，不是这棵树。
 

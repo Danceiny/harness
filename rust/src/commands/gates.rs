@@ -2403,6 +2403,15 @@ pub fn cmd_lesson_add(args: &Args) -> Result<i32> {
             lesson.id, lesson.id
         ));
     }
+    // The store keeps a lesson to a fixed length and the cut takes the end, which is where this
+    // command's own help puts the rule. Reporting a plain success for half a lesson is the defect.
+    if let Some(whole) = crate::memory::lesson_cut(&text) {
+        say(&format!(
+            "  Kept to {} of {whole} characters: the end was cut, and the rule this asks for is what a lesson ends with.",
+            crate::memory::LESSON_CHARS
+        ));
+        say("  Read it back (`harness lesson list`) and, if the rule is gone, re-add it with the rule first.");
+    }
     Ok(EXIT_OK)
 }
 

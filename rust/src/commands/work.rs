@@ -124,8 +124,9 @@ fn release(project: &Project, task: &Task, args: &Args, action: &str, own: bool)
     Err(HarnessError::new(format!(
         "{action} is the human's call. If they said so, name their message: add `--from <message \
          id>` (`harness inbox list --all`). Stuck on something only they can give? `harness task \
-         block --reason \"...\" --need \"...\"`. Finished? `harness done`. Other work meanwhile \
-         needs no switch: do it and close it with `harness done --task <id>`."
+         block --reason \"...\" --need \"...\" --ask <id>` (send the ask first). Finished? \
+         `harness done`. Other work meanwhile needs no switch: do it and close it with \
+         `harness done --task <id>`."
     )))
 }
 

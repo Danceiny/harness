@@ -1831,7 +1831,7 @@ pub fn block_evidence_gate_problem(task: &Task) -> Option<String> {
     Some(format!(
         "blocked as `{class}` on “{need}” without {names}: a blocker above {lowest} must say what \
          was already tried inside your authority and why only a human can move it — run `harness \
-         task block --reason \"<fact>\" --need \"{need}\" {flags}`"
+         task block --reason \"<fact>\" --need \"{need}\" {flags} --ask <id>`"
     ))
 }
 
@@ -5665,7 +5665,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     "fail",
                     &format!(
                         "{} — only the human can repair it: `harness task block --reason \"the record of approvals \
-                         cannot be read\" --need \"repair or reset it\"`",
+                         cannot be read\" --need \"repair or reset it\" --ask <id>`",
                         util::one_line(&error.message, 200)
                     ),
                     "",
@@ -5689,7 +5689,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                             &format!(
                                 "waiting for the human: {} — took a route that does not need it? `harness auth withdraw <id> \
                                  --why \"<what you did instead>\"`; cannot finish without it? `harness task block --reason \
-                                 \"<fact>\" --need \"approve <id>\"`",
+                                 \"<fact>\" --need \"approve <id>\" --ask <id>`",
                                 pending
                                     .iter()
                                     .take(8)

@@ -2170,7 +2170,8 @@ fn leftover_refusal(leftovers: &[crate::claims::Leftover], task: Option<&Task>) 
     let choices = match task {
         Some(task) => format!(
             "- waiting on a date or on somebody else: `harness task block --reason \"<the fact>\" \
-             --need \"<what only they can give>\"` on {} (ask it first with `harness ask add`);\n\
+             --need \"<what only they can give>\" --ask <id>` on {} (ask it first with `harness \
+             ask add` and `harness ask send`);\n\
              - new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`;\n",
             task.id
         ),
@@ -2390,10 +2391,12 @@ fn stop(run: &mut Run) -> Result<()> {
                 ""
             };
             lines.push(format!(
-                "Only a human can unblock it? `harness task block --reason \"<fact>\" --need \
-                 \"<what only they can give>\"{evidence_hint}`, then you may stop. The human told \
-                 you to stop or switch? Triage that message with `--kind stop`. Not this session's \
-                 task? `harness task detach`."
+                "Only a human can unblock it? Ask and send it first (`harness ask add \"<the need>\" \
+                 --who \"<who can do it>\"`, then `harness ask send <id> --channel …`), then \
+                 `harness task block --reason \"<fact>\" --need \"<what only they can give>\"\
+                 {evidence_hint} --ask <id>`, then you may stop. The human told you to stop or \
+                 switch? Triage that message with `--kind stop`. Not this session's task? \
+                 `harness task detach`."
             ));
             reasons.push(lines.join("\n"));
         }
@@ -5034,7 +5037,7 @@ mod tests {
         let outcome = plain.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
-            outcome.stderr.contains("Only a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop."),
+            outcome.stderr.contains("Only a human can unblock it? Ask and send it first (`harness ask add \"<the need>\" --who \"<who can do it>\"`, then `harness ask send <id> --channel …`), then `harness task block --reason \"<fact>\" --need \"<what only they can give>\" --ask <id>`, then you may stop."),
             "{}",
             outcome.stderr
         );

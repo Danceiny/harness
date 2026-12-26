@@ -498,7 +498,7 @@ fn chars_prefix(text: &str, limit: usize) -> String {
 }
 
 /// The last capturing group that took part, as Python's `match.lastindex` names it.
-fn last_group_index(captures: &fancy_regex::Captures<'_>) -> usize {
+fn last_group_index(captures: &fancy_regex::Captures<'_, str>) -> usize {
     for index in (1..captures.len()).rev() {
         if captures.get(index).is_some() {
             return index;
@@ -746,7 +746,7 @@ impl Rule {
             let mut found: BTreeSet<String> = BTreeSet::new();
             for pattern in &self.targets {
                 let Some(regex) = pattern.get() else { continue };
-                for captures in regex.captures_iter(&seen).flatten() {
+                for captures in regex.captures_iter(seen.as_str()).flatten() {
                     let index = last_group_index(&captures);
                     found.insert(label(captures.get(index).map(|m| m.as_str()).unwrap_or("")));
                 }

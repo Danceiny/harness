@@ -380,17 +380,19 @@ approvals of single patches: the rule is exact, not loud.
   dependency lines they add or remove. A line counts when the file holds it more often, or less
   often, than before; a line that stays, moves or changes its neighbours does not. Only then is the
   edit asked about — through the authorization there is: no new scenario and no new gate. The
-  decision is filed as `owner-decision`, scope `core-path@<project>`, by `auth::gate` as for any
-  wire: asked once, a yes answers exactly that edit, and three yeses in a row make it standing. A
-  wire's own question comes first; the edit is weighed again after its answer.
-- **What a shell did is judged at the stop** (`core::problems`, from the stop gate): for every
-  repository of the task whose contract declares core paths, the change since the task began —
-  `git diff` from the commit the task started at (the merge base, after a rebase), the working tree
-  included, a file the change brought read whole — restricted to the core paths. Each dependency
-  line it adds or removes must be covered, by an approved request whose words name the file and
-  the line, or by the human's own message triaged as a decision for this task whose text or note
-  names the file. Neither, and the stop is refused — once: the later refusals are journaled
-  `core.unapproved`, as the claims' are.
+  decision is filed as `owner-decision`, scope `core-path:<file>#<digest>` — that file and that one
+  line — by `auth::gate` as for any wire: asked once, a yes answers exactly that edit, and three
+  yeses in a row of that same line make it standing for that line only. Three yeses to three
+  different lines make three grants of one line each, never one for the project. A wire's own
+  question comes first; the edit is weighed again after its answer.
+- **What a shell did is judged at the stop and by `harness done`** (`core::unapproved`, from the
+  Definition of Done): for every repository of the task whose contract declares core paths, the
+  change since the task began — `git diff` from the commit the task started at (the merge base,
+  after a rebase), the working tree included, a file the change brought read whole — restricted to
+  the core paths. Each dependency line it adds or removes must be covered, by an approval of that
+  line, a standing grant that names it, or the human's own message triaged as a decision for this
+  task whose text or note names the file. An uncovered line puts a `core-deps` item on the
+  Definition of Done, so every stop and `harness done` are refused until it is covered.
 
 ### ZCode's hook contract (verified against `zcode.cjs` on 2026-12-18)
 

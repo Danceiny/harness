@@ -7,7 +7,7 @@
 | Status | **built** |
 | Release | 0.3 |
 | Tracked by | [#266](https://github.com/Danceiny/harness/issues/266) |
-| Read against | `8a81b3e`, 2026-12-26 |
+| Read against | `f6c94fc`, 2026-12-26 |
 
 **In a repository that declares its core paths, an edit that adds or removes a dependency line waits for a
 yes, and the task cannot close until every such line has one.** The yes is per file and line: a standing
@@ -45,6 +45,9 @@ dependencies belong to call chains (M6).
   project. A project-wide grant from before #266 (`core-path@<project>`) is kept on record, not honoured,
   and named by `harness doctor`. The human can still write a wider grant: `harness auth grant owner-decision
   --scope core-path` (every core path) or `--scope core-path:<file>` (one file).
+- **A change freeze.** Inside a `[[freeze]]` window a standing grant for a dependency line is kept on record and
+  not honoured: the line is asked about again and the task stays held; when the window ends the same grant works
+  again, without being earned anew (#238).
 - **What is said.** `harness auth approve`, the chat confirmation, the notification, `harness auth list` and
   `harness auth grants` name what is covered: the line for a core-path grant, the recipient for a message
   (`any email to …`), the target for a shared change (`every pull request merged into …`).
@@ -113,17 +116,19 @@ questions that are not acceptance items stay below.
 | `harness auth grant owner-decision --scope core-path` | Covers every line; the confirmation says so. Holds today |
 | `[core]` is removed from the project file | The old rule holds and a request is filed. Holds today |
 | A repository without `[core]` | No question, no `core-deps` item. Holds today |
+| A core-path grant during a `[[freeze]]` window | The line asks again, saying which window; the task stays held; after the window the same grant covers again. Holds today |
 
 ### What was run
 
-On 2026-12-26, on macOS, on `main` at `8a81b3e` plus this change: the whole gate `make verify` under the machine lock
-passed — the unit tests (1673, among them `core::tests` 15, `auth::tests` 116, `hooks::tests` 102,
+On 2026-12-26, on macOS, on the branch of #266 rebased onto `main` at `f6c94fc`: the whole gate `make verify` under
+the machine lock passed — the unit tests (1723, among them `core::tests` 16, `auth::tests` 116, `hooks::tests` 103,
 `commands::gates::command_tests` 50, `commands::work::tests` 78 and `tasks::tests` 135), the golden corpus
 (`golden_auth`, `golden_hooks_v1`) and the documentation held to the binary's command line. The new tests cover:
 a shell-written line failing `harness dod check` and `harness done`; three approved lines not adding up
 to a project grant; an old `core-path@<project>` grant kept and not honoured; a manual wide grant
 covering every line; the edit and the stop accepting the same approval, grant and triaged message; a
-repository without `[core]` seeing no item; and the confirmation and the list naming the target.
+repository without `[core]` seeing no item; a change freeze suspending a core-path grant until its end;
+and the confirmation and the list naming the target.
 
 ### What this cannot show
 

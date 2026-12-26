@@ -368,19 +368,34 @@ pub fn edit_decision(
         Ok(grants) => grants,
         Err(error) => return Some(unreadable(&error, project)),
     };
+    let freezes = auth::load_policy(Some(project), false).freezes;
     let decisions = crate::inbox::messages(project);
     let task_id = task.map(|task| task.id.as_str()).unwrap_or("");
     // At the edit an approval must still be unspent: a yes answers one question. The stop reads
     // `used` too, because the edit that spent it was the one that made this line part of the task.
     let uncovered: Vec<&Change> = changes
         .iter()
-        .filter(|change| !covered(change, task_id, &approvals, &decisions, &grants, false))
+        .filter(|change| {
+            !covered(
+                change,
+                task_id,
+                &approvals,
+                &decisions,
+                &grants,
+                &freezes,
+                false,
+            )
+        })
         .collect();
     if uncovered.is_empty() {
         let mut decision = Decision::new(auth::ALLOW);
         let mut used: Vec<Value> = Vec::new();
         for change in &changes {
-            if let Some(grant) = grants.iter().find(|grant| grant_covers(grant, change)) {
+            if let Some(grant) = grants
+                .iter()
+                .filter(|_| freeze_window(&freezes, change).is_none())
+                .find(|grant| grant_covers(grant, change))
+            {
                 if !used.iter().any(|known| known.get("id") == grant.get("id")) {
                     used.push(grant.clone());
                 }
@@ -422,6 +437,15 @@ pub fn edit_decision(
         .map(|change| change.said())
         .collect::<Vec<_>>()
         .join("; ");
+    // A change freeze says why the question is asked again: the grant that would have covered it
+    // is kept, and not honoured, until the window ends (#238).
+    if let Some(window) = freeze_window(&freezes, first) {
+        decision.reason = format!(
+            "{} {}.",
+            decision.reason.trim_end_matches(['.', ' ']),
+            window.sentence()
+        );
+    }
     decision.scenario = SCENARIO.to_string();
     decision.scope = first.scope();
     decision.rule = RULE.to_string();
@@ -466,10 +490,21 @@ pub fn unapproved(task: &Task) -> Result<Vec<Owed>, util::HarnessError> {
         }
         let approvals = auth::requests(Some(&one.project), &["approved", "used"])?;
         let grants = auth::grants(Some(&one.project))?;
+        let freezes = auth::load_policy(Some(&one.project), false).freezes;
         let decisions = crate::inbox::messages(&one.project);
         let owed: Vec<Change> = changes
             .into_iter()
-            .filter(|change| !covered(change, &task.id, &approvals, &decisions, &grants, true))
+            .filter(|change| {
+                !covered(
+                    change,
+                    &task.id,
+                    &approvals,
+                    &decisions,
+                    &grants,
+                    &freezes,
+                    true,
+                )
+            })
             .collect();
         if !owed.is_empty() {
             let broken = one.rule.broken().into_iter().map(str::to_string).collect();
@@ -644,12 +679,14 @@ fn covered(
     approvals: &[Value],
     decisions: &[Message],
     grants: &[Value],
+    freezes: &[crate::freeze::Window],
     include_used: bool,
 ) -> bool {
     approvals
         .iter()
         .any(|request| approval_covers(request, change, include_used))
-        || grants.iter().any(|grant| grant_covers(grant, change))
+        || (freeze_window(freezes, change).is_none()
+            && grants.iter().any(|grant| grant_covers(grant, change)))
         || (!task_id.is_empty()
             && decisions.iter().any(|message| {
                 message.kind == "decision"
@@ -658,6 +695,17 @@ fn covered(
                         .iter()
                         .any(|text| text.contains(&change.file) || text.contains(&file_name(&change.file)))
             }))
+}
+
+/// The change-freeze window that covers this line right now, when one does. A freeze keeps a
+/// standing grant on record and does not honour it: the line is asked about again, and the task
+/// stays held, until the window ends — then the same grant works again without being earned
+/// anew (#238).
+fn freeze_window<'a>(
+    freezes: &'a [crate::freeze::Window],
+    change: &Change,
+) -> Option<&'a crate::freeze::Window> {
+    crate::freeze::active(freezes, util::now(), SCENARIO, &change.scope())
 }
 
 /// Whether an approved request covers this line: its scope is the line's own
@@ -997,6 +1045,12 @@ mod tests {
     }
 
     fn shop() -> Shop {
+        shop_with("")
+    }
+
+    /// A shop whose contract carries `extra` after the `[core]` rule — a change-freeze window,
+    /// say, written into the contract from the start.
+    fn shop_with(extra: &str) -> Shop {
         let mut home = Home::new("core-");
         let dir = TempDir::new("core-").expect("scratch directory");
         let repo = dir.path().join("repo");
@@ -1014,8 +1068,10 @@ mod tests {
         fs::create_dir_all(repo.join(".harness")).unwrap();
         fs::write(
             repo.join(".harness/project.toml"),
-            "[project]\nid = \"owner-repo\"\n\n[core]\npath = [\"src/**/*.go\"]\n\
-             dependency = [\"client\\\\.New\\\\(\"]\n",
+            format!(
+                "[project]\nid = \"owner-repo\"\n\n[core]\npath = [\"src/**/*.go\"]\n\
+                 dependency = [\"client\\\\.New\\\\(\"]\n{extra}"
+            ),
         )
         .unwrap();
         fs::create_dir_all(repo.join("src")).unwrap();
@@ -1547,6 +1603,75 @@ mod tests {
         assert_eq!(allowed.grant, wide);
         shell_wrote(&shop, &["f := client.New(ctx)"]);
         assert!(unapproved(&shop.task).unwrap().is_empty());
+    }
+
+    /// A change freeze suspends a core-path standing grant: the line is asked about again, and the
+    /// task stays held, until the window ends — then the same grant works again, and nothing is
+    /// earned anew (#238).
+    #[test]
+    fn a_change_freeze_suspends_a_core_path_grant_until_its_end() {
+        let mut shop = shop_with(
+            "\n[[freeze]]\nfrom = \"2026-12-18T11:00:00Z\"\nuntil = \"2026-12-18T13:00:00Z\"\n\
+             reason = \"Year-end release freeze\"\n",
+        );
+        let config = shop.project.config().unwrap();
+        let rule = Rule::load(&config.core);
+        let path = shop.repo.join("src/order.go").to_string_lossy().into_owned();
+        let line = "m := client.New(ctx)";
+        let asked = edit_line(&shop, &rule, &path, line);
+        assert_eq!(asked.action, auth::ASK, "{}", asked.reason);
+        let key = auth::project_key(Some(&shop.project));
+        let grant = auth::add_grant(SCENARIO, &asked.scope, &key, "", "", "").unwrap();
+        let allowed = edit_line(&shop, &rule, &path, line);
+        assert_eq!(
+            allowed.action,
+            auth::ALLOW,
+            "the grant covers this line: {}",
+            allowed.reason
+        );
+        assert_eq!(allowed.grant, grant);
+
+        // Inside the window the grant is kept, and not honoured: the line asks again, and says why.
+        shop._home.set_more("HARNESS_NOW", "2026-12-18T12:00:00Z");
+        let during = edit_line(&shop, &rule, &path, line);
+        assert_eq!(
+            during.action,
+            auth::ASK,
+            "a freeze suspends the grant: {}",
+            during.reason
+        );
+        assert!(
+            during.reason.contains("Year-end release freeze"),
+            "{}",
+            during.reason
+        );
+        // After the window the same grant works again, without being earned anew.
+        shop._home.set_more("HARNESS_NOW", "2026-12-18T13:00:00Z");
+        let after = edit_line(&shop, &rule, &path, line);
+        assert_eq!(
+            after.action,
+            auth::ALLOW,
+            "the same grant works again: {}",
+            after.reason
+        );
+        assert_eq!(after.grant, grant);
+        assert_eq!(auth::grants(Some(&shop.project)).unwrap().len(), 1);
+
+        // And the stop holds the line while the window is open, and accepts it again after.
+        shell_wrote(&shop, &[line]);
+        shop._home.set_more("HARNESS_NOW", "2026-12-18T12:00:00Z");
+        let owed = unapproved(&shop.task).unwrap();
+        assert_eq!(
+            owed.len(),
+            1,
+            "the stop holds the line while the window is open"
+        );
+        assert!(owed[0].changes[0].text.contains(line));
+        shop._home.set_more("HARNESS_NOW", "2026-12-18T13:00:00Z");
+        assert!(
+            unapproved(&shop.task).unwrap().is_empty(),
+            "after the window the stop accepts the same grant again"
+        );
     }
 
     #[test]

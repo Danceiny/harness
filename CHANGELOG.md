@@ -214,7 +214,9 @@ All notable changes to this project are recorded here. The format follows
   writes a wide grant by hand. `harness auth approve`, the chat confirmation, `harness auth list` and `harness auth
   grants` now say what is covered — the line, the recipient, or the shared-change target — instead of "exactly
   this". A repository without `[core]` is asked nothing and sees no new item
-  (→ [configuration](docs/configuration.md)).
+  (→ [configuration](docs/configuration.md)). A change freeze suspends a core-path grant too:
+  inside a `[[freeze]]` window the line asks again and the task stays held, and the same grant works
+  again when the window ends (Refs #238).
 - **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
   right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
   outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier

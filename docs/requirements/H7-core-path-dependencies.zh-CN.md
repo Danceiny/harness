@@ -7,7 +7,7 @@
 | 状态 | **已建成** |
 | 版本 | 0.3 |
 | 跟踪 | [#266](https://github.com/Danceiny/harness/issues/266) |
-| 核对基准 | `8a81b3e`，2026-12-26 |
+| 核对基准 | `f6c94fc`，2026-12-26 |
 
 **仓库声明核心路径后，增删依赖行的编辑要等人同意，而且每一行都有人同意之前，任务不能关闭。** 同意细到文件和行：
 累计得到的长期授权写明这一行（`core-path:<文件>#<摘要>`），三个不同行的同意不会累加，旧版本靠计数得到的项目级授权保留记录但不生效。
@@ -36,6 +36,8 @@ Agent 没有询问，就在最关键的路径上加了两次供应商调用，�
   累计授权永远不覆盖整个项目。旧版本留下的项目级授权（`core-path@<项目>`）保留记录、不生效，`harness doctor` 会点名。
   需要宽授权时仍可由人亲手写：`harness auth grant owner-decision --scope core-path`（所有核心路径）或
   `--scope core-path:<文件>`（一个文件）。
+- **封网期。** `[[freeze]]` 窗口内，某条依赖行的长期授权保留记录但不生效：这一行重新询问、任务保持扣住；
+  窗口结束后同一授权自动恢复，不用重新累计（#238）。
 - **说了什么。** `harness auth approve`、聊天里的确认语、通知、`harness auth list` 和 `harness auth grants` 都写明覆盖什么：
   核心路径授权写这一行，消息写收件人（`any email to …`），共享改动写目标（`every pull request merged into …`）。
 - 从 `[core]` 里删掉路径或正则算放松契约，人同意之前旧规则继续生效。
@@ -100,15 +102,16 @@ Agent 没有询问，就在最关键的路径上加了两次供应商调用，�
 | `harness auth grant owner-decision --scope core-path` | 覆盖所有行，确认语写明这一点。现已成立 |
 | 从项目文件里删掉 `[core]` | 旧规则继续生效，并生成一条请求。现已成立 |
 | 没有 `[core]` 的仓库 | 不询问，也不增加 `core-deps` 项。现已成立 |
+| `[[freeze]]` 窗口内的核心路径授权 | 该行重新询问并写明是哪个窗口；任务保持扣住；窗口结束后同一授权恢复生效。现已成立 |
 
 ### 已经跑过什么
 
-2026-12-26 在 macOS 上，以 `8a81b3e` 的 `main` 加本次改动为准：机器锁下的整道闸门 `make verify` 通过——单测（1673 个，其中
-`core::tests` 15 个、`auth::tests` 116 个、`hooks::tests` 102 个、`commands::gates::command_tests` 50 个、
+2026-12-26 在 macOS 上，以 rebase 到 `main` 的 `f6c94fc` 之后的 #266 分支为准：机器锁下的整道闸门 `make verify` 通过——单测（1723 个，其中
+`core::tests` 16 个、`auth::tests` 116 个、`hooks::tests` 103 个、`commands::gates::command_tests` 50 个、
 `commands::work::tests` 78 个、`tasks::tests` 135 个）、golden 语料（`golden_auth`、`golden_hooks_v1`），
 以及按二进制命令行核对的文档。新测试覆盖：shell 写入的行让 `harness dod check` 和 `harness done` 都不通过；
 三个已批准的行不累加成项目级授权；旧的 `core-path@<项目>` 授权保留但不生效；手写宽授权覆盖所有行；编辑与停止认可同样的批准、
-授权和已归类消息；没有 `[core]` 的仓库不增加该项；确认语和列表写明目标。
+授权和已归类消息；没有 `[core]` 的仓库不增加该项；封网期挂起核心路径授权直到窗口结束；确认语和列表写明目标。
 
 ### 说明不了什么
 

@@ -7,6 +7,44 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Two ways a check lies about what it covered, written down.** A test whose name states a condition it never reads back can fail, but not along the path it names; a count of zero can mean the search never looked. One is a check in the testing ladder, the other an anti-pattern where a claim is checked (→ [testing](rust/data/playbooks/testing.md), [verifiable environment](rust/data/playbooks/verifiable-environment.md)).
+- **Projects live in the engineer home: a project registry, a current project, and commands that work
+  outside a repository (Refs #327).** The engineer and the board are machine-level and span repositories; a
+  project is a place the engineer works, not a precondition. `harness init` now registers the repository in
+  `~/.harness/engineers/<name>/projects.json` (`harness.projects/v1`: id, name, absolute roots, last seen,
+  mode 600, written under a lock). New `harness project list|add|remove|use|current` (`project list --json`
+  includes state directories under `projects/` that are not registered; `remove` keeps state) and a global
+  `--project <id>` before the command. Resolution order: `HARNESS_PROJECT`/`-C` > `--project <id>` > the
+  repository the working directory is in > the current project (when its root exists) > none. Read commands
+  (`evidence list [--all]`, `evidence show`, `lane list [--all]`, `brief`, `board`, `task list`,
+  `memory list`, `record`, `retro`) work from `$HOME` with the current project and say when there is none;
+  code-tree commands (`verify`, `prove`, `delegate`, `lane start`, `x`, …) still need a project and point at
+  `harness project use <id>` / `--project <id>`. `harness integrate` outside a repository now wires the
+  user-scope tools and skips the project-only `dsh` with a reason instead of failing the whole command;
+  explicit `--scope project|local` without a project keeps the original error. Hooks are unchanged and stay
+  silent outside an adopted repository. Docs: concepts, integrations, cli, configuration (EN + zh-CN).
+- **A refusal over a quote from a run that was set aside names the run, where the words are, and why (#435).** The
+  words `--quote` names were searched only across the runs that passed, so `harness dod attest` answered a quote taken
+  from a set-aside run's own sealed output with "“…” is in none of what is cited" — a message about a quoting
+  mistake that did not exist, while the real cause went unsaid. A session recording a deliberately red proof was sent
+  hunting for a mistake in a string that stood, byte for byte, in the evidence's own log. The refusal now names the
+  run and what set it aside — it did not pass, its output was omitted, it ran before the task existed, or its exit
+  code proves nothing — and says which side of that run holds the words, its command or its output. A run that did
+  not pass is named with its command and its exit code, or that it timed out, and the runs that passed without showing
+  the words are accounted for after it. Where the words are in nothing at all the runs are still named first, and the
+  quote is reported as matching none of what is cited. A failed run still supports nothing, and one named beside a
+  passing run that shows the words is accepted as before. With no quote at all, the same id, command and exit code
+  appear where a refusal lists what is wrong with the evidence
+  (→ [signing off](docs/fundamentals.md#signing-off)).
+- **A run that only wraps a program proving nothing is read as that program (#459).** `harness prove -- sh -c 'true
+  # <a test name>'` passed, wrote a 0-byte `output.log`, and carried the words of the quote in its own command line,
+  so an attestation quoting that test name was accepted — resting on nothing that was observed. The reader already
+  saw the program inside, handing back `["sh", "true"]`; what hid it is that the carrier is a segment of its own and
+  is not among the programs whose exit code says nothing, so the run counted as work. A carrier is now set aside and
+  what it carries is read, which also covers `bash -c ':'`, `sh -c 'exit 0'` and `ssh host 'true'`. A carrier with
+  nothing inside it, `sh build.sh`, runs a script this cannot read and still stands, as does one handed real work,
+  `sh -c 'make verify'`. Searching the command itself is unchanged: it is the documented contract
+  (→ [signing off](docs/fundamentals.md#signing-off)).
 - **`make verify` now checks formatting, and says which files it is not checking (#432).** The gate said nothing about
   format, and nothing in the repository recorded that the crate is formatted with rustfmt's defaults — a decision f5278adc
   had already made and acted on, in a commit message. So `cargo fmt`, the first thing many contributors run, rewrote
@@ -106,13 +144,6 @@ All notable changes to this project are recorded here. The format follows
   nothing a surviving grandchild can hold open, and it too kills the group. The remaining copies are not carelessness:
   `util::capture_raw` forces `stdin(Stdio::null())` and `run_timed` is private, so a caller that must write to a child's
   stdin has no shared way to run it under a deadline, and six of the eleven need exactly that.
-- **A refusal over a quote from a run that did not pass now says the run is why (#435).** Only a run that passed is read
-  for the words `--quote` names, and a run that did not pass is never one of those, so `harness dod attest` answered a
-  quote taken from such a run's own sealed output with "is in none of what is cited" — it sent you looking for a
-  mistyped quote when the quote was right and the run was the problem. The refusal now names the run and what set it
-  aside (it did not pass, its output was omitted, it ran before the task, its exit code proves nothing), and says the
-  words are in it. A quote that really is nowhere is answered as before. Whether a run recorded red can carry a quote
-  at all is unchanged and still open.
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

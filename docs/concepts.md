@@ -450,6 +450,15 @@ Every task with a deadline is in a time mode, recomputed whenever it is looked a
 | `deep` | longer | Design before code; write decisions down; pay technical debt on the way; wait up to 8 hours |
 | `overdue` | past | Say so first, re-plan with the human, cut scope |
 
+Three limits come with the mode, and `harness clock` prints them: background lanes, how long to wait for you, and the time
+for checks beyond what the change owes. `[time.<mode>]` in the [project file](configuration.md#projecttoml) changes them.
+
+- **A wait that runs out is not a yes.** The next hook tells the agent once: take a route that can be undone and withdraw
+  the request, or block the task. If you have been silent for two hours it does not wait at all.
+- **Checks can be left out only where the project says so.** `further = true` on a `[[dod.item]]` marks one. Everything else runs,
+  even when the task is overdue. What was left out is listed as `NOT RUN`, at the close too.
+- **You hear early that there is not enough time**, when the checks that are owed usually take longer than what is left.
+
 The mode is in the session brief, and the current time rides along with every message from the human — an
 agent has no clock of its own, and "you last spoke 6 hours ago" changes what the right next step is.
 `harness clock` prints the mode and what it implies; `harness task due` changes the deadline.

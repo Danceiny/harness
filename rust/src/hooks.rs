@@ -1360,6 +1360,9 @@ fn prompt(run: &mut Run) -> Result<()> {
             }
         }
     }
+    let ran_out = quiet("waits", || crate::waits::ran_out(run.project.as_ref().expect("the project is found")));
+    notes.extend(ran_out.unwrap_or_default());
+    notes.extend(quiet("checks", || too_long_to_check(run, task.as_ref())).flatten());
     if let Ok(moved) = crate::order::moved(task.as_ref().map_or("", |task| task.id.as_str())) {
         notes.extend(moved.into_iter().take(3));
     }
@@ -1660,9 +1663,6 @@ fn refuse_until_answered(
     decision: &auth::Decision,
     task: Option<&Task>,
 ) -> Result<()> {
-    let budget = crate::clock::wait_budget(crate::clock::mode_for(
-        crate::clock::status(task.map(brief::times_of), None)?.remaining,
-    ));
     let request = &decision.request;
     let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
     if request.get("state").and_then(Value::as_str) == Some(auth::NEEDS_PLAN) {
@@ -1701,15 +1701,7 @@ fn refuse_until_answered(
          is waiting"
             .to_string()
     };
-    let waiting = if budget.num_seconds() == 0 {
-        "Do not wait for the answer.".to_string()
-    } else {
-        format!(
-            "`harness auth wait {} --timeout {}` blocks until they answer.",
-            ident,
-            util::human_delta(budget)
-        )
-    };
+    let waiting = crate::waits::advice(run.project.as_ref(), task, ident)?;
     run.refuse(
         &[
             format!(
@@ -1955,6 +1947,12 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     save_session(run, &mut state)?;
+    if !run.delegated() {
+        let project = run.project.as_ref().expect("the project is found");
+        for told in quiet("waits", || crate::waits::ran_out(project)).unwrap_or_default() {
+            run.say(&format!("{MARK} {told}"));
+        }
+    }
     if let Some(told) = quiet("leases", || note_started(run, &state, &tool)).flatten() {
         run.say(&told);
     }
@@ -1979,6 +1977,41 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The least checks need more time than is left: the human hears it now, with what they can decide, once per
+/// deadline.
+fn too_long_to_check(run: &Run, task: Option<&Task>) -> Result<Option<String>> {
+    let (Some(project), Some(task)) = (run.project.as_ref(), task.filter(|task| task.state == "active")) else {
+        return Ok(None);
+    };
+    let Some(left) = clock_status(Some(brief::times_of(task)))?.remaining.filter(|left| left.num_seconds() > 0) else {
+        return Ok(None);
+    };
+    let Some(takes) = tasks::least_over(&project.root, task, left.num_seconds() as f64)? else {
+        return Ok(None);
+    };
+    if !tasks::first_warning(&project.root, task)? {
+        return Ok(None);
+    }
+    let facts = format!(
+        "the least checks this change owes usually take {}, and {} is left",
+        util::human_delta(util::time_delta(takes as i64)?),
+        util::human_delta(left)
+    );
+    let told = crate::notify::send(
+        "late",
+        &format!("Not enough time to verify: {}", task.title),
+        &format!("{facts}. They still run in full. Decide: cut the scope, or move the deadline."),
+        Some(project),
+        &task.id,
+        "",
+        true,
+    )?;
+    Ok(Some(format!(
+        "Time is short: {facts}. They are owed in full. {}: cut the scope, or move the deadline (`harness task due <when>`).",
+        if told { "The human has been told and decides" } else { "Tell the human now, who decides" }
+    )))
 }
 
 fn ordinal(number: i64) -> String {

@@ -166,6 +166,11 @@
   都算在内。工具没报告的写未知；已知的达到 90% 才给 flash 占比。`harness retro` 用一行写出占比，并点名编辑全留在旗舰上的任务。
   `harness drive` 各轮的耗时现在计入总时长。不做自动路由（→ [Token 效率](docs/requirements/A3-token-efficiency.zh-CN.md)）。
 
+- **时间模式给出的是上限，不再只是建议（#195）。** 后台通道数、等人时长和额外检查用时都在一张表里，项目用 `[time.<mode>]` 修改。
+  等待到时提醒一次，`harness auth wait` 也在那时返回给 Agent：走可撤销的方案，或把任务标为受阻，绝不当作同意。写了 `further = true` 的
+  `[[dod.item]]` 可以因时间不够而不跑，并写明 `NOT RUN`；其余的总要跑，超期也一样。必过检查需要的时间超过剩余时间时，人会收到通知
+  （→ [时钟](docs/concepts.zh-CN.md#时钟)）。
+
 ### Fixed
 
 - **Codex 现在能收到会话简报了。** Codex 把以 `[` 开头的 hook 输出当作 JSON，读不懂就丢掉，也不提示；而 harness 的简报和消息提示都以 `[harness]` 开头，以前从没送到模型那里（#196）。

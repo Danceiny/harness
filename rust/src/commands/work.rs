@@ -1910,11 +1910,12 @@ pub fn cmd_task_order(args: &Args) -> Result<i32> {
 
 // --- Definition of Done ------------------------------------------------------------------------
 
-const MARKS: [(&str, &str); 4] = [
+const MARKS: [(&str, &str); 5] = [
     ("pass", "PASS "),
     ("fail", "FAIL "),
     ("skip", "SKIP "),
     ("waived", "WAIVE"),
+    (tasks::NOT_RUN, "NOT RUN"),
 ];
 
 fn mark(status: &str) -> &'static str {
@@ -2514,6 +2515,8 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             ));
         } else if result.status == "skip" {
             say(&format!("  skipped: {} — {}", result.id, result.detail));
+        } else if result.status == tasks::NOT_RUN {
+            say(&format!("  NOT RUN: {} {} — {}", result.id, result.text, result.detail));
         }
     }
     for assumed in crate::requirements::assumptions(&task) {
@@ -2574,6 +2577,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             }
         ),
     ];
+    let left_out: Vec<String> =
+        results.iter().filter(|result| result.status == tasks::NOT_RUN).map(|result| format!("{} {}", result.id, result.text)).collect();
+    if !left_out.is_empty() {
+        body.push(format!("Not run, no time was left: {}", left_out.join("; ")));
+    }
     if !waived.is_empty() {
         body.push(format!("Waived: {}", waived.join("; ")));
     }

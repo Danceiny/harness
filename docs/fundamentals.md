@@ -122,6 +122,9 @@ Once answered, the report says who decided what, when and in which message.
   something else, add `--quote` with the words that confirm this item.
 - From P6 up, a passing run also needs `--quote`: words from its command or output, such as the name of the test. An
   unrelated green run has none.
+- A run that failed supports nothing, whatever it printed: citing one is refused with the run, its command and its exit
+  code, not with the quote. Words taken from that run's own output are said to be there; the failure is what has to be
+  fixed. A failed run named beside a passing one that shows the words is accepted, as before.
 - When a message is triaged as `change`, every item attested before it opens again. Items decided by a command simply
   run again.
 

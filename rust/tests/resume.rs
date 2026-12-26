@@ -147,5 +147,12 @@ fn resume_prefers_the_handoff_then_the_live_blocker_and_never_runs_a_gate() {
         blocked.contains("sign the release") && !blocked.contains("Inspect the changelog"),
         "{blocked}"
     );
+    assert!(blocked.contains("waiting "), "{blocked}");
+    assert!(blocked.contains("harness task unblock"), "{blocked}");
+    assert!(blocked.contains("rerun the affected check"), "{blocked}");
+    cli(&["task", "unblock"]);
+    let resumed = cli(RESUME);
+    assert!(resumed.contains("Inspect the changelog"), "{resumed}");
+    assert!(!resumed.contains("harness task unblock"), "{resumed}");
     assert!(!root.join("unexpected").exists());
 }

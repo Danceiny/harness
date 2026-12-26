@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Citing a run that failed names the failure, not the quote (#435).** A run that failed, cited with `--quote` words
+  taken from its own output, was refused with "“…” is in none of what is cited": a message about a quoting mistake
+  that did not exist, while the real cause went unsaid. The words were searched only across the runs that passed, and
+  a failed run never enters that list, so its output was never looked at — a session recording a deliberately red proof
+  was sent hunting for a mistake in a string that stood, byte for byte, in the evidence's own log. The refusal now says
+  that the cited run did not pass, with its id, its command and its exit code (or that it timed out); when the words are
+  in that run's own output or command it says so, and when they are nowhere it says that too, after the failure. A
+  failed run still supports nothing, and one named beside a passing run that shows the words is accepted as before.
+  With no quote at all, the same id, command and exit code now appear where a refusal lists what is wrong with the
+  evidence (→ [signing off](docs/fundamentals.md#signing-off)).
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

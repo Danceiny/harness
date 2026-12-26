@@ -165,8 +165,11 @@
 
 **而且现在每一个读取方找标题的方式都一样了**，目标第 3 条正要站在这上面：小节摘录、日志行、责任人表格都走 `heading_at`，
 `harness checkpoint` 判断一份交接**有没有**日志标题，也按同一条规则，而不再看这几个字有没有出现在文件里的某处。那个摘录读取方
-正是好几条完成定义用来判断「小节写了没有」的依据（`debt`、`fundamentals`、`lifecycle`、`growth` 都在测
-`section_excerpt(...).is_some()`），于是一个目标或验收条件里自己写着某个小节名字的任务，可以靠托管区块对它自己的引用，
+正是好几条完成定义用来判断「小节写了没有」的依据。在 `a458d42` 上数过：**五个模块里共九处判定**——`debt.rs:150`、
+`fundamentals.rs:556`、`lifecycle.rs:143`、`requirements.rs:157`，以及 `growth.rs` 里五条 `Experience`；还有第六条——`growth.rs:250` 那条跨组织的——走的是 `owner_map_names`，
+也是这次改到的读取方之一。九处里有两处还在
+一串标题上循环（`lifecycle` 过 rollout 和 rollback，`fundamentals` 过九个有名字的小节），所以它们回答的问题比行数多。
+另有五处只是把文字显示出来（`takeover.rs` 两处、`tasks.rs:2343`、`review.rs:514`，还有 `growth.rs:96`）。于是一个目标或验收条件里自己写着某个小节名字的任务，可以靠托管区块对它自己的引用，
 满足它自己提出的那一条——目标里写着 ``write `## Scope` in the handoff``，就被当成写了一个根本没人写过的 Scope 小节，
 而且读取方会把区块自己的文字当成那个小节的正文报出来。
 `a_section_a_task_only_names_does_not_count_as_written`、`an_excerpt_comes_from_the_section_not_from_a_mention_in_the_managed_block`、

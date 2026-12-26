@@ -1,5 +1,9 @@
 #!/bin/sh
-# Every Rust test, in as many processes as the machine has cores.
+# Every Rust test, in as many processes as the machine has cores, and the formatter beside them.
+#
+# The `fmt` part is `scripts/fmt-check.sh`: a ratchet over `cargo fmt --all --check`, which reads
+# `scripts/fmt-debt.txt` and is red only for a file that is unformatted and not on that list. It
+# needs nothing built, so it costs about 6 s beside parts that run for minutes.
 #
 # `cargo test` runs one test program after another, and the unit tests share one lock (they change the
 # environment, which is process-wide), so most of that run used one core. Here the unit tests are dealt
@@ -25,6 +29,7 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
             # The names are words: Rust paths hold no blank and nothing the shell expands.
             # shellcheck disable=SC2046
             "$(built src/lib.rs)" --quiet --exact $(cat "$dir/$name.names") ;;
+        fmt) sh ../scripts/fmt-check.sh ;;
         rest) cargo test --quiet --workspace --exclude harness --all-targets --no-fail-fast &&
             "$(built src/main.rs)" --quiet ;;
         *) "$(built "tests/$name.rs")" --quiet ;;
@@ -68,6 +73,7 @@ awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names")
         case " $slow " in *" $name "*) ;; *) echo "$name" ;; esac
     done
     for file in "$dir"/unit-*.names; do basename "$file" .names; done
+    echo fmt
     echo rest
 } >"$dir/parts"
 xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" <"$dir/parts" || true

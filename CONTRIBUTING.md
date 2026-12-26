@@ -53,6 +53,21 @@ Each requirement of the [design brief](docs/design-brief.md) has a page in `docs
 that moves a requirement updates its row, the counts and its page in the same pull request. The test holds the
 three together, wants an issue on every row that is not built, and checks that the code a page names exists.
 
+## Formatting
+
+The crate is formatted with **rustfmt's defaults**, and `rust/rustfmt.toml` is where that is written down.
+Most of the tree does not meet them yet: `cargo fmt --all --check` rewrites 205 of 247 files, 40,876 lines.
+`scripts/fmt-debt.txt` lists those files, and the `fmt` part of `make verify` (`make fmt-check` on its own,
+about 6 s) is red for any unformatted file that is *not* on the list — a file just added, or one that was
+clean and drifted.
+
+- **Do not run `cargo fmt --all`.** It is the whole-tree rewrite. It conflicts with every open branch at
+  once and with nothing to resolve, because reformatting changes no behaviour and breaks no test.
+- Format the files you touched, one at a time: `rustfmt rust/src/foo.rs`.
+- If that takes a file off the list, delete its line from `scripts/fmt-debt.txt`. The list may only shrink;
+  the part says which files are ready to come off it.
+- Paying the rest down is a coordinated whole-tree change, not a side effect of another pull request.
+
 ## Making a change
 
 - Open an issue first for anything that changes behaviour people rely on.

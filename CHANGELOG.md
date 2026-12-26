@@ -7,6 +7,20 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`make verify` now checks formatting, and says which files it is not checking (#432).** The gate said nothing about
+  format, and nothing in the repository recorded that the crate is formatted with rustfmt's defaults — a decision f5278adc
+  had already made and acted on, in a commit message. So `cargo fmt`, the first thing many contributors run, rewrote
+  **205 of 247 files** (5,053 hunks, 40,876 lines added) and the gate called it green: reformatting changes no behaviour, so
+  no test can see it, and with several branches open that diff conflicts with all of them and with nothing to resolve.
+  Three of the five files f5278adc hand-formatted had drifted back within eight days. The new `fmt` part is a ratchet, not
+  a sweep: `scripts/fmt-debt.txt` holds the 205 files that are not formatted yet, and the part is red for any unformatted
+  file that is *not* on that list — one just added, or one that was clean and drifted. It costs about 6 s beside parts that
+  run for minutes, needs nothing built, and refuses to report a clean tree when rustfmt is missing or its output stops
+  parsing. `rust/rustfmt.toml` records the decision where a tool reads it; it states `edition`, without which a bare
+  `rustfmt src/lib.rs` assumes 2015 and calls three files clean that the gate calls unformatted. Paying the 205 down is a
+  coordinated whole-tree change and is **not** in this one: no `rust/src/*.rs` file is touched here. Measured: no
+  `max_width` fits this tree better than the default — 100 leaves 205 files unformatted, 160 leaves 241 — so there is no
+  configuration that records the tree as it stands (→ [Formatting](CONTRIBUTING.md#formatting)).
 - **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from

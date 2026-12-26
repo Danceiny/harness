@@ -1,4 +1,4 @@
-.PHONY: help verify test rust-test docs-check install-test plugin-check install uninstall clean
+.PHONY: help verify test rust-test fmt-check docs-check install-test plugin-check install uninstall clean
 
 help: ## list the targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/' | expand -t 16
@@ -14,8 +14,13 @@ verify: ## everything a change must pass (what CI runs)
 
 test: verify ## the same as verify
 
-rust-test: ## the Rust binary: unit tests, the golden corpus, the documentation
+rust-test: ## the Rust binary: unit tests, the golden corpus, the documentation, the formatter
 	sh scripts/rust-test.sh
+
+# The `fmt` part on its own, for when that is the part you are fixing. A ratchet, not a sweep: red
+# only for a file that is unformatted and not already in `scripts/fmt-debt.txt`.
+fmt-check: ## the formatter alone: no file may be unformatted unless scripts/fmt-debt.txt says so
+	sh scripts/fmt-check.sh
 
 # `harness verify` runs this alone while only docs/ and the *.md files beside this one changed. A new
 # test that reads one of them belongs here; CI runs everything either way.

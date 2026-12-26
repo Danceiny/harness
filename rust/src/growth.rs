@@ -40,6 +40,36 @@ fn back(days: i64) -> Vec<bets::Bet> {
     bets::all().into_iter().filter(|bet| !bet.came.is_empty() && util::parse_iso(&bet.settled).is_ok_and(|at| at >= since)).collect()
 }
 
+/// As often as this at one fork, and there may be a rule in it.
+const RULE: usize = 3;
+/// Pairs shown for a fork.
+const PAIRS: usize = 3;
+
+/// What was proposed to the engineer and what they chose instead, by fork.
+fn changed(all: &[Task], days: i64) -> Vec<String> {
+    use crate::judge::{calls, FORKS};
+    let changes = calls::changes(all, since(days));
+    let mut lines = Vec::new();
+    for (fork, about) in FORKS {
+        let here: Vec<&calls::Change> = changes.iter().filter(|one| one.chosen.fork == fork).collect();
+        if here.is_empty() {
+            continue;
+        }
+        lines.push(format!("- {about} On {} task(s):", here.len()));
+        lines.extend(here.iter().take(PAIRS).map(|one| {
+            let quoted = |text: &str| format!("\u{201c}{}\u{201d}", util::one_line(text, 100));
+            format!("  - proposed {}, you chose {}, because {} [{}]", quoted(&one.proposed.what), quoted(&one.chosen.what), util::one_line(&one.chosen.why, 120), one.task)
+        }));
+        if here.len() >= RULE {
+            lines.push("  - Is there one rule in these? `harness lesson add \"<rule>\"` puts it in front of the next session.".to_string());
+        }
+    }
+    if !lines.is_empty() {
+        lines.insert(0, "\n## Where you changed what was proposed".to_string());
+    }
+    lines
+}
+
 fn since(days: i64) -> Moment {
     chrono::TimeDelta::try_days(days).and_then(|back| util::now().checked_sub_signed(back)).unwrap_or(Moment::MIN_UTC)
 }
@@ -163,7 +193,8 @@ pub fn draft(days: i64) -> Result<String> {
         "For you alone. Each line ends with where it is recorded; what is not recorded is left blank.".to_string(),
     ];
     let bets: Vec<String> = back(days).iter().map(|bet| format!("- {}", bet.outcome())).collect();
-    let calls = if bets.is_empty() { Vec::new() } else { [vec!["\n## Calls you went back to".to_string()], bets].concat() };
+    let mut calls = if bets.is_empty() { Vec::new() } else { [vec!["\n## Calls you went back to".to_string()], bets].concat() };
+    calls.extend(changed(&all, days));
     if done.is_empty() {
         lines.extend(calls);
         lines.push("\nNo finished work in this time.".to_string());

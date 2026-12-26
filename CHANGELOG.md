@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What you correct in a proposal is no longer lost.** When you say "no, do it this way", `harness inbox triage` names the
+  proposal that was waiting for your word and prints the command that keeps your answer. What you changed at one fork on two
+  or more tasks comes back there on any work, not only under a like title. `harness growth` shows you all of them, and from
+  the third asks whether there is a rule in them to pass on (→ [basics](docs/fundamentals.md#taking-a-call)).
+
 - **`harness gc --auto` run by hand says what it still keeps (#388).** A worktree it could not give back rests for an hour,
   and in that hour the command printed nothing, which read as nothing to do. Now it names the thing, the reason and when it
   tries again. The hooks discard this output, so no session hears more than before

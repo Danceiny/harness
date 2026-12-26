@@ -167,7 +167,7 @@ pub fn page(task: Option<&Task>, asked: &str, layer: &str, scene: &str) -> Resul
         if before > 0 {
             lines.push(format!("- and {before} call(s) before these"));
         }
-        lines.extend(known.chosen(name).map(|line| format!("- Before: {line}")));
+        lines.extend(known.before(name).map(|line| format!("- Before: {line}")));
         lines.push(format!("- Look: {}\n- Good: {}", case.look, case.good));
         if !case.up.is_empty() {
             lines.push(format!("- Not yours to decide: {}", case.up));

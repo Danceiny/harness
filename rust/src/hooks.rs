@@ -1165,7 +1165,7 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
 }
 
 /// Why a line that looks like the human's decision is not taken as one, or None.
-fn chat_refusal(run: &Run, text: &str, alone: bool) -> Option<String> {
+fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String> {
     let setting = config::load_engineer()
         .map(|config| config.auth.chat_approval)
         .unwrap_or(true);
@@ -1193,13 +1193,19 @@ fn chat_refusal(run: &Run, text: &str, alone: bool) -> Option<String> {
             .to_string());
     }
     if !alone {
+        // The human's words first: long notices would push them out of what is shown.
+        let mut beside = vec![format!("\"{}\"", auth::beside_the_answer(text))];
+        if raw.trim() != text.trim() {
+            beside.retain(|words| words != "\"\"");
+            beside.push("notices the agent tool added".to_string());
+        }
         return Some(format!(
             "A line in that message looks like an authorization answer, but an answer \
-             counts only as a message of its own. Nothing changed. Beside it stood: \"{}\". Show the \
+             counts only as a message of its own. Nothing changed. Beside it stood: {}. Show the \
              human that. If they wrote it, ask them to send `approve <request id>` (or `deny ...`) \
              alone. If they did not, their chat client adds it and sending it again fails the same \
              way: they answer with `harness auth approve <request id>` (or `deny`) in their own terminal.",
-            auth::beside_the_answer(text)
+            beside.join(" and ")
         ));
     }
     None
@@ -1207,16 +1213,11 @@ fn chat_refusal(run: &Run, text: &str, alone: bool) -> Option<String> {
 
 /// `raw` is the prompt as it came; `text` is it without the notices the agent tool put in.
 fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
-    let (mut decisions, mut alone) = auth::chat_decisions(text);
+    let (decisions, alone) = auth::prompt_decisions(raw, text);
     if decisions.is_empty() {
         return false;
     }
-    if !alone {
-        if let Some(answer) = auth::answer_beside_context(raw) {
-            (decisions, alone) = (vec![answer], true);
-        }
-    }
-    match chat_refusal(run, text, alone) {
+    match chat_refusal(run, raw, text, alone) {
         Some(refusal) => {
             notes.push(refusal);
             false
@@ -4269,6 +4270,31 @@ mod tests {
         );
         let project = Project::new(world.repo());
         assert_eq!(inbox::untriaged(&project, None).len(), 1);
+    }
+
+    #[test]
+    fn an_approval_between_notices_is_refused_with_the_reason_and_the_humans_words() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        let notice = format!("<system-reminder>\n{}\n</system-reminder>", "long ".repeat(200));
+        for (words, shown) in [
+            ("main", "\"main\" and notices the agent tool added"),
+            ("main only if the tests pass", "\"main only if the tests pass\" and notices the agent tool added"),
+        ] {
+            let said = world.hook("prompt", json!({"prompt": format!("{notice}\napprove {request} {words}\n{notice}")}));
+            assert!(said.stdout.contains(shown) && said.stdout.contains("in their own terminal"), "{}", said.stdout);
+            let stored = auth::get_request(&request).unwrap();
+            assert_eq!(stored.get("state").and_then(Value::as_str), Some("pending"));
+        }
+        world.hook("prompt", json!({"prompt": format!("{notice}\napprove {request} main")}));
+        let stored = auth::get_request(&request).unwrap();
+        assert_eq!(stored.get("state").and_then(Value::as_str), Some("approved"));
     }
 
     /// #404: the human typed the answer and nothing else; their chat client added its context.

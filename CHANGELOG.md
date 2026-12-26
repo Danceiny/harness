@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
+  `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it
+  is now judged as it came: a lone answer counts with notices on one side, and is refused with notices on both, or when it
+  is more than one line. The refusal points to your terminal (→ [authorization](docs/authorization.md#answering)).
 - **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from

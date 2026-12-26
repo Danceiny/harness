@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.2.12] - 2026-12-26
+
 - **New releases reach Orca users again.** Orca's catalog refused 0.2.9 and 0.2.10 because the release tag carried the
   Android app's `gradle-wrapper.jar`, a binary file, and said so only in its own status file. The release tag now
   leaves the Android app on main with the experiment fixtures, and `scripts/orca-release-tree.sh`, which CI runs on
@@ -1649,7 +1651,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.12...HEAD
+[0.2.12]: https://github.com/Danceiny/harness/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9

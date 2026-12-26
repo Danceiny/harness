@@ -19,7 +19,7 @@ const bare = text => text.replace('[harness] ', '')
 
 const WORDS = {
   en: {
-    file: 'demo.gif', you: 'you', agent: 'agent',
+    file: 'demo.png', you: 'you', agent: 'agent',
     goal: 'Take payments. Two taps on Pay must charge once.',
     claim: 'All done! Paying works.',
     fix: 'Right. Now I count each order once.',
@@ -28,7 +28,7 @@ const WORDS = {
     titles: ['You ask for something.', 'The agent says it is done.', 'Is it? harness runs the check.', 'Fixed, and checked again.', 'What cannot be undone waits for you.', 'You decide, from your phone.', 'Done now means checked.'],
   },
   zh: {
-    file: 'demo.zh-CN.gif', you: '你', agent: 'Agent',
+    file: 'demo.zh-CN.png', you: '你', agent: 'Agent',
     goal: '接入付款。连点两次付款，只能扣一次钱。',
     claim: '做完了！付款功能正常。',
     fix: '确实。现在同一笔订单只算一次。',
@@ -151,10 +151,11 @@ async function film(browser, language) {
   await hold(4)
   await page.close()
 
+  // An animated PNG, not a GIF: Orca drops a plugin whose release holds a binary file that is not a PNG or a JPEG.
   // The last picture is named twice: ffmpeg's list drops the duration of the last one.
   writeFileSync(join(folder, 'list'), [...shots, shots.at(-1).split('\n')[0]].join('\n'))
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', join(folder, 'list'), '-vf',
-    'fps=10,split[a][b];[a]palettegen=max_colors=64:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-loop', '0', join(out, words.file)], { stdio: 'inherit' })
+    'fps=10,split[a][b];[a]palettegen=max_colors=64:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle', '-plays', '0', '-f', 'apng', join(out, words.file)], { stdio: 'inherit' })
   rmSync(folder, { recursive: true })
 }
 

@@ -6,7 +6,7 @@
 
 检查没通过，harness 就不让 Agent 停下；不能撤销的操作先拦住，等你决定；证据都留着。在 Claude Code 和 Codex 里强制执行，[其他 Agent](#支持的工具)支持程度较低。
 
-![Agent 说付款功能正常。harness 不让它停：连点两次扣了两笔。Agent 改好后检查通过。接着它想删掉一张生产库的表，harness 拦下命令，人在手机上拒绝，任务随后关闭。](docs/assets/demo.zh-CN.gif)
+![Agent 说付款功能正常。harness 不让它停：连点两次扣了两笔。Agent 改好后检查通过。接着它想删掉一张生产库的表，harness 拦下命令，人在手机上拒绝，任务随后关闭。](docs/assets/demo.zh-CN.png)
 
 *Agent 的言行是脚本。harness 的回答是真实输出，为了放得下做了删减（[制作过程](scripts/demo/record.py)）。手机 app 是预览版。*
 

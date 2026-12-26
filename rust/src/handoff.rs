@@ -386,7 +386,7 @@ pub fn checkpoint_with_next(task: &Task, message: &str, next: Option<&str>) -> R
     }
     let (text, eol) = read(&path)?;
     let mut text = text.trim_end_matches(['\r', '\n']).to_string();
-    if !text.contains(LOG_HEADING) {
+    if heading_at(&text, LOG_HEADING).is_none() {
         text.push_str(&eol.repeat(2));
         text.push_str(LOG_HEADING);
     }
@@ -520,6 +520,14 @@ pub fn append_inquiry_entry(parent: &Task, child: &Task, answer: &str) -> Result
 /// hides it. So the search starts below `META_END` and takes only a line that is the heading and
 /// nothing else.
 fn heading_at(text: &str, heading: &str) -> Option<usize> {
+    heading_positions(text, heading).into_iter().next()
+}
+
+/// Every line below the managed block that is `heading` and nothing else, in file order.
+/// [`heading_at`] is the first of them; [`section_excerpt_text`] wants the rest, because the
+/// template's empty section can stand above one somebody added under the same heading.
+fn heading_positions(text: &str, heading: &str) -> Vec<usize> {
+    let mut found = Vec::new();
     let mut at = text
         .find(META_END)
         .map(|index| index + META_END.len())
@@ -536,11 +544,11 @@ fn heading_at(text: &str, heading: &str) -> Option<usize> {
         let on_its_own_line = (start == 0 || text[..start].ends_with('\n'))
             && rest_of_line.trim().is_empty();
         if on_its_own_line {
-            return Some(start);
+            found.push(start);
         }
         at = start + heading.len();
     }
-    None
+    found
 }
 
 /// Write `step` as the first line under "## Next steps", above whatever already stands there.
@@ -633,7 +641,12 @@ fn replace_section_placeholder(text: &str, heading: &str, body: &str, eol: &str)
     let Some(start) = heading_at(text, heading) else {
         return text.to_string();
     };
-    let body_start = start + heading.len();
+    // Past the blanks the heading line carries, so a hand-edited heading keeps its own bytes:
+    // the rule `put_next_step` follows, and the reason this function was left out of #409.
+    let mut body_start = start + heading.len();
+    while text[body_start..].starts_with([' ', '\t']) {
+        body_start += 1;
+    }
     let rest = &text[body_start..];
     let end = rest
         .find("\n## ")
@@ -659,7 +672,7 @@ const OWNER_MAP_CELLS: [&str; 5] = ["behavior", "owner", "consumers", "decider",
 /// The rows of a handoff's owner map, or `None` when the handoff has no such section. Only a table is a map.
 fn owner_map(task: &Task) -> Option<Vec<Vec<String>>> {
     let text = fs::read_to_string(path_for(task)).ok()?;
-    let (_, body) = text.split_once(OWNER_MAP)?;
+    let body = &text[heading_at(&text, OWNER_MAP)? + OWNER_MAP.len()..];
     let mut rows = Vec::new();
     for line in body.lines().take_while(|line| !line.starts_with("## ")).map(str::trim) {
         let inner = line.strip_prefix('|').unwrap_or(line);
@@ -705,8 +718,11 @@ pub fn section_excerpt(task: &Task, heading: &str) -> Option<String> {
 }
 
 pub fn section_excerpt_text(text: &str, heading: &str) -> Option<String> {
-    // The template's empty section may stand above one somebody added under the same heading.
-    text.split(heading).skip(1).find_map(|body| {
+    // The template's empty section may stand above one somebody added under the same heading, so
+    // every heading of that name is tried — but only a line that is the heading itself, never the
+    // managed block's quotation of a task that names the section ([`heading_positions`]).
+    heading_positions(text, heading).into_iter().find_map(|start| {
+        let body = &text[start + heading.len()..];
         let mut lines = Vec::new();
         for line in body.lines() {
             if line.starts_with("## ") {
@@ -727,10 +743,11 @@ pub fn section_excerpt_text(text: &str, heading: &str) -> Option<String> {
 
 /// The dated lines of a handoff's log.
 pub fn log_entries(text: &str) -> Vec<String> {
-    let Some((_, tail)) = text.split_once(LOG_HEADING) else {
+    let Some(start) = heading_at(text, LOG_HEADING) else {
         return Vec::new();
     };
-    tail.lines()
+    text[start + LOG_HEADING.len()..]
+        .lines()
         .filter(|line| line.starts_with("- "))
         .map(|line| line.to_string())
         .collect()
@@ -1270,6 +1287,95 @@ mod tests {
         let text = "## Decisions\n_none yet_\n\n## Next\ngo\n## Decisions\nPer line, not per order\n";
         assert_eq!(section_excerpt_text(text, "## Decisions").as_deref(), Some("Per line, not per order"));
         assert_eq!(section_excerpt_text("## Decisions\n_none yet_\n## Next\ngo\n", "## Decisions"), None);
+    }
+
+    #[test]
+    fn an_excerpt_comes_from_the_section_not_from_a_mention_in_the_managed_block() {
+        // The block harness writes quotes the task, so a task about this very section names the
+        // heading inside it. The excerpt must come from the section, not from the quotation.
+        let text = format!(
+            "# Handoff\n\n<!-- harness:meta:begin -->\n**Goal** \u{2014} one rule for \
+             ## Decisions in every reader\n{META_END}\n\n## Decisions\nPer line, not per order\n\n## Log\n"
+        );
+        assert_eq!(
+            section_excerpt_text(&text, "## Decisions").as_deref(),
+            Some("Per line, not per order")
+        );
+    }
+
+    #[test]
+    fn a_section_a_task_only_names_does_not_count_as_written() {
+        // `section_excerpt(...).is_some()` is how several Definition-of-Done items ask whether a
+        // section was written (debt, fundamentals, lifecycle, growth). A task whose own words name
+        // the section must not satisfy the item it asked for.
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.goal = "write `## Scope` in the handoff".to_string();
+        tasks::save(&mut task).unwrap();
+        checkpoint(&task, "started").unwrap();
+        assert!(
+            world.text().contains("## Scope"),
+            "the block should quote the goal: {:?}",
+            world.text()
+        );
+        assert_eq!(section_excerpt(&task, "## Scope"), None);
+    }
+
+    #[test]
+    fn the_log_is_read_from_its_own_heading_not_from_a_mention_of_it() {
+        let text = format!(
+            "# Handoff\n\n<!-- harness:meta:begin -->\n**Goal** \u{2014} keep ## Log honest\n\
+             - 2020-01-01T00:00:00Z a line in the block, not in the log\n{META_END}\n\n\
+             ## Log\n- 2026-03-01T09:00:00Z the only entry\n"
+        );
+        assert_eq!(
+            log_entries(&text),
+            vec!["- 2026-03-01T09:00:00Z the only entry".to_string()]
+        );
+    }
+
+    #[test]
+    fn a_checkpoint_writes_a_log_heading_the_block_only_mentions() {
+        // The mention has to come from the task record: `refresh_at` rewrites the managed block,
+        // so one edited into the file would be gone before the log is touched.
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.goal = "one rule for ## Log in every reader".to_string();
+        tasks::save(&mut task).unwrap();
+        let text = world.text();
+        let cut = text.find(LOG_HEADING).unwrap();
+        fs::write(world.path(), &text[..cut]).unwrap();
+        checkpoint(&task, "log restored").unwrap();
+        assert!(
+            world.text().contains(&format!("\n{LOG_HEADING}\n")),
+            "the log heading was not written back: {:?}",
+            world.text()
+        );
+        assert_eq!(
+            log_entries(&world.text()),
+            vec!["- 2026-03-01T09:00:00Z log restored".to_string()]
+        );
+    }
+
+    #[test]
+    fn the_owner_map_is_read_from_its_own_heading_not_from_a_mention_of_it() {
+        let world = World::new();
+        world.edit(
+            "**Goal**",
+            "**Goal (## Owner map)**\n\n| retries | ghost | nobody | nobody | E-0 |\n\n**Goal**",
+        );
+        assert_eq!(owner_map_names(&world.task), None);
+    }
+
+    #[test]
+    fn filling_a_section_keeps_the_heading_line_as_it_was_written() {
+        let text = format!("{META_END}\n\n## Current state \n_placeholder_\n\n## Log\n");
+        let filled = replace_section_placeholder(&text, "## Current state", "ready", "\n");
+        assert!(
+            filled.contains("## Current state \n"),
+            "the heading lost the blank its writer put there: {filled:?}"
+        );
+        assert!(filled.contains("ready"), "{filled:?}");
     }
 
     #[test]

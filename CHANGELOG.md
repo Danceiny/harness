@@ -24,7 +24,14 @@ All notable changes to this project are recorded here. The format follows
   heading line carrying a trailing blank — what a hand-edit leaves, and what many editors strip — is still that
   heading, and it keeps its own bytes when the line is written above it. Without that, the reader reported **no next
   step at all** where a person had written one, and the writer invented a second "## Next steps" beside theirs; both
-  are held by tests that fail against the matcher as it was.
+  are held by tests that fail against the matcher as it was. Every reader goes through it now as well: the section
+  excerpt, the log lines and the owner map each find their heading that way, and `harness checkpoint` decides whether a
+  handoff *has* a log heading by the same rule instead of by those words appearing anywhere in the file. That reader is
+  how several Definition-of-Done items ask whether a section was written, so a task whose own goal or acceptance names
+  a section could satisfy the item it asked for out of the block's quotation of itself — `## Scope` in the goal counted
+  as a Scope section nobody had written. `replace_section_placeholder`, named in #409 as sharing the arithmetic, now
+  keeps a heading line's trailing blanks instead of replacing them with two line endings: the last place a person's own
+  line was quietly normalised. Six tests, each shown to fail against the code before the change.
   **This is the prerequisite of A5's target 3, not the target**: putting a
   task down with no next step is still allowed, because switching that refusal on means writing the line into every
   fixture of the golden corpus that pauses or blocks (→ [concepts](docs/concepts.md#handoff),

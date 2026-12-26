@@ -13,6 +13,7 @@
   因为缩短计划的是他；也对人说，出现在批准通知和 `harness auth show` 里。上限本身没有改动，也没有拒绝任何计划——与 #408 一样，
   上限可以是有意为之，而沉默仍然是缺陷（→ [授权](docs/authorization.zh-CN.md)）。
 
+- **接手阻塞中的任务。** 两种会话简报和 `harness brief --resume` 都显示本轮阻塞时长，提醒工程师先确认所需条件，再解除阻塞并重跑相关检查。
 - **用 stdin 喂数据的命令，被切断时会说清它的预算到底有多长（#442）。**
   `integrations::run_with_stdin` 用 `timeout.as_secs()` 格式化超时，而这正是 #434 因为同一个理由从 `util::run_timed`
   里拿掉的表达式：任何亚秒预算都会读成「timed out after 0 seconds」，把最紧的那种截止期说成根本没有截止期。现在它会说

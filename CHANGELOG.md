@@ -18,6 +18,7 @@ All notable changes to this project are recorded here. The format follows
   refused — as in #408, the limit may be deliberate and the silence still be the defect
   (→ [authorization](docs/authorization.md#red-lines)).
 
+- **Returning to blocked work.** Both session briefs and `harness brief --resume` show how long the current block has lasted and remind the engineer to check the requested input before unblocking and rerunning the affected check.
 - **A command fed on its stdin says how long its budget really was when it was cut off (#442).**
   `integrations::run_with_stdin` formatted its timeout with `timeout.as_secs()`, the expression #434 took out of
   `util::run_timed` for the same reason: every sub-second budget read as "timed out after 0 seconds", describing the
@@ -42,10 +43,15 @@ All notable changes to this project are recorded here. The format follows
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.
+- **`install.sh --source` finds a Rust toolchain that is not on `PATH` (#416).** It looked on `PATH` and in `~/.cargo/bin` only,
+  so a machine with Rust from Homebrew's rustup, in `CARGO_HOME`, or only under `~/.rustup/toolchains` was told to install Rust.
+  It now looks in those places too, and passes over a cargo that is older than 1.85 or does not run. With no usable one, the
+  message says what was found and both ways on: `--release`, which needs no Rust, or installing or repairing Rust.
 - **An answer typed alone in the chat counts when the chat client adds its context to it (#404).** `approve R-…` was refused
   because of text the client had added, and the only advice was to send it alone again, which failed the same way.
-  Whole context blocks on one side of the answer (`<environment_context>…</environment_context>`) are now set apart;
-  an answer inside a block or between two is still not taken. When an answer does not count, you are shown what stood
+  It now counts when it is the whole first or last line and the rest is whole context blocks
+  (`<environment_context>…</environment_context>`); a file quoted in a block cannot write one. A very long message no
+  longer hangs the prompt hook. When an answer does not count, you are shown what stood
   beside it and the way that works whoever wrote it (→ [authorization](docs/authorization.md#answering)).
 - **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
   recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the

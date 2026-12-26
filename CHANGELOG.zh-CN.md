@@ -13,6 +13,7 @@
   因为缩短计划的是他；也对人说，出现在批准通知和 `harness auth show` 里。上限本身没有改动，也没有拒绝任何计划——与 #408 一样，
   上限可以是有意为之，而沉默仍然是缺陷（→ [授权](docs/authorization.zh-CN.md)）。
 
+- **接手阻塞中的任务。** 两种会话简报和 `harness brief --resume` 都显示本轮阻塞时长，提醒工程师先确认所需条件，再解除阻塞并重跑相关检查。
 - **用 stdin 喂数据的命令，被切断时会说清它的预算到底有多长（#442）。**
   `integrations::run_with_stdin` 用 `timeout.as_secs()` 格式化超时，而这正是 #434 因为同一个理由从 `util::run_timed`
   里拿掉的表达式：任何亚秒预算都会读成「timed out after 0 seconds」，把最紧的那种截止期说成根本没有截止期。现在它会说
@@ -30,8 +31,11 @@
   在任务存在之前跑的、退出码证明不了什么），并说明原话就在它里面。真的在任何地方都找不到的原话，回复照旧。
   记录为红的运行究竟能不能带原话，没有改动，仍然待定。
 - **检查会改动另一台机器时，`harness evolve keep` 没有得到同意就不会保留它。** 从 0.2.12 起，这类请求要先写清影响和撤销办法，而 `keep` 只把 `pending` 当作未答复，于是没问过人就把检查写进了工具或契约。现在只有请求已批准或已有授权时才继续。
+- **`install.sh --source` 能找到不在 `PATH` 上的 Rust 工具链（#416）。** 以前只查 `PATH` 和 `~/.cargo/bin`，所以用 Homebrew 的 rustup、
+  设了 `CARGO_HOME`、或只在 `~/.rustup/toolchains` 下有工具链的机器，会被要求去装 Rust。现在这些位置都会查，并跳过低于 1.85
+  或无法运行的 cargo。确实没有可用的时，提示会说明找到了什么，以及两条出路：改用不需要 Rust 的 `--release`，或安装、修好 Rust。
 - **聊天里单独发出的答复，不再因为客户端附加了上下文而失效（#404）。** 之前 `approve R-…` 会因为客户端附加的内容被拒，而提示只叫你再单独发一次，结果还是一样失败。
-  现在答复某一侧的完整上下文块（`<environment_context>…</environment_context>`）会被分开看待；写在块里或夹在两个块之间的仍不算答复。
+  现在，答复独占第一行或最后一行、其余全是完整的上下文块（`<environment_context>…</environment_context>`）时就算数；块里引用的文件写不出答复。很长的消息也不会再让 prompt hook 卡住。
   答复没有生效时，会显示它旁边多出来的是什么，并给出不论是谁写的都能成功的办法（→ [授权](docs/authorization.zh-CN.md)）。
 - **你对建议的答复会教给下一次，不靠谁记得敲命令。** 在真实会话里，Agent 会提问、给建议、等你答复，但从不运行 `harness judge take`，你说的话也就没有留下。现在 `harness task block --ask` 里的建议会记在那条提问旁边，答复之后，下次做相近的工作时两者一起带出来：当时建议什么，以及你的原话。`harness growth` 和 `harness retro -t` 也会列出（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
 - **轮次重新计入子 Agent 的用量（#193）。** Claude Code 把子 Agent 的调用写进会话转录旁边的单独文件，而轮次计量只读转录本身，

@@ -83,7 +83,10 @@ fn the_rec07_tests_hold_and_the_replay_runs_end_to_end() {
         "test_the_real_replay_is_deterministic",
         "test_a_clean_environment_gives_the_same_bytes",
     ] {
-        assert!(stdout.contains(name), "missing REC-07 test {name} in:\n{stdout}");
+        assert!(
+            stdout.contains(name),
+            "missing REC-07 test {name} in:\n{stdout}"
+        );
     }
 
     let replay = Command::new("sh")
@@ -107,9 +110,24 @@ fn the_rec07_tests_hold_and_the_replay_runs_end_to_end() {
         last.starts_with("rec07-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=51/51"), "unexpected test count: {last}");
-    assert!(last.contains("scenarios=46/46"), "unexpected scenario count: {last}");
-    assert!(last.contains("real_work_items=84"), "unexpected history size: {last}");
-    assert!(last.contains("real_claims=111"), "unexpected claim count: {last}");
-    assert!(last.contains("determinism=ok"), "the replay is not deterministic: {last}");
+    assert!(
+        last.contains("tests=51/51"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("scenarios=46/46"),
+        "unexpected scenario count: {last}"
+    );
+    assert!(
+        last.contains("real_work_items=84"),
+        "unexpected history size: {last}"
+    );
+    assert!(
+        last.contains("real_claims=111"),
+        "unexpected claim count: {last}"
+    );
+    assert!(
+        last.contains("determinism=ok"),
+        "the replay is not deterministic: {last}"
+    );
 }

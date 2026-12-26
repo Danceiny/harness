@@ -1216,6 +1216,28 @@ pub struct ProjectConfig {
     /// `[[upkeep]]` as written: a wrong item is told by name there and spoils nothing else ([`crate::upkeep`]).
     #[serde(skip_serializing_if = "Value::is_null")]
     pub upkeep: Value,
+    /// `[[freeze]]`: change freeze windows, during which standing grants do not count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub freeze: Vec<FreezeWindow>,
+}
+
+/// One `[[freeze]]` window of a project: from `from` (inclusive) until `until` (exclusive), in an
+/// ISO 8601 instant or a wall clock read in `timezone` (`+08:00`, `UTC`, ...).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FreezeWindow {
+    pub from: String,
+    pub until: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub timezone: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenarios: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<String>,
 }
 
 /// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
@@ -1305,6 +1327,7 @@ impl Default for ProjectConfig {
             secrets: SecretsConfig::default(),
             audit: AuditConfig::default(),
             upkeep: Value::Null,
+            freeze: Vec::new(),
         }
     }
 }

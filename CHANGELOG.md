@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
+  from about 32 ms to 11 ms on a four-core Linux machine, and `harness auth check` from 47 ms to 15 ms. harness waited a flat 5 ms for
+  each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
+  0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
+- **The MoonBit second stack is not being built, and the numbers say why (#81).** What makes harness slow is waiting for
+  `git` and building regular expressions; both can be fixed in Rust, where the same trial cut a `pre-tool` hook from about
+  30 ms to 14 ms. No product code changes here (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-what-the-slice-could-have-gained)).
 - **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
   approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
   loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last

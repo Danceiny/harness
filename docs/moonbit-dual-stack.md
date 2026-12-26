@@ -2,12 +2,11 @@
 
 [简体中文](moonbit-dual-stack.zh-CN.md)
 
-**Do not start a rewrite now.** The Rust binary is the product and the gate; nothing in issue #81
-justifies replacing it. The next useful step is a time-boxed vertical slice — the pure logic behind
-one real command, `harness report lint <file>`, rebuilt as a standalone MoonBit binary outside
-`make verify` and held byte-for-byte to the Rust binary on the golden cases plus a wider synthetic
-corpus. This page fixes the scope, the observable contract both stacks must meet, and how the
-comparison is measured; the slice's numbers decide whether a dual stack is worth its cost.
+**Do not start a rewrite, and do not build the slice either.** Measured on 2026-12-26, before writing any
+MoonBit ([section 9](#9-what-the-slice-could-have-gained)): what makes harness slow is not the language, and
+a small change in Rust takes back more of it than moving the candidate modules could. Sections 1 to 8 are the
+plan of 2026-12-22 as it was accepted. They still say how to compare the two stacks if one of the conditions
+at the end of section 9 comes true.
 
 ## 1. Baseline
 
@@ -314,3 +313,55 @@ facilities, if the gate grows without a measurable product gain, if the same com
 maintained twice with no owner, or if the only argument is exposure to a language without a product
 benefit. On today's evidence the honest answer is: measure the slice first, and treat a negative
 result as a valid outcome of issue #81.
+
+## 9. What the slice could have gained
+
+The slice was to cost one or two sessions. This is the most it could have returned, measured with the Rust
+binary alone on `4f767f3` (4-core Linux x86_64, load about 1, 100 runs per command; script, patch and raw
+numbers in [`experiments/81-moonbit-ceiling`](../experiments/81-moonbit-ceiling/README.md)).
+
+**Speed: the time is in two places, and both have a fix in Rust.** Median wall time in milliseconds, less an
+empty process, over two rounds:
+
+| Command | Today | Shorter first waits for a child | and no full DFA for `fancy-regex` |
+|---|---|---|---|
+| `version` | 1.8–1.9 | 1.8 | 1.7 |
+| `report lint` | 20.1–20.6 | 13.4–14.1 | 12.5–12.7 |
+| `auth check` | 40.3–40.6 | 30.2–31.0 | 16.8–17.1 |
+| `hook pre-tool`, on every tool call | 27.2–30.2 | 20.2–23.1 | 12.3–12.5 |
+
+- **Waiting.** `run_timed` in `rust/src/util.rs` looks at a child, then sleeps 5 ms. A `git rev-parse` ends in
+  under 2 ms, and each of these commands runs two or three children.
+- **Building regular expressions.** A profile puts 83% of the instructions of `report lint`, and 95% of those of
+  `auth check` and `hook pre-tool`, in building patterns, not matching them. In the last two, about 60% goes to a
+  full DFA for a process that matches once and exits. `fancy-regex` 0.14 always asks for it; from 0.20 it is an option.
+- Starting the binary costs under 2 ms, so there is little there for another language to win.
+
+**Development speed: the edit loop has a cheaper fix too.** After an edit to `report.rs` the debug build takes
+26 s and `cargo check` 15 s. With `CARGO_INCREMENTAL=1` they take 6–7 s and 3 s. (It is off by default for the
+[disk it uses](disk-budget.md).) The gate takes about six minutes; its longest part, and over half of its work, is
+tests driven by Python ([#439](https://github.com/Danceiny/harness/issues/439)), which no compiler shortens.
+
+**Cost: more than the plan assumed.**
+
+- `rust/src` went from 99,730 lines to 173,231 between the plan's baseline and this measurement, four days.
+- The four candidate modules (`report`, `claims`, `shell`, `levels`) hold 3% of the production lines.
+- 18 commits changed a candidate in that time, and 17 of them changed other Rust modules as well. Nearly every
+  such change would have been one change across two languages.
+
+**Against the conditions of section 8:**
+
+| Condition | Finding |
+|---|---|
+| Byte-for-byte parity | Not tested: no MoonBit was written |
+| Equal or better speed, size, memory | No MoonBit number exists. The time there is to win can be won in Rust, for a few lines |
+| A repeatable gain in development speed | Not shown, and against it: 17 of 18 changes would cross the two stacks |
+| A toolchain that can be pinned and built | Not tested. Its download site is not on this environment's network list |
+| A named maintainer | None |
+
+**What this does not show.** Nothing here says MoonBit is slow, or that its regular expressions would be: it was not
+run. The third column was built with the feature removed from a copy of `fancy-regex` 0.14, not with a newer version,
+and only the four commands above were compared for equal output; the golden corpus was not replayed on it.
+
+**Open it again when** somebody takes ownership of a MoonBit stack, or learning the language becomes a goal of its
+own (then the slice is still the right size), or a part of harness has to run where a Rust binary cannot.

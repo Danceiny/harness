@@ -793,8 +793,11 @@ fn timed_out(timeout: Duration) -> String {
     }
 }
 
-/// How long the parent sleeps between looks at a running child. It never sleeps past the deadline, so this
-/// is a ceiling on the gap between looks, not a floor under the budget.
+/// How long the parent sleeps between looks at a running child: at first `FIRST_LOOK`, then half as long
+/// again each time, up to `POLL_STEP`. Most children are a `git` that ends in under 2 ms, and every hook waits
+/// for two or three of them: a flat 5 ms was most of what they cost. It never sleeps past the deadline, so
+/// this is a ceiling on the gap between looks, not a floor under the budget.
+const FIRST_LOOK: Duration = Duration::from_micros(200);
 const POLL_STEP: Duration = Duration::from_millis(5);
 
 /// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
@@ -817,6 +820,7 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
     let out = std::thread::spawn(move || drain(stdout));
     let err = std::thread::spawn(move || drain(stderr));
     let deadline = Instant::now() + timeout;
+    let mut step = FIRST_LOOK;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -829,7 +833,8 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
                     let _ = child.wait();
                     return Err(timed_out(timeout));
                 }
-                std::thread::sleep(left.min(POLL_STEP));
+                std::thread::sleep(left.min(step));
+                step = (step * 3 / 2).min(POLL_STEP);
             }
             Err(error) => {
                 let _ = child.kill();
@@ -1438,6 +1443,21 @@ mod tests {
             "the quickest of twenty 1 ms budgets took {:?}",
             quickest
         );
+    }
+
+    #[test]
+    fn a_quick_child_is_not_waited_for_a_whole_step() {
+        // The first look comes right after the start, when no child has ended yet, so a flat 5 ms step was the
+        // least a `git` that ends in 2 ms could cost. The quickest of twenty, as above.
+        let quickest = (0..20)
+            .map(|_| {
+                let start = Instant::now();
+                assert_eq!(capture(&strings(&["true"]), Path::new("."), GIT_TIMEOUT, &[]).0, 0);
+                start.elapsed()
+            })
+            .min()
+            .expect("twenty runs");
+        assert!(quickest < POLL_STEP, "the quickest of twenty runs of `true` took {:?}", quickest);
     }
 
     #[test]

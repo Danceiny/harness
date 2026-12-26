@@ -1,0 +1,40 @@
+runs 100; load 0.93; wall ms: minimum, median, median over `true`; cpu ms: mean
+true                1.15   1.45   0.00     0.60
+git rev-parse       1.50   1.84   0.39     1.90
+version        A    2.66   3.27   1.82     3.40
+version        B    2.64   3.25   1.80     2.50
+version        C    2.58   3.15   1.70     2.50
+report lint    A   19.59  21.55  20.10    15.20
+report lint    B   12.00  14.83  13.37    14.60
+report lint    C   11.60  13.96  12.51    13.90
+auth check     A   37.87  41.80  40.34    33.00
+auth check     B   26.23  31.65  30.20    32.80
+auth check     C   15.15  18.56  17.11    20.40
+hook pre-tool  A   26.22  28.67  27.22    22.20
+hook pre-tool  B   19.04  21.64  20.18    23.20
+hook pre-tool  C   11.02  13.78  12.33    13.30
+version: one stdout, stderr and exit code across the binaries
+report lint: one stdout, stderr and exit code across the binaries
+auth check: one stdout, stderr and exit code across the binaries
+hook pre-tool: one stdout, stderr and exit code across the binaries
+
+runs 100; load 1.25; wall ms: minimum, median, median over `true`; cpu ms: mean
+true                1.08   1.38   0.00     1.50
+git rev-parse       1.41   1.79   0.41     1.90
+version        A    2.68   3.24   1.86     2.80
+version        B    2.49   3.16   1.78     2.50
+version        C    2.46   3.07   1.69     3.30
+report lint    A   19.60  21.95  20.57    15.40
+report lint    B   11.81  15.44  14.06    14.50
+report lint    C   11.27  14.10  12.72    13.70
+auth check     A   37.89  41.98  40.60    34.10
+auth check     B   26.42  32.33  30.95    32.40
+auth check     C   14.88  18.19  16.81    18.90
+hook pre-tool  A   26.26  31.55  30.17    23.70
+hook pre-tool  B   18.52  24.51  23.13    23.50
+hook pre-tool  C   10.74  13.89  12.51    13.10
+version: one stdout, stderr and exit code across the binaries
+report lint: one stdout, stderr and exit code across the binaries
+auth check: one stdout, stderr and exit code across the binaries
+hook pre-tool: one stdout, stderr and exit code across the binaries
+

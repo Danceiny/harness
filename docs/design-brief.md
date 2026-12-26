@@ -206,7 +206,7 @@ The issue columns above cover the 37 requirements. These roadmaps hold them and 
 | [#14](https://github.com/Danceiny/harness/issues/14) | harness developing itself: RSI, Seller, Organization, Ecosystem |
 | [#140](https://github.com/Danceiny/harness/issues/140) | Learning aesthetic judgment from trends |
 | [Host resources](host-resource-issues.md) | Builds and worktrees sharing one machine |
-| [#81](https://github.com/Danceiny/harness/issues/81) | The MoonBit second stack, on trial only ([scope](moonbit-dual-stack.md)) |
+| [#81](https://github.com/Danceiny/harness/issues/81) | The MoonBit second stack: measured first, not started ([why](moonbit-dual-stack.md)) |
 
 ### ORG-X0 Put project rules first at intake
 

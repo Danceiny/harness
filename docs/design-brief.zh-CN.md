@@ -163,7 +163,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 | [#14](https://github.com/Danceiny/harness/issues/14) | 让 harness 研发自己：RSI、Seller、Organization、Ecosystem |
 | [#140](https://github.com/Danceiny/harness/issues/140) | 从趋势中学习审美判断 |
 | [本机资源](host-resource-issues.zh-CN.md) | 多个构建和工作树共用一台机器 |
-| [#81](https://github.com/Danceiny/harness/issues/81) | MoonBit 双栈，仅试验（[范围](moonbit-dual-stack.zh-CN.md)） |
+| [#81](https://github.com/Danceiny/harness/issues/81) | MoonBit 双栈：先测了收益，没有开工（[原因](moonbit-dual-stack.zh-CN.md)） |
 
 ### ORG-X0 收到要求时优先落实项目规范
 

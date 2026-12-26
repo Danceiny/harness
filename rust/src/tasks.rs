@@ -197,6 +197,11 @@ pub struct Task {
     /// What was left for later, when this task is what pays it back ([`crate::debt`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub debt: Option<crate::debt::Debt>,
+    /// Sign-offs on the project's own `[[dod.item]]` entries that name a signer (#234), by item id.
+    /// Omitted when empty, so a task that signed no project item and every older record stay
+    /// byte-identical.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub project_signs: BTreeMap<String, Sign>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -400,6 +405,7 @@ impl Default for Task {
             depth: None,
             debt: None,
             reader: String::new(),
+            project_signs: BTreeMap::new(),
             rest: Map::new(),
             loaded: None,
         }
@@ -515,6 +521,17 @@ pub struct Sign {
     /// The commit the work stood on when they signed; empty outside a repository.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub head: String,
+    /// The item text as the signer read it. A later edit to the item makes the sign-off fall.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// The reviewed file's snapshot digest when the item had one (`dod review`), else empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub review: String,
+    /// The content version the signer saw: a digest of the item text, the signer it named and the
+    /// reviewed snapshot's digest. A change to any of them invalidates the sign-off, including
+    /// outside a git repository where the commit says nothing (#234).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub digest: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -527,13 +544,225 @@ impl Default for Sign {
             channel: String::new(),
             at: String::new(),
             head: String::new(),
+            text: String::new(),
+            review: String::new(),
+            digest: String::new(),
             rest: Map::new(),
         }
     }
 }
 
+/// The digest a sign-off binds: the item text, the signer the item names and the reviewed
+/// snapshot's digest when the item has a review. A change to any of them makes the sign-off fall.
+pub fn sign_digest(item_text: &str, signer: &str, review: Option<&Review>) -> String {
+    let bound = review.map(|r| r.digest.as_str()).unwrap_or("");
+    util::digest(&format!("{}\n{}\n{}", item_text.trim(), signer.trim(), bound), 16)
+}
+
 /// What a sign-off records as the signer when the channel vouches for no name of its own.
 pub use crate::auth::UNVERIFIED;
+
+/// Whether a sign-off still holds for the content as it is now: valid, missing, or fallen with why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SignState {
+    Missing,
+    Valid,
+    Invalid(String),
+}
+
+/// The state of a task item's sign-off: the content version (text, signer, reviewed snapshot),
+/// the reviewed file's current digest, then the commit it was made on.
+pub fn task_sign_state(item: &Item, root: &Path) -> SignState {
+    let Some(sign) = &item.signed else {
+        return if item.status == "attested" && !item.signer.is_empty() {
+            // A signature from before digests were kept: check the commit only.
+            SignState::Missing
+        } else {
+            SignState::Missing
+        };
+    };
+    if !sign.digest.is_empty() {
+        let expected = sign_digest(&item.text, &item.signer, item.review.as_ref());
+        if sign.digest != expected || sign.text != item.text.trim() {
+            return SignState::Invalid(
+                "the item's text changed since it was signed".to_string(),
+            );
+        }
+        if let Some(review) = &item.review {
+            if !review.current(root) {
+                return SignState::Invalid(
+                    "the reviewed content changed since it was signed".to_string(),
+                );
+            }
+        }
+    }
+    if let Some(moved) = moved_since_sign_off(item, root) {
+        return SignState::Invalid(moved);
+    }
+    SignState::Valid
+}
+
+/// The state of a project `[[dod.item]]`'s sign-off against the contract in force (#234).
+pub fn project_sign_state(task: &Task, item_id: &str, extra: &Value) -> SignState {
+    let signer = extra
+        .get("signer")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let text = extra
+        .get("text")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .unwrap_or(item_id)
+        .to_string();
+    let root = PathBuf::from(&task.root);
+    let Some(sign) = task.project_signs.get(item_id) else {
+        return SignState::Missing;
+    };
+    let expected = sign_digest(&text, &signer, None);
+    if sign.digest != expected || sign.text != text.trim() {
+        return SignState::Invalid(
+            "the project item's text or signer changed since it was signed".to_string(),
+        );
+    }
+    if let Some(moved) = moved_since_sign_off_sign(sign, item_id, &root) {
+        return SignState::Invalid(moved);
+    }
+    SignState::Valid
+}
+
+/// [`moved_since_sign_off`] for a bare [`Sign`]: the commit the signer saw against the one here.
+fn moved_since_sign_off_sign(sign: &Sign, item_id: &str, root: &Path) -> Option<String> {
+    if sign.head.is_empty() {
+        return None;
+    }
+    let now: String = util::git_head(root).chars().take(12).collect();
+    if now == sign.head {
+        return None;
+    }
+    if now.is_empty() {
+        return Some(format!(
+            "{} signed it off on {}, and the commit here cannot be read, so nothing says that is this tree: \
+             repair the checkout, then ask them to attest {} again",
+            sign.signer, sign.head, item_id
+        ));
+    }
+    Some(format!(
+        "{} signed it off on {}, and the work is now on {}: the sign-off is for what they saw, so ask them \
+         to look again and attest {} themselves",
+        sign.signer, sign.head, now, item_id
+    ))
+}
+
+/// The verdict of a project item that names a signer (#234).
+fn project_signed_verdict(
+    item_id: &str,
+    signer: &str,
+    state: &SignState,
+    sign: Option<&Sign>,
+    command_detail: Option<&str>,
+) -> (&'static str, String) {
+    match state {
+        SignState::Valid => {
+            let who = sign
+                .map(|s| {
+                    format!(
+                        "by {} on {} at {}{}",
+                        s.by,
+                        s.channel,
+                        s.at,
+                        if s.head.is_empty() { String::new() } else { format!(", at {}", s.head) }
+                    )
+                })
+                .unwrap_or_else(|| format!("by {}", signer));
+            let command = command_detail
+                .filter(|detail| !detail.is_empty())
+                .map(|detail| format!("; check: {}", util::one_line(detail, 80)))
+                .unwrap_or_default();
+            ("pass", format!("signed off ({}): {}{}", signer, who, command))
+        }
+        SignState::Invalid(why) => (
+            "fail",
+            format!(
+                "{why}: {} signs it again with `harness dod attest {} --evidence \"<what they looked at>\"`",
+                signer, item_id
+            ),
+        ),
+        SignState::Missing => (
+            "fail",
+            format!(
+                "waiting on {} to sign it off, from a terminal of their own or a chat bridge they registered: `harness dod attest {} --evidence \"<what they looked at>\"`",
+                signer, item_id
+            ),
+        ),
+    }
+}
+
+/// A human signs off a project `[[dod.item]]` that names a signer (#234), by its id: stored on the
+/// task under `project_signs`. The digest binds the item as the contract in force states it.
+pub fn project_dod_attest(
+    task: &mut Task,
+    item_id: &str,
+    evidence_text: &str,
+    channel: &str,
+) -> Result<(String, Sign)> {
+    let root = PathBuf::from(&task.root);
+    let project = Project::new(&root);
+    let terms = contract::in_force(&project);
+    let extra = terms
+        .get("items")
+        .and_then(Value::as_object)
+        .and_then(|items| items.get(item_id))
+        .cloned();
+    let Some(extra) = extra else {
+        bail!(
+            "no project item {item_id} in .harness/project.toml: `harness dod list` shows what the project asks"
+        );
+    };
+    let signer = extra
+        .get("signer")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if signer.is_empty() {
+        bail!(
+            "project item {item_id} names nobody to sign it: set `signer = \"<person or role>\"` in .harness/project.toml"
+        );
+    }
+    let text = extra
+        .get("text")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+        .unwrap_or(item_id)
+        .to_string();
+    let at = util::iso(util::now());
+    let head: String = util::git_head(&root).chars().take(12).collect();
+    let sign = Sign {
+        signer: signer.clone(),
+        by: auth::vouched_for(channel),
+        channel: channel.to_string(),
+        at: at.clone(),
+        head,
+        digest: sign_digest(&text, &signer, None),
+        text: text.trim().to_string(),
+        review: String::new(),
+        rest: Map::new(),
+    };
+    task.project_signs.insert(item_id.to_string(), sign.clone());
+    note(
+        task,
+        &format!(
+            "dod.attest {item_id} [signed off by {} as {} on {}]",
+            sign.signer, sign.by, sign.channel
+        ),
+    );
+    save(task)?;
+    let _ = evidence_text;
+    Ok((signer, sign))
+}
+
 
 impl Default for Item {
     fn default() -> Self {
@@ -2218,6 +2447,7 @@ fn spawn_lineage(
         depth: None,
         debt: None,
         reader: String::new(),
+        project_signs: BTreeMap::new(),
         rest: Map::new(),
         loaded: None,
     };
@@ -2572,6 +2802,7 @@ pub fn create(
         depth: None,
         debt: None,
         reader: String::new(),
+        project_signs: BTreeMap::new(),
         rest: Map::new(),
         loaded: None,
     };
@@ -2768,6 +2999,27 @@ pub fn only_the_signer(task: &Task, item_id: &str) -> Result<()> {
 /// no commit to compare.
 fn moved_since_sign_off(item: &Item, root: &Path) -> Option<String> {
     let sign = item.signed.as_ref()?;
+    // The content version first: the item's text, the signer it named and the reviewed snapshot.
+    // This is what binds a sign-off outside a git repository too (#234).
+    if !sign.digest.is_empty() {
+        let expected = sign_digest(&item.text, &item.signer, item.review.as_ref());
+        if sign.digest != expected || (sign.text != item.text.trim()) {
+            return Some(format!(
+                "{} signed it off, and the item's text changed since: ask them to look again and \
+                 attest {} themselves",
+                sign.signer, item.id
+            ));
+        }
+        if let Some(review) = &item.review {
+            if !review.current(root) {
+                return Some(format!(
+                    "{} signed it off, and the reviewed content changed since: ask them to look \
+                     again and attest {} themselves",
+                    sign.signer, item.id
+                ));
+            }
+        }
+    }
     if sign.head.is_empty() {
         return None;
     }
@@ -3343,12 +3595,17 @@ pub fn attest_review(
     if !signing.is_empty() {
         // What the signer saw, so a later change can be told from what they looked at: the commit
         // the work stood on, and for a reviewed file the digest the review was bound to.
+        let text = item.text.clone();
+        let review = item.review.as_ref().map(|r| r.digest.clone()).unwrap_or_default();
         item.signed = Some(Sign {
             signer: item.signer.clone(),
             by: auth::vouched_for(&signing),
             channel: signing,
             at: item.at.clone(),
             head: item.head.clone().unwrap_or_default(),
+            digest: sign_digest(&text, &item.signer, item.review.as_ref()),
+            text: text.trim().to_string(),
+            review,
             rest: Map::new(),
         });
     }
@@ -3911,6 +4168,29 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
 // --- Definition of Done -----------------------------------------------------------------------------------
 
 /// One verdict: `[id, text, source, status, detail, evidence]`, the shape `task.json`'s close stores.
+/// Add the signer and sign-off a verdict carries to its JSON, only when the item names one (#234),
+/// so an item without a signer and every older record serialize exactly as before.
+fn with_signoff(mut verdict: ItemResult, signer: &str, sign: Option<&Sign>) -> ItemResult {
+    if !signer.is_empty() {
+        verdict.rest.insert("signer".to_string(), Value::String(signer.to_string()));
+    }
+    if let Some(sign) = sign {
+        let mut shown = Map::new();
+        shown.insert("signer".to_string(), Value::String(sign.signer.clone()));
+        shown.insert("by".to_string(), Value::String(sign.by.clone()));
+        shown.insert("channel".to_string(), Value::String(sign.channel.clone()));
+        shown.insert("at".to_string(), Value::String(sign.at.clone()));
+        if !sign.head.is_empty() {
+            shown.insert("head".to_string(), Value::String(sign.head.clone()));
+        }
+        if !sign.digest.is_empty() {
+            shown.insert("digest".to_string(), Value::String(sign.digest.clone()));
+        }
+        verdict.rest.insert("signed".to_string(), Value::Object(shown));
+    }
+    verdict
+}
+
 fn result(
     id: &str,
     text: &str,
@@ -5296,6 +5576,7 @@ impl<'a> Evaluation<'a> {
     fn project_item(
         &mut self,
         project: &Project,
+        task: &Task,
         item_id: &str,
         extra: &Value,
         default_minutes: f64,
@@ -5315,8 +5596,27 @@ impl<'a> Evaluation<'a> {
             Some(level) => format!("{text} [{level}]"),
             None => text,
         };
+        // Who signs this project item off (#234): with no command the sign-off alone closes it;
+        // with one, both the run and the sign-off must hold.
+        let signer = extra
+            .get("signer")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         if command.is_empty() {
-            return Ok(None);
+            if signer.is_empty() {
+                return Ok(None);
+            }
+            if !self.applies(&extra.get("when").and_then(Value::as_array).map(|list| {
+                list.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>()
+            }).unwrap_or_default()) {
+                return Ok(Some(result(item_id, &text, "project", "skip", "no matching change", "")));
+            }
+            let state = project_sign_state(task, item_id, extra);
+            let (status, detail) = project_signed_verdict(item_id, &signer, &state, task.project_signs.get(item_id), None);
+            let verdict = result(item_id, &text, "project", status, &detail, "");
+            return Ok(Some(with_signoff(verdict, &signer, task.project_signs.get(item_id))));
         }
         let when: Vec<String> = extra
             .get("when")
@@ -5376,26 +5676,41 @@ impl<'a> Evaluation<'a> {
                 return Ok(Some(result(item_id, &text, "project", "fail", &error.message, "")));
             }
         };
-        if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
+        let verdict = if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
             let mut whole = env.clone();
             for (key, value) in &wanted {
                 whole.entry(key.clone()).or_insert_with(|| Value::String(value.clone()));
             }
-            return self.command_env(project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider, live, &plan).map(Some);
+            self.command_env(project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider, live, &plan)?
+        } else {
+            self.command(project, item_id, &text, "project", &command, Some(minutes), live, false)?
+        };
+        if signer.is_empty() {
+            return Ok(Some(verdict));
         }
-        self.command(project, item_id, &text, "project", &command, Some(minutes), live, false).map(Some)
+        let mut verdict = verdict;
+        if verdict.status == "pass" {
+            let state = project_sign_state(task, item_id, extra);
+            if state != SignState::Valid {
+                let (status, detail) = project_signed_verdict(item_id, &signer, &state, task.project_signs.get(item_id), Some(&verdict.detail));
+                verdict.status = status.to_string();
+                verdict.detail = detail;
+                verdict.evidence.clear();
+            }
+        }
+        Ok(Some(with_signoff(verdict, &signer, task.project_signs.get(item_id))))
     }
 
     /// A project check beyond the least this change owes (`further = true`), while there is time for it. What
     /// passed on this tree stands; the rest is `not-run`, with the reason, and is no gap.
-    fn further_item(&mut self, project: &Project, item_id: &str, extra: &Value, default_minutes: f64) -> Result<Option<ItemResult>> {
+    fn further_item(&mut self, project: &Project, tasked: &Task, item_id: &str, extra: &Value, default_minutes: f64) -> Result<Option<ItemResult>> {
         let state = crate::clock::status(Some(crate::route::times_of(self.task)), None)?;
         let limits = crate::clock::limits_in(Some(project), state.mode);
         let spent = further_spent(&self.state_dir, &self.task.id);
         let cap = crate::clock::checks_cap(&limits, state.remaining, spent);
         let left = cap - spent;
         let run = std::mem::replace(&mut self.run, false);
-        let known = self.project_item(project, item_id, extra, default_minutes, None);
+        let known = self.project_item(project, tasked, item_id, extra, default_minutes, None);
         self.run = run;
         let Some(known) = known? else { return Ok(None) };
         // Passed on this tree, or not about this change: no time is needed. A live check is never known.
@@ -5421,7 +5736,7 @@ impl<'a> Evaluation<'a> {
         }
         let began = std::time::Instant::now();
         let minutes = left.num_seconds() as f64 / 60.0;
-        let outcome = self.project_item(project, item_id, extra, default_minutes, Some(minutes))?;
+        let outcome = self.project_item(project, tasked, item_id, extra, default_minutes, Some(minutes))?;
         let took = began.elapsed().as_secs_f64();
         further_took(&self.state_dir, &self.task.id, took)?;
         match outcome {
@@ -6000,7 +6315,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     };
     let minutes = cfg.gates.timeout_minutes as f64;
     for (item_id, extra) in items.iter().filter(|(_, extra)| least(extra)) {
-        results.extend(ev.project_item(&project, item_id, extra, minutes, None)?);
+        results.extend(ev.project_item(&project, task, item_id, extra, minutes, None)?);
     }
 
     for (id, test) in &floors {
@@ -6078,11 +6393,12 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             } else {
                 ("fail", format!("attested, but it {}", changed.join("; ")))
             };
-            results.push(result(&item.id, &item.text, "task", status, &detail, ""));
+            let verdict = result(&item.id, &item.text, "task", status, &detail, "");
+            results.push(with_signoff(verdict, &item.signer, item.signed.as_ref()));
         } else if !item.signer.is_empty() {
             // Pointing the agent at `dod attest` here would point it at the one command that is
             // refused for this item: say whom it is waiting on instead.
-            results.push(result(
+            let verdict = result(
                 &item.id,
                 &item.text,
                 "task",
@@ -6092,7 +6408,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     item.signer
                 ),
                 "",
-            ));
+            );
+            results.push(with_signoff(verdict, &item.signer, item.signed.as_ref()));
         } else {
             results.push(result(
                 &item.id,
@@ -6167,7 +6484,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     }
     // Last, so that they never take time from what is owed.
     for (item_id, extra) in items.iter().filter(|(_, extra)| !least(extra)) {
-        results.extend(ev.further_item(&project, item_id, extra, minutes)?);
+        results.extend(ev.further_item(&project, task, item_id, extra, minutes)?);
     }
     ev.finish(root)?;
     remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;
@@ -8472,6 +8789,134 @@ mod tests {
             .expect_err("a run would close it without them");
         assert!(with_on.message.contains("drop --on"), "{}", with_on.message);
         assert!(task.dod.is_empty(), "neither item was written");
+    }
+
+    /// The sign-off binds the content version the signer saw (#234): the item text and, for a
+    /// reviewed file, its snapshot digest. A later change to either makes the sign-off fall even
+    /// without a new commit — so an item about something outside git history is covered too.
+    #[test]
+    fn a_change_to_the_content_lets_the_sign_off_fall_and_the_item_reopen() {
+        let (mut home, root) = sandbox("tasks-signer-content-");
+        let mut task = new_task(
+            &root,
+            "Ship the report",
+            NewTask { dod: lines(&["Report reviewed by the SRE owner"]), ..NewTask::default() },
+        );
+        task.dod[0].signer = "the SRE owner".to_string();
+        save(&mut task).unwrap();
+        home.set_more("HARNESS_HUMAN_CHANNEL", "review-room");
+        engineer_toml("\n[auth]\nchannels = [\"review-room\"]\n");
+        // The text MD is what the signer reads; review binds its snapshot digest.
+        std::fs::write(root.join("report.md"), "first draft\n").unwrap();
+        let reviewed = dod_review(&mut task, "D1", "report.md", vec![]).unwrap();
+        let digest = reviewed.review.as_ref().unwrap().digest.clone();
+        attest_review(&mut task, "D1", "read the report", &digest).unwrap();
+        let signed = load(&task.id).unwrap();
+        let sign = signed.dod[0].signed.as_ref().expect("a sign-off was recorded");
+        assert!(!sign.digest.is_empty() && !sign.text.is_empty(), "{sign:?}");
+        assert_eq!(sign.review, digest);
+        assert_eq!(verdicts(&evaluate(&root, &signed, false).unwrap(), "D1").status, "pass");
+
+        // Editing the reviewed file invalidates the sign-off, without any commit.
+        std::fs::write(root.join("report.md"), "second draft\n").unwrap();
+        let after = verdicts(&evaluate(&root, &signed, false).unwrap(), "D1").clone();
+        assert_eq!(after.status, "fail");
+        assert!(
+            after.detail.contains("review pending or output changed")
+                || after.detail.contains("reviewed content changed"),
+            "{}",
+            after.detail
+        );
+
+        // Editing the item text itself invalidates it too.
+        std::fs::write(root.join("report.md"), "first draft\n").unwrap();
+        let mut edited = signed.clone();
+        edited.dod[0].text = "Report reviewed by the SRE owner and legal".to_string();
+        let after = verdicts(&evaluate(&root, &edited, false).unwrap(), "D1").clone();
+        assert_eq!(after.status, "fail");
+        assert!(after.detail.contains("text changed"), "{}", after.detail);
+    }
+
+    /// A sign-off made outside a git repository (where there is no commit) still binds the content.
+    #[test]
+    fn a_sign_off_outside_git_binds_the_content_version() {
+        let (_home, root) = sandbox("tasks-signer-nogit-");
+        let mut task = new_task(
+            &root,
+            "Sign the draft",
+            NewTask { dod: lines(&["Draft approved by legal"]), ..NewTask::default() },
+        );
+        task.dod[0].signer = "Legal".to_string();
+        task.root = "/nonexistent-outside-git".to_string();
+        save(&mut task).unwrap();
+        let _ = root;
+        // Attest directly: the human speaks through a registered channel, and no commit exists.
+        let sign = Sign {
+            signer: "Legal".to_string(),
+            by: "unverified".to_string(),
+            channel: "channel:test".to_string(),
+            at: util::iso(util::now()),
+            head: String::new(),
+            text: task.dod[0].text.clone(),
+            review: String::new(),
+            digest: sign_digest(&task.dod[0].text, "Legal", None),
+            rest: Map::new(),
+        };
+        task.dod[0].signed = Some(sign);
+        task.dod[0].status = "attested".to_string();
+        assert_eq!(task_sign_state(&task.dod[0], Path::new(&task.root)), SignState::Valid);
+        task.dod[0].text = "Draft approved by legal, and by the CFO".to_string();
+        assert!(matches!(task_sign_state(&task.dod[0], Path::new(&task.root)), SignState::Invalid(_)));
+    }
+
+    /// A project `[[dod.item]]` with a `signer` and no `run` is closed only by that signer's
+    /// sign-off on the task; an agent cannot attest it, and editing the item invalidates it.
+    #[test]
+    fn a_project_item_that_names_a_signer_is_closed_by_their_sign_off_alone() {
+        let (mut home, root) = sandbox("tasks-project-signer-");
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n[[dod.item]]\nid = \"sre-accept\"\ntext = \"Report reviewed by SRE\"\nsigner = \"the SRE owner\"\n",
+        )
+        .unwrap();
+        commit(&root);
+        let mut task = new_task(&root, "Ship the report", NewTask { dod: lines(&["Report written"]), ..NewTask::default() });
+        let results = evaluate(&root, &task, true).unwrap();
+        let open = verdicts(&results, "sre-accept").clone();
+        assert_eq!(open.status, "fail");
+        assert!(open.detail.contains("waiting on the SRE owner to sign it off"), "{}", open.detail);
+
+        // An agent session cannot sign it (no human channel through `add`'s caller).
+        home.set_more("HARNESS_DELEGATED", "1");
+        assert!(auth::human_channel().is_empty(), "an agent session has no human channel");
+        home.set_more("HARNESS_DELEGATED", "");
+        // The human, through a registered channel, signs it.
+        engineer_toml("\n[auth]\nchannels = [\"review-room\"]\nchannel_identity = { review-room = \"Li\" }\n");
+        let (signer, sign) = project_dod_attest(&mut task, "sre-accept", "read the report", "channel:review-room").unwrap();
+        assert_eq!(signer, "the SRE owner");
+        assert_eq!(sign.by, "Li");
+        assert_eq!(sign.channel, "channel:review-room");
+        assert!(!sign.digest.is_empty());
+        let task = load(&task.id).unwrap();
+        let passed = verdicts(&evaluate(&root, &task, false).unwrap(), "sre-accept").clone();
+        assert_eq!(passed.status, "pass", "{}", passed.detail);
+        assert!(passed.detail.contains("signed off (the SRE owner)"), "{}", passed.detail);
+        // `dod check --json` carries the signer and the sign-off on the verdict (#234).
+        assert_eq!(passed.rest.get("signer").and_then(Value::as_str), Some("the SRE owner"));
+        let shown = passed.rest.get("signed").and_then(Value::as_object).expect("signed is on the verdict");
+        assert_eq!(shown.get("by").and_then(Value::as_str), Some("Li"));
+        assert_eq!(shown.get("channel").and_then(Value::as_str), Some("channel:review-room"));
+        assert!(shown.get("digest").and_then(Value::as_str).is_some_and(|d| !d.is_empty()));
+
+        // The project item's text changes: the sign-off falls and the item reopens.
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n[[dod.item]]\nid = \"sre-accept\"\ntext = \"Report reviewed by SRE and legal\"\nsigner = \"the SRE owner\"\n",
+        )
+        .unwrap();
+        let reopened = verdicts(&evaluate(&root, &task, false).unwrap(), "sre-accept").clone();
+        assert_eq!(reopened.status, "fail");
+        assert!(reopened.detail.contains("changed since it was signed"), "{}", reopened.detail);
     }
 
     #[test]

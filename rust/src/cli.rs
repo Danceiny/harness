@@ -680,6 +680,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("goal", "why it matters, in a sentence"),
                 opt("due", "2h, 3d, 18:00, tomorrow, 2026-01-31T18:00 ...").with_value_name("WHEN"),
                 append("dod", "TEXT", "an acceptance item (repeatable)"),
+                opt("signer", "who signs the --dod acceptance items off, a person or a role; only they can attest them (#234)").with_value_name("WHO"),
                 append("expect", "OUTPUT", "required provider, provider=URL or file=/absolute/path (repeatable)"),
                 append(
                     "check",

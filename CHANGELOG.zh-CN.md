@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+- **签收绑定所看内容的版本，项目项可以声明签收人，授权请求写明批准人（Refs #234）。**
+  承接 #381 的签收人项。签收记录现在保留签收时所看的内容版本——项文字、所声明的签收人与被评审文件快照摘要的摘要——以及提交；因此改了项文字或被评审文件，签收即失效、该项重新打开，在 git 仓库之外也一样（那里提交说明不了什么）。`harness task new … --dod "<item>" --signer "<谁>"` 在创建时给任务的验收项写上签收人；项目的 `[[dod.item]]` 可写 `signer = "<谁>"`（带不带 `run` 都行：只有 `signer` 时凭签收关闭，签收记录保存在任务上；由人在自己的终端或已登记渠道运行 `harness dod attest <项 id> --evidence "…"` 签收，Agent 会话会被拒绝）。`harness dod list`、`harness task show`、交接、`harness dod check --json` 和 `harness board --json` 展示签收人与签收记录。`harness auth list --all` 与 `harness auth show` 打印答复人（`answered by <名字>` 或 `unverified (未核实)`），长期授权记录使其生效的那次同意的批准人（或 `by` 为 unverified），`[auth] channel_identity = { name = "Li Si" }` 给已登记聊天桥一个可记录的身份；说不出名字的渠道、以及没有 `by` 的旧记录，一律读作未核实，绝不猜测。项目项的 `signer` 与它的命令一样受保护：改动它要等人同意。没有声明签收人的项和旧记录行为不变。
 - **`harness checkpoint --next "<line>"` 会写下一步，不只是写日志行（#267）。** 在此之前没有任何命令往「## Next steps」里写：
   `harness checkpoint -m` 追加到日志，而接手的人最先读的那一行——我现在该做什么——只能手改 `HANDOFF.md` 才写得进去。`--next` 会写它，
   放在那个标题下的**最前面**、原有内容之上，并照旧追加带日期的日志行，两半在同一把锁里完成。那个小节里人写的东西按原顺序留着；

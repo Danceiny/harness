@@ -601,14 +601,20 @@ The authority is the human's, and the agent's session cannot reach it:
 - A task leaves the agent's hands only on your word: pausing or cancelling it, or putting it down for
   another, needs you at a terminal or the message in which you said so (`--from <message id>`). You are told
   what was read as your word.
-- An acceptance item that names who signs it off (`harness dod add "<item>" --signer "<who>"`) is theirs:
+- An acceptance item that names who signs it off (`harness dod add "<item>" --signer "<who>"`, `harness task
+  new … --signer "<who>"`, or a project `[[dod.item]]` with `signer = "<who>"`) is theirs:
   `harness dod attest`, `harness dod waive` and `harness dod rm` on it all refuse in an agent session, and
   the refusal names whom to ask. The item stays open, so `harness done` does not close the task without
   them. They sign it in their own terminal or from a chat bridge they registered, and the record keeps who
-  was taken for them, through what channel, when, and the commit they saw — read from the channel alone, and
-  written as `unverified` where the channel carries no name. A commit after the sign-off ends it: the item
-  fails again, naming the commit they saw and the one the work is now on. An answered authorization request
-  records the approver the same way, beside the channel it came through (`by` next to `via`).
+  was taken for them, through what channel, when, the content version they saw (a digest of the item text
+  and a reviewed file's snapshot, so a change to the content — even outside git — ends it) and the commit
+  they saw — read from the channel alone: `tty` is this engineer's name, a registered channel's identity
+  comes from `[auth] channel_identity`, and anything else is written `unverified` where the channel carries
+  no name. A commit or content change after the sign-off ends it: the item fails again, naming what moved.
+  An answered authorization request records the approver the same way, beside the channel it came through
+  (`by` next to `via`), and `harness auth list` / `harness auth show` print it (`unverified (未核实)` when
+  the channel names nobody, and for records from before approvers were kept). A standing grant records the
+  approver of the yes that made it, or `by` unverified.
 
 ## When harness itself is broken
 

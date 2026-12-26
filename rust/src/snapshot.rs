@@ -95,9 +95,14 @@ pub fn request(record: &Value) -> Value {
     let mut out = json!({"project_name": auth::project_name(project)});
     for key in [
         "id", "state", "scenario", "scope", "what", "reason", "command", "project", "checkout",
-        "task", "origin", "created", "decided", "via", "note", "level",
+        "task", "origin", "created", "decided", "via", "note", "level", "by",
     ] {
         out[key] = json!(record.get(key).and_then(Value::as_str).unwrap_or(""));
+    }
+    // Who answered, from the channel that carried it; a record from before approvers were kept
+    // (answered, yet no `by`) reads as unverified, never guessed (#234).
+    if out["by"].as_str().unwrap_or("").is_empty() && !out["via"].as_str().unwrap_or("").is_empty() {
+        out["by"] = json!(crate::auth::UNVERIFIED);
     }
     out["target"] = json!(auth::target_of(record));
     out["facts"] = record.get("facts").cloned().unwrap_or_else(|| json!([]));
@@ -205,7 +210,7 @@ fn entry(id: &str, text: &str, source: &str, status: &str, evidence: &str, own: 
         ("", None, Some(_)) => "generic",
         (given, _, _) => given,
     };
-    json!({
+    let mut out = json!({
         "id": id,
         "text": text,
         "source": source,
@@ -213,5 +218,22 @@ fn entry(id: &str, text: &str, source: &str, status: &str, evidence: &str, own: 
         "evidence": if evidence.is_empty() { own.map_or("", |item| item.evidence.as_str()) } else { evidence },
         "why": own.map_or("", |item| item.why.as_str()),
         "waived_until": own.map_or("", |item| item.waived_until.as_str()),
-    })
+    });
+    // Only when declared, so records from before sign-offs read exactly as they did (#234).
+    if let Some(own) = own {
+        if !own.signer.is_empty() {
+            out["signer"] = json!(own.signer);
+        }
+        if let Some(sign) = &own.signed {
+            out["signed"] = json!({
+                "signer": sign.signer,
+                "by": sign.by,
+                "channel": sign.channel,
+                "at": sign.at,
+                "head": sign.head,
+                "digest": sign.digest,
+            });
+        }
+    }
+    out
 }

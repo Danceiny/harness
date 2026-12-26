@@ -706,6 +706,22 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             inbox::triage(&project, ident, "task", &task.id, "")?;
         }
     }
+    // `--signer WHO` on `task new` (#234): every manual `--dod` item made here needs that
+    // person's or role's sign-off; a `--check` item is decided by running, so it takes none.
+    let signer = util::one_line(args.opt("signer"), 120);
+    if !signer.is_empty() {
+        if !args.list("check").is_empty() {
+            bail!("--signer names who signs a --dod item off; a --check item is decided by running, not by a signature, so add signer items with `harness dod add --signer` instead");
+        }
+        if task.dod.is_empty() {
+            bail!("--signer names who signs an acceptance item off, and none was given with --dod");
+        }
+        for item in task.dod.iter_mut() {
+            item.signer = signer.clone();
+        }
+        tasks::note(&mut task, &format!("items signed off by {}", signer));
+        tasks::save(&mut task)?;
+    }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
     let reasons = [("why_urgent", &why_urgent), ("why_important", &why_important), ("harm", &harm), ("reader", &reader)];
     if !layer.is_empty() || !severity.is_empty() || reasons.iter().any(|(_, value)| !value.is_empty()) {
@@ -1532,8 +1548,23 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let moment = util::now();
     for item in &task.dod {
         let waiver = tasks::waiver_state_text(item, moment);
+        let signed = if item.signer.is_empty() {
+            String::new()
+        } else {
+            match &item.signed {
+                Some(sign) => format!(
+                    " — signed off by {} ({} on {}, {}{})",
+                    sign.signer,
+                    sign.by,
+                    sign.channel,
+                    sign.at,
+                    if sign.head.is_empty() { String::new() } else { format!(", at {}", sign.head) }
+                ),
+                None => format!(" — {} signs it off", item.signer),
+            }
+        };
         say(&format!(
-            "  {} [{}] {}{}{}",
+            "  {} [{}] {}{}{}{}",
             item.id,
             item.status,
             item.text,
@@ -1542,11 +1573,51 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
             } else {
                 format!(" — check: `{}`", item.check)
             },
+            signed,
             if waiver.is_empty() {
                 String::new()
             } else {
                 format!(" — {}", waiver)
             }
+        ));
+    }
+    // Project items that name a signer, and where their sign-off stands on this task (#234).
+    let terms = crate::contract::in_force(&project);
+    for (item_id, extra) in terms
+        .get("items")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        let signer = extra
+            .get("signer")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if signer.is_empty() {
+            continue;
+        }
+        let state = tasks::project_sign_state(&task, item_id, extra);
+        let line = match state {
+            tasks::SignState::Valid => match task.project_signs.get(item_id) {
+                Some(sign) => format!(
+                    " — signed off by {} ({} on {}, {}{})",
+                    signer,
+                    sign.by,
+                    sign.channel,
+                    sign.at,
+                    if sign.head.is_empty() { String::new() } else { format!(", at {}", sign.head) }
+                ),
+                None => format!(" — {signer} signs it off"),
+            },
+            tasks::SignState::Invalid(why) => format!(" — {signer} signs it off; fallen: {why}"),
+            tasks::SignState::Missing => format!(" — {signer} signs it off"),
+        };
+        say(&format!(
+            "  {} [project] {}{}",
+            item_id,
+            extra.get("text").and_then(Value::as_str).unwrap_or(item_id),
+            line
         ));
     }
     if task.dod.is_empty() {
@@ -2106,6 +2177,35 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
     if !extra.is_empty() {
         say(&format!("Project: {}", extra.join(", ")));
     }
+    // Project items that name a signer, and where their sign-off stands on this task (#234).
+    let terms = crate::contract::in_force(&project);
+    for item_id in &extra {
+        let Some(extra_item) = terms
+            .get("items")
+            .and_then(Value::as_object)
+            .and_then(|items| items.get(item_id))
+        else {
+            continue;
+        };
+        let signer = extra_item
+            .get("signer")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if signer.is_empty() {
+            continue;
+        }
+        let state = tasks::project_sign_state(&task, item_id, extra_item);
+        let line = match state {
+            tasks::SignState::Valid => match task.project_signs.get(item_id) {
+                Some(sign) => format!("signed off by {} ({} on {}, at {})", signer, sign.by, sign.channel, sign.at),
+                None => format!("{signer} signs it off"),
+            },
+            tasks::SignState::Invalid(why) => format!("{signer} signs it off — sign-off fallen: {why}"),
+            tasks::SignState::Missing => format!("{signer} signs it off — open"),
+        };
+        say(&format!("  project {} — {}", item_id, line));
+    }
     say(&format!("Task {}:", task.named()));
     let moment = util::now();
     for item in &task.dod {
@@ -2353,6 +2453,41 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
         crate::loosened::look(&mut task, &project, given, args.opt("review"), human)?;
         say("Recorded: what verifies this work was looked at, as it stands now.");
         return Ok(EXIT_OK);
+    }
+    // A project `[[dod.item]]` that names a signer (#234): when the task has no own item by that
+    // id, `dod attest <project id>` is its sign-off. An agent's session is refused by `human`.
+    let own_item = task.dod.iter().any(|item| item.id.eq_ignore_ascii_case(&id));
+    if !own_item && !id.is_empty() {
+        let project_extra = crate::contract::in_force(&project)
+            .get("items")
+            .and_then(Value::as_object)
+            .and_then(|items| items.get(&id))
+            .cloned();
+        if let Some(extra) = project_extra.filter(|extra| {
+            extra.get("signer").and_then(Value::as_str).is_some_and(|who| !who.trim().is_empty())
+        }) {
+            let signer = extra.get("signer").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let channel = if human {
+                auth::human_channel()
+            } else {
+                return Err(HarnessError::refused(format!(
+                    "{} is {}'s to sign off: an agent session cannot attest it in their place. Ask {} to run \
+                     `harness dod attest {} --task {} --evidence \"<what they looked at>\"` in a terminal of \
+                     their own, or to send it from a chat bridge they listed under [auth] channels.",
+                    id, signer, signer, id, task.id
+                )));
+            };
+            let (signer, sign) = tasks::project_dod_attest(&mut task, &id, given, &channel)?;
+            say(&format!(
+                "Signed off {} by {} ({} on {}, at {}).",
+                id,
+                signer,
+                sign.by,
+                sign.channel,
+                if sign.head.is_empty() { "this tree" } else { &sign.head }
+            ));
+            return Ok(EXIT_OK);
+        }
     }
     // An item somebody signs off is theirs, and that is the answer the caller needs: asked for
     // evidence first, an agent is told to cite a run when what it has to do is ask a person.
@@ -4906,6 +5041,48 @@ mod tests {
         assert_eq!(sign.by, tasks::UNVERIFIED, "a bridge carries no name of its own");
         let (_listed, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
         assert!(out_of(&cell).contains("signed off by Li, the SRE owner"), "{}", out_of(&cell));
+    }
+
+    /// `harness task new "<title>" --dod "<item>" --signer "<who>"` records the signer on the
+    /// item made by `--dod`; a `--check` item would be decided by running, so naming both is
+    /// refused (#234).
+    #[test]
+    fn test_task_new_signer_marks_the_dod_item_and_refuses_a_check_item() {
+        let mut home = Home::new("work-task-new-signer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(
+            &root,
+            &[("dod", word("Report reviewed by the SRE owner")), ("signer", word("Li, the SRE owner"))],
+            "Ship the report",
+        );
+        let task = tasks::load(&id).unwrap();
+        assert_eq!(task.dod[0].signer, "Li, the SRE owner");
+        home.set_more("HARNESS_DELEGATED", "1");
+        let refused = run_in(&root, || {
+            cmd_dod_attest(&args("dod attest", &[("evidence", word("Li reviewed it"))], &["D1"]))
+        })
+        .0
+        .expect_err("an agent cannot sign for Li");
+        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
+        assert!(refused.message.contains("Li, the SRE owner"), "{}", refused.message);
+
+        home.set_more("HARNESS_DELEGATED", "");
+        let check_refused = run_in(&root, || {
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("dod", word("Reviewed")),
+                    ("check", Value::Array(vec![word("Tests pass :: true")])),
+                    ("signer", word("Li")),
+                ],
+                &["Checked and signed"],
+            ))
+        })
+        .0
+        .expect_err("a check item is decided by running");
+        assert!(check_refused.message.contains("--check item"), "{}", check_refused.message);
     }
 
     #[test]

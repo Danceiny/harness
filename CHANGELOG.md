@@ -7,6 +7,23 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+- **A sign-off binds the content it saw, project items can name a signer, and approvals say who approved (Refs #234).**
+  Follow-up to the signer item in #381. A sign-off now keeps the content version it was made on — a digest of the
+  item text, the signer it names and a reviewed file's snapshot digest — as well as the commit, so editing the item
+  or the reviewed file invalidates the sign-off and re-opens the item even outside a git repository (the commit
+  alone said nothing there). `harness task new … --dod "<item>" --signer "<who>"` records the signer on the task's
+  acceptance items at creation; a project `[[dod.item]]` takes `signer = "<who>"` (with or without `run`: alone it
+  is closed by the sign-off only, and its sign-off lives on the task; `harness dod attest <item id> --evidence "…"`
+  in a human's own terminal or registered channel signs it, an agent session is refused). `harness dod list`,
+  `harness task show`, the handoff, `harness dod check --json` and `harness board --json` show the signer and the
+  sign-off.
+  `harness auth list --all` and `harness auth show` print who answered (`answered by <name>` or
+  `unverified (未核实)`), standing grants record the approver of the yes that made them (or `by` unverified), and
+  `[auth] channel_identity = { name = "Li Si" }` gives a registered chat bridge an identity to record; an unnamed
+  channel, and an old record without a `by`, read as unverified and are never guessed. Project items are held to
+  their `signer` as to their command: changing it is a weakening that waits for the human. Items without a signer
+  and old records behave as before.
 - **`harness checkpoint --next "<line>"` writes the next step, not just the log line (#267).** Until now nothing wrote
   under "## Next steps": `harness checkpoint -m` appended to the log, and the one line a successor reads first — what
   do I do now? — could only be put there by hand-editing `HANDOFF.md`. `--next` writes it, **first** under that

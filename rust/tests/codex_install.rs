@@ -33,6 +33,9 @@ fn the_codex_install_script_holds_in_a_scratch_home() {
     let output = Command::new("sh")
         .arg(&script)
         .current_dir(root())
+        // The caller's HARNESS_HOME must not leak into the scratch world (for example, when
+        // `make verify` runs under `harness prove` with a temporary HARNESS_HOME).
+        .env("HARNESS_HOME", std::env::temp_dir().join("codex-install-not-the-scratch-home"))
         .output()
         .expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);

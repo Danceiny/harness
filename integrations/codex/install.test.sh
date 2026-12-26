@@ -49,7 +49,8 @@ SH
 chmod +x "$T/bin/"*
 
 run_install() {
-  HOME="$T/home" PATH="$T/bin:$PATH" CODEX_LOG="$T/codex.log" CODEX_ADD_LOG="$T/add.log" \
+  HOME="$T/home" HARNESS_HOME="$T/home/.harness" PATH="$T/bin:$PATH" \
+    CODEX_LOG="$T/codex.log" CODEX_ADD_LOG="$T/add.log" \
     sh "$HERE/install.sh" --root "$T/repo" --binary "$T/bin/fakeharness" "$@"
 }
 

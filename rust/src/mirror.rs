@@ -146,7 +146,7 @@ pub fn send(
         write_dir(&root, project, day, &id, &payload, &manifest_text)?;
         return Ok(manifest);
     }
-    deliver_command(target, &manifest, &payload, &manifest_text)?;
+    deliver_command(target, &manifest, &payload, &manifest_text, TIMEOUT)?;
     Ok(manifest)
 }
 
@@ -205,6 +205,7 @@ fn deliver_command(
     manifest: &Manifest,
     payload: &BTreeMap<String, Vec<u8>>,
     manifest_text: &str,
+    timeout: Duration,
 ) -> std::result::Result<(), String> {
     let input = serde_json::to_string(&serde_json::json!({
         "manifest": manifest,
@@ -212,6 +213,16 @@ fn deliver_command(
         "files": payload.iter().map(|(name, bytes)| (name, crate::bundle::base64_encode(bytes))).collect::<BTreeMap<_, _>>(),
     }))
     .map_err(|error| error.to_string())?;
+    // The deadline is taken before the child starts, and the only wait left on this thread is the poll
+    // that reads it. Both of the waits that used to sit above that poll now run beside it:
+    //
+    // * The input was written here, and a mirror command that read none of it left `write_all` blocked
+    //   against a full pipe buffer with nothing watching the clock — a 1 s budget cost 10 s and then
+    //   reported `Broken pipe` rather than a timeout (#450).
+    // * The child's stderr was read to its end here, and the end of that pipe is the child's own exit,
+    //   so a command that outlived its budget without exiting hung the call for as long as it liked.
+    //   Measured: the same 1 s budget returned `Ok` after 10 s.
+    let until = std::time::Instant::now() + timeout;
     let mut child = Command::new("sh")
         .arg("-c")
         .arg(target)
@@ -225,36 +236,47 @@ fn deliver_command(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot start mirror command: {error}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        crate::util::feed(&mut stdin, input.as_bytes()).map_err(|error| error.to_string())?;
-    }
-    let mut stderr = String::new();
-    if let Some(mut pipe) = child.stderr.take() {
-        let _ = pipe.read_to_string(&mut stderr);
-    }
-    let until = std::time::Instant::now() + TIMEOUT;
-    loop {
+    let feeder = child.stdin.take().map(|mut stdin| {
+        let payload = input.into_bytes();
+        // `stdin` is dropped as this thread ends: the command reads until that EOF.
+        std::thread::spawn(move || crate::util::feed(&mut stdin, &payload).map_err(|error| error.to_string()))
+    });
+    let drain = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut stderr = String::new();
+            let _ = pipe.read_to_string(&mut stderr);
+            stderr
+        })
+    });
+    // Neither thread is joined on the way out of a timeout: a grandchild can hold a pipe open after the
+    // child is killed, and waiting for it is the cost #406 measured out of `util::run_timed`.
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(status)) => {
-                if status.success() {
-                    return Ok(());
-                }
-                return Err(format!(
-                    "mirror command exited {}: {}",
-                    status.code().unwrap_or(-1),
-                    util::one_line(&stderr, 200)
-                ));
-            }
+            Ok(Some(status)) => break status,
             Ok(None) if std::time::Instant::now() < until => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("mirror command timed out after {}s", TIMEOUT.as_secs()));
+                return Err(format!("mirror command timed out after {}s", timeout.as_secs()));
             }
         }
+    };
+    let stderr = drain.and_then(|handle| handle.join().ok()).unwrap_or_default();
+    if !status.success() {
+        return Err(format!(
+            "mirror command exited {}: {}",
+            status.code().unwrap_or(-1),
+            util::one_line(&stderr, 200)
+        ));
     }
+    // A payload the command never took is still an error, as it was when the write sat on this thread.
+    // It is reported only once the child's own exit has not already explained the failure.
+    if let Some(Ok(Err(why))) = feeder.map(|handle| handle.join()) {
+        return Err(why);
+    }
+    Ok(())
 }
 
 /// Redact credentials and contact shapes from one file's bytes. Returns (bytes, changed).
@@ -568,6 +590,57 @@ mod tests {
     use crate::paths::{self, Project};
     use crate::testutil::{self, Home};
     use crate::util::TempDir;
+
+    /// `deliver_command` read the child's stderr to its end *before* it took its deadline, so the budget
+    /// began only once that read returned — and a child that has not exited still holds the write end of
+    /// that pipe, so there was no end to read to. Any mirror command that outlives its budget without
+    /// exiting hung the call for as long as it liked, whatever `[mirror]` said (#450). Nothing is written
+    /// here that a pipe buffer cannot hold, so this is the read and not the write.
+    #[test]
+    fn a_mirror_command_that_holds_stderr_open_is_cut_off_at_the_budget() {
+        let started = std::time::Instant::now();
+        let why = deliver_command("sleep 10", &Manifest::default(), &BTreeMap::new(), "", Duration::from_secs(1))
+            .err()
+            .unwrap_or_else(|| "returned Ok".to_string());
+        let took = started.elapsed();
+        assert!(why.contains("timed out after 1s"), "a 1 s budget against a child that never exits: {why}");
+        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}: the read sat outside the window");
+    }
+
+    /// The write ahead of the deadline, the defect #450 names: a payload larger than a pipe buffer, and a
+    /// child that reads none of it, leaves `write_all` blocked where no code looks at the clock.
+    #[test]
+    fn a_mirror_command_that_never_reads_stdin_is_cut_off_at_the_budget() {
+        let payload = BTreeMap::from([("big.log".to_string(), vec![b'x'; 2 * 1024 * 1024])]);
+        let started = std::time::Instant::now();
+        let why = deliver_command("sleep 10", &Manifest::default(), &payload, "", Duration::from_secs(1))
+            .err()
+            .unwrap_or_else(|| "returned Ok".to_string());
+        let took = started.elapsed();
+        assert!(why.contains("timed out after 1s"), "a 1 s budget against a child that never reads stdin: {why}");
+        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}: the write sat outside the window");
+    }
+
+    /// The control for both of the above: the same hung child and the same budget, with nothing for the
+    /// parent to block on — the payload is small and the command drops the stderr pipe before it hangs —
+    /// and the budget is honoured. Without this leg a timeout firing for some other reason would read as
+    /// the window working.
+    #[test]
+    fn a_mirror_command_that_blocks_nothing_is_cut_off_at_the_budget() {
+        let started = std::time::Instant::now();
+        let why = deliver_command(
+            "exec 2>/dev/null; cat >/dev/null; sleep 10",
+            &Manifest::default(),
+            &BTreeMap::new(),
+            "",
+            Duration::from_secs(1),
+        )
+        .err()
+        .unwrap_or_else(|| "returned Ok".to_string());
+        let took = started.elapsed();
+        assert!(why.contains("timed out after 1s"), "a 1 s budget against a cooperating hung child: {why}");
+        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}");
+    }
 
     fn world(prefix: &str) -> (Home, Project) {
         let home = Home::new(prefix);

@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A bridge or mirror command that does not read what harness writes it no longer outlasts its timeout (#450).** Both budgets were
+  taken and then blocked past: the request was written to the child on the thread that watches the clock, ahead of the loop that reads it, so a
+  command that never read its stdin filled the pipe buffer and the write waited for the child to end whenever it liked. Measured against a child
+  that sleeps 10 s under a 1 s budget: `[task_recall]` took 10 s and returned `Ok` with no timeout reported, and now ends it in 1 s. `[mirror]`
+  had both of its waits ahead of the deadline — that write, and a read of the child's stderr to an end only the child's exit brings — so a mirror
+  command that never exited hung the send for as long as it liked (10 s under the same 1 s budget, reported as `Ok`), and one that never read the
+  payload reported `Broken pipe` rather than a timeout. The payload now goes to a feeder thread and each stream is drained on one of its own, so
+  the poll that reads the clock is the only wait left on it. That also stops a bridge being killed for a timeout its own answer caused: a reply
+  larger than one pipeful (64 KiB) blocked in the bridge's own write and so never exited, because harness read the reply only once it had.
 - **Acceptance resumes on its own once cross-repository dependencies are ready (#419, `experiments/rec-01/`).** Nothing followed a delivery up after its last pull request merged: whether the environment ran the change, and who should accept it, was left to whoever remembered. An ordered event stream now gives a read-only, replayable decision — check the deployments once the last required pull request is merged, dispatch acceptance once the environment runs every required revision — with stable keys (`deploy:<env>:<repo>@<sha>`, `accept:<task>:<rev>`) for the host to deduplicate. An event out of order, repeated, or pointing at something the stream never carried is refused and reported; a rollback, a reverted merge or a later deployment that moves the environment takes the pending acceptance back and keeps the audit. 33 tests and eight fixtures (a two-repository history, two desensitized samples of real merges, five counterexamples); no product code changed.
 - **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
   `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it

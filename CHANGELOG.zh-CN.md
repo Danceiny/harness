@@ -34,7 +34,7 @@
   设了 `CARGO_HOME`、或只在 `~/.rustup/toolchains` 下有工具链的机器，会被要求去装 Rust。现在这些位置都会查，并跳过低于 1.85
   或无法运行的 cargo。确实没有可用的时，提示会说明找到了什么，以及两条出路：改用不需要 Rust 的 `--release`，或安装、修好 Rust。
 - **聊天里单独发出的答复，不再因为客户端附加了上下文而失效（#404）。** 之前 `approve R-…` 会因为客户端附加的内容被拒，而提示只叫你再单独发一次，结果还是一样失败。
-  现在答复某一侧的完整上下文块（`<environment_context>…</environment_context>`）会被分开看待；写在块里或夹在两个块之间的仍不算答复。
+  现在，答复独占第一行或最后一行、其余全是完整的上下文块（`<environment_context>…</environment_context>`）时就算数；块里引用的文件写不出答复。很长的消息也不会再让 prompt hook 卡住。
   答复没有生效时，会显示它旁边多出来的是什么，并给出不论是谁写的都能成功的办法（→ [授权](docs/authorization.zh-CN.md)）。
 - **你对建议的答复会教给下一次，不靠谁记得敲命令。** 在真实会话里，Agent 会提问、给建议、等你答复，但从不运行 `harness judge take`，你说的话也就没有留下。现在 `harness task block --ask` 里的建议会记在那条提问旁边，答复之后，下次做相近的工作时两者一起带出来：当时建议什么，以及你的原话。`harness growth` 和 `harness retro -t` 也会列出（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
 - **轮次重新计入子 Agent 的用量（#193）。** Claude Code 把子 Agent 的调用写进会话转录旁边的单独文件，而轮次计量只读转录本身，

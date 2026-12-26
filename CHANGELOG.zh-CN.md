@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **只被 git 忽略的内容弄脏的工作树会归还，并在归还信息里说明（#182）。** harness 用自己的话给出的承诺——有未提交工作的工作树会保留——
+  从来没有覆盖 `.gitignore` 点名的内容，也没有任何地方讲过这件事。这次是实测，不是读代码：一个只有 `target/` 变脏的真实工作树被删除了，
+  只有一个被忽略的 `secrets.env` 变脏的也被删除了；而同名同内容、只是未被忽略的未跟踪文件，则拦住了它的工作树。这条线**有意**保持原位。
+  若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西——`target/`、`node_modules/`、`.venv/`；而且没有任何信号
+  （包括 `--porcelain --ignored`）能分辨陈旧的构建目录和手写的 `.env`：两者都只是「这里有一条被忽略的路径」。所以 harness 听你自己的
+  `.gitignore`，不去猜你想留哪些被忽略的文件，但不再默不作声地删掉它们：`worktree removed (2.0 KB, with 1 path git ignores)`。
+  一个测试把两边都钉住，后来的人就不会把这条边界当成疏漏（→ [概念](docs/concepts.zh-CN.md)、[H3](docs/requirements/H3-reclaimed-environments.zh-CN.md)）。
+
 - **你纠正过的建议不会再丢。** 你说「不对，应该这样」，`harness inbox triage` 会点出正在等你答复的那条建议，并给出记下答复的命令。同一个岔口你在两个以上的任务里改过，以后任何工作走到那里都会带出来，不再只靠标题相近。`harness growth` 把它们全列给你看，到第三次会问里面是不是有一条可以传下去的规矩（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
 
 - **手动运行 `harness gc --auto`，会说出还留着什么（#388）。** 没能归还的工作树要歇一小时，这期间再运行，以前什么也不打印，看上去像没事可做。现在会写明留着什么、为什么、何时再试。hook 会丢掉这些输出，所以会话里不会多出任何提示（→ [概念](docs/concepts.zh-CN.md)）。

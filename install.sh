@@ -262,6 +262,43 @@ sha256() {  # sha256 FILE
   fi
 }
 
+# Whether DIR holds a cargo that runs and is new enough. A rustup proxy with no default toolchain is
+# there and does not run. CARGO_SEEN keeps the first one that is only too old, for the message.
+CARGO_SEEN=""
+cargo_in() {  # cargo_in DIR
+  [ -x "$1/cargo" ] || return 1
+  cargo_version="$("$1/cargo" --version 2>/dev/null)" || return 1
+  cargo_version="${cargo_version#cargo }"; cargo_version="${cargo_version%% *}"
+  cargo_minor="${cargo_version#*.}"; cargo_minor="${cargo_minor%%.*}"
+  case "${cargo_version%%.*}:$cargo_minor" in *[!0-9:]*|:*|*:) return 1 ;; esac
+  [ "${cargo_version%%.*}" -eq 1 ] && [ "$cargo_minor" -lt 85 ] || return 0
+  [ -n "$CARGO_SEEN" ] || CARGO_SEEN="only $cargo_version ($1/cargo)"
+  return 1
+}
+
+# Puts a usable cargo on PATH. Rust is often installed and not on it: a shell opened before rustup
+# ran, Homebrew's rustup (which links no cargo), a toolchain with no proxies beside it.
+find_cargo() {
+  on_path="$(command -v cargo 2>/dev/null)" && cargo_in "$(dirname "$on_path")" && return 0
+  rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+  default="$(sed -n 's/^default_toolchain = "\(.*\)"$/\1/p' "$rustup_home/settings.toml" 2>/dev/null)" || default=""
+  set -- "${CARGO_HOME:-$HOME/.cargo}/bin" "$HOME/.cargo/bin"
+  if [ -n "${HOMEBREW_PREFIX:-}" ]; then set -- "$@" "$HOMEBREW_PREFIX/opt/rustup/bin"
+  else set -- "$@" /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin
+  fi
+  [ -z "$default" ] || set -- "$@" "$rustup_home/toolchains/$default/bin"
+  # A pattern that matches nothing stays as it is, and holds no cargo.
+  for found in "$@" "$rustup_home"/toolchains/stable*/bin "$rustup_home"/toolchains/*/bin; do
+    if cargo_in "$found"; then
+      # On PATH, not called by its path: cargo finds the rustc beside it there.
+      PATH="$found:$PATH"; export PATH
+      say "Using the Rust toolchain in $found"
+      return 0
+    fi
+  done
+  return 1
+}
+
 case "$MODE" in
   release)
     case "$(uname -s)" in
@@ -320,9 +357,9 @@ case "$MODE" in
         CARGO_HOME="$installed_home/.cargo"; export CARGO_HOME
       fi
     fi
-    command -v cargo >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/cargo" ] ||
-      die "building from source needs the Rust toolchain (cargo 1.85 or later): https://rustup.rs"
-    command -v cargo >/dev/null 2>&1 || PATH="$HOME/.cargo/bin:$PATH"
+    find_cargo || die "building from source needs the Rust toolchain (cargo 1.85 or later), and there is ${CARGO_SEEN:-none here}.
+  Without Rust: run the same command with --release in place of --source; it downloads the binary.
+  With Rust: install or update it (https://rustup.rs), then run this again."
     command -v git >/dev/null 2>&1 || die "git is required to fetch the source"
     if [ "$CHECKOUT" -eq 1 ]; then
       SRC="$SELF"

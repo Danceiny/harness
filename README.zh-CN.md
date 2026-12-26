@@ -217,7 +217,7 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
   --name "Ada" --role "后端工程师" --agents claude,codex
 ```
 
-本机有 Rust 1.85+ 时，也可以从源码构建：
+上面的命令不需要 Rust。本机已装 Rust 1.85+ 时，也可以从源码构建：
 
 ```sh
 git clone https://github.com/Danceiny/harness.git && ./harness/install.sh

@@ -307,6 +307,63 @@ while ps -A -ww -o args= | grep -F "$(basename "$ROOT")/catch-up/" | grep -qv gr
   sleep 0.2
 done
 
+# --- which cargo builds it ------------------------------------------------------------------------------------
+# A stand-in cargo, so these run without a build: what is tested is where the installer looks.
+
+fake_cargo() {  # fake_cargo BIN VERSION TARGET
+  mkdir -p "$1" "$3/release"
+  cp "$BINARY" "$3/release/harness"
+  cat > "$1/cargo" <<EOF
+#!/bin/sh
+case "\$1" in
+  --version) echo "cargo $2 (stand-in 2025-01-01)" ;;
+  metadata) echo '{"target_directory":"$3"}' ;;
+  build) [ "\$(command -v cargo)" = "$1/cargo" ] && echo "$2" > "$3/built" ;;
+esac
+EOF
+  chmod 755 "$1/cargo"
+}
+# Only the system's commands on PATH. The empty homes keep the installer from this machine's own toolchain.
+from_source() {  # from_source DIR [NAME=VALUE…]
+  dir="$1"; shift
+  mkdir -p "$dir/home/.rustup" "$dir/home/.cargo"
+  (cd "$dir" && env -i PATH=/usr/bin:/bin HOME="$dir/home" HARNESS_HOME="$dir/harness" TMPDIR="$dir/tmp" \
+    HOMEBREW_PREFIX="$dir/brew" "$@" sh "$INSTALL" --source --dir "$dir/inst" --bin "$dir/bin" --no-setup --no-integrate) > "$dir/install.out" 2>&1
+}
+
+if [ -x /usr/bin/cargo ] || [ -x /bin/cargo ]; then
+  say "# where cargo is looked for was not tested: the system has one in /usr/bin"
+else
+  for place in home/.cargo/bin cargo-home/bin brew/opt/rustup/bin home/.rustup/toolchains/stable-test/bin; do
+    D="$(fresh "cargo-$(echo "$place" | tr '/.' '__')")"
+    fake_cargo "$D/$place" 1.85.0 "$D/target"
+    set --; [ "$place" != cargo-home/bin ] || set -- CARGO_HOME="$D/cargo-home"
+    from_source "$D" "$@" || { cat "$D/install.out"; fail "--source does not use the cargo in $place"; }
+    [ -f "$D/target/built" ] && [ -x "$D/inst/bin/harness" ] || fail "--source did not build with the cargo in $place"
+  done
+  ok "--source finds a Rust toolchain that is not on PATH: cargo's home, Homebrew's rustup, rustup's toolchains"
+
+  D="$(fresh cargo-default)"
+  T="$D/home/.rustup/toolchains"
+  fake_cargo "$D/home/.cargo/bin" 1.70.0 "$D/old"
+  fake_cargo "$T/stable-test/bin" 1.90.0 "$D/stable"
+  fake_cargo "$T/nightly-test/bin" 1.95.0-nightly "$D/nightly"
+  printf 'default_toolchain = "nightly-test"\n' > "$D/home/.rustup/settings.toml"
+  from_source "$D" || { cat "$D/install.out"; fail "--source stops at a cargo that is too old"; }
+  [ -f "$D/nightly/built" ] || { cat "$D/install.out"; fail "--source does not prefer rustup's default toolchain"; }
+  ok "--source passes over a cargo that is too old, and prefers rustup's default toolchain"
+
+  D="$(fresh cargo-none)"
+  ! from_source "$D" || fail "--source went on without a Rust toolchain"
+  grep -q "there is none here" "$D/install.out" && grep -q -- "--release in place of --source" "$D/install.out" &&
+    grep -q "https://rustup.rs" "$D/install.out" || { cat "$D/install.out"; fail "without Rust, the message does not say both ways on"; }
+  fake_cargo "$D/home/.cargo/bin" 1.84.1 "$D/target"
+  ! from_source "$D" || fail "--source went on with a cargo that is too old"
+  grep -q "only 1.84.1 ($D/home/.cargo/bin/cargo)" "$D/install.out" || { cat "$D/install.out"; fail "the message does not name the cargo that is too old"; }
+  [ ! -e "$D/bin/harness" ] || fail "a refused --source installed something"
+  ok "without a usable cargo, --source says what it found, and both ways on"
+fi
+
 # --- from the source ------------------------------------------------------------------------------------------
 
 if [ "$FAST" -eq 1 ]; then

@@ -341,6 +341,7 @@ fn independent_proofs_overlap_and_keep_each_result_in_input_order() {
 #[test]
 fn proof_batches_validate_before_running_and_default_to_one_job() {
     let place = Place::new("serial-proof", "true", "");
+    assert!(place.ok(&["prove", "--", "echo", "live"]).lines().any(|line| line == "live"));
     for options in [
         vec!["--jobs", "0"], vec!["--jobs", "9"], vec!["--check", " "],
         vec!["--artifact", "shared"], vec!["--on-read", "env=echo test"], vec!["--", "true"],

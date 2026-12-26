@@ -7,12 +7,11 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#190](https://github.com/Danceiny/harness/issues/190), [#263](https://github.com/Danceiny/harness/issues/263) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `00f1765` with the change for #190, 2026-12-25 |
 
-**The scanner and the delete command exist, and the delete command is not safe to trust yet.** It decides by the first
-word of a line, so a comment that explains a decision is removed when it happens to begin with "Set" or "Get". The next
-steps are a better judgment on the changed lines only, a separate session that applies it, and a type or a lint where the
-comment carried a fact.
+**The scanner reads whole comments against the code below them, and can look at one task's changes only. About one in
+eight of its findings is still wrong.** The author can still run the deletion, and nothing records it. The next steps are
+a separate session that applies it, and a type or a lint where the comment carried a fact.
 
 ## Requirement and scope
 
@@ -26,25 +25,23 @@ Out of scope: documentation comments of public interfaces, missing comments, and
 
 ### How it works today
 
-- `harness comments scan` reads one whole file and prints each suspect with its line. It exits with an error when there
-  is one, so a project can use it in a `[[dod.item]]`. None is set by default.
-- A comment is suspect when it starts with one of 15 verbs, is an empty marker such as TODO, or is a short label such as
-  "helper". It is kept when it starts with a word such as "why" or "safety", or contains a phrase such as "do not" or a
-  link.
-- `harness comments apply` deletes the suspect whole-line comments of a file. Any session can run it, the author too, and
+- `harness comments scan` reads one file and prints each suspect with its line. With `--changed` it reads the comments the
+  task in hand added, in every file. It exits with an error when there is one, so a project can use it in a `[[dod.item]]`.
+  None is set by default; `harness bootstrap --linters` has the draft.
+- Neighbouring comment lines are one comment. It is suspect when it starts with one of 41 plain verbs and the line below has
+  all its other words. A reason, a number or a condition the code does not have keeps it. So does a word in another
+  language. A lone TODO, FIXME or XXX is suspect too.
+- Not read: strings, here-documents, files without comments, documentation comments, tool directives such as `//export`,
+  and what stands over a Go declaration.
+- `harness comments apply` deletes the suspects of a file, each one whole. Any session can run it, the author too, and
   nothing is recorded.
-- The file type is ignored. A heading in a Markdown file and a `#` line inside a string count as comments.
-- Each line is judged alone. When a comment spans two lines and the first starts with a listed verb, only the first line
-  is deleted and half a sentence stays.
 - The playbook says that the author does not apply the deletion, and that a replacing type or lint must be proven. Nothing
   checks either.
 
 ### Target
 
-1. **Judge whole comments on changed lines.** Neighbouring comment lines are one comment. Strings, headings and file types
-   without comments are skipped.
-2. **Compare with the code below.** A comment is suspect when nearly all its words are in the next statement's names. A
-   reason, a number, a unit or a condition that the code does not contain keeps it. The verb list alone no longer decides.
+1. **Judge better.** Look at the whole statement or block below, not at one line: most wrong findings sum up several lines.
+2. **Measure recall**, on a labelled set.
 3. **Apply is a review.** The deletion runs in another session or by the human, under the same signer rule as the
    independent review of [M9](M9-readable-code.md). The removed lines are kept in the record.
 4. **Say where the fact went.** Each finding ends as `deleted`, `kept` with a reason, or `replaced` by a name, a type, an
@@ -64,8 +61,7 @@ Out of scope: documentation comments of public interfaces, missing comments, and
 
 - **A comment with a reason is deleted.** This is the worst case. Keeping when unsure and the record of removed lines limit
   the damage.
-- **Authors add a magic word to pass.** "Note: increment the counter" would be kept today. Overlap with the code still
-  flags it.
+- **Authors add a magic word to pass.** "Note: increment the counter" is kept today, because the code has no "note".
 - **A comment in another language.** The verb list knows English only. Overlap with names works for any language that uses
   the names, and the rest is kept.
 - **A lint is added for a single place.** It must fail on the old code and pass on the new. A lint with one possible use is
@@ -77,7 +73,7 @@ Out of scope: documentation comments of public interfaces, missing comments, and
 
 | Part | File | Symbols |
 |---|---|---|
-| Scanner and rules | [comments.rs](../../rust/src/comments.rs) | `scan`, `suspect_reason`, `keep_decision` |
+| Scanner and rules | [comments.rs](../../rust/src/comments.rs) | `scan`, `scan_added`, `inside_text`, `suspect_reason` |
 | Deleting whole lines | [comments.rs](../../rust/src/comments.rs) | `apply_line_deletions` |
 | The two commands | [poteto.rs](../../rust/src/commands/poteto.rs) | `cmd_comments_scan`, `cmd_comments_apply` |
 | Signing by another session, to reuse | [loosened.rs](../../rust/src/loosened.rs) | `look` |
@@ -86,11 +82,9 @@ Out of scope: documentation comments of public interfaces, missing comments, and
 
 ### What is left
 
-1. Stop the harmful deletions: whole comments, strings, file types. Done when the cases below pass.
-2. Read a diff instead of a file, and judge by overlap. Done when the labelled set meets the target.
-3. Bind the deletion to another session and record it.
-4. Record what replaced a comment. Done when a lint without a failing and a passing run is refused as a replacement.
-5. Offer `comments.clean` as an optional item, after the numbers are known.
+1. Read the block below a comment, not one line. Done when a labelled set meets the target.
+2. Bind the deletion to another session and record it.
+3. Record what replaced a comment. Done when a lint without a failing and a passing run is refused as a replacement.
 
 ## Evaluation
 
@@ -108,24 +102,25 @@ Out of scope: documentation comments of public interfaces, missing comments, and
 | Case | Expected |
 |---|---|
 | `// Increment the counter` above `counter += 1;` | Flagged |
-| `# Set after 14:00 because the supplier resets at noon` | Kept. Today: deleted |
-| A two-line comment that starts with "Set the offset" and gives the reason on line 2 | Kept whole. Today: line 1 is deleted |
-| A `#` line inside a string that starts with "Update" | Not a comment. Today: deleted |
-| `# Create a project` in a Markdown file | Skipped. Today: flagged |
+| `# Set after 14:00 because the supplier resets at noon` | Kept |
+| A two-line comment that starts with "Set the offset" and gives the reason on line 2 | Kept whole |
+| A `#` line inside a string that starts with "Update" | Not a comment |
+| `# Create a project` in a Markdown file | Skipped |
 | The author's session runs the deletion | Refused. Today: accepted |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux, the 3 unit tests of `comments` passed. The built binary was tried on scratch files,
-which gave the four "today" results on deletion and flagging above. It was then run over the 95 Rust files under
-`rust/src`: 12 suspects. Two are the scanner's own test samples. One reader found none of the other ten to be a
-restatement. The command that deletes is covered by one unit test of the function and by a smoke script that
-`make verify` does not run.
+On 2026-12-25, on Linux. The first five cases are tests in `comments`.
+
+The scanner was tuned on files from the Python and Go libraries and Rust crates installed on one machine. Reading its findings
+showed section headings, Go documentation and `//export` lines, whose deletion breaks a build; they are left alone now. Then
+3,175 files it had not seen gave 102 distinct findings. Of 100 that one reader, an agent, went through, about 12 told
+something the next line does not. In the last 182 merges of this repository it flagged one comment, wrongly.
 
 ### What this cannot show
 
-Twelve suspects in one repository, read by one reader, are a warning, not a rate. This code base has long explanatory
-comments, and a code base with many restatements may look better. Recall has not been measured at all.
+One reader is not two, and the reader wrote the rules. Published libraries are not what an agent writes on a Tuesday.
+Recall has not been measured at all.
 
 ## Open questions
 

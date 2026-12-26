@@ -147,6 +147,23 @@ harness drive          # runs the agent on the task in hand until the Definition
 
 harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
 
+## 本地 MCP 服务器（A4）
+
+本仓库自带两个本地 MCP 服务器。两者都不是闸门：Agent 自己决定何时调用工具，没有发生的调用什么也拦不住。
+
+**读取服务器**——[integrations/chatgpt](../integrations/chatgpt/README.md)（`server.py`）。通过 stdio 说换行分隔的 JSON-RPC，只用 Python 标准库（Python 3.9+，macOS 或 Linux），没有网络服务或遥测。每个操作系统用户把选定的一个检出写入 `~/.config/harness-mcp/project`；服务器在该检出里调用 `~/.local/share/harness/bin/harness` 的 Harness CLI。
+
+| 工具 | 做什么 | 不做什么 |
+|---|---|---|
+| `harness_resume` | 读取当前任务：id、标题、目标、状态、截止时间、验收条件 | 切换当前任务 |
+| `harness_handoff` | 读取当前任务的交接和检查点 | 写交接 |
+| `harness_evidence` | 列出当前任务最近十条证据记录 | 运行检查或新增证据 |
+| `harness_checkpoint` | 向确切的活动任务追加一条用户要求的备注（1–2000 个可打印字符，单行） | 把任务标为完成、批准或关闭 |
+
+它不提供审批，不新建或关闭任务，不接受 shell 或任意路径；工具结果会共享给调用方客户端，可能包含私有项目文本。它的测试支持的 MCP Python SDK 范围是 `>=1.21.1,<2`（CI 固定 `mcp==1.30.0`；其他版本会被明确拒绝），`test_mcp.py` 在 `mcp` CI 作业中用一次性的 `HOME` 和 `HARNESS_HOME` 运行。
+
+**Codex 审批宿主**——[integrations/codex/host.mjs](../integrations/codex/host.mjs)。只有一个工具 `present_request`：把一个固定仓库任意工作树里的待批申请显示成 Codex 里的表单；决定只来自人控制的客户端，绝不来自工具参数（见[授权](authorization.zh-CN.md#mcp-内嵌表单)）。Codex 插件安装检查（`test_install.py`）在 CI 里用 `@openai/codex@0.177.4` 运行；已验证的版本和手动步骤见 [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md)。
+
 ## 远端交付物
 
 已接入项目的宿主转发 PostToolUse 时，成功写入会把服务名和稳定的 HTTPS 入口登记到当前任务。Stop 逐项检查最终回复中的可见入口，重试时继续检查。关单后用 `harness task show` 加任务编号找回入口。没有任务时只保留本轮记录。没有回执时，部分常见的完成表述会触发缺链提示，无法据此识别具体对象。
@@ -185,13 +202,16 @@ harness task new "Release" --due 2h --dod "Preview available" --expect ui=https:
 harness loopx bind <goal-id>     # this project's tasks belong to that goal
 harness loopx push               # add the task in hand as a todo
 harness loopx show
+harness loopx status             # how LoopX sees the todo of the task in hand (read-only)
 ```
 
-项目绑定期间（且 `[loopx] mirror` 默认开启），每个新任务都会作为 todo 加入目标，其**完成验证命令就是该任务的完成标准**——对该任务运行 `harness dod check`。在 harness 说任务完成之前，LoopX 无法完成该 todo；已关闭的任务无论代码树走了多远，都从其关闭记录回答。
+项目绑定期间（且 `[loopx] mirror` 默认开启），每个新任务都会作为 todo 加入目标，其**完成验证命令就是该任务的完成标准**——对该任务运行 `harness dod check`。只要这条命令还在，harness 说任务完成之前，LoopX 就拒绝完成该 todo；已关闭的任务无论代码树走了多远，都从其关闭记录回答。
 
 这座桥按设计是单向的：认领和完成 todo 使用 LoopX 自己的租约协议，所以留在 LoopX。绑定属于工程师，不属于仓库。LoopX 的拒绝或错误永远不会让任务付出代价。
 
-**已验证**：针对 LoopX 2.3.0 和一次性注册表——bind、push、任务创建时镜像、优先级映射以及验证命令。Rust 桥保留版本矩阵（`loopx::SUPPORTED`，目前 `2.3.0`+）和可选的只读 `status_pull`（从不认领或完成）。第五波可能会把进程封装移出内核 crate；桥的**契约**保留——这不是放弃 LoopX。
+**限制：持有认领的 Agent 可以换掉验证命令。** LoopX 允许它对该 todo 运行 `loopx todo update --validation-command true …`，然后完成它，而此时该任务的 `harness dod check` 仍然失败。所以 LoopX 里的 `done` 不能证明任务已完成。以 harness 自己的回答为准：看 `harness dod check`，不看 todo。在 2.3.0、2.4.0 和 2.4.5 上都见到了。
+
+**已验证**：2026-12-25 在 Linux 上针对真实的 LoopX 2.3.0、2.4.0 和 2.4.5，各用独立的 home 和一个已注册的 Agent——bind、push、任务创建时镜像、优先级和仓库映射、对未完成和已完成 todo 的 `harness loopx status`（读取前后 LoopX 的修订号不变），以及 `harness dod check` 失败时 LoopX 拒绝 `todo complete`、通过后接受。`harness loopx version-ok` 对 2.3.x 和 2.4.x 回答支持（`loopx::SUPPORTED`）；2.4 的其他补丁版本没有跑过。自动测试用的是 LoopX 的替身，并把桥的参数限定在从真实工具帮助里抄下的命令和选项之内。第五波可能会把进程封装移出内核 crate；桥的**契约**保留——这不是放弃 LoopX。
 
 ## OpenViking — `bridge`
 

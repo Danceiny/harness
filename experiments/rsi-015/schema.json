@@ -37,11 +37,27 @@
           },
           "pilot": {
             "type": "object",
-            "description": "A registered small experiment a `pilot` decision may run, bounded by absolute caps",
+            "description": "A registered small experiment a `pilot` decision may run, bounded by absolute caps. Both caps at 0 registers a check that spends nothing: no step of the plan runs under it and nothing is reserved (issue #365). Zero means the same on both axes, so one cap is never 0 while the other is positive.",
             "required": ["question", "max_tokens", "max_cost_micro", "stop_if"],
+            "oneOf": [
+              {
+                "description": "A free check: it spends nothing on either axis.",
+                "properties": {
+                  "max_tokens": { "const": 0 },
+                  "max_cost_micro": { "const": 0 }
+                }
+              },
+              {
+                "description": "A paid pilot: both caps bound a real spend.",
+                "properties": {
+                  "max_tokens": { "minimum": 1 },
+                  "max_cost_micro": { "minimum": 1 }
+                }
+              }
+            ],
             "properties": {
               "question": { "type": "string", "minLength": 1 },
-              "max_tokens": { "type": "integer", "minimum": 1 },
+              "max_tokens": { "type": "integer", "minimum": 0 },
               "max_cost_micro": { "type": "integer", "minimum": 0 },
               "stop_if": { "type": "string", "minLength": 1 },
               "max_attempts": {
@@ -63,7 +79,11 @@
               "hypothesis": { "type": "string", "minLength": 1 },
               "target": { "type": "string" },
               "prep": { "enum": ["auto", "manual", "manual-operator"] },
-              "reserve_tokens": { "type": "integer", "minimum": 1 },
+              "reserve_tokens": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "What the round this plan describes costs. It stays positive even under a zero-spend pilot (issue #365): a plan that applies a patch and compares cannot cost nothing, and the free check does not run it."
+              },
               "proposal_usage": {
                 "type": "object",
                 "description": "Fixture-declared simulated usage (no model is called offline)",

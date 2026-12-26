@@ -94,13 +94,16 @@
 | 保留下限 | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | 引用运行记录的证明和断言 | [claims.rs](../../rust/src/claims.rs) | `altered`、`problems` |
 | 运行测的是什么 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test` |
-| 要求被测对象的检查项 | [tasks.rs](../../rust/src/tasks.rs)、[claims.rs](../../rust/src/claims.rs) | `dod_add_on`、`wanted_text`、`not_about`、`command_on` |
+| 要求被测对象的检查项 | [tasks.rs](../../rust/src/tasks.rs)、[claims.rs](../../rust/src/claims.rs) | `dod_add_on`、`wanted_text`、`not_about`、`command_env` |
 | 改动它要问人 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
+| 任务包离开前的敏感内容检查 | [sensitive.rs](../../rust/src/sensitive.rs) | `Finding`、`scan_text`、`scan_value` |
+| 不带原始日志的任务包记录 | [evidence.rs](../../rust/src/evidence.rs) | `LogOmitted`、`write_in` |
+| 无日志记录的状态 | [seal.rs](../../rust/src/seal.rs) | `standing`、`omitted` |
 
 ### 剩余工作
 
 1. 声明产物和 100 天下限（[#265](https://github.com/Danceiny/harness/issues/265)）。完成标准：下面的用例通过；从清单里删掉路径，与其他放松契约的改动一样要先问人。
-2. 任务包离开本机前检查敏感数据（#235）。镜像的脱敏覆盖常见形状；导出前完整的敏感内容检查仍归 #235。
+2. 记录被测对象（#236）。完成标准：在 A 版硬件上通过，不能关闭 B 版硬件的验收项。
 
 ## 评测
 
@@ -125,6 +128,7 @@
 | `--on-read` 的命令失败 | 不记录任何运行。现已成立 |
 | 项目检查项 `on = { hw = "B" }`，板子读出 `A` | 不通过、不运行，并指出 `hw=A`。现已成立 |
 | 同一检查项在 `B` 上通过后，板子换成 `A` | 这棵代码树仍算通过；代码树变了会重跑。现已成立 |
+| 从不带日志的任务包导入的记录 | 显示为原文未附带，不算已核对；`load_intact` 拒绝它。自 #235 起成立 |
 | 闸门把报告写进声明过的目录 | 不用 `--artifact` 也会保留 |
 | 该目录里有一份早于本次运行的报告 | 不当作本次运行的产物 |
 | 镜像目标连不上 | 运行仍然通过，记录留在队列里。现已成立 |
@@ -151,6 +155,8 @@
 `hw=A` 的运行被要求 `hw=B` 的检查项拒绝；文件改成 `B` 后，新的运行证明了它。这些值来自文件，不是真实硬件。
 `a_project_item_on_hardware_b_reads_the_board_first_and_is_not_run_on_a`、`a_project_item_on_something_it_cannot_read_fails_without_running`
 和 `what_a_project_check_must_run_on_is_held_like_its_command` 也通过了，那里的板子同样是一个文件。
+
+2026-12-25 在本分支的 macOS 上：#235 的敏感检查 5 个测试及使用它的任务包测试通过；不带日志导出的任务包导入后为原文未附带，`load_intact` 拒绝它。镜像仍未实现。
 
 ### 说明不了什么
 

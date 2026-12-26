@@ -90,19 +90,36 @@ harness economics diff --before before.json --after after.json
 | 指标 | 何时通过 |
 |---|---|
 | `dod_ok` | `evaluate(..., run=false)` 没有失败项 |
-| `clock_ok` | 可达墙钟时间 ≤ 模式预算（blitz 1h、sprint 4h、standard 24h；deep/open 无上限） |
+| `clock_ok` | 任务没有超过截止时间，**且**其可达墙钟时间 ≤ 任务规划总时长对应的预算（blitz 1h、sprint 4h、standard 24h；deep/open 无上限） |
 | `attention_ok` | 该任务上 `kind=decision` 的收件箱消息 ≤ **5** |
 | `asks_hygiene_ok` | `asks::gate_problems` 为空（没有过期草稿；被阻塞的任务有已发出的请示） |
 
-**层级记分板（`--layer`）。** 任务是行；责任层（P5–P9，`task.layer`）是上面奖励一节称为 `R_layer` 的评估单位。`harness economics score --layer system` 读取本机所有工程师在该层的每个任务——只读，不运行任何命令——并以整层为单位持有同样的四个指标：每个任务都 `done` 且没有失败的关闭项时 `dod_ok` 通过；每个任务的可达墙钟时间都在其模式预算内时 `clock_ok` 通过；每个任务都在其决策预算内时 `attention_ok` 通过；没有任务有陈旧草稿或无人被问及的阻塞时 `asks_hygiene_ok` 通过。还没有任务的层不通过。会话税与维护税在这里也未计量。
+**层级记分板（`--layer`）。** 任务是行；责任层（P5–P10，`task.layer`）是上面奖励一节称为 `R_layer` 的评估单位。`harness economics score --layer system` 读取本机所有工程师在该层的每个任务——只读，不运行任何命令——并以整层为单位持有同样的四个指标：每个任务都 `done` 且没有失败的关闭项时 `dod_ok` 通过；每个任务都既在截止时间之内、又在其总时长的预算之内时 `clock_ok` 通过；每个任务都在其决策预算内时 `attention_ok` 通过；没有任务有陈旧草稿或无人被问及的阻塞时 `asks_hygiene_ok` 通过。还没有任务的层不通过。会话税与维护税在这里也未计量。
 
 可达墙钟时间（协作不重复计算）：
 
 ```text
-wall_total      = now_or_closed − created
+end             = task.closed，任务未关闭时为 now
+wall_total      = end − created
 ask_open_sum    = union of sent-ask open spans (`asks::waiting`)
 wall_reachable  = max(0, wall_total − ask_open_sum)
 ```
+
+#### 选哪张预算，按哪一刻计
+
+预算的模式取自**任务规划的总时长**——`deadline − started`（工作从未开始时用 `created`）——而不是取自剩余时间：
+
+```text
+span            = deadline − (started or created)
+budget          = mode_wall_budget(mode_for(span))
+clock_ok        = end ≤ deadline  且  wall_reachable ≤ budget
+```
+
+按剩余时间取预算，比较的是两样不同的东西：拿*已用*的时间去比*剩余*时间的预算。于是一个三天的任务一进入最后一小时就会打出 `clock=FAIL`，无论它是否按时。总时长在任务创建时就固定下来，这正是判断能在截止时间逼近时保持不变的原因。截止时间本身是这项检查的另一半：超过截止时间的任务无论预算多大都算失败，而只看总时长是抓不到这一点的。
+
+Score 中一切与时间有关的量都按 `end` 计算，因此**已关闭的任务按其关闭的那一刻评判**，分数就此定下——一年后重新评分，读到的与关闭当天完全一致，模式也一样。`wall.mode` 仍是 `harness clock` 打印的紧迫度模式，在关闭时刻冻结；`wall.budget_mode` 是总时长对应的模式，也就是预算的来源。两者回答的是同一个任务的不同问题。
+
+**旧基线。** 本规则之前保存的 Score 没有 `wall.clock_basis`，其 `clock_ok` 是按剩余时间读出来的。当两侧的口径不一致时，`harness economics diff` 会把 `clock_ok` 排除在比较之外并单起一行说明，而不是把口径的变化读成任务的趋势；其余三个指标照旧比较。用 `harness economics score --json` 重新取一次基线即可恢复。
 
 今天的账本行：人类注意力（消息 / 决定 / 催促）、协作（草稿/已问/已回答 + 等待秒数）。**会话税**按轮次由[轮次预算账本](#轮次预算预留结算对账a3-记账)计量，而不是由 `economics score` 计量；评分的会话税一行仍打印 `not metered (A3)`，维护税打印 `not metered (ratchet)`——不要编造数字。会话简报为聚焦任务带一行经济学信息。
 

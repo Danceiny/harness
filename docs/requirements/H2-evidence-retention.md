@@ -111,15 +111,17 @@ carries the original chain lines and its own digest of what was sent, and says w
 | Floor | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | Attestations and claims that cite a run | [claims.rs](../../rust/src/claims.rs) | `altered`, `problems` |
 | What a run was made on | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test` |
-| Items that require it | [tasks.rs](../../rust/src/tasks.rs), [claims.rs](../../rust/src/claims.rs) | `dod_add_on`, `wanted_text`, `not_about`, `command_on` |
+| Items that require it | [tasks.rs](../../rust/src/tasks.rs), [claims.rs](../../rust/src/claims.rs) | `dod_add_on`, `wanted_text`, `not_about`, `command_env` |
 | Changing it is asked about | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
+| Sensitive content before a bundle leaves | [sensitive.rs](../../rust/src/sensitive.rs) | `Finding`, `scan_text`, `scan_value` |
+| A bundle record without its raw log | [evidence.rs](../../rust/src/evidence.rs) | `LogOmitted`, `write_in` |
+| Standing of a record without its log | [seal.rs](../../rust/src/seal.rs) | `standing`, `omitted` |
 
 ### What is left
 
 1. Declared artifacts and the 100-day floor ([#265](https://github.com/Danceiny/harness/issues/265)). Done when the cases below pass, and taking a path off the
    list is asked about like any other weakening of the contract.
-2. The check for sensitive data before a task bundle leaves (#235). The mirror's redaction covers common shapes;
-   a full sensitive-content check before export is still #235.
+2. The tested subject on the record (#236). Done when a pass on hardware A cannot close an item for hardware B.
 
 ## Evaluation
 
@@ -144,6 +146,7 @@ carries the original chain lines and its own digest of what was sent, and says w
 | `--on-read` with a command that fails | No run is recorded. Holds today |
 | A project item `on = { hw = "B" }` while the board reads `A` | Fails, not run, naming `hw=A`. Holds today |
 | The same item passed on `B`, then the board is swapped to `A` | Still passes for that tree; a changed tree runs again. Holds today |
+| A record imported from a bundle exported without logs | Shown as omitted, not verified; `load_intact` refuses it. Holds since #235 |
 | The gate writes a report into a declared directory | Kept without `--artifact` |
 | A report older than the run lies in that directory | Not taken for this run's artifact |
 | The mirror is unreachable | The run still passes; the record waits in the queue. Holds today |
@@ -176,6 +179,9 @@ throwaway home, a run that read `hw=A` from a file was refused for an item wanti
 `a_project_item_on_hardware_b_reads_the_board_first_and_is_not_run_on_a`,
 `a_project_item_on_something_it_cannot_read_fails_without_running` and
 `what_a_project_check_must_run_on_is_held_like_its_command` passed as well; the board was a file there too.
+
+On 2026-12-25, at this branch on macOS: the sensitive check of #235 passed its 5 tests and the bundle tests that use
+it; a bundle exported without logs imported as omitted and `load_intact` refused it. The mirror is still not built.
 
 ### What this cannot show
 

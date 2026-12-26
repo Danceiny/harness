@@ -1,0 +1,56 @@
+{
+  "schema": "harness.rsi015.case/v1",
+  "case_id": "rsi-005-three-rounds",
+  "kind": "real",
+  "issue": "#90 (the scheduling), #22 / RSI-005 (the three-round loop whose budget this decision comes before)",
+  "issue_short": "#22",
+  "evidence_kind": "rsi005-real-proposal-arm",
+  "now": "2026-12-25T00:00:00Z",
+  "parent": "rsi-005-r3",
+  "economics_round": "econ-rsi005-next",
+  "round_caps": "none: the owner has set no absolute token or cost cap for this work, so the round is started with --uncapped and the ledger reports capped=false",
+  "model": "sonnet",
+  "commitment": {
+    "delivery_at": "2026-12-25T23:59:59Z",
+    "delivery_stated_as": "today (2026-12-25), end of day; a business-hours reading (17:00Z) moves every latest start earlier by 6h59m59s",
+    "delivery_provenance": "stated by the owner as \"today\" (2026-12-25) and relayed to this session by the session that started it; not independently verifiable here, so the decision names its source",
+    "implementation_minutes": {
+      "value": 54.97,
+      "basis": "measured",
+      "source": "experiments/rsi-005/README.md run_demo.sh 475.7 s less its 71.9 s of fake-engineer compares, plus 12 real runs at experiments/rsi-002's measured all-run mean wall of 241.2 s; the per-run wall is transferred across fixtures, so this is a floor"
+    },
+    "reverify_minutes": {
+      "value": 4.014,
+      "basis": "measured",
+      "source": "experiments/rsi-005/README.md: four real `rsi reverify` calls at 75.5 / 72.0 / 83.1 / 90.5 s, mean 80.28 s, three rounds"
+    },
+    "rollback_minutes": {
+      "value": 5.0,
+      "basis": "assumed",
+      "source": "`harness rsi rollback`, demonstrated in RSI-005 as `restored (identical)` but with no duration recorded"
+    }
+  },
+  "frozen": [
+    "experiments/rsi-005/rounds.json",
+    "experiments/rsi-005/compare/plan-template.json",
+    "experiments/rsi-002/results/report.json"
+  ],
+  "loop_rounds": [
+    "rsi-005-r1",
+    "rsi-005-r2",
+    "rsi-005-r3"
+  ],
+  "compare_arms": [
+    "baseline",
+    "candidate"
+  ],
+  "owner": "rsi-owner",
+  "wait_probe_review_at": "2026-12-25T12:00:00Z",
+  "expect": {
+    "timing_decision": "pilot",
+    "policy_outcome": "authorization_required",
+    "caps_absent": true,
+    "reserved_calls": 0,
+    "latest_start_passed": false
+  }
+}

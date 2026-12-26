@@ -22,6 +22,7 @@ auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
+auth packs	
 auth plan	--evidence --impact --no-rollback --rollback
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t
@@ -29,8 +30,12 @@ auth revoke
 auth show	--json
 auth wait	--timeout
 auth withdraw	--why
+bet	
+bet add	--expect --from --in --over --task -t
+bet list	--all
+bet settle	--held --missed --saw --unclear
 board	--json --team
-bootstrap	--boundaries --environments --write
+bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
 chain	--from
 channel	
@@ -38,7 +43,7 @@ checkpoint	--message --sync --task -m -t
 clock	--task -t
 comments	
 comments apply	
-comments scan	
+comments scan	--changed
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict
@@ -47,7 +52,7 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --on --task --when -t
+dod add	--check --on --signer --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
@@ -72,6 +77,7 @@ engineer default
 engineer list	
 engineer record	--area --layer
 engineer remove	--yes
+estimate	--days
 evidence	
 evidence list	--json --limit --task -t
 evidence mirror	--flush --json --to --verify
@@ -113,6 +119,8 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+judge	--layer --scene --task -t
+judge take	--from --stop-at --task --why -t
 lane	
 lane drop	
 lane limit	--from
@@ -164,15 +172,17 @@ record	--json --period --project
 report	--for --task -t
 resource	
 resource archive	--apply --restore
+resource costs	--json
 resource disk	--apply --path
 resource prune	--apply --go --ts
 resource reclaim	--apply --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene --task -a -t
+review	--task -t
 route	
 rsi	
-rsi adopt	--baseline --manifest --reverify
+rsi adopt	--baseline --json --manifest --require-independent-store --reverify --store
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
@@ -195,17 +205,18 @@ skill shared
 skill show	
 skill withdraw	
 sync	--no-push --task -t
+takeover	--days
 task	
 task block	--need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
-task debt	--cost --in --task -t
+task debt	--check --cost --in --owner --task --when -t
 task depth	--from --task -t
 task detach	--session
-task due	--task -t
-task edit	--from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
+task due	--said --task --why -t
+task edit	--for --from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
-task export	--out
+task export	--allow-sensitive --out --with-logs
 task focus	--from
 task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
@@ -213,7 +224,7 @@ task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
 task needs	--drop --task -t
-task new	--check --dod --due --expect --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent --why-important --why-urgent
+task new	--check --dod --due --expect --for --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent --why-important --why-urgent
 task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t
@@ -229,13 +240,27 @@ task writeback	--task -t
 task-recall	
 task-recall bridge	
 template	
+testbed	
+testbed act	--param --task -t
+testbed claim	--key --task -t
+testbed compensate	--task -t
+testbed conform	
+testbed discover	
+testbed identify	--instance --key
+testbed ledger	--task -t
+testbed list	
+testbed resolve	--task -t
+testbed schema	
+testbed serve	--baseline --cluster --context --docker --kubectl --project-dir --snapshot
+testbed unclaim	--task -t
 timeline	--import --match --since --skew --until --zone
 tool	
 tool check	
 tool generate	
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
-tools	
+tools	--json
+upkeep	
 verify	--publishable --task --whole --workspace -t
 version	
 whoami	
@@ -246,4 +271,4 @@ worker init	--force --id --org --owner --round
 worker migrate	--force --from --org --owner --round --write
 worker show	--json --worker
 worker use	--evidence --model --note --round --task --version -t
-x	
+x	--dry-run

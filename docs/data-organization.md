@@ -117,7 +117,9 @@ Tasks live **only** in the engineer home — there is no in-repository mirror an
 committed. Moving one task to another machine or engineer is an explicit portable bundle (owner decision
 of 2026-12-21, item 3): `harness task export <id> [--out FILE]` writes one JSON file (schema
 `harness.task.bundle/v1`) with the task record, `HANDOFF.md`, `asks.json` and the evidence records the
-task references (each file with a SHA-256 digest and byte count); `harness task import <bundle>
+task references (each file with a SHA-256 digest and byte count; raw `output.log` only with
+`--with-logs`, its SHA-256 and size always); before writing it lists the files it will carry and refuses
+on common sensitive content; `harness task import <bundle>
 [--to <engineer>] [--root PATH]` validates it, writes the evidence into the receiving engineer's
 `evidence/<project>/<day>/<id>/`, places the task in their `tasks/<id>/`, and re-points `root` (and each
 baseline's `place` digest) at the local checkout. The bundle does **not** carry leases, auth grants, the

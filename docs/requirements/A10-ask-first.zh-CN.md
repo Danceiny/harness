@@ -69,8 +69,8 @@
 
 1. 目标方案的前两点，外加一个缺陷（[#270](https://github.com/Danceiny/harness/issues/270)）：`harness ask send` 的帮助说不写编号就发出全部草稿，实际却回答“no ask in this task”。
    负责这件事的函数 `send_all` 没有任何地方调用。
-2. 哪些事先送到人面前、什么时候送：[#155](https://github.com/Danceiny/harness/issues/155) 有一个产品之外的原型，
-   [#156](https://github.com/Danceiny/harness/issues/156) 还没开始。
+2. 哪些事先送到人面前、什么时候送：[#155](https://github.com/Danceiny/harness/issues/155) 和
+   [#156](https://github.com/Danceiny/harness/issues/156) 在产品之外有实验；在真实试点证明目标成立之前，默认仍是逐条提醒。
 
 ## 评测
 
@@ -102,6 +102,10 @@
 借椅子的请示换来了放行；过期的请示只在简报里多了一个计数，停止照样放行；不写编号发送会报错。第三到第五个用例的新行为还没有实现。
 
 [ATT-01](../../experiments/att-01/README.md) 用 20 条合成事件回放了一个待人决定的队列。它不联系任何人，也不属于产品。
+
+[ATT-02](../../experiments/att-02/README.md) 在同一批合成事件流上对照逐条提醒与决策窗口：主事件流打断减少 50.3%，
+没有新增超期或漏报，但另外 10,000 个合成日中有 10 天新增超期或漏报，因此默认仍是逐条提醒。处理分钟是模型假设，
+不是实测，没有给任何真人计时。一条命令即可退回逐条提醒。
 
 ### 说明不了什么
 

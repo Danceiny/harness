@@ -300,6 +300,12 @@ until grep -q '^version=' "$I/.install" && ! grep -qx version=0.2.7 "$I/.install
   sleep 0.2
 done
 ok "a newer plugin brings a harness that cannot update itself up to date"
+# The binary is in place before the installer is through: what it still writes would be in the way of the clean-up.
+i=0
+while ps -A -ww -o args= | grep -F "$(basename "$ROOT")/catch-up/" | grep -qv grep; do
+  i=$((i + 1)); [ "$i" -lt 300 ] || fail "what the plugin started to bring harness up to date does not end"
+  sleep 0.2
+done
 
 # --- from the source ------------------------------------------------------------------------------------------
 
@@ -335,7 +341,12 @@ else
   git init -q --bare "$D/remote.git"
   (cd "$D/tree" && git init -q && git add -A &&
     GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.invalid \
-    git commit -qm "the tree" && git push -q "$D/remote.git" HEAD:refs/heads/main)
+    git commit -qm "the tree" &&
+    # push.negotiate, which a run's own git config may set, probes a remote that has no refs yet and
+    # prints `fatal: expected 'acknowledgments', received 'packfile'` before falling back and pushing.
+    # The push works; the word next to a passing test does not. `-c` and not the flag form, which
+    # git 2.43 does not know.
+    git -c push.negotiate=false push -q "$D/remote.git" HEAD:refs/heads/main)
   # shellcheck disable=SC2086 # each of the toolchain's homes is one `NAME=directory` word
   (cd "$D" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off $TOOLCHAIN \
     sh -s -- --source --repo "file://$D/remote.git" --ref main --dir "$D/inst" --bin "$D/bin" --no-setup --no-integrate \

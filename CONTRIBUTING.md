@@ -64,7 +64,14 @@ three together, wants an issue on every row that is not built, and checks that t
   and updates the comparison links at the bottom.
 - If a release lands on `main` while your branch is open, merging it conflicts in both files. Take main's
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
-  released entries back under `[Unreleased]`, where they are a second time.
+  released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended
+  up, too: the merge can put it *inside* the dated section, where it reads as something that version shipped.
+- Three checks hold that: `no_changelog_entry_is_listed_twice` (`rust/tests/docs.rs`) catches the same entry
+  twice in one section and a released entry copied back under `[Unreleased]`, both from the file alone; and
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` (`rust/tests/changelog.rs`) catches a line
+  merged into the newest dated section, by reading what that release commit wrote there. The last one needs
+  the repository's history and refuses to answer from a shallow clone. It re-checks only the newest dated
+  section, which is the one an open branch conflicts against.
 
 ## Adding an integration
 

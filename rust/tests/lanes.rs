@@ -143,6 +143,22 @@ fn says(text: &str, task: &str, what: &str) -> bool {
     text.lines().any(|line| line.contains(&format!("{task} {what}")))
 }
 
+/// Why a gc put this lease off, as `harness lease list` shows it. `gc --auto` records the reason on the
+/// lease and then rests for an hour, so a put-off lease is one `--auto` will do nothing more about.
+fn put_off(list: &str, reference: &Path) -> Option<String> {
+    let mut mine = false;
+    for line in list.lines() {
+        if !line.starts_with(char::is_whitespace) {
+            mine = line.contains(&reference.display().to_string());
+        } else if mine {
+            if let Some(why) = line.trim().strip_prefix("kept: ") {
+                return Some(why.to_string());
+            }
+        }
+    }
+    None
+}
+
 #[test]
 fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
     let mut world = World::new("two");
@@ -166,8 +182,42 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
         assert_eq!(told.matches(&format!("Lane {task} done")).count(), 1, "{told}");
     }
     // What is committed is on the branch: the worktree of a closed task goes.
-    world.sh("\"$HARNESS\" gc --auto");
-    assert!(!world.lane(&a).exists());
+    // One that the hooks started may be at it already: then this one leaves it to that.
+    //
+    // `gc --auto` is patient on purpose. Finding a process standing in the worktree it prints KEPT, writes
+    // the reason on the lease and rests for an hour (`reclaim::RETRY`) — and from then on prints nothing
+    // and reclaims nothing. A hook's own gc can do that a second into the run, so waiting on `--auto` can
+    // be waiting for what cannot happen inside any test's budget; a longer budget is not the remedy, and
+    // a put-off lease is read here rather than waited out. Each of the three ways this ends says which it
+    // was, because one that could say none of them spun out 60 s on a GitHub ARM runner and then panicked
+    // with an empty message: the assertion held two causes and a text that described only one (Refs #371).
+    let began = Instant::now();
+    let mut turns = 0;
+    while world.lane(&a).exists() {
+        let said = world.sh("\"$HARNESS\" gc --auto");
+        turns += 1;
+        assert!(!said.contains("KEPT"), "`gc --auto` would not give the worktree back: {said}");
+        let leases = world.sh("\"$HARNESS\" lease list --all");
+        if let Some(why) = put_off(&leases, &world.lane(&a)) {
+            // That is `--auto`'s patience, not a fault. What the product promises is that the worktree of
+            // a closed task goes, so ask for it rather than wait out an hour that is not this test's to
+            // spend — and hold it to giving it back on request.
+            let (ok, asked) = world.try_sh("\"$HARNESS\" gc --all");
+            assert!(
+                ok && !asked.contains("KEPT") && !world.lane(&a).exists(),
+                "a gc put the lease off after {turns} turn(s) — {why} — and asking for the worktree back \
+                 did not give it either:\n{asked}"
+            );
+            break;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "the worktree was still there after {}s and {turns} turns of `gc --auto`, which last said \
+             {said:?}, and no gc put the lease off — so nothing here explains it:\n{leases}",
+            began.elapsed().as_secs()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
     world.sh(&format!("git merge -q --no-edit lane/{a} lane/{b}; test -f alpha.txt -a -f beta.txt"));
 }
 

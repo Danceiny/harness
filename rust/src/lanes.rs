@@ -521,6 +521,11 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
         if let Some(who) = crate::reclaim::stood_in(tree) {
             bail!("worktree kept: {who}, {}", lane.worktree);
         }
+        // One that says it ended is still leaving, for a moment.
+        let end = Instant::now() + Duration::from_secs(5);
+        while leftovers(task_id) && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         if leftovers(task_id) {
             bail!("worktree kept: something the lane started still runs");
         }
@@ -755,6 +760,8 @@ pub fn run(task_id: &str, say: &mut dyn FnMut(&str)) -> Result<Standing> {
         Err(error) => error.message.clone(),
     };
     let open = left_open(&lane);
+    // Whoever reads that it ended may give the worktree back, and one that a process stands in is kept.
+    let _ = std::env::set_current_dir(&lane.front);
     change(task_id, |entry| {
         entry.phase = ENDED.to_string();
         entry.waits.clear();

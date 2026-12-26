@@ -73,12 +73,14 @@
 | 列出和撤销 | [auth.rs](../../rust/src/auth.rs) | `grants`、`revoke`、`add_grant` |
 | 每条规则的宽度、次数 | [policy.default.toml](../../rust/data/policy.default.toml) | `standing = "target"`、`auto_after = 3` |
 | 聊天里的确认语 | [hooks.rs](../../rust/src/hooks.rs) | `It is now a standing grant` |
+| 封网期暂停授权 | [freeze.rs](../../rust/src/freeze.rs) | `Window`、`active` |
 
 ### 剩余工作
 
 1. 确认语、提示和 `harness auth grants` 写出覆盖的目标，不再说「正是这一件」（[#266](https://github.com/Danceiny/harness/issues/266)，与核心路径授权一起改）。
    完成标准：合并 PR 时显示「合并到本仓库的所有 PR」。
-2. 封网期暂停授权（#238）。完成标准：窗口内授权不生效，结束后自动恢复，不用重新累计。
+
+封网期暂停授权（#238）已完成：`[[freeze]]` 窗口内命中的长期授权保留但不生效，结束后自动恢复，不用重新累计。封网期间的紧急放行要写理由，只生效一次，不会变成长期授权。
 
 ## 评测
 
@@ -101,6 +103,7 @@
 | `npm publish` 批准过三次 | 第四次仍询问。现已成立 |
 | 对红线回复 `always` | 被拒绝，问题仍待答复。现已成立 |
 | 连续三次同意合并 | 确认语写出仓库名。现在写的是 exactly this |
+| `[[freeze]]` 窗口内已有长期授权 | 重新询问并写明原因和结束时间；到 `until` 自动恢复，不用重新批准。现已成立 |
 
 ### 已经跑过什么
 
@@ -109,6 +112,11 @@
 `a_shared_change_is_remembered_by_what_it_reaches`、`a_red_line_asks_every_time_however_often_it_is_approved` 和
 `no_standing_grant_can_be_written_for_a_red_line`。用构建好的二进制实测：`gh pr merge` 1、2、3 号先被拦下，经聊天 hook 批准后执行；
 4 号直接执行，没有询问。确认语是「exactly this no longer asks」，而 `harness auth grants` 列出的范围是 `pull-request-merge:this-repository`。
+
+2026-12-26 在 macOS 上：`a_change_freeze_suspends_a_standing_grant_until_its_end`、
+`during_a_freeze_an_emergency_approval_needs_a_reason_and_is_single_use`、`a_deny_freeze_refuses_with_reason_and_end_time_until_it_ends`、
+`a_freeze_only_holds_for_the_scenarios_and_targets_it_names` 和 `a_freeze_window_is_read_from_a_cross_timezone_clock`
+通过，`tests/freeze.rs`（3 个）经真实二进制通过。
 
 ### 说明不了什么
 

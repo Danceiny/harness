@@ -7,6 +7,28 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A refusal over a quote from a run that was set aside names the run, where the words are, and why (#435).** The
+  words `--quote` names were searched only across the runs that passed, so `harness dod attest` answered a quote taken
+  from a set-aside run's own sealed output with "“…” is in none of what is cited" — a message about a quoting
+  mistake that did not exist, while the real cause went unsaid. A session recording a deliberately red proof was sent
+  hunting for a mistake in a string that stood, byte for byte, in the evidence's own log. The refusal now names the
+  run and what set it aside — it did not pass, its output was omitted, it ran before the task existed, or its exit
+  code proves nothing — and says which side of that run holds the words, its command or its output. A run that did
+  not pass is named with its command and its exit code, or that it timed out, and the runs that passed without showing
+  the words are accounted for after it. Where the words are in nothing at all the runs are still named first, and the
+  quote is reported as matching none of what is cited. A failed run still supports nothing, and one named beside a
+  passing run that shows the words is accepted as before. With no quote at all, the same id, command and exit code
+  appear where a refusal lists what is wrong with the evidence
+  (→ [signing off](docs/fundamentals.md#signing-off)).
+- **A run that only wraps a program proving nothing is read as that program (#459).** `harness prove -- sh -c 'true
+  # <a test name>'` passed, wrote a 0-byte `output.log`, and carried the words of the quote in its own command line,
+  so an attestation quoting that test name was accepted — resting on nothing that was observed. The reader already
+  saw the program inside, handing back `["sh", "true"]`; what hid it is that the carrier is a segment of its own and
+  is not among the programs whose exit code says nothing, so the run counted as work. A carrier is now set aside and
+  what it carries is read, which also covers `bash -c ':'`, `sh -c 'exit 0'` and `ssh host 'true'`. A carrier with
+  nothing inside it, `sh build.sh`, runs a script this cannot read and still stands, as does one handed real work,
+  `sh -c 'make verify'`. Searching the command itself is unchanged: it is the documented contract
+  (→ [signing off](docs/fundamentals.md#signing-off)).
 - **`harness review` no longer counts the upstream work a branch merged in as the task's own change (#443).** The change was read from
   the commit the task began at whenever that reached further back than the branch point, so every commit a branch took in from the default
   branch to stay current — which is what the gate asks for each time main moves — sat inside the task's diff. In a reproduction where main
@@ -92,13 +114,6 @@ All notable changes to this project are recorded here. The format follows
   nothing a surviving grandchild can hold open, and it too kills the group. The remaining copies are not carelessness:
   `util::capture_raw` forces `stdin(Stdio::null())` and `run_timed` is private, so a caller that must write to a child's
   stdin has no shared way to run it under a deadline, and six of the eleven need exactly that.
-- **A refusal over a quote from a run that did not pass now says the run is why (#435).** Only a run that passed is read
-  for the words `--quote` names, and a run that did not pass is never one of those, so `harness dod attest` answered a
-  quote taken from such a run's own sealed output with "is in none of what is cited" — it sent you looking for a
-  mistyped quote when the quote was right and the run was the problem. The refusal now names the run and what set it
-  aside (it did not pass, its output was omitted, it ran before the task, its exit code proves nothing), and says the
-  words are in it. A quote that really is nowhere is answered as before. Whether a run recorded red can carry a quote
-  at all is unchanged and still open.
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

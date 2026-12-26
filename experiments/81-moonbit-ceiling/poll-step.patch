@@ -1,0 +1,20 @@
+--- a/rust/src/util.rs
++++ b/rust/src/util.rs
+@@ -817,6 +817,7 @@
+     let out = std::thread::spawn(move || drain(stdout));
+     let err = std::thread::spawn(move || drain(stderr));
+     let deadline = Instant::now() + timeout;
++    let mut step = Duration::from_micros(200);
+     let status = loop {
+         match child.try_wait() {
+             Ok(Some(status)) => break status,
+@@ -829,7 +830,8 @@
+                     let _ = child.wait();
+                     return Err(timed_out(timeout));
+                 }
+-                std::thread::sleep(left.min(POLL_STEP));
++                std::thread::sleep(left.min(step));
++                step = (step * 3 / 2).min(POLL_STEP);
+             }
+             Err(error) => {
+                 let _ = child.kill();

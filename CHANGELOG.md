@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The MoonBit second stack is not being built, and the numbers say why (#81).** What makes harness slow is waiting for
+  `git` and building regular expressions; both can be fixed in Rust, where the same trial cut a `pre-tool` hook from about
+  30 ms to 14 ms. No product code changes here (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-what-the-slice-could-have-gained)).
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

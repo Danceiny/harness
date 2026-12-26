@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **不做 MoonBit 第二栈，并给出了数字（#81）。** harness 慢在等 `git` 和构造正则，两处都能在 Rust 里修：试验里 `pre-tool` 钩子从约 30 毫秒降到 14 毫秒。
+  这次没有改产品代码（→ [MoonBit 与 Rust](docs/moonbit-dual-stack.zh-CN.md#9-切片最多能换来什么)）。
 - **检查会改动另一台机器时，`harness evolve keep` 没有得到同意就不会保留它。** 从 0.2.12 起，这类请求要先写清影响和撤销办法，而 `keep` 只把 `pending` 当作未答复，于是没问过人就把检查写进了工具或契约。现在只有请求已批准或已有授权时才继续。
 - **聊天里单独发出的答复，不再因为客户端附加了上下文而失效（#404）。** 之前 `approve R-…` 会因为客户端附加的内容被拒，而提示只叫你再单独发一次，结果还是一样失败。
   现在答复某一侧的完整上下文块（`<environment_context>…</environment_context>`）会被分开看待；写在块里或夹在两个块之间的仍不算答复。

@@ -11,6 +11,7 @@ pub mod gates;
 pub mod loopx;
 pub mod memory;
 pub mod poteto;
+pub mod project;
 pub mod route;
 pub mod secret;
 pub mod testbed;
@@ -25,10 +26,14 @@ use crate::cli::Args;
 use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
 
+/// An error that is just a message (the same constructor the `bail!` macro reaches for).
+use crate::bail;
+
 /// The command in whichever file serves it; `None` when no file does. The order is the order the
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     resource::dispatch(name, args)
+        .or_else(|| project::dispatch(name, args))
         .or_else(|| work::dispatch(name, args))
         .or_else(|| worker::dispatch(name, args))
         .or_else(|| secret::dispatch(name, args))
@@ -104,18 +109,59 @@ pub fn capture() -> (Capture, impl Drop) {
     (cell, Restore)
 }
 
-/// The project the command runs in; an error when this is not an adopted repository.
-/// The repository a command runs in. Always constructible, as the model says: a repository needs
-/// nothing installed, so what is checked, proven or recorded in one is found where it is, with or
-/// without a contract — only outside any repository is there nothing to run against. A command
-/// that writes from the contract (`delegate`, `drive`) asks for one explicitly.
+/// The project a command runs in: the working directory's repository, `--project <id>`, or the
+/// engineer's current project, in that order after `HARNESS_PROJECT` (→ [`crate::projects`]). An
+/// error when there is none, naming how to select one.
+///
+/// Always constructible, as the model says: a repository needs nothing installed, so what is
+/// checked, proven or recorded in one is found where it is, with or without a contract — only
+/// outside any repository, and with no current project, is there nothing to run against. A command
+/// that writes from the contract (`delegate`, `drive`) asks for one explicitly
+/// ([`adopted_project`]).
 pub fn project() -> Result<Project> {
-    paths::require_project(None, false)
+    let resolved = crate::projects::resolution();
+    match resolved.project {
+        Some(project) => Ok(project),
+        None => Err(HarnessError::new(crate::projects::not_inside_message(
+            &resolved.note,
+        ))),
+    }
 }
 
 /// The project when there is one that was adopted; `None` anywhere else.
 pub fn maybe_project() -> Option<Project> {
-    paths::find_project(None).filter(|project| project.initialized())
+    crate::projects::resolution()
+        .project
+        .filter(|project| project.initialized())
+}
+
+/// The project a read-only command reads from, with the id its engineer-home state is stored under
+/// (the registry's id when reached through `--project` or `current-project`, else the contract's or
+/// derived id). None when there is no project context at all.
+pub fn read_project() -> Option<(Project, String)> {
+    let resolved = crate::projects::resolution();
+    let project = resolved.project?;
+    Some((project, resolved.project_id))
+}
+
+/// The project a command that acts on a code tree runs in: resolved like [`project`], and it must
+/// have adopted harness (`run \`harness init\` there` otherwise).
+pub fn adopted_project() -> Result<Project> {
+    let resolved = crate::projects::resolution();
+    let Some(project) = resolved.project else {
+        return Err(HarnessError::new(crate::projects::not_inside_message(
+            &resolved.note,
+        )));
+    };
+    if !project.initialized() {
+        bail!(
+            "{} has no {}/{} yet: run `harness init` there",
+            project.root.display(),
+            paths::PROJECT_DIR,
+            paths::PROJECT_CONFIG
+        );
+    }
+    Ok(project)
 }
 
 /// The first positional or `--task`, as the id of the task a command is about.
@@ -182,7 +228,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 13] = [
+    let sources: [(&str, &str); 14] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
@@ -190,6 +236,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("loopx.rs", include_str!("loopx.rs")),
         ("memory.rs", include_str!("memory.rs")),
         ("poteto.rs", include_str!("poteto.rs")),
+        ("project.rs", include_str!("project.rs")),
         ("resource.rs", include_str!("resource.rs")),
         ("route.rs", include_str!("route.rs")),
         ("secret.rs", include_str!("secret.rs")),

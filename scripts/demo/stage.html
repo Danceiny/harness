@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body { margin: 0; width: 960px; height: 480px; overflow: hidden; background: #18191b; color: #e9e9e6; font: 26px/1.45 Inter, "Noto Sans SC", "Noto Sans CJK SC", system-ui, sans-serif; }
+      h1 { margin: 0; padding: 34px 48px 0; font-size: 42px; line-height: 1.3; font-weight: 600; }
+      #lines { padding: 24px 48px 0; display: grid; gap: 22px; }
+      .line { display: grid; grid-template-columns: 112px 1fr; gap: 16px; }
+      .who { color: #a0a4a9; }
+      .says { white-space: pre-wrap; overflow-wrap: anywhere; }
+      .run, .harness .says { font: 22px/1.55 "JetBrains Mono", "DejaVu Sans Mono", monospace; }
+      .harness { padding: 16px 0; border-block: 1px solid #33363a; }
+      .bad .says { color: #f0897f; }
+      .good .says { color: #6cc894; }
+      #phone { position: absolute; right: 40px; top: 14px; width: 376px; height: 440px; border: 6px solid #45494e; border-radius: 34px; overflow: hidden; background: #f7f7f5; }
+      #phone iframe { width: 100%; height: 100%; border: 0; }
+      .with-phone h1, .with-phone #lines { width: 440px; padding-right: 0; }
+      .with-phone .harness .says { font-size: 20px; }
+      .with-phone .line { grid-template-columns: 1fr; gap: 2px; }
+      [hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1 id="title"></h1>
+    <div id="lines"></div>
+    <div id="phone" hidden></div>
+  </body>
+</html>

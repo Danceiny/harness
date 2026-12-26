@@ -12,7 +12,7 @@ use crate::commands::{say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
 use crate::evidence;
 use crate::integrations;
 use crate::lanes;
-use crate::paths::{self, Project};
+use crate::paths::Project;
 use crate::route::{self, Delegation};
 use crate::shell;
 use crate::tasks;
@@ -97,8 +97,10 @@ pub fn cmd_route(args: &Args) -> Result<i32> {
 }
 
 /// A work order is written from the repository's contract: one that holds none is told to make it.
+/// The project is resolved through the engineer's registry (`--project <id>`, the current project,
+/// or the repository the working directory is in).
 fn contracted_project() -> Result<Project> {
-    paths::require_project(None, true)
+    crate::commands::adopted_project()
 }
 
 pub fn cmd_delegate(args: &Args) -> Result<i32> {
@@ -274,13 +276,61 @@ fn cmd_lane_start(args: &Args) -> Result<i32> {
     Ok(code)
 }
 
+/// The lanes a `lane list`/`lane stop` shows: every lane when `everywhere`, else the lanes of the
+/// resolved project (the repository the working directory is in, `--project <id>`, or the current
+/// project). `lane list --all` needs no repository in the working directory; the others do, through
+/// [`lanes_for`].
 fn front_lanes(everywhere: bool) -> Result<Vec<lanes::Lane>> {
-    let here = util::realpath(&paths::require_project(None, true)?.root);
-    Ok(lanes::all()?.into_iter().filter(|lane| everywhere || Path::new(&lane.front) == here).collect())
+    if everywhere {
+        return lanes::all();
+    }
+    let resolved = crate::projects::resolution();
+    let Some(project) = resolved.project else {
+        return Err(HarnessError::new(crate::projects::not_inside_message(
+            &resolved.note,
+        )));
+    };
+    let here = util::realpath(&project.root);
+    Ok(lanes::all()?
+        .into_iter()
+        .filter(|lane| Path::new(&lane.front) == here)
+        .collect())
 }
 
 fn cmd_lane_list(args: &Args) -> Result<i32> {
-    let found = front_lanes(args.flag("all"))?;
+    let everywhere = args.flag("all");
+    // `lane list --all` lists every lane and needs no project at all; without it, a lane list with no
+    // project context says so and exits 0 with an empty listing.
+    let resolved = crate::projects::resolution();
+    if !everywhere && resolved.project.is_none() {
+        let hint = crate::projects::no_project_hint();
+        if args.flag("json") {
+            say("[]");
+            return Ok(EXIT_OK);
+        }
+        for line in hint.lines() {
+            say(line);
+        }
+        return Ok(EXIT_OK);
+    }
+    let found = front_lanes(everywhere)?;
+    if !everywhere
+        && !args.flag("json")
+        && matches!(
+            resolved.source,
+            crate::projects::Source::Chosen | crate::projects::Source::Current
+        )
+    {
+        say(&format!(
+            "Project: {} ({})",
+            resolved.project_id,
+            if resolved.source == crate::projects::Source::Chosen {
+                "selected with --project"
+            } else {
+                "current project"
+            }
+        ));
+    }
     if args.flag("json") {
         let rows: Vec<Value> = found
             .iter()
@@ -309,7 +359,7 @@ fn cmd_lane_list(args: &Args) -> Result<i32> {
 }
 
 fn cmd_lane_wait(args: &Args) -> Result<i32> {
-    let project = paths::require_project(None, true)?;
+    let project = crate::commands::adopted_project()?;
     let limit = args.number("timeout").filter(|minutes| *minutes > 0.0).map(|minutes| Duration::from_secs_f64(minutes * 60.0));
     let news = lanes::wait(&project.root, limit)?;
     for line in &news {

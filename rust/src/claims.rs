@@ -235,9 +235,21 @@ const MESSAGE_ID: &str = r"\bM-[1-9]\d*\b";
 /// Programs whose exit code says nothing about the work.
 const PROVES_NOTHING: [&str; 7] = [":", "true", "echo", "printf", "exit", "sleep", "pwd"];
 
+/// Programs that only carry another command line: what they prove is what they were given to run.
+const CARRIES_OTHERS: [&str; 4] = ["sh", "bash", "zsh", "ssh"];
+
 pub(crate) fn proves_nothing(command: &str) -> bool {
     let segments = crate::shell::parse(command, "", None);
-    !segments.is_empty() && segments.iter().all(|one| PROVES_NOTHING.contains(&one.name()))
+    // A shell handed a command line is read as that command line, and the reader keeps the shell
+    // itself as a segment beside what it found inside. Judging the shell would let `sh -c 'true'`
+    // pass for work, so the carrier is set aside and the commands it carries are read (#459). A
+    // carrier with nothing inside it, `sh build.sh`, carries a script this cannot read: it stands.
+    let inside: Vec<&str> = segments
+        .iter()
+        .map(|one| one.name())
+        .filter(|name| !CARRIES_OTHERS.contains(name))
+        .collect();
+    !inside.is_empty() && inside.iter().all(|one| PROVES_NOTHING.contains(one))
 }
 
 /// The human's own messages that `text` names, each said since the task began.
@@ -277,41 +289,111 @@ fn squeezed(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// Whether a run's output, or the command itself, holds the words.
-fn shows(run: &Evidence, words: &str) -> bool {
+/// Where a run has the words — its `command` or its `output` — or `None` when it has them nowhere.
+fn where_shows(run: &Evidence, words: &str) -> Option<&'static str> {
+    if squeezed(&run.command).contains(words) {
+        return Some("command");
+    }
     let log = run.path.as_ref().map(|path| Path::new(path).join("output.log"));
     let output = log.and_then(|log| std::fs::read(log).ok()).unwrap_or_default();
-    squeezed(&run.command).contains(words) || squeezed(&String::from_utf8_lossy(&output)).contains(words)
+    squeezed(&String::from_utf8_lossy(&output))
+        .contains(words)
+        .then_some("output")
+}
+
+/// Whether a run's output, or the command itself, holds the words.
+fn shows(run: &Evidence, words: &str) -> bool {
+    where_shows(run, words).is_some()
+}
+
+/// How a run that did not pass ended, said so that the reader can go and look: what it ran, and
+/// what that came back with.
+fn how_it_ended(meta: &Evidence) -> String {
+    let ended = if meta.timed_out {
+        format!("timed out (exit code {})", meta.exit_code)
+    } else {
+        format!("failed with exit code {}", meta.exit_code)
+    };
+    format!("`{}` {ended}", util::one_line(&meta.command, 80))
+}
+
+/// What a refusal says of the runs that passed when the words are in none of them.
+fn silent_passed(passed: &[Evidence]) -> String {
+    match passed.len() {
+        0 => String::new(),
+        1 => format!(" {} passed and does not show them.", passed[0].id),
+        more => format!(" {} and {} more passed and do not show them.", passed[0].id, more - 1),
+    }
 }
 
 /// The evidence of an item no command decides, checked: it names a run of this task's repositories
 /// that passed, or the human's own message. An agent's word alone is not evidence, nor is a message
 /// that says no, or one the human has since changed the requirement after. `quote` is the words in
 /// the message or the run that show the item; from `module` up a run is cited with them, so that a
-/// green run about something else does not pass for this. Returns the text to keep, with the words.
+/// green run about something else does not pass for this. A run that did not pass supports nothing,
+/// so a refusal that follows one names the run, what it ran and how it ended — never the quote, which
+/// can be in that run's own output (#435). Returns the text to keep, with the words.
 pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
     let mut passed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
+    // The cited runs that are not counted, each with why, kept whole: only `passed` is read for the
+    // quote, so a run set aside here is what answers a quote found nowhere else.
+    let mut set_aside: Vec<(Evidence, String)> = Vec::new();
     for id in found(&rules().evidence, text) {
         let Some((_, meta)) = find(task, &id) else {
             crate::bail!("{id}: no run recorded for this task's repositories produced it");
         };
-        if meta.timed_out || meta.exit_code != 0 {
-            weak.push(format!("{id} did not pass"));
+        let why = if meta.timed_out || meta.exit_code != 0 {
+            format!("did not pass: {}", how_it_ended(&meta))
         } else if crate::seal::omitted(&meta) {
-            weak.push(format!("{id} arrived without its raw output (omitted, not verified)"));
+            "arrived without its raw output (omitted, not verified)".to_string()
         } else if util::parse_iso(&meta.started)? < util::parse_iso(&task.created)? {
-            weak.push(format!("{id} ran before this task existed"));
+            "ran before this task existed".to_string()
         } else if proves_nothing(&meta.command) {
-            weak.push(format!("{id} is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60)));
+            format!("is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60))
         } else {
             passed.push(meta);
-        }
+            continue;
+        };
+        weak.push(format!("{id} {why}"));
+        set_aside.push((meta, why));
     }
     let quote = squeezed(quote);
     let holds = |message: &Message| !quote.is_empty() && squeezed(&message.text).contains(&quote);
     let mut said = human_messages(text, task, project)?;
     if !quote.is_empty() && !said.iter().any(holds) && !passed.iter().any(|run| shows(run, &quote)) {
+        // The words can be in a run that was set aside, and then the run is why nothing read them:
+        // say which side of that run has them, and why the run does not count. The quote is not what
+        // is wrong (#435, #449).
+        if let Some((run, why, side)) = set_aside
+            .iter()
+            .find_map(|(run, why)| where_shows(run, &quote).map(|side| (run, why, side)))
+        {
+            crate::bail!(
+                "\u{201c}{quote}\u{201d} is in the {side} of {id}, and that run {why}, so what it printed is not \
+                 read as evidence. The run is what is wrong here, not the quote \u{2014} a run that was set aside \
+                 supports nothing, whatever it printed.{silent} Cite a run that passed \
+                 (`harness prove -- <command>`), or the human's message that confirms it (M-\u{2026})",
+                id = run.id,
+                silent = silent_passed(&passed),
+            );
+        }
+        // No run that was set aside has them either. The runs are still named first: a red run is the
+        // cause a reader can act on, and the quote may well be there once it passes.
+        if !set_aside.is_empty() {
+            let why = set_aside
+                .iter()
+                .map(|(run, why)| format!("{} {why}", run.id))
+                .collect::<Vec<String>>()
+                .join("; ");
+            crate::bail!(
+                "{why}. A run that was set aside supports nothing, whatever it printed; and \
+                 \u{201c}{quote}\u{201d} matches none of what is cited here \u{2014} not a run that passed, not the \
+                 human's messages, not the command or output of a run that was set aside. Cite a run that passed \
+                 (`harness prove -- <command>`), or quote the words as they stand in the message, the command or \
+                 its output"
+            );
+        }
         crate::bail!("\u{201c}{quote}\u{201d} is in none of what is cited: quote the words as they stand in the message, the command or its output");
     }
     let last_change = requirements::changes(task).pop();
@@ -1087,6 +1169,125 @@ mod tests {
         assert!(rests(&format!("agreed, {summary}")).is_err(), "an agent wrote that one");
     }
 
+    /// #435: a run that failed, cited with words from its own output, was refused as though the
+    /// quote were missing — and the failure, the only thing wrong, was never named.
+    #[test]
+    fn a_run_that_failed_is_named_as_what_is_wrong_and_not_the_quote() {
+        let world = world("attestation-failed-");
+        let item = "the limit holds";
+        let rests = |text: &str, quote: &str| {
+            attestation(text, quote, item, &world.task, &world.project).map_err(|error| error.message)
+        };
+        // A deliberately red proof that prints its own verdict: the words are in its output, byte
+        // for byte, and nowhere in the command that printed them.
+        let red = prove(&world, "printf 'limit holds in %s of %s cases' 3 5; test -f nowhere");
+        let green = prove(&world, "printf 'limit holds in %s of %s cases' 5 5; test -d .");
+        assert_eq!((red.exit_code, red.timed_out), (1, false));
+        assert_eq!((green.exit_code, green.timed_out), (0, false));
+
+        // A run that never ended is named as one, not as a failure with a code.
+        let hung = evidence::run_recorded(
+            &world.project,
+            &CommandSpec::Shell("printf 'still %s' waiting; sleep 5".to_string()),
+            "",
+            &world.task.id,
+            Some(0.2),
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+
+        // The words are in the failed run's own output: the run is what is wrong.
+        let from_red = rests(&red.id, "3 of 5 cases").unwrap_err();
+        assert!(from_red.contains(&format!("is in the output of {}", red.id)), "{from_red}");
+        assert!(from_red.contains("did not pass"), "{from_red}");
+        assert!(from_red.contains("test -f nowhere"), "{from_red}");
+        assert!(from_red.contains("exit code 1"), "{from_red}");
+        assert!(!from_red.contains("is in none of what is cited"), "{from_red}");
+
+        // Words taken from the failed run's command are found there too.
+        let from_command = rests(&red.id, "test -f nowhere").unwrap_err();
+        assert!(from_command.contains(&format!("is in the command of {}", red.id)), "{from_command}");
+        assert!(from_command.contains("did not pass"), "{from_command}");
+        assert!(from_command.contains("exit code 1"), "{from_command}");
+        assert!(!from_command.contains("is in none of what is cited"), "{from_command}");
+
+        // Words that are in nothing at all: the failure is still what the refusal leads with.
+        let nowhere = rests(&red.id, "no such words in anything").unwrap_err();
+        assert!(nowhere.contains(&red.id), "{nowhere}");
+        assert!(nowhere.contains("did not pass"), "{nowhere}");
+        assert!(nowhere.contains("test -f nowhere"), "{nowhere}");
+        assert!(nowhere.contains("exit code 1"), "{nowhere}");
+        assert!(!nowhere.contains("is in none of what is cited"), "{nowhere}");
+
+        // With no quote at all, the run is named the same way where the refusal lists what is wrong.
+        let bare = rests(&red.id, "").unwrap_err();
+        assert!(bare.contains(&red.id), "{bare}");
+        assert!(bare.contains("did not pass"), "{bare}");
+        assert!(bare.contains("exit code 1"), "{bare}");
+
+        // Two runs that failed are each named with how they ended.
+        let two_red = rests(&format!("{}, {}", red.id, hung.id), "no such words in anything").unwrap_err();
+        assert!(two_red.contains(&format!("{} did not pass: ", red.id)), "{two_red}");
+        assert!(two_red.contains(&format!("{} did not pass: ", hung.id)), "{two_red}");
+
+        let said = rests(&hung.id, "still waiting").unwrap_err();
+        assert!(said.contains(&hung.id), "{said}");
+        assert!(said.contains("did not pass"), "{said}");
+        assert!(said.contains("timed out"), "{said}");
+        assert!(!said.contains("is in none of what is cited"), "{said}");
+
+        // A red run named beside a green one that shows the words is accepted, as before.
+        assert!(rests(&format!("{}, {}", red.id, green.id), "5 of 5 cases").is_ok());
+        // Beside a green one that does not show them, the red run is still what is named.
+        let beside = rests(&format!("{}, {}", red.id, green.id), "3 of 5 cases").unwrap_err();
+        assert!(beside.contains(&red.id), "{beside}");
+        assert!(beside.contains("did not pass"), "{beside}");
+        assert!(beside.contains(&format!("{} passed and does not show them", green.id)), "{beside}");
+        assert!(!beside.contains("is in none of what is cited"), "{beside}");
+
+        // Two runs that passed, neither showing the words, are both accounted for.
+        let other = prove(&world, "test -d .");
+        let two_green = rests(&format!("{}, {}, {}", red.id, green.id, other.id), "3 of 5 cases").unwrap_err();
+        assert!(two_green.contains(&format!("{} and 1 more passed and do not show them", green.id)), "{two_green}");
+
+        // A run that passed, quoted from its own output, is unchanged; and a quote that is in
+        // nothing, with no failed run cited, is still the quote's own fault.
+        assert!(rests(&green.id, "5 of 5 cases").is_ok());
+        let missing = rests(&green.id, "words in nothing").unwrap_err();
+        assert!(missing.contains("is in none of what is cited"), "{missing}");
+    }
+
+    /// A quote the words of which sit in a run that was set aside is refused for the run, not for the
+    /// words: the condition that fires and the condition the message describes are the same one.
+    #[test]
+    fn a_quote_in_a_run_that_was_set_aside_is_refused_for_that_run() {
+        let world = world("attestation-set-aside-");
+        let rests = |text: &str, quote: &str| {
+            attestation(text, quote, "the limit holds", &world.task, &world.project)
+                .map_err(|error| error.message)
+        };
+
+        // A run recorded red on purpose, the words of its own output quoted as they stand.
+        let red = prove(&world, "sh -c 'echo partial_discount_is_red; exit 1'");
+        assert!(shows(&red, "partial_discount_is_red"), "the words are in the run that was cited");
+        let refused = rests(&format!("ran it, {}", red.id), "partial_discount_is_red").unwrap_err();
+        assert!(refused.contains(&red.id), "{refused}");
+        assert!(refused.contains("did not pass"), "{refused}");
+        assert!(!refused.contains("none of what is cited"), "{refused}");
+
+        // The same for a run whose exit code says nothing: the reason given is that reason.
+        let idle = prove(&world, "echo marker_from_an_idle_run");
+        let other = rests(&format!("ran it, {}", idle.id), "marker_from_an_idle_run").unwrap_err();
+        assert!(other.contains("passes whatever the work is"), "{other}");
+        assert!(!other.contains("none of what is cited"), "{other}");
+
+        // Words that are in nothing cited are still answered for the words.
+        let nowhere = rests(&format!("ran it, {}", red.id), "marker_that_was_never_printed").unwrap_err();
+        assert!(nowhere.contains("none of what is cited"), "{nowhere}");
+    }
+
     #[test]
     fn an_attestation_is_about_the_item_and_newer_than_the_last_change() {
         let mut world = world("attestation-item-");
@@ -1117,6 +1318,54 @@ mod tests {
         assert!(rests(&world, &mixed, "满减看过了，可以").unwrap_err().contains(&change));
         assert!(rests(&world, &format!("{mixed}, {change} is about the order only"), "满减看过了，可以").is_ok());
         assert!(rests(&world, &change, "").unwrap_err().contains("does not confirm"));
+    }
+
+    /// #459: a run that only wrapped a program whose exit code says nothing was counted as work,
+    /// because the reader keeps the shell beside what it found inside and the shell is not on the
+    /// list. `harness prove -- sh -c 'true # <test name>'` passed, printed nothing, and carried the
+    /// words of the quote in its own command line — so an attestation rested on nothing observed.
+    #[test]
+    fn a_shell_that_runs_only_what_proves_nothing_proves_nothing_either() {
+        // What the reader hands back: the shell is a segment of its own, beside the command inside.
+        assert_eq!(
+            crate::shell::parse("sh -c 'true # a_cap_is_reported'", "", None)
+                .iter()
+                .map(|one| one.name())
+                .collect::<Vec<_>>(),
+            ["sh", "true"],
+            "the reader sees the program inside; the carrier is what hid it"
+        );
+
+        // A shell that carries only such programs proves nothing, however it is spelled.
+        for carried in [
+            "sh -c 'true # a_cap_is_reported'",
+            "sh -c 'true'",
+            "bash -c ':'",
+            "sh -c 'exit 0'",
+            "bash -lc 'true'",
+            "ssh host 'true'",
+        ] {
+            assert!(proves_nothing(carried), "{carried}");
+        }
+
+        // The other leg, which has to stay standing: a carrier is not itself a program that proves
+        // nothing. A script this cannot read, and a carrier handed real work, both still count.
+        for real in ["sh build.sh", "sh", "sh -c 'make verify'", "sh -c 'true && make verify'", "test -d ."] {
+            assert!(!proves_nothing(real), "{real}");
+        }
+
+        // End to end: the run passes, prints nothing, and the quote is in its own command line.
+        let world = world("attestation-carrier-");
+        let idle = prove(&world, "sh -c 'true # a_cap_is_reported'");
+        assert_eq!((idle.exit_code, idle.timed_out), (0, false), "it passed");
+        assert!(shows(&idle, "a_cap_is_reported"), "the words are in what was cited");
+        let refused = attestation(&idle.id, "a_cap_is_reported", "the cap is reported", &world.task, &world.project)
+            .unwrap_err()
+            .message;
+        assert!(refused.contains(&idle.id), "{refused}");
+        assert!(refused.contains("passes whatever the work is"), "{refused}");
+        assert!(refused.contains("is in the command of"), "{refused}");
+        assert!(!refused.contains("is in none of what is cited"), "{refused}");
     }
 
     #[test]
@@ -1169,3 +1418,4 @@ mod tests {
         );
     }
 }
+

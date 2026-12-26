@@ -1,0 +1,40 @@
+{
+  "name": "counter-out-of-order",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "A counterexample: one event arrives with a sequence number that went backwards, one with a newer number but an older timestamp. The late merge is a pull request the task requires, so accepting it would have dispatched acceptance on a stream that was not in order."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-03-01T10:00:00Z", "id": "t-quote", "kind": "task", "origin": "synthetic",
+     "task": "T-quote", "owner": "lin", "env": "staging", "requires": ["shop-api#41", "shop-web#17"]},
+    {"seq": 2, "at": "2026-03-01T10:10:00Z", "id": "m-api41", "kind": "merge", "origin": "synthetic",
+     "repo": "shop-api", "pr": 41, "sha": "api41a"},
+    {"seq": 4, "at": "2026-03-01T10:20:00Z", "id": "d-api41", "kind": "deploy", "origin": "synthetic",
+     "env": "staging", "repo": "shop-api", "sha": "api41a"},
+    {"seq": 3, "at": "2026-03-01T10:15:00Z", "id": "m-web17-late", "kind": "merge", "origin": "synthetic",
+     "repo": "shop-web", "pr": 17, "sha": "web17a"},
+    {"seq": 5, "at": "2026-03-01T10:05:00Z", "id": "m-api42-old", "kind": "merge", "origin": "synthetic",
+     "repo": "shop-api", "pr": 42, "sha": "api42a"},
+    {"seq": 6, "at": "2026-03-01T10:20:00Z", "id": "m-web17", "kind": "merge", "origin": "synthetic",
+     "repo": "shop-web", "pr": 17, "sha": "web17a"},
+    {"seq": 7, "at": "2026-03-01T10:30:00Z", "id": "d-web17", "kind": "deploy", "origin": "synthetic",
+     "env": "staging", "repo": "shop-web", "sha": "web17a"}
+  ],
+  "expect": {
+    "counts": {"accepted": 5, "rejected": 2},
+    "actions": [
+      {"key": "deploy:staging:shop-web@web17a", "kind": "deploy", "status": "satisfied"},
+      {"key": "accept:T-quote:54d6dc53b1d2", "kind": "accept", "status": "pending"}
+    ],
+    "open": ["accept:T-quote:54d6dc53b1d2"],
+    "rejected": [
+      {"seq": 3, "id": "m-web17-late", "reason": "seq-regression"},
+      {"seq": 5, "id": "m-api42-old", "reason": "time-regression"}
+    ],
+    "revoked": [],
+    "gaps": [],
+    "tasks": {
+      "T-quote": {"phase": "awaiting-acceptance", "pending_accept": "accept:T-quote:54d6dc53b1d2"}
+    }
+  }
+}

@@ -1441,6 +1441,10 @@ fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
 }
 
 pub fn cmd_verify(args: &Args) -> Result<i32> {
+    let part = args.given("part");
+    if part.is_some() && (args.flag("whole") || args.flag("publishable") || !args.opt("workspace").is_empty()) {
+        bail!("--part is for local development only, without --whole, --workspace or --publishable");
+    }
     if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
         let task = args.given("task").filter(|task| !task.is_empty());
         let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
@@ -1465,6 +1469,10 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         task = tasks::resolve(args.given("task").unwrap_or_default()).ok();
     }
     let root = workspace_of(task.as_ref(), &project);
+    if let Some(id) = part {
+        let result = tasks::check_part(&root, task.as_ref(), id)?;
+        return Ok(say_verdict(&result));
+    }
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
     let mut code = say_verdict(&result);
     if args.flag("publishable") && result.status == "pass" {
@@ -1493,8 +1501,9 @@ fn say_verdict(result: &tasks::ItemResult) -> i32 {
     } else {
         format!("[{}] ", result.evidence)
     };
+    let label = if result.id.starts_with("development:") { "check" } else { "verify" };
     say(&format!(
-        "{} verify {}{}",
+        "{} {label} {}{}",
         mark_of(&result.status),
         evidence,
         result.detail.split('\n').next().unwrap_or("")
@@ -1518,7 +1527,11 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     if command.first().map(String::as_str) == Some("--") {
         command.remove(0);
     }
-    if command.is_empty() {
+    let checks = args.list("check");
+    if checks.is_empty() && args.given("jobs").is_some() {
+        bail!("--jobs requires --check");
+    }
+    if command.is_empty() && checks.is_empty() {
         bail!("give the command after `--`: harness prove -- <command> [args]");
     }
     let focus = tasks::get_focus_in(&project.root);
@@ -1532,6 +1545,25 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
         .filter(|minutes| *minutes != 0.0)
         .map(|minutes| minutes * 60.0);
     let artifacts = args.list("artifact");
+    if !checks.is_empty() {
+        if !command.is_empty() || !artifacts.is_empty() || !args.list("on_read").is_empty() {
+            bail!("use --check without a trailing command, --artifact or --on-read");
+        }
+        if checks.iter().any(|check| check.trim().is_empty()) {
+            bail!("--check needs a nonempty command");
+        }
+        let Ok(jobs @ 1..=8) = args.given("jobs").unwrap_or("1").parse::<usize>() else {
+            bail!("--jobs must be between 1 and 8");
+        };
+        let under_test = evidence::under_test(&project.root, &args.list("on"), &[])?;
+        let root = &project.root;
+        let label = args.opt("label");
+        return Ok(run_checks(&checks, jobs, |spec| {
+            tasks::prove_with_output(
+                &Project::new(root), spec, label, &task_id, timeout, &[], &under_test, false,
+            )
+        }));
+    }
     let artifact_refs: Vec<&str> = artifacts.iter().map(String::as_str).collect();
     let spec = if command.len() == 1 {
         CommandSpec::Shell(command[0].clone())
@@ -1548,23 +1580,84 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
         &artifact_refs,
         &under_test,
     )?;
+    Ok(say_proof(&meta))
+}
+
+// Only explicitly independent commands enter this pool. Each keeps its own log.
+// Report in declaration order so the exit code never depends on scheduling.
+fn run_checks(
+    checks: &[String],
+    jobs: usize,
+    run: impl Fn(&CommandSpec) -> Result<evidence::Evidence> + Sync,
+) -> i32 {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let (send, results) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.min(checks.len()) {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(command) = checks.get(index) else { break };
+                let result = run(&CommandSpec::Shell(command.clone()));
+                send.send((index, result)).expect("receiver lives until all checks finish");
+            });
+        }
+    });
+    drop(send);
+    let mut ordered: Vec<_> = results.into_iter().collect();
+    ordered.sort_by_key(|(index, _)| *index);
+    let mut code = EXIT_OK;
+    for (index, result) in ordered {
+        let status = match result {
+            Ok(meta) => say_proof(&meta),
+            Err(error) => {
+                say(&format!("check {}: {error}", index + 1));
+                EXIT_ERROR
+            }
+        };
+        if code == EXIT_OK {
+            code = status;
+        }
+    }
+    code
+}
+
+fn say_proof(meta: &evidence::Evidence) -> i32 {
     say("");
-    say(&evidence::receipt(&meta));
+    say(&evidence::receipt(meta));
     if let Some(told) = meta.unknown.as_ref() {
         say(told);
     }
-    say_not_kept(&meta);
-    Ok(if (0..=255).contains(&meta.exit_code) {
+    say_not_kept(meta);
+    if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
     } else {
         EXIT_ERROR
-    })
+    }
 }
 
 fn say_not_kept(meta: &evidence::Evidence) {
     for lost in &meta.artifacts_not_kept {
         say(&format!("artifact NOT kept: {} — {}", lost.path, lost.why));
     }
+}
+
+fn say_evidence_row(project: Option<&str>, entry: &Value) {
+    let prefix = project.map(|name| format!("{name} — ")).unwrap_or_default();
+    say(&format!(
+        "{prefix}{} — {} ({}) {} exit={} {}s @{}",
+        text_of(entry, "label"),
+        text_of(entry, "command"),
+        text_of(entry, "id"),
+        text_of(entry, "at"),
+        py_number(&field_or_zero(entry, "exit_code")),
+        py_number(&field_or_zero(entry, "duration_s")),
+        if text_of(entry, "head").is_empty() {
+            "-".to_string()
+        } else {
+            text_of(entry, "head")
+        }
+    ));
 }
 
 /// Show a record whose `meta.json` cannot be read, or whose directory is gone, when the chain says
@@ -1595,45 +1688,132 @@ fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[
 }
 
 pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
-    let project = project()?;
     let limit = match args.number("limit") {
         Some(limit) if limit > 0.0 => limit as usize,
         _ => 20,
     };
-    let listed = evidence::entries(&project, limit, args.given("task").unwrap_or_default());
+    let task = args.given("task").unwrap_or_default();
+    if args.flag("all") {
+        // Every project this engineer has evidence for, across the engineer home.
+        let mut stores: Vec<String> = evidence::store_dirs();
+        stores.sort();
+        let mut rows: Vec<Value> = Vec::new();
+        for project_id in &stores {
+            for mut row in evidence::entries_by_id(project_id, 0, task) {
+                if let Some(object) = row.as_object_mut() {
+                    object.insert("project".to_string(), Value::String(project_id.clone()));
+                }
+                rows.push(row);
+            }
+        }
+        rows.sort_by(|a, b| text_of(a, "at").cmp(&text_of(b, "at")));
+        if limit > 0 && rows.len() > limit {
+            rows.drain(..rows.len() - limit);
+        }
+        if args.flag("json") {
+            return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(rows))]);
+        }
+        if rows.is_empty() {
+            say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
+        }
+        for entry in &rows {
+            say_evidence_row(Some(&text_of(entry, "project")), entry);
+        }
+        return Ok(EXIT_OK);
+    }
+    let resolved = crate::projects::resolution();
+    let Some(project_id) = resolved
+        .project
+        .as_ref()
+        .map(|_| resolved.project_id.clone())
+        .filter(|id| !id.is_empty())
+    else {
+        // No repository in the working directory and no usable current project: say so, list what
+        // there is, and exit 0 with an empty listing.
+        let hint = crate::projects::no_project_hint();
+        if args.flag("json") {
+            return say_json(
+                snapshot::EVIDENCE_LIST,
+                vec![
+                    ("evidence", Value::Array(Vec::new())),
+                    ("project", Value::Null),
+                    ("note", Value::String(hint)),
+                ],
+            );
+        }
+        for line in hint.lines() {
+            say(line);
+        }
+        return Ok(EXIT_OK);
+    };
+    let listed = evidence::entries_by_id(&project_id, limit, task);
     if args.flag("json") {
-        return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(listed))]);
+        return say_json(
+            snapshot::EVIDENCE_LIST,
+            vec![
+                ("evidence", Value::Array(listed)),
+                ("project", Value::String(project_id.clone())),
+            ],
+        );
+    }
+    // The project is named only when it was selected rather than found from the working directory,
+    // so a `-C`/`HARNESS_PROJECT` run prints exactly what it always printed.
+    if matches!(
+        resolved.source,
+        crate::projects::Source::Chosen | crate::projects::Source::Current
+    ) {
+        say(&format!(
+            "Project: {} ({})",
+            project_id,
+            if resolved.source == crate::projects::Source::Chosen {
+                "selected with --project"
+            } else {
+                "current project"
+            }
+        ));
     }
     if listed.is_empty() {
         say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
     }
     for entry in &listed {
-        say(&format!(
-            "{} — {} ({}) {} exit={} {}s @{}",
-            text_of(entry, "label"),
-            text_of(entry, "command"),
-            text_of(entry, "id"),
-            text_of(entry, "at"),
-            py_number(&field_or_zero(entry, "exit_code")),
-            py_number(&field_or_zero(entry, "duration_s")),
-            if text_of(entry, "head").is_empty() {
-                "-".to_string()
-            } else {
-                text_of(entry, "head")
-            }
-        ));
+        say_evidence_row(None, entry);
     }
     Ok(EXIT_OK)
 }
 
 pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
-    let project = project()?;
+    let resolved = crate::projects::resolution();
     let id = args.first("");
-    let found = match evidence::load_anywhere(&project, &id) {
+    // Which store the id is read from: the checkout in hand, the project named by id (`--project`,
+    // the registry's current project), or every project this engineer has when there is none.
+    // `store_id` is that project's id, so a record the chain sealed but cannot be read is still
+    // reported as altered below; it is empty only when no project applies at all.
+    let (loaded, store_id) = match resolved.project.as_ref() {
+        Some(project)
+            if resolved.source == crate::projects::Source::CwdRepo
+                || resolved.source == crate::projects::Source::Env =>
+        {
+            (evidence::load_anywhere(project, &id), project.id())
+        }
+        Some(_) => (
+            evidence::load_anywhere_by_id(&resolved.project_id, &id),
+            resolved.project_id.clone(),
+        ),
+        None => {
+            let prefer = crate::commands::read_project()
+                .map(|(_, id)| id)
+                .unwrap_or_default();
+            (evidence::load_somewhere(&id, &prefer), prefer)
+        }
+    };
+    let found = match loaded {
         Ok(found) => found,
         Err(error) => {
             // An unreadable or missing record that the chain sealed is altered, not unknown.
-            if let Some((directory, engineer)) = evidence::locate_anywhere(&project, &id) {
+            if store_id.is_empty() {
+                return Err(error);
+            }
+            if let Some((directory, engineer)) = evidence::locate_anywhere_by_id(&store_id, &id) {
                 let mut wrong = Vec::new();
                 if let crate::seal::Standing::Altered(more) = seal::standing_at(&directory) {
                     wrong.extend(more);
@@ -1649,8 +1829,8 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 }
                 return say_unreadable(&directory, engineer.as_deref(), &id, &wrong, args.flag("json"));
             }
-            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&project.id()), &id) {
-                return say_unreadable(&paths::evidence_dir(&project.id()).join(&id), None, &id, &[why], args.flag("json"));
+            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&store_id), &id) {
+                return say_unreadable(&paths::evidence_dir(&store_id).join(&id), None, &id, &[why], args.flag("json"));
             }
             return Err(error);
         }

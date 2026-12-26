@@ -161,6 +161,17 @@ fn last_checkpoint(task: &Task) -> String {
         .unwrap_or_default()
 }
 
+/// A block can outlive the need that prompted it. Age invites a recheck, never an
+/// automatic unblock. Older records and clock skew may leave us without a reliable age.
+fn block_followup(since: &str, now: Moment) -> String {
+    let age = util::parse_iso(since)
+        .ok()
+        .filter(|start| *start <= now)
+        .map(|start| format!(" · waiting {}", util::human_delta(now - start)))
+        .unwrap_or_default();
+    format!("{age}. Check whether the need is met. Only then run `harness task unblock` and rerun the affected check.")
+}
+
 /// Read-only, with no project-wide fallback. A stale focus must never show a sibling checkout's
 /// handoff, and an empty task id would ask the evidence store for *all* tasks.
 pub fn resume(project: &Project) -> String {
@@ -204,6 +215,7 @@ pub fn resume(project: &Project) -> String {
         if !blocked.recommend.is_empty() {
             next.push_str(&format!(" · {}", util::one_line(&blocked.recommend, 120)));
         }
+        next.push_str(&block_followup(&blocked.since, util::now()));
     } else if next.is_empty() {
         next = indicated.map_or_else(
             || "Run `harness dod check` to find what still needs proof.".to_string(),
@@ -631,11 +643,12 @@ fn render_default_brief(
                     format!(" · recommended: {}", blocked.recommend)
                 };
                 body.push(format!(
-                    "  Blocked: {} — needs: {}{}{} (if the human has answered: `harness task unblock`)",
+                    "  Blocked: {} — needs: {}{}{}{}",
                     blocked.reason,
                     blocked.need,
                     rec,
-                    tasks::blocked_evidence_text(blocked)
+                    tasks::blocked_evidence_text(blocked),
+                    block_followup(&blocked.since, moment)
                 ));
             }
         }
@@ -892,11 +905,12 @@ fn render_trimmed_brief(
                     format!(" · recommended: {}", blocked.recommend)
                 };
                 must.push(format!(
-                    "  Blocked: {} — needs: {}{}{} (if the human has answered: `harness task unblock`)",
+                    "  Blocked: {} — needs: {}{}{}{}",
                     util::one_line(&blocked.reason, 120),
                     util::one_line(&blocked.need, 120),
                     util::one_line(&rec, 120),
-                    util::one_line(&tasks::blocked_evidence_text(blocked), 160)
+                    util::one_line(&tasks::blocked_evidence_text(blocked), 160),
+                    block_followup(&blocked.since, moment)
                 ));
             }
         }
@@ -2222,6 +2236,42 @@ mod tests {
             );
         }
         world.advance("2026-12-19T10:00:00Z");
+    }
+
+    #[test]
+    fn an_unknown_or_future_start_never_invents_a_wait() {
+        let now = util::parse_iso("2026-12-18T10:00:00Z").unwrap();
+        for since in ["", "bad date", "2026-12-18T10:01:00Z"] {
+            let hint = block_followup(since, now);
+            assert!(!hint.contains("waiting"), "{hint}");
+            assert!(hint.contains("harness task unblock"), "{hint}");
+        }
+    }
+
+    #[test]
+    fn returning_to_a_block_shows_its_age_without_clearing_it() {
+        let mut world = world();
+        let project = world.project();
+        let mut task = world.make_task("Release", "");
+        world.advance("2026-12-18T11:00:00Z");
+        tasks::block(&mut task, "Unsigned", "owner signature").unwrap();
+        world.advance("2026-12-18T13:15:00Z");
+
+        for text in [
+            resume(&project),
+            session_brief_mode(&project, "", "default").unwrap(),
+            session_brief_mode(&project, "", "trimmed").unwrap(),
+        ] {
+            for part in [
+                "owner signature",
+                "waiting 2h15m",
+                "harness task unblock",
+                "rerun the affected check",
+            ] {
+                assert!(text.contains(part), "{part}: {text}");
+            }
+        }
+        assert_eq!(task_in_hand_in(&project.root).unwrap().state, "blocked");
     }
 
     #[test]

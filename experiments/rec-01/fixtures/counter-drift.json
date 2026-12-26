@@ -1,0 +1,38 @@
+{
+  "name": "counter-drift",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "A counterexample: another pull request is deployed to the same environment while acceptance is pending. The environment no longer runs the revision the task needs, so the pending acceptance is taken back and the deployment is checked again under a new key; the scheduler does not guess that the newer revision still contains the change."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-03-05T09:00:00Z", "id": "t-quote", "kind": "task", "origin": "synthetic",
+     "task": "T-quote", "owner": "lin", "env": "prod", "requires": ["quote-api#2"]},
+    {"seq": 2, "at": "2026-03-05T09:10:00Z", "id": "m2", "kind": "merge", "origin": "synthetic",
+     "repo": "quote-api", "pr": 2, "sha": "q2a"},
+    {"seq": 3, "at": "2026-03-05T09:20:00Z", "id": "d2", "kind": "deploy", "origin": "synthetic",
+     "env": "prod", "repo": "quote-api", "sha": "q2a"},
+    {"seq": 4, "at": "2026-03-05T09:30:00Z", "id": "m3", "kind": "merge", "origin": "synthetic",
+     "repo": "quote-api", "pr": 3, "sha": "q3a"},
+    {"seq": 5, "at": "2026-03-05T09:40:00Z", "id": "d3", "kind": "deploy", "origin": "synthetic",
+     "env": "prod", "repo": "quote-api", "sha": "q3a"},
+    {"seq": 6, "at": "2026-03-05T10:00:00Z", "id": "d2-pinned", "kind": "deploy", "origin": "synthetic",
+     "env": "prod", "repo": "quote-api", "sha": "q2a"}
+  ],
+  "expect": {
+    "counts": {"accepted": 6, "rejected": 0},
+    "actions": [
+      {"key": "deploy:prod:quote-api@q2a", "kind": "deploy", "status": "satisfied"},
+      {"key": "accept:T-quote:cec4d001f418", "kind": "accept", "status": "revoked"},
+      {"key": "deploy:prod:quote-api@q2a#2", "kind": "deploy", "status": "satisfied"},
+      {"key": "accept:T-quote:cec4d001f418#2", "kind": "accept", "status": "pending"}
+    ],
+    "open": ["accept:T-quote:cec4d001f418#2"],
+    "rejected": [],
+    "revoked": [
+      {"key": "accept:T-quote:cec4d001f418", "reason": "drift"}
+    ],
+    "tasks": {
+      "T-quote": {"phase": "awaiting-acceptance", "pending_accept": "accept:T-quote:cec4d001f418#2"}
+    }
+  }
+}

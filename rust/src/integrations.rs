@@ -3729,7 +3729,32 @@ fn run_with_stdin(
         .unwrap_or_default();
     match status {
         Some(status) => Ok((status.code().unwrap_or(1), errors)),
-        None => Err(format!("timed out after {} seconds", timeout.as_secs())),
+        None => Err(timed_out(timeout)),
+    }
+}
+
+/// How long a budget was, in a unit that still says something about it: ``300ms``, ``1.5s``, ``20s``.
+///
+/// `timeout.as_secs()` reported every sub-second budget as ``0 seconds`` — the tightest deadlines
+/// described as no deadline at all (#434, #442).
+///
+/// The ``timed out after `` opening does not change, and only the unit after it is this function's to
+/// choose. `upkeep::lockfiles` looks for exactly that text to tell a git call that ran out of time from
+/// one that failed; `leases::release_container` and [`cli_start_problem`] look for ``timed out``. All
+/// three read `util::run_timed`'s message rather than this one, which today reaches only the error line
+/// `channel_key` prints — so this is the wording staying in step with the shared one, not a contract
+/// this function is already load-bearing for.
+///
+/// This repeats `util::timed_out`, which is private to that module. The two should be one function;
+/// promoting it is a change to `util.rs`, which another line holds (#439).
+fn timed_out(timeout: Duration) -> String {
+    let ms = timeout.as_millis();
+    if ms < 1000 {
+        format!("timed out after {}ms", ms)
+    } else if ms % 1000 == 0 {
+        format!("timed out after {}s", ms / 1000)
+    } else {
+        format!("timed out after {}s", timeout.as_secs_f64())
     }
 }
 
@@ -6023,6 +6048,28 @@ mod tests {
                 "args: send_message --stdin\n".to_string()
             };
             assert!(sent.contains(&wanted), "{chat:?}: {sent}");
+        }
+    }
+    // --- what a cut-off child is told it was given (#442) ----------------------------------------
+
+    /// `run_with_stdin` formatted its budget with `timeout.as_secs()`, the expression #434 removed
+    /// from `util::run_timed`: every sub-second budget read as "0 seconds", so a caller given 300 ms
+    /// was told it was given none. The "timed out after " opening stays, so this wording keeps step
+    /// with `util::run_timed`, whose message `upkeep::lockfiles` reads to tell a git call that ran out
+    /// of time from one that failed.
+    #[test]
+    fn a_cut_off_child_is_told_how_long_its_budget_really_was() {
+        let sleeper = util::strings(&["sleep", "10"]);
+        let why = run_with_stdin(&sleeper, b"", Duration::from_millis(300)).unwrap_err();
+        assert_eq!(why, "timed out after 300ms");
+
+        let why = run_with_stdin(&sleeper, b"", Duration::from_millis(1500)).unwrap_err();
+        assert_eq!(why, "timed out after 1.5s");
+
+        for budget in [Duration::from_millis(1), Duration::from_millis(300), Duration::from_secs(1)] {
+            let why = run_with_stdin(&sleeper, b"", budget).unwrap_err();
+            assert!(why.starts_with("timed out after "), "{budget:?}: {why}");
+            assert!(!why.contains("after 0 "), "{budget:?} was reported as no budget at all: {why}");
         }
     }
 }

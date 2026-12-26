@@ -1178,6 +1178,11 @@ fn run_command(
     })
 }
 
+/// Not a caller of `util::run_timed`, and deliberately so (#442). The child's output goes to files,
+/// not pipes, so there is nothing here to drain and nothing a surviving grandchild can hold open —
+/// the bound this loop keeps needs no help from drain threads. The child is also its own process
+/// group, so the deadline takes the whole tree down rather than the one process `run_timed` kills.
+/// It reports whether the deadline was reached as a `bool`, leaving the wording to its caller.
 fn wait_with_timeout(
     mut child: std::process::Child,
     timeout: Duration,

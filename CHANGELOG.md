@@ -7,6 +7,20 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A command fed on its stdin says how long its budget really was when it was cut off (#442).**
+  `integrations::run_with_stdin` formatted its timeout with `timeout.as_secs()`, the expression #434 took out of
+  `util::run_timed` for the same reason: every sub-second budget read as "timed out after 0 seconds", describing the
+  tightest deadline there is as no deadline at all. It now says `300ms`, `1.5s`, `20s`, and keeps the `timed out after `
+  opening, which `upkeep::lockfiles` reads to tell a git call that ran out of time from one that failed. Its one caller
+  passes a whole 20 s, so the wrong wording was not reachable from outside the module — the copy of the defect was what
+  was live, not its effect. Counting every polling loop under `rust/src/` rather than the nine the issue listed found
+  **eleven**: `testbed::provider::exchange` is a tenth production loop, and a bounded wait in a `commands::gates` test a
+  non-instance, both below the top-level sweep. Two of the eleven are deliberate exceptions and now say so where they
+  live: `evidence::pump_loop` watches a descriptor with `poll(2)`, redacts into the log as it reads, and ends the whole
+  process group on the deadline; `rsi_compare::wait_with_timeout` sends output to files, so it has no pipe to drain and
+  nothing a surviving grandchild can hold open, and it too kills the group. The remaining copies are not carelessness:
+  `util::capture_raw` forces `stdin(Stdio::null())` and `run_timed` is private, so a caller that must write to a child's
+  stdin has no shared way to run it under a deadline, and six of the eleven need exactly that.
 - **A refusal over a quote from a run that did not pass now says the run is why (#435).** Only a run that passed is read
   for the words `--quote` names, and a run that did not pass is never one of those, so `harness dod attest` answered a
   quote taken from such a run's own sealed output with "is in none of what is cited" — it sent you looking for a

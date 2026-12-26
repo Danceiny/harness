@@ -7,7 +7,7 @@
 | 状态 | **已建成** |
 | 版本 | 0.3 |
 | 跟踪 | [#155](https://github.com/Danceiny/harness/issues/155)、[#156](https://github.com/Danceiny/harness/issues/156)、[#270](https://github.com/Danceiny/harness/issues/270) |
-| 核对基准 | `0c32b29`，2026-12-26 |
+| 核对基准 | `61ef2efb`，2026-12-26 |
 
 **任务需要别人做的事都有记录；还没问过任何人，就不能以“阻塞”为由放下任务。** 阻塞要指明承载它的那条已发请示，
 发一条不相干的请示不再能换来放行。请示过了期限要有一个动作——跟进、约新期限、答复或撤回——每个期限只提醒一次。
@@ -112,7 +112,7 @@
 
 ### 已经跑过什么
 
-2026-12-26 在 macOS 上，基于 `0c32b29`：`cargo test --lib` 全部 1708 个单元测试通过，包括新增的
+2026-12-26 在 macOS 上，基于 `61ef2efb`：`cargo test --lib` 全部 1759 个单元测试通过，包括新增的
 `a_block_names_its_ask_and_an_unrelated_sent_ask_does_not_release_it`、
 `an_overdue_ask_is_reminded_once_per_date_and_followup_or_reschedule_moves_it`、
 `a_blocked_task_is_released_only_by_the_ask_it_names`、

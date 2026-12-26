@@ -7,7 +7,7 @@
 | Status | **built** |
 | Release | 0.3 |
 | Tracked by | [#155](https://github.com/Danceiny/harness/issues/155), [#156](https://github.com/Danceiny/harness/issues/156), [#270](https://github.com/Danceiny/harness/issues/270) |
-| Read against | `0c32b29`, 2026-12-26 |
+| Read against | `61ef2efb`, 2026-12-26 |
 
 **What a task needs from other people is a record, and a task cannot be put down as blocked while nobody has been
 asked.** A block names the sent ask that carries it, so an unrelated sent ask no longer releases the stop. An ask
@@ -129,7 +129,7 @@ Both open items are outside [#270](https://github.com/Danceiny/harness/issues/27
 
 ### What was run
 
-On 2026-12-26, at `0c32b29` on macOS: `cargo test --lib` (all 1708 unit tests, among them the new
+On 2026-12-26, at `61ef2efb` on macOS: `cargo test --lib` (all 1759 unit tests, among them the new
 `a_block_names_its_ask_and_an_unrelated_sent_ask_does_not_release_it`,
 `an_overdue_ask_is_reminded_once_per_date_and_followup_or_reschedule_moves_it`,
 `a_blocked_task_is_released_only_by_the_ask_it_names`,

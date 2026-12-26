@@ -1,1 +1,0 @@
-{"id":"E-20261221-a19eb9","at":"2026-12-21T07:29:10Z","label":"sell-01 3-minute demo: rebuild old+candidate, 23 frozen assertions, diff vs 2b710a9","task":"","exit_code":0,"duration_s":25.5,"head":"5bb0cef6562c","command":"sh experiments/sell-01/demo.sh --keep"}

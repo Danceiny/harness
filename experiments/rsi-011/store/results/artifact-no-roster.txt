@@ -1,2 +1,0 @@
-harness: /tmp/rsi-004-store/artifact/cand/reverify/report.json: no engineer on this machine answers to "owl-vm", so the evidence behind this report cannot be read: reverification and adoption must run on one machine (`harness engineer list` shows who is here), or the verifier's store must be handed to `rsi adopt --store <dir>`
-exit=1

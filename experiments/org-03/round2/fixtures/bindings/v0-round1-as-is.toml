@@ -1,7 +1,0 @@
-
-# Org Pack candidate 2026.12.21 (round 1) binding, copied as-is.
-[[dod.item]]
-id = "release-second-review"
-text = "Every release note has a second-seat approval in reviews/<release>.md"
-run = "sh scripts/review-check.sh"
-when = ["releases/**", "reviews/**"]

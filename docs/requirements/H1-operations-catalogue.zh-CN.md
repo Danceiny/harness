@@ -19,7 +19,7 @@
 日志、监控、发布、回滚都从同一个命令进入，任何 Agent 都能列出来。每个条目写明会影响什么，审批以声明为准，不靠猜命令文本。
 
 不在范围内：取代组织自己的命令行；保管凭据（harness 只[按名字转交](../authorization.zh-CN.md#按名字使用凭据)，[#198](https://github.com/Danceiny/harness/issues/198)）；
-远程执行的闸门（[#197](https://github.com/Danceiny/harness/issues/197)）。
+[另一台机器上的改动](../authorization.zh-CN.md#在另一台机器上)。
 
 ## 设计
 

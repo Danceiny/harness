@@ -680,6 +680,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("goal", "why it matters, in a sentence"),
                 opt("due", "2h, 3d, 18:00, tomorrow, 2026-01-31T18:00 ...").with_value_name("WHEN"),
                 append("dod", "TEXT", "an acceptance item (repeatable)"),
+                opt("signer", "who signs the --dod acceptance items off, a person or a role; only they can attest them (#234)").with_value_name("WHO"),
                 append("expect", "OUTPUT", "required provider, provider=URL or file=/absolute/path (repeatable)"),
                 append(
                     "check",
@@ -985,6 +986,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 )
                 .with_long("why-human")
                 .with_value_name("WHY"),
+                opt(
+                    "ask",
+                    "the sent ask that carries this block to whoever can resolve it",
+                )
+                .with_value_name("ID"),
                 task_opt(),
             ],
             vec![],
@@ -1428,13 +1434,15 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "auth plan",
-            "Say what a red line affects and how it is undone; only then is the human asked.",
+            "Say what a red line, or a change on another machine, affects and how it is undone; only then is the human asked.",
             false,
             vec![
                 required("impact", "who and what changes, and how much"),
                 opt("rollback", "the steps that undo it"),
                 opt("no_rollback", "why it cannot be undone, when it cannot"),
                 opt("evidence", "a recorded check that supports this"),
+                opt("rehearsal", "the recorded run that rehearsed it on that machine; a change on another machine needs it"),
+                opt("no_rehearsal", "why it cannot be rehearsed, when it cannot"),
             ],
             vec![text("id", "")],
         );
@@ -1610,6 +1618,20 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![flag("log", "print the full output"), flag("json", "")],
             vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "evidence mirror",
+            "Copy a record (or queued records) off this machine, redacted; verify a local mirror copy.",
+            false,
+            vec![
+                opt("to", "where to mirror: a local directory (dir:/path or a path) or a shell command; default: [mirror] target")
+                    .with_value_name("TARGET"),
+                flag("flush", "retry every queued record"),
+                flag("verify", "check every record under a local mirror directory against its digests"),
+                flag("json", ""),
+            ],
+            vec![text_opt("id", "the evidence id to mirror; with none, only --flush and --verify act")],
         );
 
         entry(
@@ -2388,7 +2410,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "resource status", "Show host capacity, pressure, active command owners and waiters as JSON.", false, vec![], vec![]);
         entry(&mut all, "resource archive", "Preview this project's closed-day transcript migration. Use --apply to commit verified gzip copies.", false, vec![flag("apply", "commit verified replacements"), flag("restore", "reverse the migration")], vec![]);
         entry(&mut all, "resource prune", "Preview cold Go build entries and ignored TypeScript build metadata.", false, vec![flag("go", "inspect the effective Go build cache"), flag("ts", "inspect this Git checkout for TypeScript metadata"), flag("apply", "remove eligible cold entries while idle")],vec![]);
-        entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
+        entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("cold-deps","instead inspect idle debug dependency libraries older than 24 hours"),flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
         entry(&mut all, "lane", "Work on tasks in the background, each in a worktree of its own.", true, vec![], vec![]);
         entry(
@@ -2680,6 +2702,30 @@ fn specs() -> &'static Vec<CmdSpec> {
             "The ask is no longer needed: say why.",
             false,
             vec![required("why", "the route taken, in a sentence"), task_opt()],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "ask followup",
+            "Follow up on a sent ask: who was contacted and what they said; --by moves the date agreed.",
+            false,
+            vec![
+                opt("note", "who you contacted and what they said").with_value_name("TEXT"),
+                opt("by", "the new date agreed, e.g. 2d, tomorrow").with_value_name("WHEN"),
+                task_opt(),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "ask reschedule",
+            "Agree a new date for a sent ask; the old date stops reminding.",
+            false,
+            vec![
+                required("by", "the new date, e.g. 2d, tomorrow, an ISO time").with_value_name("WHEN"),
+                opt("note", "how the new date was agreed").with_value_name("TEXT"),
+                task_opt(),
+            ],
             vec![text("id", "")],
         );
 
@@ -3625,7 +3671,7 @@ Work
   summary      team progress summaries: export · merge
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
-  ask          what the task needs from someone else: add · send · answer · list · board
+  ask          what the task needs from someone else: add · send · followup · reschedule · answer · list · board
   judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
   bet          what was chosen and expected, and what came of it: add · settle · list
   intake       draft a task from goal · done · evidence

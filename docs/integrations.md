@@ -215,23 +215,33 @@ instructions can. Drive from outside when enforcement is required — see below.
 dsh is an agent runtime. `harness integrate dsh` writes the project `AGENTS.md` block. dsh also reads
 the shared skills root `~/.agents/skills`, which `harness integrate agents` fills.
 
-On 2026-12-20 this machine ran dsh `0.3.0-rc.4`:
+harness does not install its hooks there, and a model that ignores the text can. The hooks do work in dsh when you mount them
+yourself with its Claude hook bridge, `@deepseek-ai/dsh-hooks-claude-code`, at **the same version as dsh**:
 
-- Headless entry exists: `dsh --profile headless --json` starts a session and writes newline-delimited
-  events. A model listing reached the provider. The turn itself stopped on `QUOTA` (insufficient
-  balance), so no live tool call ran.
-- Skill roots named by `@deepseek-ai/dsh-skill-filesystem` include `~/.agents/skills`. The harness
-  skill was already there. `~/.dsh/skills` was absent.
-- The official Claude hook bridge `@deepseek-ai/dsh-hooks-claude-code` is published. `dsh plugin add`
-  failed here because the profile plugin manager could not run pnpm. Mounting the bridge by hand in
-  an isolated `DSH_HOME` reached `--dump-config`, then failed to boot: `latest` `0.0.1-rc.5` was
-  refused as incompatible with dsh `0.3.0-rc.4`; `0.3.0-rc.4` of the bridge failed to import against
-  the installed runtime (`HOOK_BLOCKED`, then `extractTextContent`).
-- The bridge README maps Claude `PreToolUse` deny and `Stop` block onto dsh interception points, and
-  says plain stdout context on `SessionStart` is not consumed. harness writes the brief as plain
-  stdout. That mismatch is unverified in a live session.
+```yaml
+# overlay.yml, for `dsh --profile headless --patch overlay.yml`
+- insert:
+    - id: harness-hooks
+      name: '@deepseek-ai/dsh-hooks-claude-code'
+      config:
+        configPath: /path/to/hooks.json     # the hooks `harness integrate claude` writes, with `.*` as matcher
+```
 
-Level stays `contract`. A live dsh session has not hit harness auth or stop gates. Pair with
+dsh calls its shell `bash`, which the matcher for Claude Code (`Bash|Write|…`) does not name.
+
+On 2026-12-26, on Linux with dsh and bridge `0.3.0-rc.5`, a headless session met both gates
+([dsh-session.sh](../tests/dsh-session.sh) repeats it):
+
+- A force push and a restart over `ssh` were refused with their requests; an ordinary command ran. The stop was refused while
+  the task was open, four attempts in all, and then let go.
+- The model was a stand-in on the same machine that plays a fixed script. How a real model takes a refusal was not seen.
+- dsh sends the refusal of a stop back as a prompt. harness took it for a new message and started its count again, so the stop
+  was refused without end. That is fixed.
+- The bridge does not pass on plain text from `SessionStart` and `UserPromptSubmit`, so the brief and the clock do not arrive.
+  `PostToolUseFailure`, `PreCompact` and `SessionEnd` do not exist there.
+
+The level stays `contract`: nothing is wired by `harness integrate`, and no session with a real model was run. The version of
+2026-12-20, `0.3.0-rc.4`, did not start with either bridge; look again when dsh and its bridge change version. Pair with
 `harness drive` once `[runners.dsh]` is set, for example
 `command = ["dsh", "--profile", "headless", "{prompt}"]`.
 

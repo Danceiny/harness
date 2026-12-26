@@ -21,8 +21,8 @@ it touches, so the approval comes from the declaration and not from a guess at t
 
 Out of scope: replacing the organization's own command line, holding its credentials
 (harness only [hands them over by name](../authorization.md#credentials-by-name),
-[#198](https://github.com/Danceiny/harness/issues/198)), and gates on remote execution
-([#197](https://github.com/Danceiny/harness/issues/197)).
+[#198](https://github.com/Danceiny/harness/issues/198)), and
+[changes on another machine](../authorization.md#on-another-machine).
 
 ## Design
 

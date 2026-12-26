@@ -6,8 +6,10 @@ ask
 ask add	--by --default --for --task --who --why -t
 ask answer	--from --task -t
 ask board	
+ask followup	--by --note --task -t
 ask list	--json --task -t
 ask reply	
+ask reschedule	--by --note --task -t
 ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
@@ -23,7 +25,7 @@ auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
 auth list	--all --everywhere --json -a
 auth packs	
-auth plan	--evidence --impact --no-rollback --rollback
+auth plan	--evidence --impact --no-rehearsal --no-rollback --rehearsal --rollback
 auth policy	--edit
 auth request	--command --scope --task --wait --what -t
 auth revoke	
@@ -81,6 +83,7 @@ engineer remove	--yes
 estimate	--days
 evidence	
 evidence list	--json --limit --task -t
+evidence mirror	--flush --json --to --verify
 evidence show	--json --log
 evolve	
 evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
@@ -175,7 +178,7 @@ resource archive	--apply --restore
 resource costs	--json
 resource disk	--apply --path
 resource prune	--apply --go --ts
-resource reclaim	--apply --path
+resource reclaim	--apply --cold-deps --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene --task -a -t
@@ -210,7 +213,7 @@ summary merge	--dry-run --json --out --stale-after
 sync	--no-push --task -t
 takeover	--days
 task	
-task block	--need --reason --recommend --task --tried --why-human -t
+task block	--ask --need --reason --recommend --task --tried --why-human -t
 task cancel	--from --why
 task card	--task -t
 task debt	--check --cost --in --owner --task --when -t
@@ -227,7 +230,7 @@ task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
 task list	--all --json -a
 task needs	--drop --task -t
-task new	--check --dod --due --expect --for --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --urgent --why-important --why-urgent
+task new	--check --dod --due --expect --for --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --signer --urgent --why-important --why-urgent
 task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t

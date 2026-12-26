@@ -245,7 +245,7 @@ with the fact, the gate, the paths tried, the compensating control, an expiry an
 above the ladder's lowest class cannot be blocked with `harness task block` without `--tried "<path already
 tried inside your authority>"` (repeatable) and `--why-human "<why none of them can resolve it — what only
 the human can give>"`: the command refuses the block naming the missing flag, and the stop gate refuses to
-let the agent stop on such a block until both are recorded and somebody has been asked. The exception itself
+let the agent stop on such a block until both are recorded and the block names a sent ask (`--ask <id>`). The exception itself
 is a time-bounded waiver: `harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]`
 records the expiry (the same durations, clock times and ISO dates `--due` takes; a past one is refused), the
 compensating control and the ladder class (`--because` must be a class on the ladder). A waiver with
@@ -273,10 +273,22 @@ raised to that layer or an ask carries it to that layer's owner
 (→ [org layers](org-layers.md#layer-ladder-org-seating)).
 
 **States**: `queued` → `active` ⇄ `paused` → `done`, with `blocked` (only a human can unblock it — and it
-says exactly what is needed, and above the ladder's lowest class also what was already tried and why only a
-human can move it: `harness task block --tried … --why-human …`), `stalled` (the agent stopped making
-progress; a human was notified) and `cancelled`. One task is in hand per checkout, and a new task created
-while another is in hand in that checkout waits in the queue.
+says exactly what is needed and which sent ask carries it: `harness task block --ask <id>`, and above the
+ladder's lowest class also what was already tried and why only a human can move it: `--tried … --why-human …`),
+`stalled` (the agent stopped making progress; a human was notified) and `cancelled`. One task is in hand per
+checkout, and a new task created while another is in hand in that checkout waits in the queue.
+
+**What the task needs from someone else.** An ask is a record beside the task (`asks.json`): what must be
+done, who does it, what it is for, why it cannot be done here and by when; it is a draft until sent, then
+asked, then answered or withdrawn. `harness ask add` writes it, `harness ask send <id>` sends one and
+`harness ask send` with no id sends every draft of the task; `harness ask answer` and `harness ask withdraw`
+take it off the board. A block names the ask that carries it (`harness task block --ask <id>`); the ask must
+be sent, and the stop gate refuses a block that names no sent ask — a sent ask about something else does not
+release the stop. An ask past its `by` date asks for one act: follow up (`harness ask followup <id> --note
+"…"`, optionally with a new date `--by`), agree a new date (`harness ask reschedule <id> --by <when>`),
+answer or withdraw. The next check (the stop gate or the brief) names the date and the acts once; that date
+is recorded on the ask (`reminded_by`, `reminded_at`) and never reminds again. A new date is silent until it
+passes; an answered or withdrawn ask never reminds. A task with no ask and no block is untouched.
 
 **One task in hand per checkout.** Sibling git worktrees of one repository are separate checkouts: each has
 its own focus (`tasks/focus-<checkout>` in the engineer home, a short digest of the checkout's git
@@ -372,6 +384,18 @@ An item is decided in one of three ways:
   With `--until <when>` it is time-bounded and re-opens the item once the moment passes; `--compensate
   "<control>"` and `--because <class>` record the compensating control and the ladder class it is under.
 
+**An item can name who signs it off (#234).** `harness dod add "<item>" --signer "<person or role>"`, or
+`harness task new … --dod "<item>" --signer "<who>"` for the task's own items; a project `[[dod.item]]` takes
+`signer = "<who>"` (with or without `run`). Such an item is that signer's to close: in an agent session
+`harness dod attest`, `harness dod waive` and `harness dod rm` on it are refused, naming whom to ask, so
+`harness done` cannot close the task without them. They sign in their own terminal or through a registered
+channel (`harness dod attest` in the item's place; for a project item its id). The sign-off records who was
+taken for them (`by` — the engineer's name on `tty`, a registered channel's identity from
+`[auth] channel_identity`, else `unverified`), the channel, the time, the content version seen (a digest of
+the item text and a reviewed file's snapshot digest) and the commit. A change to that content or a commit
+after the sign-off falls it and re-opens the item. What this does and does not prove under one system user
+is in [Authorization](authorization.md#what-it-does-not-catch).
+
 **The work is not verified by checks it loosened.** The contract remembers the gate's command line; what that
 command runs is files, and so are the tests. The task is compared with the commit it began at, uncommitted
 work included, and `checks` appears when the make target, package script or script behind the gate runs
@@ -422,9 +446,9 @@ still holds, then hands the task to the human.
 
 **"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
 ("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
-the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"`,
-with `harness ask add` first when somebody else must act), a task of its own (`harness task new`), or the
-completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"
+--ask <id>`, with `harness ask add` and `harness ask send` first when somebody else must act), a task of its
+own (`harness task new`), or the completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
@@ -457,9 +481,17 @@ the file and exits 2, `harness dod check` and `harness done` run the check again
 message that cites the run is refused. A record made before harness kept digests is shown as not verified; it
 is not taken for a changed one. A record that arrived in a bundle exported without logs is shown as omitted
 (`omitted`): its command, exit code, commit and log digest are here, its raw output is not, and it is not
-treated as verified. An artifact that could not be kept is listed with the reason. To show later that
-nothing was rewritten, quote the `seal:` line of `harness evidence show` somewhere this machine cannot edit
-(→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
+treated as verified. An artifact that could not be kept — missing, failed to copy, or over the 64 MB file /
+256 MB run limit — is listed with the reason. A record whose `meta.json` cannot be read, or whose sealed
+directory is gone, is altered, not unknown. To show later that nothing was rewritten, quote the `seal:` line of
+`harness evidence show` somewhere this machine cannot edit (→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
+
+**A copy off the machine, redacted.** With `[mirror] target` in `engineer.toml`, each finished record is copied
+out: a local directory (`dir:/path`) or a shell command that gets the payload on stdin. Every file is redacted
+first (private keys, common API tokens, mainland China phone and resident-ID numbers) and a `MIRROR.json` binds
+the sent files to their SHA-256 and records the original seal and what was redacted. A failed send never fails the
+local record; it waits in the queue for `harness evidence mirror --flush`. `harness evidence mirror --verify`
+checks a restored local copy against its manifest. Redaction covers those shapes only, not arbitrary personal data.
 
 ## The clock
 

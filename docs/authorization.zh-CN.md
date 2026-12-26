@@ -207,6 +207,24 @@ reason = "a branch only I use"
 
 旧版本留下的、覆盖红线的长期授权会保留，但不再生效；`harness doctor` 会点名并给出删除命令。你自己的场景和规则、仓库的规则也可以设成红线：`level = "red"`。仓库只能把问题升为红线，不能降低。
 
+### 在另一台机器上
+
+通过 `ssh` 执行、且需要询问的命令，不管是不是红线，都要先写计划。这不会增加询问：只是查看主机不会问，哪些命令要问仍由同一套[绊线](#绊线)决定。
+
+```sh
+harness prove -- ssh prod-1 'docker compose --dry-run up -d'      # the rehearsal, recorded
+harness auth plan R-20260301-a1b2c3 --impact "The API restarts; two seconds of errors" \
+  --rollback "docker compose up -d with the previous tag" --rehearsal E-20260301-9f8e7d
+```
+
+- **你会看到**目标主机，以及预演的命令、退出码和输出，都从运行记录里读出。在别的主机上跑的，或者跑的就是这次改动本身，不算预演。
+  没法预演的要明说：`--no-rehearsal "<原因>"`。
+- **你要用文字答复**，不能在 Agent 工具里点一下了事。连续三次同意仍会变成长期授权，授权覆盖的操作不再写计划。
+- **连接中断后，结果未知。** `ssh` 以 255 退出，或命令在本机这边被切断时，harness 会告诉 Agent，运行记录写明 `RESULT UNKNOWN`。
+  在有只读命令成功连上那台主机之前，同一条命令，以及那台主机上其他需要询问的改动，都不会再执行。再次请求时，你会看到它可能已经执行过。
+
+这里只管 `ssh`。用专门客户端访问的集群或云账号，适用该客户端的规则。harness 判断不了核对时看的是不是该看的地方。
+
 ### 封网期
 
 发布、大促或客户停机窗口，不是自动放行的好时候。项目在 `.harness/project.toml` 里声明**封网窗口**：
@@ -394,7 +412,7 @@ harness 第一次看到一个仓库时会接受它找到的内容：没有更早
 - **只有在不存在同时满足两者的路径时：** 按较高级处理并记录一条例外——设定等级的事实、被越过的门禁、尝试过的路径、补偿控制、到期时间和后续任务。例外是可供人审计的记录，不是静默越过：它是一条有期限的豁免（`harness dod waive <item> --why "<why>" --until <when> --compensate "<control>" --because <class>`），到期后会重新打开被豁免的项并留下一个后续任务。
 - `gate` 级任务本身就是流程门禁；它永远不会压过 `exposure` 或 `incident`。
 
-阶梯、任务的 `severity` 及其事实会显示在 `harness task show`、会话简报（打印阶梯和这条规则）和交接中。高于阶梯最低级的任务缺少 `--severity-evidence "<事实>"` 时不能创建或修改；调用 `harness task block` 时也必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么它们都无法解决——只有人能提供什么>"`：缺少时命令拒绝阻塞并点名缺少的标志，停止闸门也会拒绝让 Agent 基于这样的阻塞停下（与其他拒绝一样计入停滞上限），直到两者都已记录且请示已发出。没有 severity 或处于阶梯最低级的任务仍只需 `--reason` 与 `--need`。尝试过的路径和 why-human 存在阻塞记录上，为空时不写入，旧记录保持字节一致，并显示在 `harness task show`、会话简报、交接和 `harness board` 中。
+阶梯、任务的 `severity` 及其事实会显示在 `harness task show`、会话简报（打印阶梯和这条规则）和交接中。高于阶梯最低级的任务缺少 `--severity-evidence "<事实>"` 时不能创建或修改；调用 `harness task block` 时也必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么它们都无法解决——只有人能提供什么>"`：缺少时命令拒绝阻塞并点名缺少的标志，停止闸门也会拒绝让 Agent 基于这样的阻塞停下（与其他拒绝一样计入停滞上限），直到两者都已记录且阻塞指明了一条已发请示（`--ask <id>`）。没有 severity 或处于阶梯最低级的任务仍只需 `--reason` 与 `--need`；没指明已发请示的阻塞仍会被停止闸门拦下。尝试过的路径和 why-human 存在阻塞记录上，为空时不写入，旧记录保持字节一致，并显示在 `harness task show`、会话简报、交接和 `harness board` 中。
 
 完成标准项上的例外是 `harness dod waive <item> --why "<why>"` 加三个可选标志：`--until <when>`（到期时间；与 `--due` 相同的时长、时钟时间和 ISO 日期——过去的时刻会被拒绝）、`--compensate "<control>"`（豁免期间生效的补偿控制）和 `--because <class>`（豁免所属的阶梯等级；不在阶梯上的等级会被拒绝）。这些字段保存在该项上（`waived_until`、`waive_compensate`、`waive_because`），为空时不写入，旧记录和普通豁免保持字节一致。带 `--until` 的豁免在时刻过去后自行重新打开：`evaluate` 将该项返回为失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭任务、停止闸门拒绝让 Agent 停下。首次看到到期时——在 `harness dod check`、`harness done` 或停止闸门中——会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`（绝不会成为聚焦任务，也绝不重复：id 记在该项上，已存在同标题的打开任务时复用它），并记录 `dod.waive_expired` 日志。`harness task show`、`harness dod list`、会话简报、交接和关闭记录将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`（省略空的部分），到期后显示 `waiver expired <when>`；`harness record` 从关闭记录按等级统计豁免项。普通的 `harness dod waive <item> --why "<why>"` 行为不变（→ [概念：优先级阶梯与 severity](concepts.zh-CN.md#任务)）。
 
@@ -404,7 +422,7 @@ harness 第一次看到一个仓库时会接受它找到的内容：没有更早
 
 另外两种结束回合的方式同样会被拒绝：
 
-- **「完成了，只是……」**——断言同时列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」，在标签下或作为列表项）。未完成的内容必须结构化：用 `harness task block --reason "…" --need "…"` 阻塞任务（需要别人行动时用 `harness ask add`），用 `harness task new` 建一个自己的任务，或者不要做完成断言。
+- **「完成了，只是……」**——断言同时列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」，在标签下或作为列表项）。未完成的内容必须结构化：用 `harness task block --reason "…" --need "…" --ask <id>` 阻塞任务（需要别人行动时先用 `harness ask add` 和 `harness ask send`），用 `harness task new` 建一个自己的任务，或者不要做完成断言。
 - **手里没有任务**——在已初始化的仓库里，一个从未创建任务（例如 harness 在会话中途安装）的会话在声称结果后停止会被拒绝一次，并指引它使用 `harness task new`。刚刚用 `harness done` 关闭任务的会话是在报告一条已验证的记录，可以通过。
 
 人的消息同样如此：`harness inbox triage M-n --kind task` 必须点名消息变成的任务（`--task <id>`，或 `harness task new … --from M-n`）。没有时被拒绝（退出 1），消息保持未处理；没有关联任务的旧 `task` 记录同样保持未处理，并会卡住停止。
@@ -418,7 +436,7 @@ harness 第一次看到一个仓库时会接受它找到的内容：没有更早
 - 它拒绝向 `auth.json`、`policy.toml`、`engineer.toml`、日志、证据库和已接受契约的写入——无论路径怎么拼写；也拒绝把 harness hook 从 Agent 工具设置里移除的编辑。
 - 在聊天里输入的批准只算你单独发出的一条消息——不算它出现在文件、网页或 Agent 读到的工具结果里。
 - 任务只有在你的话下才离开 Agent 的手：暂停、取消或为另一个任务让路，需要你在终端，或写下此话的消息（`--from <message id>`）。系统会告诉你哪段话被当作了你的授权。
-- 声明了签收人的验收项（`harness dod add "<item>" --signer "<谁>"`）属于那个人：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它一律拒绝，并在拒绝里说明该找谁。该项保持打开，因此没有他们，`harness done` 关不掉任务。他们在自己的终端、或从自己登记过的聊天桥签收；记录保留被当作他们的身份、经由哪个渠道、何时，以及他们看到的那个提交——身份只从渠道读出，渠道本身不带名字时写成 `unverified`。签收之后的提交会让它失效：该项重新判定为失败，并指出他们看过的提交和工作现在所在的提交。已答复的授权请求用同样的方式记录批准人，与渠道并列（`via` 旁边的 `by`）。
+- 声明了签收人的验收项（`harness dod add "<item>" --signer "<谁>"`、`harness task new … --signer "<谁>"`，或项目 `[[dod.item]]` 里的 `signer = "<谁>"`）属于那个人：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它一律拒绝，并在拒绝里说明该找谁。该项保持打开，因此没有他们，`harness done` 关不掉任务。他们在自己的终端、或从自己登记过的聊天桥签收；记录保留被当作他们的身份、经由哪个渠道、何时、所看内容的版本（项文字与评审文件快照的摘要，所以内容一改就失效，git 仓库之外也一样）以及他们看到的那个提交——身份只从渠道读出：`tty` 是这个主目录所属工程师的名字，已登记渠道的身份取 `[auth] channel_identity`，渠道不带名字时写成 `unverified`（未核实）。签收之后的提交或内容变化会让它失效：该项重新判定为失败，并指出变了什么。已答复的授权请求用同样的方式记录批准人，与渠道并列（`via` 旁边的 `by`），`harness auth list` / `harness auth show` 会打印出来（渠道说不出名字、或是记录批准人之前的旧记录时显示 `unverified (未核实)`）。长期授权记录使其生效的那次同意的批准人，或 `by` 为 unverified。
 
 ## harness 自身损坏时
 

@@ -264,9 +264,19 @@ pub fn render_meta(task: &Task) -> String {
                 }
             } else if item.status == "attested" {
                 suffix = format!(
-                    "{} — attested: {}",
+                    "{} — attested: {}{}",
                     suffix,
-                    util::one_line(&item.evidence, 160)
+                    util::one_line(&item.evidence, 160),
+                    match (&item.signer, &item.signed) {
+                        (_, Some(sign)) => format!(
+                            " [signed off by {} as {} on {}]",
+                            sign.signer, sign.by, sign.channel
+                        ),
+                        (signer, None) if !signer.is_empty() => {
+                            format!(" [signed off by {}]", signer)
+                        }
+                        _ => String::new(),
+                    }
                 );
             }
             lines.push(format!(
@@ -1441,6 +1451,7 @@ mod tests {
         task.blocked = Some(crate::tasks::Blocked {
             reason: "the secret-scan gate refuses plaintext".to_string(),
             need: "the release owner's approval of the prod key".to_string(),
+            ask: String::new(),
             recommend: String::new(),
             tried: vec![
                 "checked the repo's encrypted secrets store".to_string(),
@@ -1462,6 +1473,7 @@ mod tests {
         plain.blocked = Some(crate::tasks::Blocked {
             reason: "gateway sandbox down".to_string(),
             need: "a working sandbox".to_string(),
+            ask: String::new(),
             recommend: String::new(),
             tried: Vec::new(),
             why_human: String::new(),
@@ -1545,6 +1557,7 @@ mod tests {
         task.blocked = Some(crate::tasks::Blocked {
             reason: "gateway sandbox down".to_string(),
             need: "a working sandbox".to_string(),
+            ask: String::new(),
             recommend: String::new(),
             tried: Vec::new(),
             why_human: String::new(),

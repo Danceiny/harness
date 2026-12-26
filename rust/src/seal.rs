@@ -69,6 +69,14 @@ impl Standing {
             Standing::Altered(_) => "altered",
         }
     }
+
+    /// The seal of the record's line, when it is still whole.
+    pub fn seal(&self) -> Option<String> {
+        match self {
+            Standing::Verified(seal) => Some(seal.clone()),
+            _ => None,
+        }
+    }
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -196,6 +204,16 @@ pub fn standing(meta: &Evidence) -> Standing {
     let Some(directory) = meta.path.as_deref().map(Path::new) else {
         return Standing::Unverified;
     };
+    standing_in(directory, meta.sealed, meta.log_omitted.is_some())
+}
+
+/// Whether the record in `directory` is still what was recorded, when its `meta.json` cannot be
+/// read: the chain names the record by its directory, so the files are compared anyway.
+pub fn standing_at(directory: &Path) -> Standing {
+    standing_in(directory, true, false)
+}
+
+fn standing_in(directory: &Path, sealed: bool, omitted: bool) -> Standing {
     // `<store>/<day>/<id>`: the directory's name is the id, whatever a changed `meta.json` says.
     let (Some(id), Some(store)) = (directory.file_name(), directory.ancestors().nth(2)) else {
         return Standing::Unverified;
@@ -203,7 +221,7 @@ pub fn standing(meta: &Evidence) -> Standing {
     let id = id.to_string_lossy();
     let rows = chain(store);
     let Some(at) = rows.iter().rposition(|row| row.id == id) else {
-        return if meta.sealed {
+        return if sealed {
             Standing::Altered(vec![format!("its line in {FILE} is gone")])
         } else {
             Standing::Unverified
@@ -240,7 +258,7 @@ pub fn standing(meta: &Evidence) -> Standing {
         wrong.push(format!("{FILE} was rewritten somewhere before {}", pair[1].id));
     }
     if wrong.is_empty() {
-        if meta.log_omitted.is_some() && !directory.join("output.log").exists() {
+        if omitted && !directory.join("output.log").exists() {
             Standing::Omitted
         } else {
             Standing::Verified(row.seal.clone())
@@ -248,6 +266,22 @@ pub fn standing(meta: &Evidence) -> Standing {
     } else {
         Standing::Altered(wrong)
     }
+}
+
+/// Why a record that cannot be loaded is still not what was written when it ran: `Some` when the
+/// store's chain holds digests for `id` (the record was sealed), `None` when it never was or
+/// retention removed it.
+pub fn sealed_record(store: &Path, id: &str) -> Option<String> {
+    let rows = chain(store);
+    let row = rows.iter().rev().find(|row| row.id == id)?;
+    let files = row.files.as_ref()?;
+    if files.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "its line in {FILE} holds digests for {} file(s), and the record is gone or unreadable",
+        files.len()
+    ))
 }
 
 /// Whether the record arrived without its raw output: a bundle exported without logs. Neither
@@ -491,5 +525,34 @@ mod tests {
             ]
         );
         assert_eq!(fs::read_to_string(at(&meta, "artifacts/kept.txt")).unwrap(), "first");
+    }
+
+    #[test]
+    fn an_unreadable_or_removed_record_is_altered_and_a_legacy_one_is_not() {
+        let (_home, project) = world("seal-unreadable-");
+        let meta = run(&project, "echo kept", &[]);
+        let directory = Path::new(meta.path.as_deref().unwrap()).to_path_buf();
+        let altered = evidence::altered_here(&project, &meta.id);
+        assert_eq!(altered, None, "intact");
+
+        // meta.json is no longer JSON: the chain still knows the record by its directory.
+        fs::write(at(&meta, "meta.json"), "{broken").unwrap();
+        let why = evidence::altered_here(&project, &meta.id).unwrap();
+        assert!(why.contains("meta.json cannot be read"), "{why}");
+        assert!(why.contains("meta.json was changed"), "{why}");
+        assert!(matches!(standing_at(&directory), Standing::Altered(_)));
+        assert!(evidence::load_intact(&project, &meta.id).is_err());
+
+        // The directory is gone, but the chain still holds digests for it.
+        fs::remove_dir_all(&directory).unwrap();
+        let why = evidence::altered_here(&project, &meta.id).unwrap();
+        assert!(why.contains("seals.jsonl holds digests"), "{why}");
+
+        // A record from before digests, with no chain line, is unknown rather than altered.
+        let old = run(&project, "echo old", &[]);
+        let old_dir = Path::new(old.path.as_deref().unwrap()).to_path_buf();
+        rewrite(&project, |rows| rows.retain(|row| row.id != old.id));
+        fs::remove_dir_all(&old_dir).unwrap();
+        assert_eq!(evidence::altered_here(&project, &old.id), None);
     }
 }

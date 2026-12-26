@@ -30,6 +30,22 @@ All notable changes to this project are recorded here. The format follows
   for the same reason and a check written across them would have passed on a broken write path forever
   (→ [concepts](docs/concepts.md#memory-and-lessons)).
 
+- **A sign-off binds the content it saw, project items can name a signer, and approvals say who approved (Refs #234).**
+  Follow-up to the signer item in #381. A sign-off now keeps the content version it was made on — a digest of the
+  item text, the signer it names and a reviewed file's snapshot digest — as well as the commit, so editing the item
+  or the reviewed file invalidates the sign-off and re-opens the item even outside a git repository (the commit
+  alone said nothing there). `harness task new … --dod "<item>" --signer "<who>"` records the signer on the task's
+  acceptance items at creation; a project `[[dod.item]]` takes `signer = "<who>"` (with or without `run`: alone it
+  is closed by the sign-off only, and its sign-off lives on the task; `harness dod attest <item id> --evidence "…"`
+  in a human's own terminal or registered channel signs it, an agent session is refused). `harness dod list`,
+  `harness task show`, the handoff, `harness dod check --json` and `harness board --json` show the signer and the
+  sign-off.
+  `harness auth list --all` and `harness auth show` print who answered (`answered by <name>` or
+  `unverified (未核实)`), standing grants record the approver of the yes that made them (or `by` unverified), and
+  `[auth] channel_identity = { name = "Li Si" }` gives a registered chat bridge an identity to record; an unnamed
+  channel, and an old record without a `by`, read as unverified and are never guessed. Project items are held to
+  their `signer` as to their command: changing it is a weakening that waits for the human. Items without a signer
+  and old records behave as before.
 - **`harness checkpoint --next "<line>"` writes the next step, not just the log line (#267).** Until now nothing wrote
   under "## Next steps": `harness checkpoint -m` appended to the log, and the one line a successor reads first — what
   do I do now? — could only be put there by hand-editing `HANDOFF.md`. `--next` writes it, **first** under that
@@ -209,6 +225,66 @@ All notable changes to this project are recorded here. The format follows
   same a year later. The Score gains `wall.budget_mode`, `wall.overdue` and `wall.clock_basis`, and
   `harness economics diff` leaves `clock_ok` out of the comparison — saying so on its own line — when a baseline
   was saved under the old rule, rather than reading a change of rule as a trend in the task (Closes #271).
+- **A block names its ask, and an overdue ask asks for one act (#270).** `harness task block --ask <id>` links the
+  block to the sent ask that carries it; the stop gate refuses a block that names no sent ask, so an unrelated sent
+  ask no longer releases the stop (a draft, unknown, answered or withdrawn ask is refused by `task block`). An ask
+  past its `by` date asks for one act — `harness ask followup <id> --note "…"` (optionally `--by`), `harness ask
+  reschedule <id> --by <when>`, `harness ask answer` or `harness ask withdraw` — named once by the next check (the
+  stop gate or the brief) and recorded on the ask (`reminded_by`, `reminded_at`) so that date never reminds again.
+  A new date is silent until it passes. A task with no ask and no block is untouched.
+- **`harness ask send` with no id sends every draft of the task (#270).** It used to answer "no ask in this task"
+  while its help promised to send every draft; with an id it is unchanged.
+- **`harness ask followup` and `harness ask reschedule`.** Follow up on a sent ask (who was contacted and what they
+  said, and a new date with `--by`), or agree a new date on its own; the old date stops reminding and the new one
+  reminds once when it passes.
+- **A dependency line of a core path cannot close a task without your yes (#266).** With `[core]` declared, a line
+  added or removed by a shell or an edit tool holds every stop and `harness done` through a new `core-deps`
+  Definition-of-Done item, until an approval, a standing grant or your triaged message covers it. A grant names the
+  file and the line (`core-path:<file>#<digest>`), so three yeses to three lines no longer add up to a grant for the
+  project. A project-wide grant made by counting before this change is kept on record and not honoured; `harness
+  doctor` names it. `harness auth grant owner-decision --scope core-path` (or `--scope core-path:<file>`) still
+  writes a wide grant by hand. `harness auth approve`, the chat confirmation, `harness auth list` and `harness auth
+  grants` now say what is covered — the line, the recipient, or the shared-change target — instead of "exactly
+  this". A repository without `[core]` is asked nothing and sees no new item
+  (→ [configuration](docs/configuration.md)).
+- **Experiments: export and import a versioned organization acceptance pack (Refs #159).** `experiments/org-x1/` packages approved reusable acceptance assets (acceptance contract, rule, check and regression cases) into a versioned Org Pack bundle that records its id, version, source org, conditions, maintainer and revocation method, with a sha256 digest over the manifest and every item. Raw logs, customer data, credentials, grants/authorizations and old pass verdicts are excluded by default, each listed with a class and a reason; an unapproved asset or one changed after approval never travels, and sensitive content in the payload refuses the export without echoing the value. Import into an empty workspace replays the regression cases through the real binary (`harness prove`); tampered bundles and version conflicts (same version with another digest, a downgrade) are refused without touching the installed tree, a second import is a no-op with the same state digest, and a newer version upgrades in place. An offline experiment only: no product Rust behaviour changed (→ [ORG-X1](experiments/org-x1/README.md)).
+- **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
+- **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex
+  CLI against a scripted model, without an account, and CI repeats it. **If you use Codex:** nothing is enforced until you
+  trust the hooks with `/hooks`; `harness doctor` now warns when you have not (→ [integrations](docs/integrations.md)).
+- **What the work used, by task and by tier (Refs #193).** `harness economics usage` gives tokens, cost, time and redone
+  runs, main sessions and subagents included, for Claude Code and Codex. What a tool did not report is unknown, and the
+  share of flash is given only when 90% is known. `harness retro` has it in one line and names a task whose edits all stayed
+  on the flagship. The time of `harness drive` passes now counts in its total. Nothing is routed automatically
+  (→ [token efficiency](docs/requirements/A3-token-efficiency.md)).
+
+- **The time mode sets limits, not advice (#195).** One table holds background lanes, the wait for a human and the time for
+  further checks; `[time.<mode>]` changes it for a project. A wait that runs out is told once, and `harness auth wait` returns to an
+  agent then: undoable route or blocked task, never a yes. A `[[dod.item]]` with `further = true` may be left out for time and is
+  listed as `NOT RUN`; everything else runs, even overdue. The human hears when the checks owed need more time than is left
+  (→ [the clock](docs/concepts.md#the-clock)).
+
+### Fixed
+
+- **Blocking without `--ask` no longer passes the stop gate.** A block recorded with `--reason` and `--need` alone is
+  still accepted by `harness task block`, but the stop gate refuses it until it names a sent ask (`--ask <id>`).
+  **If you relied on it:** send the ask (`harness ask add` … `harness ask send`), then record the block again with
+  `--ask <id>`; the old `task block --reason --need` still works for the record, only the stop is held.
+- **Codex now gets the session brief.** Codex takes hook output that begins with `[` for JSON and drops it without a word,
+  and every brief and message line of harness begins with `[harness]`. It never reached the model (#196).
+- **A change on another machine is rehearsed, and a broken connection is no result (#197).** A question about a command over `ssh`
+  now names the host, shows a recorded rehearsal (or says why there is none) and the way back, before the human is asked.
+  Looking asks nothing. When the connection breaks, the result is unknown, and the change does not run again until the host was
+  looked at (→ [on another machine](docs/authorization.md#on-another-machine)).
+- **The stop gate no longer refuses for ever in dsh (#197).** dsh sends a refusal back as a prompt, which started the count
+  again. Both gates fired in a dsh `0.3.0-rc.5` session with a scripted model; the level stays `contract`
+  (→ [dsh](docs/integrations.md#dsh--contract)).
+
+- **Change freezes suspend standing grants with a reason and an end time (Refs #238).** A project declares `[[freeze]]` windows in `.harness/project.toml` (`from`, `until`, optional `timezone`, `reason`, `mode = "ask" | "deny"`, `scenarios`, `targets`). Inside a window a matching standing grant is kept but not honoured, and works again the moment the window ends without re-earning it. `ask` asks again naming the reason and end time; an emergency exception is approved with `--note "<why>"`, is single-use and never becomes standing. `deny` refuses outright. Removing or loosening an accepted window is a contract weakening and asks the human (→ [Authorization](docs/authorization.md#change-freezes), [Configuration](docs/configuration.md)).
+- **Evidence has limits it states, and can be copied off the machine redacted (#181).** A named artifact over 64 MB, or over 256 MB in one run, is listed in `artifacts_not_kept` with the reason instead of being kept; a record whose `meta.json` cannot be read or whose sealed directory is gone is reported as altered by `harness evidence show` and refused by `harness dod check` and `harness done`. Set `[mirror] target` in `engineer.toml` (a `dir:/path` or a shell command) to copy each finished record redacted: private keys, common API tokens and mainland China phone and resident-ID numbers are replaced, and a `MIRROR.json` binds the sent files to their SHA-256 with the original seal. A failed send never fails the local record; it waits in the queue for `harness evidence mirror --flush`, and `harness evidence mirror --verify` checks a restored local copy. Redaction covers those shapes only, not arbitrary personal data (→ [concepts](docs/concepts.md#evidence)).
+
+## [0.2.11] - 2026-12-26
+
 - **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
   LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
   when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds
@@ -274,21 +350,8 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- **A dependency line of a core path cannot close a task without your yes (#266).** With `[core]` declared, a line
-  added or removed by a shell or an edit tool holds every stop and `harness done` through a new `core-deps`
-  Definition-of-Done item, until an approval, a standing grant or your triaged message covers it. A grant names the
-  file and the line (`core-path:<file>#<digest>`), so three yeses to three lines no longer add up to a grant for the
-  project. A project-wide grant made by counting before this change is kept on record and not honoured; `harness
-  doctor` names it. `harness auth grant owner-decision --scope core-path` (or `--scope core-path:<file>`) still
-  writes a wide grant by hand. `harness auth approve`, the chat confirmation, `harness auth list` and `harness auth
-  grants` now say what is covered — the line, the recipient, or the shared-change target — instead of "exactly
-  this". A repository without `[core]` is asked nothing and sees no new item
-  (→ [configuration](docs/configuration.md)).
-- **Experiments: export and import a versioned organization acceptance pack (Refs #159).** `experiments/org-x1/` packages approved reusable acceptance assets (acceptance contract, rule, check and regression cases) into a versioned Org Pack bundle that records its id, version, source org, conditions, maintainer and revocation method, with a sha256 digest over the manifest and every item. Raw logs, customer data, credentials, grants/authorizations and old pass verdicts are excluded by default, each listed with a class and a reason; an unapproved asset or one changed after approval never travels, and sensitive content in the payload refuses the export without echoing the value. Import into an empty workspace replays the regression cases through the real binary (`harness prove`); tampered bundles and version conflicts (same version with another digest, a downgrade) are refused without touching the installed tree, a second import is a no-op with the same state digest, and a newer version upgrades in place. An offline experiment only: no product Rust behaviour changed (→ [ORG-X1](experiments/org-x1/README.md)).
-- **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
-- **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex
-  CLI against a scripted model, without an account, and CI repeats it. **If you use Codex:** nothing is enforced until you
-  trust the hooks with `/hooks`; `harness doctor` now warns when you have not (→ [integrations](docs/integrations.md)).
+- **Reclaim idle Cargo dependencies on request.** Scan debug registry libraries older than 24 hours, keeping executables and sources. Skip busy or uncertain checkouts.
+
 - **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
   right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
   outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
@@ -317,23 +380,6 @@ All notable changes to this project are recorded here. The format follows
   reader. `harness report --for lead,quality` starts several versions from one record, and linting them together compares
   their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
   (→ [concepts](docs/concepts.md#reports)).
-
-- **What the work used, by task and by tier (Refs #193).** `harness economics usage` gives tokens, cost, time and redone
-  runs, main sessions and subagents included, for Claude Code and Codex. What a tool did not report is unknown, and the
-  share of flash is given only when 90% is known. `harness retro` has it in one line and names a task whose edits all stayed
-  on the flagship. The time of `harness drive` passes now counts in its total. Nothing is routed automatically
-  (→ [token efficiency](docs/requirements/A3-token-efficiency.md)).
-
-- **The time mode sets limits, not advice (#195).** One table holds background lanes, the wait for a human and the time for
-  further checks; `[time.<mode>]` changes it for a project. A wait that runs out is told once, and `harness auth wait` returns to an
-  agent then: undoable route or blocked task, never a yes. A `[[dod.item]]` with `further = true` may be left out for time and is
-  listed as `NOT RUN`; everything else runs, even overdue. The human hears when the checks owed need more time than is left
-  (→ [the clock](docs/concepts.md#the-clock)).
-
-### Fixed
-
-- **Codex now gets the session brief.** Codex takes hook output that begins with `[` for JSON and drops it without a word,
-  and every brief and message line of harness begins with `[harness]`. It never reached the model (#196).
 
 ## [0.2.10] - 2026-12-25
 
@@ -486,7 +532,6 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- **Change freezes suspend standing grants with a reason and an end time (Refs #238).** A project declares `[[freeze]]` windows in `.harness/project.toml` (`from`, `until`, optional `timezone`, `reason`, `mode = "ask" | "deny"`, `scenarios`, `targets`). Inside a window a matching standing grant is kept but not honoured, and works again the moment the window ends without re-earning it. `ask` asks again naming the reason and end time; an emergency exception is approved with `--note "<why>"`, is single-use and never becomes standing. `deny` refuses outright. Removing or loosening an accepted window is a contract weakening and asks the human (→ [Authorization](docs/authorization.md#change-freezes), [Configuration](docs/configuration.md)).
 - **A requirement page for verifiable environments in OTA and IM (Refs #316).** H8 lists what makes those two kinds of product hard to verify (a supplier oracle, live data, an irreversible order, ten services in a lane, multi-party devices, old clients, external push, scale) and answers each with a dimension of the environment, a bridged system and a proof that the run reached its target. It proposes providers as executables speaking a versioned JSON protocol, isolation per task and optimistic validation instead of locks (developers on other machines never see a local lock), and the fingerprint sealed on the record. Only the page; nothing of the target is built (→ [H8](docs/requirements/H8-verifiable-environments.md)).
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds
@@ -1622,7 +1667,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8

@@ -7,8 +7,8 @@ This applies after `harness init` creates `.harness/project.toml`.
    `harness task new "<title>" --due <when> --dod "<what must be true>"`. State done when you create it;
    update it when scope changes (`harness dod add|rm`). Done is `harness done --summary "…"`, never a claim.
 2. **Finish; escalate candidly.** Never end a turn announcing the next step: take it. Stop only when done,
-   or when only the human can move it — surface bad news early with facts and a recommendation:
-   `harness task block --reason "…" --need "…" --recommend "…"`.
+   or when only the human can move it — surface bad news early with a recommendation:
+   `harness task block --reason "…" --need "…" --ask <id> --recommend "…"` (ask first).
 3. **Context, not control: what can be undone, do.** Within scope, act on code, branches,
    commits, config and test data. Note why.
 4. **What cannot be undone, ask first:** money, external messages, deleting real data, exposing data or

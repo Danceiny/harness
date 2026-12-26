@@ -66,14 +66,14 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
+| `harness task new` | Start a task: `--due`, `--dod`, `--signer "<who>"` for who signs the `--dod` items off, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
 | `harness task focus` | Take a task in hand in the current checkout (one task in hand per checkout: a sibling worktree keeps its own). Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
 | `harness task detach` | Detach the current session (`HARNESS_SESSION` or `--session`) from a task without changing global task state |
 | `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
-| `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default. A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
+| `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default and `--ask <id>` the sent ask that carries the block (a draft, unknown, answered or withdrawn ask is refused). A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline. Putting off what was left for later needs `--why` |
@@ -84,7 +84,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
 | `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Lists every file it will carry with its size first; refuses on common sensitive content and names where it is, never the value; a person allows each finding by id with `--allow-sensitive S-…` (recorded in the bundle). Raw logs are **not** carried unless `--with-logs` is given: each record still carries its command, exit code, commit and the log's SHA-256 and size. Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
 | `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content. A record whose log the bundle did not carry is written as omitted, not verified: `harness evidence show` says `raw output not carried` |
-| `harness dod list` | What done means for the task |
+| `harness dod list` | What done means for the task, including the project's items that name a signer and where their sign-off stands |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>`, or with `--signer "<who>"` when a named person or role signs it off |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
 | `harness dod attest` | Attest an item no command can prove, with `--evidence` naming a run that passed (`E-…`) or the human's message (`M-…`); `--quote` gives the words in it that show this item → [sign-off](fundamentals.md#signing-off) |
@@ -100,11 +100,13 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open. New feedback requires `--scope personal`, `--scope task` or `--scope project`. Use repeatable `--rule` for [shared rules](concepts.md#shared-rules) |
 | `harness ask add` | Record what somebody else has to do, as a draft; `--default` makes it a question they decide, with what is done until they answer |
 | `harness ask list` | The task's asks, oldest first (`--json`) |
-| `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine (refused, exit 4, when that engineer's worker is in another organization) |
+| `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine (refused, exit 4, when that engineer's worker is in another organization). With no id, send every draft of the task |
 | `harness ask answer` | Record what was done or said in answer; `--from M-n` names the message that carries it |
 | `harness ask reply` | Answer a peer ask in this engineer's mailbox; the reply goes back to the asker. Another organization's peer mail is not listed or shown, and a reply to it is refused (exit 4) |
 | `harness ask board` | Every ask that is sent and not yet answered, by task |
 | `harness ask withdraw` | The ask is no longer needed: say why |
+| `harness ask followup` | Follow up on a sent ask: who was contacted and what they said (`--note`); `--by <when>` moves the date agreed |
+| `harness ask reschedule` | Agree a new date for a sent ask (`--by <when>`); the old date stops reminding, the new one reminds once when it passes |
 | `harness intake` | Draft a task from goal, done criteria and evidence; `--commit` creates it |
 | `harness decision show` | Dawn show-work for a task's micro-change ledger |
 | `harness decision record` | Record one micro-change (action / verdict / evidence) |
@@ -135,6 +137,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
+| `harness evidence mirror` | Copy a record off this machine, redacted: `--to <dir:/path\|command>` (default: `[mirror] target`); `--flush` retries queued records; `--verify` checks a local mirror copy against its `MIRROR.json` digests. A failed mirror never fails the local record; it is queued |
 | `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
 | `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
 | `harness testbed list` | The providers of verifiable environments this project and this engineer can use → [H8](requirements/H8-verifiable-environments.md) |
@@ -150,7 +153,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness testbed schema` | Print a JSON Schema of the provider protocol: `request`, `response` or `manifest` → [protocol](testbed-protocol.md) |
 | `harness testbed serve` | Be a built-in bridge as a provider, for a manifest's `command`: `harness testbed serve k8s-lane --baseline staging` reads lanes with `kubectl` (`--context`, `--kubectl`), or a cluster snapshot file with `--cluster` |
 
-An item made with `harness dod add "<item>" --signer "<who>"` is that person's to close: `harness dod attest`, `harness dod waive` and `harness dod rm` on it refuse in an agent session and name whom to ask, so `harness done` does not close the task without them. They sign it from their own terminal or a registered chat bridge, and the record keeps who was taken for them, the channel, the time and the commit they saw; a commit after the sign-off ends it. What that does and does not prove is in [Authorization](authorization.md#what-it-does-not-catch).
+An item made with `harness dod add "<item>" --signer "<who>"` (or `harness task new … --dod "<item>" --signer "<who>"`) is that person's to close: `harness dod attest`, `harness dod waive` and `harness dod rm` on it refuse in an agent session and name whom to ask, so `harness done` does not close the task without them. A project `[[dod.item]]` can name `signer = "<who>"` too (with or without `run`); its sign-off lives on the task, `harness dod attest <item id> --evidence "…"` in a human's own terminal or registered channel. They sign it from their own terminal or a registered chat bridge, and the record keeps who was taken for them, the channel, the time, the content version they saw (the item text and a reviewed file's snapshot digest) and the commit; a change to the content or a commit after the sign-off ends it. What that does and does not prove is in [Authorization](authorization.md#what-it-does-not-catch).
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 
@@ -163,7 +166,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth check` | anyone | Would this action need approval? Changes nothing. One argument is read as a command line (`'cd pkg && npm publish'`); several are the words of one command |
 | `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
 | `harness auth wait` | agent | Block until a request is answered; an agent waits no longer than its [time mode](concepts.md#the-clock) allows |
-| `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked |
+| `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked. A change [on another machine](authorization.md#on-another-machine) also takes `--rehearsal <run>`, or `--no-rehearsal` and why |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |

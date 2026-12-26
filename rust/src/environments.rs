@@ -352,6 +352,10 @@ pub fn host_change(segment: &Segment, context: &Context) -> Option<Hit> {
         return None;
     }
     let args = segment.args();
+    // `docker compose --dry-run up`: a rehearsal, and docker refuses the flag where it does not know it.
+    if matches!(segment.name(), "docker" | "docker-compose") && args.iter().any(|word| word == "--dry-run") {
+        return None;
+    }
     let word = |index: usize| args.iter().filter(|word| !word.starts_with('-')).nth(index).map(String::as_str).unwrap_or("");
     let acts = |verb: &str| {
         matches!(

@@ -203,7 +203,7 @@ nobody counts a page as a mechanism.
 | Org operations catalogue | Sample federated three hotel-be make targets; each `harness x` waited for approval and did not deploy. hotel-be `project.toml` itself is still unfederated | Keep federation on the site contract | Three real operations run through `harness x` and leave evidence |
 | Multi-seat front desk | Inbox and one task in hand | Parallel lanes that dispatch without a second completion authority | Two seats, two worktrees, one leader conversation |
 | Role packs | `role` is identity text | Craft + site checks for a second knowledge role | One non-engineering site closes work on checks |
-| Runtime coverage | Claude enforced; dsh remains `contract` after a 2026-12-20 probe (headless starts; hook bridge did not boot; model turn hit quota) | Prove dsh hook bridge or a thin plugin; keep the level honest | A live dsh session hits auth and stop gates |
+| Runtime coverage | Claude enforced; dsh remains `contract`: on 2026-12-26 both gates fired in dsh `0.3.0-rc.5` with a scripted model and hooks mounted by hand | Let `harness integrate` wire the bridge; keep the level honest | A dsh session with a real model hits auth and stop gates |
 
 None of these gaps is a reason to add a daemon, a database, or an org UI. Companions stay over the
 command line.

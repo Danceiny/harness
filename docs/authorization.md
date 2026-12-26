@@ -276,6 +276,28 @@ A standing grant from an earlier version that covers a red line is kept and no l
 doctor` names it with the command that removes it. Your own scenarios and rules, and a repository's rules, can
 be red too: `level = "red"`. A repository can raise a question to a red line, never lower one.
 
+### On another machine
+
+A question about a command that runs over `ssh` needs a plan too, red line or not. It adds no question of its own: looking at
+a host asks nothing, and which commands ask is decided by the same [tripwires](#tripwires).
+
+```sh
+harness prove -- ssh prod-1 'docker compose --dry-run up -d'      # the rehearsal, recorded
+harness auth plan R-20260301-a1b2c3 --impact "The API restarts; two seconds of errors" \
+  --rollback "docker compose up -d with the previous tag" --rehearsal E-20260301-9f8e7d
+```
+
+- **You see** the host and the rehearsal's command, exit code and output, read from the record. A run on another host, or of the
+  change itself, is not taken as a rehearsal. What cannot be rehearsed says so: `--no-rehearsal "<why>"`.
+- **You answer in words**, not with one click in the agent tool. Three yeses in a row still make a standing grant, and what a
+  grant covers runs without a plan.
+- **A broken connection leaves the result unknown.** When `ssh` ends with 255, or the command is cut off on this side, the agent
+  is told so and the record reads `RESULT UNKNOWN`. The same command, and any other change there that asks, does not run
+  again until a command that only reads has reached that host. If it is asked for again, you see that it may have run before.
+
+This covers `ssh`. A cluster or a cloud account reached by its own client has the rules of that client. harness cannot tell
+whether the look that settled an unknown result was the right one.
+
 ### Change freezes
 
 A release, a big sale or a customer outage is a bad time for an automatic yes. A project declares a **freeze window** in `.harness/project.toml`:
@@ -514,8 +536,9 @@ edited without `--severity-evidence "<the fact>"`, and cannot be blocked with `h
 least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why none of
 them can resolve it — what only the human can give>"`: the command refuses the block naming the missing flag,
 and the stop gate refuses a stop on such a blocked task (counting like any other refusal toward the stall
-limit) until both are recorded and an ask has been sent. A task with no severity or at the ladder's lowest
-class blocks with `--reason` and `--need` as before. The tried paths and the why-human are stored on the
+limit) until both are recorded and the block names a sent ask (`--ask <id>`). A task with no severity or at
+the ladder's lowest class blocks with `--reason` and `--need` as before; a block that names no sent ask is
+still refused by the stop gate. The tried paths and the why-human are stored on the
 blocker, omitted when empty so old records stay byte-identical, and shown in `harness task show`, the session
 brief, the handoff and `harness board`.
 
@@ -548,8 +571,9 @@ Two more ways of ending a turn are refused the same way:
 
 - **"Done, except…"** — a claim paired with a list of what is still left ("遗留", "remaining", "pending",
   "follow-up", "TODO left", under a label or as a bullet). The leftover has to be structured: blocked on
-  the task with `harness task block --reason "…" --need "…"` (and `harness ask add` when somebody else
-  must act), a task of its own with `harness task new`, or no completion claim.
+  the task with `harness task block --reason "…" --need "…" --ask <id>` (ask first with `harness ask add`
+  and `harness ask send` when somebody else must act), a task of its own with `harness task new`, or no
+  completion claim.
 - **No task in hand** — in an initialized repository a session that never created a task (harness installed
   mid-session, for example) is refused once when it stops after claiming an outcome, and pointed at
   `harness task new`. A session that just closed a task with `harness done` is reporting a verified
@@ -579,14 +603,20 @@ The authority is the human's, and the agent's session cannot reach it:
 - A task leaves the agent's hands only on your word: pausing or cancelling it, or putting it down for
   another, needs you at a terminal or the message in which you said so (`--from <message id>`). You are told
   what was read as your word.
-- An acceptance item that names who signs it off (`harness dod add "<item>" --signer "<who>"`) is theirs:
+- An acceptance item that names who signs it off (`harness dod add "<item>" --signer "<who>"`, `harness task
+  new … --signer "<who>"`, or a project `[[dod.item]]` with `signer = "<who>"`) is theirs:
   `harness dod attest`, `harness dod waive` and `harness dod rm` on it all refuse in an agent session, and
   the refusal names whom to ask. The item stays open, so `harness done` does not close the task without
   them. They sign it in their own terminal or from a chat bridge they registered, and the record keeps who
-  was taken for them, through what channel, when, and the commit they saw — read from the channel alone, and
-  written as `unverified` where the channel carries no name. A commit after the sign-off ends it: the item
-  fails again, naming the commit they saw and the one the work is now on. An answered authorization request
-  records the approver the same way, beside the channel it came through (`by` next to `via`).
+  was taken for them, through what channel, when, the content version they saw (a digest of the item text
+  and a reviewed file's snapshot, so a change to the content — even outside git — ends it) and the commit
+  they saw — read from the channel alone: `tty` is this engineer's name, a registered channel's identity
+  comes from `[auth] channel_identity`, and anything else is written `unverified` where the channel carries
+  no name. A commit or content change after the sign-off ends it: the item fails again, naming what moved.
+  An answered authorization request records the approver the same way, beside the channel it came through
+  (`by` next to `via`), and `harness auth list` / `harness auth show` print it (`unverified (未核实)` when
+  the channel names nobody, and for records from before approvers were kept). A standing grant records the
+  approver of the yes that made it, or `by` unverified.
 
 ## When harness itself is broken
 

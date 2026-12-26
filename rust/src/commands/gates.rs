@@ -146,14 +146,31 @@ fn decide(
 // --- authorization ----------------------------------------------------------------------------
 
 fn request_line(request: &Value) -> String {
-    format!(
+    let base = format!(
         "{} ({}) [{}] {}/{}",
         util::one_line(&text_of(request, "what"), 90),
         text_of(request, "id"),
         text_of(request, "state"),
         text_of(request, "scenario"),
         text_of(request, "scope")
-    )
+    );
+    // An answered request names the approver it recorded; a record from before approvers were
+    // kept, or one whose channel names nobody, reads as unverified (#234).
+    let via = text_of(request, "via");
+    if via.is_empty() || via == "asker" {
+        return base;
+    }
+    format!("{} — answered by {}", base, approver_text(request))
+}
+
+/// Who answered a request, as its record says: the name, or `unverified (未核实)`.
+fn approver_text(request: &Value) -> String {
+    let by = text_of(request, "by");
+    if by.is_empty() || by == auth::UNVERIFIED {
+        "unverified (未核实)".to_string()
+    } else {
+        by
+    }
 }
 
 /// One document for another program: its schema first, then its fields.
@@ -260,6 +277,8 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     if auth::red(request) {
         action["level"] = json!(auth::RED);
         action["target"] = json!(auth::target_of(request));
+    }
+    if auth::red(request) || !auth::remote_of(request).is_empty() {
         action["plan"] = json!(auth::plan_lines(request));
     }
     let binding = util::digest(&action.to_string(), 64);
@@ -480,6 +499,10 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
                 ""
             }
         ));
+        let via = text_of(&request, "via");
+        if !via.is_empty() && via != "asker" {
+            say(&format!("Answered by: {}", approver_text(&request)));
+        }
     }
     let note = text_of(&request, "note");
     if !note.is_empty() {
@@ -499,12 +522,16 @@ fn field_is_true(value: &Value, key: &str) -> bool {
 }
 
 fn plan_help(request: &Value) {
-    say(&format!(
-        "On a red line, and the human has not been asked yet: {}",
-        request_line(request)
-    ));
-    say("  first say what it affects and how it is undone:");
-    say(&format!("  {}", crate::hooks::plan_command(&text_of(request, "id"))));
+    if auth::remote_of(request).is_empty() {
+        say(&format!(
+            "On a red line, and the human has not been asked yet: {}",
+            request_line(request)
+        ));
+        say("  first say what it affects and how it is undone:");
+    } else {
+        say(&format!("{} {}", request_line(request), crate::hooks::plan_first(request)));
+    }
+    say(&format!("  {}", crate::hooks::plan_command(request)));
 }
 
 pub(crate) fn approval_help(request: &Value) {
@@ -758,6 +785,10 @@ pub fn cmd_auth_plan(args: &Args) -> Result<i32> {
         };
         crate::evidence::load_anywhere(project, &evidence)?;
     }
+    let rehearsal = match args.opt("rehearsal").trim() {
+        "" => None,
+        run => Some(crate::far::rehearsal(project.as_ref(), &auth::get_request(&args.first(""))?, run)?),
+    };
     let request = auth::plan(
         project.as_ref(),
         &args.first(""),
@@ -765,6 +796,8 @@ pub fn cmd_auth_plan(args: &Args) -> Result<i32> {
         args.opt("rollback"),
         args.opt("no_rollback"),
         &evidence,
+        rehearsal,
+        args.opt("no_rehearsal"),
     )?;
     for line in auth::plan_lines(&request) {
         say(&line);
@@ -1517,6 +1550,9 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     )?;
     say("");
     say(&evidence::receipt(&meta));
+    if let Some(told) = meta.unknown.as_ref() {
+        say(told);
+    }
     say_not_kept(&meta);
     Ok(if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
@@ -1529,6 +1565,33 @@ fn say_not_kept(meta: &evidence::Evidence) {
     for lost in &meta.artifacts_not_kept {
         say(&format!("artifact NOT kept: {} — {}", lost.path, lost.why));
     }
+}
+
+/// Show a record whose `meta.json` cannot be read, or whose directory is gone, when the chain says
+/// it was sealed: altered, with the files that differ or the line that is missing.
+fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[String], as_json: bool) -> Result<i32> {
+    if as_json {
+        say_json(
+            snapshot::EVIDENCE,
+            vec![
+                ("evidence", Value::Null),
+                ("integrity", json!({"state": "altered", "problems": wrong})),
+                ("recorded_by", engineer.map(|name| Value::String(name.to_string())).unwrap_or(Value::Null)),
+                ("output", Value::Null),
+                ("output_complete", Value::Bool(false)),
+            ],
+        )?;
+        return Ok(EXIT_NOT_DONE);
+    }
+    say("ALTERED since it was recorded — do not rely on what follows:");
+    for one in wrong {
+        say(&format!("  {one}"));
+    }
+    if let Some(name) = engineer {
+        say(&format!("recorded by: {name} (another engineer on this machine — read-only)"));
+    }
+    say(&format!("kept in: {}", directory.display()));
+    Ok(EXIT_NOT_DONE)
 }
 
 pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
@@ -1565,7 +1628,33 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     let project = project()?;
-    let found = evidence::load_anywhere(&project, &args.first(""))?;
+    let id = args.first("");
+    let found = match evidence::load_anywhere(&project, &id) {
+        Ok(found) => found,
+        Err(error) => {
+            // An unreadable or missing record that the chain sealed is altered, not unknown.
+            if let Some((directory, engineer)) = evidence::locate_anywhere(&project, &id) {
+                let mut wrong = Vec::new();
+                if let crate::seal::Standing::Altered(more) = seal::standing_at(&directory) {
+                    wrong.extend(more);
+                }
+                if let Err(why) = std::fs::read_to_string(directory.join("meta.json"))
+                    .map_err(|error| error.to_string())
+                    .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|error| error.to_string()))
+                {
+                    wrong.push(format!("meta.json cannot be read ({})", util::one_line(&why, 200)));
+                }
+                if wrong.is_empty() {
+                    return Err(error);
+                }
+                return say_unreadable(&directory, engineer.as_deref(), &id, &wrong, args.flag("json"));
+            }
+            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&project.id()), &id) {
+                return say_unreadable(&paths::evidence_dir(&project.id()).join(&id), None, &id, &[why], args.flag("json"));
+            }
+            return Err(error);
+        }
+    };
     let meta = &found.evidence;
     let standing = seal::standing(meta);
     // A changed record is shown, and never as a success.
@@ -1721,6 +1810,117 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
         ));
     }
     Ok(code)
+}
+
+// --- mirroring off this machine (#181) ----------------------------------------------------------
+
+pub fn cmd_evidence_mirror(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let config = config::load_engineer()?.mirror;
+    let target = if args.opt("to").trim().is_empty() {
+        config.target.trim().to_string()
+    } else {
+        args.opt("to").trim().to_string()
+    };
+    let id = args.first("");
+    if args.flag("verify") {
+        let Some(root) = crate::mirror::local_root(&target) else {
+            bail!("`evidence mirror --verify` needs a local directory: --to dir:/path (or a path), or [mirror] target");
+        };
+        let (checked, problems) = crate::mirror::verify_root(&root);
+        if args.flag("json") {
+            say_json(
+                "harness.evidence.mirror.verify/v1",
+                vec![
+                    ("target", Value::String(root.to_string_lossy().into_owned())),
+                    ("checked", Value::from(checked)),
+                    ("problems", json!(problems)),
+                ],
+            )?;
+            return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+        }
+        for problem in &problems {
+            say(&format!("ALTERED in mirror: {problem}"));
+        }
+        say(&format!(
+            "{checked} mirrored record(s) checked; {} problem(s)",
+            problems.len()
+        ));
+        return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+    }
+    if args.flag("flush") {
+        if target.is_empty() {
+            bail!("no mirror target: set [mirror] target in engineer.toml, or pass --to");
+        }
+        let mut mirror = config.clone();
+        mirror.target = target.clone();
+        let (sent, left) = crate::mirror::flush(&mirror)?;
+        if args.flag("json") {
+            say_json(
+                "harness.evidence.mirror/v1",
+                vec![
+                    ("target", Value::String(target)),
+                    ("sent", Value::from(sent)),
+                    ("pending", Value::from(left)),
+                ],
+            )?;
+        } else {
+            say(&format!("mirrored {sent} queued record(s); {left} still pending"));
+        }
+        return Ok(if left == 0 { EXIT_OK } else { EXIT_NOT_DONE });
+    }
+    if id.is_empty() {
+        let pending = crate::mirror::pending_count();
+        if args.flag("json") {
+            say_json(
+                "harness.evidence.mirror/v1",
+                vec![
+                    ("target", Value::String(target)),
+                    ("pending", Value::from(pending)),
+                ],
+            )?;
+        } else if target.is_empty() {
+            say("Mirroring is off. Set [mirror] target in engineer.toml, or pass --to.");
+        } else {
+            say(&format!("mirror target: {target}; {pending} record(s) queued"));
+        }
+        return Ok(EXIT_OK);
+    }
+    if target.is_empty() {
+        bail!("no mirror target: set [mirror] target in engineer.toml, or pass --to");
+    }
+    let directory = evidence::locate(&project, &id).ok_or_else(|| {
+        HarnessError::new(format!("no evidence {id} for project {}", project.id()))
+    })?;
+    let meta = evidence::read_at(&directory)?;
+    let standing = seal::standing(&meta);
+    if let Standing::Altered(wrong) = &standing {
+        bail!(
+            "evidence {id} is not what was written when it ran ({}): refusing to mirror it",
+            wrong.join("; ")
+        );
+    }
+    let seal = standing.seal().unwrap_or_default();
+    let mut mirror = config.clone();
+    mirror.target = target.clone();
+    let (ok, note) = crate::mirror::mirror_record(&mirror, &project, &directory, &seal);
+    if args.flag("json") {
+        say_json(
+            "harness.evidence.mirror/v1",
+            vec![
+                ("target", Value::String(target)),
+                ("id", Value::String(id.clone())),
+                ("mirrored", Value::Bool(ok)),
+                ("note", Value::String(note.clone())),
+                ("pending", Value::from(crate::mirror::pending_count())),
+            ],
+        )?;
+    } else if ok {
+        say(&format!("mirrored {id} to {target} ({note})"));
+    } else {
+        say(&format!("mirror failed for {id}: {note} (queued; the local record is untouched)"));
+    }
+    Ok(if ok { EXIT_OK } else { EXIT_NOT_DONE })
 }
 
 // --- the organization's operations ----------------------------------------------------------------
@@ -2000,6 +2200,9 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
     )?;
     say("");
     say(&evidence::receipt(&meta));
+    if let Some(told) = meta.unknown.as_ref() {
+        say(told);
+    }
     Ok(if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
     } else {
@@ -3618,6 +3821,22 @@ pub fn cmd_ask_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn say_sent_ask(task: &str, sent: &asks::Ask) {
+    say(&format!("{} [{}] — {}", sent.id, sent.status, sent.who));
+    say(&asks::render(task, sent));
+    let record = sent
+        .sent
+        .as_ref()
+        .expect("a sent ask carries where it went");
+    say(&format!("  sent via {}", record.channel));
+    if !record.reference.is_empty() {
+        say(&format!("  where: {}", record.reference));
+    }
+    if !record.note.is_empty() {
+        say(&format!("  note: {}", record.note));
+    }
+}
+
 pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     let task = task_ref(args)?.id;
     let id = args.first("");
@@ -3631,19 +3850,59 @@ pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     } else {
         args.opt("where")
     };
-    let sent = asks::send(&task, &id, channel, where_to, args.opt("note"))?;
-    say(&format!("{} [{}] — {}", sent.id, sent.status, sent.who));
-    say(&asks::render(&task, &sent));
-    let record = sent
-        .sent
-        .as_ref()
-        .expect("a sent ask carries where it went");
-    say(&format!("  sent via {}", record.channel));
-    if !record.reference.is_empty() {
-        say(&format!("  where: {}", record.reference));
+    if id.trim().is_empty() {
+        // No id: every draft of the task goes, as the help says.
+        let sent = asks::send_all(&task, channel, where_to, args.opt("note"))?;
+        if sent.is_empty() {
+            say(&format!("No draft asks on {task} — nothing to send."));
+            return Ok(EXIT_OK);
+        }
+        for ask in &sent {
+            say_sent_ask(&task, ask);
+        }
+        return Ok(EXIT_OK);
     }
-    if !record.note.is_empty() {
-        say(&format!("  note: {}", record.note));
+    let sent = asks::send(&task, &id, channel, where_to, args.opt("note"))?;
+    say_sent_ask(&task, &sent);
+    Ok(EXIT_OK)
+}
+
+/// Record a follow-up on a sent ask: who was contacted and what they said; `--by` moves the
+/// date agreed.
+pub fn cmd_ask_followup(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let id = args.first("");
+    let note = args.opt("note");
+    let by = args.given("by").filter(|by| !by.trim().is_empty());
+    let ask = asks::followup(&task, &id, note, by)?;
+    say(&format!(
+        "Followed up {} — {}",
+        ask.id,
+        if note.trim().is_empty() {
+            "a new date was agreed".to_string()
+        } else {
+            note.trim().to_string()
+        }
+    ));
+    if let Some(by) = &ask.by {
+        say(&format!("  needed by: {}", by));
+    }
+    Ok(EXIT_OK)
+}
+
+/// Agree a new date for a sent ask: the old date stops reminding; the new one reminds once when
+/// it passes.
+pub fn cmd_ask_reschedule(args: &Args) -> Result<i32> {
+    let task = task_ref(args)?.id;
+    let id = args.first("");
+    let ask = asks::reschedule(&task, &id, args.opt("by"), args.opt("note"))?;
+    say(&format!(
+        "Rescheduled {} — needed by {}",
+        ask.id,
+        ask.by.as_deref().unwrap_or("as soon as possible")
+    ));
+    if !args.opt("note").trim().is_empty() {
+        say(&format!("  note: {}", util::one_line(args.opt("note"), 160)));
     }
     Ok(EXIT_OK)
 }
@@ -3842,6 +4101,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "prove" => cmd_prove,
         "evidence list" => cmd_evidence_list,
         "evidence show" => cmd_evidence_show,
+        "evidence mirror" => cmd_evidence_mirror,
         "tools" => cmd_tools,
         "x" => cmd_x,
         "report" => cmd_report,
@@ -3887,6 +4147,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "ask send" => cmd_ask_send,
         "ask reply" => cmd_ask_reply,
         "ask answer" => cmd_ask_answer,
+        "ask followup" => cmd_ask_followup,
+        "ask reschedule" => cmd_ask_reschedule,
         "ask withdraw" => cmd_ask_withdraw,
         "ask board" => cmd_ask_board,
         "tool note" => cmd_tool_note,
@@ -5768,6 +6030,155 @@ mod command_tests {
     }
 
     #[test]
+    fn ask_send_with_no_id_sends_every_draft_of_the_task() {
+        let mut sandbox = Sandbox::new("gates-ask-send-all-");
+        let task = sandbox.new_task("Publish the release", &["x"]);
+        for what in ["Ask for the staging token", "Ask for the route"] {
+            sandbox
+                .ok(
+                    "ask add",
+                    &["ask", "add", what, "--who", "the platform team", "--task", &task.id],
+                )
+                .says("Written as draft");
+        }
+        let drafts: Vec<String> = asks::load(&task.id)
+            .unwrap()
+            .into_iter()
+            .map(|ask| ask.id)
+            .collect();
+        assert_eq!(drafts.len(), 2);
+        // No id: every draft goes, each printed the way a single send prints it.
+        let sent = sandbox
+            .run(
+                "ask send",
+                &[
+                    "ask",
+                    "send",
+                    "--channel",
+                    "other",
+                    "--where",
+                    "the platform channel",
+                    "--task",
+                    &task.id,
+                ],
+                &[],
+            )
+            .ends_with("ask send all", EXIT_OK)
+            .says("sent via other")
+            .says("where: the platform channel");
+        for id in &drafts {
+            assert!(sent.out.contains(&format!("{id} [asked]")), "{}", sent.out);
+        }
+        assert!(
+            asks::load(&task.id).unwrap().iter().all(|ask| ask.status == asks::ASKED),
+            "every draft was sent"
+        );
+        // Again with nothing left to send: said plainly, exit 0.
+        sandbox
+            .run(
+                "ask send",
+                &["ask", "send", "--channel", "other", "--task", &task.id],
+                &[],
+            )
+            .ends_with("ask send again", EXIT_OK)
+            .says(&format!("No draft asks on {} — nothing to send.", task.id));
+        // A bad channel is refused before anything is sent, even in a batch.
+        let other = sandbox.new_task("Another task", &["x"]);
+        sandbox
+            .ok("ask add", &["ask", "add", "Something", "--who", "someone", "--task", &other.id]);
+        sandbox
+            .run(
+                "ask send",
+                &["ask", "send", "--channel", "pigeon", "--task", &other.id],
+                &[],
+            )
+            .ends_with("ask send bad batch channel", EXIT_ERROR)
+            .refuses_with("`pigeon` is none of these");
+        assert_eq!(asks::load(&other.id).unwrap()[0].status, asks::DRAFT);
+    }
+
+    #[test]
+    fn ask_followup_and_reschedule_record_the_act_and_move_the_date() {
+        let mut sandbox = Sandbox::new("gates-ask-followup-");
+        let task = sandbox.new_task("Publish the release", &["x"]);
+        sandbox.ok(
+            "ask add",
+            &[
+                "ask",
+                "add",
+                "Ask for the staging token",
+                "--who",
+                "the platform team",
+                "--by",
+                "2h",
+                "--task",
+                &task.id,
+            ],
+        );
+        let id = asks::load(&task.id).unwrap().remove(0).id;
+        sandbox.ok(
+            "ask send",
+            &["ask", "send", &id, "--channel", "other", "--where", "the channel", "--task", &task.id],
+        );
+        // Neither a note nor a new date is refused.
+        sandbox
+            .run("ask followup", &["ask", "followup", &id, "--task", &task.id], &[])
+            .ends_with("ask followup empty", EXIT_ERROR)
+            .refuses_with("follow-up says who you contacted");
+        sandbox.at("2026-12-18T13:00:00Z");
+        sandbox
+            .ok(
+                "ask followup",
+                &[
+                    "ask",
+                    "followup",
+                    &id,
+                    "--note",
+                    "Called the platform team; they will look today",
+                    "--task",
+                    &task.id,
+                ],
+            )
+            .says(&format!(
+                "Followed up {} — Called the platform team; they will look today",
+                id
+            ));
+        let followed = asks::load(&task.id).unwrap().remove(0);
+        assert_eq!(followed.followups.len(), 1);
+        assert_eq!(followed.reminded_by, "2026-12-18T12:00:00Z");
+        // A past date is refused; a future one moves the deadline and clears the reminder.
+        sandbox
+            .run(
+                "ask reschedule",
+                &["ask", "reschedule", &id, "--by", "2026-12-18T09:00:00Z", "--task", &task.id],
+                &[],
+            )
+            .ends_with("ask reschedule past", EXIT_ERROR)
+            .refuses_with("in the future");
+        sandbox
+            .ok(
+                "ask reschedule",
+                &["ask", "reschedule", &id, "--by", "2d", "--note", "they promised Monday", "--task", &task.id],
+            )
+            .says(&format!("Rescheduled {} — needed by 2026-12-20T13:00:00Z", id));
+        let moved = asks::load(&task.id).unwrap().remove(0);
+        assert_eq!(moved.by.as_deref(), Some("2026-12-20T13:00:00Z"));
+        assert!(moved.reminded_by.is_empty());
+        // A follow-up on a draft is refused: it is for a sent ask.
+        let other = sandbox.new_task("Another task", &["x"]);
+        sandbox.ok("ask add", &["ask", "add", "Something", "--who", "someone", "--task", &other.id]);
+        let draft = asks::load(&other.id).unwrap().remove(0).id;
+        sandbox
+            .run(
+                "ask followup",
+                &["ask", "followup", &draft, "--note", "called them", "--task", &other.id],
+                &[],
+            )
+            .ends_with("ask followup draft", EXIT_ERROR)
+            .refuses_with("is draft");
+    }
+
+    #[test]
     fn a_hand_fix_needs_a_reason_and_is_then_on_the_task() {
         let mut sandbox = Sandbox::new("gates-tool-note-");
         let task = sandbox.new_task("Fix the flaky build", &["x"]);
@@ -6679,4 +7090,134 @@ mod command_tests {
         assert!(!dir.join("calls.jsonl").exists(), "offline replay writes no ledger");
     }
 
+    #[test]
+    fn a_changed_metadata_or_missing_sealed_record_is_altered_and_names_the_file() {
+        let mut sandbox = Sandbox::new("gates-altered-");
+        let task = sandbox.new_task("Check item", &[]);
+        sandbox
+            .ok("dod add", &["dod", "add", "app exists", "--check", "test -f app.txt", "--task", &task.id])
+            .says("D1");
+        sandbox.ok("checkpoint", &["checkpoint", "-m", "ready", "--task", &task.id]);
+        let checked = sandbox.run("dod check", &["dod", "check", "--json", "--task", &task.id], &[]);
+        assert_eq!(checked.code, 0, "{}", checked.out);
+        let payload: Value = serde_json::from_str(&checked.out).unwrap();
+        let id = payload["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "D1")
+            .and_then(|item| item["evidence"].as_str())
+            .unwrap()
+            .to_string();
+        let directory = evidence::locate(&sandbox.project(), &id).unwrap();
+
+        // meta.json is no longer JSON: shown as altered, exit 2, the file named.
+        let original = fs::read(directory.join("meta.json")).unwrap();
+        let original_log = fs::read(directory.join("output.log")).unwrap();
+        fs::write(directory.join("meta.json"), "{broken").unwrap();
+        let shown = sandbox.run("evidence show", &["evidence", "show", &id], &[]);
+        shown.ends_with("evidence show", EXIT_NOT_DONE)
+            .says("ALTERED since it was recorded")
+            .says("meta.json was changed")
+            .says("meta.json cannot be read");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .ends_with("dod check", EXIT_NOT_DONE)
+            .says("meta.json cannot be read");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .says("meta.json was changed");
+        let as_json = sandbox.run("evidence show", &["evidence", "show", &id, "--json"], &[]);
+        as_json.ends_with("evidence show --json", EXIT_NOT_DONE).says("\"state\": \"altered\"");
+
+        // The directory is gone while the chain still holds its digests.
+        fs::remove_dir_all(&directory).unwrap();
+        sandbox
+            .run("evidence show", &["evidence", "show", &id], &[])
+            .ends_with("evidence show", EXIT_NOT_DONE)
+            .says("seals.jsonl holds digests");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .ends_with("dod check", EXIT_NOT_DONE)
+            .says("holds digests for 2 file(s), and the record is gone or unreadable");
+
+        // Restored, it verifies again.
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("meta.json"), &original).unwrap();
+        fs::write(directory.join("output.log"), &original_log).unwrap();
+        sandbox.ok("evidence show", &["evidence", "show", &id]).says("unchanged since it was recorded");
+    }
+
+    #[test]
+    fn a_legacy_record_without_a_seal_line_is_unverified_not_altered() {
+        let mut sandbox = Sandbox::new("gates-legacy-");
+        sandbox.ok("prove", &["prove", "--", "true"]);
+        let id = evidence::entries(&sandbox.project(), 0, "").last().unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let directory = evidence::locate(&sandbox.project(), &id).unwrap();
+        let mut meta: Value = serde_json::from_str(&fs::read_to_string(directory.join("meta.json")).unwrap()).unwrap();
+        meta.as_object_mut().unwrap().remove("sealed");
+        fs::write(directory.join("meta.json"), serde_json::to_string_pretty(&meta).unwrap()).unwrap();
+        let seals = paths::evidence_dir(&sandbox.project().id()).join("seals.jsonl");
+        let kept: Vec<String> = fs::read_to_string(&seals)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.contains(&id))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        fs::write(&seals, kept.join("")).unwrap();
+        let shown = sandbox.ok("evidence show", &["evidence", "show", &id]);
+        assert!(!shown.out.contains("ALTERED"), "{}", shown.out);
+        shown.says("not verified: recorded before harness kept digests");
+    }
+
+    #[test]
+    fn evidence_mirror_redacts_queues_and_verifies_a_local_copy() {
+        let mut sandbox = Sandbox::new("gates-mirror-");
+        sandbox.ok("prove", &["prove", "--label", "secret", "--", "echo", "token=sk-abcdefghijklmnop1234 phone=13800000000"]);
+        let id = evidence::entries(&sandbox.project(), 0, "").last().unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mirror = TempDir::new("gates-mirror-dir-").unwrap();
+        let target = format!("dir:{}", mirror.path().display());
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", &id, "--to", &target])
+            .says("mirrored");
+        let copy = mirror.path().join("demo").join("2026-12-18").join(&id);
+        let log = fs::read_to_string(copy.join("output.log")).unwrap();
+        assert!(!log.contains("sk-abcdefghijklmnop1234"), "{log}");
+        assert!(!log.contains("13800000000"), "{log}");
+        assert!(log.contains("[redacted:api-key]"), "{log}");
+        let manifest: Value = serde_json::from_str(&fs::read_to_string(copy.join("MIRROR.json")).unwrap()).unwrap();
+        assert!(manifest["redacted"].as_array().unwrap().contains(&Value::String("output.log".into())));
+        assert!(!manifest["seal"].as_str().unwrap().is_empty());
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", "--verify", "--to", &target])
+            .says("1 mirrored record(s) checked; 0 problem(s)");
+        fs::write(copy.join("output.log"), "rewritten\n").unwrap();
+        sandbox
+            .run("evidence mirror", &["evidence", "mirror", "--verify", "--to", &target], &[])
+            .ends_with("evidence mirror --verify", EXIT_NOT_DONE)
+            .says("output.log was changed");
+
+        // A failing target queues the record; the local one is untouched; flush sends it later.
+        let local = fs::read_to_string(evidence::locate(&sandbox.project(), &id).unwrap().join("output.log")).unwrap();
+        sandbox
+            .run("evidence mirror", &["evidence", "mirror", &id, "--to", "false"], &[])
+            .ends_with("evidence mirror", EXIT_NOT_DONE)
+            .says("queued; the local record is untouched");
+        assert_eq!(fs::read_to_string(evidence::locate(&sandbox.project(), &id).unwrap().join("output.log")).unwrap(), local);
+        sandbox.ok("evidence show", &["evidence", "show", &id]).says("unchanged since it was recorded");
+        let later = TempDir::new("gates-mirror-later-").unwrap();
+        let later_target = format!("dir:{}", later.path().display());
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", "--flush", "--to", &later_target])
+            .says("mirrored 1 queued record(s); 0 still pending");
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", "--verify", "--to", &later_target])
+            .says("1 mirrored record(s) checked; 0 problem(s)");
+    }
 }

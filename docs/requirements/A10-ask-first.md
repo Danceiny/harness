@@ -7,11 +7,12 @@
 | Status | **built** |
 | Release | 0.3 |
 | Tracked by | [#155](https://github.com/Danceiny/harness/issues/155), [#156](https://github.com/Danceiny/harness/issues/156), [#270](https://github.com/Danceiny/harness/issues/270) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `61ef2efb`, 2026-12-26 |
 
 **What a task needs from other people is a record, and a task cannot be put down as blocked while nobody has been
-asked.** Two weak spots remain. Any sent ask satisfies that rule, even an unrelated one. And an ask past its date is
-counted in the brief but asks nothing of the agent, which is how a day-2 question can still wait until day 17.
+asked.** A block names the sent ask that carries it, so an unrelated sent ask no longer releases the stop. An ask
+past its date asks for one act — follow up, agree a new date, answer or withdraw — and each date is reminded only
+once. `harness ask send` with no id sends every draft of the task.
 
 ## Requirement and scope
 
@@ -30,16 +31,29 @@ Out of scope: approvals of irreversible actions (H5), and how decisions are queu
   It is a draft, then asked, then answered or withdrawn.
 - Four ways to send: `notify` runs the engineer's own command and fails if nobody took it; `engineer` writes to
   another engineer's mailbox on this machine; `human` and `other` record that a person was handed the text.
-- The brief says "none recorded" with a reminder, or how many wait on others, since when, and how many are late.
-- The stop gate refuses a blocked task with no sent ask, and a draft older than 30 minutes.
+  `harness ask send` with an id sends that draft; with no id it sends every draft of the task.
+- A block names the ask that carries it: `harness task block --ask <id>`. The ask must exist on the task and have
+  been sent; a draft, an answered or a withdrawn ask is refused, saying what to do instead. A block that names no
+  ask, or names one that is not sent, is refused by the stop gate, which says to add an ask, send it and name it.
+  An unrelated sent ask does not release the stop.
+- An ask past its `by` date needs one act: follow up (`harness ask followup <id> --note "…"`, optionally with a new
+  date `--by`), agree a new date (`harness ask reschedule <id> --by <when>`), answer it (`harness ask answer`) or
+  withdraw it (`harness ask withdraw --why`). The next check — the stop gate or the session brief — names the date
+  and those commands once; the ask records `reminded_by` and `reminded_at` for that date, so the same date is never
+  reminded twice, whichever check came first. A new date is silent until it passes, then reminds once; an answered
+  or withdrawn ask never reminds. A follow-up on an overdue ask is itself the act for that date.
+- The brief says "none recorded" with a reminder, or how many wait on others, since when, and how many are late; a
+  late ask that has not been reminded yet adds the one act.
+- The stop gate refuses a blocked task whose block names no sent ask, a draft older than 30 minutes, and an overdue
+  ask (once per date).
 - `harness economics score` shows the time spent waiting on others apart from the rest. Two asks open in the same hour
   count as one hour.
 
 ### Target
 
-1. A block names its ask. Sending an unrelated ask no longer releases the stop.
+1. A block names its ask. Sending an unrelated ask no longer releases the stop. **Built.**
 2. An ask past its date needs one act: a follow-up, a new date, the route that does not need it, or a withdrawal. The
-   agent is told once per date, not at every stop.
+   agent is told once per date, not at every stop. **Built.**
 3. At task creation the agent goes through what the acceptance items need from others. This stays guidance; harness
    cannot know what is missing.
 
@@ -58,7 +72,10 @@ Out of scope: approvals of irreversible actions (H5), and how decisions are queu
 - **A need nobody noticed.** An active task with no ask at all is never refused, only reminded.
 - **An unreadable ask record.** The ask rule then says nothing; it does not block.
 - **An answer that does not help.** An answer ends the waiting. If the task is still blocked, the gate asks again who
-  has been asked.
+  has been asked: a block that names an answered or withdrawn ask is refused, and says to take the task up or ask
+  again and name the new ask.
+- **A reminder given and dropped by the budget.** The overdue reminder rides the mandatory part of the brief (the
+  body of the default layout, the must-have block of the trimmed one), so a reminder recorded as given is shown.
 
 ## Implementation
 
@@ -66,21 +83,25 @@ Out of scope: approvals of irreversible actions (H5), and how decisions are queu
 
 | Part | File | Symbols |
 |---|---|---|
-| Record, sending, answers | [asks.rs](../../rust/src/asks.rs) | `Ask`, `add`, `send`, `answer`, `withdraw` |
+| Record, sending, answers | [asks.rs](../../rust/src/asks.rs) | `Ask`, `FollowUp`, `add`, `send`, `send_all`, `answer`, `withdraw` |
 | Late asks, waiting time, line for the brief | [asks.rs](../../rust/src/asks.rs) | `overdue`, `waiting`, `line` |
-| Stop rule and its grace period | [asks.rs](../../rust/src/asks.rs) | `gate_problems`, `DRAFT_GRACE_MINUTES` |
-| Where the rule is applied | [hooks.rs](../../rust/src/hooks.rs) | `crate::asks::gate_problems` |
+| One act for an overdue ask, once per date | [asks.rs](../../rust/src/asks.rs) | `is_overdue`, `needs_reminder`, `due_reminders`, `record_overdue_reminders`, `reminder_text`, `followup`, `reschedule` |
+| A block names its ask | [asks.rs](../../rust/src/asks.rs) | `block_ask_problem`, `require_for_block` |
+| Block with the ask on it | [tasks.rs](../../rust/src/tasks.rs) | `Blocked`, `block_with_ask` |
+| Stop rule and its grace period | [asks.rs](../../rust/src/asks.rs) | `gate_problems`, `gate_problems_in`, `DRAFT_GRACE_MINUTES` |
+| Where the rule is applied | [hooks.rs](../../rust/src/hooks.rs) | `crate::asks::gate_problems`, `crate::asks::record_overdue_reminders` |
+| The brief's reminder | [brief.rs](../../rust/src/brief.rs) | `crate::asks::record_overdue_reminders` |
 | Mailbox between engineers | [brief.rs](../../rust/src/brief.rs) | `peer_pending`, `peer_reply` |
 | Waiting time in the score | [economics.rs](../../rust/src/economics.rs) | `waiting_seconds` |
 
 ### What is left
 
-1. The first two points of the target, and one defect ([#270](https://github.com/Danceiny/harness/issues/270)): the help of `harness ask send` promises to send
-   every draft when no id is given, but the command answers "no ask in this task". The function for it, `send_all`,
-   has no caller.
+1. Point 3 of the target stays guidance; harness cannot know what a task's acceptance items need from others.
 2. The order and timing of what reaches the human: [#155](https://github.com/Danceiny/harness/issues/155) and
    [#156](https://github.com/Danceiny/harness/issues/156) have experiments outside the product; per-item reminders stay the
    default until a real pilot shows the target holds.
+
+Both open items are outside [#270](https://github.com/Danceiny/harness/issues/270); its cases are built and tested.
 
 ## Evaluation
 
@@ -99,18 +120,29 @@ Out of scope: approvals of irreversible actions (H5), and how decisions are queu
 |---|---|
 | Task blocked, nobody asked | Stop refused, with the command to ask |
 | A draft written 40 minutes ago | Stop refused; at 10 minutes it passes |
-| Task blocked on a route, a sent ask about a chair | Refused: that ask does not cover the need; today it passes |
-| A sent ask past its date, nothing done since | One request to act; today only a count in the brief |
-| The same ask, with a new date agreed | Silent until that date |
+| Task blocked on a route, a sent ask about a chair | Refused: the block names no ask, and the chair ask does not count. A block naming the route ask, sent, passes |
+| A sent ask past its date, nothing done since | One request to act in the next check (stop gate or brief); the same date is silent after |
+| The same ask, with a new date agreed | Silent until that date, then one request |
 | An ask answered, the task unblocked | Silent |
+| `harness ask send` with no id, two drafts | Both drafts sent, each printed as a single send |
+| A task with no ask and no block | Nothing refused, nothing written |
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: the seven tests of `asks.rs` passed, among them
-`the_gate_refuses_a_block_nobody_heard_of_and_an_ask_left_unsent` and
-`an_ask_past_its_time_is_named_and_a_withdrawal_says_why`. With the real binary in a scratch home, the first case was
-refused. The chair ask released the stop, a late ask appeared as a count in the brief and also let the stop pass, and
-sending without an id failed. The new behaviour in cases three to five is not built.
+On 2026-12-26, at `61ef2efb` on macOS: `cargo test --lib` (all 1759 unit tests, among them the new
+`a_block_names_its_ask_and_an_unrelated_sent_ask_does_not_release_it`,
+`an_overdue_ask_is_reminded_once_per_date_and_followup_or_reschedule_moves_it`,
+`a_blocked_task_is_released_only_by_the_ask_it_names`,
+`an_overdue_ask_refuses_the_stop_once_and_a_new_date_silences_it_until_then`,
+`an_overdue_ask_asks_for_one_act_in_the_brief_and_then_stays_quiet`,
+`ask_send_with_no_id_sends_every_draft_of_the_task`,
+`ask_followup_and_reschedule_record_the_act_and_move_the_date`,
+`task_block_names_a_sent_ask_and_refuses_a_draft_unknown_or_answered_one`), the golden corpus, the docs tests and
+`make verify` passed; the evidence ids are in the pull request. With the real binary in a scratch home and a fixed
+clock, the cases above were run: the chair ask did not release the stop, the named sent ask did, an overdue ask was
+refused once with the acts and then silent, a rescheduled ask was silent until its new date, two drafts went out on
+`ask send` with no id, and a task with no ask and no block passed untouched. Every hint that sends the agent to
+block now names `--ask <id>` after asking and sending.
 
 [ATT-01](../../experiments/att-01/README.md) replayed 20 synthetic events through its queue for human decisions. It
 contacts nobody and is not part of the product.
@@ -123,7 +155,8 @@ not a measurement, and no real person was timed. One command returns to per-item
 ### What this cannot show
 
 No real person was asked in any of these runs, so nothing here says that people answer sooner. The time to ask has not
-been measured on real tasks.
+been measured on real tasks. "An unrelated ask does not count" is enforced by the block naming its ask; harness does
+not judge whether the named ask is about the need.
 
 ## Open questions
 

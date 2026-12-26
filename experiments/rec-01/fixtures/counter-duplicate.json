@@ -1,0 +1,42 @@
+{
+  "name": "counter-duplicate",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "A counterexample: the same event arrives twice, a different event reuses a sequence number, an event reuses an id under a new number, and a fact is restated under a new id. The first three are refused; the restated fact is accepted and changes nothing, so no second acceptance is dispatched."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-03-04T09:00:00Z", "id": "t-cart", "kind": "task", "origin": "synthetic",
+     "task": "T-cart", "owner": "lin", "env": "staging", "requires": ["cart-api#5"]},
+    {"seq": 2, "at": "2026-03-04T09:10:00Z", "id": "m5", "kind": "merge", "origin": "synthetic",
+     "repo": "cart-api", "pr": 5, "sha": "c5a"},
+    {"seq": 2, "at": "2026-03-04T09:10:00Z", "id": "m5", "kind": "merge", "origin": "synthetic",
+     "repo": "cart-api", "pr": 5, "sha": "c5a"},
+    {"seq": 3, "at": "2026-03-04T09:12:00Z", "id": "m5-again", "kind": "merge", "origin": "synthetic",
+     "repo": "cart-api", "pr": 5, "sha": "c5a"},
+    {"seq": 3, "at": "2026-03-04T09:14:00Z", "id": "d5-early", "kind": "deploy", "origin": "synthetic",
+     "env": "staging", "repo": "cart-api", "sha": "c5a"},
+    {"seq": 4, "at": "2026-03-04T09:16:00Z", "id": "m5", "kind": "merge", "origin": "synthetic",
+     "repo": "cart-api", "pr": 5, "sha": "c5a"},
+    {"seq": 5, "at": "2026-03-04T09:20:00Z", "id": "d5", "kind": "deploy", "origin": "synthetic",
+     "env": "staging", "repo": "cart-api", "sha": "c5a"},
+    {"seq": 6, "at": "2026-03-04T09:30:00Z", "id": "d5-again", "kind": "deploy", "origin": "synthetic",
+     "env": "staging", "repo": "cart-api", "sha": "c5a"}
+  ],
+  "expect": {
+    "counts": {"accepted": 5, "rejected": 3},
+    "actions": [
+      {"key": "deploy:staging:cart-api@c5a", "kind": "deploy", "status": "satisfied"},
+      {"key": "accept:T-cart:37eb3b389115", "kind": "accept", "status": "pending"}
+    ],
+    "open": ["accept:T-cart:37eb3b389115"],
+    "rejected": [
+      {"seq": 2, "id": "m5", "reason": "duplicate-seq"},
+      {"seq": 3, "id": "d5-early", "reason": "duplicate-seq"},
+      {"seq": 4, "id": "m5", "reason": "duplicate-id"}
+    ],
+    "revoked": [],
+    "tasks": {
+      "T-cart": {"phase": "awaiting-acceptance", "pending_accept": "accept:T-cart:37eb3b389115"}
+    }
+  }
+}

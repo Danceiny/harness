@@ -131,7 +131,7 @@
 88 个部分全过、0 个失败**，其中包括 `golden` 和 `docs` 两个部分。算数的是合并后的那棵树：两个各自通过的分支，并没有测过把它们合在
 一起的那棵树；main 一路在动，于是对着 main 重新过了五次门禁（`6d28817`、`c220a55`、`b067fcf`、`9ae4353`、`0c32b29`），后三次是在
 下面那个 `heading_at` 修复之后——它影响的函数不止 `--next` 自己，还有另外四个。选项本身随
-[#401](https://github.com/Danceiny/harness/pull/401) 合入，标题修复随
+[#401](https://github.com/Danceiny/harness/pull/401) 合入，取的是 `c220a55` 那次的数字，带着下面这个修复要去掉的那个 bug；标题修复随
 [#402](https://github.com/Danceiny/harness/pull/402) 合入；#402 经评审又发现了什么，写在再下一段。八个单元测试盯住这个选项
 （`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`、
 `next_goes_above_what_somebody_already_wrote_there`、`next_is_one_line_however_it_was_typed`、
@@ -155,9 +155,11 @@
 现在的规则是：去掉行末空白后等于标题，就算这个标题；兜底写回小节时也会留下文件在日志前保留的那个空行。
 `a_heading_with_a_trailing_blank_is_still_that_heading` 和 `the_invented_section_keeps_the_blank_line_before_the_log`
 盯住这两点，并且在改之前的匹配上都是红的。`replace_section_placeholder` 里同样的
-`start + heading.len()` 算术仍会吃掉行末空白；它唯一的调用点写的是 `## Current state`，所以要在那里撞见空白，得有一个被手工改过、
-而其小节还留着占位文字的标题——很窄，也没有测试，所以只点名、不盲改。`insert_after_heading_block` 共用这段算术，却没有这个毛病：
-它写出的是 `text[..end]`，行末空白落在它原样保留的前缀里面。
+`start + heading.len()` 算术仍会吃掉行末空白，因为它是从 `text[..body_start]` 重建的。它唯一的调用方是 `seed_inquiry_context`，
+后者先调 `refresh_at`，而 `refresh_at` 只在文件不存在时按模板写：文件在就保留，只替换其中的元信息块。所以要撞见这个空白，
+得有一份已经躺在磁盘上、而且 id 恰好被新子任务重复的 `HANDOFF.md`，普通路径上的手工改动到不了——很窄，也没有测试，
+所以只点名、不盲改。`insert_after_heading_block` 共用这段算术，却没有这个毛病：它原样拷贝 `text[..end]`，`end` 落在下一个
+`\n## ` 上，行末空白就在它保留的前缀里面。
 **这次门禁没有测到什么**：目标第 3 条的拒绝不在这棵树里——下面那个 82 个部分里红 14 个的数字，仍然是打开它要付的唯一一次测量，
 而且取自 2026-12-25，不是这棵树。
 

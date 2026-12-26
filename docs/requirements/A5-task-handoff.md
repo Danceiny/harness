@@ -181,10 +181,13 @@ held two headings) and after it (the step visible, one heading, its trailing bla
 its line is the heading once trailing blanks are taken off, and the fallback leaves the blank line the file keeps
 before the log. `a_heading_with_a_trailing_blank_is_still_that_heading` and
 `the_invented_section_keeps_the_blank_line_before_the_log` hold them, and both fail against the matcher as it was.
-The same `start + heading.len()` arithmetic still drops a trailing blank in `replace_section_placeholder`; its one
-caller writes `## Current state`, so meeting a blank there needs a hand-edited heading whose section still holds its
-placeholder — narrow, and untested, so it is named rather than changed blind. `insert_after_heading_block` shares the
-arithmetic but not the defect: it writes `text[..end]`, so a trailing blank stays inside the prefix it preserves. **What this gate did not exercise**: target 3's
+The same `start + heading.len()` arithmetic still drops a trailing blank in `replace_section_placeholder`, which
+rebuilds from `text[..body_start]`. Its one caller is `seed_inquiry_context`, which calls `refresh_at` first, and
+`refresh_at` writes the template only when the file is not there: an existing one is kept and only its meta block is
+replaced. So meeting a blank needs a `HANDOFF.md` already on disk whose task id a new child repeats, not a hand-edit
+on the ordinary path — narrow, and untested, so it is named rather than changed blind. `insert_after_heading_block`
+shares the arithmetic but not the defect: it copies `text[..end]`, with `end` at the next `\n## `, so a trailing blank
+stays inside the prefix it preserves. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
 

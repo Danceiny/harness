@@ -165,6 +165,12 @@ dry_run = false
 [retention]
 evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 
+# 可选：把每条写完的证据记录复制到本机之外（#181）。target 为空时不启用。
+# `dir:/路径` 写到本地目录；其他内容当作 shell 命令，负载从 stdin 传入。
+[mirror]
+target = ""                  # 例如 "dir:/mnt/backup/harness-evidence" 或一条复制命令
+on_write = true              # 每条记录封存后立即镜像
+
 # --- what sessions leave behind ----------------------------------------------------------------
 [resources]
 auto_reclaim = true          # give back processes, containers and worktrees once their session or time is over
@@ -613,6 +619,8 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   memory/<name>.md
   lessons.jsonl
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
+  evidence/<project>/seals.jsonl  覆盖每条记录的摘要链
+  mirror-queue/pending.jsonl      镜像失败后等待重试的记录
   evidence/<project>/<day>/sessions/<session>.jsonl
   inbox/<project>.jsonl
   journal/<month>.jsonl

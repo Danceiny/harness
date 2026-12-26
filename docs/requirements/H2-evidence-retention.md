@@ -7,13 +7,15 @@
 | Status | **partial** |
 | Release | 0.5 |
 | Tracked by | [#181](https://github.com/Danceiny/harness/issues/181), [#236](https://github.com/Danceiny/harness/issues/236), [#235](https://github.com/Danceiny/harness/issues/235), [#265](https://github.com/Danceiny/harness/issues/265) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `6323f9d`, 2026-12-26 |
 
-**The trail of a recorded run is kept and a later change to it is noticed. Artifacts still depend on somebody
-naming them, and nothing leaves the machine.** Since #248 every record has digests in a chain, and an artifact
-that was not kept is listed with the reason. A run can name what it was made on, and a task or project item can
-require it. Left are a copy off the machine, artifacts declared by the project, and a floor that covers three
-calendar months.
+**The trail of a recorded run is kept and a later change to it is noticed; it can also be copied off the machine,
+redacted.** Since #248 every record has digests in a chain, and an artifact that was not kept is listed with the
+reason. An unreadable `meta.json` or a missing sealed directory is altered, not unknown. Named artifacts have a
+64 MB file and 256 MB run limit, recorded in `artifacts_not_kept`. `[mirror] target` copies each finished record
+redacted, queues a failed send, and verifies a restored local copy against its manifest. A run can name what it
+was made on, and a task or project item can require it. Left are artifacts declared by the project and a floor
+that covers three calendar months.
 
 ## Requirement and scope
 
@@ -34,9 +36,16 @@ against somebody who controls the user account.
 - A changed record is not a pass. `harness evidence show` names the file and exits 2, the gate runs again, and an
   attestation, a final message or a task bundle that rests on it is refused. Older records without a digest show
   as unverified and still count.
-- An artifact that is missing, fails to copy or has the name of another one is listed under `artifacts_not_kept`.
-  Named artifacts have no size limit. The 64 MB limit is for a session transcript that cannot be hard-linked, and
-  its reason goes to the journal.
+- An artifact that is missing, fails to copy, has the name of another one or is over the limit is listed under
+  `artifacts_not_kept`: 64 MB per file or tree, 256 MB for one run. A session transcript that cannot be hard-linked
+  above 64 MB has its reason in the journal.
+- A record whose `meta.json` cannot be read, or whose sealed directory is gone while `seals.jsonl` still holds its
+  digests, is altered: `evidence show` exits 2, and `dod check`/`done` refuse it.
+- With `[mirror] target` in `engineer.toml`, each finished record is redacted (private keys, common API tokens,
+  mainland China phone and resident-ID numbers) and sent to a local directory (`dir:/path`) or the human's command.
+  A `MIRROR.json` binds the sent files to their SHA-256 and carries the original seal and the redacted names. A
+  failed send never fails the local record; it waits in `mirror-queue/pending.jsonl` for `harness evidence mirror
+  --flush`. `harness evidence mirror --verify` checks a restored local copy.
 - The floor is 90 days, and a smaller setting is raised to it. Only `harness gc` deletes.
 - A run names what it was made on beyond the commit. `harness prove --on-read hw='cat /sys/…/revision'` runs the
   command just before and keeps the first line it prints, with the command: `read`. `--on env=staging` keeps what
@@ -57,9 +66,9 @@ against somebody who controls the user account.
 | Part | Proposal |
 |---|---|
 | Declared artifacts | A list of paths in `project.toml`. After a recorded gate or check, files there written since the run began are kept with it |
-| Limits | Proposed: 64 MB per file, 256 MB per run. What is over goes to `artifacts_not_kept`, never away in silence |
+| Limits | Built: 64 MB per file or tree, 256 MB per run. What is over goes to `artifacts_not_kept`, never away in silence |
 | Floor | 100 days. Three calendar months last up to 92 days, so 90 falls short |
-| Mirror | Off by default, set by the human in `engineer.toml`. A command the human chose receives each finished record; a queue on disk holds what failed |
+| Mirror | Built: off by default, set by the human in `engineer.toml` (`[mirror] target`). A local directory or a command the human chose receives each finished record redacted; a queue on disk holds what failed |
 | Subject | Key-value pairs on a run (environment, device, firmware, interface version), which an item can require (#236) |
 
 A mirror redacts before it sends, so a redacted log no longer matches the digest in the chain. The copy therefore
@@ -80,7 +89,10 @@ carries the original chain lines and its own digest of what was sent, and says w
   mirror, shows it.
 - **One damaged line** makes every record before it stop counting, since nothing tells which was rewritten.
   Running the checks again is the way out.
-- **The disk is lost.** Today the records go with it.
+- **The disk is lost.** Without a mirror the records go with it; with one, the restored copy verifies against its
+  `MIRROR.json` but a redacted file no longer matches the original chain.
+- **The mirror redacts shapes, not meaning.** Private keys, common API tokens and mainland China phone and ID
+  numbers are replaced; names, addresses, other secrets and arbitrary personal data are not.
 - **Session transcripts are not sealed.** They link to files the agent tool still writes.
 
 ## Implementation
@@ -91,7 +103,11 @@ carries the original chain lines and its own digest of what was sent, and says w
 |---|---|---|
 | Record, artifacts, retention | [evidence.rs](../../rust/src/evidence.rs) | `Evidence`, `keep_artifact`, `artifacts_not_kept`, `KEEP_COPY_LIMIT`, `expired`, `purge` |
 | Refusing a changed record | [evidence.rs](../../rust/src/evidence.rs) | `load_intact` |
-| Digest chain | [seal.rs](../../rust/src/seal.rs) | `add`, `forget`, `standing`, `altered` |
+| Digest chain | [seal.rs](../../rust/src/seal.rs) | `add`, `forget`, `standing`, `standing_at`, `altered`, `sealed_record` |
+| Unreadable or missing records | [evidence.rs](../../rust/src/evidence.rs) | `altered_here`, `locate_anywhere` |
+| Artifact limits | [evidence.rs](../../rust/src/evidence.rs) | `ARTIFACT_FILE_LIMIT`, `ARTIFACT_RUN_LIMIT` |
+| Mirror off the machine | [mirror.rs](../../rust/src/mirror.rs) | `send`, `redact`, `mirror_record`, `flush`, `verify_root` |
+| Mirror command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_evidence_mirror` |
 | Floor | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
 | Attestations and claims that cite a run | [claims.rs](../../rust/src/claims.rs) | `altered`, `problems` |
 | What a run was made on | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`, `under_test`, `missing_under_test` |
@@ -103,12 +119,9 @@ carries the original chain lines and its own digest of what was sent, and says w
 
 ### What is left
 
-1. The mirror, the one open acceptance item of #181. Done when an export with a planted secret arrives redacted, a
-   failed copy is sent later, and a restored record is checked line by line. The sensitive check of #235
-   (`sensitive::scan_text`) is what the mirror reuses.
-2. Declared artifacts and the 100-day floor ([#265](https://github.com/Danceiny/harness/issues/265)). Done when the cases below pass, and taking a path off the
+1. Declared artifacts and the 100-day floor ([#265](https://github.com/Danceiny/harness/issues/265)). Done when the cases below pass, and taking a path off the
    list is asked about like any other weakening of the contract.
-3. The tested subject on the record (#236). Done when a pass on hardware A cannot close an item for hardware B.
+2. The tested subject on the record (#236). Done when a pass on hardware A cannot close an item for hardware B.
 
 ## Evaluation
 
@@ -136,7 +149,11 @@ carries the original chain lines and its own digest of what was sent, and says w
 | A record imported from a bundle exported without logs | Shown as omitted, not verified; `load_intact` refuses it. Holds since #235 |
 | The gate writes a report into a declared directory | Kept without `--artifact` |
 | A report older than the run lies in that directory | Not taken for this run's artifact |
-| The mirror is unreachable | The run still passes; the record waits in the queue |
+| The mirror is unreachable | The run still passes; the record waits in the queue. Holds today |
+| A record with a planted secret is mirrored | The copy has the secret redacted; `MIRROR.json` names the redacted files. Holds today |
+| A mirrored file is edited or removed | `evidence mirror --verify` names it and exits 2. Holds today |
+| `meta.json` is unreadable, or a sealed record's directory is gone | Altered: `evidence show` exits 2 and names it; `dod check` and `done` refuse. Holds today |
+| An artifact over 64 MB | Listed in `artifacts_not_kept` with the reason. Holds today |
 
 ### What was run
 
@@ -144,6 +161,16 @@ On 2026-12-24, at `0491cb0` on Linux: the 7 tests of `seal::tests`, the 24 of `e
 `golden_evidence_v1` passed. With the built binary in a throwaway home, appending a line to a log made
 `harness evidence show` print `ALTERED` and exit 2, and `harness dod check --no-run` failed the item that cited the
 run; restoring the file made it verified again. A 70 MB artifact was kept and a missing one was listed.
+
+On 2026-12-26, on macOS, at `6323f9d` with the branch `rsi/181-evidence-tamper-mirror`: the 4 tests of `mirror::tests`,
+the unreadable-record test of `seal::tests` and the size-limit test of `evidence::tests` passed. With the built
+binary in a throwaway home: mirroring a run that printed a fake `sk-…` key and a phone number to `dir:` wrote a
+copy with both redacted and `MIRROR.json` naming `meta.json` and `output.log`; `evidence mirror --verify` passed,
+and after appending a line to the mirrored log it named `output.log was changed` and exited 2. Mirroring to a
+failing command exited 2, left the local record verified and queued the record; `--flush` to a good directory sent
+it and `--verify` passed. A corrupted `meta.json` made `evidence show` print `ALTERED` and exit 2, and `done`
+refused the attested item; a deleted sealed directory did the same through `dod check`; a legacy record with no
+seal line showed `not verified` and exited 0.
 
 On 2026-12-24, on Linux, on top of `b7a532c`: `a_run_on_hardware_a_cannot_attest_an_item_that_wants_hardware_b` and
 `what_a_run_is_about_is_refused_when_it_cannot_be_read_or_is_given_twice` passed. With the built binary in a
@@ -158,8 +185,9 @@ it; a bundle exported without logs imported as omitted and `load_intact` refused
 
 ### What this cannot show
 
-No mirror exists, so nothing is known about its cost or its redaction. No store has reached three months under the
-chain, and the time digests add for large artifacts has not been measured.
+The mirror's redaction was tested on planted shapes only, not on real logs; its cost on large artifacts and a real
+remote target has not been measured. No store has reached three months under the chain, and the time digests add
+for large artifacts has not been measured.
 
 ## Open questions
 

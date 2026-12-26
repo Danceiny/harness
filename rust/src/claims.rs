@@ -614,6 +614,16 @@ fn changed(id: &str, why: &str) -> String {
     format!("cites {id}, and its record is not what was written when it ran ({why}): run the check again")
 }
 
+/// Why a cited run's record no longer counts, whether or not its `meta.json` still reads.
+fn changed_record(task: &Task, id: &str) -> Option<String> {
+    if let Some((_, meta)) = find(task, id) {
+        return crate::seal::altered(&meta);
+    }
+    projects(task)
+        .into_iter()
+        .find_map(|project| evidence::altered_here(&project, id))
+}
+
 /// Why a cited run cannot support a claim here: its record changed, or it arrived without its raw
 /// output (a bundle exported without logs). `None` when it stands as it was written.
 fn not_standing(id: &str, meta: &Evidence) -> Option<String> {
@@ -633,7 +643,10 @@ fn not_standing(id: &str, meta: &Evidence) -> Option<String> {
 pub fn altered(text: &str, task: &Task) -> Vec<String> {
     found(&rules().evidence, text)
         .iter()
-        .filter_map(|id| not_standing(id, &find(task, id)?.1))
+        .filter_map(|id| match find(task, id) {
+            Some((_, meta)) => not_standing(id, &meta),
+            None => changed_record(task, id).map(|why| changed(id, &why)),
+        })
         .collect()
 }
 
@@ -644,13 +657,16 @@ pub fn observed(text: &str, task: &Task) -> Option<Result<bool, String>> {
     let mut seen = false;
     for id in &ids {
         let Some((_, meta)) = find(task, id) else {
+            if let Some(why) = changed_record(task, id) {
+                return Some(Err(changed(id, &why)));
+            }
             return Some(Err(format!("no run {id} is recorded for this task's repositories")));
         };
         if meta.timed_out || meta.exit_code != 0 {
             return Some(Err(format!("{id} did not pass")));
         }
-        if let Some(why) = crate::seal::altered(&meta) {
-            return Some(Err(changed(id, &why)));
+        if let Some(why) = not_standing(id, &meta) {
+            return Some(Err(why));
         }
         let since = util::parse_iso(&meta.started).ok() >= util::parse_iso(&task.created).ok();
         seen |= since && !proves_nothing(&meta.command);
@@ -707,6 +723,10 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
             continue;
         }
         for id in &claim.evidence {
+            if let Some(why) = changed_record(task, id) {
+                out.push(changed(id, &why));
+                continue;
+            }
             let Some((project, meta)) = find(task, id) else {
                 out.push(format!(
                     "cites {id}: no run recorded for this task's repositories produced it"
@@ -722,12 +742,8 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
                     "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
                     meta.exit_code
                 ));
-            } else if let Some(why) = crate::seal::altered(&meta) {
-                out.push(changed(id, &why));
-            } else if crate::seal::omitted(&meta) {
-                out.push(format!(
-                    "cites {id}, and its raw output is not carried (omitted, not verified): run the check again here"
-                ));
+            } else if let Some(why) = not_standing(id, &meta) {
+                out.push(why);
             } else if let Some(why) = stale(&meta, &project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"
@@ -762,9 +778,13 @@ pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
             let meta = match evidence::load(project, id) {
                 Ok(meta) => meta,
                 Err(_) => {
-                    out.push(format!(
-                        "cites {id}: no run recorded for this project produced it"
-                    ));
+                    if let Some(why) = evidence::altered_here(project, id) {
+                        out.push(changed(id, &why));
+                    } else {
+                        out.push(format!(
+                            "cites {id}: no run recorded for this project produced it"
+                        ));
+                    }
                     continue;
                 }
             };

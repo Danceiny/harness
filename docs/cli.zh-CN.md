@@ -131,6 +131,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
+| `harness evidence mirror` | 把一条记录脱敏后复制到本机之外：`--to <dir:/路径\|命令>`（默认 `[mirror] target`）；`--flush` 重试排队记录；`--verify` 按 `MIRROR.json` 的摘要核对本地镜像副本。镜像失败不影响本地记录，只进入队列 |
 | `harness tools` | 组织、工程师和项目的操作：各自执行什么、需要什么批准、怎么预演、怎么撤销（`--json`） |
 | `harness x` | 运行已登记的操作：经过授权、有记录。名称前加 `--dry-run` 则执行它声明的预演 |
 | `harness testbed list` | 本项目和本工程师可用的可验证环境提供方 → [H8](requirements/H8-verifiable-environments.zh-CN.md) |

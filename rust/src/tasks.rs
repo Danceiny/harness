@@ -4285,20 +4285,26 @@ impl<'a> Evaluation<'a> {
         };
         let id = id.to_string();
         let why = self.altered.entry(id.clone()).or_insert_with(|| {
-            // A run retention removed, or one recorded under another project, is not a changed one.
-            evidence::load(project, &id).ok().and_then(|meta| {
-                if let Some(why) = crate::seal::altered(&meta) {
-                    return Some(format!(
-                        "the record of {id} is not what was written when it ran ({why})"
-                    ));
+            // A run retention removed, or one recorded under another project, is not a changed one;
+            // one whose `meta.json` cannot be read but whose chain line holds digests is.
+            match evidence::load(project, &id) {
+                Ok(meta) => {
+                    if let Some(why) = crate::seal::altered(&meta) {
+                        return Some(format!(
+                            "the record of {id} is not what was written when it ran ({why})"
+                        ));
+                    }
+                    if crate::seal::omitted(&meta) {
+                        return Some(format!(
+                            "the record of {id} arrived without its raw output (omitted, not verified)"
+                        ));
+                    }
+                    None
                 }
-                if crate::seal::omitted(&meta) {
-                    return Some(format!(
-                        "the record of {id} arrived without its raw output (omitted, not verified)"
-                    ));
-                }
-                None
-            })
+                Err(_) => evidence::altered_here(project, &id).map(|why| {
+                    format!("the record of {id} is not what was written when it ran ({why})")
+                }),
+            }
         });
         if let Some(why) = why {
             self.dropped.insert(key.to_string(), why.clone());

@@ -37,6 +37,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "notify",
     "archive",
     "retention",
+    "mirror",
     "resources",
     "lanes",
     "auth",
@@ -220,6 +221,25 @@ impl Default for ArchiveConfig {
             timeout_seconds: 60,
             lark: ArchiveLarkConfig::default(),
         }
+    }
+}
+
+/// `[mirror]`: an optional copy of each finished evidence record off this machine (#181).
+///
+/// `target` is a local directory (`dir:/path` or a plain path), or a shell command that receives the
+/// redacted payload on stdin. Empty is off. A failed send is queued, never raised to the caller.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MirrorConfig {
+    pub target: String,
+    /// Also mirror a record from a path under the evidence store even when `target` is set after it
+    /// was written; on by default so `evidence mirror <id>` works for older records too.
+    pub on_write: bool,
+}
+
+impl Default for MirrorConfig {
+    fn default() -> Self {
+        Self { target: String::new(), on_write: true }
     }
 }
 
@@ -564,6 +584,8 @@ pub struct EngineerConfig {
     pub notify: Notify,
     pub archive: ArchiveConfig,
     pub retention: Retention,
+    /// Optional copy of finished evidence off this machine (#181): off unless `target` is set.
+    pub mirror: MirrorConfig,
     pub auth: AuthConfig,
     pub environments: Environments,
     pub stop: StopConfig,
@@ -649,6 +671,7 @@ impl Default for EngineerConfig {
             notify: Notify::default(),
             archive: ArchiveConfig::default(),
             retention: Retention::default(),
+            mirror: MirrorConfig::default(),
             auth: AuthConfig::default(),
             environments: Environments::default(),
             update: UpdateConfig::default(),

@@ -81,6 +81,7 @@ engineer remove	--yes
 estimate	--days
 evidence	
 evidence list	--json --limit --task -t
+evidence mirror	--flush --json --to --verify
 evidence show	--json --log
 evolve	
 evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack

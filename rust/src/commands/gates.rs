@@ -1531,6 +1531,33 @@ fn say_not_kept(meta: &evidence::Evidence) {
     }
 }
 
+/// Show a record whose `meta.json` cannot be read, or whose directory is gone, when the chain says
+/// it was sealed: altered, with the files that differ or the line that is missing.
+fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[String], as_json: bool) -> Result<i32> {
+    if as_json {
+        say_json(
+            snapshot::EVIDENCE,
+            vec![
+                ("evidence", Value::Null),
+                ("integrity", json!({"state": "altered", "problems": wrong})),
+                ("recorded_by", engineer.map(|name| Value::String(name.to_string())).unwrap_or(Value::Null)),
+                ("output", Value::Null),
+                ("output_complete", Value::Bool(false)),
+            ],
+        )?;
+        return Ok(EXIT_NOT_DONE);
+    }
+    say("ALTERED since it was recorded — do not rely on what follows:");
+    for one in wrong {
+        say(&format!("  {one}"));
+    }
+    if let Some(name) = engineer {
+        say(&format!("recorded by: {name} (another engineer on this machine — read-only)"));
+    }
+    say(&format!("kept in: {}", directory.display()));
+    Ok(EXIT_NOT_DONE)
+}
+
 pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
     let project = project()?;
     let limit = match args.number("limit") {
@@ -1565,7 +1592,33 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     let project = project()?;
-    let found = evidence::load_anywhere(&project, &args.first(""))?;
+    let id = args.first("");
+    let found = match evidence::load_anywhere(&project, &id) {
+        Ok(found) => found,
+        Err(error) => {
+            // An unreadable or missing record that the chain sealed is altered, not unknown.
+            if let Some((directory, engineer)) = evidence::locate_anywhere(&project, &id) {
+                let mut wrong = Vec::new();
+                if let crate::seal::Standing::Altered(more) = seal::standing_at(&directory) {
+                    wrong.extend(more);
+                }
+                if let Err(why) = std::fs::read_to_string(directory.join("meta.json"))
+                    .map_err(|error| error.to_string())
+                    .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|error| error.to_string()))
+                {
+                    wrong.push(format!("meta.json cannot be read ({})", util::one_line(&why, 200)));
+                }
+                if wrong.is_empty() {
+                    return Err(error);
+                }
+                return say_unreadable(&directory, engineer.as_deref(), &id, &wrong, args.flag("json"));
+            }
+            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&project.id()), &id) {
+                return say_unreadable(&paths::evidence_dir(&project.id()).join(&id), None, &id, &[why], args.flag("json"));
+            }
+            return Err(error);
+        }
+    };
     let meta = &found.evidence;
     let standing = seal::standing(meta);
     // A changed record is shown, and never as a success.
@@ -1721,6 +1774,117 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
         ));
     }
     Ok(code)
+}
+
+// --- mirroring off this machine (#181) ----------------------------------------------------------
+
+pub fn cmd_evidence_mirror(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let config = config::load_engineer()?.mirror;
+    let target = if args.opt("to").trim().is_empty() {
+        config.target.trim().to_string()
+    } else {
+        args.opt("to").trim().to_string()
+    };
+    let id = args.first("");
+    if args.flag("verify") {
+        let Some(root) = crate::mirror::local_root(&target) else {
+            bail!("`evidence mirror --verify` needs a local directory: --to dir:/path (or a path), or [mirror] target");
+        };
+        let (checked, problems) = crate::mirror::verify_root(&root);
+        if args.flag("json") {
+            say_json(
+                "harness.evidence.mirror.verify/v1",
+                vec![
+                    ("target", Value::String(root.to_string_lossy().into_owned())),
+                    ("checked", Value::from(checked)),
+                    ("problems", json!(problems)),
+                ],
+            )?;
+            return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+        }
+        for problem in &problems {
+            say(&format!("ALTERED in mirror: {problem}"));
+        }
+        say(&format!(
+            "{checked} mirrored record(s) checked; {} problem(s)",
+            problems.len()
+        ));
+        return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+    }
+    if args.flag("flush") {
+        if target.is_empty() {
+            bail!("no mirror target: set [mirror] target in engineer.toml, or pass --to");
+        }
+        let mut mirror = config.clone();
+        mirror.target = target.clone();
+        let (sent, left) = crate::mirror::flush(&mirror)?;
+        if args.flag("json") {
+            say_json(
+                "harness.evidence.mirror/v1",
+                vec![
+                    ("target", Value::String(target)),
+                    ("sent", Value::from(sent)),
+                    ("pending", Value::from(left)),
+                ],
+            )?;
+        } else {
+            say(&format!("mirrored {sent} queued record(s); {left} still pending"));
+        }
+        return Ok(if left == 0 { EXIT_OK } else { EXIT_NOT_DONE });
+    }
+    if id.is_empty() {
+        let pending = crate::mirror::pending_count();
+        if args.flag("json") {
+            say_json(
+                "harness.evidence.mirror/v1",
+                vec![
+                    ("target", Value::String(target)),
+                    ("pending", Value::from(pending)),
+                ],
+            )?;
+        } else if target.is_empty() {
+            say("Mirroring is off. Set [mirror] target in engineer.toml, or pass --to.");
+        } else {
+            say(&format!("mirror target: {target}; {pending} record(s) queued"));
+        }
+        return Ok(EXIT_OK);
+    }
+    if target.is_empty() {
+        bail!("no mirror target: set [mirror] target in engineer.toml, or pass --to");
+    }
+    let directory = evidence::locate(&project, &id).ok_or_else(|| {
+        HarnessError::new(format!("no evidence {id} for project {}", project.id()))
+    })?;
+    let meta = evidence::read_at(&directory)?;
+    let standing = seal::standing(&meta);
+    if let Standing::Altered(wrong) = &standing {
+        bail!(
+            "evidence {id} is not what was written when it ran ({}): refusing to mirror it",
+            wrong.join("; ")
+        );
+    }
+    let seal = standing.seal().unwrap_or_default();
+    let mut mirror = config.clone();
+    mirror.target = target.clone();
+    let (ok, note) = crate::mirror::mirror_record(&mirror, &project, &directory, &seal);
+    if args.flag("json") {
+        say_json(
+            "harness.evidence.mirror/v1",
+            vec![
+                ("target", Value::String(target)),
+                ("id", Value::String(id.clone())),
+                ("mirrored", Value::Bool(ok)),
+                ("note", Value::String(note.clone())),
+                ("pending", Value::from(crate::mirror::pending_count())),
+            ],
+        )?;
+    } else if ok {
+        say(&format!("mirrored {id} to {target} ({note})"));
+    } else {
+        say(&format!("mirror failed for {id}: {note} (queued; the local record is untouched)"));
+    }
+    Ok(if ok { EXIT_OK } else { EXIT_NOT_DONE })
 }
 
 // --- the organization's operations ----------------------------------------------------------------
@@ -3833,6 +3997,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "prove" => cmd_prove,
         "evidence list" => cmd_evidence_list,
         "evidence show" => cmd_evidence_show,
+        "evidence mirror" => cmd_evidence_mirror,
         "tools" => cmd_tools,
         "x" => cmd_x,
         "report" => cmd_report,
@@ -6670,4 +6835,134 @@ mod command_tests {
         assert!(!dir.join("calls.jsonl").exists(), "offline replay writes no ledger");
     }
 
+    #[test]
+    fn a_changed_metadata_or_missing_sealed_record_is_altered_and_names_the_file() {
+        let mut sandbox = Sandbox::new("gates-altered-");
+        let task = sandbox.new_task("Check item", &[]);
+        sandbox
+            .ok("dod add", &["dod", "add", "app exists", "--check", "test -f app.txt", "--task", &task.id])
+            .says("D1");
+        sandbox.ok("checkpoint", &["checkpoint", "-m", "ready", "--task", &task.id]);
+        let checked = sandbox.run("dod check", &["dod", "check", "--json", "--task", &task.id], &[]);
+        assert_eq!(checked.code, 0, "{}", checked.out);
+        let payload: Value = serde_json::from_str(&checked.out).unwrap();
+        let id = payload["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "D1")
+            .and_then(|item| item["evidence"].as_str())
+            .unwrap()
+            .to_string();
+        let directory = evidence::locate(&sandbox.project(), &id).unwrap();
+
+        // meta.json is no longer JSON: shown as altered, exit 2, the file named.
+        let original = fs::read(directory.join("meta.json")).unwrap();
+        let original_log = fs::read(directory.join("output.log")).unwrap();
+        fs::write(directory.join("meta.json"), "{broken").unwrap();
+        let shown = sandbox.run("evidence show", &["evidence", "show", &id], &[]);
+        shown.ends_with("evidence show", EXIT_NOT_DONE)
+            .says("ALTERED since it was recorded")
+            .says("meta.json was changed")
+            .says("meta.json cannot be read");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .ends_with("dod check", EXIT_NOT_DONE)
+            .says("meta.json cannot be read");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .says("meta.json was changed");
+        let as_json = sandbox.run("evidence show", &["evidence", "show", &id, "--json"], &[]);
+        as_json.ends_with("evidence show --json", EXIT_NOT_DONE).says("\"state\": \"altered\"");
+
+        // The directory is gone while the chain still holds its digests.
+        fs::remove_dir_all(&directory).unwrap();
+        sandbox
+            .run("evidence show", &["evidence", "show", &id], &[])
+            .ends_with("evidence show", EXIT_NOT_DONE)
+            .says("seals.jsonl holds digests");
+        sandbox
+            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .ends_with("dod check", EXIT_NOT_DONE)
+            .says("holds digests for 2 file(s), and the record is gone or unreadable");
+
+        // Restored, it verifies again.
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("meta.json"), &original).unwrap();
+        fs::write(directory.join("output.log"), &original_log).unwrap();
+        sandbox.ok("evidence show", &["evidence", "show", &id]).says("unchanged since it was recorded");
+    }
+
+    #[test]
+    fn a_legacy_record_without_a_seal_line_is_unverified_not_altered() {
+        let mut sandbox = Sandbox::new("gates-legacy-");
+        sandbox.ok("prove", &["prove", "--", "true"]);
+        let id = evidence::entries(&sandbox.project(), 0, "").last().unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let directory = evidence::locate(&sandbox.project(), &id).unwrap();
+        let mut meta: Value = serde_json::from_str(&fs::read_to_string(directory.join("meta.json")).unwrap()).unwrap();
+        meta.as_object_mut().unwrap().remove("sealed");
+        fs::write(directory.join("meta.json"), serde_json::to_string_pretty(&meta).unwrap()).unwrap();
+        let seals = paths::evidence_dir(&sandbox.project().id()).join("seals.jsonl");
+        let kept: Vec<String> = fs::read_to_string(&seals)
+            .unwrap()
+            .lines()
+            .filter(|line| !line.contains(&id))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        fs::write(&seals, kept.join("")).unwrap();
+        let shown = sandbox.ok("evidence show", &["evidence", "show", &id]);
+        assert!(!shown.out.contains("ALTERED"), "{}", shown.out);
+        shown.says("not verified: recorded before harness kept digests");
+    }
+
+    #[test]
+    fn evidence_mirror_redacts_queues_and_verifies_a_local_copy() {
+        let mut sandbox = Sandbox::new("gates-mirror-");
+        sandbox.ok("prove", &["prove", "--label", "secret", "--", "echo", "token=sk-abcdefghijklmnop1234 phone=13800000000"]);
+        let id = evidence::entries(&sandbox.project(), 0, "").last().unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let mirror = TempDir::new("gates-mirror-dir-").unwrap();
+        let target = format!("dir:{}", mirror.path().display());
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", &id, "--to", &target])
+            .says("mirrored");
+        let copy = mirror.path().join("demo").join("2026-12-18").join(&id);
+        let log = fs::read_to_string(copy.join("output.log")).unwrap();
+        assert!(!log.contains("sk-abcdefghijklmnop1234"), "{log}");
+        assert!(!log.contains("13800000000"), "{log}");
+        assert!(log.contains("[redacted:api-key]"), "{log}");
+        let manifest: Value = serde_json::from_str(&fs::read_to_string(copy.join("MIRROR.json")).unwrap()).unwrap();
+        assert!(manifest["redacted"].as_array().unwrap().contains(&Value::String("output.log".into())));
+        assert!(!manifest["seal"].as_str().unwrap().is_empty());
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", "--verify", "--to", &target])
+            .says("1 mirrored record(s) checked; 0 problem(s)");
+        fs::write(copy.join("output.log"), "rewritten\n").unwrap();
+        sandbox
+            .run("evidence mirror", &["evidence", "mirror", "--verify", "--to", &target], &[])
+            .ends_with("evidence mirror --verify", EXIT_NOT_DONE)
+            .says("output.log was changed");
+
+        // A failing target queues the record; the local one is untouched; flush sends it later.
+        let local = fs::read_to_string(evidence::locate(&sandbox.project(), &id).unwrap().join("output.log")).unwrap();
+        sandbox
+            .run("evidence mirror", &["evidence", "mirror", &id, "--to", "false"], &[])
+            .ends_with("evidence mirror", EXIT_NOT_DONE)
+            .says("queued; the local record is untouched");
+        assert_eq!(fs::read_to_string(evidence::locate(&sandbox.project(), &id).unwrap().join("output.log")).unwrap(), local);
+        sandbox.ok("evidence show", &["evidence", "show", &id]).says("unchanged since it was recorded");
+        let later = TempDir::new("gates-mirror-later-").unwrap();
+        let later_target = format!("dir:{}", later.path().display());
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", "--flush", "--to", &later_target])
+            .says("mirrored 1 queued record(s); 0 still pending");
+        sandbox
+            .ok("evidence mirror", &["evidence", "mirror", "--verify", "--to", &later_target])
+            .says("1 mirrored record(s) checked; 0 problem(s)");
+    }
 }

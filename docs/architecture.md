@@ -78,7 +78,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `layerfs` | Which LayerFS project and Branch a Workspace is, and what it holds that git does not see |
 | `contract` | The project contract an engineer accepted, and what counts as loosening it |
 | `lineage` | Process ancestry: is this shell an agent tool's? |
-| `evidence`, `seal` | Recorded runs, retention, and whether a record is still what was recorded |
+| `evidence`, `seal`, `mirror` | Recorded runs, retention, whether a record is still what was recorded, and an optional redacted copy off the machine |
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
@@ -383,8 +383,11 @@ because nothing tells which of them was rewritten. Running the checks again is t
 rebuild the chain from a line to its end, and for the newest record that is one line. Somebody who removes a
 record's line and the mark in its `meta.json` turns it into one that was never digested. A key would not help: it would lie beside
 the store. What helps is a copy out of reach: a seal covers every line before it, so one seal quoted in a pull
-request shows any later rewrite of what it covers. Nothing is copied off the machine yet, so a lost disk is a
-lost record. Session transcripts are not sealed: they are links to files the agent tool still writes.
+request shows any later rewrite of what it covers. `[mirror] target` makes such a copy: each record is redacted
+first, sent to a local directory or the human's command, and bound by its own `MIRROR.json` (the original seal
+is carried as the anchor). The mirror is off unless set, a failed send is queued rather than raised, and
+`harness evidence mirror --verify` checks a restored local copy. A lost disk with no mirror is a lost record.
+Session transcripts are not sealed: they are links to files the agent tool still writes.
 
 ### One portable hook dialect
 

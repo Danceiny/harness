@@ -201,9 +201,9 @@ harness economics reconcile --round round-2
 
 采样类 hook 拒绝不了任何事情——Codex 把模型请求 hook 的输出当作诊断信息——所以拒绝一轮的位置仍然是提示，和 Claude Code 一样。
 
-**子 Agent。** 任务 Agent 的调用花的是同一份预算，harness 把它们计入派生它的那个会话的轮次，作为各自独立的调用，并在账本里标明是哪个 Agent 发起的（`made by subagent <agent> of this session`）。没有子轮次：两个工具都没有给子 Agent 自己的预算、上限或 session id，所以给它造一个轮次只会是发明。Claude Code 把子 Agent 的消息写进同一份转录，标记 `isSidechain: true`，各带自己的 `message.id`；Codex 则把 Agent 标在请求本身上（`agent_id`、`agent_type`）。两边都按服务商给的 id 去重，所以子 Agent 的用量只算一次，且绝不会和父会话的重复计算。
+**子 Agent。** 任务 Agent 的调用花的是同一份预算，harness 把它们计入派生它的那个会话的轮次，作为各自独立的调用，并在账本里标明是哪个 Agent 发起的（`made by subagent <agent> of this session`）。没有子轮次：两个工具都没有给子 Agent 自己的预算、上限或 session id，所以给它造一个轮次只会是发明。Claude Code 给子 Agent 的消息标记 `isSidechain: true`，各带自己的 `message.id`，写进会话转录旁边的单独文件（`<session>/subagents/agent-<id>.jsonl`）；旧版本写进转录本身。两处都会读。在后台继续工作的子 Agent，要到会话的下一次提示、停止或结束时才入账，所以可能先超出上限，之后才会拒绝；Codex 则把 Agent 标在请求本身上（`agent_id`、`agent_type`）。两边都按服务商给的 id 去重，所以子 Agent 的用量只算一次，且绝不会和父会话的重复计算。
 
-**集成层级。** 用按每个工具真实记录形状写的合成样例测试——一份 Claude Code 转录、一个 Codex `PostModelRequest` 事件（`rust/src/economics/meter/fixtures/`，测试在 `rust/src/economics/meter/tests.rs`：重复事件、恢复的会话、未知用量、子 Agent 的调用只算一次、没有轮次的会话、超额拒绝，经过真实的 hook 入口）。**未验证：** 两个工具的真实会话。Codex 的形状取自 Codex 公开的 hook 约定（`codex-rs/hooks/src/events/model_request.rs`、`codex-rs/protocol/src/protocol.rs`），不是来自一次 Codex 运行；Claude Code 的形状取自作者机器上的 2.1.42 转录。在你自己机器上看到它结算之前，请把 Codex 计量当作「按约定构建」——并且记得集成后在 `/hooks` 里信任 Codex 的 hook，否则它根本不会运行。
+**集成层级。** 用按每个工具真实记录形状写的合成样例测试——一份 Claude Code 转录、一个 Codex `PostModelRequest` 事件（`rust/src/economics/meter/fixtures/`，测试在 `rust/src/economics/meter/tests.rs`：重复事件、恢复的会话、未知用量、子 Agent 的调用无论写在哪里都只算一次、没有轮次的会话、超额拒绝，经过真实的 hook 入口）。**未验证：** 两个工具的真实会话。Codex 的形状取自 Codex 公开的 hook 约定（`codex-rs/hooks/src/events/model_request.rs`、`codex-rs/protocol/src/protocol.rs`），不是来自一次 Codex 运行；Claude Code 的形状取自作者机器上的 2.1.42 转录，子 Agent 的文件取自 2026-12-26 的一次真实会话，token 总数与另行统计的一致。在你自己机器上看到它结算之前，请把 Codex 计量当作「按约定构建」——并且记得集成后在 `/hooks` 里信任 Codex 的 hook，否则它根本不会运行。
 
 ### 解法
 

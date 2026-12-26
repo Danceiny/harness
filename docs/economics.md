@@ -326,19 +326,22 @@ so the prompt is still where a turn is refused, the same as under Claude Code.
 the session that spawned it, as calls of their own, marked in the ledger with the agent that made
 them (`made by subagent <agent> of this session`). There is no child round: neither tool gives a
 subagent a budget, a cap or a session id of its own, so a round under it would be an invention.
-Claude Code writes a subagent's messages into the same transcript marked `isSidechain: true`, each
-with its own `message.id`; Codex names the agent on the request itself (`agent_id`, `agent_type`).
+Claude Code writes a subagent's messages, marked `isSidechain: true` and each with its own `message.id`,
+into a file beside the session's transcript (`<session>/subagents/agent-<id>.jsonl`); older versions
+into the transcript itself. Both are read. A subagent that works on in the background is charged at the
+session's next prompt, stop or end, so it can take the round past its cap before anything refuses; Codex names the agent on the request itself (`agent_id`, `agent_type`).
 Dedupe is by the provider's id either way, so a subagent's usage is counted once and never twice
 with its parent's.
 
 **Integration level.** Tested against synthetic fixtures written in the shape each tool really
 records — a Claude Code transcript, a Codex `PostModelRequest` event
 (`rust/src/economics/meter/fixtures/`, tests in `rust/src/economics/meter/tests.rs`: duplicate
-events, a resumed session, unknown usage, a subagent's calls counted once, a session with no round,
+events, a resumed session, unknown usage, a subagent's calls counted once, in either place, a session with no round,
 over-cap refusal, through the real hook entry point). **Not verified:** a live session of either
 tool. The Codex shape is taken from Codex's published hook contract
 (`codex-rs/hooks/src/events/model_request.rs`, `codex-rs/protocol/src/protocol.rs`), not from a
-Codex run; the Claude Code shape from a 2.1.42 transcript on the author's machine. Treat Codex
+Codex run; the Claude Code shape from a 2.1.42 transcript on the author's machine, and the subagents' files from one real
+session of 2026-12-26, whose token sums equalled a separate count. Treat Codex
 metering as built to the contract until you have seen it settle on your own machine — and trust the
 Codex hooks in `/hooks` after integrating, or the hook never runs.
 

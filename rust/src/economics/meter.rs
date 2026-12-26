@@ -38,9 +38,11 @@
 //! of the session that spawned it, as calls of their own, marked with the agent that made them.
 //! There is no child round: neither tool gives a subagent a budget, a cap or a session id of its
 //! own, so a round under it would be an invention. Claude Code writes a subagent's assistant
-//! messages into the same transcript with `isSidechain: true`, each with its own `message.id`, so
-//! they settle like any other message; Codex names the agent on the request itself (`agent_id`,
-//! `agent_type`). Dedupe is by the provider's id either way, so a subagent's usage is counted once
+//! messages with `isSidechain: true`, each with its own `message.id`, into a file of the subagent's own beside
+//! the session's (`<session>/subagents/agent-<id>.jsonl`; older versions into the session's transcript).
+//! Both are read, so they settle like any other message. What a subagent in the background spends
+//! after the turn is settled at the session's next prompt, stop or end. Codex names the agent on the
+//! request itself (`agent_id`, `agent_type`). Dedupe is by the provider's id either way, so a subagent's usage is counted once
 //! and never twice with its parent's.
 //!
 //! Dedupe: a message written over several lines is one call (the larger figure stands); the event id
@@ -51,7 +53,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 
@@ -194,7 +196,7 @@ pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
             .find_map(|v| v.as_str().filter(|s| !s.is_empty()))
             .map(str::to_string);
         let Some(id) = id else { continue };
-        // A task agent's messages are written into the same transcript, marked `isSidechain`.
+        // A task agent's messages are marked `isSidechain`, in whichever file they are.
         let subagent = match value.get("isSidechain").and_then(Value::as_bool) {
             Some(true) => "task".to_string(),
             _ => String::new(),
@@ -351,8 +353,8 @@ fn hold(binding: &Binding, pricing: &ledger::Pricing) -> (i64, i64) {
     (binding.turn_tokens, cost)
 }
 
-/// Read the part of `transcript` not yet read, advancing the cursor kept in the round.
-fn unread(binding: &Binding, transcript: &Path) -> Result<String> {
+/// Read the part of each transcript not yet read, in the order given, advancing the cursors kept in the round.
+fn unread(binding: &Binding, transcripts: &[PathBuf]) -> Result<String> {
     let dir = ledger::round_dir(&binding.round)?;
     let sources = dir.join("sources.json");
     let _guard = util::locked(&sources, util::LOCK_TIMEOUT)?;
@@ -360,30 +362,40 @@ fn unread(binding: &Binding, transcript: &Path) -> Result<String> {
     if !cursors.is_object() {
         cursors = json!({});
     }
-    let key = util::digest(&transcript.to_string_lossy(), 16);
-    let Ok(mut file) = fs::File::open(transcript) else {
-        return Ok(String::new());
-    };
-    let size = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let mut offset = cursors[&key]["offset"].as_u64().unwrap_or(0);
-    if offset > size {
-        offset = 0; // rewritten or truncated: read again; the ledger dedupes
+    let mut text = String::new();
+    let mut moved = false;
+    for transcript in transcripts {
+        let key = util::digest(&transcript.to_string_lossy(), 16);
+        let Ok(mut file) = fs::File::open(transcript) else {
+            continue;
+        };
+        let size = file.metadata().map(|m| m.len()).unwrap_or(0);
+        let mut offset = cursors[&key]["offset"].as_u64().unwrap_or(0);
+        if offset > size {
+            offset = 0; // rewritten or truncated: read again; the ledger dedupes
+        }
+        file.seek(SeekFrom::Start(offset))?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        // Only whole lines: a line still being written is read next time.
+        let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
+        if whole == 0 {
+            continue;
+        }
+        text.push_str(&String::from_utf8_lossy(&bytes[..whole]));
+        cursors[&key] = json!({
+            "path": transcript.to_string_lossy(),
+            "offset": offset + whole as u64,
+        });
+        moved = true;
     }
-    file.seek(SeekFrom::Start(offset))?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes)?;
-    // Only whole lines: a line still being written is read next time.
-    let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
-    bytes.truncate(whole);
-    cursors[&key] = json!({
-        "path": transcript.to_string_lossy(),
-        "offset": offset + whole as u64,
-    });
-    util::write_json(&sources, &cursors, util::DEFAULT_MODE)?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    if moved {
+        util::write_json(&sources, &cursors, util::DEFAULT_MODE)?;
+    }
+    Ok(text)
 }
 
-/// Settle every call the transcript holds that the round has not seen, then (with `release`) release
+/// Settle every call the transcript and those of its subagents hold that the round has not seen, then (with `release`) release
 /// the session's turn holds. Idempotent: a second pass over the same transcript writes nothing.
 pub fn settle_transcript(
     binding: &Binding,
@@ -397,7 +409,10 @@ pub fn settle_transcript(
     let text = if transcript.as_os_str().is_empty() {
         String::new()
     } else {
-        unread(binding, transcript)?
+        // The session's own first: a subagent's file may repeat a message of its parent, which stays the parent's.
+        let mut files = vec![transcript.to_path_buf()];
+        files.extend(crate::usage::subagent_files(transcript));
+        unread(binding, &files)?
     };
     settle_observed(binding, &read_claude_lines(&text, since), &pricing, release, moment)
 }

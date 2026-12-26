@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness review` no longer counts the upstream work a branch merged in as the task's own change (#443).** The change was read from
+  the commit the task began at whenever that reached further back than the branch point, so every commit a branch took in from the default
+  branch to stay current — which is what the gate asks for each time main moves — sat inside the task's diff. In a reproduction where main
+  gained two files while the task changed one, `harness review -t` reported **3 files** and quoted the other commits' subjects under
+  "What the author says"; it now reports 1. The branch point holds while it still has distance from `HEAD` to show the change over, and
+  the commit the task began at is kept for the default branch, where the branch point sits on `HEAD` and shows nothing. The same base
+  scopes the `reviewed` acceptance item, `harness report`'s diffstat and how risk reads a change, so all of them stop counting other
+  people's files. A benchmark recorded at the task's starting commit no longer serves as the "before" run once the branch has merged the
+  default branch: `harness verify` asks for a fresh one rather than compare across somebody else's work.
 - **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from

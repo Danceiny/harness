@@ -355,11 +355,14 @@ else
 
   D="$(fresh cargo-none)"
   ! from_source "$D" || fail "--source went on without a Rust toolchain"
-  grep -q "there is none here" "$D/install.out" && grep -q -- "--release in place of --source" "$D/install.out" &&
+  grep -q "there is none here" "$D/install.out" && grep -q -- "with --release, and without --source" "$D/install.out" &&
     grep -q "https://rustup.rs" "$D/install.out" || { cat "$D/install.out"; fail "without Rust, the message does not say both ways on"; }
   fake_cargo "$D/home/.cargo/bin" 1.84.1 "$D/target"
   ! from_source "$D" || fail "--source went on with a cargo that is too old"
   grep -q "only 1.84.1 ($D/home/.cargo/bin/cargo)" "$D/install.out" || { cat "$D/install.out"; fail "the message does not name the cargo that is too old"; }
+  printf '#!/bin/sh\nexit 1\n' > "$D/home/.cargo/bin/cargo"
+  ! from_source "$D" || fail "--source went on with a cargo that does not run"
+  grep -q "does not run ($D/home/.cargo/bin/cargo; .*rustup default stable" "$D/install.out" || { cat "$D/install.out"; fail "a cargo that does not run is not named, with what to try"; }
   [ ! -e "$D/bin/harness" ] || fail "a refused --source installed something"
   ok "without a usable cargo, --source says what it found, and both ways on"
 fi

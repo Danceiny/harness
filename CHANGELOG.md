@@ -13,7 +13,7 @@ All notable changes to this project are recorded here. The format follows
 - **`install.sh --source` finds a Rust toolchain that is not on `PATH` (#416).** It looked on `PATH` and in `~/.cargo/bin` only,
   so a machine with Rust from Homebrew's rustup, in `CARGO_HOME`, or only under `~/.rustup/toolchains` was told to install Rust.
   It now looks in those places too, and passes over a cargo that is older than 1.85 or does not run. With no usable one, the
-  message says what was found and both ways on: `--release`, which needs no Rust, or installing Rust.
+  message says what was found and both ways on: `--release`, which needs no Rust, or installing or repairing Rust.
 - **An answer typed alone in the chat counts when the chat client adds its context to it (#404).** `approve R-…` was refused
   because of text the client had added, and the only advice was to send it alone again, which failed the same way.
   Whole context blocks on one side of the answer (`<environment_context>…</environment_context>`) are now set apart;

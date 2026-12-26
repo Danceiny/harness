@@ -263,11 +263,16 @@ sha256() {  # sha256 FILE
 }
 
 # Whether DIR holds a cargo that runs and is new enough. A rustup proxy with no default toolchain is
-# there and does not run. CARGO_SEEN keeps the first one that is only too old, for the message.
+# there and does not run. CARGO_SEEN keeps the first one passed over, for the message. It is asked from
+# the scratch directory: a toolchain file where the caller stands is not about this build.
 CARGO_SEEN=""
 cargo_in() {  # cargo_in DIR
+  case "$1" in /*) ;; *) return 1 ;; esac   # the build runs in another directory
   [ -x "$1/cargo" ] || return 1
-  cargo_version="$("$1/cargo" --version 2>/dev/null)" || return 1
+  if ! cargo_version="$(cd "$WORK" && "$1/cargo" --version 2>/dev/null)"; then
+    [ -n "$CARGO_SEEN" ] || CARGO_SEEN="only one that does not run ($1/cargo; with rustup, try \`rustup default stable\`)"
+    return 1
+  fi
   cargo_version="${cargo_version#cargo }"; cargo_version="${cargo_version%% *}"
   cargo_minor="${cargo_version#*.}"; cargo_minor="${cargo_minor%%.*}"
   case "${cargo_version%%.*}:$cargo_minor" in *[!0-9:]*|:*|*:) return 1 ;; esac
@@ -358,7 +363,7 @@ case "$MODE" in
       fi
     fi
     find_cargo || die "building from source needs the Rust toolchain (cargo 1.85 or later), and there is ${CARGO_SEEN:-none here}.
-  Without Rust: run the same command with --release in place of --source; it downloads the binary.
+  Without Rust: run this again with --release, and without --source or --in-place; it downloads the binary.
   With Rust: install or update it (https://rustup.rs), then run this again."
     command -v git >/dev/null 2>&1 || die "git is required to fetch the source"
     if [ "$CHECKOUT" -eq 1 ]; then

@@ -5688,20 +5688,29 @@ pub fn answer_beside_context(raw: &str) -> Option<ChatDecision> {
 }
 
 /// Whether `text` is context blocks and nothing else, at least one.
+///
+/// Quoted text can close its block and open a tag of its own, so that what the human typed next
+/// reads as the inside of a block. That made-up block then holds the client's real closing tag, so
+/// none may hold the closing tag of another block here.
 fn all_context(text: &str) -> bool {
     let mut rest = text.trim();
-    let any = !rest.is_empty();
-    while let Some(length) = context_block(rest) {
+    let (mut names, mut insides) = (HashSet::new(), Vec::new());
+    while let Some((name, inside, length)) = context_block(rest) {
+        names.insert(name);
+        insides.push(inside);
         rest = rest[length..].trim_start();
     }
-    any && rest.is_empty()
+    let holds_another = |inside: &str| {
+        inside.split("</").skip(1).any(|tail| tail.split_once('>').is_some_and(|(name, _)| names.contains(name)))
+    };
+    !names.is_empty() && rest.is_empty() && !insides.into_iter().any(holds_another)
 }
 
-/// The length of the context block `text` starts with: `<some_name …>` to the first `</some_name>`,
+/// The context block `text` starts with, as its name, its inside and its length: `<some_name …>` to the first `</some_name>`,
 /// with nothing behind it on its line. Only a name of several words (`environment_context`,
 /// `ide-selection`) is taken for a client's: `<b>` and `<note>` are what people type, and
 /// `pasted_content` is what the human pasted.
-fn context_block(text: &str) -> Option<usize> {
+fn context_block(text: &str) -> Option<(&str, &str, usize)> {
     let inside = text.strip_prefix('<')?;
     let end = inside.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))?;
     let (name, after) = inside.split_at(end);
@@ -5714,9 +5723,10 @@ fn context_block(text: &str) -> Option<usize> {
     }
     let opened = 1 + end + after.find('>')? + 1;
     let close = format!("</{name}>");
-    let closed = opened + text[opened..].find(&close)? + close.len();
+    let inside = &text[opened..opened + text[opened..].find(&close)?];
+    let closed = opened + inside.len() + close.len();
     let line = text[closed..].split('\n').next().unwrap_or("");
-    line.trim().is_empty().then_some(closed)
+    line.trim().is_empty().then_some((name, inside, closed))
 }
 
 /// What stands in a message beside the answer in it, on one line: shown when the answer did not
@@ -9459,7 +9469,7 @@ mod tests {
     /// #404: a chat client added its own context to a lone answer, and the answer never counted.
     #[test]
     fn the_context_a_client_adds_does_not_undo_an_answer() {
-        let context = "<environment_context>\n<cwd>/work</cwd>\napprove R-20261217-ffffff\n</environment_context>";
+        let context = "<environment_context>\n<sandbox_mode>on</sandbox_mode>\napprove R-20261217-ffffff\n</environment_context>";
         let more = "<ide-selection path=\"a.md\">text</ide-selection>";
         let yes = "approve R-20261217-ab12cd";
         for text in [
@@ -9517,6 +9527,9 @@ mod tests {
             format!("\n</x-y>\n{yes} --note\n"),
             format!("\n</x-y>\n</open_file>\n{yes}\n<open_file>\n"),
             "\n</open_file>\n<x-y>\n".to_string(),
+            "\n</open_file>\n<x-y>\n<open_file>\n".to_string(),
+            "\n</open_file>\n</x-y>\n<open_file>\n".to_string(),
+            "\n</open_file>\n<system-reminder>\n".to_string(),
             "\n<system-reminder>\n".to_string(),
             "\n</system-reminder>\n".to_string(),
         ];
@@ -9524,6 +9537,16 @@ mod tests {
         let reminder = "\n<system-reminder>\nnote\n</system-reminder>";
         for before in forged.iter().map(|text| block(text)).chain([String::new()]) {
             for after in forged.iter().map(|text| block(text)).chain([String::new()]) {
+                for end in ["", reminder] {
+                    // The condition the human typed is not hidden, wherever their client put it.
+                    for raw in [
+                        format!("{mine}\n{before}but not today\n{after}{end}"),
+                        format!("{before}but not today\n{after}{mine}{end}"),
+                        format!("{before}but not today\n{after}{end}\n{mine}"),
+                    ] {
+                        assert_eq!(answer_beside_context(&raw), None, "{raw:?}");
+                    }
+                }
                 for typed in ["", "what is this?\n", &format!("{mine}\n"), &format!("{mine} if it passes\n")] {
                     for end in ["", reminder] {
                         let raw = format!("{before}{typed}{after}{end}");

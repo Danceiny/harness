@@ -415,7 +415,7 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
             's' => c == '.' && !within,
             'm' => matches!(c, '^' | '$') && !within,
             'x' => (c.is_whitespace() || c == '#') && !within,
-            '-' | 'u' | ' ' => false,
+            'u' | ' ' => false,
             _ => true,
         };
         match c {
@@ -434,13 +434,16 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
                 };
                 let after = inner.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-' || c == ' ');
                 let flags = &inner[..inner.len() - after.len()];
+                let (on, off) = flags.split_once('-').unwrap_or((flags, ""));
                 if inner.starts_with('#') {
                     rest = inner.split_once(')').map_or("", |(_, rest)| rest);
                 } else if let Some(after) = after.strip_prefix(')') {
                     if let Some((_, _, set)) = open.last_mut() {
-                        set.push_str(flags);
+                        set.push_str(on);
+                        set.retain(|flag| !off.contains(flag));
                     } else {
-                        set_for_all.push_str(flags.split('-').next().unwrap_or(""));
+                        set_for_all.push_str(on);
+                        set_for_all.retain(|flag| !off.contains(flag));
                     }
                     rest = after;
                 } else if let Some(after) = after.strip_prefix(':') {
@@ -6054,6 +6057,8 @@ mod tests {
             "(?#[)(ship(?i)) now",
             "(a(?i))[b]",
             r"(ship(?i))\x73",
+            "(?i)a(?-i)(ship(?i)) now",
+            "(?i-s)a(?-i)(ship(?i)) now",
             r"(ship(?i))[\x73]",
         ] {
             assert!(flag_ends_early(early), "{early}");
@@ -6082,6 +6087,8 @@ mod tests {
             "(?s)((?s)a).",
             "(a(?x)b)c",
             "((?u)a)b",
+            "((?-i)a)b",
+            "((?i)a(?-i)b)c",
         ] {
             assert!(!flag_ends_early(fine), "{fine}");
         }

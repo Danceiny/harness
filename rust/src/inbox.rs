@@ -172,16 +172,45 @@ fn id_number(ident: &str) -> Option<u64> {
     (!tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())).then(|| tail.parse().ok())?
 }
 
-/// Remove injected `<system-reminder>…</system-reminder>` blocks so the inbox keeps only what a
-/// human actually wrote. Subagent reports and background-task notifications arrive wrapped solely
-/// in those tags, and become empty here.
+/// Tags an agent tool wraps around text it injects into a prompt to tell a session about its own
+/// activity: a subagent report, an MCP server that did not start, a background command finishing.
+/// Written with the hyphen; the underscore spelling of each is accepted too.
+const INJECTED_BLOCKS: &[&str] = &["system-reminder", "task-notification"];
+
+/// Remove the blocks an agent tool injects to tell a session about its own activity, so the inbox
+/// keeps only what a human actually wrote.
+///
+/// A block is removed wherever it sits: alone, nested inside another, or — the shape this function
+/// used to miss — as a *sibling* beside a human's words or beside another injected block. What
+/// stood here before was "subagent reports and background-task notifications arrive wrapped solely
+/// in those tags, and become empty here". That premise did not survive the wire format: a
+/// background command finishing delivers its preamble in a `<system-reminder>` and the
+/// `<task-notification>` *next to* it, not inside it, so the notification outlived the strip and a
+/// session's notice about its own background command was filed as a message from the human (#405).
+///
+/// Each tag is matched against its own closing tag, and only whole, properly closed blocks go: a
+/// prompt that names a tag in prose, opens one without closing it, or carries a longer tag that
+/// merely starts the same way keeps its text. Text that was nothing but injected blocks becomes
+/// empty, and `add` files nothing.
 pub fn strip_system_reminders(text: &str) -> String {
-    static PATTERN: OnceLock<Regex> = OnceLock::new();
-    let pattern = PATTERN.get_or_init(|| {
-        Regex::new(r"(?si)<system[-_]reminder(?:\s[^>]*)?>.*?</system[-_]reminder>")
-            .expect("system reminder pattern")
+    static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
+    // One pattern per tag, not one alternation over all of them: an alternation would also match an
+    // opening tag closed by a *different* tag's closing tag, and swallow a human's words in between.
+    let patterns = PATTERNS.get_or_init(|| {
+        INJECTED_BLOCKS
+            .iter()
+            .map(|tag| {
+                let name = tag.replace('-', "[-_]");
+                Regex::new(&format!(r"(?si)<{name}(?:\s[^>]*)?>.*?</{name}>"))
+                    .expect("injected block pattern")
+            })
+            .collect()
     });
-    pattern.replace_all(text, "").trim().to_string()
+    let mut cleaned = text.to_string();
+    for pattern in patterns {
+        cleaned = pattern.replace_all(&cleaned, "").into_owned();
+    }
+    cleaned.trim().to_string()
 }
 
 /// Log one human message, said in `project`'s directory; returns None for empty text, injected
@@ -902,5 +931,117 @@ mod tests {
 
         let own = "<system-reminder>note</system-reminder>\n[harness] Do not stop here.";
         assert!(add(&project, own, "S1", "prompt").unwrap().is_none());
+    }
+
+    /// The shape of #405, taken from a real delivery: the agent tool puts its preamble in a
+    /// `<system-reminder>` and the notification *beside* it. Nothing here was written by a human,
+    /// so nothing may be filed — a filed notice is what refused the next `harness done`.
+    #[test]
+    fn a_background_notification_beside_a_reminder_is_not_filed() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let delivered = "<system-reminder>\n[SYSTEM NOTIFICATION - NOT USER INPUT]\nThis is an \
+automated background-task event, NOT a message from the user.\n</system-reminder>\n\
+<task-notification>\n<task-id>bt87xtgkc</task-id>\n<status>completed</status>\n<summary>Background \
+command \"make verify\" completed (exit code 0)</summary>\n</task-notification>";
+        assert!(add(&project, delivered, "S1", "prompt").unwrap().is_none());
+
+        // Alone, with no reminder beside it at all, and in the underscore spelling.
+        let alone = "<task-notification>\n<status>completed</status>\n</task-notification>";
+        assert!(add(&project, alone, "S1", "prompt").unwrap().is_none());
+        let underscored = "<task_notification>\n<status>failed</status>\n</task_notification>";
+        assert!(add(&project, underscored, "S1", "prompt").unwrap().is_none());
+
+        assert!(ids(&project).is_empty());
+    }
+
+    #[test]
+    fn a_notification_beside_human_words_keeps_only_the_human_words() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let mixed = "<task-notification>\n<status>completed</status>\n</task-notification>\n\nThe \
+build finished — what next?";
+        let added = add(&project, mixed, "S1", "prompt")
+            .unwrap()
+            .expect("human text logged");
+        assert_eq!(added.text, "The build finished — what next?");
+        assert_eq!(
+            get(&project, &added.id).unwrap().text,
+            "The build finished — what next?"
+        );
+
+        // A human's sentence between two notifications: each block goes, the sentence stays.
+        let between = "<task-notification>one</task-notification>\nkeep this\n\
+<task-notification>two</task-notification>";
+        let added = add(&project, between, "S2", "prompt")
+            .unwrap()
+            .expect("human text logged");
+        assert_eq!(added.text, "keep this");
+    }
+
+    /// The first hypothesis on #405 was that a *nested* notification survived. It did not, and the
+    /// reproduction said so. This holds that shape stripped while the sibling shape is fixed, so a
+    /// later reading of the premise cannot quietly lose it.
+    #[test]
+    fn a_notification_nested_in_a_reminder_stays_stripped() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let nested = "<system-reminder>\npreamble\n<task-notification>\n<status>completed</status>\n\
+</task-notification>\n</system-reminder>";
+        assert!(add(&project, nested, "S1", "prompt").unwrap().is_none());
+        assert!(ids(&project).is_empty());
+    }
+
+    /// What the wider matcher must NOT swallow. Every case here is a human being filed, and each
+    /// one is a way a stripper that ate more than it should would lose a real message. This holds
+    /// on both sides of #405 on purpose: it is the invariant the widening had to preserve, so it
+    /// passes against the narrow matcher too and says so if the new one reaches further.
+    #[test]
+    fn the_wider_strip_does_not_swallow_a_humans_words() {
+        let world = world("2026-01-01T09:00:00Z");
+        let project = world.project();
+        let kept = |text: &str, expected: &str, session: &str| {
+            let added = add(&project, text, session, "prompt")
+                .unwrap()
+                .unwrap_or_else(|| panic!("filed nothing for {text:?}"));
+            assert_eq!(added.text, expected, "for {text:?}");
+        };
+
+        // The tag named in prose, with no angle bracket: a question *about* the mechanism.
+        kept(
+            "Why is a task-notification filed as a message from me?",
+            "Why is a task-notification filed as a message from me?",
+            "S1",
+        );
+        // An opening tag never closed: a paste cut short must not eat the rest of the prompt.
+        kept(
+            "<task-notification>\nlook at this and tell me why the gate refused",
+            "<task-notification>\nlook at this and tell me why the gate refused",
+            "S2",
+        );
+        // A longer tag that merely starts the same way.
+        kept(
+            "<task-notifications-policy>keep</task-notifications-policy>",
+            "<task-notifications-policy>keep</task-notifications-policy>",
+            "S3",
+        );
+        // A block whose closing tag belongs to the *other* injected tag: neither pattern may span
+        // it, or the words between two mismatched tags would go.
+        kept(
+            "<system-reminder>keep my words</task-notification>",
+            "<system-reminder>keep my words</task-notification>",
+            "S4",
+        );
+        // Another tool's blocks, which are a human's material and not a notice about this session.
+        kept(
+            "<pasted_content>a log the human pasted</pasted_content>",
+            "<pasted_content>a log the human pasted</pasted_content>",
+            "S5",
+        );
+        kept(
+            "<agent-message from=\"x\">a peer's report, unwrapped</agent-message>",
+            "<agent-message from=\"x\">a peer's report, unwrapped</agent-message>",
+            "S6",
+        );
     }
 }

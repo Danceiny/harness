@@ -316,3 +316,51 @@ fn a_check_does_not_become_optional_unseen_and_never_at_the_level_a_high_risk_ch
     let out = said(&place.run(&["dod", "check"]));
     assert!(!out.contains("NOT RUN") && place.root.join("ran").is_file(), "{out}");
 }
+
+#[test]
+fn independent_proofs_overlap_and_keep_each_result_in_input_order() {
+    let place = Place::new("parallel-proof", "true", "");
+    // Neither of the first two checks can pass in serial. The third must wait for a slot.
+    let first = "touch left; while ! test -f right; do sleep 0.05; done; test ! -f too_early; touch finished; echo first; exit 7";
+    let second = "touch right; while ! test -f left; do sleep 0.05; done; while ! test -f finished; do sleep 0.05; done; echo second";
+    let third = "test -f finished || touch too_early; echo third; exit 9";
+    let out = place.run(&["prove", "--timeout", "0.25", "--jobs", "2", "--check", first, "--check", second, "--check", third]);
+    let text = said(&out);
+    assert_eq!(out.status.code(), Some(7), "{text}");
+    assert!(!place.root.join("repo/too_early").exists());
+    let receipts = text.lines().filter(|line| line.contains("(E-")).collect::<Vec<_>>();
+    assert_eq!(receipts.len(), 3, "{text}");
+    for ((receipt, status), marker) in receipts.iter().zip(["FAIL(7)", "PASS", "FAIL(9)"]).zip(["first", "second", "third"]) {
+        assert!(receipt.contains(status), "{text}");
+        let id = receipt.split_once("(E-").unwrap().1.split(')').next().unwrap();
+        let log = place.ok(&["evidence", "show", &format!("E-{id}"), "--log"]);
+        assert!(log.lines().any(|line| line == marker), "{log}");
+    }
+}
+
+#[test]
+fn proof_batches_validate_before_running_and_default_to_one_job() {
+    let place = Place::new("serial-proof", "true", "");
+    assert!(place.ok(&["prove", "--", "echo", "live"]).lines().any(|line| line == "live"));
+    for options in [
+        vec!["--jobs", "0"], vec!["--jobs", "9"], vec!["--check", " "],
+        vec!["--artifact", "shared"], vec!["--on-read", "env=echo test"], vec!["--", "true"],
+    ] {
+        let mut args = vec!["prove", "--check", "touch invalid"];
+        args.extend(options);
+        assert!(!place.run(&args).status.success(), "{args:?}");
+        assert!(!place.root.join("repo/invalid").exists(), "{args:?}");
+    }
+    assert!(!place.run(&["prove", "--jobs", "2", "--", "touch invalid"]).status.success());
+    assert!(!place.root.join("repo/invalid").exists());
+    place.ok(&["prove", "--check", "sleep 0.1; touch ok", "--check", "test -f ok"]);
+}
+
+#[test]
+fn a_proof_timeout_does_not_cancel_the_next_check() {
+    let place = Place::new("timeout-proof", "true", "");
+    let out = place.run(&["prove", "--timeout", "0.02", "--check", "sleep 10", "--check", "echo next"]);
+    let text = said(&out);
+    assert_eq!(out.status.code(), Some(124), "{text}");
+    assert!(text.contains("TIMEOUT") && text.contains("PASS"), "{text}");
+}

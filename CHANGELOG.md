@@ -16,6 +16,10 @@ All notable changes to this project are recorded here. The format follows
   payload reported `Broken pipe` rather than a timeout. The payload now goes to a feeder thread and each stream is drained on one of its own, so
   the poll that reads the clock is the only wait left on it. That also stops a bridge being killed for a timeout its own answer caused: a reply
   larger than one pipeful (64 KiB) blocked in the bridge's own write and so never exited, because harness read the reply only once it had.
+- **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
+  `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it
+  is now judged as it came: a lone answer counts with notices on one side, and is refused with notices on both, or when it
+  is more than one line. The refusal points to your terminal (→ [authorization](docs/authorization.md#answering)).
 - **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
@@ -58,6 +62,8 @@ All notable changes to this project are recorded here. The format follows
   and to the human, in the approval notification and `harness auth show`. The cap itself is unchanged and no plan is
   refused — as in #408, the limit may be deliberate and the silence still be the defect
   (→ [authorization](docs/authorization.md#red-lines)).
+
+- **Run independent proofs in parallel.** Repeat `--check` with `harness prove --jobs 2` for concurrent shell commands with separate evidence and ordered receipts. The default is serial.
 
 - **Returning to blocked work.** Both session briefs and `harness brief --resume` show how long the current block has lasted and remind the engineer to check the requested input before unblocking and rerunning the affected check.
 - **A command fed on its stdin says how long its budget really was when it was cut off (#442).**

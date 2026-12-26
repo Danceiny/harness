@@ -24,6 +24,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use crate::bail;
+use crate::clock;
 use crate::config::{self, Approval, ProjectConfig};
 use crate::journal;
 use crate::paths::{self, Project};
@@ -189,6 +190,10 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
+    // As the project states it, so an unchanged number is no change when a built-in one moves.
+    if !config.time.is_empty() {
+        terms.insert("time".to_string(), serde_json::json!(config.time));
+    }
     if config.audit.on {
         terms.insert("audit".to_string(), Value::Bool(true));
     }
@@ -515,6 +520,20 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
         }
     }
+    // More lanes spend more; less time for checks leaves more of them out. How long to wait is no such thing.
+    for mode in clock::MODES {
+        let (was, is) = (limits_of(old, mode), limits_of(new, mode));
+        if is.lanes > was.lanes {
+            out.push(format!("{} lanes side by side in {mode} mode, up from {}", is.lanes, was.lanes));
+        }
+        if is.checks < was.checks {
+            out.push(format!(
+                "{} for further checks in {mode} mode, down from {}",
+                clock::shown(is.checks),
+                clock::shown(was.checks)
+            ));
+        }
+    }
     if audit_of(old) && !audit_of(new) {
         out.push("the audit of what ran without a question switched off".to_string());
     }
@@ -573,6 +592,10 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         // A party that is no longer claimed shares what was isolated; another action does something else.
         if ["claim", "prepare", "act"].iter().any(|key| item.get(*key) != now.get(*key)) {
             out.push(format!("project check `{}` changed what it claims, prepares or does in its environment", ident));
+        }
+        let further = |item: &Value| item.get("further") == Some(&Value::Bool(true));
+        if further(now) && !further(item) {
+            out.push(format!("project check `{ident}` may be left out when time is short"));
         }
         // Another name for the same check is how a unit test would pass for an integration test.
         if item.get("level") != now.get("level") {
@@ -748,6 +771,20 @@ fn risk_of(terms: &Value) -> config::RiskConfig {
         .unwrap_or_default()
 }
 
+fn time_of(terms: &Value) -> BTreeMap<String, config::TimeLimits> {
+    terms.get("time").and_then(|time| serde_json::from_value(time.clone()).ok()).unwrap_or_default()
+}
+
+fn limits_of(terms: &Value, mode: clock::Mode) -> clock::Limits {
+    let base = clock::limits(mode);
+    time_of(terms).get(mode.as_str()).and_then(|said| said.over(base).ok()).unwrap_or(base)
+}
+
+/// The limits of a time mode in this project, as accepted.
+pub fn limits(project: &Project, mode: clock::Mode) -> clock::Limits {
+    limits_of(&in_force(project), mode)
+}
+
 /// Whether the project writes down what ran without a question, as accepted.
 pub fn audited(project: &Project) -> bool {
     audit_of(&in_force(project))
@@ -921,6 +958,18 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     let low = if old_verify.is_empty() || is.low.run.is_empty() { is.low } else { was.low };
     put(&mut terms, "risk", serde_json::json!(config::RiskConfig { low, high }));
+    let mut time = time_of(new);
+    for mode in clock::MODES {
+        let (was, is) = (limits_of(old, mode), limits_of(new, mode));
+        if is.lanes > was.lanes || is.checks < was.checks {
+            let kept = time.entry(mode.to_string()).or_default();
+            kept.lanes = Some(is.lanes.min(was.lanes));
+            kept.checks = Some(format!("{}s", is.checks.max(was.checks).num_seconds()));
+        }
+    }
+    if !time.is_empty() {
+        put(&mut terms, "time", serde_json::json!(time));
+    }
     if audit_of(old) || audit_of(new) {
         put(&mut terms, "audit", Value::Bool(true));
     }

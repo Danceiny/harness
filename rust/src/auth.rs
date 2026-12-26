@@ -3978,6 +3978,7 @@ pub fn plan(
                 ("at", Value::String(util::iso(util::now()))),
             ]);
             request["state"] = Value::String(PENDING.into());
+            request["asked"] = Value::String(util::iso(util::now()));
             planned = request.clone();
             Ok(())
         },
@@ -4429,7 +4430,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
             },
         )?;
     }
-    let request = request.expect("the edit ran or failed");
+    let mut request = request.expect("the edit ran or failed");
     journal::log(
         "auth.withdraw",
         None,
@@ -4468,12 +4469,13 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
     );
     if was_asked {
         // the human was asked: tell them the question is gone, so nobody approves a stale one
-        notify::send(
+        let told = notify::send(
             "approval",
             &format!("No longer needed: {}", request_id),
             &format!(
-                "{}\n\nWithdrawn — {}",
+                "{}\n\n{}Withdrawn — {}",
                 request.get("what").and_then(Value::as_str).unwrap_or(""),
+                crate::waits::after(&request),
                 why
             ),
             None,
@@ -4485,6 +4487,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
             request_id,
             false,
         )?;
+        request["told"] = Value::Bool(told);
     }
     Ok(request)
 }

@@ -253,6 +253,12 @@ level = "integration"        # and a passing `[[dod.item]]` at this test level o
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
 
+# What a time mode allows here; a number left out keeps the built-in one. More lanes or less time for checks asks the human.
+[time.sprint]                # overdue, blitz, sprint, standard, deep, open
+lanes = 2                    # background lanes at once
+wait = "10m"                 # for the human's answer, before taking a route that can be undone
+checks = "30m"               # for the checks marked `further`; never more than 30% of the time left
+
 # What a yes to a credential is good for, before the human says otherwise. The default is what stands here.
 [secrets]
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
@@ -281,6 +287,7 @@ text = "Backend API tests pass"
 run = "make test-api"
 level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+further = false                   # true: may be left out, and is said to be, when the time for further checks is spent
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
 [[dod.item]]
@@ -553,10 +560,11 @@ compensate = "shared-change"
 | `blocked` | 任务没有你就走不动，并说明确切需要什么 |
 | `stalled` | Agent 在任务上停止取得进展 |
 | `grant` | 创建了长期授权 |
+| `late` | 任务必过的检查平时用时超过剩余时间：缩小范围，或推迟截止时间 |
 | `parked` | Agent 根据对你某条消息的解读，暂停、取消或搁置了任务——引用原文，并给出重新拿起任务的命令 |
-| `done` | 任务已关闭：结果、验证时的提交、证据、任何豁免 |
+| `done` | 任务已关闭：结果、验证时的提交、证据、任何豁免或未做的检查 |
 
-`urgent` 在等待你的事项上为 true：批准、停滞，以及时间紧张的任务的阻塞。在环境中它是字符串 `true` 或 `false`。
+`urgent` 在等待你的事项上为 true：批准、停滞、验证时间不够，以及时间紧张的任务的阻塞。在环境中它是字符串 `true` 或 `false`。
 
 对大多数渠道来说一行就够：
 

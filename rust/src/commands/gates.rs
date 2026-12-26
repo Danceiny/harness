@@ -608,16 +608,7 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
         return Ok(auth::EXIT_ALLOW);
     }
     if !args.opt("wait").is_empty() {
-        let duration = util::parse_duration(args.opt("wait"))?;
-        let request = auth::wait(
-            &text_of(&request, "id"),
-            duration
-                .max(util::time_delta(0)?)
-                .to_std()
-                .unwrap_or_default(),
-            2.0,
-        )?;
-        return Ok(report_wait(&request));
+        return wait_for(&text_of(&request, "id"), args.opt("wait"));
     }
     approval_help(&request);
     Ok(auth::EXIT_ASK)
@@ -687,21 +678,24 @@ pub fn cmd_auth_audit(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_auth_wait(args: &Args) -> Result<i32> {
-    let timeout = if args.opt("timeout").is_empty() {
-        "15m".to_string()
-    } else {
-        args.opt("timeout").to_string()
-    };
-    let duration = util::parse_duration(&timeout)?;
-    let request = auth::wait(
-        &args.first(""),
-        duration
-            .max(util::time_delta(0)?)
-            .to_std()
-            .unwrap_or_default(),
-        2.0,
-    )?;
-    Ok(report_wait(&request))
+    wait_for(&args.first(""), args.opt("timeout"))
+}
+
+/// Wait for the answer to a request: as long as asked for, and an agent no longer than its time mode allows
+/// from when the request was filed.
+fn wait_for(id: &str, asked: &str) -> Result<i32> {
+    let project = maybe_project();
+    let left = crate::waits::left(project.as_ref(), &auth::get_request(id)?)?;
+    let zero = util::time_delta(0)?;
+    let asked = if asked.is_empty() { left } else { util::parse_duration(asked)?.max(zero) };
+    let capped = asked > left && !auth::agent_origin().is_empty();
+    let span = if capped { left } else { asked };
+    let request = auth::wait(id, span.to_std().unwrap_or_default(), 2.0)?;
+    let code = report_wait(&request);
+    if capped && text_of(&request, "state") == auth::PENDING {
+        say(&format!("The time to wait is over. {}", crate::waits::way_out(id)));
+    }
+    Ok(code)
 }
 
 fn announce(outcome: &Outcome) {
@@ -873,6 +867,9 @@ pub fn cmd_auth_withdraw(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&request, "what"), 100),
         args.first("")
     ));
+    if !text_of(&request, "overtime").is_empty() && request.get("told") == Some(&json!(false)) {
+        say("No notification channel is set up: tell the human in your reply that nobody answered, and what you did instead.");
+    }
     say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.");
     Ok(EXIT_OK)
 }
@@ -1370,11 +1367,12 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
 
 // --- verification and evidence ------------------------------------------------------------------
 
-const MARKS: [(&str, &str); 4] = [
+const MARKS: [(&str, &str); 5] = [
     ("pass", "PASS"),
     ("fail", "FAIL"),
     ("skip", "SKIP"),
     ("waived", "WAIVE"),
+    (tasks::NOT_RUN, "NOT RUN"),
 ];
 
 fn mark_of(status: &str) -> &'static str {

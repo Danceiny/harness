@@ -497,20 +497,35 @@ fn resting(lease: &Lease) -> bool {
     util::parse_iso(&lease.tried).is_ok_and(|tried| util::now() - tried < RETRY)
 }
 
-fn due() -> Result<Vec<(Lease, String)>> {
+/// What is over, and why: the leases to try now, or with `rest` those kept at the last try.
+fn owed(rest: bool) -> Result<Vec<(Lease, String)>> {
     Ok(leases::all_leases(None, "")?
         .into_iter()
-        .filter(|lease| !resting(lease))
+        .filter(|lease| resting(lease) == rest)
         .filter_map(|lease| over(&lease).map(|why| (lease, why)))
         .collect())
 }
 
-/// Give back what is due, one process at a time, and measure what presses. Prints one line for each.
+fn due() -> Result<Vec<(Lease, String)>> {
+    owed(false)
+}
+
+/// A lease that rests, for whoever runs the command by hand: without a line, "kept" reads as "nothing to do".
+fn rests(lease: &Lease) -> String {
+    let again = util::parse_iso(&lease.tried).map(|tried| util::local_stamp(tried + RETRY)).unwrap_or_default();
+    format!("still kept {} {}: {} (not tried again before {again})", lease.kind, lease.reference, lease.kept)
+}
+
+/// Give back what is due, one process at a time, and measure what presses. Prints one line for each, and one for
+/// each that rests. The hooks discard the output, so only somebody who runs it by hand reads them.
 pub fn run(say: &mut dyn FnMut(&str)) -> Result<()> {
     let Ok(_guard) = util::locked(&paths::home().join("reclaim"), Duration::ZERO) else {
         return Ok(()); // another one is at it
     };
-    let owed = if config::load_engineer()?.resources.auto_reclaim { due()? } else { Vec::new() };
+    let (resting, owed) = if config::load_engineer()?.resources.auto_reclaim { (owed(true)?, due()?) } else { Default::default() };
+    for (lease, _) in resting {
+        say(&rests(&lease));
+    }
     for (lease, why) in owed {
         let occupied = if lease.kind == "worktree" { lived_in(Path::new(&lease.reference))? } else { None };
         let (ok, outcome) = match occupied {
@@ -972,6 +987,18 @@ mod tests {
         let kept = leases::all_leases(None, "").unwrap();
         assert!(kept.len() == 2 && kept.iter().all(|lease| !lease.kept.is_empty()));
         assert!(due().unwrap().is_empty(), "not tried again at every hook");
+        // Asked again within the hour, it says what it holds and why, instead of nothing.
+        let again = world.run();
+        assert_eq!(again.len(), 2, "{again:?}");
+        for lease in &kept {
+            assert!(again.iter().any(|line| line.contains(&lease.reference) && line.contains(&lease.kept) && line.contains("not tried again before")), "{again:?}");
+        }
+        assert!(!again.join("").contains("KEPT"), "that word is for a try just made: {again:?}");
+        // What was kept and is not over any more is nobody's debt.
+        for lease in &kept {
+            leases::add(Some(&world.project), "worktree", &lease.reference, "3d", "", "", "").unwrap();
+        }
+        assert!(world.run().is_empty());
     }
 
     #[test]

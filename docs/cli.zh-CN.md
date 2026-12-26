@@ -52,6 +52,8 @@ harness [-C <dir>] <command> [<args>]
 |---|---|
 | `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式（→ [会话简报](concepts.zh-CN.md#会话简报)） |
 | `harness board` | 所有打开的任务及其理由：先是正在发生的损害，再是人说过的顺序，然后按 severity 和优先级；`--team` 加上本机所有工程师，只读；`--json` 输出[供其他程序读取的快照](#供其他程序读取的-json) |
+| `harness summary export` | 预览（默认，不写任何文件）或导出本工程师的只读团队进展汇总（`harness.team.summary/v1`）供其他机器读取：未完成事项、截止时间、阻塞、待决定事项和证据编号（`--out FILE`、`--json`；`--dry-run` 即使给了 `--out` 也只预览）→ [跨机器的团队进展汇总](concepts.zh-CN.md#跨机器的团队进展汇总) |
+| `harness summary merge` | 把多台机器的汇总文件合并成一份文件，按延期风险和待决策排序，标出每份的来源 `generated_at`，较早于 `--stale-after`（默认 `24h`）的来源标为不是最新（`--out FILE`、`--json`）→ [跨机器的团队进展汇总](concepts.zh-CN.md#跨机器的团队进展汇总) |
 | `harness incident` | 用一个事实新建事故并请人宣布；不带参数时显示当前生效的事故和已准备的步骤 → [工程基本功](fundamentals.zh-CN.md#事故期间) |
 | `harness task debt` | 把留到以后的事建成有期限、有代价说明的任务；有提交去掉代码里的标记后才能关闭。不带内容时，列出这里欠下的事 → [工程基本功](fundamentals.zh-CN.md#留到以后的事) |
 | `harness task improve` | 把以后要改进的做法建成有期限的任务 → [工程基本功](fundamentals.zh-CN.md#复盘) |
@@ -156,7 +158,7 @@ harness [-C <dir>] <command> [<args>]
 |---|---|---|
 | `harness auth check` | 任何人 | 这个操作需要批准吗？不改变任何东西。单个参数会被当作整条命令行（`'cd pkg && npm publish'`）；多个参数是同一命令的多个词 |
 | `harness auth request` | Agent | 在绊线抓不到的不可撤销操作前请示 |
-| `harness auth wait` | Agent | 阻塞直到请求被答复 |
+| `harness auth wait` | Agent | 阻塞直到请求被答复；Agent 最多等到[时间模式](concepts.zh-CN.md#时钟)允许的时长 |
 | `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
@@ -232,6 +234,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness takeover` | 接手一个系统、目录或文件：怎么运行、从哪里读、有哪些记录、可以问谁，以及没有找到什么；`--days` 设定统计改动的天数（默认 365） → [工程基本功](fundamentals.zh-CN.md#接手一个系统) |
 | `harness record` | 工程师的关闭记录，只读：按项目，把当前周期与上一个等长周期对比（`--period`，默认 `7d`）——已关闭任务（分母）、每个已关闭任务的纠正、停止闸门拒绝、无支撑断言和决定、保留检查的命中、授权使用情况；少于 3 个已关闭任务时不可比较；跨模型更换时按模型分别报告；`--project`、`--json` → [关闭记录](record.zh-CN.md) |
 | `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform\|company>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
+| `harness economics usage` | 按任务和层级列出 `--days`（30）天内的 Token、成本和时间，含主会话 → [Token 效率](requirements/A3-token-efficiency.zh-CN.md)；`--task` 只看一个任务，`--pricing <file>` 另加估算，`--json` |
 | `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep） |
 | `harness economics round` | 启动有上限的实验轮（`--id` 配 `--tokens`、`--cost`，可选 `--pricing`），或 `--uncapped` 仅用于回放；显示某一轮；`--effective <run:candidate\|mainline:run>` 标记计入的交付；`--list`；`--json` |
 | `harness economics reserve` | 在派发模型调用前，针对轮次上限和会话的 50/10/40 份额预留 token 与成本上界。超预算、无价格、已预留、用量未知或仅回放时退出 2 并打印 `REFUSED (reason)`；`--no-write` 只检查不写入 |
@@ -398,6 +401,7 @@ harness economics reconcile --round round-1 --offline --events events.json
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
 | `harness handoff --json` | `harness.handoff/v1`：上次写入的内容，读取前不更新 |
+| `harness summary export --json` · `harness summary merge --json` | `harness.team.summary/v1`，`kind` 为 `engineer` 或 `merge` |
 
 它们不运行任何检查，也不写入任何内容，仓库和工程师主目录都不写。`harness dod check` 不在其列：即使加了
 `--no-run`，它也会写日志，并为过期豁免创建后续任务。同一 schema 下可能增加字段；字段被移除或含义改变时会
@@ -406,7 +410,7 @@ harness economics reconcile --round round-1 --offline --events events.json
 看板覆盖这位工程师在所有项目里的工作：等待人处理的 `requests`、未答复的 `asks`、按优先级排列的 `open`
 任务，以及最近二十个 `closed` 任务。每个任务带有每一项的最近判定：
 
-- `status` 为 `pass`、`fail`、`skip`、`waived` 或 `unchecked`。过期的豁免是 `fail`。
+- `status` 为 `pass`、`fail`、`skip`、`waived`、`not-run`（没有时间跑）或 `unchecked`。过期的豁免是 `fail`。
 - `tree` 说明这些判定现在还算不算数：`same` 与判定时的代码树相同，`changed` 之后改过，`unknown` git 没有
   回答，`unchecked` 还没有判定，已关闭的任务为 `recorded`。只有 `tree` 为 `same` 或 `recorded` 时，才能把通过
   显示为通过。它只比较仓库内容，不包括其他变化，例如之后新到的消息。

@@ -9,8 +9,8 @@
 | 跟踪 | [#196](https://github.com/Danceiny/harness/issues/196)、[#108](https://github.com/Danceiny/harness/issues/108)、[#128](https://github.com/Danceiny/harness/issues/128)、[#273](https://github.com/Danceiny/harness/issues/273) |
 | 核对基准 | `0491cb0`，2026-12-24 |
 
-**记录可以带到任何 Agent，闸门只在一个工具里得到过证明。** 任务、证据和交接都是文件，换模型、换工具都能接着做。
-但危险命令在执行前被拦下，只在 Claude Code 的真实客户端里见过。纲要原计划做一个 MCP 服务器，让没有 hook 的工具也能调用闸门。
+**记录可以带到任何 Agent，闸门在两个工具里得到过证明。** 任务、证据和交接都是文件，换模型、换工具都能接着做。
+但危险命令在执行前被拦下，在 Claude Code 和 Codex 的真实客户端里见过。纲要原计划做一个 MCP 服务器，让没有 hook 的工具也能调用闸门。
 服务器已经有了，但它只能读取记录，当不了闸门。下一步该做的是逐个工具跑真实会话，不是再接新工具。
 
 ## 需求与范围
@@ -27,8 +27,8 @@
 
 | 级别 | 数量 | 条目 |
 |---|---|---|
-| `enforced` | 1 | Claude Code |
-| `documented` | 2 | Codex、ZCode |
+| `enforced` | 2 | Claude Code、Codex |
+| `documented` | 1 | ZCode |
 | `experimental` | 6 | Gemini CLI、OpenCode、GitHub Copilot、Grok Build、Antigravity、CodeBuddy |
 | `contract` | 10 | Qoder、MiniMax Code、dsh、OpenClaw、Hermes、Pi、Oh My Pi、Kimi Code、WorkBuddy、任何读取 `AGENTS.md` 的工具 |
 | `coexist` | 3 | Claude Desktop、Orca、CC Switch |
@@ -78,7 +78,7 @@
 
 ### 剩余工作
 
-1. 写脚本，在 Codex 和 ZCode 的真实会话里跑，再用 `harness drive` 跑 Qoder 和 MiniMax Code（#196）。
+1. 在 ZCode 的真实会话里跑，再用 `harness drive` 跑 Qoder 和 MiniMax Code（#196）。
 2. 在真实的 Codex 桌面会话里录制聊天审批，直接输入和点按钮各一次（#108）。
 3. 在隔离目录里交接给第二个 Agent，之前的通过结论不能沿用（#128）。
 
@@ -120,12 +120,19 @@
 - `test_install.py` 在 `@openai/codex@0.177.4` 和本机的 `codex-cli 0.160.0` 上通过；
 - 新增的 CI 作业 `mcp` 和 `codex-plugin` 在 Linux 上运行，本地没有执行（没有 Docker）。
 
+2026-12-25 在 Linux 上，`scripts/codex-gates.py` 用脚本扮演的模型跑了真实的 Codex CLI 0.180.0 和 0.177.4（#196）：
+
+- 推送被拒、申请已提交、停止被拒、简报送达，四项都成立，其中一项是修复之后才成立：Codex 把以 `[` 开头的输出当作 JSON，读不懂就丢掉，也不提示，所以会话简报和消息提示以前都没有送到；
+- hooks 没有被信任时，Codex 一个都不运行，推送直接执行了。
+
+CI 用 0.180.0 重复这项检查。
+
 以往结果：[ECO-01](../../experiments/eco-01/README.md)，2026-12-22，在两个固定版本的 Claude Code 上跑了同一个真实任务，hook 触发了，
 拒绝效果是直接调用已安装的 hook 命令验证的。[ECO-02](../../experiments/eco-02/README.md) 用替身适配器把一个任务在两个工具之间交接，所以证明不了任何闸门。
 
 ### 说明不了什么
 
-本轮没有跑 Codex 或 ZCode 的真实会话。单元测试说明 harness 对契约描述的事件应答正确，说明不了工具真的会发出事件，也说明不了工具会照办。
+没有跑 ZCode 的真实会话，Codex 也只跑了 Linux 上的 `codex exec`。脚本扮演的模型能证明闸门会触发，证明不了真实模型被拒后会怎么做。对 ZCode，单元测试说明 harness 对契约描述的事件应答正确，说明不了工具真的会发出事件，也说明不了工具会照办。
 
 ## 待决问题
 

@@ -54,7 +54,7 @@ Columns:
 |---|---|---|---|---|---|---|---|
 | Claude Code | Switch | `enforced` | measured: `claude` 2.1.353 on PATH | measured: existing stand-in client run (docs/integrations.md); this round did not spend tokens | measured: hooks exercised end to end in earlier client run; this round replayed the hook dialect offline | measured: evidence ids from `harness prove` | measured: integrate tests restore files |
 | Claude Desktop | Switch | `coexist` | measured: `Claude.app` 5.11492.5 | unknown: no harness runner | unknown: desktop hooks not inspected here | unknown | coexist: nothing to uninstall |
-| Codex | Switch | `documented` | measured: `codex-cli` 0.179.0 | documented: Codex headless exists; live session not re-run here | documented: `hooks.json` wired; live E2E not re-run | documented: same kernel evidence path | measured: integrate tests |
+| Codex | Switch | `enforced` | measured: `codex-cli` 0.180.0 | measured: `codex exec` with a scripted model (`scripts/codex-gates.py`) | measured: push and stop refused in the same run, once the hooks are trusted | documented: same kernel evidence path | measured: integrate tests |
 | Gemini CLI | Switch | `experimental` | measured: `gemini` 0.74.1; `gemini hooks` exists | documented: print mode exists; not driven here | documented: Gemini hooks. After ECO-02, `harness integrate gemini` installs the shared skill and, when agent-hooks or agentseam is on PATH, the borrowed adapter that points at `harness hook auto`. No live Gemini turn | unknown for a live Gemini turn | measured: skill uninstall path in tests; ECO-02 removed borrowed-adapter hooks on a stand-in |
 | Grok Build | Switch | `experimental` | measured: `grok` 1.0.116; app 3.35.11; `~/.grok/hooks` holds Orca JSON | measured: `grok -p` exists on `--help`; live turn not run | documented: hooks written to `~/.grok/hooks/harness.json` from the published contract; Orca's hook file is left alone. SessionStart stdout is ignored by Grok, so the brief does not arrive that way. No live gate | unknown for a live Grok turn | documented: remove takes `harness.json` back out; not re-run live here |
 | Antigravity CLI | Switch | `experimental` | measured: `agy` 1.6.1; `Antigravity.app`; `~/.gemini/config/hooks.json` present | measured: `agy -p` on `--help`; live turn not run | documented: native hooks.json is not wired (JSON stdout, named groups, exit 2 fails open). Borrowed agent-hooks adapter when that binary is on PATH. No live gate | unknown | skill path; adapter uninstall is left to agent-hooks |
@@ -109,7 +109,7 @@ the scratch homes. No second stop authority was installed.
 1. Keep Claude Code `enforced`. Keep ZCode `documented` until a live ZCode session is recorded here.
    Uninstall restores `hooks.enabled`. Do not add a second stop authority next to
    Orca or any peer harness.
-2. Codex: run one live session and raise to `enforced` only if the gates fire.
+2. Codex: the gates fired in the real client. Run `scripts/codex-gates.py` again after a Codex update.
 3. Borrow adapters for Gemini CLI, OpenCode, Copilot and Antigravity — tools that already have
    hooks — when agent-hooks or agentseam is on PATH. Grok Build and CodeBuddy write hooks from
    their published contracts. Do not grow a new in-kernel dialect per vendor. Levels stay

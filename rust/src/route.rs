@@ -372,18 +372,25 @@ pub fn continue_prompt(
 
 // --- running -------------------------------------------------------------------------------------------
 
+/// A name for one run, which the child session keeps: how its transcript is found again.
+fn run_token(task: &Task) -> String {
+    let now = util::now().timestamp_nanos_opt().unwrap_or_default();
+    util::digest(&format!("{}\0{now}\0{}", task.id, std::process::id()), 16)
+}
+
 /// What tells a child runner that it is a delegated worker — in its own environment, never in this
 /// process's, which every other child inherits and which may carry marks this process was given.
-fn delegated_env(role_or_tier: &str) -> Vec<(String, String)> {
+fn delegated_env(role_or_tier: &str, run: &str) -> Vec<(String, String)> {
     vec![
+        (crate::usage::RUN.to_string(), run.to_string()),
         ("HARNESS_DELEGATED".to_string(), "1".to_string()),
         ("HARNESS_ROLE".to_string(), role_or_tier.to_string()),
     ]
 }
 
 /// What tells a child runner that harness is driving it turn by turn.
-fn driven_env() -> Vec<(String, String)> {
-    vec![("HARNESS_DRIVEN".to_string(), "1".to_string())]
+fn driven_env(run: &str) -> Vec<(String, String)> {
+    vec![("HARNESS_DRIVEN".to_string(), "1".to_string()), (crate::usage::RUN.to_string(), run.to_string())]
 }
 
 /// What one delegation came back as.
@@ -428,6 +435,7 @@ pub fn delegate(
     let timeout = timeout_minutes
         .filter(|minutes| *minutes != 0.0)
         .map(|minutes| minutes * 60.0);
+    let run = run_token(task);
     let meta = evidence::run_recorded_env(
         project,
         &evidence::CommandSpec::Args(argv),
@@ -437,7 +445,7 @@ pub fn delegate(
         &[],
         echo,
         None,
-        &delegated_env(&who),
+        &delegated_env(&who, &run),
     )?;
     journal::log(
         "delegate",
@@ -451,6 +459,8 @@ pub fn delegate(
             ("evidence", Value::from(meta.id.as_str())),
             ("exit_code", Value::from(meta.exit_code)),
             ("duration_s", Value::from(meta.duration_s)),
+            ("run", Value::from(run)),
+            ("order", Value::from(util::digest(instruction.trim(), 12))),
         ],
     );
     Ok(Delegation::Ran {
@@ -554,6 +564,7 @@ pub fn drive(
         ));
         let tree_before = crate::decisions::begin(&root);
         let remaining = (budget - util::now().signed_duration_since(started)).num_seconds() as f64;
+        let run = run_token(&current);
         let meta = evidence::run_recorded_env(
             project,
             &evidence::CommandSpec::Args(argv),
@@ -563,7 +574,7 @@ pub fn drive(
             &[],
             echo,
             None,
-            &driven_env(),
+            &driven_env(&run),
         )?;
         outcome.iterations = iteration;
         outcome.evidence.push(meta.id.clone());
@@ -578,6 +589,8 @@ pub fn drive(
                 ("model", Value::from(target.model.as_str())),
                 ("evidence", Value::from(meta.id.as_str())),
                 ("exit_code", Value::from(meta.exit_code)),
+                ("duration_s", Value::from(meta.duration_s)),
+                ("run", Value::from(run)),
             ],
         );
         // Each drive pass is a micro-change: record it. A changed tree that exited 0 stays
@@ -1148,6 +1161,9 @@ mod tests {
             );
         }
         assert!(world.call(1, "env").contains("HARNESS_DRIVEN=1"));
+        let pass = journal::tail(1, &["drive.pass"], "").pop().unwrap();
+        assert!(pass["duration_s"].is_number(), "{pass}");
+        assert!(world.call(1, "env").contains(&format!("HARNESS_RUN={}", pass["run"].as_str().unwrap())));
         assert!(
             std::env::var("HARNESS_DRIVEN").is_err(),
             "the mark must not leak into the caller's session"

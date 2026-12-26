@@ -121,7 +121,7 @@ Score 中一切与时间有关的量都按 `end` 计算，因此**已关闭的�
 
 **旧基线。** 本规则之前保存的 Score 没有 `wall.clock_basis`，其 `clock_ok` 是按剩余时间读出来的。当两侧的口径不一致时，`harness economics diff` 会把 `clock_ok` 排除在比较之外并单起一行说明，而不是把口径的变化读成任务的趋势；其余三个指标照旧比较。用 `harness economics score --json` 重新取一次基线即可恢复。
 
-今天的账本行：人类注意力（消息 / 决定 / 催促）、协作（草稿/已问/已回答 + 等待秒数）。**会话税**按轮次由[轮次预算账本](#轮次预算预留结算对账a3-记账)计量，而不是由 `economics score` 计量；评分的会话税一行仍打印 `not metered (A3)`，维护税打印 `not metered (ratchet)`——不要编造数字。会话简报为聚焦任务带一行经济学信息。
+今天的账本行：人类注意力（消息 / 决定 / 催促）、协作（草稿/已问/已回答 + 等待秒数）。**会话税**按轮次由[轮次预算账本](#轮次预算预留结算对账a3-记账)计量，按任务则看 `harness economics usage`；评分的会话税一行会指向它。维护税打印 `not metered (ratchet)`——不要编造数字。会话简报为聚焦任务带一行经济学信息。
 
 ### RSI 与 evolve：Score 作为适应度
 
@@ -248,7 +248,7 @@ harness 不是奖励的给出者，也不是业务品味的评估者。它是**�
 | 手册膨胀 | 测试套件中的大小预算和「点名一条 harness 命令」 | 强制 | — |
 | 仓库 harness 体量 | 在 harness 之外；项目 `AGENTS.md` 和本地门禁 | — | 可选的项目棘轮；不属于 0.3 核心 |
 
-不要把 **A3** 上的「部分」读成「自动计量」。轮次的 token 与成本账本已经存在：当宿主在模型调用前调用 `economics reserve`、调用后调用 `economics settle` 时会强制上限；绑定到轮次（`HARNESS_ROUND`）的 Claude Code 或 Codex 会话会按轮预留、并从工具的记录逐次结算，子 Agent 的调用也在内；普通会话和其他 Agent 工具不计量。评分的会话税一行保持 `not metered (A3)`。计数型人类注意力预算也一样：案例定义了目标（五条决策消息）；看板还不显示花费。
+不要把 **A3** 上的「部分」读成「自动计量」。轮次的 token 与成本账本已经存在：当宿主在模型调用前调用 `economics reserve`、调用后调用 `economics settle` 时会强制上限；绑定到轮次（`HARNESS_ROUND`）的 Claude Code 或 Codex 会话会按轮预留、并从工具的记录逐次结算，子 Agent 的调用也在内；这两种工具的普通会话没有上限，只能事后用 `harness economics usage` 查看；其他 Agent 工具在那里是未知。计数型人类注意力预算也一样：案例定义了目标（五条决策消息）；看板还不显示花费。
 
 ## 本页不是什么
 

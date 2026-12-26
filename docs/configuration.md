@@ -256,6 +256,12 @@ level = "integration"        # and a passing `[[dod.item]]` at this test level o
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
 
+# What a time mode allows here; a number left out keeps the built-in one. More lanes or less time for checks asks the human.
+[time.sprint]                # overdue, blitz, sprint, standard, deep, open
+lanes = 2                    # background lanes at once
+wait = "10m"                 # for the human's answer, before taking a route that can be undone
+checks = "30m"               # for the checks marked `further`; never more than 30% of the time left
+
 # What a yes to a credential is good for, before the human says otherwise. The default is what stands here.
 [secrets]
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
@@ -267,6 +273,16 @@ on = true
 days = 30
 megabytes = 5
 
+# Change freeze windows: during them standing grants do not count and a matching action asks again
+# or is refused, with the reason and the end time. Removing or loosening an accepted window asks.
+[[freeze]]
+from = "2026-12-24T00:00:00+08:00"    # ISO 8601 with an offset or Z; or a wall clock with `timezone = "+08:00"`
+until = "2026-12-26T00:00:00+08:00"   # exclusive
+reason = "Year-end release freeze"
+mode = "ask"                           # ask (default) or deny
+scenarios = ["shared-change"]          # optional; absent = every scenario
+targets = ["pull-request-merge:*"]     # optional globs over the scope; absent = every target
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -274,6 +290,7 @@ text = "Backend API tests pass"
 run = "make test-api"
 level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+further = false                   # true: may be left out, and is said to be, when the time for further checks is spent
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
 [[dod.item]]
@@ -568,9 +585,9 @@ this machine. `--docker` names the program, and `--snapshot <file>` reads and wr
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
-accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, every `[[upkeep]]`, and
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, every `[[upkeep]]`, every `[[freeze]]`, and
 the `scenario` of every `[tools.<name>]` — and treats a change that **loosens** them (another `verify` command, a
-check, tripwire, owner area or `[[upkeep]]` item removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+check, tripwire, owner area, `[[upkeep]]` item or freeze window removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
 and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
 `harness init --accept`. → [Authorization](authorization.md#the-project-contract)
 
@@ -605,10 +622,11 @@ as `HARNESS_EVENT_<FIELD>` environment variables:
 | `blocked` | A task cannot move without you, with exactly what is needed |
 | `stalled` | An agent stopped making progress on a task |
 | `grant` | A standing grant was created |
+| `late` | The checks a task owes usually take longer than the time left: cut the scope or move the deadline |
 | `parked` | The agent paused, cancelled or set aside a task on its reading of one of your messages — quoted, with the command that takes the task up again |
-| `done` | A task was closed: the outcome, the commit it was verified at, the evidence, anything waived |
+| `done` | A task was closed: the outcome, the commit it was verified at, the evidence, anything waived or not run |
 
-`urgent` is true for what waits on you: approvals, stalls, and a block on a task that is short of time. In the
+`urgent` is true for what waits on you: approvals, stalls, too little time to verify, and a block on a task that is short of time. In the
 environment it is the word `true` or `false`.
 
 One line is enough for most channels:

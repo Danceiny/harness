@@ -72,6 +72,29 @@ budget, and the history of executions — which agent tool and version ran each 
 evidence id and an authority digest — and of deliverables, content-addressed under one delivery
 key. It is how the same work continues when the executing tool changes (→ [worker record](worker-record.md)).
 
+### Team progress summaries across machines
+
+`harness board --team` reads the engineers on this machine only. When the team works on separate
+machines, each engineer exports a read-only summary (`harness.team.summary/v1`): open items with
+their deadlines and blockers, pending decisions, and evidence ids. A preview is the default — nothing
+is written until `--out FILE` names a file — and `--dry-run` previews even with `--out`.
+
+```sh
+harness summary export                                  # preview, nothing written
+harness summary export --out alice-summary.json         # write this engineer's summary
+harness summary merge alice-summary.json bob-summary.json   # order the team's open work
+harness summary merge --stale-after 2h --out team.json alice-summary.json bob-summary.json
+```
+
+`harness summary merge` writes one file ordered by overdue risk and waiting-on-decision; each
+source's `generated_at` is kept on every item, and a source older than `--stale-after` (default
+`24h`) is marked `stale: true`, `latest: false` and ordered after fresh ones. A fresh summary of
+the same engineer supersedes that engineer's older one. What never leaves the machine: per-person
+counts of interceptions, corrections or messages (a count used for ranking would teach engineers to
+route around the harness), message bodies, commands, logs and absolute paths. Common sensitive
+values (phone numbers, resident ids, keys) are replaced with `[redacted]`. Files only: no service,
+database or dashboard.
+
 ## The session brief
 
 A session starts (or resumes, or is compacted) with the brief: who you are, the time, the task in hand,
@@ -450,6 +473,15 @@ Every task with a deadline is in a time mode, recomputed whenever it is looked a
 | `deep` | longer | Design before code; write decisions down; pay technical debt on the way; wait up to 8 hours |
 | `overdue` | past | Say so first, re-plan with the human, cut scope |
 
+Three limits come with the mode, and `harness clock` prints them: background lanes, how long to wait for you, and the time
+for checks beyond what the change owes. `[time.<mode>]` in the [project file](configuration.md#projecttoml) changes them.
+
+- **A wait that runs out is not a yes.** The next hook tells the agent once: take a route that can be undone and withdraw
+  the request, or block the task. If you have been silent for two hours it does not wait at all.
+- **Checks can be left out only where the project says so.** `further = true` on a `[[dod.item]]` marks one. Everything else runs,
+  even when the task is overdue. What was left out is listed as `NOT RUN`, at the close too.
+- **You hear early that there is not enough time**, when the checks that are owed usually take longer than what is left.
+
 The mode is in the session brief, and the current time rides along with every message from the human — an
 agent has no clock of its own, and "you last spoke 6 hours ago" changes what the right next step is.
 `harness clock` prints the mode and what it implies; `harness task due` changes the deadline.
@@ -818,7 +850,8 @@ session left running, for the task in hand, and tells the agent after the comman
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
 inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. Paths, and leases with a `--cleanup`
+it; `harness lease list` says why, and it is tried again after an hour. Run `harness gc --auto` by hand
+before that and it names what it still keeps, why, and when it tries again. Paths, and leases with a `--cleanup`
 command, wait for `harness gc`. To keep something past the session, take it on yourself: `harness lease add
 process <pid> --ttl 3d`. `[resources] auto_reclaim = false` turns the giving back off.
 

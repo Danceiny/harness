@@ -77,7 +77,7 @@ pub fn whose(reader: &str, from: &str) -> String {
 }
 
 pub fn needs_of(reader: &str) -> Vec<&'static str> {
-    NEEDS.iter().filter(|(who, name, _)| *who == reader).map(|(_, name, _)| *name).collect()
+    NEEDS.iter().filter(|(who, _, _)| *who == reader).map(|(_, name, _)| *name).collect()
 }
 
 /// One line for the brief when a reader is named.

@@ -1938,7 +1938,7 @@ pub const TOOLS: [ToolDef; 25] = [
     ToolDef {
         name: "codex",
         title: "Codex CLI (ChatGPT)",
-        level: "documented",
+        level: "enforced",
         summary: "the same hooks through Codex's hooks.json; skill; contract in AGENTS.md",
         scopes: &["user", "project"],
         default_scope: "user",
@@ -2141,6 +2141,27 @@ pub fn codex_home() -> PathBuf {
         Ok(chosen) if !chosen.trim().is_empty() => paths::expand_user(&chosen),
         _ => paths::user_home().join(".codex"),
     }
+}
+
+/// Whether Codex has no record that somebody trusted harness's gates in its user hooks file. Codex runs an untrusted
+/// hook never and says nothing. A trust that an edit of the file made out of date is not seen here: the record is a
+/// digest only Codex makes.
+pub fn codex_hooks_untrusted() -> bool {
+    let text = fs::read_to_string(codex_home().join("config.toml")).unwrap_or_default();
+    let Ok(config) = toml::from_str::<toml::Table>(&text) else {
+        return false;
+    };
+    let hooks = codex_home().join("hooks.json");
+    let real = fs::canonicalize(&hooks).unwrap_or_else(|_| hooks.clone());
+    let trusted = |gate: &str| {
+        let ours = |key: &str| [&hooks, &real].iter().any(|path| key.starts_with(&format!("{}:{gate}:", path.display())));
+        config
+            .get("hooks")
+            .and_then(|hooks| hooks.get("state"))
+            .and_then(toml::Value::as_table)
+            .is_some_and(|state| state.iter().any(|(key, value)| ours(key) && value.get("trusted_hash").is_some()))
+    };
+    !(trusted("pre_tool_use") && trusted("stop"))
 }
 
 fn zcode_home() -> PathBuf {
@@ -4058,7 +4079,7 @@ mod tests {
         assert!(world
             .out
             .iter()
-            .any(|line| line.contains("Codex CLI (ChatGPT) [documented]")));
+            .any(|line| line.contains("Codex CLI (ChatGPT) [enforced]")));
         let after = util::read_json(&world.settings).unwrap().unwrap();
         assert_eq!(
             after["env"]["ANTHROPIC_AUTH_TOKEN"],

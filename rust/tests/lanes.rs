@@ -185,8 +185,8 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
     // One that the hooks started may be at it already: then this one leaves it to that.
     //
     // `gc --auto` is patient on purpose. Finding a process standing in the worktree it prints KEPT, writes
-    // the reason on the lease and rests for an hour (`reclaim::RETRY`) — and from then on prints nothing
-    // and reclaims nothing. A hook's own gc can do that a second into the run, so waiting on `--auto` can
+    // the reason on the lease and rests for an hour (`reclaim::RETRY`) — and from then on says that it is
+    // still kept and reclaims nothing. A hook's own gc can do that a second into the run, so waiting on `--auto` can
     // be waiting for what cannot happen inside any test's budget; a longer budget is not the remedy, and
     // a put-off lease is read here rather than waited out. Each of the three ways this ends says which it
     // was, because one that could say none of them spun out 60 s on a GitHub ARM runner and then panicked

@@ -65,6 +65,7 @@ lateness overlaps the spawn and adding the two would count it twice.
 ```sh
 sh run.sh results                      # ~17 minutes, offline, no harness home, no model call
 python3 summarise.py results/rows.csv
+python3 check.py                       # holds every figure quoted here to results/by-arm.csv
 ```
 
 Load: the issue's own profile — 40 concurrent callers beside 32 busy loops on 4 cores. 17 320 calls per variant,

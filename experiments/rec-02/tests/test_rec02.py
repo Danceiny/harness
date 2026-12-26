@@ -862,6 +862,7 @@ class TheExtractor(unittest.TestCase):
 
     def test_a_longer_run_of_the_same_check_is_not_new_evidence(self):
         base = {"command": "make verify", "exit_code": 2, "head": "aaaaaaa", "label": "verify"}
+        self.assertRegex(extract_real.content_digest(base), r"^sha256:[0-9a-f]{16}$")
         self.assertEqual(extract_real.content_digest(dict(base, duration_s=12.5, at="x")),
                          extract_real.content_digest(dict(base, duration_s=99.0, at="y")))
         self.assertNotEqual(extract_real.content_digest(dict(base, head="bbbbbbb")),

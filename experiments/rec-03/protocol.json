@@ -1,0 +1,70 @@
+{
+  "schema": "harness.rec03.protocol/v1",
+  "implementation": "rec03-stages/v1",
+  "note": "Written before the first replay of these streams. Every sample is SYNTHETIC: no real order, receipt, customer, repository or person appears anywhere in experiments/rec-03.",
+  "task": "T-rec03-demo",
+  "as_of": "2026-01-05T12:00:00Z",
+  "stages": [
+    "implemented",
+    "merged",
+    "deployed",
+    "scenario_verified",
+    "outcome_credential"
+  ],
+  "required_environment": "prod",
+  "required_scenarios": [
+    "quote-200",
+    "refund-cancel"
+  ],
+  "credential": {
+    "kinds": ["order_no", "receipt_digest"],
+    "synthetic_prefix": "SYNTH-",
+    "note": "A credential is a business result somebody can look up: an order number or a receipt digest. Samples carry the synthetic prefix so that no private value can be mistaken for one."
+  },
+  "action_key": {
+    "formula": "rec03:<task>:<kind>:<subject>",
+    "subject": {
+      "implemented": "<branch>@<commit>",
+      "merged": "<pr>",
+      "deployed": "<environment>/<revision>",
+      "scenario_verified": "<scenario>@<revision>#<run>",
+      "outcome_credential": "<credential.kind>:<credential.value>",
+      "rollback": "<id>"
+    },
+    "note": "The key is a function of the event's own content, so a host can compute it and dedup before appending. The replay recomputes it and refuses an event whose key does not match its content."
+  },
+  "sequence": {
+    "start": 1,
+    "step": 1,
+    "note": "One stream, one counter. A gap, a repeat or a step backwards means the host lost or reordered something the replay cannot see, so the whole stream is refused and no stage is trusted."
+  },
+  "rules": {
+    "recommend_completion": "Only when all five stages are proven at once, each by an accepted event bound to the commit currently in force.",
+    "missing": "Any stage without an accepted proof is named in `missing`; nothing is recommended.",
+    "rollback": "Clears all five stages and retires the commit in force, so no proof about it can be revived. Every event stays in the audit history.",
+    "new_commit": "An implementation of a different commit supersedes the proofs of the commit before it; the audit keeps them."
+  },
+  "expected_before_running": {
+    "complete": "recommend_completion, five stages proven",
+    "missing_implementation": "incomplete, all five named: nothing can be proven without a commit in force",
+    "missing_merge": "incomplete, merged and the stages after it named",
+    "missing_deploy": "incomplete, deployed and the stages after it named",
+    "missing_scenario": "incomplete, scenario_verified and outcome_credential named",
+    "missing_outcome": "incomplete, outcome_credential named",
+    "rollback_then_nothing": "incomplete, all five named, audit still holds every event",
+    "rollback_then_reprove": "recommend_completion again, on the second commit",
+    "rollback_stale_reproof": "incomplete: the rolled-back commit cannot be proved again",
+    "new_commit_supersedes": "incomplete: proofs of the first commit no longer count",
+    "deploy_wrong_env": "incomplete: a staging deploy is not a production deploy",
+    "scenario_failed": "incomplete: a scenario that did not pass proves nothing",
+    "partial_scenarios": "incomplete: one of two required scenarios is not a verification",
+    "scenario_regression": "incomplete: a later run that fails takes the verification and the credential away",
+    "redelivered_duplicate": "recommend_completion, unchanged: a re-delivered event proves nothing twice",
+    "key_mismatch": "incomplete: a key that does not match the content proves nothing",
+    "credential_not_synthetic": "incomplete: a credential outside the synthetic rule proves nothing",
+    "event_after_clock": "incomplete: an event after the pinned clock proves nothing",
+    "seq_gap": "refused: an event is missing",
+    "seq_reversed": "refused: the stream is out of order",
+    "duplicate_seq": "refused: one position carries two events"
+  }
+}

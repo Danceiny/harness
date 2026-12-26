@@ -146,12 +146,13 @@ was the same thing: a fixture that pauses or blocks a task without a line under 
 fixture does, because no command writes one.
 
 On 2026-12-26, on Linux, with `--next` in: `make verify` was green on the tree that merges this change with
-`9ae4353` — **1741 of 1741 unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. The
+`0c32b29` — **1743 of 1743 unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. The
 merged tree is the one that counts: two branches that each pass alone have not tested the tree that merges them, and
-this was re-gated against main four times as main moved (`6d28817`, `c220a55`, `b067fcf`, `9ae4353`), the last two
-of them after the `heading_at` fix below, which reaches four functions beyond `--next` itself. The option itself
+this was re-gated against main five times as main moved (`6d28817`, `c220a55`, `b067fcf`, `9ae4353`, `0c32b29`), the
+last three of them after the `heading_at` fix below, which reaches four functions beyond `--next` itself. The option
 landed in [#401](https://github.com/Danceiny/harness/pull/401) at the figure for `c220a55`, with the bug the fix
-below takes out. Eight unit tests hold the option
+below takes out, and the heading fix in
+[#402](https://github.com/Danceiny/harness/pull/402); what review of #402 found is in the paragraph after next. Eight unit tests hold the option
 (`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`,
 `next_goes_above_what_somebody_already_wrote_there`, `next_is_one_line_however_it_was_typed`,
 `next_brings_back_a_deleted_section`, `next_keeps_the_line_endings_of_a_file_saved_with_crlf`,
@@ -170,7 +171,20 @@ now takes the heading only on its own line below `META_END`, and `next_step_text
 (`insert_before_log`, `insert_after_heading_block`, `replace_section_placeholder`) read it through the same function,
 so writer and reader cannot disagree about which heading they mean.
 `handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` holds it, and was run against the
-unfixed writer first, where it fails. **What this gate did not exercise**: target 3's
+unfixed writer first, where it fails.
+
+**What review of that fix found.** Making the match strict made it brittle in one place the tests did not reach: a
+heading line carrying a trailing blank stopped matching, so the reader answered with no next step where a person had
+written one, and `put_next_step` fell through to the fallback and invented a second "## Next steps" beside theirs.
+Both were reproduced with the real binary before the fix (`harness brief` printed no `Next:` line at all; the file
+held two headings) and after it (the step visible, one heading, its trailing blank kept). A heading now matches when
+its line is the heading once trailing blanks are taken off, and the fallback leaves the blank line the file keeps
+before the log. `a_heading_with_a_trailing_blank_is_still_that_heading` and
+`the_invented_section_keeps_the_blank_line_before_the_log` hold them, and both fail against the matcher as it was.
+The same `start + heading.len()` arithmetic still drops a trailing blank in `replace_section_placeholder`; its one
+caller writes `## Current state`, so meeting a blank there needs a hand-edited heading whose section still holds its
+placeholder — narrow, and untested, so it is named rather than changed blind. `insert_after_heading_block` shares the
+arithmetic but not the defect: it writes `text[..end]`, so a trailing blank stays inside the prefix it preserves. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
 

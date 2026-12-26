@@ -127,11 +127,12 @@
 的七个录制用例（所有 `pause` 和 `block` 用例）、`golden_hooks_v1` 的八个（Stop 钩子那句提示），以及 `lanes`、`att_01`、`att_02`、
 `org03`、`rsi012`。每一个都是同一件事：夹具在「## Next steps」下没有写行就暂停或阻塞任务——而所有夹具都这样，因为没有命令会写它。
 
-2026-12-26 在 Linux 上，带着 `--next`：在与 `9ae4353` 合并后的那棵树上，`make verify` 全绿——**1741 个单元测试全过、
+2026-12-26 在 Linux 上，带着 `--next`：在与 `0c32b29` 合并后的那棵树上，`make verify` 全绿——**1743 个单元测试全过、
 88 个部分全过、0 个失败**，其中包括 `golden` 和 `docs` 两个部分。算数的是合并后的那棵树：两个各自通过的分支，并没有测过把它们合在
-一起的那棵树；main 一路在动，于是对着 main 重新过了四次门禁（`6d28817`、`c220a55`、`b067fcf`、`9ae4353`），后两次是在下面那个
-`heading_at` 修复之后——它影响的函数不止 `--next` 自己，还有另外四个。选项本身已随
-[#401](https://github.com/Danceiny/harness/pull/401) 合入，用的是 `c220a55` 那次的数字，其中还带着下面这个修复要去掉的毛病。八个单元测试盯住这个选项
+一起的那棵树；main 一路在动，于是对着 main 重新过了五次门禁（`6d28817`、`c220a55`、`b067fcf`、`9ae4353`、`0c32b29`），后三次是在
+下面那个 `heading_at` 修复之后——它影响的函数不止 `--next` 自己，还有另外四个。选项本身随
+[#401](https://github.com/Danceiny/harness/pull/401) 合入，标题修复随
+[#402](https://github.com/Danceiny/harness/pull/402) 合入；#402 经评审又发现了什么，写在再下一段。八个单元测试盯住这个选项
 （`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`、
 `next_goes_above_what_somebody_already_wrote_there`、`next_is_one_line_however_it_was_typed`、
 `next_brings_back_a_deleted_section`、`next_keeps_the_line_endings_of_a_file_saved_with_crlf`、
@@ -147,6 +148,16 @@
 和另外三个定位小节的写入方（`insert_before_log`、`insert_after_heading_block`、`replace_section_placeholder`）都走同一个函数，
 写入方和读取方不可能再对「哪个标题」各执一词。回归测试
 `handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` 盯住这一点，并且先在未修复的写入方上跑过，确实是红的。
+
+**那个修复经评审又发现了什么。** 把匹配改严，在测试没有覆盖到的一处变成了死板：标题行末尾带空白就不再匹配，于是人明明写了下一步，
+读取方却答没有下一步，而 `put_next_step` 落到兜底分支，在人的小节旁边另起了一个「## Next steps」。两种情况都用真实二进制复现过
+——修复前 `harness brief` 一行 `Next:` 都不打印，文件里有两个标题；修复后那一步看得见、只有一个标题，而且末尾那个空白原样保留。
+现在的规则是：去掉行末空白后等于标题，就算这个标题；兜底写回小节时也会留下文件在日志前保留的那个空行。
+`a_heading_with_a_trailing_blank_is_still_that_heading` 和 `the_invented_section_keeps_the_blank_line_before_the_log`
+盯住这两点，并且在改之前的匹配上都是红的。`replace_section_placeholder` 里同样的
+`start + heading.len()` 算术仍会吃掉行末空白；它唯一的调用点写的是 `## Current state`，所以要在那里撞见空白，得有一个被手工改过、
+而其小节还留着占位文字的标题——很窄，也没有测试，所以只点名、不盲改。`insert_after_heading_block` 共用这段算术，却没有这个毛病：
+它写出的是 `text[..end]`，行末空白落在它原样保留的前缀里面。
 **这次门禁没有测到什么**：目标第 3 条的拒绝不在这棵树里——下面那个 82 个部分里红 14 个的数字，仍然是打开它要付的唯一一次测量，
 而且取自 2026-12-25，不是这棵树。
 

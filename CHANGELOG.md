@@ -20,7 +20,11 @@ All notable changes to this project are recorded here. The format follows
   written into `**Goal** — …`, the real section kept its placeholder, and a reader with the same flaw reported the step
   from the wrong place and so hid that nothing had been written. The reader and the three other writers that place a
   section (`insert_before_log`, `insert_after_heading_block`, `replace_section_placeholder`) go through it too, so a
-  task that talks about its own handoff can no longer cut that handoff in half.
+  task that talks about its own handoff can no longer cut that handoff in half. Strict does not mean brittle: a
+  heading line carrying a trailing blank — what a hand-edit leaves, and what many editors strip — is still that
+  heading, and it keeps its own bytes when the line is written above it. Without that, the reader reported **no next
+  step at all** where a person had written one, and the writer invented a second "## Next steps" beside theirs; both
+  are held by tests that fail against the matcher as it was.
   **This is the prerequisite of A5's target 3, not the target**: putting a
   task down with no next step is still allowed, because switching that refusal on means writing the line into every
   fixture of the golden corpus that pauses or blocks (→ [concepts](docs/concepts.md#handoff),

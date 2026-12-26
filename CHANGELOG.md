@@ -16,6 +16,7 @@ All notable changes to this project are recorded here. The format follows
   payload reported `Broken pipe` rather than a timeout. The payload now goes to a feeder thread and each stream is drained on one of its own, so
   the poll that reads the clock is the only wait left on it. That also stops a bridge being killed for a timeout its own answer caused: a reply
   larger than one pipeful (64 KiB) blocked in the bridge's own write and so never exited, because harness read the reply only once it had.
+- **Acceptance resumes on its own once cross-repository dependencies are ready (#419, `experiments/rec-01/`).** Nothing followed a delivery up after its last pull request merged: whether the environment ran the change, and who should accept it, was left to whoever remembered. An ordered event stream now gives a read-only, replayable decision — check the deployments once the last required pull request is merged, dispatch acceptance once the environment runs every required revision — with stable keys (`deploy:<env>:<repo>@<sha>`, `accept:<task>:<rev>`) for the host to deduplicate. An event out of order, repeated, or pointing at something the stream never carried is refused and reported; a rollback, a reverted merge or a later deployment that moves the environment takes the pending acceptance back and keeps the audit. 33 tests and eight fixtures (a two-repository history, two desensitized samples of real merges, five counterexamples); no product code changed.
 - **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
   `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it
   is now judged as it came: a lone answer counts with notices on one side, and is refused with notices on both, or when it
@@ -24,6 +25,8 @@ All notable changes to this project are recorded here. The format follows
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
   0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
+- **Check one declared part while editing.** `harness verify --part web` reuses matching inputs without turning development checks into verification of the whole project.
+
 - **If you wrote patterns of your own, in a policy or under `[core]`: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
   `ship NOW` and no longer does, so the rule catches less; one turned off inside a group is on again after it, and an `unless` like that exempts more. This comes with the newer `fancy-regex`. `harness doctor` and
   `harness auth policy` name such a rule, and for a `[core]` dependency pattern every changed line counts until it is mended; put the flag at

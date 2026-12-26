@@ -1501,8 +1501,9 @@ fn say_verdict(result: &tasks::ItemResult) -> i32 {
     } else {
         format!("[{}] ", result.evidence)
     };
+    let label = if result.id.starts_with("development:") { "check" } else { "verify" };
     say(&format!(
-        "{} verify {}{}",
+        "{} {label} {}{}",
         mark_of(&result.status),
         evidence,
         result.detail.split('\n').next().unwrap_or("")

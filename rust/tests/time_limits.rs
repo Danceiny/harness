@@ -390,7 +390,8 @@ fn development_parts_reuse_only_matching_inputs_and_do_not_verify_the_gate() {
         assert!(!place.run(&args).status.success(), "{args:?}");
     }
     assert!(!place.root.join("runs").exists());
-    assert!(place.ok(&unit).contains("part unit only"));
+    let first = place.ok(&unit);
+    assert!(first.contains("PASS check") && first.contains("part unit only"), "{first}");
     assert!(place.ok(&unit).contains("cached"));
     let repo = place.root.join("repo");
     for dir in ["unit", "integration"] {

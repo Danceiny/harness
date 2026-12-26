@@ -5188,7 +5188,7 @@ impl<'a> Evaluation<'a> {
         };
         // The project's verification gate is the heavy command. Sibling checkouts of one place
         // share a small number of slots; a cached pass never takes one.
-        let slot = if item_id == "verify" {
+        let slot = if item_id == "verify" || item_id.starts_with("development:") {
             Some(crate::place_slots::admit(
                 &project.root,
                 command,
@@ -6871,7 +6871,7 @@ pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<I
     };
     let minutes = project.config()?.gates.timeout_minutes as f64;
     let mut outcome = ev.command_with_key(
-        &project, "verify", "Development check", "generic", &part.run,
+        &project, &format!("development:{id}"), "Development check", "generic", &part.run,
         Some(minutes), part.live, false, selected,
     )?;
     outcome.detail = format!("part {id} only (development): {}", outcome.detail);

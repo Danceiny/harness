@@ -8,13 +8,51 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 - **Acceptance resumes on its own once cross-repository dependencies are ready (#419, `experiments/rec-01/`).** Nothing followed a delivery up after its last pull request merged: whether the environment ran the change, and who should accept it, was left to whoever remembered. An ordered event stream now gives a read-only, replayable decision — check the deployments once the last required pull request is merged, dispatch acceptance once the environment runs every required revision — with stable keys (`deploy:<env>:<repo>@<sha>`, `accept:<task>:<rev>`) for the host to deduplicate. An event out of order, repeated, or pointing at something the stream never carried is refused and reported; a rollback, a reverted merge or a later deployment that moves the environment takes the pending acceptance back and keeps the audit. 33 tests and eight fixtures (a two-repository history, two desensitized samples of real merges, five counterexamples); no product code changed.
+- **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
+  approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
+  loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last
+  one. Driven end to end, which the issue had not been: a 559-character plan was stored cut at `verify t…`, dropping the
+  clause that said the undo was complete, and `harness auth plan` reported a plain success. The `…` the cap leaves says
+  that something ended, not that harness dropped 59 characters of procedure. The cut is now measured on the text the
+  command was given, before the cap shadows it, and named wherever the plan is read: to the asker, who can shorten it,
+  and to the human, in the approval notification and `harness auth show`. The cap itself is unchanged and no plan is
+  refused — as in #408, the limit may be deliberate and the silence still be the defect
+  (→ [authorization](docs/authorization.md#red-lines)).
+
+- **Returning to blocked work.** Both session briefs and `harness brief --resume` show how long the current block has lasted and remind the engineer to check the requested input before unblocking and rerunning the affected check.
+- **A command fed on its stdin says how long its budget really was when it was cut off (#442).**
+  `integrations::run_with_stdin` formatted its timeout with `timeout.as_secs()`, the expression #434 took out of
+  `util::run_timed` for the same reason: every sub-second budget read as "timed out after 0 seconds", describing the
+  tightest deadline there is as no deadline at all. It now says `300ms`, `1.5s`, `20s`, and keeps the `timed out after `
+  opening, which `upkeep::lockfiles` reads to tell a git call that ran out of time from one that failed. Its one caller
+  passes a whole 20 s, so the wrong wording was not reachable from outside the module — the copy of the defect was what
+  was live, not its effect. Counting every polling loop under `rust/src/` rather than the nine the issue listed found
+  **eleven**: `testbed::provider::exchange` is a tenth production loop, and a bounded wait in a `commands::gates` test a
+  non-instance, both below the top-level sweep. Two of the eleven are deliberate exceptions and now say so where they
+  live: `evidence::pump_loop` watches a descriptor with `poll(2)`, redacts into the log as it reads, and ends the whole
+  process group on the deadline; `rsi_compare::wait_with_timeout` sends output to files, so it has no pipe to drain and
+  nothing a surviving grandchild can hold open, and it too kills the group. The remaining copies are not carelessness:
+  `util::capture_raw` forces `stdin(Stdio::null())` and `run_timed` is private, so a caller that must write to a child's
+  stdin has no shared way to run it under a deadline, and six of the eleven need exactly that.
+- **A refusal over a quote from a run that did not pass now says the run is why (#435).** Only a run that passed is read
+  for the words `--quote` names, and a run that did not pass is never one of those, so `harness dod attest` answered a
+  quote taken from such a run's own sealed output with "is in none of what is cited" — it sent you looking for a
+  mistyped quote when the quote was right and the run was the problem. The refusal now names the run and what set it
+  aside (it did not pass, its output was omitted, it ran before the task, its exit code proves nothing), and says the
+  words are in it. A quote that really is nowhere is answered as before. Whether a run recorded red can carry a quote
+  at all is unchanged and still open.
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.
+- **`install.sh --source` finds a Rust toolchain that is not on `PATH` (#416).** It looked on `PATH` and in `~/.cargo/bin` only,
+  so a machine with Rust from Homebrew's rustup, in `CARGO_HOME`, or only under `~/.rustup/toolchains` was told to install Rust.
+  It now looks in those places too, and passes over a cargo that is older than 1.85 or does not run. With no usable one, the
+  message says what was found and both ways on: `--release`, which needs no Rust, or installing or repairing Rust.
 - **An answer typed alone in the chat counts when the chat client adds its context to it (#404).** `approve R-…` was refused
   because of text the client had added, and the only advice was to send it alone again, which failed the same way.
-  Whole context blocks on one side of the answer (`<environment_context>…</environment_context>`) are now set apart;
-  an answer inside a block or between two is still not taken. When an answer does not count, you are shown what stood
+  It now counts when it is the whole first or last line and the rest is whole context blocks
+  (`<environment_context>…</environment_context>`); a file quoted in a block cannot write one. A very long message no
+  longer hangs the prompt hook. When an answer does not count, you are shown what stood
   beside it and the way that works whoever wrote it (→ [authorization](docs/authorization.md#answering)).
 - **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
   recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the

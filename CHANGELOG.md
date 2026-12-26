@@ -7,6 +7,23 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+- **Projects live in the engineer home: a project registry, a current project, and commands that work
+  outside a repository (Refs #327).** The engineer and the board are machine-level and span repositories; a
+  project is a place the engineer works, not a precondition. `harness init` now registers the repository in
+  `~/.harness/engineers/<name>/projects.json` (`harness.projects/v1`: id, name, absolute roots, last seen,
+  mode 600, written under a lock). New `harness project list|add|remove|use|current` (`project list --json`
+  includes state directories under `projects/` that are not registered; `remove` keeps state) and a global
+  `--project <id>` before the command. Resolution order: `HARNESS_PROJECT`/`-C` > `--project <id>` > the
+  repository the working directory is in > the current project (when its root exists) > none. Read commands
+  (`evidence list [--all]`, `evidence show`, `lane list [--all]`, `brief`, `board`, `task list`,
+  `memory list`, `record`, `retro`) work from `$HOME` with the current project and say when there is none;
+  code-tree commands (`verify`, `prove`, `delegate`, `lane start`, `x`, …) still need a project and point at
+  `harness project use <id>` / `--project <id>`. `harness integrate` outside a repository now wires the
+  user-scope tools and skips the project-only `dsh` with a reason instead of failing the whole command;
+  explicit `--scope project|local` without a project keeps the original error. Hooks are unchanged and stay
+  silent outside an adopted repository. Docs: concepts, integrations, cli, configuration (EN + zh-CN).
+
 - **`harness checkpoint --next "<line>"` writes the next step, not just the log line (#267).** Until now nothing wrote
   under "## Next steps": `harness checkpoint -m` appended to the log, and the one line a successor reads first — what
   do I do now? — could only be put there by hand-editing `HANDOFF.md`. `--next` writes it, **first** under that

@@ -3,10 +3,10 @@
 [English](cli.md)
 
 ```text
-harness [-C <dir>] <command> [<args>]
+harness [-C <dir>] [--project <id>] <command> [<args>]
 ```
 
-不带参数运行 `harness` 会打印总览；`harness <command> --help` 解释一个命令及其全部选项。`-C <dir>` 相当于在该目录启动。本页列出所有命令及其用途；选项以帮助文本为准。
+不带参数运行 `harness` 会打印总览；`harness <command> --help` 解释一个命令及其全部选项。`-C <dir>` 相当于在该目录启动。`--project <id>`（写在子命令之前）让这条命令针对某个已登记的项目，供不在任何仓库内的 shell 使用。工程师和任务板是机器级的、跨仓库的 → [概念](concepts.zh-CN.md#项目与工程师主目录)。本页列出所有命令及其用途；选项以帮助文本为准。
 
 ## 退出码
 
@@ -32,8 +32,13 @@ harness [-C <dir>] <command> [<args>]
 | `harness setup` | 创建本机工程师：身份、策略、记忆。再次运行保留已有内容；`--force`（*人的*）重写身份 |
 | `harness engineer record` | 本机每位工程师在各领域、各层级做成过什么，来自已关闭的任务；用 `--area` 和 `--layer` 问谁做过这样的事 → [关闭记录](record.zh-CN.md#谁做过这样的事) |
 | `harness engineer as` | 这位工程师的角色；由*人*选择（Agent 要加 `--from M-n`） → [工程基本功](fundamentals.zh-CN.md#选择角色) |
-| `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`；找到的测试级别写成注释草稿，缺失的列出来。`--accept`（*人的*）按现状接受被放松的项目契约 |
-| `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
+| `harness project list` | 这位工程师知道的项目：工程师主目录里的注册表，以及 `projects/` 下未登记的（仅有状态的）目录（标为 unregistered）；当前项目带标记；`--json`（`harness.projects/v1`） |
+| `harness project add` | 在项目注册表里登记一个仓库：`harness project add <path>`（`--id`、`--name`）；id 和名称取自它的契约或自动派生 |
+| `harness project remove` | 把项目移出注册表。它的状态（`projects/<id>/`、证据、任务）保留 |
+| `harness project use` | 把某个已登记项目设为当前项目，用于在仓库外运行的命令；`--none` 清除 |
+| `harness project current` | 当前项目，或说明未选择（`--json`） |
+| `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`；找到的测试级别写成注释草稿，缺失的列出来；并在项目注册表里登记它。`--accept`（*人的*）按现状接受被放松的项目契约 |
+| `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入。在仓库之外，user 作用域工具照常接入，仅 project 作用域的工具（`dsh`）被跳过并说明原因；没有项目时显式 `--scope project|local` 仍然报错 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
@@ -114,7 +119,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
-| `harness evidence list` | 最近运行（`--json`） |
+| `harness evidence list` | 手上项目的最近运行（`--json`）：工作目录所在仓库、`--project <id>` 或当前项目；`--all` 跨所有项目。在仓库外且没有当前项目时说明情况并以 0 退出 |
 | `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
 | `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
 | `harness upkeep` | 没人提但已到期的事：旧的锁文件、在同一提交上既通过又失败的检查，以及 `[[upkeep]]` 里声明的事；每条都有依据和建任务的命令；它不执行也不建任务 → [日常维护](fundamentals.zh-CN.md#日常维护) |
@@ -191,7 +196,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
 | `harness lane start` | 在后台做任务，每个任务一个工作树；超出上限的排队。`--worktree <path>` 使用已有的工作树 → [通道](concepts.zh-CN.md#通道同时在后台做几个任务) |
-| `harness lane list` | 按任务记录和检查结果列出每条通道的状态；`--all` 列出所有检出，`--json` |
+| `harness lane list` | 按任务记录和检查结果列出每条通道的状态；默认是手上项目（`--project <id>`，或在仓库外时的当前项目），`--all` 列出所有检出；`--json` |
 | `harness lane wait` | 有通道需要汇报时返回 |
 | `harness lane limit` | 从现在起同时运行更多或更少的通道；`auto` 恢复配置。Agent 要调高必须指明人的消息：`--from M-n` |
 | `harness lane stop` | 结束通道，保留它的工作 |
@@ -397,6 +402,7 @@ harness economics reconcile --round round-1 --offline --events events.json
 | 命令 | `schema` |
 |---|---|
 | `harness board --json` | `harness.board/v1` |
+| `harness project list --json` · `harness project current --json` | `harness.projects/v1` |
 | `harness auth list --json` · `harness auth show <id> --json` | `harness.auth.requests/v1` · `harness.auth.request/v1` |
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |

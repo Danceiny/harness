@@ -547,6 +547,57 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "project",
+            "The engineer's projects: list, add, remove, use, current. They live in the engineer home, not in one repository.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "project list",
+            "Every project this engineer knows: registered ones with their roots, and state directories not registered. The current one is marked.",
+            false,
+            vec![flag("json", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "project add",
+            "Register a repository in this engineer's project registry (id and name taken from its contract or derived).",
+            false,
+            vec![
+                opt("id", "project id (default: derived from its contract or directory)"),
+                opt("name", "project display name"),
+            ],
+            vec![text("path", "the repository's directory")],
+        );
+        entry(
+            &mut all,
+            "project remove",
+            "Take a project out of the registry. Its state (evidence, tasks, caches) is kept.",
+            false,
+            vec![],
+            vec![text("id", "the project id")],
+        );
+        entry(
+            &mut all,
+            "project use",
+            "Make a registered project the current one for commands run outside any repository; --none clears it.",
+            false,
+            vec![flag("none", "clear the current project")],
+            vec![text_opt("id", "the project id")],
+        );
+        entry(
+            &mut all,
+            "project current",
+            "The current project, or that none is selected.",
+            false,
+            vec![flag("json", "")],
+            vec![],
+        );
+        entry(
+            &mut all,
             "integrate",
             "Wire harness into the agent tools on this machine.",
             false,
@@ -1598,9 +1649,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "evidence list",
-            "Recent runs.",
+            "Recent runs: the working directory's project, or the current project with --project <id> / `harness project use <id>`; --all for every project.",
             false,
-            vec![int("limit", "20", ""), task_opt(), flag("json", "")],
+            vec![
+                int("limit", "20", ""),
+                task_opt(),
+                flag("json", ""),
+                flag("all", "every project this engineer has evidence for"),
+            ],
             vec![],
         );
         entry(
@@ -3450,8 +3506,9 @@ pub fn command_line_text() -> String {
         options.sort();
         lines.insert(spec.path, options);
     }
-    // The root takes `-C`/`--cwd` by hand before the grammar, and clap's own `--help` and `--version`.
-    let mut own = ["-C", "-V", "-h", "--cwd", "--help", "--version"]
+    // The root takes `-C`/`--cwd` and `--project` by hand before the grammar, and clap's own
+    // `--help` and `--version`.
+    let mut own = ["-C", "-V", "-h", "--cwd", "--help", "--version", "--project", "-P"]
         .iter()
         .map(|option| option.to_string())
         .collect::<Vec<_>>();
@@ -3600,12 +3657,13 @@ const HOMEPAGE: &str = "https://github.com/Danceiny/harness";
 const OVERVIEW: &str = "\
 harness {version} — an engineer that finishes the job: any repository, any coding agent.
 
-usage: harness [-C <dir>] <command> [<args>]
+usage: harness [-C <dir>] [--project <id>] <command> [<args>]
 
 Start
   setup        create this machine's engineer: identity, policy, memory
   engineer     the machine's engineers: list · add · default · remove
   worker       the worker record: init · show · use · deliver · check · migrate
+  project      the engineer's projects: list · add · remove · use · current
   init         adopt the repository you are in
   integrate    wire harness into the agent tools on this machine
   doctor       check that everything is set up and healthy
@@ -3729,7 +3787,8 @@ impl Outcome {
 pub fn main_outcome(argv: &[String]) -> Outcome {
     let original: Vec<String> = argv.to_vec();
     let mut argv = argv.to_vec();
-    if let Err(problem) = leading_options(&mut argv) {
+    let chosen = crate::projects::ChosenGuard::reset();
+    if let Err((code, problem)) = leading_options(&mut argv) {
         // Python's quirk: `-C <bad> hook …` stays silent, because a hook must never fail on it.
         if original.get(1).map(String::as_str) == Some("hook")
             || original.get(2).map(String::as_str) == Some("hook")
@@ -3737,11 +3796,17 @@ pub fn main_outcome(argv: &[String]) -> Outcome {
             return Outcome::code(0);
         }
         return Outcome {
-            code: EXIT_USAGE,
+            code,
             stderr: format!("harness: {problem}\n"),
             ..Outcome::default()
         };
     }
+    let outcome = dispatch_main(&mut argv);
+    drop(chosen);
+    outcome
+}
+
+fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
     if is_hook_path(&argv) {
         return Outcome::code(hook_entry(&argv[1..]));
     }
@@ -3749,7 +3814,7 @@ pub fn main_outcome(argv: &[String]) -> Outcome {
         if argv.len() > 1 && argv[0] == "help" {
             let mut rewritten = argv[1..].to_vec();
             rewritten.push("--help".to_string());
-            argv = rewritten;
+            *argv = rewritten;
         } else {
             return Outcome {
                 stdout: overview(),
@@ -3835,28 +3900,58 @@ fn group_help(path: &str) -> String {
     command.render_help().to_string()
 }
 
-/// `-C <dir>` / `--cwd[=]<dir>`, handled before any parser sees the line, as Python's main did.
-fn leading_options(argv: &mut Vec<String>) -> std::result::Result<(), String> {
+/// `-C <dir>` / `--cwd[=]<dir>` and `--project[=]<id>`, handled before any parser sees the line, as
+/// Python's main did for `-C`. `-C` changes the working directory; `--project <id>` resolves the id
+/// through the engineer's project registry and makes that project this process's. A bad `-C` is a
+/// usage error (exit 64); an unknown `--project` is an ordinary error (exit 1) that lists the known ids.
+fn leading_options(argv: &mut Vec<String>) -> std::result::Result<(), (i32, String)> {
     while let Some(word) = argv.first().cloned() {
-        let target = if word == "-C" || word == "--cwd" {
+        if word == "--project" || word == "-P" {
             if argv.len() < 2 {
-                return Err(format!("{word} needs a directory"));
+                return Err((EXIT_USAGE, format!("{word} needs a project id")));
             }
             let target = argv[1].clone();
             argv.drain(0..2);
-            target
-        } else if let Some(rest) = word.strip_prefix("--cwd=") {
+            choose_project(&target)?;
+        } else if let Some(rest) = word.strip_prefix("--project=") {
             argv.remove(0);
-            rest.to_string()
+            choose_project(rest)?;
         } else {
-            return Ok(());
-        };
-        let target = crate::paths::expand_user(&target);
-        if let Err(error) = std::env::set_current_dir(&target) {
-            return Err(os_error_text(&error, &target.to_string_lossy()));
+            let target = if word == "-C" || word == "--cwd" {
+                if argv.len() < 2 {
+                    return Err((EXIT_USAGE, format!("{word} needs a directory")));
+                }
+                let target = argv[1].clone();
+                argv.drain(0..2);
+                target
+            } else if let Some(rest) = word.strip_prefix("--cwd=") {
+                argv.remove(0);
+                rest.to_string()
+            } else {
+                return Ok(());
+            };
+            let target = crate::paths::expand_user(&target);
+            if let Err(error) = std::env::set_current_dir(&target) {
+                return Err((
+                    EXIT_USAGE,
+                    os_error_text(&error, &target.to_string_lossy()),
+                ));
+            }
+            crate::projects::note_explicit_cwd();
         }
     }
     Ok(())
+}
+
+/// `--project <id>`: the registry's root for the id becomes this process's project.
+fn choose_project(id: &str) -> std::result::Result<(), (i32, String)> {
+    match crate::projects::root_for(id) {
+        Ok(root) => {
+            crate::projects::choose(root);
+            Ok(())
+        }
+        Err(message) => Err((1, message)),
+    }
 }
 
 /// The way Python's `str(OSError)` reads: `[Errno 2] No such file or directory: 'x'`.
@@ -4158,7 +4253,7 @@ mod tests {
     fn test_no_arguments_prints_the_overview() {
         let outcome = main_outcome(&[]);
         assert_eq!(outcome.code, 0);
-        assert!(outcome.stdout.contains("usage: harness [-C <dir>] <command>"));
+        assert!(outcome.stdout.contains("usage: harness [-C <dir>] [--project <id>] <command>"));
         assert!(outcome.stdout.contains(crate::VERSION));
         assert!(outcome.stderr.is_empty());
     }
@@ -4200,7 +4295,7 @@ mod tests {
         // `-h` only as the first word gives the overview, as Python's main did.
         let outcome = main_outcome(&argv(&["-h"]));
         assert_eq!(outcome.code, 0);
-        assert!(outcome.stdout.contains("usage: harness [-C <dir>] <command>"));
+        assert!(outcome.stdout.contains("usage: harness [-C <dir>] [--project <id>] <command>"));
     }
 
     #[test]

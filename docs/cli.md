@@ -3,12 +3,14 @@
 [简体中文](cli.zh-CN.md)
 
 ```text
-harness [-C <dir>] <command> [<args>]
+harness [-C <dir>] [--project <id>] <command> [<args>]
 ```
 
 `harness` with no arguments prints the overview; `harness <command> --help` explains a command and every
-option. `-C <dir>` runs as if started in that directory. This page lists every command with what it is for;
-the help text is the reference for options.
+option. `-C <dir>` runs as if started in that directory. `--project <id>` (before the command) makes a
+registered project the one this command is about, for shells outside any repository. The engineer and
+the board are machine-level and span repositories → [concepts](concepts.md#projects-and-the-engineer-home).
+This page lists every command with what it is for; the help text is the reference for options.
 
 ## Exit codes
 
@@ -36,8 +38,13 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists; `--force` (*human*) rewrites the identity |
 | `harness engineer record` | What each engineer on this machine has done, by area and layer, from closed tasks; `--area` and `--layer` ask who has done such work → [closure record](record.md#who-has-done-such-work-before) |
 | `harness engineer as` | What this engineer works as; choosing is *human* (an agent adds `--from M-n`) → [engineering basics](fundamentals.md#what-you-work-as) |
-| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`, with the test levels it finds drafted as comments and the missing ones named. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
-| `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired |
+| `harness project list` | The projects this engineer knows: the registry in the engineer home, plus state directories under `projects/` not registered (shown as unregistered); the current one is marked; `--json` (`harness.projects/v1`) |
+| `harness project add` | Register a repository in the project registry: `harness project add <path>` (`--id`, `--name`); id and name come from its contract or are derived |
+| `harness project remove` | Take a project out of the registry. Its state (`projects/<id>/`, evidence, tasks) is kept |
+| `harness project use` | Make a registered project the current one for commands run outside any repository; `--none` clears it |
+| `harness project current` | The current project, or that none is selected (`--json`) |
+| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`, with the test levels it finds drafted as comments and the missing ones named, and register it in the project registry. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
+| `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired. Outside a repository the user-scope tools are wired and a project-only tool (`dsh`) is skipped with a line saying why; `--scope project|local` without a project stays an error |
 | `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Reports Claude Code `disableAllHooks: true` when that key is readable. Exit 1 on a failure |
 | `harness whoami` | Who this engineer is |
 | `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution (its session: `HARNESS_SESSION`, else the agent session noted above the command, else none); `deliver` records a content-addressed deliverable under one delivery key and marks that key effective in the worker's round, once; `check` validates it and says, for every deliverable and execution, whether its proof is here, in a store this machine cannot read, or nowhere; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
@@ -118,7 +125,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
-| `harness evidence list` | Recent runs (`--json`) |
+| `harness evidence list` | Recent runs of the project in hand (`--json`): the working directory's repository, `--project <id>`, or the current project; `--all` crosses every project. Outside a repository with no current project it says so and exits 0 |
 | `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
 | `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
@@ -195,7 +202,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
 | `harness drive` | Hold a headless agent on the task until it is done, blocked or out of budget |
 | `harness lane start` | Work on tasks in the background, each in its own worktree; what exceeds the limit queues. `--worktree <path>` uses one that exists → [lanes](concepts.md#lanes-several-tasks-in-the-background) |
-| `harness lane list` | How each lane stands, by its task record and checks; `--all` for every checkout, `--json` |
+| `harness lane list` | How each lane stands, by its task record and checks; the project in hand (`--project <id>` or the current project outside a repository), or `--all` for every checkout; `--json` |
 | `harness lane wait` | Return when a lane has something to tell |
 | `harness lane limit` | More or fewer lanes at once from now on; `auto` goes back to the configuration. An agent needs the human's message for more: `--from M-n` |
 | `harness lane stop` | End lanes and keep their work |
@@ -428,6 +435,7 @@ A panel or an app reads harness through these, never through the files:
 | Command | `schema` |
 |---|---|
 | `harness board --json` | `harness.board/v1` |
+| `harness project list --json` · `harness project current --json` | `harness.projects/v1` |
 | `harness auth list --json` · `harness auth show <id> --json` | `harness.auth.requests/v1` · `harness.auth.request/v1` |
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |

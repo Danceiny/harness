@@ -156,7 +156,11 @@
 `a_heading_with_a_trailing_blank_is_still_that_heading` 和 `the_invented_section_keeps_the_blank_line_before_the_log`
 盯住这两点，并且在改之前的匹配上都是红的。`replace_section_placeholder` 里同样的
 `start + heading.len()` 算术曾会吃掉行末空白，因为它是从 `text[..body_start]` 重建的；现在它会跨过标题行自己带的那些空白，
-和 `put_next_step` 一样，由 `filling_a_section_keeps_the_heading_line_as_it_was_written` 盯住。`insert_after_heading_block`
+和 `put_next_step` 一样，由 `filling_a_section_keeps_the_heading_line_as_it_was_written` 盯住。它为什么一直没被发现，
+修好之后反而值得留着：它唯一的调用方是 `seed_inquiry_context`，后者先调 `refresh_at`，而 `refresh_at` **只在文件不存在时**
+才按模板写——文件在就保留，只替换其中的元信息块。所以空白能从一份已经躺在磁盘上、而且 id 恰好被新子任务重复的 `HANDOFF.md`
+走到它面前。就是这一个 `if`，也解释了当初「这些标题是 harness 自己写的，不会带空白」这个放着不管的理由为什么是错的：
+文件里早就存在的标题，不是 harness 刚写的那一个。`insert_after_heading_block`
 共用这段算术，却没有这个毛病：它原样拷贝 `text[..end]`，`end` 落在下一个 `\n## ` 上，行末空白就在它保留的前缀里面。
 
 **而且现在每一个读取方找标题的方式都一样了**，目标第 3 条正要站在这上面：小节摘录、日志行、责任人表格都走 `heading_at`，

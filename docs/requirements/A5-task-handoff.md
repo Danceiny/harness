@@ -183,7 +183,12 @@ before the log. `a_heading_with_a_trailing_blank_is_still_that_heading` and
 `the_invented_section_keeps_the_blank_line_before_the_log` hold them, and both fail against the matcher as it was.
 The same `start + heading.len()` arithmetic dropped a trailing blank in `replace_section_placeholder`, which rebuilt
 from `text[..body_start]`; it now steps past the blanks the heading line carries, as `put_next_step` does, and
-`filling_a_section_keeps_the_heading_line_as_it_was_written` holds it. `insert_after_heading_block` shares the
+`filling_a_section_keeps_the_heading_line_as_it_was_written` holds it. Why it sat there unnoticed is worth keeping now
+that it is fixed: its one caller is `seed_inquiry_context`, which calls `refresh_at` first, and `refresh_at` writes the
+template **only when the file is not there** — an existing one is kept and only its meta block replaced. So a blank
+could reach it from a `HANDOFF.md` already on disk whose task id a new child repeats. That one `if` is also why the
+first reason given for leaving this alone — that harness writes these headings itself, so they never carry a blank —
+was wrong: a heading in a file already on disk is not one harness just wrote. `insert_after_heading_block` shares the
 arithmetic but not the defect: it copies `text[..end]`, with `end` at the next `\n## `, so a trailing blank stays
 inside the prefix it preserves.
 

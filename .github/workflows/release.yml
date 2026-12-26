@@ -3,7 +3,7 @@ name: Release
 # The binary is built for every platform it is released for, each archive gets its checksum, and all of
 # it is attached to a GitHub release — what `install.sh` downloads. Three ways to start it:
 # - by hand with a commit of main: once every build is there, that commit is tagged (without the
-#   experiment fixtures, see orca/README.md) and released. A build that fails leaves no tag behind.
+#   experiment fixtures and the Android app, see orca/README.md) and released. A build that fails leaves no tag behind.
 # - by hand without one: the archives are only kept as artifacts, the way to prove a build.
 # - by pushing a tag `v*`: that tag is released.
 on:

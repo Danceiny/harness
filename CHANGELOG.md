@@ -30,6 +30,10 @@ All notable changes to this project are recorded here. The format follows
   for the same reason and a check written across them would have passed on a broken write path forever
   (→ [concepts](docs/concepts.md#memory-and-lessons)).
 
+- **New releases reach Orca users again.** Orca's catalog refused 0.2.9 and 0.2.10 because the release tag carried the
+  Android app's `gradle-wrapper.jar`, a binary file, and said so only in its own status file. The release tag now
+  leaves the Android app on main with the experiment fixtures, and `scripts/orca-release-tree.sh`, which CI runs on
+  every pull request, refuses any binary file other than a PNG or JPEG picture.
 - **A sign-off binds the content it saw, project items can name a signer, and approvals say who approved (Refs #234).**
   Follow-up to the signer item in #381. A sign-off now keeps the content version it was made on — a digest of the
   item text, the signer it names and a reviewed file's snapshot digest — as well as the commit, so editing the item

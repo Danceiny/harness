@@ -69,6 +69,8 @@ dependencies belong to call chains (M6).
 - **An approval older than 30 days** has left the ledger, and a long task may be asked again.
 - **A hand-written grant is as wide as it says.** `--scope core-path` covers every line in the project; that is
   the human's to write.
+- **A change freeze suspends grants at the edit only.** The stop still counts them, so work begun before the window can
+  be finished. A line a shell writes during the window can therefore pass on an earlier grant.
 
 ## Implementation
 
@@ -111,6 +113,7 @@ questions that are not acceptance items stay below.
 | Three different lines approved, then a fourth | The fourth asks. Holds today |
 | A project-wide grant from before #266 | Kept on record, not honoured; the line still asks. Holds today |
 | `harness auth grant owner-decision --scope core-path` | Covers every line; the confirmation says so. Holds today |
+| An edit under a grant during a `[[freeze]]` window | Asks again with the reason and end time; the stop still counts the grant. Holds today |
 | `[core]` is removed from the project file | The old rule holds and a request is filed. Holds today |
 | A repository without `[core]` | No question, no `core-deps` item. Holds today |
 

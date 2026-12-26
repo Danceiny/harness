@@ -2635,6 +2635,7 @@ pub fn create(
                     .unwrap_or(Value::Null),
             ),
             ("priority", Value::String(priority(&task, None).to_string())),
+            ("state", Value::String(task.state.clone())),
         ],
     );
     Ok(task)
@@ -3929,6 +3930,70 @@ fn result(
     }
 }
 
+/// The verdict of a further check there was no time for: no gap, and never shown as a pass.
+pub const NOT_RUN: &str = "not-run";
+
+/// What the time limits remember of a checkout, by task: the seconds further checks took, and the deadline
+/// the human was warned about.
+fn time_book(state_dir: &Path) -> PathBuf {
+    state_dir.join("time.json")
+}
+
+fn further_spent(state_dir: &Path, task: &str) -> chrono::TimeDelta {
+    let book = util::read_json(&time_book(state_dir)).ok().flatten().unwrap_or_default();
+    chrono::TimeDelta::milliseconds((book[task]["further_s"].as_f64().unwrap_or(0.0) * 1000.0) as i64)
+}
+
+fn further_took(state_dir: &Path, task: &str, seconds: f64) -> Result<()> {
+    util::update_json(&time_book(state_dir), json!({}), util::DEFAULT_MODE, |book| {
+        let before = book[task]["further_s"].as_f64().unwrap_or(0.0);
+        book[task]["further_s"] = json!(((before + seconds) * 1000.0).round() / 1000.0);
+        Ok(())
+    })
+}
+
+/// How long the least checks of this change usually take, in seconds, when they have not passed on this tree
+/// and that is more than `left`. None when it is not known: a gate in parts runs only some of them.
+pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
+    let state_dir = workspace_state_dir(root);
+    let gate = gate_for(root)?;
+    let project = Project::new(root);
+    let usual = |command: &str| crate::verif_cache::usual_cost(&state_dir, command);
+    let (low, high) = contract::risk(&project);
+    let most: f64 = [vec![gate.clone()], low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum();
+    if gate.is_empty() || most <= left || !contract::gate_parts(&project, &gate).is_empty() {
+        return Ok(None);
+    }
+    let risk = crate::risk::of(&project, task, || util::git_changed_files(root, &change_base(root, task)));
+    let owed = match risk.as_ref().map(|risk| risk.level) {
+        Some(crate::risk::Level::Low) => risk.map(|risk| risk.run).unwrap_or_default(),
+        Some(crate::risk::Level::High) => [vec![gate], risk.map(|risk| risk.run).unwrap_or_default()].concat(),
+        _ => vec![gate],
+    };
+    let takes: f64 = owed.iter().filter_map(|command| usual(command)).sum();
+    if takes <= left {
+        return Ok(None);
+    }
+    let passed = last_verdicts(root, task).is_some_and(|last| {
+        let ok = |item: &Value| item["id"] != "verify" || item["status"] == "pass";
+        let results = last["results"].as_array().cloned().unwrap_or_default();
+        results.iter().any(|item| item["id"] == "verify") && results.iter().all(ok) && last["content"] == content_unwritten(root, task).as_str()
+    });
+    Ok((!passed).then_some(takes))
+}
+
+/// Whether the human still has to be warned about this deadline; from now on they have been.
+pub fn first_warning(root: &Path, task: &Task) -> Result<bool> {
+    let deadline = json!(task.deadline);
+    let mut first = false;
+    util::update_json(&time_book(&workspace_state_dir(root)), json!({}), util::DEFAULT_MODE, |book| {
+        first = book[&task.id]["warned"] != deadline;
+        book[&task.id]["warned"] = deadline.clone();
+        Ok(())
+    })?;
+    Ok(first)
+}
+
 /// One repository under the task's root, and whether it left its baseline.
 #[derive(Debug, Clone)]
 struct RepoState {
@@ -5221,6 +5286,146 @@ impl<'a> Evaluation<'a> {
         ))
     }
 
+    /// One of the project's own checks, for no longer than `most` minutes. None for one that names no command.
+    fn project_item(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        extra: &Value,
+        default_minutes: f64,
+        most: Option<f64>,
+    ) -> Result<Option<ItemResult>> {
+        let command = extra
+            .get("run")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let text = match extra.get("text").and_then(Value::as_str) {
+            Some(text) if !text.is_empty() => text.to_string(),
+            _ => item_id.to_string(),
+        };
+        let text = match extra.get("level").and_then(Value::as_str).filter(|level| !level.is_empty()) {
+            Some(level) => format!("{text} [{level}]"),
+            None => text,
+        };
+        if command.is_empty() {
+            return Ok(None);
+        }
+        let when: Vec<String> = extra
+            .get("when")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !self.applies(&when) {
+            return Ok(Some(result(
+                item_id,
+                &text,
+                "project",
+                "skip",
+                "no matching change",
+                "",
+            )));
+        }
+        let minutes = extra
+            .get("timeout_minutes")
+            .and_then(Value::as_f64)
+            .filter(|minutes| *minutes != 0.0)
+            .unwrap_or(default_minutes)
+            .min(most.unwrap_or(f64::MAX));
+        let command = match crate::boundaries::proven(item_id, extra) {
+            None => command,
+            Some(Ok(proof)) => proof,
+            Some(Err(why)) => {
+                return Ok(Some(result(item_id, &text, "project", "fail", &why, "")));
+            }
+        };
+        let table = |name: &str| -> BTreeMap<String, String> {
+            extra
+                .get(name)
+                .and_then(Value::as_object)
+                .map(|pairs| {
+                    pairs
+                        .iter()
+                        .map(|(key, value)| {
+                            let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
+                            (key.clone(), value)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
+        let wanted = table("on");
+        let env = extra.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
+        let provider = extra.get("provider").and_then(Value::as_str).unwrap_or("").to_string();
+        let plan = match crate::testbed::stage::Plan::of(extra.as_object().unwrap_or(&serde_json::Map::new())) {
+            Ok(plan) => plan,
+            Err(error) => {
+                return Ok(Some(result(item_id, &text, "project", "fail", &error.message, "")));
+            }
+        };
+        if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
+            let mut whole = env.clone();
+            for (key, value) in &wanted {
+                whole.entry(key.clone()).or_insert_with(|| Value::String(value.clone()));
+            }
+            return self.command_env(project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider, live, &plan).map(Some);
+        }
+        self.command(project, item_id, &text, "project", &command, Some(minutes), live, false).map(Some)
+    }
+
+    /// A project check beyond the least this change owes (`further = true`), while there is time for it. What
+    /// passed on this tree stands; the rest is `not-run`, with the reason, and is no gap.
+    fn further_item(&mut self, project: &Project, item_id: &str, extra: &Value, default_minutes: f64) -> Result<Option<ItemResult>> {
+        let state = crate::clock::status(Some(crate::route::times_of(self.task)), None)?;
+        let limits = crate::clock::limits_in(Some(project), state.mode);
+        let spent = further_spent(&self.state_dir, &self.task.id);
+        let cap = crate::clock::checks_cap(&limits, state.remaining, spent);
+        let left = cap - spent;
+        let run = std::mem::replace(&mut self.run, false);
+        let known = self.project_item(project, item_id, extra, default_minutes, None);
+        self.run = run;
+        let Some(known) = known? else { return Ok(None) };
+        // Passed on this tree, or not about this change: no time is needed. A live check is never known.
+        let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
+        if known.status == "pass" || (known.status == "skip" && !live) {
+            return Ok(Some(known));
+        }
+        let (state_dir, task) = (self.state_dir.clone(), self.task.id.clone());
+        let left_out = |why: String, evidence: &str| {
+            let detail = format!(
+                "not run: {why}. Further checks have {} here ({} mode), and {} is spent",
+                crate::clock::shown(cap),
+                state.mode,
+                crate::clock::shown(further_spent(&state_dir, &task))
+            );
+            Ok(Some(ItemResult { status: NOT_RUN.to_string(), detail, evidence: evidence.to_string(), ..known.clone() }))
+        };
+        if left <= chrono::TimeDelta::zero() {
+            return left_out("no time is left for it".to_string(), "");
+        }
+        if !self.run {
+            return Ok(Some(known));
+        }
+        let began = std::time::Instant::now();
+        let minutes = left.num_seconds() as f64 / 60.0;
+        let outcome = self.project_item(project, item_id, extra, default_minutes, Some(minutes))?;
+        let took = began.elapsed().as_secs_f64();
+        further_took(&self.state_dir, &self.task.id, took)?;
+        match outcome {
+            Some(outcome) if outcome.status == "fail" && took >= left.num_seconds() as f64 && outcome.detail.starts_with("timed out") => {
+                left_out(format!("stopped after {}", crate::clock::shown(left)), &outcome.evidence)
+            }
+            outcome => Ok(outcome),
+        }
+    }
+
     fn finish(&mut self, root: &Path) -> Result<()> {
         self.settle(root);
         if self.new_receipts.is_empty() && self.disproved.is_empty() {
@@ -5774,98 +5979,22 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
 
-    for (item_id, extra) in terms
+    let items: Vec<(&String, &Value)> = terms
         .get("items")
         .and_then(Value::as_object)
         .into_iter()
         .flatten()
-    {
-        let command = extra
-            .get("run")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let text = match extra.get("text").and_then(Value::as_str) {
-            Some(text) if !text.is_empty() => text.to_string(),
-            _ => item_id.clone(),
-        };
-        let text = match extra.get("level").and_then(Value::as_str).filter(|level| !level.is_empty()) {
-            Some(level) => format!("{text} [{level}]"),
-            None => text,
-        };
-        if command.is_empty() || disabled.contains(item_id) {
-            continue;
-        }
-        let when: Vec<String> = extra
-            .get("when")
-            .and_then(Value::as_array)
-            .map(|list| {
-                list.iter()
-                    .filter_map(Value::as_str)
-                    .map(String::from)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if !ev.applies(&when) {
-            results.push(result(
-                item_id,
-                &text,
-                "project",
-                "skip",
-                "no matching change",
-                "",
-            ));
-            continue;
-        }
-        let minutes = extra
-            .get("timeout_minutes")
-            .and_then(Value::as_f64)
-            .filter(|minutes| *minutes != 0.0)
-            .unwrap_or(cfg.gates.timeout_minutes as f64);
-        let command = match crate::boundaries::proven(item_id, extra) {
-            None => command,
-            Some(Ok(proof)) => proof,
-            Some(Err(why)) => {
-                results.push(result(item_id, &text, "project", "fail", &why, ""));
-                continue;
-            }
-        };
-        let table = |name: &str| -> BTreeMap<String, String> {
-            extra
-                .get(name)
-                .and_then(Value::as_object)
-                .map(|pairs| {
-                    pairs
-                        .iter()
-                        .map(|(key, value)| {
-                            let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
-                            (key.clone(), value)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default()
-        };
-        let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
-        let wanted = table("on");
-        let env = extra.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
-        let provider = extra.get("provider").and_then(Value::as_str).unwrap_or("").to_string();
-        let plan = match crate::testbed::stage::Plan::of(extra.as_object().unwrap_or(&serde_json::Map::new())) {
-            Ok(plan) => plan,
-            Err(error) => {
-                results.push(result(item_id, &text, "project", "fail", &error.message, ""));
-                continue;
-            }
-        };
-        if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
-            let mut whole = env.clone();
-            for (key, value) in &wanted {
-                whole.entry(key.clone()).or_insert_with(|| Value::String(value.clone()));
-            }
-            results.push(ev.command_env(&project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider, live, &plan)?);
-            continue;
-        }
-        results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?);
+        .filter(|(id, _)| !disabled.contains(id))
+        .collect();
+    // At the level a high-risk change is held to, a check is part of the least it owes.
+    let floor = floors.iter().filter_map(|(_, test)| config::test_level(test)).min();
+    let least = |item: &Value| {
+        let level = item.get("level").and_then(Value::as_str).and_then(config::test_level);
+        item.get("further") != Some(&Value::Bool(true)) || (floor.is_some() && level >= floor)
+    };
+    let minutes = cfg.gates.timeout_minutes as f64;
+    for (item_id, extra) in items.iter().filter(|(_, extra)| least(extra)) {
+        results.extend(ev.project_item(&project, item_id, extra, minutes, None)?);
     }
 
     for (id, test) in &floors {
@@ -6029,6 +6158,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             },
             "",
         ));
+    }
+    // Last, so that they never take time from what is owed.
+    for (item_id, extra) in items.iter().filter(|(_, extra)| !least(extra)) {
+        results.extend(ev.further_item(&project, item_id, extra, minutes)?);
     }
     ev.finish(root)?;
     remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;

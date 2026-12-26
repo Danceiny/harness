@@ -698,6 +698,15 @@ fn prune_costs(book: &mut Map<String, Value>) {
     book.retain(|key, _| keep.contains(key));
 }
 
+/// What `command` usually took in this checkout, on whatever tree: the median of the runs kept.
+pub fn usual_cost(state_dir: &Path, command: &str) -> Option<f64> {
+    let book = util::read_json(&costs_path(state_dir)).ok().flatten()?;
+    let named = json!(util::one_line(command, 160));
+    let mut took: Vec<f64> = book.as_object()?.values().filter(|entry| entry["command"] == named).flat_map(samples_of).collect();
+    took.sort_by(f64::total_cmp);
+    took.get(took.len() / 2).copied()
+}
+
 /// Every learned key in the file, as rows for `harness resource costs`. Sorted by key.
 pub fn costs_rows(state_dir: &Path) -> Result<Vec<Value>> {
     let value = util::read_json(&costs_path(state_dir))?.unwrap_or_else(|| json!({}));

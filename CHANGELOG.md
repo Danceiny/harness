@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness gc --auto` run by hand says what it still keeps (#388).** A worktree it could not give back rests for an hour,
+  and in that hour the command printed nothing, which read as nothing to do. Now it names the thing, the reason and when it
+  tries again. The hooks discard this output, so no session hears more than before
+  (→ [concepts](docs/concepts.md)).
+
 - **The testing playbook says that a gate on each branch is not a gate on the merged tree.** Two branches that each pass alone have not tested the tree that merges them, and the case that prompted it is the one nobody checks: both edited one file, git merged it with no conflict, and neither branch's own gate ever held both changes, so a loss there would have reached main green behind honest passing gates.
 
 - **The lanes test says which of its two failures it took, and stops waiting out a patience that is not its own.**
@@ -210,6 +215,11 @@ All notable changes to this project are recorded here. The format follows
   grants` now say what is covered — the line, the recipient, or the shared-change target — instead of "exactly
   this". A repository without `[core]` is asked nothing and sees no new item
   (→ [configuration](docs/configuration.md)).
+- **Experiments: export and import a versioned organization acceptance pack (Refs #159).** `experiments/org-x1/` packages approved reusable acceptance assets (acceptance contract, rule, check and regression cases) into a versioned Org Pack bundle that records its id, version, source org, conditions, maintainer and revocation method, with a sha256 digest over the manifest and every item. Raw logs, customer data, credentials, grants/authorizations and old pass verdicts are excluded by default, each listed with a class and a reason; an unapproved asset or one changed after approval never travels, and sensitive content in the payload refuses the export without echoing the value. Import into an empty workspace replays the regression cases through the real binary (`harness prove`); tampered bundles and version conflicts (same version with another digest, a downgrade) are refused without touching the installed tree, a second import is a no-op with the same state digest, and a newer version upgrades in place. An offline experiment only: no product Rust behaviour changed (→ [ORG-X1](experiments/org-x1/README.md)).
+- **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
+- **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex
+  CLI against a scripted model, without an account, and CI repeats it. **If you use Codex:** nothing is enforced until you
+  trust the hooks with `/hooks`; `harness doctor` now warns when you have not (→ [integrations](docs/integrations.md)).
 - **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
   right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
   outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
@@ -238,6 +248,23 @@ All notable changes to this project are recorded here. The format follows
   reader. `harness report --for lead,quality` starts several versions from one record, and linting them together compares
   their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
   (→ [concepts](docs/concepts.md#reports)).
+
+- **What the work used, by task and by tier (Refs #193).** `harness economics usage` gives tokens, cost, time and redone
+  runs, main sessions and subagents included, for Claude Code and Codex. What a tool did not report is unknown, and the
+  share of flash is given only when 90% is known. `harness retro` has it in one line and names a task whose edits all stayed
+  on the flagship. The time of `harness drive` passes now counts in its total. Nothing is routed automatically
+  (→ [token efficiency](docs/requirements/A3-token-efficiency.md)).
+
+- **The time mode sets limits, not advice (#195).** One table holds background lanes, the wait for a human and the time for
+  further checks; `[time.<mode>]` changes it for a project. A wait that runs out is told once, and `harness auth wait` returns to an
+  agent then: undoable route or blocked task, never a yes. A `[[dod.item]]` with `further = true` may be left out for time and is
+  listed as `NOT RUN`; everything else runs, even overdue. The human hears when the checks owed need more time than is left
+  (→ [the clock](docs/concepts.md#the-clock)).
+
+### Fixed
+
+- **Codex now gets the session brief.** Codex takes hook output that begins with `[` for JSON and drops it without a word,
+  and every brief and message line of harness begins with `[harness]`. It never reached the model (#196).
 
 ## [0.2.10] - 2026-12-25
 
@@ -390,6 +417,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Change freezes suspend standing grants with a reason and an end time (Refs #238).** A project declares `[[freeze]]` windows in `.harness/project.toml` (`from`, `until`, optional `timezone`, `reason`, `mode = "ask" | "deny"`, `scenarios`, `targets`). Inside a window a matching standing grant is kept but not honoured, and works again the moment the window ends without re-earning it. `ask` asks again naming the reason and end time; an emergency exception is approved with `--note "<why>"`, is single-use and never becomes standing. `deny` refuses outright. Removing or loosening an accepted window is a contract weakening and asks the human (→ [Authorization](docs/authorization.md#change-freezes), [Configuration](docs/configuration.md)).
 - **A requirement page for verifiable environments in OTA and IM (Refs #316).** H8 lists what makes those two kinds of product hard to verify (a supplier oracle, live data, an irreversible order, ten services in a lane, multi-party devices, old clients, external push, scale) and answers each with a dimension of the environment, a bridged system and a proof that the run reached its target. It proposes providers as executables speaking a versioned JSON protocol, isolation per task and optimistic validation instead of locks (developers on other machines never see a local lock), and the fingerprint sealed on the record. Only the page; nothing of the target is built (→ [H8](docs/requirements/H8-verifiable-environments.md)).
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds

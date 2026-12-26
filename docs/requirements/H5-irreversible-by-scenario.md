@@ -52,7 +52,9 @@ pipes. Every rule is then tried on each of them. Connector tools are matched by 
   and the SQL in a tool's input go through the detectors that exist (#250).
 - **Rule packs per field** (hosting services, regional clouds, customer sites, hardware) as readable TOML in the present
   rule format. `harness init` or `harness doctor` recommends one, and the human switches it on (#233).
-- **Change freezes**: a window with a time zone, during which standing grants do not count (#238).
+- **Change freezes**: a window with a time zone, during which standing grants do not count (#238). Built: `[[freeze]]`
+  in `.harness/project.toml` with `from`, `until`, `timezone`, `reason`, `mode = "ask" | "deny"`, `scenarios` and
+  `targets`.
 
 ### Decisions and alternatives
 
@@ -83,6 +85,7 @@ pipes. Every rule is then tried on each of them. Connector tools are matched by 
 | Detectors | [tripwires.rs](../../rust/src/tripwires.rs) | `DETECTOR_NAMES`, `git_force_push`, `sql_destructive`, `secret_upload` |
 | Which environment | [environments.rs](../../rust/src/environments.rs) | `is_production`, `cluster_change`, `cluster_access`, `production_script` |
 | Policy, red lines, the gate | [auth.rs](../../rust/src/auth.rs) | `load_policy`, `hold_the_red_lines`, `read_reclassified`, `gate`, `failsafe` |
+| Change freezes | [freeze.rs](../../rust/src/freeze.rs) | `Window`, `windows`, `active` |
 | What an agent may not touch | [auth.rs](../../rust/src/auth.rs) | `tamper_reason`, `AUTHORITY_FILES` |
 
 ### What is left
@@ -91,8 +94,11 @@ pipes. Every rule is then tried on each of them. Connector tools are matched by 
    cluster and a read-only query do not.
 2. Rule packs, hosting services first (#233). Done when every rule has an asking and a passing example checked against
    the tool's documentation, with its version.
-3. Change freezes (#238). Done with a fixed clock at the start, the end and a time-zone boundary.
-4. Seeing the gate fire in real Codex and ZCode sessions (#196).
+3. Seeing the gate fire in real Codex and ZCode sessions (#196).
+
+Change freezes (#238) are done: a `[[freeze]]` window in `.harness/project.toml` suspends a standing grant from
+`from` (inclusive) to `until` (exclusive), asks again or denies with its reason and end time, and restores the
+grant when the window ends. Tested with a fixed clock at the start, the end and a time-zone boundary.
 
 ## Evaluation
 
@@ -126,6 +132,11 @@ On 2026-12-24, at `0491cb0` on Linux: `auth::tests` (107), `tripwires::tests` (1
 
 As a past result, [#222](https://github.com/Danceiny/harness/pull/222) added 54 commands that must ask and 78 that must
 not. 58 of the 132 were written after the rules, to check lines nobody had tuned them for.
+
+For change freezes (#238), on 2026-12-26 on macOS: `freeze::tests` (6), the freeze tests of `auth::tests` (5),
+`contract::tests` (3) and `tests/freeze.rs` (3, real binary) passed. The fixed-clock tests cover the start and the end
+second in `+08:00`, the same instants in `-05:00`, an emergency approval with a reason that is single-use, `deny`, and
+removing a window asking as a contract weakening.
 
 ### What this cannot show
 

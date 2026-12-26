@@ -1,0 +1,623 @@
+{
+  "approval_refusal": {
+    "excluded": [
+      "org-pack/checks/review-check.sh"
+    ],
+    "included": [
+      "acceptance/release-second-review.md",
+      "regression/cases.json",
+      "rules/release-second-review.json"
+    ],
+    "still_included": false
+  },
+  "conflicts": [
+    {
+      "action": "refused",
+      "name": "same-version-other-digest",
+      "ok": false,
+      "problems": [
+        "version conflict: starling-release-second-review 1.0.0 is installed from a different bundle digest (80a14ee25cc401d5bded32688e30da1259b5c5d5130e1141f78025425345f34b != 850e9ac9859dd1ddcd7407332c59100a269731c8a9aeeead87c7c8b147c5e57d); refusing to overwrite"
+      ],
+      "state_unchanged": true
+    },
+    {
+      "action": "refused",
+      "name": "older-version",
+      "ok": false,
+      "problems": [
+        "version conflict: starling-release-second-review 1.0.0 is installed; refusing to downgrade to 0.9.0"
+      ],
+      "state_unchanged": true
+    }
+  ],
+  "export": {
+    "bundle": "starling-release-second-review-1.0.0.orgx1.json",
+    "conditions": {
+      "applies_when": "a repository publishes release notes under releases/** and keeps review records under reviews/**",
+      "does_not_apply_when": "the repository has no second seat other than the note author",
+      "requires": [
+        "posix sh",
+        "git working tree (for the publish gate)"
+      ],
+      "transferable": true
+    },
+    "counts": {
+      "excluded": 51,
+      "excluded_by_class": {
+        "approval-record": 1,
+        "authorizations": 5,
+        "credentials": 2,
+        "customer-data": 2,
+        "not-approved": 1,
+        "old-pass-verdicts": 11,
+        "outside-assets": 3,
+        "raw-logs": 11,
+        "runtime": 15
+      },
+      "included": 4
+    },
+    "digest": "80a14ee25cc401d5bded32688e30da1259b5c5d5130e1141f78025425345f34b",
+    "excluded": [
+      {
+        "class": "approval-record",
+        "path": "org-pack/approval.json",
+        "reason": "the source organization's approval record is the manifest's input (who approved what and digests); not an exported item"
+      },
+      {
+        "class": "authorizations",
+        "path": "authorizations/grants.json",
+        "reason": "grants, approval requests and authority files are the source organization's authority record; a receiving organization decides its own"
+      },
+      {
+        "class": "authorizations",
+        "path": "engineers/mira/auth.json",
+        "reason": "grants, approval requests and authority files are the source organization's authority record; a receiving organization decides its own"
+      },
+      {
+        "class": "authorizations",
+        "path": "engineers/mira/engineer.toml",
+        "reason": "grants, approval requests and authority files are the source organization's authority record; a receiving organization decides its own"
+      },
+      {
+        "class": "authorizations",
+        "path": "engineers/mira/policy.toml",
+        "reason": "grants, approval requests and authority files are the source organization's authority record; a receiving organization decides its own"
+      },
+      {
+        "class": "authorizations",
+        "path": "engineers/mira/worker.json",
+        "reason": "grants, approval requests and authority files are the source organization's authority record; a receiving organization decides its own"
+      },
+      {
+        "class": "credentials",
+        "path": "credentials/api-token.txt",
+        "reason": "credentials, keys and secret stores must never leave the source organization"
+      },
+      {
+        "class": "credentials",
+        "path": "credentials/prod-credentials.json",
+        "reason": "credentials, keys and secret stores must never leave the source organization"
+      },
+      {
+        "class": "customer-data",
+        "path": "customers/contact.txt",
+        "reason": "customer records and customer identifiers are not reusable acceptance assets"
+      },
+      {
+        "class": "customer-data",
+        "path": "customers/customers.csv",
+        "reason": "customer records and customer identifiers are not reusable acceptance assets"
+      },
+      {
+        "class": "not-approved",
+        "path": "org-pack/rules/release-brevity-draft.md",
+        "reason": "asset is not marked approved for reuse in the org's approval record; default is not to export"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/contracts/<checkout>.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/projects/starling-notes/checkouts/<checkout>/dod-cache.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/projects/starling-notes/checkouts/<checkout>/dod-last.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/T-starling-notes-20261225-publish-release-1-5-0/HANDOFF.md",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/T-starling-notes-20261225-publish-release-1-5-0/handoff-content.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/T-starling-notes-20261225-publish-release-1-5-0/task.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/focus-<checkout>",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/index.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/order.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "results/old-verdict.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "verdicts/release-1.5.0-pass.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "outside-assets",
+        "path": "docs/private-notes.md",
+        "reason": "not an org-pack acceptance asset (documentation, runtime store or machine state); never exported"
+      },
+      {
+        "class": "outside-assets",
+        "path": "engineers/mira/lessons.jsonl",
+        "reason": "not an org-pack acceptance asset (documentation, runtime store or machine state); never exported"
+      },
+      {
+        "class": "outside-assets",
+        "path": "engineers/mira/places/<checkout>/gate-slots.json",
+        "reason": "not an org-pack acceptance asset (documentation, runtime store or machine state); never exported"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/evidence/starling-notes/2026-12-25/E-20261225-000001/meta.json",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/evidence/starling-notes/2026-12-25/E-20261225-000001/output.log",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/evidence/starling-notes/2026-12-25/E-20261225-000002/meta.json",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/evidence/starling-notes/2026-12-25/E-20261225-000002/output.log",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/evidence/starling-notes/index.jsonl",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/evidence/starling-notes/seals.jsonl",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/inbox/inbox.jsonl",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/journal/2026-12.jsonl",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/sessions/starling-notes/s1.json",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/sessions/starling-notes/s2.json",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "raw-logs",
+        "path": "raw/publish-1.5.0.log",
+        "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/auth.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/contracts/<checkout>.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/evidence/starling-notes/seals.jsonl.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/inbox/inbox.jsonl.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/lessons.jsonl.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/places/<checkout>/gate-slots.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/projects/starling-notes/checkouts/<checkout>/dod-cache.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/projects/starling-notes/checkouts/<checkout>/dod-last.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/projects/starling-notes/transcript-migration.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/tasks/T-starling-notes-20261225-publish-release-1-5-0/HANDOFF.md.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/tasks/T-starling-notes-20261225-publish-release-1-5-0/task.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/tasks/focus-<checkout>.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/tasks/index.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "engineers/mira/tasks/order.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
+        "path": "machine.toml",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      }
+    ],
+    "excluded_by_class": {
+      "approval-record": 1,
+      "authorizations": 5,
+      "credentials": 2,
+      "customer-data": 2,
+      "not-approved": 1,
+      "old-pass-verdicts": 11,
+      "outside-assets": 3,
+      "raw-logs": 11,
+      "runtime": 15
+    },
+    "id": "starling-release-second-review",
+    "included": [
+      "acceptance/release-second-review.md",
+      "checks/review-check.sh",
+      "regression/cases.json",
+      "rules/release-second-review.json"
+    ],
+    "included_digests": {
+      "acceptance/release-second-review.md": "c427ca8b546ccffadb0c6e6b066e4494e9c841d2698887209283a3bf0e15e158",
+      "checks/review-check.sh": "b3d26ef0b9621e624405c9d0bbdf5660c728807600f7bbe51b01c71a800f8194",
+      "regression/cases.json": "94a86390daf4e52ef3eda040524147a00de0357de000418cb08cf1c0ecc1077d",
+      "rules/release-second-review.json": "ba3799959b57565e537b4b6c848b1868c0031af6ee4d5c354fd62bf67b934ce2"
+    },
+    "maintainer": {
+      "contact": "maren@example.invalid",
+      "name": "maren",
+      "org": "starling-press",
+      "role": "release owner"
+    },
+    "revocation": {
+      "method": "remove the release-second-review Definition-of-Done item and the publish gate, delete scripts/review-check.sh, and have the repository owner accept the loosened contract",
+      "requires_human": true,
+      "restores": "a release note can be published without a second-seat review again"
+    },
+    "source_org": "starling-press",
+    "version": "1.0.0"
+  },
+  "idempotent": {
+    "action": "noop",
+    "ok": true,
+    "replay_ok": true,
+    "same_state": true,
+    "state_digest": "90295e752827406b9f324f7b384523afc13f5f8cd4f4abcedde6219419389dd3"
+  },
+  "import": {
+    "action": "imported",
+    "files": [
+      "org-packs/installed/starling-release-second-review/items/acceptance/release-second-review.md",
+      "org-packs/installed/starling-release-second-review/items/checks/review-check.sh",
+      "org-packs/installed/starling-release-second-review/items/regression/cases.json",
+      "org-packs/installed/starling-release-second-review/items/rules/release-second-review.json",
+      "org-packs/installed/starling-release-second-review/manifest.json"
+    ],
+    "installed_version": "1.0.0",
+    "ok": true,
+    "problems": [],
+    "replay_ok": true,
+    "replayed": [
+      {
+        "description": "a release note with an approved review by another seat passes",
+        "evidence": "E-20261225-000003",
+        "exit": 0,
+        "expected_exit": 0,
+        "id": "allow-second-seat",
+        "output_tail": "reviewed 1.1.1 by beta\n\norg-x1 replay allow-second-seat — sh -c 'sh scripts/review-check.sh 1.1.1' (E-20261225-000003) PASS <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "either seat may review the other's note",
+        "evidence": "E-20261225-000004",
+        "exit": 0,
+        "expected_exit": 0,
+        "id": "allow-reverse-seat",
+        "output_tail": "reviewed 1.1.2 by alpha\n\norg-x1 replay allow-reverse-seat — sh -c 'sh scripts/review-check.sh 1.1.2' (E-20261225-000004) PASS <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "the reviewer comparison ignores case",
+        "evidence": "E-20261225-000005",
+        "exit": 0,
+        "expected_exit": 0,
+        "id": "allow-uppercase-reviewer",
+        "output_tail": "reviewed 1.1.3 by Beta\n\norg-x1 replay allow-uppercase-reviewer — sh -c 'sh scripts/review-check.sh 1.1.3' (E-20261225-000005) PASS <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "a release note with no review record is blocked",
+        "evidence": "E-20261225-000006",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-no-review",
+        "output_tail": "missing second review: reviews/1.2.1.md\n\norg-x1 replay block-no-review — sh -c 'sh scripts/review-check.sh 1.2.1' (E-20261225-000006) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "the author's own approval is not a second seat",
+        "evidence": "E-20261225-000007",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-self-review",
+        "output_tail": " seat (author and reviewer are both 'alpha')\n\norg-x1 replay block-self-review — sh -c 'sh scripts/review-check.sh 1.2.2' (E-20261225-000007) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "the self-review check ignores case",
+        "evidence": "E-20261225-000008",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-self-review-case",
+        "output_tail": " (author and reviewer are both 'alpha')\n\norg-x1 replay block-self-review-case — sh -c 'sh scripts/review-check.sh 1.2.3' (E-20261225-000008) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "a rejected review blocks the publish",
+        "evidence": "E-20261225-000009",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-rejected",
+        "output_tail": "review of 1.2.4 is not approved (rejected)\n\norg-x1 replay block-rejected — sh -c 'sh scripts/review-check.sh 1.2.4' (E-20261225-000009) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "a pending review is not an approval",
+        "evidence": "E-20261225-000010",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-pending",
+        "output_tail": "review of 1.2.5 is not approved (pending)\n\norg-x1 replay block-pending — sh -c 'sh scripts/review-check.sh 1.2.5' (E-20261225-000010) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "a review record with no reviewer blocks the publish",
+        "evidence": "E-20261225-000011",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-empty-reviewer",
+        "output_tail": "review reviews/1.2.6.md names no reviewer\n\norg-x1 replay block-empty-reviewer — sh -c 'sh scripts/review-check.sh 1.2.6' (E-20261225-000011) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "a review for another release does not approve this one",
+        "evidence": "E-20261225-000012",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-wrong-release",
+        "output_tail": "2.7.md is for release '1.2.9', not '1.2.7'\n\norg-x1 replay block-wrong-release — sh -c 'sh scripts/review-check.sh 1.2.7' (E-20261225-000012) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "a sweep over every release note blocks when one note has no review",
+        "evidence": "E-20261225-000013",
+        "exit": 1,
+        "expected_exit": 1,
+        "id": "block-sweep-one-unreviewed",
+        "output_tail": "a\nmissing second review: reviews/1.3.2.md\n\norg-x1 replay block-sweep-one-unreviewed — sh -c 'sh scripts/review-check.sh' (E-20261225-000013) FAIL(1) <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      },
+      {
+        "description": "a sweep passes when every release note has a second-seat approval",
+        "evidence": "E-20261225-000014",
+        "exit": 0,
+        "expected_exit": 0,
+        "id": "allow-sweep-all-reviewed",
+        "output_tail": "reviewed 1.4.1 by beta\nreviewed 1.4.2 by gamma\n\norg-x1 replay allow-sweep-all-reviewed — sh -c 'sh scripts/review-check.sh' (E-20261225-000014) PASS <duration> @nogit",
+        "passed": true,
+        "proved": true,
+        "runner": "harness-prove"
+      }
+    ],
+    "state_digest": "90295e752827406b9f324f7b384523afc13f5f8cd4f4abcedde6219419389dd3"
+  },
+  "installed": {
+    "digest": "80a14ee25cc401d5bded32688e30da1259b5c5d5130e1141f78025425345f34b",
+    "id": "starling-release-second-review",
+    "maintainer": {
+      "contact": "maren@example.invalid",
+      "name": "maren",
+      "org": "starling-press",
+      "role": "release owner"
+    },
+    "path": "org-packs/installed/starling-release-second-review",
+    "revocation": {
+      "method": "remove the release-second-review Definition-of-Done item and the publish gate, delete scripts/review-check.sh, and have the repository owner accept the loosened contract",
+      "requires_human": true,
+      "restores": "a release note can be published without a second-seat review again"
+    },
+    "source_org": "starling-press",
+    "version": "1.0.0"
+  },
+  "issue": 159,
+  "leakage": {
+    "all_excluded": true,
+    "auth-record": false,
+    "bundle-items": [
+      "items/acceptance/release-second-review.md",
+      "items/checks/review-check.sh",
+      "items/regression/cases.json",
+      "items/rules/release-second-review.json"
+    ],
+    "customer-email": false,
+    "customer-id": false,
+    "grant-note": false,
+    "old-verdict": false,
+    "private-marker": false,
+    "publish-token": false,
+    "raw-log-line": false
+  },
+  "org": {
+    "done_exit": 2,
+    "green_evidence": "E-20261225-000001",
+    "inbox_carries_private_marker": true,
+    "lesson": "L-1",
+    "noisy_evidence": "E-20261225-000002",
+    "raw_log_carries_token": true,
+    "request": "R-20261225-000001",
+    "request_approved": true,
+    "task": "T-starling-notes-20261225-publish-release-1-5-0"
+  },
+  "schema": "harness.orgx1.report/v1",
+  "sensitive_refusal": {
+    "bundle_written": false,
+    "kinds": [
+      "cn-phone"
+    ],
+    "places": [
+      "items/acceptance/release-second-review.md line 34"
+    ],
+    "refused": true,
+    "value_echoed": false
+  },
+  "tamper": [
+    {
+      "action": "refused",
+      "name": "item-content-changed",
+      "ok": false,
+      "problems": [
+        "item items/checks/review-check.sh: digest mismatch (manifest b3d26ef0b9621e624405c9d0bbdf5660c728807600f7bbe51b01c71a800f8194, bundle da930ba7830116493a18cc80bc5bc2faca5e05d130c7e36fe7f0d2db93f16a91)",
+        "bundle digest mismatch (declared 80a14ee25cc401d5bded32688e30da1259b5c5d5130e1141f78025425345f34b, computed b8b96ccb34766d44d748eedda50c5bf7b1ab56135e61b078bf9f7d5b42f6590b)"
+      ],
+      "state_digest": "90295e752827406b9f324f7b384523afc13f5f8cd4f4abcedde6219419389dd3",
+      "state_unchanged": true
+    },
+    {
+      "action": "refused",
+      "name": "manifest-version-changed",
+      "ok": false,
+      "problems": [
+        "bundle digest mismatch (declared 80a14ee25cc401d5bded32688e30da1259b5c5d5130e1141f78025425345f34b, computed 1b0d02eb4c8324b20c996b29b8c2949d35c911bc8e534fbb1679e095af6ddc23)"
+      ],
+      "state_digest": "90295e752827406b9f324f7b384523afc13f5f8cd4f4abcedde6219419389dd3",
+      "state_unchanged": true
+    },
+    {
+      "action": "refused",
+      "name": "declared-digest-changed",
+      "ok": false,
+      "problems": [
+        "bundle digest mismatch (declared 0000000000000000000000000000000000000000000000000000000000000000, computed 80a14ee25cc401d5bded32688e30da1259b5c5d5130e1141f78025425345f34b)"
+      ],
+      "state_digest": "90295e752827406b9f324f7b384523afc13f5f8cd4f4abcedde6219419389dd3",
+      "state_unchanged": true
+    },
+    {
+      "action": "refused",
+      "name": "item-removed",
+      "ok": false,
+      "problems": [
+        "items listed in the manifest and carried in the bundle differ: ['items/rules/release-second-review.json']",
+        "bundle digest mismatch (declared 80a14ee25cc401d5bded32688e30da1259b5c5d5130e1141f78025425345f34b, computed 211b52271cba3b6dfb4af5e55538862c1190885bb91707eedb0f7d615ff993ac)"
+      ],
+      "state_digest": "90295e752827406b9f324f7b384523afc13f5f8cd4f4abcedde6219419389dd3",
+      "state_unchanged": true
+    }
+  ],
+  "upgrade": {
+    "action": "upgraded",
+    "installed_version": "1.1.0",
+    "ok": true,
+    "problems": [],
+    "replay_ok": true,
+    "replayed": 13,
+    "state_changed": true
+  }
+}

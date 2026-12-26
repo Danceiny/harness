@@ -1,0 +1,131 @@
+//! The end of a wait for the human (A9): how long an approval may be waited for, and what happens then.
+//!
+//! The clock starts when the request is filed. When it runs out, the next hook says so once: take a route
+//! that can be undone and withdraw the request, or block the task. Harness never decides which of the two,
+//! and a request nobody answered is never a yes.
+use chrono::TimeDelta;
+use serde_json::{json, Value};
+
+use crate::auth;
+use crate::brief;
+use crate::clock::{self, Mode};
+use crate::journal;
+use crate::paths::{self, Project};
+use crate::tasks::{self, Task};
+use crate::util::{self, Result};
+
+/// When the human was last heard this long ago, nobody sits out a wait.
+fn away(project: Option<&Project>) -> Option<TimeDelta> {
+    match clock::presence(project?, None, 15) {
+        ("away", age) => age,
+        _ => None,
+    }
+}
+
+fn mode_of(task: Option<&Task>) -> Result<Mode> {
+    Ok(clock::status(task.map(brief::times_of), None)?.mode)
+}
+
+fn field<'a>(request: &'a Value, name: &str) -> &'a str {
+    request.get(name).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn age(request: &Value) -> TimeDelta {
+    // A red line is put to the human once its plan is written.
+    let since = if field(request, "asked").is_empty() { "created" } else { "asked" };
+    util::parse_iso(field(request, since)).map_or(TimeDelta::zero(), |filed| (util::now() - filed).max(TimeDelta::zero()))
+}
+
+/// How the refusal of a call says to wait: the command, or not to.
+pub fn advice(project: Option<&Project>, task: Option<&Task>, request: &str) -> Result<String> {
+    if let Some(age) = away(project) {
+        return Ok(format!("The human was last heard {} ago: do not wait for the answer.", util::human_delta(age)));
+    }
+    let limit = clock::limits_in(project, mode_of(task)?).wait;
+    if limit == TimeDelta::zero() {
+        return Ok("Do not wait for the answer.".to_string());
+    }
+    Ok(format!("`harness auth wait {request} --timeout {}` blocks until they answer.", util::human_delta(limit)))
+}
+
+/// What is left of the wait for `request`; nothing when the human is away.
+pub fn left(project: Option<&Project>, request: &Value) -> Result<TimeDelta> {
+    if away(project).is_some() {
+        return Ok(TimeDelta::zero());
+    }
+    let task = tasks::load(field(request, "task")).ok();
+    let limit = clock::limits_in(project, mode_of(task.as_ref())?).wait;
+    Ok((limit - age(request)).max(TimeDelta::zero()))
+}
+
+/// What there is to do once a wait is over.
+pub fn way_out(request: &str) -> String {
+    format!(
+        "No answer is not a yes. If a route that can be undone gets the task done, take it: `harness auth withdraw {request} \
+         --why \"<what you did instead>\"` tells the human. If there is none: `harness task block --reason \"<fact>\" --need \
+         \"approve {request}\"`, and the request stays open."
+    )
+}
+
+/// The waits of this checkout that ran out and were not told yet, each once.
+pub fn ran_out(project: &Project) -> Result<Vec<String>> {
+    let mut out = Vec::new();
+    for request in auth::requests_for(Some(project), &[auth::PENDING])? {
+        let id = field(&request, "id");
+        if !field(&request, "overtime").is_empty() || field(&request, "origin") == "native" {
+            continue;
+        }
+        let task = tasks::load(field(&request, "task")).ok();
+        // A blocked task already waits for the human, and says so.
+        if task.as_ref().is_some_and(|task| !matches!(task.state.as_str(), "active" | "queued")) {
+            continue;
+        }
+        let mode = mode_of(task.as_ref())?;
+        let limit = clock::limits_in(Some(project), mode).wait;
+        let waited = age(&request);
+        // Where nothing is waited for the refusal said so; a minute later the request is still there.
+        if waited <= limit.max(TimeDelta::minutes(1)) || !mark(id)? {
+            continue;
+        }
+        journal::log(
+            "auth.overtime",
+            Some(project),
+            vec![
+                ("request", json!(id)),
+                ("task", json!(field(&request, "task"))),
+                ("mode", json!(mode.as_str())),
+                ("waited_s", json!(waited.num_seconds())),
+                ("limit_s", json!(limit.num_seconds())),
+            ],
+        );
+        out.push(format!(
+            "The wait for {id} ({}) is over: {} without an answer, and {mode} mode allows {}. {}",
+            util::one_line(field(&request, "what"), 60),
+            util::human_delta(waited),
+            clock::shown(limit),
+            way_out(id)
+        ));
+    }
+    Ok(out)
+}
+
+/// Note on the request that its wait is over. False when another session was first.
+fn mark(id: &str) -> Result<bool> {
+    let mut first = false;
+    util::update_json(&paths::auth_state(), json!({}), util::PRIVATE_MODE, |state| {
+        if let Some(request) = state.pointer_mut(&format!("/requests/{id}")).and_then(Value::as_object_mut) {
+            first = !request.contains_key("overtime");
+            request.entry("overtime").or_insert_with(|| json!(util::iso(util::now())));
+        }
+        Ok(())
+    })?;
+    Ok(first)
+}
+
+/// What a withdrawal tells the human about the wait, when it had run out.
+pub fn after(request: &Value) -> String {
+    if field(request, "overtime").is_empty() {
+        return String::new();
+    }
+    format!("Nobody answered in {}. ", util::human_delta(age(request)))
+}

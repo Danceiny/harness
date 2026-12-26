@@ -164,7 +164,7 @@ a trend in the task; the other three indicators compare as they always did. Re-b
 
 Ledger lines today: human attention (messages / decisions / nudges), coordination (draft/asked/answered
 + waiting seconds). **Session tax** is metered per round by the [round budget ledger](#round-budgets-reserve-settle-reconcile-a3-accounting),
-not by `economics score`; the score's session-tax line still prints `not metered (A3)` and maintenance
+and by task in `harness economics usage`; the score's session-tax line points there. Maintenance
 tax prints `not metered (ratchet)` — do not invent numbers. The session brief carries one Economics
 line for the focused task.
 
@@ -397,9 +397,8 @@ them separate on the board.
 Do not read "partial" on **A3** as "automatic metering." A round's token and cost ledger exists and
 enforces caps when a host calls `economics reserve` before a model call and `economics settle` after
 it, and a Claude Code or Codex session bound to a round (`HARNESS_ROUND`) is reserved per turn and
-settled per call from what the tool records — a subagent's calls with it; ordinary sessions, and
-other agent tools, are not metered. The score's session-tax line stays
-`not metered (A3)`. The same is true for a counted human-attention budget: the case defines the target
+settled per call from what the tool records — a subagent's calls with it. Ordinary sessions of those two have no
+cap, only a report afterwards: `harness economics usage`. Other agent tools stay unknown there. The same is true for a counted human-attention budget: the case defines the target
 (five decision messages); the board does not yet show the spend.
 
 ## What this page is not

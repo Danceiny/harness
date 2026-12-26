@@ -17,7 +17,8 @@
 //! older project-wide grant (`core-path@<project>`) is kept on record and never honoured; the human
 //! can still write a wide grant by hand (`harness auth grant owner-decision --scope core-path`).
 //!
-//! The same coverage is read at the edit and at the stop, and the Definition of Done gains a
+//! The same coverage is read at the edit and at the stop, except that a change freeze suspends
+//! standing grants at the edit only. The Definition of Done gains a
 //! `core-deps` item while a line is not covered, so every stop and `harness done` hold.
 
 use std::collections::HashMap;
@@ -339,6 +340,9 @@ fn change(
 /// names that line (or one the human wrote wide), or the human's own message triaged as a decision
 /// for this task. When everything the edit changes is covered the edit runs — and the approvals it
 /// used are spent; otherwise the uncovered lines are asked about under the first one's scope.
+///
+/// A change freeze suspends standing grants here, as it does for every other action. The stop still
+/// reads them, so a line written under a grant before the freeze can be finished during it.
 #[allow(clippy::too_many_arguments)]
 pub fn edit_decision(
     rule: &Rule,
@@ -370,17 +374,27 @@ pub fn edit_decision(
     };
     let decisions = crate::inbox::messages(project);
     let task_id = task.map(|task| task.id.as_str()).unwrap_or("");
+    let freezes = auth::load_policy(Some(project), false).freezes;
+    let now = util::now();
+    let frozen = |change: &Change| crate::freeze::active(&freezes, now, SCENARIO, &change.scope());
+    let honoured = |change: &Change| -> &[Value] {
+        if frozen(change).is_some() {
+            &[]
+        } else {
+            &grants
+        }
+    };
     // At the edit an approval must still be unspent: a yes answers one question. The stop reads
     // `used` too, because the edit that spent it was the one that made this line part of the task.
     let uncovered: Vec<&Change> = changes
         .iter()
-        .filter(|change| !covered(change, task_id, &approvals, &decisions, &grants, false))
+        .filter(|change| !covered(change, task_id, &approvals, &decisions, honoured(change), false))
         .collect();
     if uncovered.is_empty() {
         let mut decision = Decision::new(auth::ALLOW);
         let mut used: Vec<Value> = Vec::new();
         for change in &changes {
-            if let Some(grant) = grants.iter().find(|grant| grant_covers(grant, change)) {
+            if let Some(grant) = honoured(change).iter().find(|grant| grant_covers(grant, change)) {
                 if !used.iter().any(|known| known.get("id") == grant.get("id")) {
                     used.push(grant.clone());
                 }
@@ -416,6 +430,19 @@ pub fn edit_decision(
             .collect::<Vec<_>>()
             .join(", ")
     );
+    if let Some(window) = uncovered.iter().find_map(|change| frozen(change)) {
+        decision.reason.push_str(&format!(". {}", window.sentence()));
+        if uncovered
+            .iter()
+            .any(|change| grants.iter().any(|grant| grant_covers(grant, change)))
+        {
+            decision
+                .reason
+                .push_str(". A standing grant would cover this, but the freeze suspends it");
+        }
+        // Carried so that one click in the tool's own prompt is not enough: the exception says why.
+        decision.freeze = Some(window.clone());
+    }
     decision.mark = auth::edit_mark(tool, path, tool_input);
     decision.what = uncovered
         .iter()
@@ -1614,6 +1641,45 @@ mod tests {
         );
         shell_wrote(&shop, &[line, other]);
         assert!(unapproved(&shop.task).unwrap().is_empty(), "and so does the stop");
+    }
+
+    #[test]
+    fn a_change_freeze_suspends_a_grant_at_the_edit_and_not_at_the_stop() {
+        let mut shop = shop();
+        let contract = shop.repo.join(".harness/project.toml");
+        let terms = fs::read_to_string(&contract).unwrap();
+        fs::write(
+            &contract,
+            format!(
+                "{terms}\n[[freeze]]\nfrom = \"2026-12-24T00:00:00Z\"\nuntil = \"2026-12-26T00:00:00Z\"\n\
+                 reason = \"Year-end release freeze\"\n"
+            ),
+        )
+        .unwrap();
+        crate::config::forget();
+        auth::forget();
+        let rule = Rule::load(&shop.project.config().unwrap().core);
+        let path = shop.repo.join("src/order.go").to_string_lossy().into_owned();
+        let line = "g := client.New(ctx)";
+        let key = auth::project_key(Some(&shop.project));
+        // As wide as a human can write it: the freeze suspends this one too.
+        let grant = auth::add_grant(SCENARIO, LABEL, &key, "", "", "").unwrap();
+        assert_eq!(edit_line(&shop, &rule, &path, line).grant, grant, "before the freeze");
+
+        shop._home.set_more("HARNESS_NOW", "2026-12-24T00:00:00Z");
+        let asked = edit_line(&shop, &rule, &path, line);
+        assert_eq!(asked.action, auth::ASK);
+        assert_eq!(asked.grant, Value::Null);
+        assert!(asked.freeze.is_some(), "one click is not enough");
+        for part in ["Year-end release freeze", "2026-12-26T00:00:00Z", "the freeze suspends it"] {
+            assert!(asked.reason.contains(part), "{part}: {}", asked.reason);
+        }
+        shell_wrote(&shop, &[line]);
+        assert!(unapproved(&shop.task).unwrap().is_empty(), "the stop still honours the grant");
+
+        fs::write(shop.repo.join("src/order.go"), format!("{ORDER}\treturn 1\n}}\n")).unwrap();
+        shop._home.set_more("HARNESS_NOW", "2026-12-26T00:00:00Z");
+        assert_eq!(edit_line(&shop, &rule, &path, line).grant, grant, "it works again at the end");
     }
 
     #[test]

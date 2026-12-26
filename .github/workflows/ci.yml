@@ -37,6 +37,10 @@ jobs:
         run: |
           npm ci --prefix integrations/codex --ignore-scripts --no-audit --no-fund
           HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/*.test.mjs
+      - name: The gates in a real Codex CLI, with a scripted model
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex" --no-audit --no-fund --ignore-scripts @openai/codex@0.180.0
+          scripts/codex-gates.py --codex "$RUNNER_TEMP/codex/node_modules/.bin/codex"
       - name: Check cross-worktree admission and identical frontend output
         run: |
           python3 scripts/resource-bench.py target/debug/harness --agents 4 --rounds 2 --packages 2

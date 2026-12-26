@@ -9,7 +9,7 @@
 | 跟踪 | [#196](https://github.com/Danceiny/harness/issues/196)、[#199](https://github.com/Danceiny/harness/issues/199) |
 | 核对基准 | `0491cb0`，2026-12-24 |
 
-**活没干完就想停的 Agent 会被拦下，并被告知接着做什么。** 目前只在 Claude Code 上确实能拦。Codex 和 ZCode 按公开契约接入，
+**活没干完就想停的 Agent 会被拦下，并被告知接着做什么。** 目前在 Claude Code 和 Codex 上确实能拦。ZCode 按公开契约接入，
 没有在这里端到端跑过。没有 hook 的工具要用 `harness drive` 从外部反复启动。催促是有上限的：一直没有进展的 Agent 会停在“停滞”状态，交给人处理。
 
 ## 需求与范围
@@ -36,8 +36,8 @@
 
 | 级别 | 工具 | 靠什么约束 |
 |---|---|---|
-| `enforced` | Claude Code | 停止闸门，在真实客户端里跑过 |
-| `documented` | Codex、ZCode | 同一道闸门，用记录下来的事件格式测过，没有真实会话 |
+| `enforced` | Claude Code、Codex | 停止闸门，在真实客户端里跑过 |
+| `documented` | ZCode | 同一道闸门，用记录下来的事件格式测过，没有真实会话 |
 | `experimental` | Gemini CLI、OpenCode、GitHub Copilot 等 | 公开契约或借用的适配器，没有人验证过 |
 | `contract` | Qoder、MiniMax Code、dsh | 只有文字约定，要配合 `harness drive` |
 
@@ -79,7 +79,7 @@
 
 ### 剩余工作
 
-1. 在真实会话里跑 Codex 和 ZCode，再用 drive 给 Qoder 和 MiniMax Code 各跑通一个任务。完成标准按
+1. 在真实会话里跑 ZCode，再用 drive 给 Qoder 和 MiniMax Code 各跑通一个任务。完成标准按
    [#196](https://github.com/Danceiny/harness/issues/196)，没有触发的也要写明。
 2. 测出最要紧的数：真实任务里人催了几次。完成标准：[#199](https://github.com/Danceiny/harness/issues/199) 给出人工介入的次数和分钟数。
 

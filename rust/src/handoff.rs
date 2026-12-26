@@ -260,9 +260,19 @@ pub fn render_meta(task: &Task) -> String {
                 }
             } else if item.status == "attested" {
                 suffix = format!(
-                    "{} — attested: {}",
+                    "{} — attested: {}{}",
                     suffix,
-                    util::one_line(&item.evidence, 160)
+                    util::one_line(&item.evidence, 160),
+                    match (&item.signer, &item.signed) {
+                        (_, Some(sign)) => format!(
+                            " [signed off by {} as {} on {}]",
+                            sign.signer, sign.by, sign.channel
+                        ),
+                        (signer, None) if !signer.is_empty() => {
+                            format!(" [signed off by {}]", signer)
+                        }
+                        _ => String::new(),
+                    }
                 );
             }
             lines.push(format!(

@@ -4167,6 +4167,29 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
 // --- Definition of Done -----------------------------------------------------------------------------------
 
 /// One verdict: `[id, text, source, status, detail, evidence]`, the shape `task.json`'s close stores.
+/// Add the signer and sign-off a verdict carries to its JSON, only when the item names one (#234),
+/// so an item without a signer and every older record serialize exactly as before.
+fn with_signoff(mut verdict: ItemResult, signer: &str, sign: Option<&Sign>) -> ItemResult {
+    if !signer.is_empty() {
+        verdict.rest.insert("signer".to_string(), Value::String(signer.to_string()));
+    }
+    if let Some(sign) = sign {
+        let mut shown = Map::new();
+        shown.insert("signer".to_string(), Value::String(sign.signer.clone()));
+        shown.insert("by".to_string(), Value::String(sign.by.clone()));
+        shown.insert("channel".to_string(), Value::String(sign.channel.clone()));
+        shown.insert("at".to_string(), Value::String(sign.at.clone()));
+        if !sign.head.is_empty() {
+            shown.insert("head".to_string(), Value::String(sign.head.clone()));
+        }
+        if !sign.digest.is_empty() {
+            shown.insert("digest".to_string(), Value::String(sign.digest.clone()));
+        }
+        verdict.rest.insert("signed".to_string(), Value::Object(shown));
+    }
+    verdict
+}
+
 fn result(
     id: &str,
     text: &str,
@@ -6084,7 +6107,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             // A project item closed by its signer's word alone (#234): no command to run.
             let state = project_sign_state(task, item_id, extra);
             let (status, detail) = project_signed_verdict(item_id, &signer, &state, task.project_signs.get(item_id), None);
-            results.push(result(item_id, &text, "project", status, &detail, ""));
+            let verdict = result(item_id, &text, "project", status, &detail, "");
+            results.push(with_signoff(verdict, &signer, task.project_signs.get(item_id)));
             continue;
         }
         let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
@@ -6108,14 +6132,17 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?
         };
         // A command item can also name a signer: both the run and the sign-off must hold (#234).
-        if !signer.is_empty() && verdict.status == "pass" {
-            let state = project_sign_state(task, item_id, extra);
-            if state != SignState::Valid {
-                let (status, detail) = project_signed_verdict(item_id, &signer, &state, task.project_signs.get(item_id), Some(&verdict.detail));
-                verdict.status = status.to_string();
-                verdict.detail = detail;
-                verdict.evidence.clear();
+        if !signer.is_empty() {
+            if verdict.status == "pass" {
+                let state = project_sign_state(task, item_id, extra);
+                if state != SignState::Valid {
+                    let (status, detail) = project_signed_verdict(item_id, &signer, &state, task.project_signs.get(item_id), Some(&verdict.detail));
+                    verdict.status = status.to_string();
+                    verdict.detail = detail;
+                    verdict.evidence.clear();
+                }
             }
+            verdict = with_signoff(verdict, &signer, task.project_signs.get(item_id));
         }
         results.push(verdict);
     }
@@ -6195,11 +6222,12 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             } else {
                 ("fail", format!("attested, but it {}", changed.join("; ")))
             };
-            results.push(result(&item.id, &item.text, "task", status, &detail, ""));
+            let verdict = result(&item.id, &item.text, "task", status, &detail, "");
+            results.push(with_signoff(verdict, &item.signer, item.signed.as_ref()));
         } else if !item.signer.is_empty() {
             // Pointing the agent at `dod attest` here would point it at the one command that is
             // refused for this item: say whom it is waiting on instead.
-            results.push(result(
+            let verdict = result(
                 &item.id,
                 &item.text,
                 "task",
@@ -6209,7 +6237,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     item.signer
                 ),
                 "",
-            ));
+            );
+            results.push(with_signoff(verdict, &item.signer, item.signed.as_ref()));
         } else {
             results.push(result(
                 &item.id,
@@ -8696,6 +8725,12 @@ mod tests {
         let passed = verdicts(&evaluate(&root, &task, false).unwrap(), "sre-accept").clone();
         assert_eq!(passed.status, "pass", "{}", passed.detail);
         assert!(passed.detail.contains("signed off (the SRE owner)"), "{}", passed.detail);
+        // `dod check --json` carries the signer and the sign-off on the verdict (#234).
+        assert_eq!(passed.rest.get("signer").and_then(Value::as_str), Some("the SRE owner"));
+        let shown = passed.rest.get("signed").and_then(Value::as_object).expect("signed is on the verdict");
+        assert_eq!(shown.get("by").and_then(Value::as_str), Some("Li"));
+        assert_eq!(shown.get("channel").and_then(Value::as_str), Some("channel:review-room"));
+        assert!(shown.get("digest").and_then(Value::as_str).is_some_and(|d| !d.is_empty()));
 
         // The project item's text changes: the sign-off falls and the item reopens.
         std::fs::write(

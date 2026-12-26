@@ -8,6 +8,14 @@
 
 - **项目放进工程师主目录：项目注册表、当前项目，以及离开仓库也能用的命令（Refs #327）。** 工程师和任务板是机器级的、跨仓库的；项目是工程师工作的地方，而不是前提。`harness init` 现在会把仓库登记进 `~/.harness/engineers/<name>/projects.json`（`harness.projects/v1`：id、名称、绝对根路径、最近见到，mode 600，锁内写入）。新增 `harness project list|add|remove|use|current`（`project list --json` 会带出 `projects/` 下未登记的仅有状态目录；`remove` 保留状态）以及写在子命令之前的全局 `--project <id>`。解析顺序：`HARNESS_PROJECT`/`-C` > `--project <id>` > 工作目录所在仓库 > 当前项目（根路径仍在时）> 无。只读命令（`evidence list [--all]`、`evidence show`、`lane list [--all]`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`）在 `$HOME` 下按当前项目工作，没有项目时会说明；作用于代码树的命令（`verify`、`prove`、`delegate`、`lane start`、`x`、……）仍需要项目，并指向 `harness project use <id>` / `--project <id>`。`harness integrate` 在仓库外现在照常接入 user 作用域工具，跳过仅 project 作用域的 `dsh` 并说明原因，不再让整条命令失败；显式 `--scope project|local` 且无项目时保留原错误。hook 不变，在未 adopt 的仓库外仍保持沉默。文档：concepts、integrations、cli、configuration（中英双语）。
 
+- **只被 git 忽略的内容弄脏的工作树会归还，并在归还信息里说明（#182）。** harness 用自己的话给出的承诺——有未提交工作的工作树会保留——
+  从来没有覆盖 `.gitignore` 点名的内容，也没有任何地方讲过这件事。这次是实测，不是读代码：一个只有 `target/` 变脏的真实工作树被删除了，
+  只有一个被忽略的 `secrets.env` 变脏的也被删除了；而同名同内容、只是未被忽略的未跟踪文件，则拦住了它的工作树。这条线**有意**保持原位。
+  若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西——`target/`、`node_modules/`、`.venv/`；而且没有任何信号
+  （包括 `--porcelain --ignored`）能分辨陈旧的构建目录和手写的 `.env`：两者都只是「这里有一条被忽略的路径」。所以 harness 听你自己的
+  `.gitignore`，不去猜你想留哪些被忽略的文件，但不再默不作声地删掉它们：`worktree removed (2.0 KB, with 1 path git ignores)`。
+  一个测试把两边都钉住，后来的人就不会把这条边界当成疏漏（→ [概念](docs/concepts.zh-CN.md)、[H3](docs/requirements/H3-reclaimed-environments.zh-CN.md)）。
+
 - **你纠正过的建议不会再丢。** 你说「不对，应该这样」，`harness inbox triage` 会点出正在等你答复的那条建议，并给出记下答复的命令。同一个岔口你在两个以上的任务里改过，以后任何工作走到那里都会带出来，不再只靠标题相近。`harness growth` 把它们全列给你看，到第三次会问里面是不是有一条可以传下去的规矩（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
 
 - **手动运行 `harness gc --auto`，会说出还留着什么（#388）。** 没能归还的工作树要歇一小时，这期间再运行，以前什么也不打印，看上去像没事可做。现在会写明留着什么、为什么、何时再试。hook 会丢掉这些输出，所以会话里不会多出任何提示（→ [概念](docs/concepts.zh-CN.md)）。

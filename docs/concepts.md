@@ -883,7 +883,14 @@ session left running, for the task in hand, and tells the agent after the comman
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
 inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. Run `harness gc --auto` by hand
+it; `harness lease list` says why, and it is tried again after an hour. **Content the repository told git to ignore does
+not hold a worktree back, and goes with it**: a `target/`, a `node_modules/` or a `.env` that `.gitignore` names is
+removed along with the rest, and the release says how many such paths went (`worktree removed (2.0 KB, with 1 path git
+ignores)`). That is a decision, not an oversight. Holding a worktree back for ignored content would free nothing on any
+checkout that has ever built, and nothing in the shape of an ignored path tells a stale build directory apart from a
+hand-written `.env` — so harness follows your own `.gitignore` rather than guess, and says what went. Ignored content
+you mean to keep is kept by committing it, by moving it out of the worktree, or by holding the worktree under a lease
+of its own. Run `harness gc --auto` by hand
 before that and it names what it still keeps, why, and when it tries again. Paths, and leases with a `--cleanup`
 command, wait for `harness gc`. To keep something past the session, take it on yourself: `harness lease add
 process <pid> --ttl 3d`. `[resources] auto_reclaim = false` turns the giving back off.

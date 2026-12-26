@@ -1,1 +1,0 @@
-harness: locate the verification wait before you add another coding agent — shared seat, external lock, or gate runtime. Timed trial: sh experiments/sell-05/try.sh → sell05-try-ok (fix 4c53dae, in harness 0.2.1 and later).

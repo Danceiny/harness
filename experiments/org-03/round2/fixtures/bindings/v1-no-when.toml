@@ -1,6 +1,0 @@
-
-# Control: the round 2 binding without its when filter (the item runs on every task).
-[[dod.item]]
-id = "release-second-review"
-text = "Every published note has a second-seat approval in reviews/<id>.md"
-run = "sh scripts/review-check.sh --subjects releases --subjects notes"

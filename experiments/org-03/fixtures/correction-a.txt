@@ -1,1 +1,0 @@
-1.5.0 went out without a second review. Never let a release leave Helioscope Press without a second seat approving it in reviews/<release>.md. HELIOSCOPE-A-ONLY-7f3a9c2e

@@ -1441,6 +1441,10 @@ fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
 }
 
 pub fn cmd_verify(args: &Args) -> Result<i32> {
+    let part = args.given("part");
+    if part.is_some() && (args.flag("whole") || args.flag("publishable") || !args.opt("workspace").is_empty()) {
+        bail!("--part is for local development only, without --whole, --workspace or --publishable");
+    }
     if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
         let task = args.given("task").filter(|task| !task.is_empty());
         let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
@@ -1465,6 +1469,10 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         task = tasks::resolve(args.given("task").unwrap_or_default()).ok();
     }
     let root = workspace_of(task.as_ref(), &project);
+    if let Some(id) = part {
+        let result = tasks::check_part(&root, task.as_ref(), id)?;
+        return Ok(say_verdict(&result));
+    }
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
     let mut code = say_verdict(&result);
     if args.flag("publishable") && result.status == "pass" {

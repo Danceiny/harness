@@ -364,3 +364,72 @@ fn a_proof_timeout_does_not_cancel_the_next_check() {
     assert_eq!(out.status.code(), Some(124), "{text}");
     assert!(text.contains("TIMEOUT") && text.contains("PASS"), "{text}");
 }
+
+const TEST_PARTS: &str = r#"
+[[gates.part]]
+id = "unit"
+run = "echo unit >> ../runs && test ! -f ../red"
+reads = ["unit/**"]
+
+[[gates.part]]
+id = "integration"
+run = "echo integration >> ../runs"
+reads = ["integration/**"]
+"#;
+
+#[test]
+fn development_parts_reuse_only_matching_inputs_and_do_not_verify_the_gate() {
+    let place = Place::new("parts", "echo whole >> ../runs && test ! -f ../red", TEST_PARTS);
+    let recorded = || std::fs::read_to_string(place.root.join("runs")).unwrap();
+    let unit = ["verify", "--part", "unit"];
+    for args in [
+        vec!["verify", "--part", "missing"], vec!["verify", "--part", "unit", "--whole"],
+        vec!["verify", "--part", "unit", "--publishable"],
+        vec!["verify", "--part", "unit", "--workspace", "sandbox:outer"],
+    ] {
+        assert!(!place.run(&args).status.success(), "{args:?}");
+    }
+    assert!(!place.root.join("runs").exists());
+    assert!(place.ok(&unit).contains("part unit only"));
+    assert!(place.ok(&unit).contains("cached"));
+    let repo = place.root.join("repo");
+    for dir in ["unit", "integration"] {
+        std::fs::create_dir(repo.join(dir)).unwrap();
+    }
+    std::fs::write(repo.join("integration/a"), "b").unwrap();
+    place.ok(&unit);
+    assert_eq!(recorded(), "unit\n");
+    std::fs::write(repo.join("unit/a"), "b").unwrap();
+    place.ok(&unit);
+    std::fs::write(repo.join("shared"), "c").unwrap();
+    place.ok(&unit);
+    place.ok(&["verify", "--part", "integration"]);
+    assert_eq!(recorded(), "unit\nunit\nunit\nintegration\n");
+
+    // Even with independent passes for every part, the first gate run is whole.
+    place.ok(&["verify"]);
+    place.ok(&unit);
+    assert_eq!(recorded(), "unit\nunit\nunit\nintegration\nwhole\n");
+    std::fs::write(place.root.join("red"), "fail").unwrap();
+    assert!(!place.run(&["verify", "--whole"]).status.success());
+    assert!(!place.run(&unit).status.success());
+    assert!(!place.run(&unit).status.success());
+    assert!(recorded().ends_with("whole\nwhole\nunit\nunit\n"));
+}
+
+#[test]
+fn development_parts_always_run_live_checks_and_fall_back_on_unknown_inputs() {
+    let live = format!("{TEST_PARTS}live = true\n");
+    let place = Place::new("live-part", "echo whole >> ../runs", &live);
+    for _ in 0..2 {
+        place.ok(&["verify", "--part", "integration"]);
+    }
+    assert_eq!(std::fs::read_to_string(place.root.join("runs")).unwrap(), "integration\nintegration\n");
+
+    let unknown = format!("{TEST_PARTS}[[gates.input]]\nkind = \"command\"\nvalue = \"exit 5\"\n");
+    let place = Place::new("unknown-part", "echo whole >> ../runs", &unknown);
+    for _ in 0..2 {
+        assert!(place.ok(&["verify", "--part", "unit"]).contains("ran the whole gate"));
+    }
+    assert_eq!(std::fs::read_to_string(place.root.join("runs")).unwrap(), "whole\nwhole\n");
+}

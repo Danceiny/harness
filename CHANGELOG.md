@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A task that names no layer is asked for the words of its evidence, as `module` is (#433).** Creating a task without
+  `--layer` was the most common way to create one, and also the one that asked for the least: an empty layer ranked as
+  `task` (P5), the one rung whose attestations may cite a passing run without saying where in the run the item shows. An
+  agent filing its own tasks got the weakest setting by default, and nothing in the flow said so. The quote is now asked
+  of a task that names no layer and of every layer from `module` (P6) up; only a task that says `--layer task` is not
+  asked. Tasks recorded before layers existed carry no `layer` and are asked like the rest, so nothing has to be
+  migrated; the brief, the archive and the basics asked by layer still read an empty layer as `task`
+  (→ [sign-off](docs/fundamentals.md#signing-off)).
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

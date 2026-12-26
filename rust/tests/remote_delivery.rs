@@ -77,6 +77,8 @@ require_readback = true
         "D1",
         "--evidence",
         shown,
+        "--quote",
+        "test -d .",
     ]);
     cli(&[
         "checkpoint",

@@ -3487,7 +3487,8 @@ mod tests {
         let (result, _cell) = run_in(root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                // The task names no layer, so the run is cited with the words that show the item (#433).
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -3855,7 +3856,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word(&format!("looked at it, {evidence_id}")))],
+                &[("evidence", word(&format!("looked at it, {evidence_id}"))), ("quote", word("phone="))],
                 &["D1"],
             ))
         });
@@ -5202,7 +5203,15 @@ mod tests {
         for prose in ["looks good to me", "see payment_client.py", "the owner agreed in M-99"] {
             assert!(attest(word(prose)).is_err(), "{prose}: nothing there can be checked");
         }
-        let result = attest(proof(&root));
+        // The task names no layer, so the run is cited with the words that show the item (#433).
+        let result = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", proof(&root)), ("quote", word("test -d ."))],
+                &["D1"],
+            ))
+        })
+        .0;
         assert_ok(&result);
         let verdicts = verdict(&root);
         let item = verdicts["results"]
@@ -5212,6 +5221,55 @@ mod tests {
             .find(|item| item["id"] == "D1")
             .unwrap();
         assert_eq!(item["status"], "pass");
+    }
+
+    /// #433: a task that names no layer has not chosen the rung that asks for the least, so
+    /// `harness dod attest` asks it where the run shows the item. The words are asked from `module`
+    /// (P6) up and of a task that names no layer; only a task that says `task` (P5) is not asked.
+    #[test]
+    fn test_attest_asks_an_unlayered_task_for_the_quote_and_a_stated_task_not() {
+        let mut home = Home::new("work-dod-attest-layer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        for layer in ["", "task", "module", "system", "cross_org", "platform", "company"] {
+            let mut given = vec![("dod", word("The limit holds"))];
+            if !layer.is_empty() {
+                given.push(("layer", word(layer)));
+            }
+            let id = new_task(&root, &given, &format!("Limit at {}", if layer.is_empty() { "no layer" } else { layer }));
+            assert_eq!(tasks::load(&id).unwrap().layer, layer, "the record holds the layer that was asked for");
+            // A second task in the same checkout does not take the focus, so each one is named.
+            let shown = proof(&root);
+            let bare = run_in(&root, || {
+                cmd_dod_attest(&args(
+                    "dod attest",
+                    &[("evidence", shown.clone()), ("task", word(&id))],
+                    &["D1"],
+                ))
+            })
+            .0
+            .map_err(|error| error.message);
+            if layer == "task" {
+                assert!(bare.is_ok(), "{layer}: a task that says it is a task's own is not asked: {bare:?}");
+            } else {
+                let asked = bare.unwrap_err();
+                assert!(asked.contains("--quote") && asked.contains("P6"), "{layer}: {asked}");
+                assert_eq!(tasks::load(&id).unwrap().dod[0].status, "open", "{layer}: nothing was attested");
+            }
+            // The words that are in the run's command are kept with the item.
+            let (result, _cell) = run_in(&root, || {
+                cmd_dod_attest(&args(
+                    "dod attest",
+                    &[("evidence", shown.clone()), ("quote", word("test -d .")), ("task", word(&id))],
+                    &["D1"],
+                ))
+            });
+            assert_ok(&result);
+            let item = tasks::load(&id).unwrap().dod[0].clone();
+            assert_eq!(item.status, "attested", "{layer}");
+            assert!(item.evidence.contains("test -d ."), "{layer}: {}", item.evidence);
+        }
     }
 
     #[test]
@@ -5511,7 +5569,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -5786,7 +5844,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -5859,7 +5917,7 @@ mod tests {
         let (_result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown)],
+                &[("evidence", shown), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -6632,7 +6690,7 @@ mod tests {
         push_to(&root);
         let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
-            cmd_dod_attest(&args("dod attest", &[("evidence", shown)], &["D1"]))
+            cmd_dod_attest(&args("dod attest", &[("evidence", shown), ("quote", word("test -d ."))], &["D1"]))
         });
         assert_ok(&result);
         let close = |summary: &str| {

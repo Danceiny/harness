@@ -287,8 +287,9 @@ fn shows(run: &Evidence, words: &str) -> bool {
 /// The evidence of an item no command decides, checked: it names a run of this task's repositories
 /// that passed, or the human's own message. An agent's word alone is not evidence, nor is a message
 /// that says no, or one the human has since changed the requirement after. `quote` is the words in
-/// the message or the run that show the item; from `module` up a run is cited with them, so that a
-/// green run about something else does not pass for this. Returns the text to keep, with the words.
+/// the message or the run that show the item; from `module` up, and for a task that names no layer,
+/// a run is cited with them, so that a green run about something else does not pass for this.
+/// Returns the text to keep, with the words.
 pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
     let mut passed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
@@ -346,9 +347,9 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
         if !quote.is_empty() {
             return Ok(format!("{} [\u{201c}{}\u{201d}]", text.trim(), util::one_line(&quote, 120)));
         }
-        if tasks::layer_rank(&task.layer) >= tasks::layer_rank("module") {
+        if tasks::asks_for_quote(&task.layer) {
             crate::bail!(
-                "{} passed `{}`. Say where it shows \u{201c}{}\u{201d}: add `--quote \"<the words in its output, such as the name of the test>\"` (asked from P6 up)",
+                "{} passed `{}`. Say where it shows \u{201c}{}\u{201d}: add `--quote \"<the words in its output, such as the name of the test>\"` (asked from P6 up, and of a task that names no layer)",
                 run.id, util::one_line(&run.command, 60), util::one_line(item, 80)
             );
         }
@@ -1065,7 +1066,10 @@ mod tests {
 
     #[test]
     fn an_attestation_names_a_run_that_can_fail_or_the_humans_own_words() {
-        let world = world("attestation-");
+        let mut world = world("attestation-");
+        // What this is about: which run or message can be named. The words are asked of a task
+        // from `module` up and of one that names no layer (#433), so say `task` here.
+        world.task.layer = "task".into();
         let rests = |text: &str| attestation(text, "", "the limit holds", &world.task, &world.project);
         assert!(rests("looks good to me").is_err());
         assert!(rests("see E-20260101-abcdef").is_err(), "no such run");
@@ -1106,7 +1110,10 @@ mod tests {
         assert!(rests(&world, &mixed, "满减全对").unwrap_err().contains("none of what is cited"));
 
         let run = prove(&world, "printf 'partial_discount ok' && test -d .").id;
-        assert!(rests(&world, &run, "").is_ok(), "small work is not asked for the words");
+        world.task.layer = "task".into();
+        assert!(rests(&world, &run, "").is_ok(), "work that says it is a task's own is not asked for the words");
+        world.task.layer = String::new();
+        assert!(rests(&world, &run, "").unwrap_err().contains("P6"), "a task that names no layer is asked");
         world.task.layer = "module".into();
         assert!(rests(&world, &run, "").unwrap_err().contains("P6"));
         assert!(rests(&world, &run, "partial_discount ok").unwrap().contains("partial_discount ok"));
@@ -1117,6 +1124,42 @@ mod tests {
         assert!(rests(&world, &mixed, "满减看过了，可以").unwrap_err().contains(&change));
         assert!(rests(&world, &format!("{mixed}, {change} is about the order only"), "满减看过了，可以").is_ok());
         assert!(rests(&world, &change, "").unwrap_err().contains("does not confirm"));
+    }
+
+    /// #433: a task that names no layer has not chosen the rung that asks for the least. The words
+    /// are asked of every layer from `module` (P6) up, and of a task that names none — a record
+    /// from before layers existed among them. Only a task that says `task` (P5) is not asked.
+    #[test]
+    fn an_attestation_asks_for_the_words_from_module_up_and_of_a_task_that_names_no_layer() {
+        let mut world = world("attestation-layer-");
+        let item = "the limit holds";
+        let run = prove(&world, "printf 'the limit holds' && test -d .").id;
+        let rests = |world: &World, quote: &str| {
+            attestation(&run, quote, item, &world.task, &world.project).map_err(|error| error.message)
+        };
+        for layer in ["", "task", "module", "system", "cross_org", "platform", "company"] {
+            world.task.layer = layer.to_string();
+            let bare = rests(&world, "");
+            if layer == "task" {
+                assert!(bare.is_ok(), "{layer}: a task that says it is a task's own is not asked");
+            } else {
+                let asked = bare.unwrap_err();
+                assert!(asked.contains("--quote") && asked.contains("P6"), "{layer}: {asked}");
+            }
+            assert_eq!(
+                rests(&world, "the limit holds").unwrap(),
+                format!("{run} [\u{201c}the limit holds\u{201d}]"),
+                "{layer}: the words that are there are kept"
+            );
+        }
+        assert!(rests(&world, "the limit is gone").unwrap_err().contains("none of what is cited"));
+
+        // A record from before layers existed carries no `layer` at all, and is asked like the rest.
+        let stored = tasks::load(&world.task.id).unwrap();
+        assert_eq!(stored.layer, "", "the record names no layer");
+        assert!(stored.loaded.as_ref().unwrap().get("layer").is_none(), "and holds no key for one");
+        let asked = attestation(&run, "", item, &stored, &world.project).unwrap_err().message;
+        assert!(asked.contains("--quote"), "{asked}");
     }
 
     #[test]

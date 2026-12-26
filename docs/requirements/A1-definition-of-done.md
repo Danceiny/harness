@@ -109,6 +109,7 @@ What must stay true: no generic item can be dropped for one task, and nothing le
 | Case | Expected |
 |---|---|
 | Attest with "looks good to me", or with a run of `echo hi` | Refused, with the ways that count. Holds today |
+| Attest a passing run for a task that names no layer, without `--quote` | Refused, asked for the words in the run that show the item. Holds today |
 | The gate's script becomes `exit 0` | `checks` fails and names the script. Holds today |
 | The session that did the work clears `checks` | Refused. Holds today |
 | New tests are added | No `checks` item. Holds today |

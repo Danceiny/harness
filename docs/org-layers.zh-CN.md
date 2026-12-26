@@ -31,6 +31,8 @@
 
 **已落地（0.2，P7 基础）：** 任务会记录自己的层级（`harness task new|edit --layer <name|P5–P10|1-2–4-1>`，归一化为 `task|module|system|cross_org|platform|company`）；空层级不会写入记录，因此已有任务读起来和以前一样。该层级会显示在 `harness task show`、会话简报和交接的托管区块中。项目可以通过在 `.harness/project.toml` 中设置 `[gates] interrogate_layers = ["system", "cross_org", "platform"]`（或 `["2-2", "3-1", "3-2"]`；写了 P9 就包括 P10）对高层级席位强制高标准：停止前必须有带证据的 `harness interrogate` 报告（[运营原则与领导力](principles.zh-CN.md)）。
 
+**已落地（证据原文，#433）：** 引用通过的运行记录做签收时，从 `module`（P6）起要带 `--quote`——写出命令或输出里能说明这一项的原文——没写层级的任务也要。没写层级不等于选了要求最低的那一档，所以最常见的建任务方式不再意味着最少的证据；只有写了 `task`（P5）的任务不要求。层级功能出现之前记录的任务没有 `layer`，同样要写。层级的其他读取处——简报、归档、按层要求的基本功——仍把空层级当作 `task`。
+
 **已落地（escalation gate）：** `harness task escalate --layer <above> --why "<the root cause>"` 记录任务的根因位于其层级之上。任务随后增加一项 `escalation` 完成标准：在任务被提升到该层级（`harness task edit --layer <that layer>`）或带有升级信息的请示发送给该层 owner（`harness ask send`）之前，该项失败——停止闸门也拒绝关闭任务。没有升级记录的任务不会被要求任何东西；`[dod] disable = ["escalation"]` 可关闭该项。
 
 **已落地（owner map，M4）：** 项目在 `.harness/project.toml` 的 `[[owners.area]]` 中声明各团队目录（`owner`、`path` glob）。触及两个及以上 owner 的改动会在任务完成标准中增加一项 `owners`：交接记录必须带有 `## Owner map` 小节，逐行写出触及的 owner，否则任务无法关闭。没有声明区域的项目不会被要求；`[dod] disable = ["owners"]` 可关闭该项（[配置](configuration.zh-CN.md#projecttoml)）。

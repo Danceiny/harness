@@ -87,7 +87,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness dod list` | What done means for the task, including the project's items that name a signer and where their sign-off stands |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>`, or with `--signer "<who>"` when a named person or role signs it off |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
-| `harness dod attest` | Attest an item no command can prove, with `--evidence` naming a run that passed (`E-…`) or the human's message (`M-…`); `--quote` gives the words in it that show this item → [sign-off](fundamentals.md#signing-off) |
+| `harness dod attest` | Attest an item no command can prove, with `--evidence` naming a run that passed (`E-…`) or the human's message (`M-…`); `--quote` gives the words in it that show this item (asked of a run from P6 up, and of a task that names no layer) → [sign-off](fundamentals.md#signing-off) |
 | `harness dod waive` | Waive an item, on the record, with `--why`; optional `--until <when>` (the waiver re-opens the item and leaves a follow-up task when it expires), `--compensate "<control>"` and `--because <class>` (a class on the priority ladder). `harness dod waive risk` waives the checks of a high-risk change: the human only |
 | `harness dod check` | Evaluate every item. Exit 0 only when all pass; `--json` for tools |
 | `harness done` | Close the task: runs the whole Definition of Done and closes only if it passes |

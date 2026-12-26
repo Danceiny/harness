@@ -120,8 +120,9 @@ Once answered, the report says who decided what, when and in which message.
 
 - A message that says the item is untested or wrong is refused, even when the rest of it is a yes. If the "no" is about
   something else, add `--quote` with the words that confirm this item.
-- From P6 up, a passing run also needs `--quote`: words from its command or output, such as the name of the test. An
-  unrelated green run has none.
+- From P6 up — and of a task that names no layer, which is read as P6 here — a passing run also needs `--quote`: words from its
+  command or output, such as the name of the test. An unrelated green run has none. A task that says `--layer task` (P5) is
+  not asked.
 - When a message is triaged as `change`, every item attested before it opens again. Items decided by a command simply
   run again.
 

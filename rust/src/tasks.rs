@@ -142,8 +142,9 @@ pub struct Task {
     pub context_tasks: Vec<String>,
     /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
     /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
-    /// in `brief` and `archive` treat an empty layer as `task`). Kept out of the record when empty so
-    /// older records stay byte for byte as they were.
+    /// in `brief` and `archive` treat an empty layer as `task`; the evidence quote reads it as `module`,
+    /// [`asks_for_quote`]). Kept out of the record when empty so older records stay byte for byte as
+    /// they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layer: String,
     /// The agent session that claimed this task (`HARNESS_SESSION` / hook `session_id`), when one
@@ -282,12 +283,20 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
 }
 
 /// Where a layer sits on the ladder: 0 for `task` (P5) … 5 for `company` (P10); None for an
-/// unknown name. An empty layer is `task`.
+/// unknown name. An empty layer is `task`, except where [`asks_for_quote`] reads it as `module`.
 pub fn layer_rank(layer: &str) -> Option<usize> {
     if layer.is_empty() {
         return Some(0);
     }
     LAYERS.iter().position(|known| *known == layer)
+}
+
+/// Whether an attestation that cites a passing run has to say where the run shows the item: from
+/// `module` (P6) up, and of a task that names no layer. A task with no layer has not chosen the
+/// rung that asks for the least, so it is read as `module` here (#433); only a task that says
+/// `task` (P5) is not asked. An unknown name is not asked, as it is not above anything.
+pub fn asks_for_quote(layer: &str) -> bool {
+    layer_rank(if layer.is_empty() { "module" } else { layer }) >= layer_rank("module")
 }
 
 /// Whether `higher` is strictly above `lower` on the ladder (an unknown name is never above).
@@ -11872,6 +11881,16 @@ mod tests {
         assert!(!layer_above("task", "system"));
         assert!(!layer_above("system", "system"));
         assert!(!layer_above("nonsense", "task"));
+    }
+
+    #[test]
+    fn the_quote_is_asked_from_module_up_and_of_a_task_that_names_no_layer() {
+        for layer in LAYERS.iter().skip(1) {
+            assert!(asks_for_quote(layer), "{layer}");
+        }
+        assert!(asks_for_quote(""), "a task that names no layer has not chosen the rung that asks for the least");
+        assert!(!asks_for_quote("task"), "a task that says it is a task's own is not asked");
+        assert!(!asks_for_quote("nonsense"), "an unknown name is not above anything");
     }
 
     #[test]

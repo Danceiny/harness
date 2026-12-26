@@ -6456,8 +6456,14 @@ mod command_tests {
             &["prove", "--on-read", "hw=cat rev", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
         );
         let on_a = run_id(&on_a.says("on hw=A").out);
+        // The task names no layer, so the run is cited with the words that show the item (#433);
+        // with them, what is refused here is the hardware, not the missing words.
         sandbox
-            .run("dod attest", &["dod", "attest", "D1", "--evidence", &format!("{on_a}: the board"), "--task", &task.id], &[])
+            .run(
+                "dod attest",
+                &["dod", "attest", "D1", "--evidence", &format!("{on_a}: the board"), "--quote", "grep -q . rev", "--task", &task.id],
+                &[],
+            )
             .ends_with("attest on A", EXIT_ERROR)
             .refuses_with(&format!("hw=B wanted; {on_a} ran on hw=A (read by `cat rev`)"));
 
@@ -6469,7 +6475,7 @@ mod command_tests {
         let on_b = run_id(&on_b.says("on bench=lab-1, hw=B").out);
         sandbox.ok(
             "dod attest",
-            &["dod", "attest", "D1", "--evidence", &format!("{on_b}: the board"), "--task", &task.id],
+            &["dod", "attest", "D1", "--evidence", &format!("{on_b}: the board"), "--quote", "grep -q . rev", "--task", &task.id],
         );
         sandbox
             .ok("evidence show", &["evidence", "show", &on_b])

@@ -177,7 +177,8 @@ or, for what is not a red line, the native prompt. The last word is the target, 
   the whole first or last line and the rest is whole blocks whose tag has a `_` or `-` in its name, such as
   `<environment_context>…</environment_context>`; `<context>` and `<pasted_content>` do. With blocks both
   before and after it, notices of the agent tool such as `<system-reminder>` included, an answer is refused: a text
-  quoted in a block can look exactly like that. Answer in your terminal then. If the answer did not count,
+  quoted in a block can look exactly like that. Beside any block, one answer without `--note` is all that counts.
+  Answer in your terminal otherwise. If the answer did not count,
   you are shown what stood beside it, so that you can tell whether you wrote it. A chat answers only the requests of the project it is typed in. Sessions
   nobody is typing into — a headless run, a worker another agent started — never count as you. Switch chat
   approval off with `[auth] chat_approval = false`.

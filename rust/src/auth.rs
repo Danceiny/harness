@@ -5598,11 +5598,12 @@ fn chat_word_regex() -> &'static FancyRegex {
     })
 }
 
+// No `<` in a target or a bare note: a client's tag on the same line would be read as one, and gone.
 fn chat_decision_regex() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     SLOT.get_or_init(|| {
         FancyRegex::new(&format!(
-            "(?im){}(?:[ \\t]+(?!{MODES}\\s*[.。!！]?\\s*$)(?!--note\\b)(\\S+?))?(?:\\s+({MODES}))?(?:[ \\t]+--note[ \\t]+(\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|\\S+))?\\s*[.。!！]?\\s*$",
+            "(?im){}(?:[ \\t]+(?!{MODES}\\s*[.。!！]?\\s*$)(?!--note\\b)([^\\s<]+?))?(?:\\s+({MODES}))?(?:[ \\t]+--note[ \\t]+(\"[^\"\\r\\n]*\"|'[^'\\r\\n]*'|[^\\s<]+))?\\s*[.。!！]?\\s*$",
             CHAT_WORDS
         ))
         .expect("the chat decision pattern compiles")
@@ -9629,6 +9630,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A client that puts its block on the line of the answer: the tag is not a target or a note.
+    #[test]
+    fn a_tag_is_not_read_as_part_of_an_answer() {
+        let yes = "approve R-20261217-ab12cd";
+        for text in [
+            format!("{yes} <open_file>\n{yes} main --note </open_file>"),
+            format!("{yes} main<open_file>\n{yes} main --note x</open_file>"),
+            format!("{yes} </open_file>"),
+            format!("{yes} main --note </open_file>"),
+        ] {
+            assert!(!prompt_decisions(&text, &text).1, "{text:?}");
+        }
+        let (found, alone) = chat_decisions(&format!("{yes} main --note \"load < 5\""));
+        assert!(alone && found[0].note == "load < 5", "{found:?}");
     }
 
     /// A notice on one side leaves a lone answer standing; one on each side has a forgery's shape.

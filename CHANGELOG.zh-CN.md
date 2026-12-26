@@ -151,6 +151,7 @@
 
 ### Added
 
+- **Codex 升为 `enforced`：已在真实客户端里看到闸门触发（#196）。** `scripts/codex-gates.py` 用脚本扮演的模型运行真实的 Codex CLI，不需要账号，CI 也会重复这项检查。**如果你用 Codex：** 用 `/hooks` 信任这些 hooks 之前，什么都拦不住；没有信任时 `harness doctor` 现在会提醒（→ [集成](docs/integrations.zh-CN.md)）。
 - **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。
@@ -169,6 +170,10 @@
   等待到时提醒一次，`harness auth wait` 也在那时返回给 Agent：走可撤销的方案，或把任务标为受阻，绝不当作同意。写了 `further = true` 的
   `[[dod.item]]` 可以因时间不够而不跑，并写明 `NOT RUN`；其余的总要跑，超期也一样。必过检查需要的时间超过剩余时间时，人会收到通知
   （→ [时钟](docs/concepts.zh-CN.md#时钟)）。
+
+### Fixed
+
+- **Codex 现在能收到会话简报了。** Codex 把以 `[` 开头的 hook 输出当作 JSON，读不懂就丢掉，也不提示；而 harness 的简报和消息提示都以 `[harness]` 开头，以前从没送到模型那里（#196）。
 
 ## [0.2.10] - 2026-12-25
 

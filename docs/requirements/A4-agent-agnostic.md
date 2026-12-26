@@ -9,9 +9,9 @@
 | Tracked by | [#196](https://github.com/Danceiny/harness/issues/196), [#108](https://github.com/Danceiny/harness/issues/108), [#128](https://github.com/Danceiny/harness/issues/128), [#273](https://github.com/Danceiny/harness/issues/273) |
 | Read against | `0491cb0`, 2026-12-24 |
 
-**The record moves to any agent. The gates are proven in one.** Tasks, evidence and handoffs are files, so another
-model or tool can continue. Whether a dangerous command is stopped before it runs has been seen in a live client only for
-Claude Code. The brief planned an MCP server so that tools without hooks could call the gates. The server exists now;
+**The record moves to any agent. The gates are proven in two.** Tasks, evidence and handoffs are files, so another
+model or tool can continue. Whether a dangerous command is stopped before it runs has been seen in the real client for
+Claude Code and Codex. The brief planned an MCP server so that tools without hooks could call the gates. The server exists now;
 it reads the record and cannot be a gate. The next step is a live run per tool, not another integration.
 
 ## Requirement and scope
@@ -29,8 +29,8 @@ The code lists 25 entries, one of them for any tool that reads `AGENTS.md`:
 
 | Level | Count | Entries |
 |---|---|---|
-| `enforced` | 1 | Claude Code |
-| `documented` | 2 | Codex, ZCode |
+| `enforced` | 2 | Claude Code, Codex |
+| `documented` | 1 | ZCode |
 | `experimental` | 6 | Gemini CLI, OpenCode, GitHub Copilot, Grok Build, Antigravity, CodeBuddy |
 | `contract` | 10 | Qoder, MiniMax Code, dsh, OpenClaw, Hermes, Pi, Oh My Pi, Kimi Code, WorkBuddy, any `AGENTS.md` reader |
 | `coexist` | 3 | Claude Desktop, Orca, CC Switch |
@@ -87,7 +87,7 @@ The code lists 25 entries, one of them for any tool that reads `AGENTS.md`:
 
 ### What is left
 
-1. The script and live runs for Codex and ZCode, then Qoder and MiniMax Code under `harness drive` (#196).
+1. A live run of ZCode, then Qoder and MiniMax Code under `harness drive` (#196).
 2. The chat approval recorded in a real Codex desktop session, both as a typed message and as a button (#108).
 3. A handoff to a second agent in a separate directory, where an old pass does not count (#128).
 
@@ -132,13 +132,22 @@ On 2026-12-25, on macOS arm64 with Python 3.12.15 against a built harness 0.2.9 
 - `test_install.py` passed with `@openai/codex@0.177.4` and with the local `codex-cli 0.160.0`;
 - the new CI jobs `mcp` and `codex-plugin` run on Linux and were not executed locally (no Docker).
 
+On 2026-12-25 on Linux, `scripts/codex-gates.py` ran the real Codex CLI 0.180.0 and 0.177.4 against a scripted model (#196):
+
+- the refused push, the filed request, the refused stop and the brief all held, after one fix. Codex had dropped the
+  brief and the prompt line without a word, because it takes output that begins with `[` for JSON;
+- with hooks nobody had trusted, Codex ran none of them and the push went through.
+
+CI repeats it with 0.180.0.
+
 Past results: [ECO-01](../../experiments/eco-01/README.md), 2026-12-22, ran one real task on two pinned Claude Code versions. The
 hooks fired and the refusals were shown by calling the installed hook commands. [ECO-02](../../experiments/eco-02/README.md)
 moved one task between two tools with a stand-in adapter, so it proves no gate.
 
 ### What this cannot show
 
-No Codex or ZCode session was run in this round. Unit tests show that harness answers the event the contract describes. They do
+No ZCode session was run, and Codex only as `codex exec` on Linux. The scripted model shows that the gates fire, not how a
+real model answers them. For ZCode, unit tests show that harness answers the event the contract describes. They do
 not show that the tool sends it or obeys the answer.
 
 ## Open questions

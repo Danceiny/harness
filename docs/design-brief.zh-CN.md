@@ -58,7 +58,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 - **建议（advice）**——手册这样写；没有检查。
 - Issue 一列跟踪剩余工作，已建成的行也可能有。最后一列是计划版本，短横线表示没有排期。
 
-「已建成」还取决于所用的 Agent 工具。只有 Claude Code 的闸门在真实会话里验证过（`enforced`）。Codex 和 ZCode 按公开契约接入（`documented`），
+「已建成」还取决于所用的 Agent 工具。Claude Code 和 Codex 的闸门在真实客户端里验证过（`enforced`）。ZCode 按公开契约接入（`documented`），
 还没有真实会话证明闸门会触发。六个工具是 `experimental`，其余的只是被告知规则，或与 harness 并存。各级数量见 A4，每个工具跑过什么见
 [集成](integrations.zh-CN.md)。
 
@@ -108,9 +108,9 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | # | 需求 | 今天 | 如何变成机制 | Issue | 版本 |
 |---|---|---|---|---|---|
 | [A1](requirements/A1-definition-of-done.zh-CN.md) | 完成标准：通用项加每任务项，创建时设定、可变更 | **已建成**——八个通用项，涉及时另有 `checks`、`owners`、`chain`、`escalation`，再加项目的项和任务自己的项；变更留痕。Agent 的证明必须指向通过的运行或人的消息 | 验收项可指定签收人，Agent 不能代签；独立验收先旁路试点 | [#234](https://github.com/Danceiny/harness/issues/234)、[#122](https://github.com/Danceiny/harness/issues/122) | — |
-| [A2](requirements/A2-hook-driven.zh-CN.md) | 由 hook 驱动，而不是靠人推 | **已建成**——停止闸门，只在 Claude Code 上确认能拦住。Codex 和 ZCode 为 `documented`：接了同一道闸门，没有真实会话验证。没有 hook 的工具用 `harness drive` | 有真实运行记录才上调级别；测出每个任务要人催几次 | [#196](https://github.com/Danceiny/harness/issues/196)、[#199](https://github.com/Danceiny/harness/issues/199) | 0.1，0.3 加强 |
+| [A2](requirements/A2-hook-driven.zh-CN.md) | 由 hook 驱动，而不是靠人推 | **已建成**——停止闸门，在 Claude Code 和 Codex 上确认能拦住。ZCode 为 `documented`：接了同一道闸门，没有真实会话验证。没有 hook 的工具用 `harness drive` | 有真实运行记录才上调级别；测出每个任务要人催几次 | [#196](https://github.com/Danceiny/harness/issues/196)、[#199](https://github.com/Danceiny/harness/issues/199) | 0.1，0.3 加强 |
 | [A3](requirements/A3-token-efficiency.zh-CN.md) | Token 效率：旗舰思考，快层级执行 | **部分**——角色映射到层级，`harness delegate` 发出有边界的工单。`harness economics usage` 按任务和层级给出 Token、成本和时间，含主会话，未知就写未知。`harness retro` 会点名编辑都留在旗舰上的任务。还没有用一批真实任务出过报告 | 先拿到真实数字。离线比较之后才做自动路由，并且能关闭 | [#193](https://github.com/Danceiny/harness/issues/193) | 0.3 |
-| [A4](requirements/A4-agent-agnostic.zh-CN.md) | 模型无关、Agent 无关、本地云端可互换 | **部分**——状态都是文件，任何 Agent 都能读。二十五项里一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。本地 MCP 服务器能读任务、写检查点，但不是闸门 | 用同一个可重跑的脚本，在各工具的真实会话里查三项闸门，有记录才升级。仅有约定的工具用 `harness drive` | [#196](https://github.com/Danceiny/harness/issues/196)、[#108](https://github.com/Danceiny/harness/issues/108)、[#128](https://github.com/Danceiny/harness/issues/128)、[#273](https://github.com/Danceiny/harness/issues/273) | 0.2、0.5 |
+| [A4](requirements/A4-agent-agnostic.zh-CN.md) | 模型无关、Agent 无关、本地云端可互换 | **部分**——状态都是文件，任何 Agent 都能读。二十五项里两个 enforced、一个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。本地 MCP 服务器能读任务、写检查点，但不是闸门 | 用同一个可重跑的脚本，在各工具的真实会话里查三项闸门，有记录才升级。仅有约定的工具用 `harness drive` | [#196](https://github.com/Danceiny/harness/issues/196)、[#108](https://github.com/Danceiny/harness/issues/108)、[#128](https://github.com/Danceiny/harness/issues/128)、[#273](https://github.com/Danceiny/harness/issues/273) | 0.2、0.5 |
 | [A5](requirements/A5-task-handoff.zh-CN.md) | 每任务一份交接，持久且保持最新 | **部分**——每个任务一份 `HANDOFF.md`，事实部分由 harness 保持最新。检查点保存写入时内容的摘要；内容此后变过，完成、暂停、阻塞都会拒绝。接手时间没有测过 | 写下一步的办法，好让未完成的任务能被要求写明下一步；由第二个 Agent 在隔离的地方接手，以及接手要多久 | [#128](https://github.com/Danceiny/harness/issues/128)、[#199](https://github.com/Danceiny/harness/issues/199)、[#267](https://github.com/Danceiny/harness/issues/267) | 0.1；保持最新的检查尚未排期 |
 | [A6](requirements/A6-workspace-sync.zh-CN.md) | 关键工作区文本保持同步 | **已建成**——每个改动过的仓库都有 `committed` 和 `pushed` 项。任务记录只在工程师主目录，靠 `harness task export` / `harness task import` 迁移；导出先列出将带走的内容，发现常见敏感内容时拒绝，默认不带原始日志（`--with-logs` 才带），并带上只在交接里提到的证据，带不了的会指明 | 本页没有剩余；把证据镜像到机器之外属于 H2 | [#235](https://github.com/Danceiny/harness/issues/235)、[#268](https://github.com/Danceiny/harness/issues/268) | 0.1；任务包 0.2.1 |
 | [A7](requirements/A7-portable-references.zh-CN.md) | 交接引用是工作区相对的 | **已建成**——`harness handoff --check` 和 `handoff` 项拒绝主目录路径、工作区根目录、失效链接、任何绝对路径的链接目标，以及经 `../` 或符号链接解析到工作区外的链接。正文的根目录名单现在包含 `/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享，而 `/api/orders` 仍通过 | 只在交接里引用的证据 id 随交接导出（A6） | [#269](https://github.com/Danceiny/harness/issues/269) | 0.1 |
@@ -207,4 +207,4 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 - **无法检查的品味。** 可读性和优雅是被评审的，不是被测量的。harness 让评审发生，并保留仓库自己的工具能检查的内容；它不能让代码变好。
 - **隔离。** 绊线约束出于好意的 Agent；它们不是沙箱。它们看不到的东西——运行时拼出来的命令、按名字运行的脚本——列在[授权](authorization.zh-CN.md#它拦不住什么)。
 - **Windows。** 目前仅 POSIX。没有单独建 issue，[#231](https://github.com/Danceiny/harness/issues/231) 要求先确认有真实的客户需求。
-- **Codex、ZCode 的真实会话和真实 OpenViking 服务器。** 这些集成按公开契约实现，并用替身测试。真实运行由 [#196](https://github.com/Danceiny/harness/issues/196) 和 [#260](https://github.com/Danceiny/harness/issues/260) 跟踪。
+- **ZCode 的真实会话和真实 OpenViking 服务器。** 这些集成按公开契约实现，并用替身测试。真实运行由 [#196](https://github.com/Danceiny/harness/issues/196) 和 [#260](https://github.com/Danceiny/harness/issues/260) 跟踪。

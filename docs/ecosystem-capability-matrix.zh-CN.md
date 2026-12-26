@@ -44,7 +44,7 @@ Issue [#11](https://github.com/Danceiny/harness/issues/11) 要求 harness 支持
 |---|---|---|---|---|---|---|---|
 | Claude Code | Switch | `enforced` | measured: `claude` 2.1.353 on PATH | measured: existing stand-in client run (docs/integrations.md); this round did not spend tokens | measured: hooks exercised end to end in earlier client run; this round replayed the hook dialect offline | measured: evidence ids from `harness prove` | measured: integrate tests restore files |
 | Claude Desktop | Switch | `coexist` | measured: `Claude.app` 5.11492.5 | unknown: no harness runner | unknown: desktop hooks not inspected here | unknown | coexist: nothing to uninstall |
-| Codex | Switch | `documented` | measured: `codex-cli` 0.179.0 | documented: Codex headless exists; live session not re-run here | documented: `hooks.json` wired; live E2E not re-run | documented: same kernel evidence path | measured: integrate tests |
+| Codex | Switch | `enforced` | measured: `codex-cli` 0.180.0 | measured: `codex exec` with a scripted model (`scripts/codex-gates.py`) | measured: push and stop refused in the same run, once the hooks are trusted | documented: same kernel evidence path | measured: integrate tests |
 | Gemini CLI | Switch | `experimental` | measured: `gemini` 0.74.1; `gemini hooks` exists | documented: print mode exists; not driven here | documented: Gemini hooks。ECO-02 之后，`harness integrate gemini` 安装共享 skill；当 agent-hooks 或 agentseam 在 PATH 上时，再走指向 `harness hook auto` 的借用适配器。没有真实 Gemini 回合 | unknown for a live Gemini turn | measured: skill uninstall path in tests；ECO-02 在替身上卸掉了借用适配器 hook |
 | Grok Build | Switch | `experimental` | measured: `grok` 1.0.116; app 3.35.11; `~/.grok/hooks` holds Orca JSON | measured: `grok -p` exists on `--help`; live turn not run | documented: 按公开契约写入 `~/.grok/hooks/harness.json`；Orca 的 hook 文件不动。Grok 忽略 SessionStart 的 stdout，简报不会经这条路到达。没有现场闸门 | unknown for a live Grok turn | documented: 卸载收回 `harness.json`；此处未再现场跑 |
 | Antigravity CLI | Switch | `experimental` | measured: `agy` 1.6.1; `Antigravity.app`; `~/.gemini/config/hooks.json` present | measured: `agy -p` on `--help`; live turn not run | documented: 原生 hooks.json 未接线（JSON stdout、具名分组、exit 2 会放行）。agent-hooks 在 PATH 上时走借用适配器。没有现场闸门 | unknown | skill 路径；适配器卸载交给 agent-hooks |
@@ -91,7 +91,7 @@ Orca 不在 CC Switch 的 19 个工具里，保持 `coexist`。2026-12-20 的面
 ## #11 的适配顺序
 
 1. 保持 Claude Code `enforced`。在此处记录到真实 ZCode 会话之前，ZCode 保持 `documented`。卸载会还原 `hooks.enabled`。不要在 Orca 或任何同类 harness 旁边再加第二个停止权威。
-2. Codex：跑一次真实会话，只有在闸门确实触发时才升级为 `enforced`。
+2. Codex：闸门已在真实客户端里触发。更新 Codex 后重跑 `scripts/codex-gates.py`。
 3. 当 agent-hooks 或 agentseam 在 PATH 上时，为 Gemini CLI、OpenCode、Copilot、Antigravity 借用适配器——这些工具已有 hook。Grok Build 与 CodeBuddy 按公开契约写入 hook。不要为每个厂商在内核里长出一套新方言。在记录到现场闸门之前，级别保持 `experimental`。
 4. Kimi Code、Hermes、OpenClaw、Pi、Oh My Pi、MiniMax、Qoder、dsh、WorkBuddy 保持 `contract` + `harness drive`，直到记录到真实闸门。
 5. Claude Desktop 保持 `coexist`。CC Switch 继续负责 provider 切换。

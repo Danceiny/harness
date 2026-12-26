@@ -205,6 +205,9 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex
+  CLI against a scripted model, without an account, and CI repeats it. **If you use Codex:** nothing is enforced until you
+  trust the hooks with `/hooks`; `harness doctor` now warns when you have not (→ [integrations](docs/integrations.md)).
 - **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
   right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
   outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
@@ -245,6 +248,11 @@ All notable changes to this project are recorded here. The format follows
   agent then: undoable route or blocked task, never a yes. A `[[dod.item]]` with `further = true` may be left out for time and is
   listed as `NOT RUN`; everything else runs, even overdue. The human hears when the checks owed need more time than is left
   (→ [the clock](docs/concepts.md#the-clock)).
+
+### Fixed
+
+- **Codex now gets the session brief.** Codex takes hook output that begins with `[` for JSON and drops it without a word,
+  and every brief and message line of harness begins with `[harness]`. It never reached the model (#196).
 
 ## [0.2.10] - 2026-12-25
 

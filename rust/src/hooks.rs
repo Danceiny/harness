@@ -17,7 +17,8 @@
 //!
 //! Two output dialects. The portable one (claude, codex, generic): context is
 //! plain text on stdout and a refusal is exit code 2 with the reason on stderr;
-//! the only tool-specific output is Claude Code's native permission prompt. The
+//! the only tool-specific output is Claude Code's native permission prompt, and context
+//! for Codex, which goes in `hookSpecificOutput.additionalContext`. The
 //! ZCode one (`--agent zcode`): stdout is one strict-JSON object and nothing
 //! else — context rides in `hookSpecificOutput.additionalContext`, a refusal
 //! before a tool in `permissionDecision: deny`, a refused stop in
@@ -573,6 +574,14 @@ fn finish(mut run: Run) -> Outcome {
                 "additionalContext": run.out.join("\n"),
             }
         });
+        run.out = vec![auth::python_json(&value, false, true, None)];
+    } else if run.agent == "codex" && run.out.first().is_some_and(|text| text.starts_with('[')) {
+        // Codex takes output that begins with `[` for JSON, cannot read it and drops it without a word: every
+        // brief begins with our mark.
+        let value = json!({"hookSpecificOutput": {
+            "hookEventName": native_name(&run.event),
+            "additionalContext": run.out.join("\n"),
+        }});
         run.out = vec![auth::python_json(&value, false, true, None)];
     }
     Outcome {
@@ -5865,6 +5874,21 @@ mod tests {
                 expected,
                 outcome.stdout
             );
+        }
+    }
+
+    #[test]
+    fn codex_gets_its_context_as_json_because_it_drops_text_that_begins_with_our_mark() {
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        for (event, native, input, said) in [
+            ("session-start", "SessionStart", json!({"source": "startup"}), "Add retry"),
+            ("prompt", "UserPromptSubmit", json!({"prompt": "Please add a retry"}), "M-1"),
+        ] {
+            let outcome = world.hook_as(event, input, "codex", &[]);
+            let value: Value = serde_json::from_str(&outcome.stdout).unwrap_or_else(|_| panic!("{}", outcome.stdout));
+            assert_eq!(value["hookSpecificOutput"]["hookEventName"], native);
+            assert!(value["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains(said), "{value}");
         }
     }
 

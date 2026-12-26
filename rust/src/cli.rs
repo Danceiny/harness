@@ -1624,6 +1624,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 flag("whole", "run the whole command, whatever passed before"),
+                ArgSpec { default: None, ..opt("part", "check one declared part during development, without verifying the gate") }.with_value_name("ID"),
                 opt("workspace", "a mounted LayerFS workspace, on this computer or in a Sandbox: verify its Branch's head Commit there")
                     .with_value_name("SANDBOX:NAME"),
                 flag("publishable", "pass only when what was verified may be published to main now, and say the command"),

@@ -140,6 +140,8 @@ run = "make test-rest"
 reads = ["**", "!web/**"]
 ```
 
+开发时可用 `harness verify --part web` 单独检查生效契约中的 `web`，首次全量运行前也能用。输入一致时，可复用门禁或开发检查的通过记录。修改其他部分的专属文件不会触发重跑。没有归属的文件算作每个部分的输入。标为 `live` 的部分每次重跑。无法读取代码树或声明的输入时，回退到整条门禁。即便逐一检查所有部分，开发检查也不能抵扣门禁。需要全量新证据时运行 `harness verify --whole`。`--part` 只供本地使用，不能与 `--whole`、`--publishable` 或 `--workspace` 合用。
+
 一个检出里第一次 `harness verify` 运行 `make verify`，通过后每个部分都算通过。此后，只有当某部分读取的文件与它上次通过时不同，它才会再次运行。`harness verify`、`harness dod check` 和 `harness done` 都这样判断。比较的是内容，不是与某个分支的差异。
 
 - 有变化的文件不属于任何部分时，运行整条命令；改动涉及所有部分时也一样。

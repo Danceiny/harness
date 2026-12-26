@@ -182,6 +182,13 @@ run = "make test-rest"
 reads = ["**", "!web/**"]
 ```
 
+While editing, `harness verify --part web` checks just the accepted `web` part, even before the first full run.
+It can reuse a matching gate or development pass. Changes outside its inputs cost no test run, except that
+unclaimed files count as inputs to every part. A live part always runs. When the tree or declared inputs
+cannot be read, the whole gate runs instead. A development pass never verifies the gate, even if you check
+every part this way. Run `harness verify --whole` for fresh full evidence. Use `--part` locally without
+`--whole`, `--publishable` or `--workspace`.
+
 The first `harness verify` in a checkout runs `make verify`; its pass counts for every part. After that a part
 runs again only when a file it reads differs from the tree it last passed on. `harness verify`,
 `harness dod check` and `harness done` all decide this way. The comparison is by content, not against a branch.

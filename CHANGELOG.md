@@ -15,6 +15,8 @@ All notable changes to this project are recorded here. The format follows
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
   0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
+- **Check one declared part while editing.** `harness verify --part web` reuses matching inputs without turning development checks into verification of the whole project.
+
 - **If you wrote patterns of your own, in a policy or under `[core]`: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
   `ship NOW` and no longer does, so the rule catches less; one turned off inside a group is on again after it, and an `unless` like that exempts more. This comes with the newer `fancy-regex`. `harness doctor` and
   `harness auth policy` name such a rule, and for a `[core]` dependency pattern every changed line counts until it is mended; put the flag at

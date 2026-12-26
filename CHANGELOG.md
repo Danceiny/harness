@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A claim on a work item is a lease with a deadline, and `experiments/rec-07/` holds the protocol and the judge for it (Refs #427).** One canonical, versioned event stream per work item — the same records in issue comments, PR comments, shared files and local mirrors — read in the host's order by a pure function: valid until the claim's own timeout, then a bounded check, then claimable again by a higher generation; an open pull request has to be continued, and an old executor is refused every act with its old generation. 46 counterexamples and a replay of 84 real claim histories (desensitized) come with it, and `cargo test --test rec_07` runs them in `make verify`. No product command changed: the host that owns a write still has to check the generation itself.
 - **Two ways a check lies about what it covered, written down.** A test whose name states a condition it never reads back can fail, but not along the path it names; a count of zero can mean the search never looked. One is a check in the testing ladder, the other an anti-pattern where a claim is checked (→ [testing](rust/data/playbooks/testing.md), [verifiable environment](rust/data/playbooks/verifiable-environment.md)).
 - **Projects live in the engineer home: a project registry, a current project, and commands that work
   outside a repository (Refs #327).** The engineer and the board are machine-level and span repositories; a

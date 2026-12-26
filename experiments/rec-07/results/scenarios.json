@@ -1,0 +1,802 @@
+{
+  "failed": [],
+  "passed": 46,
+  "policy": {
+    "incomplete_ttl": "8h",
+    "max_ttl": "168h",
+    "missing_ceiling": "24h",
+    "probe_window": "2h"
+  },
+  "scenarios": [
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "open_item_is_unowned",
+      "ok": true,
+      "why": "A comment on an item nobody claimed leaves it unowned: there is nothing to inherit."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "a_valid_claim_holds",
+      "ok": true,
+      "why": "A structured claim with every field is valid until its own timeout."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "first_valid_claim_wins_a_race",
+      "ok": true,
+      "why": "Two claims in the same second: the host's order decides, the first valid one holds."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T04:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "a_competing_claim_does_not_disturb_a_valid_lease",
+      "ok": true,
+      "why": "Neither a rival claim nor a comment cuts a valid lease short, and a comment made while the lease was valid does not pre-start the check once it is past due."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T11:54:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "silence_is_not_absence",
+      "ok": true,
+      "why": "A long task that says nothing is still the holder: no comment is not a reason to take it."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T21:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "renew_extends_the_lease",
+      "ok": true,
+      "why": "A long task renews with its generation; the deadline moves, the generation does not."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T05:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T05:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "past_due_is_missing_then_expired",
+      "ok": true,
+      "why": "Past its timeout the holder is missing, not gone: it may still renew, and nobody may claim until the bounded check has run out."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T06:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T07:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "a_plain_comment_starts_a_bounded_check",
+      "ok": true,
+      "why": "An ordinary comment on a past-due claim opens the check window and nothing else; when it runs out the item is claimable."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T07:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "the_holder_answers_the_check",
+      "ok": true,
+      "why": "A renewal inside the check window keeps the claim; the check is over."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T00:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": 1
+        },
+        {
+          "now": "2026-12-01T06:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T08:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "a_comment_never_grants_ownership",
+      "ok": true,
+      "why": "Neither the asker's comment nor the holder's own comment is a claim or a renewal."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T21:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "delayed_recovery_inside_the_window",
+      "ok": true,
+      "why": "A holder that comes back after a long silence, with nobody waiting, may renew."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-02T06:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "delayed_recovery_after_the_window",
+      "ok": true,
+      "why": "Past the window the claim has lapsed: the late renewal is refused and the holder has to claim again, with a new generation."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-02T07:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 6,
+      "name": "an_old_instance_that_wakes_up_is_refused",
+      "ok": true,
+      "why": "After the item moved on, every act of the old instance with its old generation is refused, and it may not write."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T02:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": 3
+        },
+        {
+          "now": "2026-12-01T04:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 4,
+      "name": "a_new_instance_does_not_inherit",
+      "ok": true,
+      "why": "The same executor's new run is not the holder: it cannot renew, it cannot claim, and it writes only after an explicit handoff that names the old generation."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": 1
+        },
+        {
+          "now": "2026-12-01T03:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T05:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "an_anonymous_claim_does_not_block_forever",
+      "ok": true,
+      "why": "A claim with no executor holds nothing for long, grants no write, and gives way to a structured claim after a bounded check."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T07:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "an_anonymous_claim_lapses",
+      "ok": true,
+      "why": "Nobody asks, and after the incomplete hold's own limit the item is claimable."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "a_claim_without_a_generation_is_incomplete",
+      "ok": true,
+      "why": "No generation, no fence: the claim cannot be validated for a write."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T07:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "a_claim_without_a_timeout_is_incomplete",
+      "ok": true,
+      "why": "No timeout, no end: a claim that never ends is not a claim."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "a_claim_whose_timeout_has_passed_is_incomplete",
+      "ok": true,
+      "why": "A claim that is already past its own deadline when it is read is not evidence of work."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "an_unknown_schema_version_is_incomplete",
+      "ok": true,
+      "why": "A version this judge does not speak is evidence it cannot read, and it lapses."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_process_id_a_path_and_an_account_are_not_identities",
+      "ok": true,
+      "why": "The protocol refuses to identify anybody by a pid, a machine path or an account."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_mirror_event_is_not_on_the_stream",
+      "ok": true,
+      "why": "A claim that only a local mirror has seen has no place in the canonical order and changes nothing."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "an_unknown_kind_is_ignored",
+      "ok": true,
+      "why": "A kind this version does not know is not read as a claim."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-02T05:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T06:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T08:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 4,
+      "name": "an_open_pull_request_must_be_continued",
+      "ok": true,
+      "why": "When the claim over an open pull request has lapsed, the next claim has to name that pull request; the producer that comes back may not write."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-02T05:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T06:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T08:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 5,
+      "name": "a_merged_pull_request_must_be_acknowledged",
+      "ok": true,
+      "why": "A restart after a merged pull request has to say which one it follows; a merge does not close the item, and it does not license a blind restart either."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-02T06:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 5,
+      "name": "one_executor_follows_its_own_pull_request",
+      "ok": true,
+      "why": "The executor that produced a pull request needs no acknowledgement to follow it; naming a pull request of another item is refused."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T02:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T05:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_pull_request_by_somebody_else_does_not_move_a_valid_lease",
+      "ok": true,
+      "why": "A pull request opened while a valid claim holds is reported, not adopted; it is what the next holder has to continue once the claim has lapsed."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-02T07:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 4,
+      "name": "a_closed_pull_request_needs_no_acknowledgement",
+      "ok": true,
+      "why": "A pull request that was closed unmerged is abandoned work, not something to continue."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T02:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T04:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "the_hosts_check_ends_a_hold",
+      "ok": true,
+      "why": "The host's own record that the run is gone ends the hold at once."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T03:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T09:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_check_in_a_comment_decides_nothing",
+      "ok": true,
+      "why": "The same sentence in a comment is a comment: it opens the bounded check."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T07:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-02T05:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "a_check_that_the_holder_is_alive_closes_the_probe",
+      "ok": true,
+      "why": "The host's record that the run is alive answers the check; the holder keeps its claim until the ceiling, not beyond it."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T03:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "a_check_aimed_at_another_run_changes_nothing",
+      "ok": true,
+      "why": "A check about a run that is not the holder is not evidence about the holder."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T05:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 5,
+      "name": "handoff_moves_the_claim",
+      "ok": true,
+      "why": "A handoff names the generation it takes from and mints the next one; after it the old holder may not write and the new one may."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T03:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "a_handoff_needs_a_target_and_a_new_generation",
+      "ok": true,
+      "why": "A handoff to nobody, or one that does not raise the generation, is refused."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-02T06:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_handoff_after_the_claim_lapsed_is_refused",
+      "ok": true,
+      "why": "There is nothing left to hand off once the claim has lapsed."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T02:30:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-01T05:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 4,
+      "name": "release_gives_the_item_back",
+      "ok": true,
+      "why": "The holder gives the item back with its generation; a stale release does not free somebody else's claim."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T06:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_release_while_past_due_still_counts",
+      "ok": true,
+      "why": "A holder that is past due but not yet replaced may still give the item back."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T03:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "only_the_holder_renews",
+      "ok": true,
+      "why": "Somebody else with the right generation, or the holder with the wrong one, is refused."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T03:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_renewal_without_a_timeout_is_refused",
+      "ok": true,
+      "why": "A renewal that does not say how long for is not a renewal."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        },
+        {
+          "now": "2026-12-08T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 1,
+      "name": "a_timeout_is_capped",
+      "ok": true,
+      "why": "A claim may not hold an item for a month by saying so; a long task renews."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T04:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "a_claim_below_the_counter_is_stale",
+      "ok": true,
+      "why": "Generations only go up: a replayed or guessed claim with an old generation is refused."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T08:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 3,
+      "name": "waiting_claims_are_settled_in_server_order",
+      "ok": true,
+      "why": "Claims that wait for a past-due hold to end are settled at that moment, the first acceptable one in server order first."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T08:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "a_stale_waiting_claim_is_skipped",
+      "ok": true,
+      "why": "A waiting claim with a generation that is not above the counter loses its turn."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T01:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "the_future_is_not_visible",
+      "ok": true,
+      "why": "A record the server has not reached yet is not read."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T07:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "copies_of_an_event_are_one_event",
+      "ok": true,
+      "why": "The same event seen through four carriers is one event, whatever order it arrives in."
+    },
+    {
+      "checks": [
+        {
+          "now": "2026-12-01T02:00:00Z",
+          "ok": true,
+          "problems": [],
+          "upto_seq": null
+        }
+      ],
+      "events": 2,
+      "name": "copies_that_disagree_are_reported",
+      "ok": true,
+      "why": "Two records with one event id and different content: the earliest in server order is used, and the disagreement is reported."
+    }
+  ],
+  "schema": "harness.rec07.scenarios/v1",
+  "total": 46
+}

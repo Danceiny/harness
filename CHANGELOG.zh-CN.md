@@ -5,6 +5,20 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **RSI 验证者只在编译器看得见差异时才重建第二个 arm（#439）。** `make verify` 最长的那个 part 是 `rsi012`，1773 秒 part 用时里占
+  378 秒，而它两个 pilot 各自 82–87% 的时间都花在 `harness rsi reverify` 内部的 `cargo build` 上：两个 arm 共用一个 target 目录，
+  而 `build_arm` 会把导出树里每个文件都 touch 一遍，好让 cargo 永远不能复用另一个 arm 的二进制——于是每跑一次门禁，`harness` crate
+  就被完整编译**八遍**，而这些候选的全部改动不过是 `experiments/rsi-012/shared/` 下五个 `.py` 和 `.json` 文件。这些构建所服务的那次
+  fold，只要 1.93 秒。现在第二个被构建的 arm 仍然先 touch，然后把每个字节与已构建 arm 相同的文件的修改时间还回去，于是 cargo 恰好在
+  它记录过的某个输入真的变了的时候才重建。判断权留在 cargo 手里，这就是正确性论证的全部：被放过的文件——字节不同的、只有一棵树有的、
+  它根本没读过的——都比第一个 arm 的二进制更新，因而只可能逼出一次重建，所以复用从不依赖一份手工维护的「编译器读哪些文件」清单。
+  那种清单本来就已经是错的：`rust/src` 通过 `include_str!` 伸到 `../../CHANGELOG.md`、`../../install.sh` 和 `../../data/`，
+  而且写成了带内部 `..` 段的形式，用前缀判断根本抓不到。`rust/tests/rsi_reverify.rs` 里两个候选改动 `rust/src/main.rs` 的测试，是这
+  对测试中「复用一旦出错就红」的那一半——不先 touch 只对齐时间，会让两个 arm 报出同一个 sha256，并把 `accept` 翻成 `reject`——而新增
+  的那个只改 `README.md` 的候选，是「复用一旦失效就红」的另一半。`rsi012` 245 秒 → 144 秒，round-2 pilot 260.4 秒 → 141.4 秒，
+  都是在空闲的四核机器上单独测的，所有结论未变。issue 排在第一位的那个方向——把 part 拆开让两个 pilot 并排跑——测过了，是死路：
+  它们本来就已经并发（245 秒 对 `--test-threads=1` 的 499 秒），拆开最多把地板挪动 4.5%，实际是零。`CARGO_INCREMENTAL=1`
+  也测了，更慢（288 秒 对 260 秒）（→ [测试阶梯](rust/data/playbooks/testing.md)）。
 - **`harness auth plan` 会说明上限把回滚计划的末尾截掉了（#428）。** 人在批准红线前据以判断的每个字段都被限制在 500 字符，而
   `util::one_line` 截的是**末尾**，所以 `--rollback "<the steps>"` 丢掉的是它最后几步——一份步骤清单按构造就是末尾承重的：让撤销
   完成的那一步正是最后一步。这次端到端地跑了一遍（立案时没有跑过）：一份 559 字符的计划被存成截断在 `verify t…`，说「撤销已完成」

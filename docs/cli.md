@@ -98,7 +98,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness dod waive` | Waive an item, on the record, with `--why`; optional `--until <when>` (the waiver re-opens the item and leaves a follow-up task when it expires), `--compensate "<control>"` and `--because <class>` (a class on the priority ladder). `harness dod waive risk` waives the checks of a high-risk change: the human only |
 | `harness dod check` | Evaluate every item. Exit 0 only when all pass; `--json` for tools |
 | `harness done` | Close the task: runs the whole Definition of Done and closes only if it passes |
-| `harness checkpoint` | Note progress in the task's handoff (`--sync` is kept for compatibility; nothing is committed) |
+| `harness checkpoint` | Note progress in the task's handoff. `--next "<line>"` also writes that line first under "## Next steps" — what whoever picks the task up does next — above whatever already stands there (`--sync` is kept for compatibility; nothing is committed) |
 | `harness handoff` | Print the handoff; `--check` tests that it is portable |
 | `harness sync` | No-op: task records and handoffs live only in the engineer home and are never committed. Use `harness task export` / `harness task import` to move one |
 | `harness inbox list` | The human's messages that are not triaged yet |
@@ -325,7 +325,7 @@ harness task new "Rate-limit the export endpoint" --due 4h \
     --dod "Limit agreed with the API owner" \
     --check "Limiter tests pass :: make test-limiter"
 # ... work ...
-harness checkpoint -m "Token bucket per account; 429 with Retry-After; next: wire the config flag"
+harness checkpoint -m "Token bucket per account; 429 with Retry-After" --next "wire the config flag"
 harness dod attest D1 --evidence "API owner agreed 60/min, M-3"
 harness dod check
 git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too

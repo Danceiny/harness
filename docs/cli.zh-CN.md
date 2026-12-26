@@ -92,7 +92,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness dod waive` | 豁免一项，记入档案，带 `--why`；可选 `--until <when>`（到期后重新打开该项并留下一个后续任务）、`--compensate "<control>"` 和 `--because <class>`（优先级阶梯上的等级）。`harness dod waive risk` 豁免高风险改动的检查，只有人能做 |
 | `harness dod check` | 评估所有项。只有全部通过才退出 0；`--json` 供工具使用 |
 | `harness done` | 关闭任务：运行整套完成标准，仅在通过时关闭 |
-| `harness checkpoint` | 在任务交接中记录进展（`--sync` 仅为兼容保留；不会提交任何东西） |
+| `harness checkpoint` | 在任务交接中记录进展。`--next "<line>"` 会把这一行写到「## Next steps」的最前面——接手的人下一步做什么——原有内容按顺序留在它下面（`--sync` 仅为兼容保留；不会提交任何东西） |
 | `harness handoff` | 打印交接；`--check` 检查它是否可移植 |
 | `harness sync` | 空操作：任务记录和交接只保存在工程师主目录，永不提交。用 `harness task export` / `harness task import` 迁移任务 |
 | `harness inbox list` | 尚未归类的人的消息 |
@@ -319,7 +319,7 @@ harness task new "Rate-limit the export endpoint" --due 4h \
     --dod "Limit agreed with the API owner" \
     --check "Limiter tests pass :: make test-limiter"
 # ... work ...
-harness checkpoint -m "Token bucket per account; 429 with Retry-After; next: wire the config flag"
+harness checkpoint -m "Token bucket per account; 429 with Retry-After" --next "wire the config flag"
 harness dod attest D1 --evidence "API owner agreed 60/min, M-3"
 harness dod check
 git add -A && git commit -m "Rate-limit the export endpoint" && git push   # -A: new files count too

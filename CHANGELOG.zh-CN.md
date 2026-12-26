@@ -8,6 +8,21 @@
 
 - **项目放进工程师主目录：项目注册表、当前项目，以及离开仓库也能用的命令（Refs #327）。** 工程师和任务板是机器级的、跨仓库的；项目是工程师工作的地方，而不是前提。`harness init` 现在会把仓库登记进 `~/.harness/engineers/<name>/projects.json`（`harness.projects/v1`：id、名称、绝对根路径、最近见到，mode 600，锁内写入）。新增 `harness project list|add|remove|use|current`（`project list --json` 会带出 `projects/` 下未登记的仅有状态目录；`remove` 保留状态）以及写在子命令之前的全局 `--project <id>`。解析顺序：`HARNESS_PROJECT`/`-C` > `--project <id>` > 工作目录所在仓库 > 当前项目（根路径仍在时）> 无。只读命令（`evidence list [--all]`、`evidence show`、`lane list [--all]`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`）在 `$HOME` 下按当前项目工作，没有项目时会说明；作用于代码树的命令（`verify`、`prove`、`delegate`、`lane start`、`x`、……）仍需要项目，并指向 `harness project use <id>` / `--project <id>`。`harness integrate` 在仓库外现在照常接入 user 作用域工具，跳过仅 project 作用域的 `dsh` 并说明原因，不再让整条命令失败；显式 `--scope project|local` 且无项目时保留原错误。hook 不变，在未 adopt 的仓库外仍保持沉默。文档：concepts、integrations、cli、configuration（中英双语）。
 
+- **`harness checkpoint --next "<line>"` 会写下一步，不只是写日志行（#267）。** 在此之前没有任何命令往「## Next steps」里写：
+  `harness checkpoint -m` 追加到日志，而接手的人最先读的那一行——我现在该做什么——只能手改 `HANDOFF.md` 才写得进去。`--next` 会写它，
+  放在那个标题下的**最前面**、原有内容之上，并照旧追加带日期的日志行，两半在同一把锁里完成。那个小节里人写的东西按原顺序留着；
+  模板自己那行斜体会去掉，因为它是模板的，不是人写的。`--next ""` 是拒绝而不是忽略——写一行空的，正好绕开那个本来就是为了逼人
+  写出它才存在的检查。会话简报本来就把这第一行显示为 `Next:`，所以你写什么，下一次会话看到的就是什么。交接里哪个才算
+  「## Next steps」，现在只在一处认定（`heading_at`）：**托管区块以下**、独占一行的那个标题，而不是区块里提到的这几个字。拿这个选项在
+  一个目标里正好写着这个小节名字的真实任务上一用，就以最难堪的方式撞见了这个区别——那一步被写进了 `**Goal** — …`，真正的小节还留着
+  占位文字，而带着同样毛病的读取方从错误的地方报出了它，于是掩盖了「什么都没写进去」。读取方和另外三个定位小节的写入方
+  （`insert_before_log`、`insert_after_heading_block`、`replace_section_placeholder`）也都改走这一处，于是一个谈论自己交接的任务，
+  再也不会把那份交接拦腰截断。严格不等于死板：标题行末尾带着空白——手工改动会留下、很多编辑器又会顺手去掉的那种——仍然算这个标题，
+  而且在它上面写入新行时，它自己那几个字节原样保留。没有这一条，人明明写了下一步，读取方却报**根本没有下一步**，写入方还会在人的
+  小节旁边另起一个「## Next steps」；两种情况都由测试盯住，而这些测试在改之前的匹配上确实是红的。**这是 A5 目标第 3 条的
+  前置，不是目标本身**：没写下一步就放下任务，现在仍然放行，因为要打开那个拒绝，就得把这一行写进黄金语料里每一个会暂停或阻塞的
+  夹具（→ [概念](docs/concepts.zh-CN.md#交接)、[A5](docs/requirements/A5-task-handoff.zh-CN.md)）。
+
 - **只被 git 忽略的内容弄脏的工作树会归还，并在归还信息里说明（#182）。** harness 用自己的话给出的承诺——有未提交工作的工作树会保留——
   从来没有覆盖 `.gitignore` 点名的内容，也没有任何地方讲过这件事。这次是实测，不是读代码：一个只有 `target/` 变脏的真实工作树被删除了，
   只有一个被忽略的 `secrets.env` 变脏的也被删除了；而同名同内容、只是未被忽略的未跟踪文件，则拦住了它的工作树。这条线**有意**保持原位。
@@ -164,6 +179,12 @@
 
 ### Added
 
+- **核心路径的依赖行没有你的同意不能关闭任务（#266）。** 声明 `[core]` 后，shell 或编辑工具增删的依赖行通过新的完成标准项 `core-deps`
+  挡住每次停止和 `harness done`，直到批准、长期授权或你的已归类消息覆盖它。授权写明文件和行（`core-path:<文件>#<摘要>`），
+  三个不同行的同意不再累加成覆盖整个项目的授权。此前靠计数得到的项目级授权保留记录但不生效，`harness doctor` 会点名。
+  `harness auth grant owner-decision --scope core-path`（或 `--scope core-path:<文件>`）仍可由人写出宽授权。
+  `harness auth approve`、聊天里的确认语、`harness auth list` 和 `harness auth grants` 现在写明覆盖什么——这一行、收件人，
+  或共享改动的目标——不再说「正是这一件」。没有 `[core]` 的仓库不会被问，也不会多出这一项（→ [配置](docs/configuration.zh-CN.md)）。
 - **实验：导出版本化的组织验收包并导入空白工作区（Refs #159）。** `experiments/org-x1/` 把已批准复用的验收资产（验收契约、规则、检查和回归案例）打成一个版本化 Org Pack 包，记录 id、版本、来源组织、适用条件、维护者和撤销方式，并对清单与每个条目计算 SHA-256 摘要。默认排除原始日志、客户数据、凭据、授权记录和旧通过结论，每份被排除的文件都带类别与理由；未批准或批准后被改动的资产不会导出，载荷中有敏感内容时导出直接拒绝且不回显原值。导入空白工作区后用真实二进制（`harness prove`）重放回归案例；被篡改的包与版本冲突（同版本不同摘要、降级）一律拒绝且不改动已安装树，重复导入是同一状态摘要的 no-op，新版本原地升级。仅离线实验，不改产品 Rust 行为（→ [ORG-X1](experiments/org-x1/README.md)）。
 - **跨机器的只读团队进展汇总，默认不含个人排名（Refs #237，SCN-06）。** `harness summary export` 预览（默认不写文件）或导出本工程师的未完成事项、截止时间、阻塞、待决定事项和证据编号（`harness.team.summary/v1`）；`harness summary merge <文件...>` 写出一份按延期风险和待决策排序的文件，标出每份来源的 `generated_at`，较早于 `--stale-after`（默认 `24h`）的来源标为不是最新。不含按人统计的拦截、纠正和消息数量，也不含消息原文；常见敏感值会被脱敏；只有文件，不引入常驻服务或数据库（→ [跨机器的团队进展汇总](docs/concepts.zh-CN.md#跨机器的团队进展汇总)）。
 - **Codex 升为 `enforced`：已在真实客户端里看到闸门触发（#196）。** `scripts/codex-gates.py` 用脚本扮演的模型运行真实的 Codex CLI，不需要账号，CI 也会重复这项检查。**如果你用 Codex：** 用 `/hooks` 信任这些 hooks 之前，什么都拦不住；没有信任时 `harness doctor` 现在会提醒（→ [集成](docs/integrations.zh-CN.md)）。

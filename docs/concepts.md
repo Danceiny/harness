@@ -526,10 +526,16 @@ deadline, Definition of Done with what has passed); everything below belongs to 
 current state, decisions and why, next steps, references, a dated log.
 
 ```sh
-harness checkpoint -m "Backoff implemented; idempotency key still missing for refunds; next: test_refund_retry"
+harness checkpoint -m "Backoff implemented; idempotency key still missing for refunds" \
+  --next "test_refund_retry"
 harness handoff            # print it
 harness handoff --check    # is it portable?
 ```
+
+`--next` is the one line that answers "what do I do now?". It goes **first** under "## Next steps",
+above anything already written there, and the dated log line is appended as it always was — one
+command, both halves of what the next reader needs. The session brief shows that first line as
+`Next:`, so what you write there is what the next session is told.
 
 Three rules make it work across sessions, models, agent tools and machines:
 

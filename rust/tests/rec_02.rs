@@ -84,8 +84,8 @@ fn the_rec02_tests_hold() {
     assert_eq!(passed, total, "not every REC-02 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 58,
-        "expected at least 58 REC-02 tests, got {passed}:\n{stdout}"
+        passed >= 59,
+        "expected at least 59 REC-02 tests, got {passed}:\n{stdout}"
     );
     for name in [
         "test_two_rounds_with_the_same_evidence_ask_for_a_change_of_strategy",

@@ -366,6 +366,16 @@ class Refusals(unittest.TestCase):
                 ])
                 self.assertEqual(refusal["reason"], "bad-evidence")
 
+    def test_a_rejected_evidence_entry_is_not_echoed(self):
+        # A path, a command or anything else a host passed by mistake stays out of the refusal:
+        # where it was and how long it was is enough to find it.
+        secret = "/opt/private/logs/make verify output.txt"
+        refusal = refuse([rd("g", 1, "2026-12-20T10:00:00Z", [A, secret])])
+        self.assertEqual(refusal["reason"], "bad-evidence")
+        self.assertNotIn(secret, json.dumps(refusal))
+        self.assertIn("entry 2", refusal["detail"])
+        self.assertIn(str(len(secret)), refusal["detail"])
+
     def test_a_malformed_record_is_refused(self):
         good = rd("g", 1, "2026-12-20T10:00:00Z", [A])
         broken = [

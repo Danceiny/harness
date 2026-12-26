@@ -1,7 +1,7 @@
 # REC-02 · 检测没有新增证据的重复复查（issue #420）
 
 **结论：判定已经能离线回放、只读、固定时钟地给出「改变策略」提示。** 同一验收缺口的相邻两轮之间没有新增证据，就输出一条提示，写明缺口 id 和这两轮；重复投递不计轮次；新一轮带来新证据就重置；乱序或内容冲突的流整条拒绝。
-58 项测试、15 条样本回放全部通过；23 种故意改坏的实现逐一被测试抓住。真实历史回放（harness 项目本机 journal，2026-12-20 至 26，已脱敏）：218 轮、105 个缺口、113 对相邻轮次，其中 **97 对（85.8%）没有新增证据**。
+59 项测试、15 条样本回放全部通过；23 种故意改坏的实现逐一被测试抓住。真实历史回放（harness 项目本机 journal，2026-12-20 至 26，已脱敏）：218 轮、105 个缺口、113 对相邻轮次，其中 **97 对（85.8%）没有新增证据**。
 它只是提示：不设门禁、不发通知、不写任务、不写证据、不调用 `harness` 二进制，也没有改动产品代码。
 
 父路线图 [#418](https://github.com/Danceiny/harness/issues/418) 第一阶段：本地可回放的只读调度决策，宿主传入有序事件。
@@ -66,7 +66,7 @@ cd rust && cargo test --test rec_02
 最后一行：
 
 ```
-rec02-replay-ok samples=15 decided=11 refused=4 tests=58/58 real_gaps=105 real_rounds=218 real_pairs=113 real_no_new_pairs=97 real_pairs_with_a_record_between=16 real_share=85.8
+rec02-replay-ok samples=15 decided=11 refused=4 tests=59/59 real_gaps=105 real_rounds=218 real_pairs=113 real_no_new_pairs=97 real_pairs_with_a_record_between=16 real_share=85.8
 ```
 
 ## 合成流与失败反例
@@ -129,7 +129,7 @@ grep -h '"kind":"dod.check"\|"kind":"evidence"' "$JOURNAL" | cat - "$INDEX" \
 读法：
 
 - 113 对里只有 16 对在两轮之间有证据记录，这 16 对都带来了新内容；**97 对无新增的轮次，两轮之间一条证据记录都没有**。这段历史里「没有新增证据的复查」不是「重跑了同样的检查、结果一样」，而是「什么都没重跑就又查了一遍」。
-- 无新增的对一半落在 `approvals` 和 `contract` 上：这类验收项自己不产生证据，再复查多少次也不会有。对它们，「改变策略」的意思是换一条路去拿到缺的那件东西（人的决定、新的证据），不是再查一遍。
+- 无新增的对近一半（46/97）落在 `approvals` 和 `contract` 上：这类验收项自己不产生证据，再复查多少次也不会有。对它们，「改变策略」的意思是换一条路去拿到缺的那件东西（人的决定、新的证据），不是再查一遍。
 - 36 个缺口在最后一条轮次上处于「改变策略」，其余缺口的最近一轮带来了新证据或只有一轮。
 
 ## 集成边界
@@ -146,7 +146,7 @@ grep -h '"kind":"dod.check"\|"kind":"evidence"' "$JOURNAL" | cat - "$INDEX" \
 
 ## 测试
 
-[`tests/test_rec02.py`](tests/test_rec02.py)（58 项，标准库）：
+[`tests/test_rec02.py`](tests/test_rec02.py)（59 项，标准库）：
 
 - 规则全部分支：两轮同证据、单轮、重置、连续多轮、少引用、空集、首轮基线、旧证据复活、轮次号不连续、多缺口交错、提示顺序、集合语义。
 - 幂等：重复投递不计轮次、不重复提示、晚到的重复不改变结论；同轮号不同内容拒绝。
@@ -178,7 +178,7 @@ Rust 侧 [`../../rust/tests/rec_02.rs`](../../rust/tests/rec_02.rs) 在 `make ve
 | [`schema.json`](schema.json) | 输入、判定、拒绝的形状 |
 | [`counterexamples.json`](counterexamples.json) | 14 条失败反例与各自的期望结果 |
 | [`samples/`](samples) | 14 条合成流 + 1 套脱敏真实历史 |
-| [`tests/test_rec02.py`](tests/test_rec02.py) | 58 项测试 |
+| [`tests/test_rec02.py`](tests/test_rec02.py) | 59 项测试 |
 | [`tests/mutants.py`](tests/mutants.py) | 23 种改坏的实现，检验测试是否咬得住 |
 | [`replay.sh`](replay.sh) | 全部测试 + 全部样本回放，只读，末行可断言 |
 | [`../../rust/tests/rec_02.rs`](../../rust/tests/rec_02.rs) | 接入 `make verify` |

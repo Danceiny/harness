@@ -121,19 +121,25 @@ def instant(text):
 
 
 def evidence_set(entries, record):
-    """The digests a round cites, as a set. Empty is a round that cites nothing."""
+    """The digests a round cites, as a set. Empty is a round that cites nothing.
+
+    A rejected entry is reported by where it was and how long it was, never by its text: it may
+    be a path, a command or anything else a host passed by mistake, and a refusal is no reason to
+    write it out.
+    """
     if not isinstance(entries, list):
         raise Refusal("bad-evidence", "evidence must be a list of digests", record=record)
     found = set()
-    for entry in entries:
+    for position, entry in enumerate(entries, 1):
         if not isinstance(entry, str):
-            raise Refusal("bad-evidence", "an evidence entry is not a string", record=record)
+            raise Refusal("bad-evidence", "evidence entry %d is not a string" % position,
+                          record=record)
         token = entry.strip().lower()
         if not _DIGEST.match(token):
             raise Refusal(
                 "bad-evidence",
-                "an evidence entry is not a digest (16 to 64 hex digits, optionally named by "
-                "its algorithm): %r" % (entry[:80],),
+                "evidence entry %d is not a digest (16 to 64 hex digits, optionally named by "
+                "its algorithm): %d characters" % (position, len(entry)),
                 record=record,
             )
         found.add(token)

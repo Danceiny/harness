@@ -5,6 +5,17 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **用 stdin 喂数据的命令，被切断时会说清它的预算到底有多长（#442）。**
+  `integrations::run_with_stdin` 用 `timeout.as_secs()` 格式化超时，而这正是 #434 因为同一个理由从 `util::run_timed`
+  里拿掉的表达式：任何亚秒预算都会读成「timed out after 0 seconds」，把最紧的那种截止期说成根本没有截止期。现在它会说
+  `300ms`、`1.5s`、`20s`，并保留 `timed out after ` 这个开头——`upkeep::lockfiles` 正是靠它把超时的 git 调用和失败的
+  git 调用区分开。它唯一的调用方传的是整整 20 秒，所以错误措辞在模块之外还触发不到：真正活着的是这份缺陷拷贝，而不是它的后果。
+  把 `rust/src/` 下每一个轮询循环都枚举一遍，而不是只看 issue 列出的九个，数到的是**十一个**：`testbed::provider::exchange`
+  是第十个生产循环，`commands::gates` 测试里一个有界等待则不算同类，两者都落在只扫顶层目录的范围之外。十一个里有两个是有意的例外，
+  现在就在它们各自所在的地方写明了理由：`evidence::pump_loop` 用 `poll(2)` 盯着描述符、边读边脱敏写进日志，并在截止期上终结整个进程组；
+  `rsi_compare::wait_with_timeout` 把输出写到文件，因此既没有管道要排空，也没有任何东西能被活下来的孙进程攥住，它同样杀掉整个进程组。
+  其余几份并不是疏忽：`util::capture_raw` 把 `stdin` 钉死成 `Stdio::null()`，而 `run_timed` 是私有的，于是凡是必须往子进程 stdin
+  写东西的调用方，都没有一条共享的路可以在截止期下运行它——十一个里有六个要的恰恰就是这个。
 - **检查会改动另一台机器时，`harness evolve keep` 没有得到同意就不会保留它。** 从 0.2.12 起，这类请求要先写清影响和撤销办法，而 `keep` 只把 `pending` 当作未答复，于是没问过人就把检查写进了工具或契约。现在只有请求已批准或已有授权时才继续。
 - **聊天里单独发出的答复，不再因为客户端附加了上下文而失效（#404）。** 之前 `approve R-…` 会因为客户端附加的内容被拒，而提示只叫你再单独发一次，结果还是一样失败。
   现在答复某一侧的完整上下文块（`<environment_context>…</environment_context>`）会被分开看待；写在块里或夹在两个块之间的仍不算答复。

@@ -730,6 +730,12 @@ fn pump(
     Ok((code, false))
 }
 
+/// Not a caller of `util::run_timed`, and deliberately so (#442). That one waits on a child whose
+/// output two helper threads read to EOF, and kills the child alone. This reads one `poll(2)`-watched
+/// descriptor without blocking, so the deadline is checked between reads rather than only between
+/// looks at the child; it writes what it reads through a [`crate::secrets::Redactor`] into the log as
+/// it arrives; and on the deadline it ends the whole process group, which is the only way a streamed
+/// command's grandchildren stop. A caller that wants none of that wants `util::capture`.
 fn pump_loop(
     child: &mut std::process::Child,
     read_fd: RawFd,

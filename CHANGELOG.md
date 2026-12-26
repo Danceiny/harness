@@ -50,6 +50,8 @@ All notable changes to this project are recorded here. The format follows
   refused — as in #408, the limit may be deliberate and the silence still be the defect
   (→ [authorization](docs/authorization.md#red-lines)).
 
+- **Run independent proofs in parallel.** Repeat `--check` with `harness prove --jobs 2` for concurrent shell commands with separate evidence and ordered receipts. The default is serial.
+
 - **Returning to blocked work.** Both session briefs and `harness brief --resume` show how long the current block has lasted and remind the engineer to check the requested input before unblocking and rerunning the affected check.
 - **A command fed on its stdin says how long its budget really was when it was cut off (#442).**
   `integrations::run_with_stdin` formatted its timeout with `timeout.as_secs()`, the expression #434 took out of

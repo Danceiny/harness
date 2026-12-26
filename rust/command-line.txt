@@ -167,7 +167,7 @@ playbook rm
 playbook share	--from --task --to -t
 playbook shared	
 playbook withdraw	
-prove	--artifact --label --on --on-read --task --timeout -t
+prove	--artifact --check --jobs --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	

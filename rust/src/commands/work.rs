@@ -2876,6 +2876,14 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
             }
         ));
     }
+    // A word of the human may be the answer to what an agent proposed; nobody else notices.
+    if matches!(kind.as_str(), "decision" | "change" | "feedback") {
+        let task = if linked.is_empty() { tasks::focused_in(&root) } else { tasks::load(&linked).ok() };
+        let heard = ids.iter().rev().filter_map(|ident| inbox::get(&project, ident).ok()).find_map(|message| crate::judge::calls::heard(task.as_ref()?, &message));
+        if let Some(line) = heard {
+            say(&line);
+        }
+    }
     if kind == "stop" {
         if let Some(focus) = tasks::focused_in(&tasks::cwd_root()) {
             if focus.state == "active" {

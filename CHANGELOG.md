@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Acceptance resumes on its own once cross-repository dependencies are ready (#419, `experiments/rec-01/`).** Nothing followed a delivery up after its last pull request merged: whether the environment ran the change, and who should accept it, was left to whoever remembered. An ordered event stream now gives a read-only, replayable decision — check the deployments once the last required pull request is merged, dispatch acceptance once the environment runs every required revision — with stable keys (`deploy:<env>:<repo>@<sha>`, `accept:<task>:<rev>`) for the host to deduplicate. An event out of order, repeated, or pointing at something the stream never carried is refused and reported; a rollback, a reverted merge or a later deployment that moves the environment takes the pending acceptance back and keeps the audit. 33 tests and eight fixtures (a two-repository history, two desensitized samples of real merges, five counterexamples); no product code changed.
 - **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
   `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it
   is now judged as it came: a lone answer counts with notices on one side, and is refused with notices on both, or when it

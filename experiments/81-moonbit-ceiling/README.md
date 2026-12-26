@@ -2,7 +2,7 @@
 
 **harness spends its time waiting for `git` and building regular expressions, not on being written in Rust.** Two small
 changes in Rust cut a `pre-tool` hook from about 30 ms to 14 ms with the same output. What was decided from it is in
-[MoonBit and Rust, section 9](../../docs/moonbit-dual-stack.md#9-what-the-slice-could-have-gained).
+[MoonBit and Rust, section 9](../../docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not).
 
 `results.txt` holds two rounds of `bench.py`, the three binaries taking turns, on `4f767f3`: rustc 1.100.1, four cores of a
 2.30 GHz Xeon, Linux x86_64, nothing else running.

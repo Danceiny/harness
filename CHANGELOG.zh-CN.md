@@ -42,6 +42,8 @@
   列表忠实地回显存储，而存储里本来就是那个被切过的字符串，两者因为同一个原因而一致，所以一个跨这两者写出来的检查，会在一条坏掉的
   写入路径上永远通过（→ [概念](docs/concepts.zh-CN.md#记忆与教训)）。
 
+## [0.2.12] - 2026-12-26
+
 - **Orca 用户重新能收到新版本。** 发布标签里带了安卓应用的 `gradle-wrapper.jar`，Orca 的插件目录不收二进制文件，因此拒绝了
   0.2.9 和 0.2.10，而且只写在它自己的状态文件里。现在发布标签不再包含安卓应用，它和实验数据一样只留在 main；
   CI 在每个 pull request 上运行的 `scripts/orca-release-tree.sh` 也会拒绝 PNG、JPEG 图片以外的二进制文件。
@@ -777,7 +779,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.11...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.12...HEAD
+[0.2.12]: https://github.com/Danceiny/harness/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9

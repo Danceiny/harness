@@ -35,6 +35,7 @@ Start from the claim, not from the environment you happen to have: find the chea
 ## Anti-patterns
 - Hundreds of synthetic cases while the one real check is impossible → name the real check, ask for it, cap the rest.
 - Results from a default or shared environment taken as results from yours → compare the running commit first.
+- A count of zero read as absence → show the search can see what you are counting, then believe the zero. A binary that is not installed, a shallow clone without tags, a glob that is not recursive and a pattern that excludes the shape it counts all answer zero without looking.
 - Mocking your own downstream service → a shared fixture, or the real one in a container.
 - A new environment hand-built beside a CI pipeline that already starts the same services → reuse the pipeline's setup.
 - "Works on staging" with no record of what staging ran → the environment and commit in the evidence.

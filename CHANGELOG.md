@@ -8,6 +8,15 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 - **A session's notice about its own background command is no longer filed as a message from the human (#405).**
+- **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
+  recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the
+  recommendation of `harness task block --ask` is kept beside the ask, and once it is answered the two come back on work
+  like it: what was recommended, and your own words. `harness growth` and `harness retro -t` list them
+  (→ [basics](docs/fundamentals.md#taking-a-call)).
+- **A round is charged for subagents again (#193).** Claude Code writes a subagent's calls to a file of its own beside the
+  session's transcript, and round metering read only the transcript, so those calls were missing from the ledger and from the cap.
+  Both are read now, each call once. The report of `harness economics usage` already had them
+  (→ [economics](docs/economics.md)).
   `harness done` could not close a task from a background command, because running it created the condition that
   blocked it: the Definition of Done ran `make verify`, which outran the agent tool's foreground limit and was moved to
   the background; the tool then announced its completion, the inbox filed that announcement as `M-n`, and the `inbox`
@@ -63,12 +72,6 @@ All notable changes to this project are recorded here. The format follows
   (→ [concepts](docs/concepts.md#memory-and-lessons)).
 
 ## [0.2.12] - 2026-12-26
-
-- **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
-  recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the
-  recommendation of `harness task block --ask` is kept beside the ask, and once it is answered the two come back on work
-  like it: what was recommended, and your own words. `harness growth` and `harness retro -t` list them
-  (→ [basics](docs/fundamentals.md#taking-a-call)).
 
 - **New releases reach Orca users again.** Orca's catalog refused 0.2.9 and 0.2.10 because the release tag carried the
   Android app's `gradle-wrapper.jar`, a binary file, and said so only in its own status file. The release tag now
@@ -326,10 +329,6 @@ All notable changes to this project are recorded here. The format follows
 
 - **Change freezes suspend standing grants with a reason and an end time (Refs #238).** A project declares `[[freeze]]` windows in `.harness/project.toml` (`from`, `until`, optional `timezone`, `reason`, `mode = "ask" | "deny"`, `scenarios`, `targets`). Inside a window a matching standing grant is kept but not honoured, and works again the moment the window ends without re-earning it. `ask` asks again naming the reason and end time; an emergency exception is approved with `--note "<why>"`, is single-use and never becomes standing. `deny` refuses outright. Removing or loosening an accepted window is a contract weakening and asks the human (→ [Authorization](docs/authorization.md#change-freezes), [Configuration](docs/configuration.md)).
 - **Evidence has limits it states, and can be copied off the machine redacted (#181).** A named artifact over 64 MB, or over 256 MB in one run, is listed in `artifacts_not_kept` with the reason instead of being kept; a record whose `meta.json` cannot be read or whose sealed directory is gone is reported as altered by `harness evidence show` and refused by `harness dod check` and `harness done`. Set `[mirror] target` in `engineer.toml` (a `dir:/path` or a shell command) to copy each finished record redacted: private keys, common API tokens and mainland China phone and resident-ID numbers are replaced, and a `MIRROR.json` binds the sent files to their SHA-256 with the original seal. A failed send never fails the local record; it waits in the queue for `harness evidence mirror --flush`, and `harness evidence mirror --verify` checks a restored local copy. Redaction covers those shapes only, not arbitrary personal data (→ [concepts](docs/concepts.md#evidence)).
-- **A round is charged for subagents again (#193).** Claude Code writes a subagent's calls to a file of its own beside the
-  session's transcript, and round metering read only the transcript, so those calls were missing from the ledger and from the cap.
-  Both are read now, each call once. The report of `harness economics usage` already had them
-  (→ [economics](docs/economics.md)).
 
 ## [0.2.11] - 2026-12-26
 

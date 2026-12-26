@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 - **会话关于自己后台命令的通知，不再被记成人发来的消息（#405）。** `harness done` 没法从一条后台命令里关掉任务，因为跑它这件事本身
+- **你对建议的答复会教给下一次，不靠谁记得敲命令。** 在真实会话里，Agent 会提问、给建议、等你答复，但从不运行 `harness judge take`，你说的话也就没有留下。现在 `harness task block --ask` 里的建议会记在那条提问旁边，答复之后，下次做相近的工作时两者一起带出来：当时建议什么，以及你的原话。`harness growth` 和 `harness retro -t` 也会列出（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
+- **轮次重新计入子 Agent 的用量（#193）。** Claude Code 把子 Agent 的调用写进会话转录旁边的单独文件，而轮次计量只读转录本身，
+  所以账本和上限都漏了这些调用。现在两处都读，每次调用只算一次。`harness economics usage` 的报告原本就包含它们
+  （→ [经济账](docs/economics.zh-CN.md)）。
   就制造了挡住它的那个条件：完成定义要跑 `make verify`，超出了 Agent 工具的前台时限而被挪到后台；工具随后播报它跑完了，收件箱把这条
   播报记成 `M-n`，而只要还有未分类的消息，`inbox` 这项验收就不通过——于是**下一次** `harness done` 被拒，而它在被拒的同时又产出了
   `M-n+1`。Issue 里这个圈转了四遍。让它成为一个圈、而不是漏掉一种情况的，是 `strip_system_reminders` 自己文档注释里写下的那个前提：
@@ -43,8 +47,6 @@
   写入路径上永远通过（→ [概念](docs/concepts.zh-CN.md#记忆与教训)）。
 
 ## [0.2.12] - 2026-12-26
-
-- **你对建议的答复会教给下一次，不靠谁记得敲命令。** 在真实会话里，Agent 会提问、给建议、等你答复，但从不运行 `harness judge take`，你说的话也就没有留下。现在 `harness task block --ask` 里的建议会记在那条提问旁边，答复之后，下次做相近的工作时两者一起带出来：当时建议什么，以及你的原话。`harness growth` 和 `harness retro -t` 也会列出（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
 
 - **Orca 用户重新能收到新版本。** 发布标签里带了安卓应用的 `gradle-wrapper.jar`，Orca 的插件目录不收二进制文件，因此拒绝了
   0.2.9 和 0.2.10，而且只写在它自己的状态文件里。现在发布标签不再包含安卓应用，它和实验数据一样只留在 main；
@@ -212,9 +214,6 @@
 
 - **封网期暂停长期授权，提示写明原因和结束时间（Refs #238）。** 项目在 `.harness/project.toml` 里声明 `[[freeze]]` 窗口（`from`、`until`，可选 `timezone`、`reason`、`mode = "ask" | "deny"`、`scenarios`、`targets`）。窗口内命中的长期授权保留但不生效，结束后立刻恢复，不需要重新积累。`ask` 会重新询问并写明原因和结束时间；紧急放行用 `--note "<理由>"` 批准，只生效一次，不会变成长期授权。`deny` 直接禁止。删除或放松已接受的窗口按削弱契约处理，会先询问（→ [授权](docs/authorization.zh-CN.md#封网期)、[配置](docs/configuration.zh-CN.md)）。
 - **证据有了写明上限，也能脱敏后复制到本机之外（#181）。** 点名的产物超过 64 MB 或单次运行超过 256 MB 时，不再保留，而是连同原因记入 `artifacts_not_kept`；`meta.json` 读不出来或已封存记录的目录不见了的记录，`harness evidence show` 报告为被改过，`harness dod check` 和 `harness done` 拒绝。在 `engineer.toml` 设 `[mirror] target`（`dir:/路径` 或一条 shell 命令），每条写完的记录会脱敏后复制出去：私钥、常见 API 令牌和中国大陆手机号、身份证号会被替换，`MIRROR.json` 把发出的文件与 SHA-256 绑定并带上原始封印。发送失败不影响本地记录，只进入队列，用 `harness evidence mirror --flush` 重试；`harness evidence mirror --verify` 核对恢复后的本地副本。脱敏只覆盖这些形状，不覆盖任意个人数据（→ [概念](docs/concepts.zh-CN.md#证据)）。
-- **轮次重新计入子 Agent 的用量（#193）。** Claude Code 把子 Agent 的调用写进会话转录旁边的单独文件，而轮次计量只读转录本身，
-  所以账本和上限都漏了这些调用。现在两处都读，每次调用只算一次。`harness economics usage` 的报告原本就包含它们
-  （→ [经济账](docs/economics.zh-CN.md)）。
 
 ## [0.2.11] - 2026-12-26
 

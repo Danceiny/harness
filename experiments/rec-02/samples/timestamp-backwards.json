@@ -1,0 +1,22 @@
+{
+  "schema": "harness.rec02.rounds/v1",
+  "note": "合成流：轮次号递增但第 2 轮的时间早于第 1 轮 → 整条流被拒绝。",
+  "rounds": [
+    {
+      "gap": "gap-demo-time-backwards",
+      "round": 1,
+      "at": "2026-12-20T11:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+      ]
+    },
+    {
+      "gap": "gap-demo-time-backwards",
+      "round": 2,
+      "at": "2026-12-20T10:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+      ]
+    }
+  ]
+}

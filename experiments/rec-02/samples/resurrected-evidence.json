@@ -1,0 +1,31 @@
+{
+  "schema": "harness.rec02.rounds/v1",
+  "note": "合成流：第 3 轮重新引用了第 1 轮的证据，而第 2 轮没有引用它 → 按相邻比较，第 3 轮算有新证据。宿主若要「从未见过才算新」，给累计集合即可。",
+  "rounds": [
+    {
+      "gap": "gap-demo-resurrected",
+      "round": 1,
+      "at": "2026-12-20T10:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+      ]
+    },
+    {
+      "gap": "gap-demo-resurrected",
+      "round": 2,
+      "at": "2026-12-20T11:00:00Z",
+      "evidence": [
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      ]
+    },
+    {
+      "gap": "gap-demo-resurrected",
+      "round": 3,
+      "at": "2026-12-20T12:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      ]
+    }
+  ]
+}

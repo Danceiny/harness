@@ -1,0 +1,22 @@
+{
+  "schema": "harness.rec02.rounds/v1",
+  "note": "失败反例：每轮引用的都是当次新生成的证据 id（不是内容摘要）→ 拒绝。按 id 比较永远看不到「没有新增证据」，因为 id 每次都不同。",
+  "rounds": [
+    {
+      "gap": "gap-demo-fresh-ids",
+      "round": 1,
+      "at": "2026-12-20T10:00:00Z",
+      "evidence": [
+        "E-20261220-aaf99a"
+      ]
+    },
+    {
+      "gap": "gap-demo-fresh-ids",
+      "round": 2,
+      "at": "2026-12-20T11:00:00Z",
+      "evidence": [
+        "E-20261220-0cc038"
+      ]
+    }
+  ]
+}

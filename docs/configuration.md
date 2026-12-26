@@ -453,9 +453,11 @@ rev = ""                     # tag or commit on the org-packs repo
 
 
 `when` limits an item to tasks that changed a matching path. "Changed" means everything that differs —
-committed or not — from where the task began, or from where the branch left the default branch, whichever
-reaches further back. So an item keeps applying after the work is committed and pushed, on a feature branch
-and on the default branch alike. Without `when`, an item applies to every task.
+committed or not — from where the branch left the default branch, or, on the default branch itself where that
+point sits on `HEAD` and shows nothing, from where the task began. So an item keeps applying after the work is
+committed and pushed, on a feature branch and on the default branch alike, and a branch that merges the default
+branch to stay current is not held to the upstream files it took in. Without `when`, an item applies to every
+task.
 
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and

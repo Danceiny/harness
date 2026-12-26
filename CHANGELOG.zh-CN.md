@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 - **项目放进工程师主目录：项目注册表、当前项目，以及离开仓库也能用的命令（Refs #327）。** 工程师和任务板是机器级的、跨仓库的；项目是工程师工作的地方，而不是前提。`harness init` 现在会把仓库登记进 `~/.harness/engineers/<name>/projects.json`（`harness.projects/v1`：id、名称、绝对根路径、最近见到，mode 600，锁内写入）。新增 `harness project list|add|remove|use|current`（`project list --json` 会带出 `projects/` 下未登记的仅有状态目录；`remove` 保留状态）以及写在子命令之前的全局 `--project <id>`。解析顺序：`HARNESS_PROJECT`/`-C` > `--project <id>` > 工作目录所在仓库 > 当前项目（根路径仍在时）> 无。只读命令（`evidence list [--all]`、`evidence show`、`lane list [--all]`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`）在 `$HOME` 下按当前项目工作，没有项目时会说明；作用于代码树的命令（`verify`、`prove`、`delegate`、`lane start`、`x`、……）仍需要项目，并指向 `harness project use <id>` / `--project <id>`。`harness integrate` 在仓库外现在照常接入 user 作用域工具，跳过仅 project 作用域的 `dsh` 并说明原因，不再让整条命令失败；显式 `--scope project|local` 且无项目时保留原错误。hook 不变，在未 adopt 的仓库外仍保持沉默。文档：concepts、integrations、cli、configuration（中英双语）。
+- **`harness review` 不再把分支合进来的上游改动算成这个任务自己的改动（#443）。** 原来只要任务创建时记下的那个提交比分支点更靠前，改动就从它开始算，
+  于是分支为了跟上主干而合进来的每一个提交——主干一动，门禁要求的正是这件事——都落在了这个任务的 diff 里。一个复现里主干多了两个文件、任务只改了一个，
+  `harness review -t` 报的是 **3 个文件**，还把别人提交的标题列进了「作者自己说的」；现在报 1 个。现在只要分支点离 `HEAD` 还有距离、还能显出这次改动，
+  就以分支点为准；任务创建时那个提交留给在主干上直接干活的情形——那时分支点正落在 `HEAD` 上，什么也显不出来。`reviewed` 验收项的范围、`harness report`
+  的 diffstat、风险怎么读一次改动，用的都是同一个 base，所以它们一起不再把别人的文件算进来。另外，分支一旦合过主干，记在任务起点那个提交上的基准测试就不
+  再充当「改动前」的那次运行：`harness verify` 会要一次新的，而不是跨着别人的工作比。
 - **不读 harness 写给它的那些字节的 bridge 或 mirror 命令，不再活过自己的超时（#450）。** 两个预算都是先取下、再被阻塞着越过：请求是在看时钟的那个线程上写给子进程的，
   而且在读时钟的循环之前，于是一个不读自己 stdin 的命令会把管道缓冲写满，这个写操作就一直等到子进程自己想结束为止。拿一个 `sleep 10` 的子进程在 1 秒预算下实测：
   `[task_recall]` 要 10 秒，而且返回 `Ok`、不报超时，现在 1 秒就结束它。`[mirror]` 的两处等待都在截止期之前——那个写，外加把子进程 stderr 读到头，

@@ -4161,11 +4161,13 @@ fn baseline_record(repo: &Path, relative: &str) -> Baseline {
 }
 
 /// The commit a task's change is measured from in `repo`: where the branch left the default branch,
-/// or where the task began — whichever reaches further back.
+/// or, when that point has no distance left to `HEAD`, where the task began.
 ///
-/// Either alone goes blind. On a feature branch the task may have begun after the first commits.
-/// On the default branch, pushed work has no distance left to the remote, and only the task's own
-/// starting point still shows it.
+/// Either alone goes blind. On the default branch, pushed work leaves the branch point on `HEAD`,
+/// where it shows nothing, and only the task's own starting point still does. Everywhere else the
+/// branch point holds, the task's earlier start included: a branch that merges the default branch
+/// to stay current carries upstream commits after that start, and reading the change from the
+/// start counts every one of them as the task's own work (#443).
 pub fn change_base(repo: &Path, task: &Task) -> String {
     let configured = Project::new(repo)
         .config()
@@ -4194,7 +4196,13 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         &["merge-base", "--is-ancestor", &start, &branch_point],
     );
     // Diverged or unknown start: the branch point still holds.
-    if older == 0 {
+    if older != 0 {
+        return branch_point;
+    }
+    // The start reaches further back than the branch point, so whatever the branch merged in from
+    // the default branch lies between the two. The branch point holds while it has distance from
+    // `HEAD` to show the change over; only where it has none is the start all that is left (#443).
+    if branch_point == util::git_head(repo) {
         start
     } else {
         branch_point
@@ -10113,6 +10121,68 @@ mod tests {
             .collect::<Vec<_>>()
             .join(" | ");
         assert!(!history.contains("no git repository"), "{}", history);
+    }
+
+    /// #443: a branch that merges the default branch to stay current carries upstream commits after
+    /// the task's start. The change is read from the branch point, so none of them is counted as the
+    /// task's own work.
+    #[test]
+    fn upstream_merged_into_the_branch_is_not_the_tasks_own_change() {
+        let (_home, root) = sandbox("tasks-basemerge-");
+        let task = new_task(&root, "My change", NewTask::default());
+        let started = util::git_head(&root);
+        assert_eq!(task.base, started, "the task records the head it began at");
+
+        // The task's own work, on a branch of its own.
+        testutil::git(&root, &["git", "switch", "-q", "-c", "feat"]);
+        std::fs::write(root.join("mine.txt"), "mine\n").unwrap();
+        commit(&root);
+
+        // Somebody else moves the default branch on.
+        testutil::git(&root, &["git", "switch", "-q", "main"]);
+        std::fs::write(root.join("theirs.txt"), "theirs\n").unwrap();
+        commit(&root);
+        let upstream = util::git_head(&root);
+
+        // The branch keeps itself current, which is what the gate asks for when main moves.
+        testutil::git(&root, &["git", "switch", "-q", "feat"]);
+        testutil::git(
+            &root,
+            &["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "merge", "-q", "--no-edit", "main"],
+        );
+        assert_ne!(util::git_head(&root), upstream, "the merge is a commit of its own");
+
+        assert_eq!(
+            change_base(&root, &task),
+            upstream,
+            "the change is measured from the branch point, not from where the task began"
+        );
+        assert_eq!(
+            util::git_changed_files(&root, &change_base(&root, &task)),
+            Some(vec!["mine.txt".to_string()]),
+            "somebody else's file must not be in what this task changed"
+        );
+    }
+
+    /// The other leg of [`change_base`]: on the default branch the branch point sits on `HEAD` and
+    /// shows nothing, so where the task began is all that is left to read the change from.
+    #[test]
+    fn work_on_the_default_branch_is_read_from_where_the_task_began() {
+        let (_home, root) = sandbox("tasks-basemain-");
+        let task = new_task(&root, "My change", NewTask::default());
+        let started = util::git_head(&root);
+        std::fs::write(root.join("mine.txt"), "mine\n").unwrap();
+        commit(&root);
+        assert_eq!(util::git_base(&root, ""), util::git_head(&root), "the branch point has no distance left");
+        assert_eq!(
+            change_base(&root, &task),
+            started,
+            "nothing else marks where the change began"
+        );
+        assert_eq!(
+            util::git_changed_files(&root, &change_base(&root, &task)),
+            Some(vec!["mine.txt".to_string()])
+        );
     }
 
     #[test]

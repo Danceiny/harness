@@ -17,6 +17,26 @@ All notable changes to this project are recorded here. The format follows
 - **One command of harness was built in MoonBit, and harness stays in Rust (#81).** `report lint` in MoonBit gives the same bytes as
   the Rust one in 12,695 comparisons and less than half the time, and hooks could gain some 5 ms each by estimate. That does not pay for writing
   173k lines again, with a regular expression engine for the rules users write (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not)).
+- **The RSI verifier rebuilds the second arm only when the compiler can see a change (#439).** `make verify`'s longest
+  part was `rsi012`, 378 s of 1773 s of part work, and 82–87 % of each of its two pilots was `cargo build` inside
+  `harness rsi reverify`: both arms share one target directory, and `build_arm` touched every exported file so cargo
+  could never reuse the other arm's binary, so the `harness` crate was compiled **eight times** per gate run for
+  candidates whose whole diff is five `.py` and `.json` files under `experiments/rsi-012/shared/`. The fold those
+  builds exist to serve costs 1.93 s. The arm built second is still touched, and is then given back the modification
+  time of every file whose bytes match the arm already built, so cargo rebuilds it exactly when an input it recorded
+  changed. The decision stays cargo's, which is the whole of the correctness argument: a file left alone — bytes
+  differing, present in one tree only, or never read — is newer than the first arm's binary and can only force a
+  rebuild, so reuse never rests on a hand-kept list of what the compiler reads. Such a list would already be wrong:
+  `rust/src` reaches `../../CHANGELOG.md`, `../../install.sh` and `../../data/` through `include_str!`, written with
+  interior `..` segments that a prefix test does not catch. Two tests in `rust/tests/rsi_reverify.rs` whose candidates
+  change `rust/src/main.rs` are the half of the pair that fails if the reuse is ever wrong — aligning the times without
+  touching first reports one sha256 for both arms and flips `accept` to `reject` — and a new test whose candidate
+  changes only `README.md` is the half that fails if the reuse stops happening. `rsi012` 245 s → 144 s and the round-2
+  pilot 260.4 s → 141.4 s, each measured alone on an idle four-core machine, every verdict unchanged. The direction the
+  issue put first — splitting the part so its two pilots run side by side — was measured and is a dead end: they
+  already thread (245 s against 499 s under `--test-threads=1`), so the split moves the floor by at most 4.5 % and in
+  practice by nothing. `CARGO_INCREMENTAL=1` was measured and is worse (288 s against 260 s)
+  (→ [the testing ladder](rust/data/playbooks/testing.md)).
 - **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
   approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
   loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last

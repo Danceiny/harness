@@ -1588,6 +1588,8 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("label", ""),
                 float("timeout", "MINUTES", ""),
+                append("check", "COMMAND", "an independent shell command to record separately (repeatable)"),
+                ArgSpec { default: None, ..opt("jobs", "concurrent checks (1 to 8, default 1)") }.with_value_name("N"),
                 append("artifact", "PATH", "a file to keep with the run (repeatable)"),
                 append("on", "KEY=VALUE", "what the run is about beyond the commit, as you state it (repeatable)"),
                 append("on_read", "KEY=COMMAND", "what the run is about, read from the first line a command prints just before (repeatable)").with_long("on-read"),

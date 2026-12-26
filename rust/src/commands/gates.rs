@@ -1518,7 +1518,11 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     if command.first().map(String::as_str) == Some("--") {
         command.remove(0);
     }
-    if command.is_empty() {
+    let checks = args.list("check");
+    if checks.is_empty() && args.given("jobs").is_some() {
+        bail!("--jobs requires --check");
+    }
+    if command.is_empty() && checks.is_empty() {
         bail!("give the command after `--`: harness prove -- <command> [args]");
     }
     let focus = tasks::get_focus_in(&project.root);
@@ -1532,6 +1536,25 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
         .filter(|minutes| *minutes != 0.0)
         .map(|minutes| minutes * 60.0);
     let artifacts = args.list("artifact");
+    if !checks.is_empty() {
+        if !command.is_empty() || !artifacts.is_empty() || !args.list("on_read").is_empty() {
+            bail!("use --check without a trailing command, --artifact or --on-read");
+        }
+        if checks.iter().any(|check| check.trim().is_empty()) {
+            bail!("--check needs a nonempty command");
+        }
+        let Ok(jobs @ 1..=8) = args.given("jobs").unwrap_or("1").parse::<usize>() else {
+            bail!("--jobs must be between 1 and 8");
+        };
+        let under_test = evidence::under_test(&project.root, &args.list("on"), &[])?;
+        let root = &project.root;
+        let label = args.opt("label");
+        return Ok(run_checks(&checks, jobs, |spec| {
+            tasks::prove_with_output(
+                &Project::new(root), spec, label, &task_id, timeout, &[], &under_test, false,
+            )
+        }));
+    }
     let artifact_refs: Vec<&str> = artifacts.iter().map(String::as_str).collect();
     let spec = if command.len() == 1 {
         CommandSpec::Shell(command[0].clone())
@@ -1548,17 +1571,60 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
         &artifact_refs,
         &under_test,
     )?;
+    Ok(say_proof(&meta))
+}
+
+// Only explicitly independent commands enter this pool. Each keeps its own log.
+// Report in declaration order so the exit code never depends on scheduling.
+fn run_checks(
+    checks: &[String],
+    jobs: usize,
+    run: impl Fn(&CommandSpec) -> Result<evidence::Evidence> + Sync,
+) -> i32 {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let (send, results) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.min(checks.len()) {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(command) = checks.get(index) else { break };
+                let result = run(&CommandSpec::Shell(command.clone()));
+                send.send((index, result)).expect("receiver lives until all checks finish");
+            });
+        }
+    });
+    drop(send);
+    let mut ordered: Vec<_> = results.into_iter().collect();
+    ordered.sort_by_key(|(index, _)| *index);
+    let mut code = EXIT_OK;
+    for (index, result) in ordered {
+        let status = match result {
+            Ok(meta) => say_proof(&meta),
+            Err(error) => {
+                say(&format!("check {}: {error}", index + 1));
+                EXIT_ERROR
+            }
+        };
+        if code == EXIT_OK {
+            code = status;
+        }
+    }
+    code
+}
+
+fn say_proof(meta: &evidence::Evidence) -> i32 {
     say("");
-    say(&evidence::receipt(&meta));
+    say(&evidence::receipt(meta));
     if let Some(told) = meta.unknown.as_ref() {
         say(told);
     }
-    say_not_kept(&meta);
-    Ok(if (0..=255).contains(&meta.exit_code) {
+    say_not_kept(meta);
+    if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
     } else {
         EXIT_ERROR
-    })
+    }
 }
 
 fn say_not_kept(meta: &evidence::Evidence) {

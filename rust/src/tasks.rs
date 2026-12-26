@@ -6754,11 +6754,25 @@ pub fn prove_on(
     artifacts: &[&str],
     under_test: &BTreeMap<String, evidence::UnderTest>,
 ) -> Result<evidence::Evidence> {
+    prove_with_output(project, spec, label, task_id, timeout, artifacts, under_test, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prove_with_output(
+    project: &Project,
+    spec: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    under_test: &BTreeMap<String, evidence::UnderTest>,
+    stream: bool,
+) -> Result<evidence::Evidence> {
     let root = &project.root;
     let command = gate_for(root).unwrap_or_default();
     if command.is_empty() || evidence::shown_command(spec) != command {
         return evidence::run_recorded_on(
-            project, spec, label, task_id, timeout, artifacts, true, None, &[], None, under_test,
+            project, spec, label, task_id, timeout, artifacts, stream, None, &[], None, under_test,
         );
     }
     let slot = crate::place_slots::admit(root, &command, task_id)?;
@@ -6779,7 +6793,7 @@ pub fn prove_on(
         task_id,
         deadline,
         artifacts,
-        true,
+        stream,
         None,
         &slot.child_env(),
         None,

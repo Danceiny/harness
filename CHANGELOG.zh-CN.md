@@ -37,6 +37,8 @@
   因为缩短计划的是他；也对人说，出现在批准通知和 `harness auth show` 里。上限本身没有改动，也没有拒绝任何计划——与 #408 一样，
   上限可以是有意为之，而沉默仍然是缺陷（→ [授权](docs/authorization.zh-CN.md)）。
 
+- **独立检查可并行取证。** 在 `harness prove --jobs 2` 后重复传入 `--check`，各条 shell 命令并行运行、分别留证，回执按输入顺序列出。默认串行。
+
 - **接手阻塞中的任务。** 两种会话简报和 `harness brief --resume` 都显示本轮阻塞时长，提醒工程师先确认所需条件，再解除阻塞并重跑相关检查。
 - **用 stdin 喂数据的命令，被切断时会说清它的预算到底有多长（#442）。**
   `integrations::run_with_stdin` 用 `timeout.as_secs()` 格式化超时，而这正是 #434 因为同一个理由从 `util::run_timed`

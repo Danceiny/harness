@@ -509,6 +509,36 @@ pub fn append_inquiry_entry(parent: &Task, child: &Task, answer: &str) -> Result
     Ok(path)
 }
 
+/// Where `heading` stands as a heading of its own, below the managed block: the byte index of its
+/// line, or `None` when the handoff has no such heading.
+///
+/// **Not any mention of those words.** The block harness writes from the task record quotes the
+/// task — its goal, its acceptance items — and a task about this very section names it there (this
+/// one did). A plain substring search then finds the mention first, and a write aimed at it cuts
+/// the managed block in half: the step lands inside `**Goal** — …` and the real section keeps its
+/// placeholder, while a reader with the same flaw reports the step from the wrong place and so
+/// hides it. So the search starts below `META_END` and takes only a line that is the heading and
+/// nothing else.
+fn heading_at(text: &str, heading: &str) -> Option<usize> {
+    let mut at = text
+        .find(META_END)
+        .map(|index| index + META_END.len())
+        .unwrap_or(0);
+    while let Some(index) = text[at..].find(heading) {
+        let start = at + index;
+        let on_its_own_line = (start == 0 || text[..start].ends_with('\n'))
+            && text[start + heading.len()..]
+                .chars()
+                .next()
+                .is_none_or(|next| next == '\n' || next == '\r');
+        if on_its_own_line {
+            return Some(start);
+        }
+        at = start + heading.len();
+    }
+    None
+}
+
 /// Write `step` as the first line under "## Next steps", above whatever already stands there.
 ///
 /// What a person wrote is kept, in its order, below the new line: the section is ordered, and the
@@ -518,7 +548,7 @@ pub fn append_inquiry_entry(parent: &Task, child: &Task, answer: &str) -> Result
 fn put_next_step(text: &str, step: &str, eol: &str) -> String {
     // One line, whatever the shell passed: the section's first line is read as one (`next_step_text`).
     let line = format!("- {}", step.split_whitespace().collect::<Vec<_>>().join(" "));
-    let Some(start) = text.find(NEXT_STEPS) else {
+    let Some(start) = heading_at(text, NEXT_STEPS) else {
         return insert_before_log(text, &format!("{NEXT_STEPS}{eol}{eol}{line}{eol}"), eol);
     };
     let body_start = start + NEXT_STEPS.len();
@@ -553,7 +583,7 @@ fn put_next_step(text: &str, step: &str, eol: &str) -> String {
 }
 
 fn insert_before_log(text: &str, block: &str, eol: &str) -> String {
-    if let Some(index) = text.find(LOG_HEADING) {
+    if let Some(index) = heading_at(text, LOG_HEADING) {
         let mut out = String::new();
         out.push_str(&text[..index]);
         out.push_str(block);
@@ -568,7 +598,7 @@ fn insert_before_log(text: &str, block: &str, eol: &str) -> String {
 }
 
 fn insert_after_heading_block(text: &str, heading: &str, block: &str, eol: &str) -> String {
-    let Some(start) = text.find(heading) else {
+    let Some(start) = heading_at(text, heading) else {
         return insert_before_log(text, &format!("{heading}{eol}{eol}{block}"), eol);
     };
     let body_start = start + heading.len();
@@ -591,7 +621,7 @@ fn insert_after_heading_block(text: &str, heading: &str, block: &str, eol: &str)
 }
 
 fn replace_section_placeholder(text: &str, heading: &str, body: &str, eol: &str) -> String {
-    let Some(start) = text.find(heading) else {
+    let Some(start) = heading_at(text, heading) else {
         return text.to_string();
     };
     let body_start = start + heading.len();
@@ -1002,13 +1032,15 @@ pub fn recorded_content(task: &Task) -> Option<String> {
 }
 
 /// The first thing written under "Next steps", if anyone wrote one, with its bullet or number
-/// taken off. The template's own italic line is not one. A line that only holds a placeholder —
+/// taken off. The section is the heading on its own line below the managed block
+/// ([`heading_at`]), not a mention of those words in the block's quotation of the task. The template's own italic line is not one. A line that only holds a placeholder —
 /// `TBD`, `N/A` — is returned as it stands: judging that is the caller's, and no caller judges it
 /// yet (see [`put_down_problems`]). The session brief reads the section through this.
 pub fn next_step_text(text: &str) -> String {
-    let Some((_head, rest)) = text.split_once(NEXT_STEPS) else {
+    let Some(start) = heading_at(text, NEXT_STEPS) else {
         return String::new();
     };
+    let rest = &text[start + NEXT_STEPS.len()..];
     // The heading's own line is skipped, as the Python's `splitlines()[1:]` does.
     for line in rest.lines().skip(1) {
         let stripped = line.trim();
@@ -1571,6 +1603,46 @@ mod tests {
             world.text().find(NEXT_STEPS) < world.text().find(LOG_HEADING),
             "it comes back above the log: {}",
             world.text()
+        );
+    }
+
+    /// Found while using the option on a real task of this repository, whose goal named the very
+    /// section it was about: the step was written into `**Goal** — …` inside the managed block, the
+    /// real section kept its placeholder, and the brief reported the step from the wrong place and
+    /// so hid that the section was still empty.
+    #[test]
+    fn next_is_not_fooled_by_the_managed_block_naming_the_section() {
+        let world = World::new();
+        let mut task = world.task.clone();
+        task.goal = "Give checkpoint a way to write the first line of ## Next steps".to_string();
+        tasks::save(&mut task).unwrap();
+        refresh(&task).unwrap();
+        let before = fs::read_to_string(path_for(&task)).unwrap();
+        assert!(
+            before.contains("## Next steps\n_Ordered."),
+            "the real section is still the template's: {before}"
+        );
+        assert!(
+            before[..before.find(META_END).unwrap()].contains("## Next steps"),
+            "the block must quote the goal for this test to mean anything: {before}"
+        );
+
+        checkpoint_with_next(&task, "noted", Some("ship the retry helper")).unwrap();
+
+        let text = fs::read_to_string(path_for(&task)).unwrap();
+        let (block, below) = text.split_once(META_END).expect("the managed block");
+        assert!(
+            !block.contains("- ship the retry helper"),
+            "nothing is written inside the block harness owns: {block}"
+        );
+        assert!(
+            below.contains("## Next steps\n\n- ship the retry helper\n"),
+            "the step goes under the real heading: {below}"
+        );
+        assert_eq!(
+            next_step_text(&text),
+            "ship the retry helper",
+            "and the reader finds it in the same place the writer put it"
         );
     }
 

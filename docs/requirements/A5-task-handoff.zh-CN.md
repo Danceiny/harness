@@ -138,6 +138,13 @@
 `test_checkpoint_next_without_a_line_is_refused`），另有两个录制用例盯住二进制打印和写出的内容
 （`tasks-v1/checkpoint-next`、`tasks-v1/checkpoint-next-empty`，各自快照了 `HANDOFF.md`）。用真实二进制在临时主目录里跑过：
 `harness brief` 把写下的那一行显示为 `Next:`，`harness handoff --check` 通过，`harness done` 能关闭一个用 `--next` 写过记录的任务。
+
+**拿真实任务一用，发现了什么。** 随后把这个选项用在本仓一个目标里正好写着「## Next steps」的任务上——它把那一步写进了托管区块里的
+`**Goal** — …`，真正的小节还留着占位文字，原因是标题是按子串定位的，而区块会引用任务原文。简报照样报出了那一步，报的是同一个错误的
+地方，于是掩盖了「真正该写的地方什么都没写」。现在 `handoff::heading_at` 只认 `META_END` 以下、独占一行的那个标题，`next_step_text`
+和另外三个定位小节的写入方（`insert_before_log`、`insert_after_heading_block`、`replace_section_placeholder`）都走同一个函数，
+写入方和读取方不可能再对「哪个标题」各执一词。回归测试
+`handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` 盯住这一点，并且先在未修复的写入方上跑过，确实是红的。
 **这次门禁没有测到什么**：目标第 3 条的拒绝不在这棵树里——下面那个 82 个部分里红 14 个的数字，仍然是打开它要付的唯一一次测量，
 而且取自 2026-12-25，不是这棵树。
 

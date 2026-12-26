@@ -157,7 +157,17 @@ counts: two branches that each pass alone have not tested the tree that merges t
 `test_checkpoint_next_without_a_line_is_refused`), and two recorded cases hold what the binary prints and writes
 (`tasks-v1/checkpoint-next`, `tasks-v1/checkpoint-next-empty`, each snapshotting `HANDOFF.md`). With the real binary
 in a scratch home: `harness brief` reports the written line as `Next:`, `harness handoff --check` passes, and
-`harness done` closes a task whose note was written with `--next`. **What this gate did not exercise**: target 3's
+`harness done` closes a task whose note was written with `--next`.
+
+**What using it on a real task found.** The option was then used on a task of this repository whose own goal named
+"## Next steps" — and wrote the step into `**Goal** — …` inside the managed block, leaving the real section on its
+placeholder, because the heading was located by substring and the block quotes the task. The brief reported the step
+all the same, from the same wrong place, hiding that nothing had been written where it counts. `handoff::heading_at`
+now takes the heading only on its own line below `META_END`, and `next_step_text` and the three other section writers
+(`insert_before_log`, `insert_after_heading_block`, `replace_section_placeholder`) read it through the same function,
+so writer and reader cannot disagree about which heading they mean.
+`handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` holds it, and was run against the
+unfixed writer first, where it fails. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
 

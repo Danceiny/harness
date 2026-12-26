@@ -127,9 +127,10 @@
 的七个录制用例（所有 `pause` 和 `block` 用例）、`golden_hooks_v1` 的八个（Stop 钩子那句提示），以及 `lanes`、`att_01`、`att_02`、
 `org03`、`rsi012`。每一个都是同一件事：夹具在「## Next steps」下没有写行就暂停或阻塞任务——而所有夹具都这样，因为没有命令会写它。
 
-2026-12-26 在 Linux 上，带着 `--next`：在这次改动与 `c220a55` 合并后的那棵树上，`make verify` 全绿——**1729 个单元测试全过、
-88 个部分全过、0 个失败**，其中包括 `golden` 和 `docs` 两个部分。先在分支本身上也全绿过（`6d28817` 加这次改动，1728 个全过），
-但算数的是合并后的那棵树：两个各自通过的分支，并没有测过把它们合在一起的那棵树。八个单元测试盯住这个选项
+2026-12-26 在 Linux 上，带着 `--next`：在这次改动与 `b067fcf` 合并后的那棵树上，`make verify` 全绿——**1741 个单元测试全过、
+88 个部分全过、0 个失败**，其中包括 `golden` 和 `docs` 两个部分。算数的是合并后的那棵树：两个各自通过的分支，并没有测过把它们合在
+一起的那棵树；main 一路在动，这次改动也就对着 main 重新过了三次门禁（`6d28817`、`c220a55`、`b067fcf`），最后一次是在下面那个
+`heading_at` 修复之后——它影响的函数不止 `--next` 自己，还有另外四个。八个单元测试盯住这个选项
 （`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`、
 `next_goes_above_what_somebody_already_wrote_there`、`next_is_one_line_however_it_was_typed`、
 `next_brings_back_a_deleted_section`、`next_keeps_the_line_endings_of_a_file_saved_with_crlf`、
@@ -138,6 +139,13 @@
 `test_checkpoint_next_without_a_line_is_refused`），另有两个录制用例盯住二进制打印和写出的内容
 （`tasks-v1/checkpoint-next`、`tasks-v1/checkpoint-next-empty`，各自快照了 `HANDOFF.md`）。用真实二进制在临时主目录里跑过：
 `harness brief` 把写下的那一行显示为 `Next:`，`harness handoff --check` 通过，`harness done` 能关闭一个用 `--next` 写过记录的任务。
+
+**拿真实任务一用，发现了什么。** 随后把这个选项用在本仓一个目标里正好写着「## Next steps」的任务上——它把那一步写进了托管区块里的
+`**Goal** — …`，真正的小节还留着占位文字，原因是标题是按子串定位的，而区块会引用任务原文。简报照样报出了那一步，报的是同一个错误的
+地方，于是掩盖了「真正该写的地方什么都没写」。现在 `handoff::heading_at` 只认 `META_END` 以下、独占一行的那个标题，`next_step_text`
+和另外三个定位小节的写入方（`insert_before_log`、`insert_after_heading_block`、`replace_section_placeholder`）都走同一个函数，
+写入方和读取方不可能再对「哪个标题」各执一词。回归测试
+`handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` 盯住这一点，并且先在未修复的写入方上跑过，确实是红的。
 **这次门禁没有测到什么**：目标第 3 条的拒绝不在这棵树里——下面那个 82 个部分里红 14 个的数字，仍然是打开它要付的唯一一次测量，
 而且取自 2026-12-25，不是这棵树。
 

@@ -146,9 +146,10 @@ was the same thing: a fixture that pauses or blocks a task without a line under 
 fixture does, because no command writes one.
 
 On 2026-12-26, on Linux, with `--next` in: `make verify` was green on the tree that merges this change with
-`c220a55` — **1729 of 1729 unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. It was
-green on the branch alone first (1728 of 1728 on `6d28817` plus this change), but the merged tree is the one that
-counts: two branches that each pass alone have not tested the tree that merges them. Eight unit tests hold the option
+`b067fcf` — **1741 of 1741 unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. The
+merged tree is the one that counts: two branches that each pass alone have not tested the tree that merges them, and
+this change was re-gated against main three times as main moved (`6d28817`, `c220a55`, `b067fcf`), the last of them
+after the `heading_at` fix below, which reaches four functions beyond `--next` itself. Eight unit tests hold the option
 (`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`,
 `next_goes_above_what_somebody_already_wrote_there`, `next_is_one_line_however_it_was_typed`,
 `next_brings_back_a_deleted_section`, `next_keeps_the_line_endings_of_a_file_saved_with_crlf`,
@@ -157,7 +158,17 @@ counts: two branches that each pass alone have not tested the tree that merges t
 `test_checkpoint_next_without_a_line_is_refused`), and two recorded cases hold what the binary prints and writes
 (`tasks-v1/checkpoint-next`, `tasks-v1/checkpoint-next-empty`, each snapshotting `HANDOFF.md`). With the real binary
 in a scratch home: `harness brief` reports the written line as `Next:`, `harness handoff --check` passes, and
-`harness done` closes a task whose note was written with `--next`. **What this gate did not exercise**: target 3's
+`harness done` closes a task whose note was written with `--next`.
+
+**What using it on a real task found.** The option was then used on a task of this repository whose own goal named
+"## Next steps" — and wrote the step into `**Goal** — …` inside the managed block, leaving the real section on its
+placeholder, because the heading was located by substring and the block quotes the task. The brief reported the step
+all the same, from the same wrong place, hiding that nothing had been written where it counts. `handoff::heading_at`
+now takes the heading only on its own line below `META_END`, and `next_step_text` and the three other section writers
+(`insert_before_log`, `insert_after_heading_block`, `replace_section_placeholder`) read it through the same function,
+so writer and reader cannot disagree about which heading they mean.
+`handoff::tests::next_is_not_fooled_by_the_managed_block_naming_the_section` holds it, and was run against the
+unfixed writer first, where it fails. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
 

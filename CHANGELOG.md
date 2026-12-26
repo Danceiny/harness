@@ -14,7 +14,14 @@ All notable changes to this project are recorded here. The format follows
   What a person wrote in that section is kept, in its order; the template's own italic line goes, because it is the
   template's and not theirs. `--next ""` is refused rather than ignored — an empty line would satisfy the very check
   that exists to make somebody write one. The session brief already reads that first line as `Next:`, so what you
-  write is what the next session is told. **This is the prerequisite of A5's target 3, not the target**: putting a
+  write is what the next session is told. Which "## Next steps" a handoff means is now settled in one place
+  (`heading_at`): the heading on its own line **below the managed block**, never a mention of those words inside it.
+  Using the option on a real task whose own goal named that section found the difference the hard way — the step was
+  written into `**Goal** — …`, the real section kept its placeholder, and a reader with the same flaw reported the step
+  from the wrong place and so hid that nothing had been written. The reader and the three other writers that place a
+  section (`insert_before_log`, `insert_after_heading_block`, `replace_section_placeholder`) go through it too, so a
+  task that talks about its own handoff can no longer cut that handoff in half.
+  **This is the prerequisite of A5's target 3, not the target**: putting a
   task down with no next step is still allowed, because switching that refusal on means writing the line into every
   fixture of the golden corpus that pauses or blocks (→ [concepts](docs/concepts.md#handoff),
   [A5](docs/requirements/A5-task-handoff.md)).

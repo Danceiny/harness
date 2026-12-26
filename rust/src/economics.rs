@@ -251,14 +251,10 @@ fn yn(ok: bool) -> &'static str {
     }
 }
 
-/// Elapsed-work budget implied by the current time mode. Deep and open have no hard cap.
+/// Elapsed-work budget implied by the current time mode: the longest span the mode stands for. Deep and
+/// open have no hard cap.
 pub fn mode_wall_budget(mode: Mode) -> Option<TimeDelta> {
-    match mode {
-        Mode::Overdue | Mode::Blitz => Some(TimeDelta::hours(1)),
-        Mode::Sprint => Some(TimeDelta::hours(4)),
-        Mode::Standard => Some(TimeDelta::hours(24)),
-        Mode::Deep | Mode::Open => None,
-    }
+    clock::span(mode)
 }
 
 /// A short human nudge: bare continue / ellipsis, or a sub-40-width non-decision message.

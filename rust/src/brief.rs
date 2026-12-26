@@ -634,6 +634,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             capitalize(state.mode.as_str()),
             guidance[..guidance.len().min(3)].join(" ")
         ));
+        body.push(clock::limits_line(&clock::limits_in(Some(project), state.mode), state.remaining));
     } else {
         body.push(
             "No task in hand. A piece of work starts with \
@@ -1257,12 +1258,13 @@ pub fn prompt_line_for(
     let moment = util::now();
     let task = task.cloned();
     let mut parts = vec![format!("{} now {}", MARK, util::local_stamp(moment))];
-    let mut mode = clock::Mode::Open;
+    let (mut mode, mut remaining) = (clock::Mode::Open, None);
     if let Some(task) = task
         .as_ref()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
     {
-        mode = clock::status(Some(times_of(task)), Some(moment))?.mode;
+        let state = clock::status(Some(times_of(task)), Some(moment))?;
+        (mode, remaining) = (state.mode, state.remaining);
         parts.push(format!(
             "\"{}\" {} — {}",
             util::truncate(&task.title, 48),
@@ -1388,10 +1390,11 @@ pub fn prompt_line_for(
     if announce_mode && task.is_some() && mode != clock::Mode::Open {
         let guidance = clock::guidance(mode);
         lines.push(format!(
-            "{} {} mode: {}",
+            "{} {} mode: {} {}",
             MARK,
             capitalize(mode.as_str()),
-            guidance[..guidance.len().min(4)].join(" ")
+            guidance[..guidance.len().min(4)].join(" "),
+            clock::limits_line(&clock::limits_in(Some(project), mode), remaining)
         ));
     }
     Ok(lines.join("\n"))

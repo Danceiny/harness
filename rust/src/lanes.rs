@@ -819,7 +819,8 @@ fn turn(task_id: &str) -> Result<Option<String>> {
     let mode = clock::status(Some(route::times_of(&task)), None)?.mode;
     let most = config::load_engineer()?.lanes.most;
     let pressure = crate::commands::resource::pressure_level()?;
-    let (limit, by) = limit(mode, most, baseline(&front), said(&front).as_ref(), &pressure);
+    let own = clock::limits_in(Some(&Project::lenient(&front)), mode).lanes;
+    let (limit, by) = limit(mode, own, most, baseline(&front), said(&front).as_ref(), &pressure);
     let mut why = None;
     util::update_json(&file(), json!({}), util::DEFAULT_MODE, |book| {
         let mut lanes: Vec<Lane> = Vec::new();
@@ -883,9 +884,10 @@ pub fn set_limit(project: &Project, most: Option<usize>, by: &str) -> Result<()>
         }
         let here = paths::place(&project.root);
         let at_work = all()?.into_iter().filter(|lane| lane.phase != ENDED && paths::place(Path::new(&lane.front)) == here);
-        let mut stated = clock::lanes(clock::Mode::Open);
+        let lanes = |mode| clock::limits_in(Some(project), mode).lanes;
+        let mut stated = lanes(clock::Mode::Open);
         for task in at_work.filter_map(|lane| tasks::load(&lane.task).ok()).chain(tasks::focused_in(&project.root)) {
-            stated = stated.max(clock::lanes(clock::status(Some(route::times_of(&task)), None)?.mode));
+            stated = stated.max(lanes(clock::status(Some(route::times_of(&task)), None)?.mode));
         }
         let configured = config::load_engineer()?.lanes.most;
         if configured > 0 {
@@ -914,13 +916,14 @@ pub fn set_limit(project: &Project, most: Option<usize>, by: &str) -> Result<()>
 }
 
 /// How many lanes may work at once on this machine, and what says so. The project lowers what the time mode
-/// or the engineer's configuration gives; what was said while the work goes on replaces both, upwards only
+/// (`own` is its number in this project) or the engineer's configuration gives; what was said while the work goes on replaces both, upwards only
 /// in the human's words. The pressure on the machine counts in every case.
-fn limit(mode: clock::Mode, most: usize, project: usize, said: Option<&Said>, pressure: &str) -> (usize, String) {
+fn limit(mode: clock::Mode, own: usize, most: usize, project: usize, said: Option<&Said>, pressure: &str) -> (usize, String) {
     let (mut base, mut by) = if most > 0 {
         (most, "`[lanes] most` in the configuration".to_string())
     } else {
-        (clock::lanes(mode), format!("time mode {mode}"))
+        let told = if own == clock::limits(mode).lanes { String::new() } else { format!(", `[time.{mode}]` of the project") };
+        (own, format!("time mode {mode}{told}"))
     };
     if project > 0 && project < base {
         (base, by) = (project, "`[lanes] limit` of the project".to_string());
@@ -1067,7 +1070,7 @@ mod tests {
     #[test]
     fn the_number_at_work_goes_by_time_mode_configuration_and_pressure() {
         use clock::Mode;
-        let plain = |mode, most, pressure| limit(mode, most, 0, None, pressure);
+        let plain = |mode, most, pressure| limit(mode, clock::limits(mode).lanes, most, 0, None, pressure);
         assert_eq!(plain(Mode::Deep, 0, "ok"), (4, "time mode deep".to_string()));
         assert_eq!(plain(Mode::Open, 0, "ok").0, 2);
         assert_eq!(plain(Mode::Open, 6, "ok").0, 6, "the configuration wins");
@@ -1080,14 +1083,14 @@ mod tests {
     #[test]
     fn the_project_lowers_the_number_and_only_the_human_raises_it() {
         use clock::Mode;
-        let (count, why) = limit(Mode::Deep, 0, 2, None, "ok");
+        let (count, why) = limit(Mode::Deep, clock::limits(Mode::Deep).lanes, 0, 2, None, "ok");
         assert!(count == 2 && why.contains("[lanes] limit"), "{why}");
-        assert_eq!(limit(Mode::Open, 0, 9, None, "ok").0, 2, "the project does not lift the mode's own");
+        assert_eq!(limit(Mode::Open, clock::limits(Mode::Open).lanes, 0, 9, None, "ok").0, 2, "the project does not lift the mode's own");
         let said = |limit, by: &str| Said { limit, by: by.to_string(), at: String::new() };
-        assert_eq!(limit(Mode::Open, 0, 1, Some(&said(6, "M-4")), "ok").0, 6);
-        assert_eq!(limit(Mode::Deep, 0, 0, Some(&said(1, "M-5")), "ok").0, 1);
-        assert_eq!(limit(Mode::Deep, 0, 0, Some(&said(9, "")), "ok").0, 4);
-        assert_eq!(limit(Mode::Deep, 0, 0, Some(&said(2, "")), "ok").0, 2);
-        assert_eq!(limit(Mode::Open, 0, 0, Some(&said(6, "M-4")), "critical").0, 0);
+        assert_eq!(limit(Mode::Open, clock::limits(Mode::Open).lanes, 0, 1, Some(&said(6, "M-4")), "ok").0, 6);
+        assert_eq!(limit(Mode::Deep, clock::limits(Mode::Deep).lanes, 0, 0, Some(&said(1, "M-5")), "ok").0, 1);
+        assert_eq!(limit(Mode::Deep, clock::limits(Mode::Deep).lanes, 0, 0, Some(&said(9, "")), "ok").0, 4);
+        assert_eq!(limit(Mode::Deep, clock::limits(Mode::Deep).lanes, 0, 0, Some(&said(2, "")), "ok").0, 2);
+        assert_eq!(limit(Mode::Open, clock::limits(Mode::Open).lanes, 0, 0, Some(&said(6, "M-4")), "critical").0, 0);
     }
 }

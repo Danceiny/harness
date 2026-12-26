@@ -117,6 +117,7 @@ mod takeover;
 mod timeline;
 mod upkeep;
 mod usage;
+mod waits;
 pub mod util;
 pub mod verif_cache;
 pub mod worker;

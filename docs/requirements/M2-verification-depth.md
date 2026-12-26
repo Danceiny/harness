@@ -12,7 +12,8 @@
 **How deep a change is checked follows its risk, once the project declares levels.** A project that declares none is
 checked as before. This page defines the **risk class**
 that [M1](M1-priority.md), [M8](M8-test-ladder.md) and [A9](A9-time-sense.md) refer to. The levels are a baseline that the
-human can move for one task while it runs. The cap in minutes has no code yet.
+human can move for one task while it runs. Time left limits only the
+checks a project marks as further.
 
 ## Requirement and scope
 
@@ -38,7 +39,8 @@ Out of scope: which test level proves what ([M8](M8-test-ladder.md)), and the wa
   shows the share of working time spent on checks.
 - **One task off the baseline.** `harness task depth light|full|deep|auto` follows what the human says about this task. An agent may
   ask for more on its own; less needs the human's message, and a high path keeps its checks.
-- **Advice only.** The priority playbook has a table of risk against the time left. No code reads the time.
+- **Time left.** The project marks a check beyond the least with `further = true`. The mode caps the time of those checks, and
+  what is left out is listed as `NOT RUN` ([A9](A9-time-sense.md)).
 
 ### Target
 
@@ -97,8 +99,7 @@ that went to checks, overlaps counted once.
 
 ### What is left
 
-1. The cap in minutes, with the least checks protected (#195). Done when the last two cases pass with a fixed clock.
-2. Join equal checks already in flight and learn their cost (#105). Done when two checkouts of one tree run a check once.
+1. Join equal checks already in flight and learn their cost (#105). Done when two checkouts of one tree run a check once.
 
 ## Evaluation
 
@@ -130,7 +131,8 @@ On 2026-12-24, at `0491cb0` on Linux: `the_gate_runs_only_the_parts_whose_files_
 Reuse was also seen with the built binary, as described above. An earlier result gives the price of the full gate: on
 2026-12-21 this repository's `make verify` took a median of 9.92 minutes over six serial runs on one 14-core machine
 ([RSI-006](../../experiments/rsi-006/measurement.md)). With #185 the tests of `risk.rs` passed. They replay
-the first five cases, and the depth the human asks for.
+the first five cases, and the depth the human asks for. The last two pass with a pinned clock since #195
+([time_limits.rs](../../rust/tests/time_limits.rs)).
 
 ### What this cannot show
 

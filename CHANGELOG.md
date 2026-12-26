@@ -245,6 +245,12 @@ All notable changes to this project are recorded here. The format follows
   on the flagship. The time of `harness drive` passes now counts in its total. Nothing is routed automatically
   (→ [token efficiency](docs/requirements/A3-token-efficiency.md)).
 
+- **The time mode sets limits, not advice (#195).** One table holds background lanes, the wait for a human and the time for
+  further checks; `[time.<mode>]` changes it for a project. A wait that runs out is told once, and `harness auth wait` returns to an
+  agent then: undoable route or blocked task, never a yes. A `[[dod.item]]` with `further = true` may be left out for time and is
+  listed as `NOT RUN`; everything else runs, even overdue. The human hears when the checks owed need more time than is left
+  (→ [the clock](docs/concepts.md#the-clock)).
+
 ## [0.2.10] - 2026-12-25
 
 - **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists

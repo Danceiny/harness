@@ -256,6 +256,12 @@ level = "integration"        # and a passing `[[dod.item]]` at this test level o
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
 
+# What a time mode allows here; a number left out keeps the built-in one. More lanes or less time for checks asks the human.
+[time.sprint]                # overdue, blitz, sprint, standard, deep, open
+lanes = 2                    # background lanes at once
+wait = "10m"                 # for the human's answer, before taking a route that can be undone
+checks = "30m"               # for the checks marked `further`; never more than 30% of the time left
+
 # What a yes to a credential is good for, before the human says otherwise. The default is what stands here.
 [secrets]
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
@@ -284,6 +290,7 @@ text = "Backend API tests pass"
 run = "make test-api"
 level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+further = false                   # true: may be left out, and is said to be, when the time for further checks is spent
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
 [[dod.item]]
@@ -615,10 +622,11 @@ as `HARNESS_EVENT_<FIELD>` environment variables:
 | `blocked` | A task cannot move without you, with exactly what is needed |
 | `stalled` | An agent stopped making progress on a task |
 | `grant` | A standing grant was created |
+| `late` | The checks a task owes usually take longer than the time left: cut the scope or move the deadline |
 | `parked` | The agent paused, cancelled or set aside a task on its reading of one of your messages — quoted, with the command that takes the task up again |
-| `done` | A task was closed: the outcome, the commit it was verified at, the evidence, anything waived |
+| `done` | A task was closed: the outcome, the commit it was verified at, the evidence, anything waived or not run |
 
-`urgent` is true for what waits on you: approvals, stalls, and a block on a task that is short of time. In the
+`urgent` is true for what waits on you: approvals, stalls, too little time to verify, and a block on a task that is short of time. In the
 environment it is the word `true` or `false`.
 
 One line is enough for most channels:

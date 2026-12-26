@@ -1334,10 +1334,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth wait",
             "Block until a request is answered.",
             false,
-            vec![ArgSpec {
-                default: Some("15m"),
-                ..opt("timeout", "")
-            }],
+            vec![opt("timeout", "how long; left out, what the time mode still allows. An agent waits no longer than that").with_value_name("DURATION")],
             vec![text("id", "")],
         );
         entry(

@@ -351,7 +351,7 @@
           "step": 3,
           "exit": 1,
           "out": "",
-          "err": "harness: Pausing a task is the human's call. If they said so, name their message: add `--from <message id>` (`harness inbox list --all`). Stuck on something only they can give? `harness task block --reason \"...\" --need \"...\"`. Finished? `harness done`. Other work meanwhile needs no switch: do it and close it with `harness done --task <id>`.\n"
+          "err": "harness: Pausing a task is the human's call. If they said so, name their message: add `--from <message id>` (`harness inbox list --all`). Stuck on something only they can give? `harness task block --reason \"...\" --need \"...\" --ask <id>` (send the ask first). Finished? `harness done`. Other work meanwhile needs no switch: do it and close it with `harness done --task <id>`.\n"
         }
       ],
       "after": {}

@@ -2,6 +2,7 @@
 //!
 //! P1-2 (#103): heavy foreground commands are scheduled by machine pressure (with hysteresis),
 //! an interactive reserve, a priority queue that ages waiting jobs, and a per-parent slot budget.
+mod cold;
 mod stock;
 
 use super::{say, task_arg};
@@ -1597,6 +1598,10 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
             return Err(HarnessError::new(
                 "refusing tracked outputs or unknown git state",
             ));
+        }
+        if args.flag("cold-deps") {
+            entries.push(cold::inspect(&root, &target, args.flag("apply"))?);
+            continue;
         }
         for profile in ["debug", "release"] {
             let base = target.join(profile);

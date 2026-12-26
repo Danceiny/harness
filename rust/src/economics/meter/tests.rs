@@ -455,6 +455,63 @@ fn a_subagents_calls_are_charged_to_the_parents_round_once_and_marked() {
     assert_eq!(settle_call(&codex, &reviewer, None).unwrap().duplicates, 1);
 }
 
+/// The fixture as Claude Code writes it now: the session's own messages in one file, the subagent's in another.
+fn split(home: &Home) -> (PathBuf, PathBuf, String) {
+    let (side, main): (Vec<&str>, Vec<&str>) =
+        SUBAGENT.lines().partition(|line| line.contains("\"isSidechain\":true") || line.contains("\"isSidechain\": true"));
+    let main = transcript(home, "sess.jsonl", &(main.join("\n") + "\n"));
+    let folder = main.with_extension("").join("subagents");
+    fs::create_dir_all(&folder).unwrap();
+    (main, folder.join("agent-a1.jsonl"), side.join("\n") + "\n")
+}
+
+#[test]
+fn a_subagent_with_a_file_of_its_own_is_charged_too() {
+    let home = Home::new("econ-meter-subagent-file-");
+    round(&home, "r1", 1_000_000, 10.0);
+    let bound = binding("r1", "S1");
+    let (main, agent, side) = split(&home);
+    assert_eq!(settle_transcript(&bound, &main, false, None).unwrap().settled, 2);
+    // It runs in the background and writes after the turn: the next pass reads what is whole.
+    let first = side.find("msg_sub2").map(|at| side[..at].rfind('\n').unwrap() + 1).unwrap();
+    fs::write(&agent, &side[..first + 20]).unwrap();
+    assert_eq!(settle_transcript(&bound, &main, false, None).unwrap().settled, 1);
+    // Its file may repeat a message of the parent; that one is charged already.
+    let repeated = fs::read_to_string(&main).unwrap();
+    fs::write(&agent, format!("{side}{repeated}")).unwrap();
+    let pass = settle_transcript(&bound, &main, true, None).unwrap();
+    assert_eq!((pass.settled, pass.duplicates), (1, 2));
+    assert_eq!(settlements("r1"), 4);
+    // Both files read afresh: nothing twice, and each call is still its own agent's.
+    fs::remove_file(ledger::round_dir("r1").unwrap().join("sources.json")).unwrap();
+    assert_eq!(settle_transcript(&bound, &main, true, None).unwrap().settled, 0);
+    let by_agent = |id: &str| {
+        let settled = calls("r1");
+        let call = settled.iter().find(|call| call.call_id == id).unwrap();
+        call.findings.iter().any(|text| text.contains("subagent task"))
+    };
+    assert!(by_agent("claude:msg_sub1") && by_agent("claude:msg_sub2"));
+    assert!(!by_agent("claude:msg_main") && !by_agent("claude:msg_after"));
+}
+
+#[test]
+fn what_a_subagent_spent_refuses_the_next_turn() {
+    let home = Home::new("econ-meter-subagent-cap-");
+    let bound = binding("r1", "S1");
+    let (main, agent, side) = split(&home);
+    let spent = |text: &str| -> i64 {
+        let calls = read_claude_lines(text, None);
+        calls.iter().map(|call| call.usage.as_ref().unwrap().total()).sum()
+    };
+    let own = spent(&fs::read_to_string(&main).unwrap());
+    // Room for the session's own calls and one more turn, not for the subagent's as well. The pool has half of it.
+    round(&home, "r1", 2 * (own + bound.turn_tokens + spent(&side) - 1), 10.0);
+    assert_eq!(before_turn(&bound, &main, None).unwrap(), None);
+    fs::write(&agent, side).unwrap();
+    let refused = before_turn(&bound, &main, None).unwrap().expect("refused");
+    assert!(refused.contains("refuses this turn"), "{refused}");
+}
+
 #[test]
 fn the_post_model_hook_meters_a_bound_codex_session_and_an_unbound_one_is_a_no_op() {
     let mut home = Home::new("econ-meter-codex-hook-");

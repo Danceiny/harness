@@ -346,3 +346,13 @@ HARNESS_RESOURCE_AUTOCLEAN=ts harness resource run -- tsc --build
 
 构建调试二进制后，在仓库根目录执行 tests/go-ts-stock.sh。需要 Go、Node 和 tsc（或通过 TSC
 传入绝对路径）。脚本仅调旧隔离样本的时间戳，验证离线重建并比较应用输出。
+
+### 闲置的 Cargo 注册表依赖
+
+在目标工作区之外启动命令，将工作目录设为该工作区。先用
+`harness resource reclaim --path target --cold-deps` 预览，再加 `--apply` 重新检查并清理。
+此模式要求 Git 忽略 debug/deps，且目录和其中所有文件至少 24 小时没有修改。只处理文件头和
+rustc 依赖记录都匹配的单链接注册表 rlib、rmeta。保留可执行程序、项目库和 release 产物。
+下次构建可能重新编译依赖。通过 lsof 检查当前用户的打开文件和工作目录（包括终端），
+再尝试非阻塞获取三个已有的 Cargo 锁。无法确认时跳过。无法检测没有打开文件的休眠
+agent，也无法协调绕过 Cargo 的程序。仅用于闲置工作区。字节数指逻辑大小，实际释放空间可能不同。

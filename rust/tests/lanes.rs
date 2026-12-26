@@ -114,7 +114,12 @@ impl World {
     }
 
     fn until(&self, what: impl Fn(&str) -> bool) -> String {
-        let end = Instant::now() + Duration::from_secs(60);
+        // A liveness guard, not an assertion about the product: under `scripts/rust-test.sh` ten parts
+        // run at once on ten cores and a loaded machine stretches a lane pass several-fold. Measured on
+        // 2026-12-26: a run where the order was right (go-1 done, go-3 running, go-2 queued) hit the old
+        // 60 s deadline while go-3 was finishing its pass, 26 s and 58 s after `go` was written; the same
+        // test takes 14-18 s alone.
+        let end = Instant::now() + Duration::from_secs(180);
         loop {
             let now = self.list();
             if what(&now) {

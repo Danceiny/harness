@@ -47,7 +47,7 @@ const PAIRS: usize = 3;
 
 /// What was proposed to the engineer and what they chose instead, by fork.
 fn changed(all: &[Task], days: i64) -> Vec<String> {
-    use crate::judge::{calls, FORKS};
+    use crate::judge::{answers, calls, FORKS};
     let changes = calls::changes(all, since(days));
     let mut lines = Vec::new();
     for (fork, about) in FORKS {
@@ -66,6 +66,17 @@ fn changed(all: &[Task], days: i64) -> Vec<String> {
     }
     if !lines.is_empty() {
         lines.insert(0, "\n## Where you changed what was proposed".to_string());
+    }
+    let every: Vec<&Task> = all.iter().collect();
+    let mut said = answers::of(&every);
+    said.retain(|one| util::parse_iso(&one.at).is_ok_and(|at| at >= since(days)));
+    said.sort_by(|a, b| b.at.cmp(&a.at));
+    if !said.is_empty() {
+        lines.push(format!("\n## Recommended while it waited for you, and answered, {} time(s)", said.len()));
+        lines.extend(said.iter().take(2 * PAIRS).map(|one| format!("- {} [{}]", one.line(), one.task)));
+        if said.len() >= RULE {
+            lines.push("- Is there one rule in these? `harness lesson add \"<rule>\"` puts it in front of the next session.".to_string());
+        }
     }
     lines
 }

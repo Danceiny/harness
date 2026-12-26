@@ -27,7 +27,7 @@ Stopping is refused while the task has open items. Fix the first open item and g
 out exist — the task is done, or only the human can move it (surface facts early with a recommendation):
 
 ```
-harness task block --reason "<fact>" --need "<what only the human can do>" --recommend "<option and why>"
+harness task block --reason "<fact>" --need "<what only the human can do>" --ask <id> --recommend "<option and why>"
 ```
 
 Pause, cancel or switch only on the human's word. Cite it

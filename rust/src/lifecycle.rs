@@ -229,6 +229,7 @@ pub fn retro(task: &Task) -> Result<String> {
     }
     let changes = crate::judge::calls::changes(std::slice::from_ref(task), Moment::MIN_UTC);
     page.section("What the human changed", changes.iter().map(|one| format!("{}: proposed {}; chosen {}, because {}", one.chosen.fork, one.proposed.what, one.chosen.what, one.chosen.why)).collect());
+    page.section("What was recommended, and the answer", crate::judge::answers::of(&[task]).iter().map(crate::judge::answers::Answered::line).collect());
     page.section("What was bet on it", crate::bets::of_task(&task.id).iter().map(crate::bets::Bet::outcome).collect());
     page.section("After release", looks);
     page.section("Repairs since", broke);

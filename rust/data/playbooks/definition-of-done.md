@@ -20,8 +20,8 @@ Done means every acceptance item is proven on the final SHA and no unknown is le
    - What did I execute, on which SHA, with what exit code? Cite evidence ids.
    - What would prove me wrong, and did I run it? (negative probe, failure path, real environment)
    - What remains, and is each item declared as waived, blocked or follow-up?
-8. **Close only with** `harness done --summary "<one-line conclusion>"`. It runs every DoD item; if one fails, fix the first failure and re-run. Never reword the summary around a failure. Produces: a closed task, or the list of failing items.
-9. **Block with facts and a recommendation when stuck**: `harness task block --reason "<observed fact>" --need "<what only the human can provide>" --recommend "<option and why>"`, then move to the next task. Produces: a blocked task the human can unblock in one action.
+8. **Close only with** `harness done --summary "<one-line conclusion>"`. It runs every DoD item; if one fails, fix the first and re-run. Never reword the summary around a failure. Produces: a closed task, or the list of failing items.
+9. **Block with facts and a recommendation when stuck**: `harness task block --reason "<observed fact>" --need "<what only the human can provide>" --ask <id> --recommend "<option and why>"` (ask first), then move on. Produces: a blocked task the human can unblock in one action.
 
 ## Review the finished output
 

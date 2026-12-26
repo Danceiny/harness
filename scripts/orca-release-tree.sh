@@ -16,11 +16,13 @@ trap 'exit 1' HUP INT TERM
 export GIT_INDEX_FILE="$tmp/index"
 index_git() { git -c core.splitIndex=false -c core.sparseCheckout=false -c index.sparse=false "$@"; }
 index_git read-tree "$commit"
-git ls-tree -rz --name-only "$commit" -- experiments/ > "$tmp/omit"
+# The Android app is built from main and brings Gradle's wrapper jar, which Orca refuses.
+git ls-tree -rz --name-only "$commit" -- experiments/ apps/android/ > "$tmp/omit"
 index_git update-index --force-remove -z --stdin < "$tmp/omit"
 tree=$(index_git write-tree)
-git diff-tree --quiet -r "$commit" "$tree" -- . ':(exclude,top)experiments/**' ||
-    die 'release differs from source outside experiments/'
+git diff-tree --quiet -r "$commit" "$tree" -- . ':(exclude,top)experiments/**' \
+    ':(exclude,top)apps/android/**' ||
+    die 'release differs from source outside experiments/ and apps/android/'
 
 # Orca counts directories as entries and each path's uncompressed blob size.
 # Git quotes unusual names, so an embedded newline cannot forge another entry.
@@ -30,7 +32,7 @@ awk '
         print "unsupported Git entry (symlink or submodule): " $0
         bad=1
     }
-    $5 == "experiments" { print "experiments was not excluded"; bad=1 }
+    $5 == "experiments" || $5 == "apps/android" { print $5 " was not excluded"; bad=1 }
     $2 == "blob" { file[$5]=1; bytes+=$4 }
     END {
         if (NR > 2000) { print "Orca 2000-entry limit exceeded: " NR; bad=1 }
@@ -47,4 +49,14 @@ awk '
         exit bad
     }
 ' "$tmp/entries" >&2
+
+# Orca's catalog drops a plugin whose release holds a binary file, and keeps saying so only in its
+# own status.json. PNG and JPEG pictures are the only ones it has been seen to accept.
+empty=$(git hash-object -t tree /dev/null)
+git diff-tree -r --numstat --no-renames --no-textconv "$empty" "$tree" > "$tmp/numstat"
+awk -F '\t' '
+    $1 == "-" && tolower($3) !~ /\.(png|jpg|jpeg)"?$/ { print "Orca refuses binary files: " $3; bad=1 }
+    END { exit bad }
+' "$tmp/numstat" >&2
+
 printf '%s\n' "$tree"

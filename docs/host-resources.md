@@ -548,3 +548,16 @@ off for caches used by independent writers. Stop such writers before manual appl
 Run tests/go-ts-stock.sh from the repository root after building the debug binary.
 It needs Go, Node and tsc (or an absolute TSC path). It ages only disposable fixtures,
 then proves offline reconstruction and compares application outputs.
+
+### Idle Cargo registry dependencies
+
+From outside an idle checkout, run the executable with that checkout as its working directory.
+Preview with `harness resource reclaim --path target --cold-deps`, then add `--apply` to rescan
+and remove eligible files. This separate mode requires an ignored debug/deps directory and all
+its files to be at least 24 hours old. It matches only single-link registry rlib and rmeta files
+against rustc dep-info and file headers. Binaries, project libraries and release outputs stay.
+The next build can recompile dependencies. The current user's open files and working directories
+are checked with lsof (including shells), then three existing Cargo locks must be acquired
+without waiting. Missing evidence skips the checkout. These checks do not detect a dormant
+agent with no open handles or coordinate tools bypassing Cargo. Use only on idle checkouts.
+Reported bytes are logical file sizes, not physical space saved.

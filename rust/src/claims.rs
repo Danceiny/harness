@@ -292,26 +292,42 @@ fn shows(run: &Evidence, words: &str) -> bool {
 pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
     let mut passed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
+    // The cited runs that are not counted, each with why, kept whole: only `passed` is read for the
+    // quote, so a run set aside here is what answers a quote found nowhere else.
+    let mut set_aside: Vec<(Evidence, String)> = Vec::new();
     for id in found(&rules().evidence, text) {
         let Some((_, meta)) = find(task, &id) else {
             crate::bail!("{id}: no run recorded for this task's repositories produced it");
         };
-        if meta.timed_out || meta.exit_code != 0 {
-            weak.push(format!("{id} did not pass"));
+        let why = if meta.timed_out || meta.exit_code != 0 {
+            "did not pass".to_string()
         } else if crate::seal::omitted(&meta) {
-            weak.push(format!("{id} arrived without its raw output (omitted, not verified)"));
+            "arrived without its raw output (omitted, not verified)".to_string()
         } else if util::parse_iso(&meta.started)? < util::parse_iso(&task.created)? {
-            weak.push(format!("{id} ran before this task existed"));
+            "ran before this task existed".to_string()
         } else if proves_nothing(&meta.command) {
-            weak.push(format!("{id} is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60)));
+            format!("is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60))
         } else {
             passed.push(meta);
-        }
+            continue;
+        };
+        weak.push(format!("{id} {why}"));
+        set_aside.push((meta, why));
     }
     let quote = squeezed(quote);
     let holds = |message: &Message| !quote.is_empty() && squeezed(&message.text).contains(&quote);
     let mut said = human_messages(text, task, project)?;
     if !quote.is_empty() && !said.iter().any(holds) && !passed.iter().any(|run| shows(run, &quote)) {
+        // The words can be in a run that was set aside. Say that, not that they are nowhere: the run
+        // is why nothing read them, and the quote is not what is wrong.
+        if let Some((run, why)) = set_aside.iter().find(|(run, _)| shows(run, &quote)) {
+            crate::bail!(
+                "{} {why}, so what it printed is not read as evidence: \u{201c}{quote}\u{201d} is in it. Only a run \
+                 that passed, or the human's own message, can carry the words. Cite a run that passed \
+                 (`harness prove -- <command>`), or the human's message that confirms it (M-\u{2026})",
+                run.id
+            );
+        }
         crate::bail!("\u{201c}{quote}\u{201d} is in none of what is cited: quote the words as they stand in the message, the command or its output");
     }
     let last_change = requirements::changes(task).pop();
@@ -614,6 +630,16 @@ fn changed(id: &str, why: &str) -> String {
     format!("cites {id}, and its record is not what was written when it ran ({why}): run the check again")
 }
 
+/// Why a cited run's record no longer counts, whether or not its `meta.json` still reads.
+fn changed_record(task: &Task, id: &str) -> Option<String> {
+    if let Some((_, meta)) = find(task, id) {
+        return crate::seal::altered(&meta);
+    }
+    projects(task)
+        .into_iter()
+        .find_map(|project| evidence::altered_here(&project, id))
+}
+
 /// Why a cited run cannot support a claim here: its record changed, or it arrived without its raw
 /// output (a bundle exported without logs). `None` when it stands as it was written.
 fn not_standing(id: &str, meta: &Evidence) -> Option<String> {
@@ -633,7 +659,10 @@ fn not_standing(id: &str, meta: &Evidence) -> Option<String> {
 pub fn altered(text: &str, task: &Task) -> Vec<String> {
     found(&rules().evidence, text)
         .iter()
-        .filter_map(|id| not_standing(id, &find(task, id)?.1))
+        .filter_map(|id| match find(task, id) {
+            Some((_, meta)) => not_standing(id, &meta),
+            None => changed_record(task, id).map(|why| changed(id, &why)),
+        })
         .collect()
 }
 
@@ -644,13 +673,16 @@ pub fn observed(text: &str, task: &Task) -> Option<Result<bool, String>> {
     let mut seen = false;
     for id in &ids {
         let Some((_, meta)) = find(task, id) else {
+            if let Some(why) = changed_record(task, id) {
+                return Some(Err(changed(id, &why)));
+            }
             return Some(Err(format!("no run {id} is recorded for this task's repositories")));
         };
         if meta.timed_out || meta.exit_code != 0 {
             return Some(Err(format!("{id} did not pass")));
         }
-        if let Some(why) = crate::seal::altered(&meta) {
-            return Some(Err(changed(id, &why)));
+        if let Some(why) = not_standing(id, &meta) {
+            return Some(Err(why));
         }
         let since = util::parse_iso(&meta.started).ok() >= util::parse_iso(&task.created).ok();
         seen |= since && !proves_nothing(&meta.command);
@@ -707,6 +739,10 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
             continue;
         }
         for id in &claim.evidence {
+            if let Some(why) = changed_record(task, id) {
+                out.push(changed(id, &why));
+                continue;
+            }
             let Some((project, meta)) = find(task, id) else {
                 out.push(format!(
                     "cites {id}: no run recorded for this task's repositories produced it"
@@ -722,12 +758,8 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
                     "cites {id}, and that run failed (exit code {}): a failing run supports nothing — fix it and run it again",
                     meta.exit_code
                 ));
-            } else if let Some(why) = crate::seal::altered(&meta) {
-                out.push(changed(id, &why));
-            } else if crate::seal::omitted(&meta) {
-                out.push(format!(
-                    "cites {id}, and its raw output is not carried (omitted, not verified): run the check again here"
-                ));
+            } else if let Some(why) = not_standing(id, &meta) {
+                out.push(why);
             } else if let Some(why) = stale(&meta, &project) {
                 out.push(format!(
                     "cites {id}, but {why}: run it again on the tree as it stands"
@@ -762,9 +794,13 @@ pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
             let meta = match evidence::load(project, id) {
                 Ok(meta) => meta,
                 Err(_) => {
-                    out.push(format!(
-                        "cites {id}: no run recorded for this project produced it"
-                    ));
+                    if let Some(why) = evidence::altered_here(project, id) {
+                        out.push(changed(id, &why));
+                    } else {
+                        out.push(format!(
+                            "cites {id}: no run recorded for this project produced it"
+                        ));
+                    }
                     continue;
                 }
             };
@@ -1065,6 +1101,35 @@ mod tests {
         assert!(rests(&format!("agreed, {word}")).unwrap().contains("60 a minute"));
         let summary = said("manual", "they are fine with it");
         assert!(rests(&format!("agreed, {summary}")).is_err(), "an agent wrote that one");
+    }
+
+    /// A quote the words of which sit in a run that was set aside is refused for the run, not for the
+    /// words: the condition that fires and the condition the message describes are the same one.
+    #[test]
+    fn a_quote_in_a_run_that_was_set_aside_is_refused_for_that_run() {
+        let world = world("attestation-set-aside-");
+        let rests = |text: &str, quote: &str| {
+            attestation(text, quote, "the limit holds", &world.task, &world.project)
+                .map_err(|error| error.message)
+        };
+
+        // A run recorded red on purpose, the words of its own output quoted as they stand.
+        let red = prove(&world, "sh -c 'echo partial_discount_is_red; exit 1'");
+        assert!(shows(&red, "partial_discount_is_red"), "the words are in the run that was cited");
+        let refused = rests(&format!("ran it, {}", red.id), "partial_discount_is_red").unwrap_err();
+        assert!(refused.contains(&red.id), "{refused}");
+        assert!(refused.contains("did not pass"), "{refused}");
+        assert!(!refused.contains("none of what is cited"), "{refused}");
+
+        // The same for a run whose exit code says nothing: the reason given is that reason.
+        let idle = prove(&world, "echo marker_from_an_idle_run");
+        let other = rests(&format!("ran it, {}", idle.id), "marker_from_an_idle_run").unwrap_err();
+        assert!(other.contains("passes whatever the work is"), "{other}");
+        assert!(!other.contains("none of what is cited"), "{other}");
+
+        // Words that are in nothing cited are still answered for the words.
+        let nowhere = rests(&format!("ran it, {}", red.id), "marker_that_was_never_printed").unwrap_err();
+        assert!(nowhere.contains("none of what is cited"), "{nowhere}");
     }
 
     #[test]

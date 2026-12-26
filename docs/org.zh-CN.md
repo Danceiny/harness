@@ -175,7 +175,7 @@ dsh 是运行时：skills 根、`AGENTS.md`、插件闸门、无头运行。集�
 | 组织操作目录 | 样例联邦了三个 hotel-be make 目标；每个 `harness x` 都等待批准且未部署。hotel-be 自己的 `project.toml` 仍未联邦 | 让联邦留在 site 契约上 | 三个真实操作通过 `harness x` 运行并留下证据 |
 | 多席位前台 | 收件箱和一个手头任务 | 无需第二个完成权威的并行通道派发 | 两个席位、两个工作树、一次负责人对话 |
 | 角色 pack | `role` 是身份文本 | 第二个知识角色的 craft + site 检查 | 一个非工程 site 用检查关闭工作 |
-| 运行时覆盖 | Claude enforced；dsh 在 2026-12-20 探测后仍为 `contract`（无头能启动；hook 桥未启动；模型回合撞配额） | 证明 dsh hook 桥或一个薄插件；保持级别如实 | 真实 dsh 会话触发授权和停止闸门 |
+| 运行时覆盖 | Claude enforced；dsh 仍为 `contract`：2026-12-26 在 dsh `0.3.0-rc.5` 上，用脚本模型和手工挂载的 hook 触发了两道闸门 | 让 `harness integrate` 接好 hook 桥；保持级别如实 | 用真实模型的 dsh 会话触发授权和停止闸门 |
 
 这些缺口都不是加入常驻服务、数据库或组织 UI 的理由。配套工具留在命令行之上。
 

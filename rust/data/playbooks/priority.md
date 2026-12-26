@@ -34,7 +34,7 @@ Work the most important open item first. Rank harm that is already happening abo
 
 7. **Widen before you dig.** Before more than 30 minutes, or a quarter of time left, on one branch: still the top item on `harness board`? Does it serve the human's request? Does acceptance depend on it? Any no: park it. `harness checkpoint -m "continue|park <branch>: <reason>"`.
 
-8. **Re-rank on triggers**: a new human message (triage first), a `harness clock` mode change, an incident, a finding that shrinks or grows a sub-problem, a task closed, unblocked, or blocked (`harness task block --reason "<fact>" --need "<what only the human can give>"`, then take the next). Update focus and checkpoint. When the order changes, say it in one line and keep working.
+8. **Re-rank on triggers**: a new human message (triage first), a `harness clock` mode change, an incident, a finding that shrinks or grows a sub-problem, a task closed, unblocked, or blocked (`harness task block --reason "<fact>" --need "<what only the human can give>" --ask <id>` (send the ask first), then take the next). Update focus and checkpoint. When the order changes, say it in one line and keep working.
 
 ## Checks
 - Did I read `harness board` and `harness inbox list` before choosing?

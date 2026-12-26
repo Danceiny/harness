@@ -447,9 +447,77 @@ fn main_worktree_of(root: &Path) -> PathBuf {
     root.to_path_buf()
 }
 
+/// Every file under `dir`, as paths relative to it.
+fn files_under(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in fs::read_dir(&current).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(rel) = path.strip_prefix(dir) {
+                files.push(rel.to_path_buf());
+            }
+        }
+    }
+    files
+}
+
+/// Give every file of `tree` whose bytes equal the same file of `reference` that file's
+/// modification time, and leave every other file at the time the caller just touched it to.
+///
+/// This is what lets the second arm reuse the first arm's build when the candidate changed
+/// nothing the compiler reads. The decision stays cargo's: cargo rebuilds when an input it
+/// recorded is newer than the output it produced, so a file this function leaves alone — one
+/// whose bytes differ, one only this tree has, one it never looked at — is newer than the first
+/// arm's binary and can only make cargo rebuild. Reuse therefore never rests on knowing which
+/// files cargo reads, which is not a list that can be kept correct by hand: `rust/src` reaches
+/// `../../CHANGELOG.md`, `../../install.sh` and `../../data/` through `include_str!`, and the
+/// next such line is added without this file.
+///
+/// The order matters and is the whole of the correctness argument: the caller touches the tree
+/// first, so every file starts out newer than the first arm's output, and this function moves
+/// back only the files it has read and found equal. Aligning without touching first is not a
+/// weaker version of this, it is wrong: `export_tree` stamps both trees before either is built,
+/// so an untouched tree is wholly older than the other arm's binary and cargo reuses it for a
+/// candidate that really did change the source. Two tests in `tests/rsi_reverify.rs` fail that
+/// way, both arms reporting one binary sha256.
+///
+/// Returns how many files were aligned.
+fn align_times_with(tree: &Path, reference: &Path) -> usize {
+    let mut aligned = 0;
+    for rel in files_under(tree) {
+        let ours = tree.join(&rel);
+        let theirs = reference.join(&rel);
+        let (Ok(mine), Ok(other)) = (fs::read(&ours), fs::read(&theirs)) else {
+            continue;
+        };
+        if mine != other {
+            continue;
+        }
+        let Ok(when) = fs::metadata(&theirs).and_then(|meta| meta.modified()) else {
+            continue;
+        };
+        if let Ok(handle) = fs::File::options().write(true).open(&ours) {
+            if handle.set_times(fs::FileTimes::new().set_modified(when)).is_ok() {
+                aligned += 1;
+            }
+        }
+    }
+    aligned
+}
+
 /// Build `harness` from `tree/rust` into a per-arm binary at `out_binary`. Returns
 /// `(sha256 of binary, seconds)`.
-fn build_arm(tree: &Path, target_dir: &Path, out_binary: &Path) -> Result<(String, f64)> {
+///
+/// `reference` is the arm already built into this same target directory, if any.
+fn build_arm(
+    tree: &Path,
+    target_dir: &Path,
+    out_binary: &Path,
+    reference: Option<&Path>,
+) -> Result<(String, f64)> {
     let started = Instant::now();
     let rust_dir = tree.join("rust");
     if !rust_dir.join("Cargo.toml").is_file() {
@@ -463,6 +531,11 @@ fn build_arm(tree: &Path, target_dir: &Path, out_binary: &Path) -> Result<(Strin
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
+    // Then, for the arm built second, move back only the files whose bytes match the arm already
+    // built, so that cargo rebuilds this arm for a change it can see and reuses it otherwise.
+    if let Some(reference) = reference {
+        align_times_with(tree, reference);
+    }
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let output = Command::new(&cargo)
         .args(["build", "--locked", "--bin", "harness"])
@@ -1623,13 +1696,13 @@ pub fn reverify(
     let main_root = main_worktree_of(&repo);
     let project = Project::new(&main_root);
 
-    // One shared target directory for both arms: dependencies build once. `export_tree` touches
-    // every extracted file, so cargo sees the second tree's sources as newer and rebuilds the
-    // harness crate — never reusing the first arm's binary.
+    // One shared target directory for both arms: dependencies build once, and the candidate arm is
+    // built against the base arm's own file times, so cargo rebuilds the harness crate for the
+    // candidate exactly when the candidate changed something the compiler reads.
     let built = (|| -> Result<(String, f64, String, f64)> {
-        let (base_sha_bin, base_build) = build_arm(&base_tree, &target_dir, &base_bin)?;
+        let (base_sha_bin, base_build) = build_arm(&base_tree, &target_dir, &base_bin, None)?;
         let (cand_sha_bin, cand_build) =
-            build_arm(&candidate_tree, &target_dir, &candidate_bin)?;
+            build_arm(&candidate_tree, &target_dir, &candidate_bin, Some(&base_tree))?;
         Ok((base_sha_bin, base_build, cand_sha_bin, cand_build))
     })();
     let (base_binary_sha256, base_build_seconds, candidate_binary_sha256, candidate_build_seconds) =

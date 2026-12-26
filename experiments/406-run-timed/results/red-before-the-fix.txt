@@ -1,0 +1,28 @@
+The three new tests, run against `run_timed` as `main` had it at 61ef2ef. The only non-test code present
+was `timed_out`, a formatter that `run_timed` did not yet call, so all three exercised the unchanged body.
+
+  cd rust && cargo test --lib -- --exact \
+    util::tests::a_timeout_says_how_long_the_budget_was_even_when_it_was_under_a_second \
+    util::tests::a_hung_child_is_not_waited_for_past_the_deadline \
+    util::tests::a_hung_child_does_not_cost_what_a_grandchild_costs
+
+running 3 tests
+util::tests::a_hung_child_is_not_waited_for_past_the_deadline --- FAILED
+util::tests::a_timeout_says_how_long_the_budget_was_even_when_it_was_under_a_second --- FAILED
+util::tests::a_hung_child_does_not_cost_what_a_grandchild_costs --- FAILED
+
+---- util::tests::a_hung_child_is_not_waited_for_past_the_deadline stdout ----
+panicked at src/util.rs:1424:9:
+the quickest of twenty 1 ms budgets took 5.590001ms
+
+---- util::tests::a_timeout_says_how_long_the_budget_was_even_when_it_was_under_a_second stdout ----
+panicked at src/util.rs:1405:9:
+assertion `left == right` failed
+  left: "timed out after 0 seconds"
+ right: "timed out after 300ms"
+
+---- util::tests::a_hung_child_does_not_cost_what_a_grandchild_costs stdout ----
+panicked at src/util.rs:1447:9:
+a 200 ms budget cost 5.002926656s because a grandchild still held the pipe
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 1749 filtered out; finished in 5.00s

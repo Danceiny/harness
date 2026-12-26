@@ -473,6 +473,17 @@ pub fn lessons_in(home: &Path) -> Vec<Lesson> {
     lessons
 }
 
+/// What a lesson is kept to, in characters — counted the way `util::truncate` counts, not in bytes.
+pub const LESSON_CHARS: usize = 400;
+
+/// The lesson's whole length in characters when it is longer than the store keeps, else `None`.
+/// `harness lesson add` asks for "what went wrong and the rule that prevents it", and the cap takes
+/// the end, so what a cut drops is the rule. The command says so rather than report a plain success.
+pub fn lesson_cut(text: &str) -> Option<usize> {
+    let whole = util::one_line(text, usize::MAX).chars().count();
+    (whole > LESSON_CHARS).then_some(whole)
+}
+
 fn lesson_digest(text: &str) -> String {
     static NON_WORD: OnceLock<Regex> = OnceLock::new();
     let lowered = text.to_lowercase();
@@ -510,11 +521,14 @@ fn next_lesson(path: &Path, lessons: &[Lesson]) -> String {
 
 /// Put a lesson another engineer passed on into a home: its id there, or the id it is known by already.
 pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) -> Result<std::result::Result<String, String>> {
-    let text = util::one_line(text, 400);
+    // Identity is of the lesson as written, not as stored. The cap below takes the end, so two lessons
+    // that share a long first half and differ only in the rule they carry would otherwise collapse into
+    // one and be reported as a recurrence that never happened.
+    let digest = lesson_digest(text);
+    let text = util::one_line(text, LESSON_CHARS);
     let path = home.join(paths::LESSONS);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     let theirs = lessons_in(home);
-    let digest = lesson_digest(&text);
     let known = |other: &&Lesson| other.digest == digest && (other.project == EVERYWHERE || other.project == project);
     if let Some(known) = theirs.iter().find(known) {
         return Ok(Err(known.id.clone()));
@@ -552,7 +566,10 @@ pub(crate) fn drop_lesson(home: &Path, engineer: &str, lesson: &str) -> Result<O
 /// whether it recurred: recurred lessons are due for promotion. The same words in the same project,
 /// whatever the case and punctuation, are the same lesson.
 pub fn learn(text: &str, project_id: &str, same: &str, task: &str) -> Result<(Lesson, bool)> {
-    let text = util::one_line(text, 400);
+    // As in `give_lesson`: the digest is of the text as written, so that a cut at the cap cannot make
+    // two different lessons one and manufacture the recurrence that `lesson promote` acts on.
+    let identity = lesson_digest(text);
+    let text = util::one_line(text, LESSON_CHARS);
     let path = paths::lessons_file();
     let fresh: String;
     {
@@ -565,7 +582,7 @@ pub fn learn(text: &str, project_id: &str, same: &str, task: &str) -> Result<(Le
                 None => bail!("no lesson {} (see `harness lesson list`)", same),
             }
         } else if !text.is_empty() {
-            let fingerprint = lesson_digest(&text);
+            let fingerprint = identity.clone();
             for lesson in &lessons {
                 if lesson.digest == fingerprint
                     && (lesson.project == EVERYWHERE || lesson.project == project_id)
@@ -617,7 +634,7 @@ pub fn learn(text: &str, project_id: &str, same: &str, task: &str) -> Result<(Le
                         .as_str(),
                     ),
                 ),
-                ("digest", Value::from(lesson_digest(&text).as_str())),
+                ("digest", Value::from(identity.as_str())),
                 ("task", Value::from(task)),
             ]),
         )?;
@@ -1276,6 +1293,69 @@ Prefer small pull requests.\n";
         );
         let (second, recurred) = learn("Forgot to push before done", EVERYWHERE, "", "").unwrap();
         assert_eq!((second.id.as_str(), recurred), ("L-2", false));
+    }
+
+    /// Two lessons that share a long diagnosis and differ only in the rule they end with. The cap takes
+    /// the end, so a digest of the *stored* text makes them one lesson and reports a repeat that never
+    /// happened — and a repeat is what `harness lesson promote` acts on. Read back from the store, not
+    /// compared against it: the comparison is against the text each call was given.
+    #[test]
+    fn two_lessons_differing_only_past_the_cap_are_two_lessons_not_a_recurrence() {
+        let (_dir, _env) = sandbox("lesson-collapse-", "2026-01-01T00:00:00Z");
+        let shared = "the gate was run on a stale tree and the figure was reported as current. ".repeat(6);
+        assert!(shared.chars().count() > LESSON_CHARS, "the diagnosis must reach past the cap");
+        let first = format!("{shared} always re-fetch origin/main before gating.");
+        let second = format!("{shared} never quote a gate figure without naming the tree.");
+
+        let (one, recurred) = learn(&first, EVERYWHERE, "", "").unwrap();
+        assert_eq!((one.id.as_str(), recurred), ("L-1", false));
+        let (two, recurred) = learn(&second, EVERYWHERE, "", "").unwrap();
+        assert!(!recurred, "a different rule is a different lesson, not a recurrence of {}", one.id);
+        assert_eq!(two.id, "L-2", "the second lesson must get an id of its own");
+
+        let stored: Vec<Lesson> = lessons(None, true);
+        assert_eq!(stored.len(), 2, "both lessons must be in the store");
+        let digests: Vec<&str> = stored.iter().map(|lesson| lesson.digest.as_str()).collect();
+        assert_ne!(digests[0], digests[1], "identity must be of the lesson as written, not as stored");
+    }
+
+    /// The same, for the path a lesson arrives on from somebody else. The recipient did not write the
+    /// diagnosis and cannot tell one of these from the other.
+    #[test]
+    fn a_passed_on_lesson_differing_only_past_the_cap_is_not_already_known() {
+        let (dir, _env) = sandbox("lesson-given-collapse-", "2026-01-01T00:00:00Z");
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let shared = "the shared worktree was left locked after the run timed out. ".repeat(8);
+        assert!(shared.chars().count() > LESSON_CHARS, "the diagnosis must reach past the cap");
+        let from = |lesson: &str| Origin {
+            engineer: "ada".to_string(),
+            lesson: lesson.to_string(),
+            run: "E-1".to_string(),
+            by: "M-1".to_string(),
+        };
+
+        let first = give_lesson(&home, &format!("{shared} release the lock in a guard."), "demo", from("L-1"))
+            .unwrap()
+            .expect("the first is new");
+        let second = give_lesson(&home, &format!("{shared} give the run a deadline of its own."), "demo", from("L-2"))
+            .unwrap();
+        assert!(
+            second.is_ok(),
+            "a lesson carrying a different rule must not arrive as one {home:?} already knows ({second:?}), given {first}"
+        );
+    }
+
+    /// The cap is in characters, the way `util::truncate` counts. Measuring it in bytes would call a
+    /// 400-character lesson in any non-ASCII script over the limit.
+    #[test]
+    fn the_cap_is_counted_in_characters_not_bytes() {
+        let fits: String = "\u{8bfe}".repeat(LESSON_CHARS);
+        assert_eq!(fits.chars().count(), LESSON_CHARS);
+        assert!(fits.len() > LESSON_CHARS, "the same text is longer than the cap in bytes");
+        assert_eq!(lesson_cut(&fits), None, "a lesson of exactly the cap is not cut");
+        let over: String = "\u{8bfe}".repeat(LESSON_CHARS + 1);
+        assert_eq!(lesson_cut(&over), Some(LESSON_CHARS + 1), "one character past the cap is cut");
     }
 
     #[test]

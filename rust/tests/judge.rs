@@ -159,6 +159,45 @@ fn a_word_of_the_human_is_held_against_what_was_proposed_before_it() {
 }
 
 #[test]
+fn a_recommendation_and_the_humans_answer_to_it_are_kept_without_another_command() {
+    let world = World::new("answers");
+    // What two live agents did by themselves: ask, put the task down with a recommendation, close the ask.
+    let settle = |title: &str, answer: &[&str]| {
+        let made = world.task(START, title, &[]);
+        let id = made.split("/tasks/").nth(1).unwrap().split('/').next().unwrap().to_string();
+        let asked = world.ok(START, &["ask", "add", "All orders, or the unpaid ones?", "--who", "human", "-t", &id]);
+        let ask = asked.split_whitespace().find(|word| word.starts_with("Q-")).unwrap().trim_end_matches([':', ',', '.']).to_string();
+        world.ok(START, &["ask", "send", &ask, "--channel", "human", "-t", &id]);
+        world.ok(START, &["task", "block", "-t", &id, "--reason", "waiting for a word", "--need", "which orders", "--recommend", "every order", "--ask", &ask, "--tried", "README.md", "--why-human", "only they know what the office needs"]);
+        world.ok(START, &[&["ask", "answer", &ask, "-t", &id], answer].concat());
+        id
+    };
+    std::fs::write(world.0.join("repo/README.md"), "x\n").unwrap();
+    world.heard("M-1", "No, only the unpaid ones, they chase them on Fridays", "prompt");
+    world.heard("M-2", "Go.", "prompt");
+    let first = settle("Export the orders to a sheet", &["M-1: unpaid only. Go."]);
+    settle("Rotate the signing keys", &["settled", "--from", "M-2"]);
+    settle("Paint the garden shed", &["green, not blue"]);
+
+    let next = world.task(LATER, "Export the orders to a file", &[]);
+    let told = "an agent recommended \u{201c}every order\u{201d}, and the answer was \u{201c}No, only the unpaid ones, they chase them on Fridays\u{201d} [M-1, T-";
+    assert!(lines(&next, "Before you start").len() == 1 && next.contains(told), "{next}");
+    let id = next.split("/tasks/").nth(1).unwrap().split('/').next().unwrap();
+    for (fork, told_here) in [("", 1), ("option", 1), ("test", 0)] {
+        let words: Vec<&str> = ["judge", fork, "-t", id].into_iter().filter(|word| !word.is_empty()).collect();
+        let page = world.ok(LATER, &words);
+        assert_eq!(page.matches(told).count(), told_here, "{fork}\n{page}");
+    }
+    assert!(!world.task(LATER, "Rotate the signing keys again", &[]).contains("harness judge"), "a bare yes teaches nothing");
+    let noted = world.task(LATER, "Paint the garden shed again", &[]);
+    assert!(noted.contains("the answer was \u{201c}green, not blue\u{201d} [as an agent noted it, T-"), "without a message it is not the human's word: {noted}");
+    let retro = world.ok(LATER, &["retro", "-t", &first]);
+    assert!(retro.contains("recommended \u{201c}every order\u{201d}; the answer: \u{201c}No, only the unpaid"), "{retro}");
+    let grown = world.ok(LATER, &["growth"]);
+    assert!(grown.contains("## Recommended while it waited for you, and answered, 2 time(s)") && !grown.contains("lesson add"), "{grown}");
+}
+
+#[test]
 fn what_the_human_changes_again_and_again_is_seen_without_a_like_title() {
     let world = World::new("habit");
     world.heard("M-1", "smaller", "prompt");

@@ -341,6 +341,8 @@ mod tests {
 
     #[test]
     fn a_rule_is_run_on_its_samples_first() {
+        // `sh` is looked up on the process PATH, which the tests that hold the environment lock change.
+        let _serial = crate::testutil::Env::none();
         let dir = tree(&[
             ("src/a.txt", "clean\n"),
             ("it's bad/a.txt", "infra\n"),

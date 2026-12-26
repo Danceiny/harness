@@ -1,0 +1,244 @@
+==============================================================================================================
+1. A killed child's total, decomposed. total == spawn + drain-threads + wait + kill + reap + join
+   (`wait` is time in the poll loop and so contains the budget itself; `late` below is how far
+    past the deadline the decision to kill was taken.)
+==============================================================================================================
+  idle   as-is child=hang  budget=    0ms par=1   n=300   mean overshoot     0.2 ms; outside the budget     0.2 ms = spawn 0.1 + drain-threads 0.0 + kill 0.0 + reap 0.1 + join 0.0 + late 0.0
+  idle   fixed child=hang  budget=    0ms par=1   n=300   mean overshoot     0.2 ms; outside the budget     0.3 ms = spawn 0.1 + drain-threads 0.0 + kill 0.0 + reap 0.0 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget=    0ms par=1   n=300   mean overshoot     0.2 ms; outside the budget     0.2 ms = spawn 0.1 + drain-threads 0.0 + kill 0.0 + reap 0.0 + join 0.0 + late 0.0
+  idle   as-is child=hang  budget=    1ms par=1   n=300   mean overshoot     4.5 ms; outside the budget     4.5 ms = spawn 0.1 + drain-threads 0.0 + kill 0.0 + reap 0.1 + join 0.0 + late 4.1
+  idle   fixed child=hang  budget=    1ms par=1   n=300   mean overshoot     0.2 ms; outside the budget     0.4 ms = spawn 0.1 + drain-threads 0.0 + kill 0.0 + reap 0.1 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget=    1ms par=1   n=300   mean overshoot     0.4 ms; outside the budget     0.4 ms = spawn 0.2 + drain-threads 0.0 + kill 0.0 + reap 0.1 + join 0.0 + late 0.1
+  idle   as-is child=hang  budget=   10ms par=1   n=300   mean overshoot     0.7 ms; outside the budget     0.7 ms = spawn 0.2 + drain-threads 0.1 + kill 0.0 + reap 0.2 + join 0.1 + late 0.2
+  idle   fixed child=hang  budget=   10ms par=1   n=300   mean overshoot     0.3 ms; outside the budget     0.6 ms = spawn 0.2 + drain-threads 0.1 + kill 0.0 + reap 0.2 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget=   10ms par=1   n=300   mean overshoot     0.5 ms; outside the budget     0.5 ms = spawn 0.2 + drain-threads 0.1 + kill 0.0 + reap 0.2 + join 0.0 + late 0.1
+  idle   as-is child=hang  budget=   47ms par=1   n=200   mean overshoot     5.1 ms; outside the budget     5.1 ms = spawn 0.4 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.1 + late 4.2
+  idle   fixed child=hang  budget=   47ms par=1   n=200   mean overshoot     0.4 ms; outside the budget     0.8 ms = spawn 0.4 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget=   47ms par=1   n=200   mean overshoot     0.8 ms; outside the budget     0.8 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   as-is child=hang  budget=   50ms par=1   n=200   mean overshoot     2.0 ms; outside the budget     2.0 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.1 + late 1.2
+  idle   fixed child=hang  budget=   50ms par=1   n=200   mean overshoot     0.4 ms; outside the budget     0.8 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget=   50ms par=1   n=200   mean overshoot     0.8 ms; outside the budget     0.8 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   as-is child=hang  budget=  300ms par=1   n=100   mean overshoot     3.5 ms; outside the budget     3.4 ms = spawn 0.4 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.1 + late 2.6
+  idle   fixed child=hang  budget=  300ms par=1   n=100   mean overshoot     0.5 ms; outside the budget     0.9 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget=  300ms par=1   n=100   mean overshoot     0.9 ms; outside the budget     0.9 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   as-is child=hang  budget=  303ms par=1   n=100   mean overshoot     4.6 ms; outside the budget     4.6 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.1 + late 3.8
+  idle   fixed child=hang  budget=  303ms par=1   n=100   mean overshoot     0.4 ms; outside the budget     0.9 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget=  303ms par=1   n=100   mean overshoot     0.8 ms; outside the budget     0.8 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   as-is child=hang  budget= 3000ms par=1   n=20    mean overshoot     3.1 ms; outside the budget     3.1 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.1 + late 2.4
+  idle   fixed child=hang  budget= 3000ms par=1   n=20    mean overshoot     0.5 ms; outside the budget     0.9 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  idle   kept  child=hang  budget= 3000ms par=1   n=20    mean overshoot     0.8 ms; outside the budget     0.8 ms = spawn 0.3 + drain-threads 0.1 + kill 0.0 + reap 0.3 + join 0.0 + late 0.1
+  loaded as-is child=git   budget=   47ms par=40  n=194   mean overshoot   200.1 ms; outside the budget   200.1 ms = spawn 46.7 + drain-threads 10.0 + kill 0.0 + reap 32.8 + join 107.5 + late 3.0
+  loaded fixed child=git   budget=   47ms par=40  n=565   mean overshoot    73.8 ms; outside the budget   170.1 ms = spawn 79.9 + drain-threads 16.4 + kill 0.0 + reap 12.8 + join 0.0 + late 61.0
+  loaded kept  child=git   budget=   47ms par=40  n=177   mean overshoot    73.8 ms; outside the budget    73.8 ms = spawn 37.6 + drain-threads 10.3 + kill 0.0 + reap 25.0 + join 0.0 + late 0.8
+  loaded as-is child=git   budget=  300ms par=40  n=6     mean overshoot   294.4 ms; outside the budget   294.4 ms = spawn 74.3 + drain-threads 0.0 + kill 0.0 + reap 165.8 + join 51.6 + late 2.7
+  loaded fixed child=git   budget=  300ms par=40  n=17    mean overshoot    53.9 ms; outside the budget   260.6 ms = spawn 183.7 + drain-threads 23.1 + kill 0.0 + reap 48.8 + join 0.0 + late 5.0
+  loaded kept  child=git   budget=  300ms par=40  n=2     mean overshoot    76.2 ms; outside the budget    76.2 ms = spawn 14.8 + drain-threads 0.0 + kill 0.0 + reap 60.9 + join 0.0 + late 0.5
+  loaded as-is child=hang  budget=    0ms par=40  n=1600  mean overshoot   386.8 ms; outside the budget   386.8 ms = spawn 83.6 + drain-threads 37.7 + kill 0.0 + reap 9.2 + join 256.3 + late 0.0
+  loaded fixed child=hang  budget=    0ms par=40  n=1600  mean overshoot   124.4 ms; outside the budget   239.8 ms = spawn 80.0 + drain-threads 35.4 + kill 0.0 + reap 9.0 + join 0.0 + late 115.4
+  loaded kept  child=hang  budget=    0ms par=40  n=1600  mean overshoot   102.6 ms; outside the budget   102.6 ms = spawn 65.4 + drain-threads 28.9 + kill 0.0 + reap 8.3 + join 0.0 + late 0.0
+  loaded as-is child=hang  budget=    1ms par=40  n=1600  mean overshoot   374.3 ms; outside the budget   374.3 ms = spawn 80.1 + drain-threads 42.5 + kill 0.0 + reap 12.9 + join 234.1 + late 4.6
+  loaded fixed child=hang  budget=    1ms par=40  n=1600  mean overshoot   142.5 ms; outside the budget   276.5 ms = spawn 87.7 + drain-threads 46.4 + kill 0.0 + reap 9.3 + join 0.0 + late 133.2
+  loaded kept  child=hang  budget=    1ms par=40  n=1600  mean overshoot   102.8 ms; outside the budget   102.8 ms = spawn 56.9 + drain-threads 33.6 + kill 0.0 + reap 11.3 + join 0.0 + late 1.0
+  loaded as-is child=hang  budget=   10ms par=40  n=1600  mean overshoot   279.3 ms; outside the budget   279.3 ms = spawn 68.1 + drain-threads 24.4 + kill 0.0 + reap 8.9 + join 176.6 + late 1.2
+  loaded fixed child=hang  budget=   10ms par=40  n=1600  mean overshoot   112.7 ms; outside the budget   224.4 ms = spawn 78.8 + drain-threads 32.9 + kill 0.0 + reap 8.0 + join 0.0 + late 104.7
+  loaded kept  child=hang  budget=   10ms par=40  n=1600  mean overshoot    76.5 ms; outside the budget    76.4 ms = spawn 48.1 + drain-threads 18.4 + kill 0.0 + reap 9.4 + join 0.0 + late 0.5
+  loaded as-is child=hang  budget=   47ms par=40  n=1600  mean overshoot   139.2 ms; outside the budget   139.2 ms = spawn 34.9 + drain-threads 20.3 + kill 0.0 + reap 6.3 + join 74.6 + late 3.1
+  loaded fixed child=hang  budget=   47ms par=40  n=1600  mean overshoot    44.7 ms; outside the budget   101.2 ms = spawn 30.4 + drain-threads 26.1 + kill 0.0 + reap 7.5 + join 0.0 + late 37.2
+  loaded kept  child=hang  budget=   47ms par=40  n=1600  mean overshoot    37.3 ms; outside the budget    37.3 ms = spawn 20.1 + drain-threads 10.1 + kill 0.0 + reap 6.7 + join 0.0 + late 0.4
+  loaded as-is child=hang  budget=   50ms par=40  n=1600  mean overshoot   130.3 ms; outside the budget   130.3 ms = spawn 31.3 + drain-threads 18.8 + kill 0.0 + reap 6.0 + join 72.0 + late 2.1
+  loaded fixed child=hang  budget=   50ms par=40  n=1600  mean overshoot    41.4 ms; outside the budget    96.2 ms = spawn 32.1 + drain-threads 22.7 + kill 0.0 + reap 6.8 + join 0.0 + late 34.6
+  loaded kept  child=hang  budget=   50ms par=40  n=1600  mean overshoot    36.5 ms; outside the budget    36.5 ms = spawn 21.5 + drain-threads 7.9 + kill 0.0 + reap 6.8 + join 0.0 + late 0.4
+  loaded as-is child=hang  budget=  300ms par=40  n=800   mean overshoot    23.4 ms; outside the budget    23.4 ms = spawn 8.0 + drain-threads 0.4 + kill 0.0 + reap 3.7 + join 8.3 + late 3.1
+  loaded fixed child=hang  budget=  300ms par=40  n=800   mean overshoot     7.2 ms; outside the budget    12.5 ms = spawn 5.3 + drain-threads 0.0 + kill 0.0 + reap 6.6 + join 0.0 + late 0.6
+  loaded kept  child=hang  budget=  300ms par=40  n=800   mean overshoot    12.9 ms; outside the budget    12.9 ms = spawn 5.7 + drain-threads 0.0 + kill 0.0 + reap 6.7 + join 0.0 + late 0.5
+  loaded as-is child=hang  budget=  303ms par=40  n=800   mean overshoot    19.8 ms; outside the budget    19.8 ms = spawn 6.0 + drain-threads 0.4 + kill 0.0 + reap 4.0 + join 7.2 + late 2.3
+  loaded fixed child=hang  budget=  303ms par=40  n=800   mean overshoot     6.4 ms; outside the budget    10.6 ms = spawn 4.1 + drain-threads 0.0 + kill 0.0 + reap 6.1 + join 0.0 + late 0.4
+  loaded kept  child=hang  budget=  303ms par=40  n=800   mean overshoot    11.1 ms; outside the budget    11.1 ms = spawn 3.8 + drain-threads 0.0 + kill 0.0 + reap 6.8 + join 0.0 + late 0.4
+  loaded as-is child=hang  budget= 3000ms par=40  n=200   mean overshoot    52.5 ms; outside the budget    52.5 ms = spawn 25.4 + drain-threads 2.6 + kill 0.0 + reap 8.3 + join 13.9 + late 2.3
+  loaded fixed child=hang  budget= 3000ms par=40  n=200   mean overshoot    12.1 ms; outside the budget    17.1 ms = spawn 4.9 + drain-threads 0.0 + kill 0.0 + reap 11.2 + join 0.0 + late 0.9
+  loaded kept  child=hang  budget= 3000ms par=40  n=200   mean overshoot    18.9 ms; outside the budget    18.9 ms = spawn 7.9 + drain-threads 0.0 + kill 0.0 + reap 10.3 + join 0.0 + late 0.7
+  loaded fixed child=quick budget=  300ms par=40  n=1     mean overshoot    44.1 ms; outside the budget   388.2 ms = spawn 344.0 + drain-threads 0.0 + kill 0.0 + reap 0.1 + join 0.0 + late 44.1
+
+==============================================================================================================
+2. Totals and the worst case seen, per arm (ms: median / p90 / p99 / max)
+==============================================================================================================
+arm    variant child   budget  par outcome        n                      total                  overshoot                 spawn_only                       late                       join                   teardown
+idle   as-is  git        47ms    1 exited       200     5.4    5.5   5.6   10.7   -41.6  -41.5 -41.4  -36.3     0.3    0.3   0.5    0.5     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   fixed  git        47ms    1 exited       200     5.4    5.5   5.6    5.6   -41.6  -41.5 -41.4  -41.4     0.3    0.3   0.4    0.4     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   kept   git        47ms    1 exited       200     5.4    5.5   5.6    5.6   -41.6  -41.5 -41.4  -41.4     0.3    0.3   0.4    0.4     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   as-is  git       300ms    1 exited       200     5.4    5.5   5.6    5.6  -294.6 -294.5 -294.4 -294.4     0.3    0.3   0.4    0.4     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   fixed  git       300ms    1 exited       200     5.4    5.5   5.6    5.6  -294.6 -294.5 -294.4 -294.4     0.3    0.3   0.4    0.5     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   kept   git       300ms    1 exited       200     5.4    5.5   5.6    5.7  -294.6 -294.5 -294.4 -294.3     0.3    0.3   0.4    0.4     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   as-is  hang        0ms    1 timed-out    300     0.2    0.2   0.4    0.8     0.2    0.2   0.4    0.8     0.1    0.1   0.2    0.7     0.0    0.0   0.0    0.0     0.0    0.0   0.1    0.2     0.1    0.1   0.3    0.4
+idle   fixed  hang        0ms    1 timed-out    300     0.2    0.2   0.3    0.3     0.2    0.2   0.3    0.3     0.1    0.1   0.1    0.3     0.1    0.1   0.2    0.3     0.0    0.0   0.0    0.0     0.1    0.1   0.1    0.2
+idle   kept   hang        0ms    1 timed-out    300     0.2    0.2   0.3    0.6     0.2    0.2   0.3    0.6     0.1    0.1   0.1    0.3     0.0    0.0   0.0    0.3     0.0    0.0   0.0    0.0     0.1    0.1   0.2    0.2
+idle   as-is  hang        1ms    1 timed-out    300     5.5    5.6   5.7    5.7     4.5    4.6   4.7    4.7     0.1    0.2   0.2    0.3     4.1    4.1   4.2    4.2     0.0    0.1   0.1    0.2     0.2    0.3   0.3    0.4
+idle   fixed  hang        1ms    1 timed-out    300     1.2    1.3   1.4    1.4     0.2    0.3   0.4    0.4     0.1    0.2   0.3    0.4     0.1    0.1   0.2    0.2     0.0    0.0   0.0    0.0     0.1    0.2   0.2    0.3
+idle   kept   hang        1ms    1 timed-out    300     1.4    1.5   1.7    1.9     0.4    0.5   0.7    0.9     0.1    0.2   0.3    0.4     0.1    0.1   0.2    0.2     0.0    0.0   0.0    0.0     0.1    0.2   0.3    0.4
+idle   as-is  hang       10ms    1 timed-out    300    10.7   10.9  11.1   11.5     0.7    0.9   1.1    1.5     0.2    0.3   0.4    0.5     0.2    0.3   0.4    0.9     0.1    0.1   0.2    0.3     0.2    0.3   0.4    0.5
+idle   fixed  hang       10ms    1 timed-out    300    10.3   10.4  10.5   10.6     0.3    0.4   0.5    0.6     0.2    0.3   0.4    0.4     0.1    0.1   0.2    0.3     0.0    0.0   0.0    0.0     0.2    0.3   0.3    0.4
+idle   kept   hang       10ms    1 timed-out    300    10.5   10.6  10.7   10.8     0.5    0.6   0.7    0.8     0.2    0.2   0.3    0.4     0.1    0.1   0.2    0.2     0.0    0.0   0.0    0.0     0.2    0.3   0.3    0.4
+idle   as-is  hang       47ms    1 timed-out    200    52.1   52.5  53.2   54.0     5.1    5.5   6.2    7.0     0.3    0.5   1.4    1.6     4.2    4.5   4.8    5.0     0.1    0.2   0.7    1.8     0.4    0.5   1.0    2.3
+idle   fixed  hang       47ms    1 timed-out    200    47.4   47.5  48.0   48.0     0.4    0.5   1.0    1.0     0.3    0.4   0.9    1.1     0.1    0.2   0.2    0.2     0.0    0.0   0.0    0.0     0.3    0.4   0.9    0.9
+idle   kept   hang       47ms    1 timed-out    200    47.8   48.0  48.6   49.8     0.8    1.0   1.6    2.8     0.3    0.4   0.7    1.1     0.1    0.2   0.3    0.3     0.0    0.0   0.0    0.0     0.3    0.4   0.8    2.2
+idle   as-is  hang       50ms    1 timed-out    200    51.9   52.2  52.6   52.8     1.9    2.2   2.6    2.8     0.3    0.4   0.6    0.8     1.2    1.3   1.7    1.9     0.1    0.1   0.2    0.3     0.4    0.5   0.6    0.8
+idle   fixed  hang       50ms    1 timed-out    200    50.4   50.5  50.7   50.8     0.4    0.5   0.7    0.8     0.3    0.4   0.7    0.9     0.1    0.2   0.2    0.4     0.0    0.0   0.0    0.0     0.3    0.4   0.5    0.5
+idle   kept   hang       50ms    1 timed-out    200    50.8   50.9  51.2   51.4     0.8    0.9   1.2    1.4     0.3    0.4   0.5    0.7     0.1    0.2   0.2    0.2     0.0    0.0   0.0    0.0     0.3    0.4   0.5    0.9
+idle   as-is  hang      300ms    1 timed-out    100   303.5  304.2 305.0  305.7     3.5    4.2   5.0    5.7     0.3    0.5   0.6    0.6     2.6    3.3   3.9    4.7     0.1    0.1   0.2    0.2     0.4    0.5   0.6    0.6
+idle   fixed  hang      300ms    1 timed-out    100   300.5  300.6 300.9  300.9     0.5    0.6   0.9    0.9     0.3    0.4   0.5    0.5     0.1    0.1   0.2    0.2     0.0    0.0   0.0    0.0     0.3    0.5   0.8    0.8
+idle   kept   hang      300ms    1 timed-out    100   300.8  301.0 301.3  301.6     0.8    1.0   1.3    1.6     0.3    0.4   0.6    0.6     0.1    0.2   0.2    0.3     0.0    0.0   0.0    0.0     0.3    0.4   0.6    0.6
+idle   as-is  hang      303ms    1 timed-out    100   308.2  308.8 309.1  309.6     5.2    5.8   6.1    6.6     0.3    0.4   0.5    0.5     4.4    5.0   5.1    5.1     0.1    0.2   0.2    0.3     0.4    0.5   0.9    1.3
+idle   fixed  hang      303ms    1 timed-out    100   303.4  303.5 303.7  303.7     0.4    0.5   0.7    0.7     0.3    0.4   0.8    0.9     0.1    0.1   0.2    0.2     0.0    0.0   0.0    0.0     0.3    0.4   0.6    0.6
+idle   kept   hang      303ms    1 timed-out    100   303.8  304.0 304.2  304.9     0.8    1.0   1.2    1.9     0.3    0.4   0.6    0.6     0.1    0.2   0.2    1.1     0.0    0.0   0.0    0.0     0.3    0.4   0.5    0.6
+idle   as-is  hang     3000ms    1 timed-out     20  3003.1 3004.8 3005.4 3005.4     3.1    4.8   5.4    5.4     0.3    0.4   0.4    0.4     2.3    3.8   4.5    4.6     0.1    0.1   0.4    0.4     0.4    0.5   0.7    0.7
+idle   fixed  hang     3000ms    1 timed-out     20  3000.5 3000.5 3000.6 3000.6     0.5    0.5   0.6    0.6     0.3    0.4   0.4    0.5     0.1    0.2   0.2    0.2     0.0    0.0   0.0    0.0     0.4    0.4   0.5    0.5
+idle   kept   hang     3000ms    1 timed-out     20  3000.8 3001.0 3001.1 3001.1     0.8    1.0   1.1    1.1     0.3    0.3   0.5    0.5     0.1    0.1   0.2    0.2     0.0    0.0   0.0    0.0     0.3    0.4   0.4    0.4
+idle   as-is  quick     300ms    1 exited       400     5.3    5.4   5.4    5.8  -294.7 -294.6 -294.6 -294.2     0.1    0.2   0.3    0.6     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   fixed  quick     300ms    1 exited       400     5.3    5.3   5.4    6.1  -294.7 -294.7 -294.6 -293.9     0.1    0.2   0.3    0.4     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+idle   kept   quick     300ms    1 exited       400     5.3    5.4   5.4    5.6  -294.7 -294.6 -294.6 -294.4     0.1    0.2   0.3    0.5     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0
+loaded as-is  git        47ms   40 exited      1406    88.6  334.9 642.0  817.0    41.6  287.9 595.0  770.0     5.1  116.9 231.6  353.5     0.0    0.0   0.0    0.0    21.5  232.0 542.0  740.3    21.5  232.0 542.0  740.3
+loaded fixed  git        47ms   40 exited      1035    46.4  214.7 584.5  811.5    -0.6  167.7 537.5  764.5     2.8   10.4  20.2   66.4     0.0    0.0   0.0    0.0     9.0  181.6 551.7  786.0     9.0  181.6 551.7  786.0
+loaded kept   git        47ms   40 exited      1423    90.3  312.7 657.4 1000.1    43.3  265.7 610.4  953.1     3.9  101.0 232.3  338.5     0.0    0.0   0.0    0.0    19.5  204.9 583.6  867.8    19.5  204.9 583.6  867.8
+loaded as-is  git        47ms   40 timed-out    194   211.0  427.0 794.8  916.7   164.0  380.0 747.8  869.7    11.4  134.0 268.5  332.3     3.3    4.9   7.8    8.4    94.7  213.5 400.8  692.9   111.1  296.7 581.3  866.9
+loaded fixed  git        47ms   40 timed-out    565    98.8  211.2 436.9  582.8    51.8  164.2 389.9  535.8    73.3  174.5 293.4  348.2    40.9  144.6 302.6  519.3     0.0    0.0   0.0    0.0     7.4   21.5 181.5  389.6
+loaded kept   git        47ms   40 timed-out    177    70.5  260.0 448.2  591.8    23.5  213.0 401.2  544.8     7.7  118.5 269.8  310.1     0.1    3.0   4.2    4.5     0.0    0.0   0.0    0.0     7.2   24.6 346.8  535.9
+loaded as-is  git       300ms   40 exited      1594    88.3  275.4 464.0  965.0  -211.7  -24.6 164.0  665.0     3.9   86.8 187.0  283.6     0.0    0.0   0.0    0.0    15.1  180.5 358.9  634.2    15.1  180.5 358.9  634.2
+loaded fixed  git       300ms   40 exited      1583    84.1  270.4 465.6  770.3  -215.9  -29.6 165.6  470.3     3.7   87.0 208.0  267.7     0.0    0.0   0.0    0.0    14.2  162.8 381.7  688.5    14.2  162.8 381.7  688.5
+loaded kept   git       300ms   40 exited      1598    89.9  289.9 506.5  890.6  -210.1  -10.1 206.5  590.6     4.0   93.4 203.4  292.8     0.0    0.0   0.0    0.0    15.4  187.9 398.5  672.9    15.4  187.9 398.5  672.9
+loaded as-is  git       300ms   40 timed-out      6   553.9  799.0 843.4  848.3   253.9  499.0 543.4  548.3    91.6  130.4 137.5  138.3     2.2    4.4   4.8    4.9    42.6   95.3 104.3  105.3   177.4  434.6 446.2  447.5
+loaded fixed  git       300ms   40 timed-out     17   320.8  407.8 635.7  678.5    20.8  107.8 335.7  378.5   186.9  289.8 355.9  365.5     0.2    4.9  55.9   65.6     0.0    0.0   0.0    0.0    15.2  107.3 331.0  373.2
+loaded kept   git       300ms   40 timed-out      2   376.2  414.7 423.4  424.3    76.2  114.7 123.4  124.3    14.8   22.8  24.6   24.8     0.5    0.9   0.9    0.9     0.0    0.0   0.0    0.0    60.9   91.0  97.8   98.6
+loaded as-is  git      3000ms   40 exited       400    97.6  336.1 620.3  786.7  -2902.4 -2663.9 -2379.7 -2213.3     4.1   99.9 254.5  317.4     0.0    0.0   0.0    0.0    27.0  208.6 416.1  571.8    27.0  208.6 416.1  571.8
+loaded fixed  git      3000ms   40 exited       400   103.1  284.5 451.5  731.0  -2896.9 -2715.5 -2548.5 -2269.0     4.5   88.7 227.9  301.0     0.0    0.0   0.0    0.0    26.8  185.5 391.1  485.5    26.8  185.5 391.1  485.5
+loaded kept   git      3000ms   40 exited       400    78.4  332.6 560.8  715.8  -2921.6 -2667.4 -2439.2 -2284.2     4.3   75.8 226.5  282.2     0.0    0.0   0.0    0.0    16.3  224.8 415.2  625.0    16.3  224.8 415.2  625.0
+loaded as-is  hang        0ms   40 timed-out   1600   366.4  824.2 1060.1 1389.0   366.4  824.2 1060.1 1389.0     9.4  281.6 525.7  632.0     0.0    0.0   0.0    0.0   224.3  582.8 832.6  952.0   236.1  596.1 843.8  952.0
+loaded fixed  hang        0ms   40 timed-out   1600    20.1  399.3 680.5 1052.2    20.1  399.3 680.5 1052.2     9.1  271.6 547.3  728.0    11.8  384.5 671.7 1032.7     0.0    0.0   0.0    0.0     3.1   15.9 195.9  456.0
+loaded kept   hang        0ms   40 timed-out   1600    13.9  337.1 680.0  915.2    13.9  337.1 680.0  915.2     7.9  242.6 508.2  652.7     0.0    0.0   0.0    0.0     0.0    0.0   0.0    0.0     2.8   15.8 152.3  443.9
+loaded as-is  hang        1ms   40 timed-out   1600   346.8  770.7 1061.4 1448.2   345.8  769.7 1060.4 1447.2     9.1  279.6 485.1  715.8     4.1    6.8   8.8   19.6   193.6  554.6 840.0 1061.8   207.1  572.5 846.4 1061.9
+loaded fixed  hang        1ms   40 timed-out   1600    28.0  419.7 668.1 1029.1    27.0  418.7 667.1 1028.1     9.8  287.0 500.0  815.5    11.9  407.2 663.1 1011.7     0.0    0.0   0.0    0.0     4.3   18.8 116.4  461.1
+loaded kept   hang        1ms   40 timed-out   1600    23.0  361.7 608.1  860.1    22.0  360.7 607.1  859.1     6.4  211.9 440.1  583.6     0.1    2.9   5.1    6.0     0.0    0.0   0.0    0.0     7.7   21.5  65.6  372.6
+loaded as-is  hang       10ms   40 timed-out   1600   235.8  656.1 1047.3 1305.2   225.8  646.1 1037.3 1295.2     8.7  236.1 532.2  729.1     0.2    4.2   7.1    8.8   121.3  460.2 797.3 1085.4   132.5  469.3 797.4 1100.1
+loaded fixed  hang       10ms   40 timed-out   1600    28.0  364.9 683.2  952.5    18.0  354.9 673.2  942.5     9.0  260.5 530.4  752.0     3.3  348.4 654.8  942.4     0.0    0.0   0.0    0.0     5.3   17.8  30.4  304.5
+loaded kept   hang       10ms   40 timed-out   1600    28.2  267.5 588.1  899.5    18.2  257.5 578.1  889.5     5.4  173.4 438.6  633.2     0.1    2.0   4.6    9.1     0.0    0.0   0.0    0.0     8.2   19.0  26.9  380.2
+loaded as-is  hang       47ms   40 timed-out   1600   147.7  369.7 636.3  777.3   100.7  322.7 589.3  730.3     4.7  116.2 264.0  432.5     3.7    4.8   6.8    8.7    18.7  224.8 429.1  581.8    27.2  232.1 443.5  587.0
+loaded fixed  hang       47ms   40 timed-out   1600    57.8  204.0 391.7  571.7    10.8  157.0 344.7  524.7     4.5  101.6 241.8  408.7     0.1  148.1 334.1  516.4     0.0    0.0   0.0    0.0     6.0   15.6  24.3  308.7
+loaded kept   hang       47ms   40 timed-out   1600    58.9  153.1 393.0  621.0    11.9  106.1 346.0  574.0     2.7   74.6 226.5  323.7     0.1    1.5   4.1    5.4     0.0    0.0   0.0    0.0     5.6   14.8  22.6   32.2
+loaded as-is  hang       50ms   40 timed-out   1600   136.8  374.1 587.2  790.3    86.8  324.1 537.2  740.3     4.4  109.1 238.8  414.5     1.7    4.4   6.9    8.7    19.5  215.8 405.2  606.9    29.1  218.9 408.0  613.8
+loaded fixed  hang       50ms   40 timed-out   1600    60.1  192.1 360.8  489.1    10.1  142.1 310.8  439.1     4.1  112.7 256.5  352.3     0.1  134.3 305.1  438.0     0.0    0.0   0.0    0.0     5.8   14.3  22.2  138.8
+loaded kept   hang       50ms   40 timed-out   1600    62.2  164.9 375.9  507.0    12.2  114.9 325.9  457.0     2.8   74.2 206.3  382.8     0.1    1.3   4.0    5.5     0.0    0.0   0.0    0.0     5.9   13.8  21.4   27.0
+loaded as-is  hang      300ms   40 timed-out    800   316.8  345.1 427.8  539.9    16.8   45.1 127.8  239.9     2.0   16.9 103.5  157.8     3.9    4.8   6.5    8.2     5.1   15.9  84.8  146.2     9.7   25.0  86.8  149.9
+loaded fixed  hang      300ms   40 timed-out    800   306.2  316.1 323.6  332.0     6.2   16.1  23.6   32.0     1.9   11.6  56.9  112.0     0.1    2.2   4.3    5.1     0.0    0.0   0.0    0.0     5.3   15.4  22.1   29.7
+loaded kept   hang      300ms   40 timed-out    800   310.6  325.2 371.7  425.1    10.6   25.2  71.7  125.1     2.4   12.3  65.0  123.8     0.1    1.9   3.9    4.8     0.0    0.0   0.0    0.0     5.7   15.2  23.3   28.8
+loaded as-is  hang      303ms   40 timed-out    800   318.6  340.0 407.2  583.9    15.6   37.0 104.2  280.9     1.5   11.7  91.0  267.9     2.0    4.2   5.1    8.6     5.2   15.9  23.8   94.4     9.5   24.3  35.5   94.6
+loaded fixed  hang      303ms   40 timed-out    800   307.5  318.5 327.0  329.6     4.5   15.5  24.0   26.6     1.7   10.6  36.7   67.5     0.1    1.2   3.7    4.7     0.0    0.0   0.0    0.0     4.2   14.7  23.9   25.8
+loaded kept   hang      303ms   40 timed-out    800   312.4  327.3 339.8  345.3     9.4   24.3  36.8   42.3     2.2   10.1  17.1   21.0     0.1    1.3   4.1    4.9     0.0    0.0   0.0    0.0     5.4   15.6  24.0   28.3
+loaded as-is  hang     3000ms   40 timed-out    200  3030.9 3114.2 3288.7 3295.9    30.9  114.2 288.7  295.9     3.9   48.0 279.9  280.2     2.3    4.4   5.0    7.8     9.2   26.0  92.3   99.3    17.7   40.8 106.4  115.2
+loaded fixed  hang     3000ms   40 timed-out    200  3012.0 3020.1 3025.3 3026.9    12.0   20.1  25.3   26.9     3.3   11.1  28.4   35.5     0.1    3.5   4.4    4.9     0.0    0.0   0.0    0.0    10.7   19.0  24.0   26.0
+loaded kept   hang     3000ms   40 timed-out    200  3016.8 3028.6 3078.3 3104.6    16.8   28.6  78.3  104.6     4.2   18.4  70.5   98.3     0.1    2.7   4.3    5.0     0.0    0.0   0.0    0.0     9.9   17.4  22.8   28.0
+loaded as-is  quick     300ms   40 exited      1600    89.7  345.2 542.7  727.3  -210.3   45.2 242.7  427.3     5.5  131.8 257.1  463.6     0.0    0.0   0.0    0.0    42.2  249.5 411.1  552.1    42.2  249.5 411.1  552.1
+loaded fixed  quick     300ms   40 exited      1599    81.2  353.0 542.1  755.8  -218.8   53.0 242.1  455.8     5.0  124.2 259.5  536.0     0.0    0.0   0.0    0.0    35.1  243.6 421.0  542.0    35.1  243.6 421.0  542.0
+loaded kept   quick     300ms   40 exited      1600    85.7  328.6 514.0  723.4  -214.3   28.6 214.0  423.4     4.9  125.3 245.7  502.3     0.0    0.0   0.0    0.0    37.1  233.2 373.5  567.8    37.1  233.2 373.5  567.8
+loaded fixed  quick     300ms   40 timed-out      1   344.1  344.1 344.1  344.1    44.1   44.1  44.1   44.1   344.0  344.0 344.0  344.0    44.1   44.1  44.1   44.1     0.0    0.0   0.0    0.0     0.1    0.1   0.1    0.1
+
+==============================================================================================================
+3. As-is against the candidate, same arm, same load
+==============================================================================================================
+  idle   child=git   budget=   47ms par=1   exited     overshoot median   -41.6 ->   -41.6 ms   p99   -41.4 ->   -41.4   max   -36.3 ->   -41.4   (n 200 / 200)
+  idle   child=git   budget=  300ms par=1   exited     overshoot median  -294.6 ->  -294.6 ms   p99  -294.4 ->  -294.4   max  -294.4 ->  -294.4   (n 200 / 200)
+  idle   child=hang  budget=    0ms par=1   timed-out  overshoot median     0.2 ->     0.2 ms   p99     0.4 ->     0.3   max     0.8 ->     0.3   (n 300 / 300)
+  idle   child=hang  budget=    1ms par=1   timed-out  overshoot median     4.5 ->     0.2 ms   p99     4.7 ->     0.4   max     4.7 ->     0.4   (n 300 / 300)
+  idle   child=hang  budget=   10ms par=1   timed-out  overshoot median     0.7 ->     0.3 ms   p99     1.1 ->     0.5   max     1.5 ->     0.6   (n 300 / 300)
+  idle   child=hang  budget=   47ms par=1   timed-out  overshoot median     5.1 ->     0.4 ms   p99     6.2 ->     1.0   max     7.0 ->     1.0   (n 200 / 200)
+  idle   child=hang  budget=   50ms par=1   timed-out  overshoot median     1.9 ->     0.4 ms   p99     2.6 ->     0.7   max     2.8 ->     0.8   (n 200 / 200)
+  idle   child=hang  budget=  300ms par=1   timed-out  overshoot median     3.5 ->     0.5 ms   p99     5.0 ->     0.9   max     5.7 ->     0.9   (n 100 / 100)
+  idle   child=hang  budget=  303ms par=1   timed-out  overshoot median     5.2 ->     0.4 ms   p99     6.1 ->     0.7   max     6.6 ->     0.7   (n 100 / 100)
+  idle   child=hang  budget= 3000ms par=1   timed-out  overshoot median     3.1 ->     0.5 ms   p99     5.4 ->     0.6   max     5.4 ->     0.6   (n 20 / 20)
+  idle   child=quick budget=  300ms par=1   exited     overshoot median  -294.7 ->  -294.7 ms   p99  -294.6 ->  -294.6   max  -294.2 ->  -293.9   (n 400 / 400)
+  loaded child=git   budget=   47ms par=40  exited     overshoot median    41.6 ->    -0.6 ms   p99   595.0 ->   537.5   max   770.0 ->   764.5   (n 1406 / 1035)
+  loaded child=git   budget=   47ms par=40  timed-out  overshoot median   164.0 ->    51.8 ms   p99   747.8 ->   389.9   max   869.7 ->   535.8   (n 194 / 565)
+  loaded child=git   budget=  300ms par=40  exited     overshoot median  -211.7 ->  -215.9 ms   p99   164.0 ->   165.6   max   665.0 ->   470.3   (n 1594 / 1583)
+  loaded child=git   budget=  300ms par=40  timed-out  overshoot median   253.9 ->    20.8 ms   p99   543.4 ->   335.7   max   548.3 ->   378.5   (n 6 / 17)
+  loaded child=git   budget= 3000ms par=40  exited     overshoot median -2902.4 -> -2896.9 ms   p99 -2379.7 -> -2548.5   max -2213.3 -> -2269.0   (n 400 / 400)
+  loaded child=hang  budget=    0ms par=40  timed-out  overshoot median   366.4 ->    20.1 ms   p99  1060.1 ->   680.5   max  1389.0 ->  1052.2   (n 1600 / 1600)
+  loaded child=hang  budget=    1ms par=40  timed-out  overshoot median   345.8 ->    27.0 ms   p99  1060.4 ->   667.1   max  1447.2 ->  1028.1   (n 1600 / 1600)
+  loaded child=hang  budget=   10ms par=40  timed-out  overshoot median   225.8 ->    18.0 ms   p99  1037.3 ->   673.2   max  1295.2 ->   942.5   (n 1600 / 1600)
+  loaded child=hang  budget=   47ms par=40  timed-out  overshoot median   100.7 ->    10.8 ms   p99   589.3 ->   344.7   max   730.3 ->   524.7   (n 1600 / 1600)
+  loaded child=hang  budget=   50ms par=40  timed-out  overshoot median    86.8 ->    10.1 ms   p99   537.2 ->   310.8   max   740.3 ->   439.1   (n 1600 / 1600)
+  loaded child=hang  budget=  300ms par=40  timed-out  overshoot median    16.8 ->     6.2 ms   p99   127.8 ->    23.6   max   239.9 ->    32.0   (n 800 / 800)
+  loaded child=hang  budget=  303ms par=40  timed-out  overshoot median    15.6 ->     4.5 ms   p99   104.2 ->    24.0   max   280.9 ->    26.6   (n 800 / 800)
+  loaded child=hang  budget= 3000ms par=40  timed-out  overshoot median    30.9 ->    12.0 ms   p99   288.7 ->    25.3   max   295.9 ->    26.9   (n 200 / 200)
+  loaded child=quick budget=  300ms par=40  exited     overshoot median  -210.3 ->  -218.8 ms   p99   242.7 ->   242.1   max   427.3 ->   455.8   (n 1600 / 1599)
+  loaded child=quick budget=  300ms par=40  timed-out  — only one variant reached this outcome (as-is n=0, candidate n=1)
+
+==============================================================================================================
+4. How often a call ran past the time it was given
+==============================================================================================================
+  idle   as-is child=git   budget=   47ms par=1   0 of 200 (0.0%) overshot
+  idle   fixed child=git   budget=   47ms par=1   0 of 200 (0.0%) overshot
+  idle   kept  child=git   budget=   47ms par=1   0 of 200 (0.0%) overshot
+  idle   as-is child=git   budget=  300ms par=1   0 of 200 (0.0%) overshot
+  idle   fixed child=git   budget=  300ms par=1   0 of 200 (0.0%) overshot
+  idle   kept  child=git   budget=  300ms par=1   0 of 200 (0.0%) overshot
+  idle   as-is child=hang  budget=    0ms par=1   300 of 300 (100.0%) overshot
+  idle   fixed child=hang  budget=    0ms par=1   300 of 300 (100.0%) overshot
+  idle   kept  child=hang  budget=    0ms par=1   300 of 300 (100.0%) overshot
+  idle   as-is child=hang  budget=    1ms par=1   300 of 300 (100.0%) overshot
+  idle   fixed child=hang  budget=    1ms par=1   300 of 300 (100.0%) overshot
+  idle   kept  child=hang  budget=    1ms par=1   300 of 300 (100.0%) overshot
+  idle   as-is child=hang  budget=   10ms par=1   300 of 300 (100.0%) overshot
+  idle   fixed child=hang  budget=   10ms par=1   300 of 300 (100.0%) overshot
+  idle   kept  child=hang  budget=   10ms par=1   300 of 300 (100.0%) overshot
+  idle   as-is child=hang  budget=   47ms par=1   200 of 200 (100.0%) overshot
+  idle   fixed child=hang  budget=   47ms par=1   200 of 200 (100.0%) overshot
+  idle   kept  child=hang  budget=   47ms par=1   200 of 200 (100.0%) overshot
+  idle   as-is child=hang  budget=   50ms par=1   200 of 200 (100.0%) overshot
+  idle   fixed child=hang  budget=   50ms par=1   200 of 200 (100.0%) overshot
+  idle   kept  child=hang  budget=   50ms par=1   200 of 200 (100.0%) overshot
+  idle   as-is child=hang  budget=  300ms par=1   100 of 100 (100.0%) overshot
+  idle   fixed child=hang  budget=  300ms par=1   100 of 100 (100.0%) overshot
+  idle   kept  child=hang  budget=  300ms par=1   100 of 100 (100.0%) overshot
+  idle   as-is child=hang  budget=  303ms par=1   100 of 100 (100.0%) overshot
+  idle   fixed child=hang  budget=  303ms par=1   100 of 100 (100.0%) overshot
+  idle   kept  child=hang  budget=  303ms par=1   100 of 100 (100.0%) overshot
+  idle   as-is child=hang  budget= 3000ms par=1   20 of 20 (100.0%) overshot
+  idle   fixed child=hang  budget= 3000ms par=1   20 of 20 (100.0%) overshot
+  idle   kept  child=hang  budget= 3000ms par=1   20 of 20 (100.0%) overshot
+  idle   as-is child=quick budget=  300ms par=1   0 of 400 (0.0%) overshot
+  idle   fixed child=quick budget=  300ms par=1   0 of 400 (0.0%) overshot
+  idle   kept  child=quick budget=  300ms par=1   0 of 400 (0.0%) overshot
+  loaded as-is child=git   budget=   47ms par=40  1093 of 1600 (68.3%) overshot
+  loaded fixed child=git   budget=   47ms par=40  1074 of 1600 (67.1%) overshot
+  loaded kept  child=git   budget=   47ms par=40  1048 of 1600 (65.5%) overshot
+  loaded as-is child=git   budget=  300ms par=40  121 of 1600 (7.6%) overshot
+  loaded fixed child=git   budget=  300ms par=40  129 of 1600 (8.1%) overshot
+  loaded kept  child=git   budget=  300ms par=40  135 of 1600 (8.4%) overshot
+  loaded as-is child=git   budget= 3000ms par=40  0 of 400 (0.0%) overshot
+  loaded fixed child=git   budget= 3000ms par=40  0 of 400 (0.0%) overshot
+  loaded kept  child=git   budget= 3000ms par=40  0 of 400 (0.0%) overshot
+  loaded as-is child=hang  budget=    0ms par=40  1600 of 1600 (100.0%) overshot
+  loaded fixed child=hang  budget=    0ms par=40  1600 of 1600 (100.0%) overshot
+  loaded kept  child=hang  budget=    0ms par=40  1600 of 1600 (100.0%) overshot
+  loaded as-is child=hang  budget=    1ms par=40  1600 of 1600 (100.0%) overshot
+  loaded fixed child=hang  budget=    1ms par=40  1600 of 1600 (100.0%) overshot
+  loaded kept  child=hang  budget=    1ms par=40  1600 of 1600 (100.0%) overshot
+  loaded as-is child=hang  budget=   10ms par=40  1600 of 1600 (100.0%) overshot
+  loaded fixed child=hang  budget=   10ms par=40  1600 of 1600 (100.0%) overshot
+  loaded kept  child=hang  budget=   10ms par=40  1600 of 1600 (100.0%) overshot
+  loaded as-is child=hang  budget=   47ms par=40  1600 of 1600 (100.0%) overshot
+  loaded fixed child=hang  budget=   47ms par=40  1600 of 1600 (100.0%) overshot
+  loaded kept  child=hang  budget=   47ms par=40  1600 of 1600 (100.0%) overshot
+  loaded as-is child=hang  budget=   50ms par=40  1600 of 1600 (100.0%) overshot
+  loaded fixed child=hang  budget=   50ms par=40  1600 of 1600 (100.0%) overshot
+  loaded kept  child=hang  budget=   50ms par=40  1600 of 1600 (100.0%) overshot
+  loaded as-is child=hang  budget=  300ms par=40  800 of 800 (100.0%) overshot
+  loaded fixed child=hang  budget=  300ms par=40  800 of 800 (100.0%) overshot
+  loaded kept  child=hang  budget=  300ms par=40  800 of 800 (100.0%) overshot
+  loaded as-is child=hang  budget=  303ms par=40  800 of 800 (100.0%) overshot
+  loaded fixed child=hang  budget=  303ms par=40  800 of 800 (100.0%) overshot
+  loaded kept  child=hang  budget=  303ms par=40  800 of 800 (100.0%) overshot
+  loaded as-is child=hang  budget= 3000ms par=40  200 of 200 (100.0%) overshot
+  loaded fixed child=hang  budget= 3000ms par=40  200 of 200 (100.0%) overshot
+  loaded kept  child=hang  budget= 3000ms par=40  200 of 200 (100.0%) overshot
+  loaded as-is child=quick budget=  300ms par=40  237 of 1600 (14.8%) overshot
+  loaded fixed child=quick budget=  300ms par=40  234 of 1600 (14.6%) overshot
+  loaded kept  child=quick budget=  300ms par=40  207 of 1600 (12.9%) overshot

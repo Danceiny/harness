@@ -25,8 +25,8 @@ cp .git/index "$tmp/original-index"
 tree=$(sh "$script" "$base")
 [ "$tree" = "$(sh "$script" HEAD)" ]
 [ "$(git cat-file -t "$tree")" = tree ]
-[ -z "$(git ls-tree "$tree" -- experiments)" ]
-git diff-tree --exit-code -r "$base" "$tree" -- . ':(exclude,top)experiments/**'
+[ -z "$(git ls-tree "$tree" -- experiments apps/android)" ]
+git diff-tree --exit-code -r "$base" "$tree" -- . ':(exclude,top)experiments/**' ':(exclude,top)apps/android/**'
 for path in orca-plugin.json orca/src/version.ts rust/Cargo.toml install.sh .github/workflows/release.yml; do
     [ "$(git rev-parse "$base:$path")" = "$(git rev-parse "$tree:$path")" ]
 done
@@ -48,6 +48,14 @@ blob=$(git rev-parse "$base:LICENSE")
 git read-tree "$tree"
 git update-index --add --cacheinfo "120000,$blob,link"
 reject 'symlink'
+# Orca's catalog dropped 0.2.9 and 0.2.10 for one jar. A picture passes, as the cover does.
+jar=$(printf 'PK\003\004\000\000' | git hash-object -w --stdin)
+git read-tree "$tree"
+git update-index --add --cacheinfo "100644,$jar,docs/picture.png"
+picture=$(git -c user.name=Test -c user.email=test@example.invalid commit-tree "$(git write-tree)" -m picture)
+[ "$(sh "$script" "$picture")" = "$(git write-tree)" ]
+git update-index --add --cacheinfo "100644,$jar,tools/wrapper.jar"
+reject 'Orca refuses binary files: tools/wrapper.jar'
 git read-tree "$tree"
 git update-index --force-remove orca/src/version.ts
 reject 'missing required file: orca/src/version.ts'

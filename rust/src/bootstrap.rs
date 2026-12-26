@@ -46,7 +46,7 @@ fn make_targets(root: &Path) -> Vec<String> {
                 return Vec::new();
             };
             let mut targets = Vec::new();
-            for found in make_rule().captures_iter(&text).flatten() {
+            for found in make_rule().captures_iter(text.as_str()).flatten() {
                 targets.extend(found[1].split_whitespace().map(|target| target.to_string()));
             }
             return targets;

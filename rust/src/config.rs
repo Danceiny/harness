@@ -37,6 +37,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "notify",
     "archive",
     "retention",
+    "mirror",
     "resources",
     "lanes",
     "auth",
@@ -223,6 +224,25 @@ impl Default for ArchiveConfig {
     }
 }
 
+/// `[mirror]`: an optional copy of each finished evidence record off this machine (#181).
+///
+/// `target` is a local directory (`dir:/path` or a plain path), or a shell command that receives the
+/// redacted payload on stdin. Empty is off. A failed send is queued, never raised to the caller.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MirrorConfig {
+    pub target: String,
+    /// Also mirror a record from a path under the evidence store even when `target` is set after it
+    /// was written; on by default so `evidence mirror <id>` works for older records too.
+    pub on_write: bool,
+}
+
+impl Default for MirrorConfig {
+    fn default() -> Self {
+        Self { target: String::new(), on_write: true }
+    }
+}
+
 /// `lark-cli docs +create` target when `backend = "lark-cli"`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ArchiveLarkConfig {
@@ -322,6 +342,10 @@ pub struct AuthConfig {
     pub native_prompt: String,
     /// Chat bridges allowed to relay the human's decisions (`HARNESS_HUMAN_CHANNEL=<name>`).
     pub channels: Vec<String>,
+    /// Who speaks through a registered channel, by channel name: `codex = "Li Si"`. Recorded as
+    /// the approver or signer when a decision comes through it; absent or empty, `unverified` (#234).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub channel_identity: BTreeMap<String, String>,
     /// An `approve R-…` typed in the agent's chat counts as the human's answer.
     pub chat_approval: bool,
     /// Branches a force-push or a delete must be approved for; the remote's default branch always is.
@@ -338,6 +362,7 @@ impl Default for AuthConfig {
             approval_ttl_hours: 4,
             native_prompt: "auto".to_string(),
             channels: Vec::new(),
+            channel_identity: BTreeMap::new(),
             chat_approval: true,
             protected_branches: [
                 "main",
@@ -564,6 +589,8 @@ pub struct EngineerConfig {
     pub notify: Notify,
     pub archive: ArchiveConfig,
     pub retention: Retention,
+    /// Optional copy of finished evidence off this machine (#181): off unless `target` is set.
+    pub mirror: MirrorConfig,
     pub auth: AuthConfig,
     pub environments: Environments,
     pub stop: StopConfig,
@@ -649,6 +676,7 @@ impl Default for EngineerConfig {
             notify: Notify::default(),
             archive: ArchiveConfig::default(),
             retention: Retention::default(),
+            mirror: MirrorConfig::default(),
             auth: AuthConfig::default(),
             environments: Environments::default(),
             update: UpdateConfig::default(),
@@ -814,6 +842,11 @@ pub struct ProjectItem {
     /// A live check: never cached, never remembered, never joined in flight — it always runs.
     #[serde(default)]
     pub live: bool,
+    /// Who signs this item off, a person or a role (#234). With `run` empty the item is closed by
+    /// their sign-off alone (`harness dod attest <id>` in a human's own terminal or channel); with
+    /// `run` set both the run and the sign-off must hold.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signer: String,
     /// Beyond the least a change owes: left out, and said so, when the time for further checks is spent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub further: bool,
@@ -834,6 +867,7 @@ impl Default for ProjectItem {
             env: Map::new(),
             provider: String::new(),
             live: false,
+            signer: String::new(),
             further: false,
             rest: Map::new(),
         }
@@ -1555,16 +1589,30 @@ pub fn default_engineer_id(name: &str) -> String {
     util::slugify(&format!("{}-{}", who, host), 48)
 }
 
-fn login_name() -> String {
+/// The operating system user this process runs as: `USER`/`LOGNAME`, else the password database
+/// entry for this uid. Empty when neither says. What a `tty` approval or sign-off falls back to
+/// when the engineer's own file names no one (#234).
+pub fn os_user() -> String {
     for key in ["USER", "LOGNAME"] {
         if let Ok(name) = std::env::var(key) {
+            let name = name.trim().to_string();
             if !name.is_empty() {
                 return name;
             }
         }
     }
-    // With neither variable set (a hook's environment is built from nothing), what the password
-    // database calls this uid — the last place Python's `getpass.getuser()` looked.
+    from_passwd()
+}
+
+fn login_name() -> String {
+    let name = os_user();
+    if !name.is_empty() {
+        return name;
+    }
+    "engineer".to_string()
+}
+
+fn from_passwd() -> String {
     // SAFETY: `entry` and `buffer` are ours and writable for the call; `found` is written by it.
     let from_passwd = unsafe {
         let mut entry: libc::passwd = std::mem::zeroed();
@@ -1592,11 +1640,7 @@ fn login_name() -> String {
             String::new()
         }
     };
-    if from_passwd.is_empty() {
-        "engineer".to_string()
-    } else {
-        from_passwd
-    }
+    from_passwd
 }
 
 fn hostname() -> String {

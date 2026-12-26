@@ -362,7 +362,8 @@ pub fn continue_prompt(
         String::new(),
         "Work until every item passes, then run `harness done --summary \"<one line: the outcome>\"`."
             .to_string(),
-        "If only a human can unblock it: `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`."
+        "If only a human can unblock it: ask and send it first (`harness ask add …`, `harness ask send …`), \
+         then `harness task block --reason \"<fact>\" --need \"<what only they can give>\" --ask <id>`."
             .to_string(),
         "Keep the handoff current as you go: `harness checkpoint -m \"<state · decision · next>\"`."
             .to_string(),

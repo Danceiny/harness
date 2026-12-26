@@ -263,13 +263,14 @@ sha256() {  # sha256 FILE
 }
 
 # Whether DIR holds a cargo that runs and is new enough. A rustup proxy with no default toolchain is
-# there and does not run. CARGO_SEEN keeps the first one passed over, for the message. It is asked from
-# the scratch directory: a toolchain file where the caller stands is not about this build.
+# there and does not run. CARGO_SEEN keeps the first one passed over, for the message. It is asked where
+# the build runs (a clone goes under WORK): a version file where the caller stands is not about this build.
 CARGO_SEEN=""
 cargo_in() {  # cargo_in DIR
   case "$1" in /*) ;; *) return 1 ;; esac   # the build runs in another directory
   [ -x "$1/cargo" ] || return 1
-  if ! cargo_version="$(cd "$WORK" && "$1/cargo" --version 2>/dev/null)"; then
+  build_dir="$WORK"; [ "$CHECKOUT" -eq 0 ] || build_dir="$SELF/rust"
+  if ! cargo_version="$(cd "$build_dir" && "$1/cargo" --version 2>/dev/null)"; then
     [ -n "$CARGO_SEEN" ] || CARGO_SEEN="only one that does not run ($1/cargo; with rustup, try \`rustup default stable\`)"
     return 1
   fi

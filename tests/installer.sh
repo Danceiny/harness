@@ -353,6 +353,15 @@ else
   [ -f "$D/nightly/built" ] || { cat "$D/install.out"; fail "--source does not prefer rustup's default toolchain"; }
   ok "--source passes over a cargo that is too old, and prefers rustup's default toolchain"
 
+  # What a version manager's shim does: whether it runs depends on the directory it is asked from.
+  D="$(fresh cargo-shim)"
+  fake_cargo "$D/home/.cargo/bin" 1.85.0 "$D/target"
+  mv "$D/home/.cargo/bin/cargo" "$D/real-cargo"
+  printf '#!/bin/sh\n[ "$(pwd -P)" = "%s" ] || exit 1\nexec "%s" "$@"\n' "$REPO/rust" "$D/real-cargo" > "$D/home/.cargo/bin/cargo"
+  chmod 755 "$D/home/.cargo/bin/cargo"
+  from_source "$D" || { cat "$D/install.out"; fail "cargo is not asked for its version where the build runs"; }
+  ok "cargo is asked for its version where the build runs"
+
   D="$(fresh cargo-none)"
   ! from_source "$D" || fail "--source went on without a Rust toolchain"
   grep -q "there is none here" "$D/install.out" && grep -q -- "with --release, and without --source" "$D/install.out" &&

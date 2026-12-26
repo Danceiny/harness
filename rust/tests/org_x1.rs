@@ -368,7 +368,12 @@ fn the_orgx1_replay_runs_end_to_end() {
     );
     assert!(last.contains("tests=35/35"), "unexpected test count: {last}");
     assert!(last.contains("exported=4 "), "unexpected exported count: {last}");
-    assert!(last.contains("excluded=50 "), "unexpected excluded count: {last}");
+    let recorded = json(&root.join("experiments/org-x1/results/report.json"));
+    let excluded = recorded["export"]["counts"]["excluded"].as_u64().expect("recorded excluded count");
+    assert!(
+        last.contains(&format!("excluded={excluded} ")),
+        "the replay excluded {excluded} files in the shipped results; last line: {last}"
+    );
     assert!(last.contains("imported_ok=true"), "import must pass: {last}");
     assert!(last.contains("idempotent=true"), "second import must be a no-op: {last}");
     assert!(last.contains("tamper_refused=true"), "tamper must be refused: {last}");
@@ -376,5 +381,8 @@ fn the_orgx1_replay_runs_end_to_end() {
         stdout.contains("ok - regenerated results match the shipped experiments/org-x1/results"),
         "the replay must compare its output with the tracked results:\n{stdout}"
     );
-    assert!(stdout.contains("ok - exported=4 excluded=50 replay=12/12"), "{stdout}");
+    assert!(
+        stdout.contains(&format!("ok - exported=4 excluded={excluded} replay=12/12")),
+        "{stdout}"
+    );
 }

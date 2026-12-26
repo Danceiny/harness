@@ -10,7 +10,7 @@
 
 | 指标（记录运行，`results/report.json`） | 值 |
 |---|---|
-| 导出纳入 / 排除 | **4** / **50**（按类：raw-logs 11、credentials 2、customer-data 2、authorizations 5、old-pass-verdicts 10、runtime 15、not-approved 1、approval-record 1、outside-assets 3） |
+| 导出纳入 / 排除 | **4** / **51**（按类：raw-logs 11、credentials 2、customer-data 2、authorizations 5、old-pass-verdicts 11、runtime 15、not-approved 1、approval-record 1、outside-assets 3） |
 | 包标识 | `starling-release-second-review` 版本 `1.0.0`，来源组织 `starling-press`，digest `80a14ee2…` |
 | 导入空白工作区 | `imported`，12/12 回归案例通过（`harness prove`，各自新证据 id，`proved=true`） |
 | 二次导入 | `noop`，状态摘要一致（`90295e75…`） |
@@ -93,7 +93,7 @@ cargo test --manifest-path rust/Cargo.toml --test org_x1
 `replay.sh` 末行可断言：
 
 ```text
-orgx1-replay-ok tests=35/35 exported=4 excluded=50 imported_ok=true idempotent=true tamper_refused=true
+orgx1-replay-ok tests=35/35 exported=4 excluded=51 imported_ok=true idempotent=true tamper_refused=true
 ```
 
 单步命令（离线）：

@@ -42,14 +42,14 @@
       "transferable": true
     },
     "counts": {
-      "excluded": 50,
+      "excluded": 51,
       "excluded_by_class": {
         "approval-record": 1,
         "authorizations": 5,
         "credentials": 2,
         "customer-data": 2,
         "not-approved": 1,
-        "old-pass-verdicts": 10,
+        "old-pass-verdicts": 11,
         "outside-assets": 3,
         "raw-logs": 11,
         "runtime": 15
@@ -131,6 +131,11 @@
       {
         "class": "old-pass-verdicts",
         "path": "engineers/mira/tasks/T-starling-notes-20261225-publish-release-1-5-0/HANDOFF.md",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/T-starling-notes-20261225-publish-release-1-5-0/handoff-content.json",
         "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
       },
       {
@@ -315,7 +320,7 @@
       "credentials": 2,
       "customer-data": 2,
       "not-approved": 1,
-      "old-pass-verdicts": 10,
+      "old-pass-verdicts": 11,
       "outside-assets": 3,
       "raw-logs": 11,
       "runtime": 15

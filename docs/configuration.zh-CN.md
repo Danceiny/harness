@@ -255,6 +255,12 @@ level = "integration"        # and a passing `[[dod.item]]` at this test level o
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
 
+# What a time mode allows here; a number left out keeps the built-in one. More lanes or less time for checks asks the human.
+[time.sprint]                # overdue, blitz, sprint, standard, deep, open
+lanes = 2                    # background lanes at once
+wait = "10m"                 # for the human's answer, before taking a route that can be undone
+checks = "30m"               # for the checks marked `further`; never more than 30% of the time left
+
 # What a yes to a credential is good for, before the human says otherwise. The default is what stands here.
 [secrets]
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
@@ -266,6 +272,16 @@ on = true
 days = 30
 megabytes = 5
 
+# 封网窗口：期间长期授权不生效，命中的操作重新询问或直接禁止，提示写明原因和结束时间。
+# 删除或放松已接受的窗口会向人提问。
+[[freeze]]
+from = "2026-12-24T00:00:00+08:00"    # 带时区偏移或 Z 的 ISO 8601；或本地时间配合 `timezone = "+08:00"`
+until = "2026-12-26T00:00:00+08:00"   # 结束时刻不含在内
+reason = "年末发布封网"
+mode = "ask"                           # ask（默认）或 deny
+scenarios = ["shared-change"]          # 可选；不写 = 所有场景
+targets = ["pull-request-merge:*"]     # 可选，按范围匹配的 glob；不写 = 所有目标
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -273,6 +289,7 @@ text = "Backend API tests pass"
 run = "make test-api"
 level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+further = false                   # true: may be left out, and is said to be, when the time for further checks is spent
 
 # 需要指定的人或角色签收的项（#234）：不写 `run` 时只凭签收关闭；写了 `run` 时运行通过且签收有效才算通过。
 # 他们在自己的终端或已登记渠道运行 `harness dod attest sre-accept --evidence "…"` 签收；Agent 不能代签。
@@ -432,7 +449,7 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `scenario` 不只约束 `harness x`，也约束命令本身：Agent 自己输入 `make migrate-prod`，会遇到同样的询问。与 `dry_run` 完全一致的命令直接放行。命令按声明的开头识别，选项换了顺序就认不出，只剩内置规则检查。一个 `run` 里写了几条命令时，直接输入也认不出，`harness tools` 会指出，应改成脚本。从 `project.toml` 去掉 `scenario` 会先问你。组织的文件在它自己的仓库里改：Agent 不能改正在使用的这一份；这一份读不了时，沿用上次读到的内容。
 
-`[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意即成为长期授权。shell 写入的内容在 Agent 尝试停止时判定：在每一行这样的内容被已批准的 `harness auth request owner-decision "<file>: <the line>" --scope core-path` 覆盖，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）覆盖之前，任务无法关闭。什么都没声明的仓库什么都不会被问。
+`[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意只为这一行生成长期授权，范围是 `core-path:<文件>#<摘要>`，所以三个不同的行不会累加成覆盖整个项目的授权。shell 写入的行在每次停止和 `harness done` 时判定，认可的范围与编辑时相同：批准、长期授权，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）。`[[freeze]]` 窗口内，编辑不认长期授权，会重新询问；停止检查仍然认，这样封网前开始的工作可以收尾。只要还有依赖行没有被覆盖，完成标准里就有 `core-deps` 项，任务无法关闭。要回答某一行，用 `harness auth request owner-decision "<文件>: <行>" --scope core-path:<文件>`；也可以自己写更宽的授权：`harness auth grant owner-decision --scope core-path`（所有核心路径）或 `--scope core-path:<文件>`（一个文件）。旧版本靠计数得到的、范围写 `core-path@<项目>` 的项目级授权保留记录但不再生效，`harness doctor` 会点名。什么都没声明的仓库什么都不会被问。
 
 改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
 
@@ -521,7 +538,7 @@ compensate = "shared-change"
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或 `[[upkeep]]` 项、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[[freeze]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域、`[[upkeep]]` 项或封网窗口、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 
@@ -552,10 +569,11 @@ compensate = "shared-change"
 | `blocked` | 任务没有你就走不动，并说明确切需要什么 |
 | `stalled` | Agent 在任务上停止取得进展 |
 | `grant` | 创建了长期授权 |
+| `late` | 任务必过的检查平时用时超过剩余时间：缩小范围，或推迟截止时间 |
 | `parked` | Agent 根据对你某条消息的解读，暂停、取消或搁置了任务——引用原文，并给出重新拿起任务的命令 |
-| `done` | 任务已关闭：结果、验证时的提交、证据、任何豁免 |
+| `done` | 任务已关闭：结果、验证时的提交、证据、任何豁免或未做的检查 |
 
-`urgent` 在等待你的事项上为 true：批准、停滞，以及时间紧张的任务的阻塞。在环境中它是字符串 `true` 或 `false`。
+`urgent` 在等待你的事项上为 true：批准、停滞、验证时间不够，以及时间紧张的任务的阻塞。在环境中它是字符串 `true` 或 `false`。
 
 对大多数渠道来说一行就够：
 

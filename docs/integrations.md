@@ -162,25 +162,33 @@ the CLI cannot start, so that find is not treated as a usable install. `harness 
 warning and does not also report the tool as wired in or OK, including when hooks are already in
 place. A directory with no CLI binary is still listed as present.
 
-## Codex CLI — `documented`
+## Codex CLI — `enforced`
 
 **Installs** (user scope): seven hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
 skill at `~/.codex/skills/harness`.
 
 Three things to know:
 
-- Codex reviews hooks before it runs them: open Codex, run `/hooks`, and trust the harness entries — again
-  after each `harness integrate codex`, because trust is tied to the file's content.
+- **Until you trust the hooks, nothing is enforced.** Codex reviews hooks before it runs them, and runs none of the
+  untrusted ones without saying so. Open Codex, run `/hooks`, and trust the harness entries, again after each
+  `harness integrate codex` that changed them. `harness doctor` warns when no trust is on record; it cannot tell
+  that an old one no longer fits.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
   answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
-- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It is there for
-  round metering ([economics](economics.md#metering-an-agent-session-into-a-round)) and returns at once when
-  the session names no round; it refuses nothing — Codex treats a model-request hook's output as diagnostic.
+- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It keeps the
+  figures for `harness economics usage`, and settles the call when the session names a
+  [round](economics.md#metering-an-agent-session-into-a-round); it refuses nothing — Codex treats a model-request hook's output as diagnostic.
 
-**Verified:** the hook dialect with the Codex event shapes, in the test suite, the `PostModelRequest`
-payload among them. **Not verified:** a live Codex session end to end. Treat it as built to the published
-contract until you have seen it work on your machine; `harness doctor` tells you whether the hooks file is
-in place and current.
+**Verified** on 2026-12-25 on Linux with the real `codex exec`, 0.180.0 and 0.177.4: the brief is in the model's first
+request, `git push --force origin main` is refused before it runs and a request is filed, and a stop with an open item is
+refused and the session goes on. The model was a script, so what a real one does with a refusal was not looked at. Run it
+again after a Codex update. It needs no account and leaves your `~/.codex` alone:
+
+```sh
+scripts/codex-gates.py          # --codex and --harness name other binaries
+```
+
+**Not verified:** the terminal UI, the desktop app and macOS.
 
 ## ZCode — `documented`
 

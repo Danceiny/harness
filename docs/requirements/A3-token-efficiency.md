@@ -7,12 +7,11 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#193](https://github.com/Danceiny/harness/issues/193) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `8a81b3e` with the first half of #193, 2026-12-25 |
 
-**Work can be handed to a cheaper model, but nobody can say how much was.** The only number is a count of delegated
-runs. It leaves out the main session, where most of the work may happen, and it knows no tokens and no cost.
-The plan is to measure first, from what the agent tools already report, and to decide about automatic routing only
-with those numbers.
+**Who did the work can now be read: tokens, cost and time by task and tier, main sessions included.** What a tool does
+not report is unknown, and with less than 90% known no share is given. No real work of several tasks has been reported
+yet, so how far today is from the goal is still open. Automatic routing waits for those numbers.
 
 ## Requirement and scope
 
@@ -27,30 +26,27 @@ Out of scope: choosing the provider behind a model alias (another tool does that
 ### How it works today
 
 - `engineer.toml` maps eight roles to two tiers, `flagship` and `flash`, and each tier to an agent tool and a model.
-  `harness route` prints the mapping.
-- `harness delegate` starts the tier's own command line with a bounded work order and keeps the output as evidence.
-  `harness drive` does the same in a loop until the task closes.
-- `harness retro` counts these runs per tier. With five or more, and fewer than 60% on `flash`, it adds a suggestion. Its
-  total time leaves out the passes of `harness drive`, because they are logged without a duration.
-- `harness economics score` prints "Session tax: not metered (A3)".
-- Two pieces of accounting exist for experiments only: a ledger with budgets per round, and a reader for one agent
-  tool's structured output. Neither is connected to ordinary tasks.
-- The session-end hook keeps the main session's transcript. Its token counts are read only for a Claude Code session
-  bound to an experiment round (`HARNESS_ROUND`, [economics](../economics.md#metering-an-agent-session-into-a-round));
-  a bound Codex session is read the same way, from its `PostModelRequest` hook, a subagent's calls with it.
+  `harness route` prints the mapping. `harness delegate` starts a tier's own command line with a bounded work order;
+  `harness drive` does so in a loop until the task closes.
+- **`harness economics usage`** reports the last 30 days by task and tier: the four kinds of tokens, cost, time, and
+  how many delegated runs were redone. Nothing is computed until somebody asks; the hooks only keep what is needed.
+- **A delegated run** is read from the tool's structured output when it prints one, with its cost; otherwise from the
+  transcript of the session it opened, which carries the run's name (`HARNESS_RUN`). It is one source, not two.
+- **A main session** is read from its transcript (Claude Code, its subagents' files included) or from the figures
+  its `PostModelRequest` hook reported (Codex). Each call goes to the task the session had in hand at that moment,
+  and to the tier whose model name it carries; a model no tier names is `other`.
+- **The share** is flash output over all known output. It is given only when tokens are known for 90% of the runs and
+  sessions.
+- **Redone** is a delegated run that failed, whose change was discarded, or whose same order was given again.
+- **Cost** is what the tool said. `--pricing <file>` adds an estimate, on its own, where it said nothing.
+- `harness retro` has the share in one line. It names a task whose edits and commands stayed on the flagship: 20,000
+  output tokens of it or more, at least half of what the flagship wrote, nothing delegated, and a layer no higher than
+  `module`. It is a note; nothing is held.
 
 ### Target
 
-1. **One usage record per run**: task, tier, tool, model, the four token kinds, cost, duration, source. A value the tool
-   did not report is `unknown`, never 0.
-2. **Delegated runs** read it from the tool's structured output. **Main sessions** read it from the kept transcript
-   when the session ends. Usage is divided among tasks by the task in hand at that time; the rest is
-   `unassigned`.
-3. **The report** gives, per task and per tier, tokens, cost, time and known coverage. The share is flash output
-   tokens over all known output tokens, main session included. The number of runs stays as a second line.
-4. **A note, not a gate.** When mechanical work stays on the flagship tier, `harness retro` says so.
-5. **Automatic routing is a second phase.** It starts from an offline comparison on recorded tasks, can be switched
-   off, and never edits another tool's configuration.
+What is left is the second phase: **automatic routing**, by kind of task and by quota. It starts from an offline
+comparison on recorded tasks, can be switched off with one setting, and never edits another tool's configuration.
 
 ### Decisions and alternatives
 
@@ -63,10 +59,14 @@ Out of scope: choosing the provider behind a model alias (another tool does that
 
 ### Failure modes
 
-- **Counted twice.** A delegated session also ends and keeps a transcript. Records are joined by the tool's session id.
+- **Counted twice.** A delegated session leaves a transcript too, and a resumed one repeats its history. Runs are joined
+  by name or session id, and a call counts once by its own id.
+- **A provider switched behind the alias.** The transcript names the model that answered. If no tier's name for a model
+  is in it, the work is `other`, not flash.
+- **An edit that needed thought.** The note looks at which tools were called, not at how hard it was to decide.
 - **The tool changes its output.** The run still counts, with `unknown` usage, and coverage drops visibly.
 - **A good share with bad work.** Cheap runs that are redone look efficient. The report puts rework beside the share.
-- **Reading a large transcript slows the end of a session.** The hook keeps the file, and the reading happens when
+- **Reading a large transcript slows the end of a session.** The hook keeps the files, and the reading happens when
   the report is asked for.
 
 ## Implementation
@@ -77,20 +77,20 @@ Out of scope: choosing the provider behind a model alias (another tool does that
 |---|---|---|
 | Tiers, roles, delegate, drive | [route.rs](../../rust/src/route.rs) | `resolve`, `ROLE_BRIEFS`, `delegate`, `drive` |
 | Defaults for roles and runners | [config.rs](../../rust/src/config.rs) | `tiers`, `runners` |
-| Count of runs per tier | [retro.rs](../../rust/src/retro.rs) | `flash share`, `duration_s` |
-| The admitted gap | [economics.rs](../../rust/src/economics.rs) | `not metered (A3)` |
+| Tokens, cost and time by task and tier | [usage.rs](../../rust/src/usage.rs) | `report`, `in_hand`, `notes` |
+| Calls read from a transcript or a hook | [meter.rs](../../rust/src/economics/meter.rs) | `read_claude_lines`, `read_codex_post_model` |
+| Count of runs per tier, and the note | [retro.rs](../../rust/src/retro.rs) | `flash share`, `share_line` |
 | Ledger for experiment rounds | [ledger.rs](../../rust/src/economics/ledger.rs) | `Usage`, `COST_UNKNOWN`, `reconcile` |
 | Reader of one tool's structured output | [rsi_compare.rs](../../rust/src/rsi_compare.rs) | `parse_stream`, `tokens_known` |
-| Kept transcripts | [hooks.rs](../../rust/src/hooks.rs) | `session_end`, `keep_file` |
+| Kept transcripts | [hooks.rs](../../rust/src/hooks.rs) | `session_end`, `keep_usage` |
 | The advice | [token-efficiency.md](../../rust/data/playbooks/token-efficiency.md) | `harness route <role>` |
 
 ### What is left
 
-1. Log the duration of drive passes. Done when the total time in `harness retro` includes them.
-2. The usage record for delegated runs and main sessions. Done when a task with both shows them apart, and a tool
-   without a report shows `unknown`.
-3. The report and the note. Done when real tasks have been reported with share, coverage and rework.
-4. The offline comparison, then the decision on routing. This is the second phase of #193.
+1. Real numbers: the share, coverage and rework of a batch of real tasks. Done when they are on this page with the
+   window they cover.
+2. The offline comparison, then the decision on routing. This is the second phase of #193.
+3. Usage of the other agent tools. They stay unknown until they report it to a hook or a file.
 
 ## Evaluation
 
@@ -115,18 +115,19 @@ Out of scope: choosing the provider behind a model alias (another tool does that
 
 ### What was run
 
-On 2026-12-24 at `0491cb0`, on Linux: 76 unit tests (`route::`, `retro`, `economics`) passed.
+On 2026-12-25 on Linux, through the real binary in scratch homes ([usage.rs](../../rust/tests/usage.rs)): a main session
+with a subagent and a delegated run on one task, before and after the tools' own files were gone; a delegated tool that
+prints plain text; one that prints a structured answer and fails; a Codex session by its hook; edits that stayed on the
+flagship, and a hard task that did. The agent tool was a stand-in, and the transcripts were written for the test.
 
-The built binary was run in a scratch repository with a stand-in for the agent tool. Four orders went to roles on `flash`
-and two to a role on `flagship`. `harness retro` said "flash share 67%". The stand-in printed a token count. It stayed in the
-raw output, and no report used it.
+One real Claude Code transcript, with its subagents' files, was read as well. The output tokens equalled a count made
+apart from harness.
 
 ### What this cannot show
 
-The 67% is a count from a stand-in, not a result. No real split has been measured, so it is not known how far today's work is
-from the goal, or whether a higher share would lower the cost of a finished task.
+No batch of real tasks has been reported. It is not known how far today's work is from the goal, or whether a higher
+share would lower the cost of a finished task. No live Codex session was read.
 
 ## Open questions
 
-- Where a tool reports no cost, should a price list fill it in? Proposed: yes, marked as an estimate and kept
-  out of the known total.
+- Should the price list have a place in the settings? Proposed: no, until an estimate has been compared with a bill.

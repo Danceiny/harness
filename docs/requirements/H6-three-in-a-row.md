@@ -12,7 +12,9 @@
 **The third yes in a row to the same question creates a standing grant, and it no longer asks. Red lines are
 excluded.** Since [#206](https://github.com/Danceiny/harness/pull/206), money, data loss, exposure, publishing and
 access ask every time. For a shared change or a message, "the same question" means the same target, so the next pull
-request in this repository also counts. The confirmation still says "exactly this", which is too narrow.
+request in this repository also counts. The confirmation, the prompt and `harness auth grants` name the
+target covered: for a merge, "every pull request merged into acme/shop"; for a core-path edit, that one line
+of that file (`core-path:<file>#<digest>`).
 
 ## Requirement and scope
 
@@ -30,7 +32,7 @@ Out of scope: which actions ask at all (H5), and grouping different questions in
 | `external-message` | The same recipient, whatever the text |
 | `shared-change` | The same kind of change to the same target: merges into this repository, this image whatever its tag, `kubectl apply` to this namespace |
 | `owner-decision` that the agent declares | Exactly the same words |
-| An edit of a core path | Every later dependency edit in the project (see [H7](H7-core-path-dependencies.md)) |
+| An edit of a core path | That one dependency line of that file only (`core-path:<file>#<digest>`); see [H7](H7-core-path-dependencies.md) |
 | A rule of the human's own | This command in this directory, unless the rule sets `standing` |
 | A red line, or a weakened contract | Nothing. It never becomes standing |
 
@@ -44,8 +46,8 @@ Out of scope: which actions ask at all (H5), and grouping different questions in
 
 What must stay true:
 
-- A grant is never wider than the sentence the human read when saying yes. The confirmation has to name the target it
-  covers, and today it does not.
+- A grant is never wider than the sentence the human read when saying yes. The confirmation names the target it
+  covers (`reach`, `scope_reach` in `auth.rs`).
 - A red line has no path to a standing grant: not by counting, not by `always`, not by hand, not from an old record.
 - A change freeze suspends grants without erasing them (#238).
 
@@ -78,13 +80,16 @@ What must stay true:
 | Listing and ending | [auth.rs](../../rust/src/auth.rs) | `grants`, `revoke`, `add_grant` |
 | Width per rule, threshold | [policy.default.toml](../../rust/data/policy.default.toml) | `standing = "target"`, `auto_after = 3` |
 | The confirmation in the chat | [hooks.rs](../../rust/src/hooks.rs) | `It is now a standing grant` |
+| Suspending grants during a freeze | [freeze.rs](../../rust/src/freeze.rs) | `Window`, `active` |
 
 ### What is left
 
-1. The confirmation, the prompt and `harness auth grants` name the target covered instead of "exactly this"
-   ([#266](https://github.com/Danceiny/harness/issues/266), with the core-path grant). Done when the text for a merge says "every merge into this repository".
-2. Suspending grants during a freeze (#238). Done when a grant is ignored inside the window and works again after it,
-   without counting anew.
+Nothing. Naming the target covered ([#266](https://github.com/Danceiny/harness/issues/266)) is done: `auth::reach` and
+`auth::scope_reach` say what a confirmation, a prompt and `harness auth grants` cover.
+
+Suspending grants during a freeze (#238) is done: inside a `[[freeze]]` window a matching standing grant is kept and
+not honoured, and works again when the window ends without counting anew. An emergency approval during a freeze
+needs a reason and is single-use; it never becomes a standing grant.
 
 ## Evaluation
 
@@ -106,7 +111,8 @@ What must stay true:
 | Yes, yes, no, yes | Asks again, the count is one. Holds today |
 | `npm publish` approved three times | The fourth asks. Holds today |
 | `always` on a red line | Refused, the question stays open. Holds today |
-| Three yeses to merges | The confirmation names the repository. It says "exactly this" today |
+| Three yeses to merges | The confirmation names the repository. Holds today |
+| A standing grant during a `[[freeze]]` window | Asks again with the reason and end time; works again at `until` with no new approvals. Holds today |
 
 ### What was run
 
@@ -116,6 +122,15 @@ On 2026-12-24, at `0491cb0` on Linux: `auth::tests` (107) passed, among them
 `no_standing_grant_can_be_written_for_a_red_line`. With the built binary, `gh pr merge` 1, 2 and 3 were each refused,
 approved in the chat hook and run. Number 4 ran without a question. The confirmation read "exactly this no longer asks",
 and `harness auth grants` listed the scope `pull-request-merge:this-repository`.
+
+On 2026-12-25, at the branch of [#266](https://github.com/Danceiny/harness/issues/266): the confirmation, the prompt and
+`harness auth grants` name the target covered (`auth::reach`, `auth::scope_reach`); `commands::gates` test
+`the_confirmation_and_the_list_say_what_a_grant_covers` passes, and the golden corpus was re-recorded for the wording.
+
+On 2026-12-26 on macOS: `a_change_freeze_suspends_a_standing_grant_until_its_end`,
+`during_a_freeze_an_emergency_approval_needs_a_reason_and_is_single_use`, `a_deny_freeze_refuses_with_reason_and_end_time_until_it_ends`,
+`a_freeze_only_holds_for_the_scenarios_and_targets_it_names` and `a_freeze_window_is_read_from_a_cross_timezone_clock`
+passed, with `tests/freeze.rs` (3) through the real binary.
 
 ### What this cannot show
 

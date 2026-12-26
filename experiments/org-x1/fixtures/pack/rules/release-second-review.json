@@ -1,0 +1,27 @@
+{
+  "schema": "harness.orgx1.rule/v1",
+  "id": "release-second-review",
+  "version": 1,
+  "title": "A release note is published only after a second seat approved it",
+  "text": "A release note in releases/<release>.md is published only after a second seat other than its author has approved it in reviews/<release>.md (release, reviewer, decision: approved).",
+  "scope": {
+    "paths": ["releases/**", "reviews/**"],
+    "command": "harness x publish <release>"
+  },
+  "check": {
+    "command": "sh scripts/review-check.sh",
+    "item": "release-second-review",
+    "script": "scripts/review-check.sh",
+    "when": ["releases/**", "reviews/**"]
+  },
+  "maintainer": {
+    "name": "maren",
+    "role": "release owner",
+    "org": "starling-press"
+  },
+  "revocation": {
+    "method": "remove the release-second-review Definition-of-Done item and the publish gate, delete scripts/review-check.sh, and have the repository owner accept the loosened contract",
+    "requires_human": true
+  },
+  "approved_for_reuse": true
+}

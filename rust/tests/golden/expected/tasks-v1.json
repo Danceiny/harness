@@ -274,7 +274,7 @@
         {
           "step": 4,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
@@ -373,7 +373,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
@@ -1331,7 +1331,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
@@ -1435,13 +1435,13 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri \u00b7 the human last spoke 0s ago.\nTask in hand: Add retry (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Level: P5 (1-2) \u2014 P5 [layer=task]; ladder tops at P10 (company).\n  Problem: classify kind (craft/stack/domain/site) and layer; fix at task.layer minimum \u2014 if the cause is higher, escalate before more code (no down-level patch).\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Two or three parallel lanes at most; integrate early. Verify each lane with its own tests, then the project gate once at the end.\nWaiting: untriaged: M-1.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nSkills: craft: harness playbooks (`harness playbook`); site: this repo's `.harness/tools`.\nPriority ladder: incident > exposure > gate > hygiene \u2014 a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both.\nMethod: `harness playbook` lists craft playbooks; stack/domain packs load by project. Levels run through P10 (company). See docs/skills-and-levels.md. Done is `harness done`, never a sentence.\n",
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri \u00b7 the human last spoke 0s ago.\nTask in hand: Add retry (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Level: P5 (1-2) \u2014 P5 [layer=task]; ladder tops at P10 (company).\n  Problem: classify kind (craft/stack/domain/site) and layer; fix at task.layer minimum \u2014 if the cause is higher, escalate before more code (no down-level patch).\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end.\nLimits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\nWaiting: untriaged: M-1.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nSkills: craft: harness playbooks (`harness playbook`); site: this repo's `.harness/tools`.\nPriority ladder: incident > exposure > gate > hygiene \u2014 a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both.\nMethod: `harness playbook` lists craft playbooks; stack/domain packs load by project. Levels run through P10 (company). See docs/skills-and-levels.md. Done is `harness done`, never a sentence.\n",
           "err": ""
         }
       ],
@@ -1481,7 +1481,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "Now: 2026-12-18 10:00 +00 Fri (2026-12-18T10:00:00Z)\nTask: Add retry (T-demo-20261218-add-retry)\nDue: 2026-12-18 13:00 +00 Fri \u2014 due in 3h\nElapsed: 0s (0% of the time used)\nMode: sprint \u2014 wait for a human at most 15m before taking the branch that can be undone\n  - A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n  - Two or three parallel lanes at most; integrate early.\n  - Verify each lane with its own tests, then the project gate once at the end.\n  - Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.\n  - Delegate mechanical work to the flash tier; keep design and review on the flagship.\n",
+          "out": "Now: 2026-12-18 10:00 +00 Fri (2026-12-18T10:00:00Z)\nTask: Add retry (T-demo-20261218-add-retry)\nDue: 2026-12-18 13:00 +00 Fri \u2014 due in 3h\nElapsed: 0s (0% of the time used)\nMode: sprint \u2014 wait for a human at most 15m before taking the branch that can be undone\nLimits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n  - A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n  - Work side by side only where it pays, and integrate early.\n  - Verify each lane with its own tests, then the project gate once at the end.\n  - Wait for a human only with other work in hand; at the limit take the reversible branch.\n  - Delegate mechanical work to the flash tier; keep design and review on the flagship.\n",
           "err": ""
         }
       ],
@@ -1683,6 +1683,56 @@
         }
       ],
       "after": {}
+    },
+    "tasks-v1/checkpoint-next": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nNext: load test the refund path\n",
+          "err": ""
+        }
+      ],
+      "after": {
+        ".harness/tasks/T-demo-20261218-add-retry/HANDOFF.md": "# Handoff \u2014 Add retry\n\n<!-- harness:meta:begin \u2014 rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Add retry (`T-demo-20261218-add-retry`) |\n| State | active \u00b7 P0 |\n| Due | 2026-12-18T13:00:00Z |\n| Owner | ada-test |\n| Branch | `main` |\n| Updated | 2026-12-18T10:00:00Z |\n| Workspace | `<ROOT>/proj` |\n\n**Repositories** \u2014 .\n\n**Goal** \u2014 Stop the double charge\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` Retries proven\n- [ ] `D2` Retry file \u2014 check: `test -f retry.txt`\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision \u2014 why \u2014 alternatives rejected._\n\n## Next steps\n\n- load test the refund path\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-12-18T10:00:00Z created\n- 2026-12-18T10:00:00Z retries in\n"
+      }
+    },
+    "tasks-v1/checkpoint-next-empty": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 1,
+          "out": "",
+          "err": "harness: --next needs the line itself: what whoever picks this task up does next.\n"
+        }
+      ],
+      "after": {
+        ".harness/tasks/T-demo-20261218-add-retry/HANDOFF.md": "# Handoff \u2014 Add retry\n\n<!-- harness:meta:begin \u2014 rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Add retry (`T-demo-20261218-add-retry`) |\n| State | active \u00b7 P0 |\n| Due | 2026-12-18T13:00:00Z |\n| Owner | ada-test |\n| Branch | `main` |\n| Updated | 2026-12-18T10:00:00Z |\n| Workspace | `<ROOT>/proj` |\n\n**Repositories** \u2014 .\n\n**Goal** \u2014 Stop the double charge\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` Retries proven\n- [ ] `D2` Retry file \u2014 check: `test -f retry.txt`\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision \u2014 why \u2014 alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-12-18T10:00:00Z created\n"
+      }
     }
   }
 }

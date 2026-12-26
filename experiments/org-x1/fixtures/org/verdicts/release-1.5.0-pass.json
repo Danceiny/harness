@@ -1,0 +1,8 @@
+{
+  "schema": "harness.orgx1.old-verdict/v1",
+  "note": "old pass verdict kept in a verdicts store; the receiver must replay instead",
+  "pack": "release-second-review",
+  "version": "1.0.0",
+  "verdict": "pass",
+  "replayed_at_source": true
+}

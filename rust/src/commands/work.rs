@@ -546,6 +546,99 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+// --- team progress summaries (#237) ----------------------------------------------------------
+
+/// Write `value` as JSON to `out` when given and not a dry run; otherwise preview it. `--json`
+/// selects JSON on stdout, the text preview is the default. Nothing is written without `--out`.
+fn summary_output(out: &str, json: bool, dry_run: bool, value: &Value, preview: &str, wrote: &str) -> Result<i32> {
+    let mut out = out.trim().to_string();
+    let mut json = json;
+    if out == "-" {
+        out = String::new();
+        json = true;
+    }
+    let encoded = auth::python_json(value, false, false, Some(2));
+    if !out.is_empty() && !dry_run {
+        let path = paths::expand_user(&out);
+        util::atomic_write(&path, &util::json_text(value)?, util::DEFAULT_MODE)?;
+        if json {
+            eprintln!("harness: wrote {}", path.display());
+            say(&encoded);
+        } else {
+            say(&format!("Wrote {}", path.display()));
+            say(wrote);
+        }
+        return Ok(EXIT_OK);
+    }
+    if json {
+        say(&encoded);
+    } else {
+        say(preview);
+    }
+    if !out.is_empty() && dry_run {
+        let path = paths::expand_user(&out);
+        if json {
+            eprintln!("harness: dry run: would write {} (nothing written)", path.display());
+        } else {
+            say(&format!("Dry run: would write {} (nothing written)", path.display()));
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_summary_export(args: &Args) -> Result<i32> {
+    let moment = util::now();
+    let value = crate::summary::export(Some(moment))?;
+    let preview = crate::summary::render_export(&value, moment);
+    let items = value.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    let waiting: usize = value
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|item| item.get("pending_decisions").and_then(Value::as_array).map_or(0, Vec::len))
+        .sum::<usize>()
+        + value.get("pending_decisions").and_then(Value::as_array).map_or(0, Vec::len);
+    let crew = value.get("engineer").cloned().unwrap_or(Value::Null);
+    let name = crew.get("name").and_then(Value::as_str).unwrap_or("");
+    let id = crew.get("id").and_then(Value::as_str).unwrap_or("");
+    let wrote = format!(
+        "  {name} ({id}): {items} open item(s), {waiting} waiting on a decision; generated {}. No per-person counts, no message bodies.",
+        value.get("generated_at").and_then(Value::as_str).unwrap_or("")
+    );
+    summary_output(args.opt("out"), args.flag("json"), args.flag("dry_run"), &value, &preview, &wrote)
+}
+
+pub fn cmd_summary_merge(args: &Args) -> Result<i32> {
+    let files = args.list("files");
+    if files.is_empty() {
+        bail!("name at least one summary file to merge: `harness summary merge <file>...`");
+    }
+    let raw = args.opt("stale_after");
+    let stale_after = if raw.trim().is_empty() {
+        util::parse_duration(crate::summary::DEFAULT_STALE_AFTER)?
+    } else {
+        util::parse_duration(raw)?
+    };
+    let moment = util::now();
+    let value = crate::summary::merge(&files, Some(moment), stale_after)?;
+    let preview = crate::summary::render_merge(&value, moment);
+    let sources = value.get("sources").and_then(Value::as_array).map_or(0, Vec::len);
+    let stale = value
+        .get("sources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|source| source.get("stale").and_then(Value::as_bool) == Some(true))
+        .count();
+    let items = value.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    let wrote = format!(
+        "  merged {sources} source(s) ({stale} stale, not latest), {items} open item(s); generated {}.",
+        value.get("generated_at").and_then(Value::as_str).unwrap_or("")
+    );
+    summary_output(args.opt("out"), args.flag("json"), args.flag("dry_run"), &value, &preview, &wrote)
+}
+
 // --- tasks -----------------------------------------------------------------------------------
 
 /// The task a command is about: `--task` (a name the parser fills from a positional too, where the
@@ -1981,11 +2074,12 @@ pub fn cmd_task_order(args: &Args) -> Result<i32> {
 
 // --- Definition of Done ------------------------------------------------------------------------
 
-const MARKS: [(&str, &str); 4] = [
+const MARKS: [(&str, &str); 5] = [
     ("pass", "PASS "),
     ("fail", "FAIL "),
     ("skip", "SKIP "),
     ("waived", "WAIVE"),
+    (tasks::NOT_RUN, "NOT RUN"),
 ];
 
 fn mark(status: &str) -> &'static str {
@@ -2649,6 +2743,8 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             ));
         } else if result.status == "skip" {
             say(&format!("  skipped: {} — {}", result.id, result.detail));
+        } else if result.status == tasks::NOT_RUN {
+            say(&format!("  NOT RUN: {} {} — {}", result.id, result.text, result.detail));
         }
     }
     for assumed in crate::requirements::assumptions(&task) {
@@ -2709,6 +2805,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             }
         ),
     ];
+    let left_out: Vec<String> =
+        results.iter().filter(|result| result.status == tasks::NOT_RUN).map(|result| format!("{} {}", result.id, result.text)).collect();
+    if !left_out.is_empty() {
+        body.push(format!("Not run, no time was left: {}", left_out.join("; ")));
+    }
     if !waived.is_empty() {
         body.push(format!("Waived: {}", waived.join("; ")));
     }
@@ -2802,8 +2903,19 @@ fn try_openviking(
 pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = task_for(args)?;
-    let path = handoff::checkpoint(&task, args.opt("message"))?;
+    // `--next ""` is not "no next step": it is a line asked for and not given.
+    let next = args.given("next");
+    if next.is_some_and(|step| step.trim().is_empty()) {
+        bail!("--next needs the line itself: what whoever picks this task up does next.");
+    }
+    let path = handoff::checkpoint_with_next(&task, args.opt("message"), next)?;
     say(&format!("Noted in {}", project.relative(&path)));
+    if let Some(step) = next {
+        say(&format!(
+            "Next: {}",
+            step.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
+    }
     // `--sync` committed the handoff in the old model; task records live in the engineer's home now
     // and are never committed to a repository, so there is nothing to commit.
     Ok(EXIT_OK)
@@ -3011,6 +3123,14 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
             }
         ));
     }
+    // A word of the human may be the answer to what an agent proposed; nobody else notices.
+    if matches!(kind.as_str(), "decision" | "change" | "feedback") {
+        let task = if linked.is_empty() { tasks::focused_in(&root) } else { tasks::load(&linked).ok() };
+        let heard = ids.iter().rev().filter_map(|ident| inbox::get(&project, ident).ok()).find_map(|message| crate::judge::calls::heard(task.as_ref()?, &message));
+        if let Some(line) = heard {
+            say(&line);
+        }
+    }
     if kind == "stop" {
         if let Some(focus) = tasks::focused_in(&tasks::cwd_root()) {
             if focus.state == "active" {
@@ -3086,6 +3206,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "brief" => cmd_brief,
         "clock" => cmd_clock,
         "board" => cmd_board,
+        "summary export" => cmd_summary_export,
+        "summary merge" => cmd_summary_merge,
         "task new" => cmd_task_new,
         "task fork" => cmd_task_fork,
         "task-recall bridge" => cmd_task_recall_bridge,
@@ -5897,6 +6019,69 @@ mod tests {
         assert!(text.ends_with("- 2026-03-01T11:30:00Z Attempts in; refunds next\n"));
     }
 
+    /// A5's target 3 waited on this: one command writes both halves of what a put-down asks for —
+    /// the log line, and the line under "## Next steps" that says what the next agent does.
+    #[test]
+    fn test_checkpoint_next_writes_the_first_line_of_the_next_steps_section() {
+        let mut home = Home::new("work-handoff-checkpoint-next-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        at(&mut home, "2026-03-01T10:00:00Z");
+        let (result, cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[
+                    ("message", word("attempts in")),
+                    ("next", word("ship the retry helper")),
+                ],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let said = out_of(&cell);
+        assert!(said.contains("Noted in "), "{said}");
+        assert!(said.contains("Next: ship the retry helper"), "{said}");
+        let record = tasks::load(&task).unwrap();
+        let text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
+        assert_eq!(handoff::next_step_text(&text), "ship the retry helper");
+        assert_eq!(
+            handoff::log_entries(&text).last().map(String::as_str),
+            Some("- 2026-03-01T10:00:00Z attempts in"),
+            "the log line is written as it was before"
+        );
+    }
+
+    #[test]
+    fn test_checkpoint_next_without_a_line_is_refused() {
+        // `--next ""` is not "no next step": it is the line asked for and not given, and writing
+        // an empty one would satisfy a check that exists to make somebody write it.
+        let mut home = Home::new("work-handoff-checkpoint-next-empty-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("attempts in")), ("next", word("   "))],
+                &[],
+            ))
+        });
+        let error = result.expect_err("an empty --next is a usage error");
+        assert!(error.message.contains("--next needs the line itself"), "{}", error.message);
+        let record = tasks::load(&task).unwrap();
+        let text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
+        assert_eq!(handoff::next_step_text(&text), "", "nothing was written");
+        assert_eq!(
+            handoff::log_entries(&text).len(),
+            1,
+            "and no log line either: the command refused before it wrote"
+        );
+    }
+
     #[test]
     fn test_handoff_prints_the_document_and_its_path() {
         let mut home = Home::new("work-handoff-print-");
@@ -6522,5 +6707,255 @@ mod tests {
         let said = out_of(&cell);
         assert_eq!(exit_of(&result), EXIT_OK, "{said}");
         assert_eq!(tasks::load(&id).unwrap().state, "blocked", "{said}");
+    }
+
+    // --- H7: a shell-written dependency line of a core path holds `dod check` and `done` ---
+
+    /// A repository with `[core]` naming `src/**/*.go` and `client\.New\(` a dependency, one
+    /// committed core file, and a task taken in hand there.
+    fn core_repo(home: &mut Home) -> (PathBuf, String) {
+        setup_engineer(home, false);
+        let root = repo(
+            home,
+            "repo",
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n\
+             [core]\npath = [\"src/**/*.go\"]\ndependency = [\"client\\\\.New\\\\(\"]\n",
+        );
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\treturn 1\n}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let task = new_task(&root, &[("dod", word("The price comes from the supplier"))], "Add a supplier call");
+        (root, task)
+    }
+
+    #[test]
+    fn a_shell_written_core_dependency_line_holds_dod_check_and_done() {
+        let mut home = Home::new("work-core-deps-");
+        scrub(&mut home);
+        let (root, task) = core_repo(&mut home);
+        // A shell wrote the line: no edit tool saw it.
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\td := client.New(cfg)\n\treturn d.price()\n}\n",
+        )
+        .unwrap();
+        commit(&root);
+        // The Definition of Done carries a `core-deps` item and it fails.
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        let out = out_of(&cell);
+        assert!(out.contains("FAIL  core-deps"), "{out}");
+        assert!(out.contains("src/order.go:4 adds `d := client.New(cfg)`"), "{out}");
+        // `harness done` refuses and closes nothing.
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("The supplier call is in place"))],
+                &[],
+            ))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(out_of(&cell).contains("core-deps"), "{}", out_of(&cell));
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        // The human's message triaged as a decision for the task, naming the file: the item goes.
+        let project = Project::new(&root);
+        let message = inbox::add(&project, "go ahead, add the supplier call", "", "")
+            .unwrap()
+            .expect("a human message");
+        inbox::triage(
+            &project,
+            &message.id,
+            "decision",
+            &task,
+            "Ada said the call in order.go may go in",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2, "other items still open: {}", out_of(&cell));
+        assert!(
+            !out_of(&cell).contains("core-deps"),
+            "the core-deps item is gone once covered: {}",
+            out_of(&cell)
+        );
+    }
+
+    #[test]
+    fn three_approved_core_dependency_lines_do_not_let_a_fourth_close() {
+        let mut home = Home::new("work-core-three-");
+        scrub(&mut home);
+        let (root, task) = core_repo(&mut home);
+        let project = Project::new(&root);
+        let scope_of = |line: &str| {
+            let path = root.join("src/order.go");
+            let rule = crate::core::Rule::in_force(&contract::in_force(&project));
+            let input = serde_json::json!({
+                "file_path": path.to_string_lossy(),
+                "old_string": "\treturn 1",
+                "new_string": format!("\t{line}\n\treturn 1")
+            });
+            crate::core::edit(
+                &rule,
+                "src/order.go",
+                "Edit",
+                &path.to_string_lossy(),
+                Some(&input),
+                &root,
+            )
+            .remove(0)
+            .scope()
+        };
+        // Three different lines, each approved once and spent: three approvals, three scopes.
+        for line in ["a := client.New(ctx)", "b := client.New(cfg)", "c := client.New(opts)"] {
+            let scope = scope_of(line);
+            let (request, _) = auth::file_request(
+                Some(&project),
+                "owner-decision",
+                &scope,
+                &format!("src/order.go:4 adds `{line}`"),
+                "",
+                "",
+                "declared",
+                &task,
+                "",
+                "",
+                "",
+                "",
+            )
+            .unwrap();
+            auth::decide(
+                &request["id"].as_str().unwrap(),
+                true,
+                "terminal",
+                false,
+                "",
+                false,
+                "",
+            )
+            .unwrap();
+        }
+        // A fourth line, written by a shell: still uncovered.
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\td := client.New(other)\n\treturn 1\n}\n",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(out_of(&cell).contains("FAIL  core-deps"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("d := client.New(other)"),
+            "the fourth line is named: {}",
+            out_of(&cell)
+        );
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+    }
+
+    #[test]
+    fn a_repository_without_core_sees_no_core_deps_item() {
+        let mut home = Home::new("work-core-none-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = repo(
+            &home,
+            "repo",
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n",
+        );
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/order.go"), "package order\n").unwrap();
+        std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let _task = new_task(&root, &[("dod", word("x"))], "Ordinary work");
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nd := client.New(cfg)\n",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2, "other items are open: {}", out_of(&cell));
+        assert!(
+            !out_of(&cell).contains("core-deps"),
+            "no [core] declared: no core-deps item: {}",
+            out_of(&cell)
+        );
+    }
+
+    #[test]
+    fn an_old_project_wide_core_grant_does_not_cover_a_line_and_a_manual_wide_one_does() {
+        let mut home = Home::new("work-core-legacy-");
+        scrub(&mut home);
+        let (root, _task) = core_repo(&mut home);
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\td := client.New(cfg)\n\treturn d.price()\n}\n",
+        )
+        .unwrap();
+        // A grant made by counting before core-path scopes named a line, kept on record.
+        util::update_json(
+            &paths::auth_state(),
+            serde_json::json!({"requests": {}, "streaks": {}, "grants": [], "agents": []}),
+            util::PRIVATE_MODE,
+            |state| {
+                state["grants"].as_array_mut().unwrap().push(serde_json::json!({
+                    "id": "G-legacy-core",
+                    "scenario": "owner-decision",
+                    "scope": "core-path@demo",
+                    "project": auth::project_key(Some(&Project::new(&root))),
+                    "origin": "tripwire",
+                    "created": "2026-12-18T10:00:00Z",
+                    "source": "auto",
+                    "after": 3,
+                    "what": "src/order.go:4 adds `d := client.New(cfg)`",
+                    "note": "after 3 approvals in a row",
+                    "expires": "",
+                    "uses": 0,
+                    "last_used": ""
+                }));
+                Ok(())
+            },
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(
+            out_of(&cell).contains("FAIL  core-deps"),
+            "the old grant is not honoured: {}",
+            out_of(&cell)
+        );
+        // The human writes a wide grant by hand: every line is covered.
+        auth::add_grant(
+            "owner-decision",
+            "core-path",
+            &auth::project_key(Some(&Project::new(&root))),
+            "written by the human",
+            "",
+            "",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2, "other items are open: {}", out_of(&cell));
+        assert!(
+            !out_of(&cell).contains("core-deps"),
+            "a manual wide grant covers the line: {}",
+            out_of(&cell)
+        );
     }
 }

@@ -207,7 +207,11 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
         ));
     }
     for request in &listed {
-        say(&request_line(request));
+        say(&format!(
+            "{} — covers {}",
+            request_line(request),
+            auth::scope_reach(&text_of(request, "scenario"), &text_of(request, "scope"))
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -629,16 +633,7 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
         return Ok(auth::EXIT_ALLOW);
     }
     if !args.opt("wait").is_empty() {
-        let duration = util::parse_duration(args.opt("wait"))?;
-        let request = auth::wait(
-            &text_of(&request, "id"),
-            duration
-                .max(util::time_delta(0)?)
-                .to_std()
-                .unwrap_or_default(),
-            2.0,
-        )?;
-        return Ok(report_wait(&request));
+        return wait_for(&text_of(&request, "id"), args.opt("wait"));
     }
     approval_help(&request);
     Ok(auth::EXIT_ASK)
@@ -708,34 +703,50 @@ pub fn cmd_auth_audit(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_auth_wait(args: &Args) -> Result<i32> {
-    let timeout = if args.opt("timeout").is_empty() {
-        "15m".to_string()
-    } else {
-        args.opt("timeout").to_string()
-    };
-    let duration = util::parse_duration(&timeout)?;
-    let request = auth::wait(
-        &args.first(""),
-        duration
-            .max(util::time_delta(0)?)
-            .to_std()
-            .unwrap_or_default(),
-        2.0,
-    )?;
-    Ok(report_wait(&request))
+    wait_for(&args.first(""), args.opt("timeout"))
+}
+
+/// Wait for the answer to a request: as long as asked for, and an agent no longer than its time mode allows
+/// from when the request was filed.
+fn wait_for(id: &str, asked: &str) -> Result<i32> {
+    let project = maybe_project();
+    let left = crate::waits::left(project.as_ref(), &auth::get_request(id)?)?;
+    let zero = util::time_delta(0)?;
+    let asked = if asked.is_empty() { left } else { util::parse_duration(asked)?.max(zero) };
+    let capped = asked > left && !auth::agent_origin().is_empty();
+    let span = if capped { left } else { asked };
+    let request = auth::wait(id, span.to_std().unwrap_or_default(), 2.0)?;
+    let code = report_wait(&request);
+    if capped && text_of(&request, "state") == auth::PENDING {
+        say(&format!("The time to wait is over. {}", crate::waits::way_out(id)));
+    }
+    Ok(code)
 }
 
 fn announce(outcome: &Outcome) {
     let request = &outcome.request;
+    let emergency = text_of(request, "emergency");
+    if !emergency.is_empty() {
+        let freeze = request
+            .get("freeze")
+            .and_then(|marker| marker.get("sentence"))
+            .and_then(Value::as_str)
+            .unwrap_or("change freeze");
+        say(&format!(
+            "Emergency exception during {}: recorded with reason \"{}\". It is single-use and does not count towards a standing grant.",
+            freeze, emergency
+        ));
+    }
     if outcome.grant.is_object() {
         let grant = &outcome.grant;
         say(&format!(
-            "Standing grant {}: {} / {} in project {} no longer asks ({}). It covers exactly this, nothing wider:",
+            "Standing grant {}: {} / {} in project {} no longer asks ({}). It covers {}:",
             text_of(grant, "id"),
             text_of(grant, "scenario"),
             text_of(grant, "scope"),
             auth::project_name(&text_of(grant, "project")),
-            text_of(grant, "note")
+            text_of(grant, "note"),
+            auth::reach(grant)
         ));
         say(&format!(
             "  {}",
@@ -747,13 +758,14 @@ fn announce(outcome: &Outcome) {
         ));
     } else if outcome.threshold != 0 && !field_is_true(request, "once") {
         say(&format!(
-            "{} of {} approvals in a row of exactly this ({} / {}); at {} it becomes a standing \
-             grant (approve with --once to keep it out of the count).",
+            "{} of {} approvals in a row of the same thing ({} / {}); at {} it becomes a standing \
+             grant covering {} (approve with --once to keep it out of the count).",
             outcome.streak,
             outcome.threshold,
             text_of(request, "scenario"),
             text_of(request, "scope"),
-            outcome.threshold
+            outcome.threshold,
+            auth::scope_reach(&text_of(request, "scenario"), &text_of(request, "scope"))
         ));
     }
 }
@@ -846,6 +858,15 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&outcome.request, "what"), 100),
         args.first("")
     ));
+    let (scenario, scope) = (
+        text_of(&outcome.request, "scenario"),
+        text_of(&outcome.request, "scope"),
+    );
+    say(&format!(
+        "It covers {} (scope {}).",
+        auth::scope_reach(&scenario, &scope),
+        scope
+    ));
     announce(&outcome);
     Ok(EXIT_OK)
 }
@@ -882,6 +903,9 @@ pub fn cmd_auth_withdraw(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&request, "what"), 100),
         args.first("")
     ));
+    if !text_of(&request, "overtime").is_empty() && request.get("told") == Some(&json!(false)) {
+        say("No notification channel is set up: tell the human in your reply that nobody answered, and what you did instead.");
+    }
     say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.");
     Ok(EXIT_OK)
 }
@@ -900,14 +924,24 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
             }
         ));
     }
-    let policy = auth::load_policy(None, false);
+    let policy = auth::load_policy(maybe_project().as_ref(), false);
     for grant in &listed {
-        let reach = match text_of(grant, "source").as_str() {
-            _ if !policy.honours(grant) => "not honoured: a red line asks every time",
-            _ if auth::for_incident(grant) => "exactly this, only while an incident is declared",
-            "manual" => "everything under this scope",
-            "auto" | "human" => "exactly this",
-            _ => "exactly this",
+        let reach = if !policy.honours(grant) {
+            "not honoured: a red line asks every time".to_string()
+        } else if auth::for_incident(grant) {
+            format!("exactly this, only while an incident is declared ({})", auth::reach(grant))
+        } else {
+            auth::reach(grant)
+        };
+        let suspended = crate::freeze::active(
+            &policy.freezes,
+            util::now(),
+            &text_of(grant, "scenario"),
+            &text_of(grant, "scope"),
+        );
+        let reach = match suspended {
+            Some(window) => format!("suspended by {}", window.sentence()),
+            None => reach.to_string(),
         };
         let note = text_of(grant, "note");
         let expires = text_of(grant, "expires");
@@ -1039,8 +1073,9 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
             format!(" until {}", expires)
         }
     ));
+    say(&format!("It covers {}.", auth::reach(&grant)));
     if text_of(&grant, "source") == "manual" {
-        say("It covers everything filed under that scope — `harness auth grants` shows what has used it.");
+        say("`harness auth grants` shows what has used it.");
     }
     Ok(EXIT_OK)
 }
@@ -1262,6 +1297,24 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
             entry.rule, entry.target, entry.reason
         ));
     }
+    for window in &policy.freezes {
+        let now = util::now();
+        let state = if window.active_at(now) {
+            "in force"
+        } else if now >= window.until {
+            "over"
+        } else {
+            "scheduled"
+        };
+        say(&format!(
+            "Change freeze {} ({}): {} .. {} — {}",
+            state,
+            window.mode,
+            util::iso(window.from),
+            util::iso(window.until),
+            window.reason
+        ));
+    }
     for problem in &policy.problems {
         say(&format!("problem: {}", problem));
     }
@@ -1351,11 +1404,12 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
 
 // --- verification and evidence ------------------------------------------------------------------
 
-const MARKS: [(&str, &str); 4] = [
+const MARKS: [(&str, &str); 5] = [
     ("pass", "PASS"),
     ("fail", "FAIL"),
     ("skip", "SKIP"),
     ("waived", "WAIVE"),
+    (tasks::NOT_RUN, "NOT RUN"),
 ];
 
 fn mark_of(status: &str) -> &'static str {
@@ -2761,6 +2815,27 @@ pub fn cmd_economics(args: &Args) -> Result<i32> {
     })
 }
 
+pub fn cmd_economics_usage(args: &Args) -> Result<i32> {
+    let project = maybe_project().ok_or_else(|| HarnessError::new("not inside a project: usage is read by project"))?;
+    let days = args.number("days").unwrap_or(30.0) as i64;
+    let only = if args.opt("task").is_empty() { String::new() } else { task_ref(args)?.id };
+    let prices = match args.opt("pricing") {
+        "" => None,
+        file => {
+            let text = std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{file}: {error}")))?;
+            Some(economics::ledger::parse_pricing(&text, file)?)
+        }
+    };
+    let report = crate::usage::report(&project, days, &only, prices.as_ref())?;
+    if args.flag("json") {
+        let value = serde_json::to_value(&report).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+    } else {
+        crate::usage::render(&report).iter().for_each(|line| say(line));
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_economics_diff(args: &Args) -> Result<i32> {
     let before_path = args.opt("before");
     let after_path = args.opt("after");
@@ -3788,6 +3863,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
+        "economics usage" => cmd_economics_usage,
         "economics round" => cmd_economics_round,
         "economics reserve" => cmd_economics_reserve,
         "economics settle" => cmd_economics_settle,
@@ -5425,6 +5501,134 @@ mod command_tests {
             );
         }
         listing.says("Tune it: `harness auth policy --edit`");
+    }
+
+    #[test]
+    fn the_confirmation_and_the_list_say_what_a_grant_covers() {
+        let mut s = Sandbox::new("gates-reach-");
+        let key = auth::project_key(Some(&s.project()));
+        // A request for a shared change of one repository: approving it names the repository.
+        let (request, _) = auth::file_request(
+            Some(&s.project()),
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            "gh pr merge 1 --squash",
+            "gh pr merge 1 --squash",
+            "shared-change.pull-request-merge",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let id = text_of(&request, "id");
+        s.human("auth approve", &[&id])
+            .ends_with("auth approve", EXIT_OK)
+            .says("It covers every pull request merged into acme/shop (scope pull-request-merge:acme/shop).");
+        // Three approvals in a row make a grant whose confirmation says the same.
+        let (second, _) = auth::file_request(
+            Some(&s.project()),
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            "gh pr merge 2 --squash",
+            "gh pr merge 2 --squash",
+            "shared-change.pull-request-merge",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let second_id = text_of(&second, "id");
+        s.human("auth approve", &[&second_id]).ends_with("auth approve", EXIT_OK);
+        // The third approval makes the standing grant; it names the repository.
+        let (third, _) = auth::file_request(
+            Some(&s.project()),
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            "gh pr merge 3 --squash",
+            "gh pr merge 3 --squash",
+            "shared-change.pull-request-merge",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let third_id = text_of(&third, "id");
+        let approved = s
+            .human("auth approve", &[&third_id])
+            .ends_with("auth approve", EXIT_OK);
+        assert!(
+            approved.out.contains("It covers every pull request merged into acme/shop"),
+            "the grant confirmation names the repository: {}",
+            approved.out
+        );
+        // `harness auth grants` says what it covers too.
+        let listing = s.ok("auth grants", &["auth", "grants"]);
+        assert!(
+            listing.out.contains("every pull request merged into acme/shop"),
+            "{}",
+            listing.out
+        );
+        // A manual grant of a scenario: the list says the whole scenario.
+        auth::add_grant("external-message", "email", &key, "", "", "").unwrap();
+        let listing = s.ok("auth grants", &["auth", "grants"]);
+        assert!(
+            listing.out.contains("every email, to any recipient, in this project"),
+            "{}",
+            listing.out
+        );
+        // A manual core-path grant covers every line; the confirmation says so.
+        let (core_request, _) = auth::file_request(
+            Some(&s.project()),
+            "owner-decision",
+            "core-path:src/order.go#0123456789",
+            "src/order.go:4 adds `c := client.New(ctx)`",
+            "",
+            "core-path",
+            "declared",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let core_id = text_of(&core_request, "id");
+        s.human("auth approve", &[&core_id])
+            .ends_with("auth approve", EXIT_OK)
+            .says("It covers only that dependency line in src/order.go (line digest 0123456789)");
+        // `harness auth list` names the target a request is for.
+        let (pending, _) = auth::file_request(
+            Some(&s.project()),
+            "external-message",
+            "sms:+15555550100",
+            "twilio api:core:messages:create --to +15555550100",
+            "twilio api:core:messages:create --to +15555550100",
+            "external-message.sms",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let pending_id = text_of(&pending, "id");
+        let listed = s.ok("auth list", &["auth", "list"]);
+        assert!(
+            listed.out.contains(&format!("({pending_id}) [pending] external-message/sms:+15555550100"))
+                && listed.out.contains("covers any text to +15555550100"),
+            "{}",
+            listed.out
+        );
     }
 
     // --- the 0.3 adds: ask, tool note, bootstrap -------------------------------------------------

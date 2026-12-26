@@ -17,7 +17,8 @@
 //!
 //! Two output dialects. The portable one (claude, codex, generic): context is
 //! plain text on stdout and a refusal is exit code 2 with the reason on stderr;
-//! the only tool-specific output is Claude Code's native permission prompt. The
+//! the only tool-specific output is Claude Code's native permission prompt, and context
+//! for Codex, which goes in `hookSpecificOutput.additionalContext`. The
 //! ZCode one (`--agent zcode`): stdout is one strict-JSON object and nothing
 //! else — context rides in `hookSpecificOutput.additionalContext`, a refusal
 //! before a tool in `permissionDecision: deny`, a refused stop in
@@ -376,6 +377,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     // One model request that has already been made (Codex). Settling it is all this hook does: it
     // fires on every request of every turn, so it starts no other work.
     if run.event == "post-model" {
+        quiet("usage", || keep_usage(&run));
         meter(&mut run);
         return Some(finish(run));
     }
@@ -572,6 +574,14 @@ fn finish(mut run: Run) -> Outcome {
                 "additionalContext": run.out.join("\n"),
             }
         });
+        run.out = vec![auth::python_json(&value, false, true, None)];
+    } else if run.agent == "codex" && run.out.first().is_some_and(|text| text.starts_with('[')) {
+        // Codex takes output that begins with `[` for JSON, cannot read it and drops it without a word: every
+        // brief begins with our mark.
+        let value = json!({"hookSpecificOutput": {
+            "hookEventName": native_name(&run.event),
+            "additionalContext": run.out.join("\n"),
+        }});
         run.out = vec![auth::python_json(&value, false, true, None)];
     }
     Outcome {
@@ -836,8 +846,6 @@ struct StopState {
     lint_blocks: i64,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
-    /// Refusals for a dependency line of a core path with no yes behind it: the same.
-    core_blocks: i64,
     /// Refusals for a completion claim with a leftover list and no structured record: one teaches.
     leftover_blocks: i64,
     /// Refusals for a completion claim in a session with no task in hand: one teaches.
@@ -864,6 +872,15 @@ struct SessionState {
     /// When the turn under way began; empty once it was let end.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     turn: String,
+    /// The task in hand when it began.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    turn_task: String,
+    /// The delegated or driven run this session is, by the name its parent gave it ([`crate::usage`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    run: String,
+    /// The transcripts of its subagents, kept beside its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kept_subagents: Vec<String>,
     stop: StopState,
     mode: String,
     agent: String,
@@ -1035,6 +1052,7 @@ fn session_start(run: &mut Run) -> Result<()> {
             state.model = run.text("model");
             state.source = run.text("source");
             state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+            state.run = std::env::var(crate::usage::RUN).unwrap_or_default();
             state.delegated = true;
             save_session(run, &mut state)?;
             journal::log(
@@ -1065,6 +1083,7 @@ fn session_start(run: &mut Run) -> Result<()> {
     state.model = run.text("model");
     state.source = run.text("source");
     state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+    state.run = std::env::var(crate::usage::RUN).unwrap_or_default();
     state.delegated = false;
     save_session(run, &mut state)?;
     journal::log(
@@ -1203,7 +1222,7 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                     approve,
                     "chat",
                     answer.mode == "once",
-                    "",
+                    &answer.note,
                     answer.mode == "always",
                     &here,
                     &answer.named,
@@ -1223,13 +1242,22 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                                     ""
                                 }
                             );
-                            if let Some(grant_id) =
-                                outcome.grant.get("id").and_then(Value::as_str)
+                            if let Some(grant) = outcome.grant.as_object() {
+                                note += &format!(
+                                    " It is now a standing grant ({}): it covers {}.",
+                                    grant.get("id").and_then(Value::as_str).unwrap_or("?"),
+                                    auth::reach(&outcome.grant)
+                                );
+                            }
+                            if let Some(emergency) = outcome
+                                .request
+                                .get("emergency")
+                                .and_then(Value::as_str)
                             {
                                 note += &format!(
-                                    " It is now a standing grant ({}): exactly this no \
-                                     longer asks.",
-                                    grant_id
+                                    " It is an emergency exception during a change freeze, \
+                                     recorded with your reason ({}) and good for this one action only.",
+                                    emergency
                                 );
                             }
                             notes.push(note);
@@ -1328,11 +1356,15 @@ fn prompt(run: &mut Run) -> Result<()> {
             }
         }
     }
+    let ran_out = quiet("waits", || crate::waits::ran_out(run.project.as_ref().expect("the project is found")));
+    notes.extend(ran_out.unwrap_or_default());
+    notes.extend(quiet("checks", || too_long_to_check(run, task.as_ref())).flatten());
     if let Ok(moved) = crate::order::moved(task.as_ref().map_or("", |task| task.id.as_str())) {
         notes.extend(moved.into_iter().take(3));
     }
     let spoke = util::iso(util::now());
     state.turn = spoke.clone();
+    state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
     state.stop = StopState {
         prompted: spoke,
         ..StopState::default()
@@ -1431,8 +1463,8 @@ fn native_ask(reason: &str, scenario: &str, scope: &str, lead: &str) -> Value {
         "permissionDecision": "ask",
         "permissionDecisionReason": format!(
             "harness: {}{} (scenario {}, scope {}). Allowing it counts as an \
-             approval; three in a row of exactly this make it standing.",
-            lead, reason, scenario, scope
+             approval; three in a row make it standing for {}.",
+            lead, reason, scenario, scope, auth::scope_reach(scenario, scope)
         ),
     }})
 }
@@ -1466,6 +1498,7 @@ fn weighed(
     path: &str,
     tool_input: Option<&Value>,
     segments: &[Segment],
+    task: Option<&Task>,
 ) -> auth::Decision {
     if let Some(refused) = auth::unpublishable(run.project.as_ref(), segments) {
         return refused;
@@ -1486,7 +1519,7 @@ fn weighed(
         return preview;
     }
     let landing = run.project.as_ref().expect("the project is found");
-    core_path_edit(landing, tool, path, tool_input, &run.cwd).unwrap_or(preview)
+    core_path_edit(landing, tool, path, tool_input, &run.cwd, task).unwrap_or(preview)
 }
 
 /// What the repository's `[core]` rule says about an edit of a file, when it says anything.
@@ -1496,6 +1529,7 @@ fn core_path_edit(
     path: &str,
     tool_input: Option<&Value>,
     cwd: &str,
+    task: Option<&Task>,
 ) -> Option<auth::Decision> {
     if path.is_empty() || !matches!(tool, "Write" | "Edit" | "MultiEdit") {
         return None;
@@ -1506,7 +1540,7 @@ fn core_path_edit(
     if !rule.asks() {
         return None;
     }
-    core::edit_decision(&rule, project, tool, path, tool_input, Path::new(cwd))
+    core::edit_decision(&rule, project, tool, path, tool_input, Path::new(cwd), task)
 }
 
 fn pre_tool(run: &mut Run) -> Result<()> {
@@ -1542,19 +1576,22 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     }
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
-    let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
-    let audited = run.project.as_ref().is_some_and(crate::audit::on);
-    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
-    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
-    if ordinary && !audited {
-        return Ok(());
-    }
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
     } else {
         None
     };
+    let preview = weighed(
+        run,
+        &tool,
+        &command,
+        &path,
+        tool_input.as_ref(),
+        &segments,
+        task.as_ref(),
+    );
+    let audited = run.project.as_ref().is_some_and(crate::audit::on);
     let note = |run: &Run, decision: &auth::Decision| {
         if let Some(project) = run.project.as_ref().filter(|_| audited) {
             let task = task.as_ref().map(|task| task.id.as_str()).unwrap_or("");
@@ -1569,13 +1606,18 @@ fn pre_tool(run: &mut Run) -> Result<()> {
             crate::audit::note(project, &passed);
         }
     };
+    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
+    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
     if ordinary {
         note(run, &preview);
         return Ok(());
     }
     // One click in the tool's own prompt is too little for a red line: that is answered in words.
-    let native =
-        preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
+    // Nor is one enough during a change freeze: the exception has to say why.
+    let native = preview.action == auth::ASK
+        && preview.level != auth::RED
+        && preview.freeze.is_none()
+        && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -1624,9 +1666,6 @@ fn refuse_until_answered(
     decision: &auth::Decision,
     task: Option<&Task>,
 ) -> Result<()> {
-    let budget = crate::clock::wait_budget(crate::clock::mode_for(
-        crate::clock::status(task.map(brief::times_of), None)?.remaining,
-    ));
     let request = &decision.request;
     let ident = request.get("id").and_then(Value::as_str).unwrap_or("?");
     if request.get("state").and_then(Value::as_str) == Some(auth::NEEDS_PLAN) {
@@ -1665,15 +1704,7 @@ fn refuse_until_answered(
          is waiting"
             .to_string()
     };
-    let waiting = if budget.num_seconds() == 0 {
-        "Do not wait for the answer.".to_string()
-    } else {
-        format!(
-            "`harness auth wait {} --timeout {}` blocks until they answer.",
-            ident,
-            util::human_delta(budget)
-        )
-    };
+    let waiting = crate::waits::advice(run.project.as_ref(), task, ident)?;
     run.refuse(
         &[
             format!(
@@ -1865,12 +1896,13 @@ fn post_tool(run: &mut Run) -> Result<()> {
                     .unwrap_or_default()
             };
             run.say(&format!(
-                "{} That approval was the {} in a row: {} / {} is now a standing grant ({}).",
+                "{} That approval was the {} in a row: {} / {} is now a standing grant ({}). It covers {}.",
                 MARK,
                 ordinal(grant.get("after").and_then(Value::as_i64).unwrap_or(0)),
                 field("scenario"),
                 field("scope"),
                 field("id"),
+                auth::reach(&outcome.grant),
             ));
         }
     }
@@ -1919,6 +1951,12 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     save_session(run, &mut state)?;
+    if !run.delegated() {
+        let project = run.project.as_ref().expect("the project is found");
+        for told in quiet("waits", || crate::waits::ran_out(project)).unwrap_or_default() {
+            run.say(&format!("{MARK} {told}"));
+        }
+    }
     if let Some(told) = quiet("leases", || note_started(run, &state, &tool)).flatten() {
         run.say(&told);
     }
@@ -1943,6 +1981,41 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The least checks need more time than is left: the human hears it now, with what they can decide, once per
+/// deadline.
+fn too_long_to_check(run: &Run, task: Option<&Task>) -> Result<Option<String>> {
+    let (Some(project), Some(task)) = (run.project.as_ref(), task.filter(|task| task.state == "active")) else {
+        return Ok(None);
+    };
+    let Some(left) = clock_status(Some(brief::times_of(task)))?.remaining.filter(|left| left.num_seconds() > 0) else {
+        return Ok(None);
+    };
+    let Some(takes) = tasks::least_over(&project.root, task, left.num_seconds() as f64)? else {
+        return Ok(None);
+    };
+    if !tasks::first_warning(&project.root, task)? {
+        return Ok(None);
+    }
+    let facts = format!(
+        "the least checks this change owes usually take {}, and {} is left",
+        util::human_delta(util::time_delta(takes as i64)?),
+        util::human_delta(left)
+    );
+    let told = crate::notify::send(
+        "late",
+        &format!("Not enough time to verify: {}", task.title),
+        &format!("{facts}. They still run in full. Decide: cut the scope, or move the deadline."),
+        Some(project),
+        &task.id,
+        "",
+        true,
+    )?;
+    Ok(Some(format!(
+        "Time is short: {facts}. They are owed in full. {}: cut the scope, or move the deadline (`harness task due <when>`).",
+        if told { "The human has been told and decides" } else { "Tell the human now, who decides" }
+    )))
 }
 
 fn ordinal(number: i64) -> String {
@@ -2288,6 +2361,13 @@ fn stop(run: &mut Run) -> Result<()> {
                 crate::clock::line(Some(brief::times_of(task)), None)?
             )];
             for item in open_items.iter().take(8) {
+                if item.id == core::ITEM {
+                    lines.push(format!("- {} {} —", item.id, item.text));
+                    for line in item.detail.lines().take(24) {
+                        lines.push(format!("    {line}"));
+                    }
+                    continue;
+                }
                 lines.push(format!(
                     "- {} {} — {}",
                     item.id,
@@ -2441,23 +2521,6 @@ fn stop(run: &mut Run) -> Result<()> {
                         reasons.push(leftover_refusal(&leftover_list, Some(task)));
                     }
                 }
-            }
-            // What a shell wrote into a core path is judged here, and only a yes covers it (H7) —
-            // refused once: the later refusals are counted for the record.
-            let owed = core::problems(task)?;
-            if !owed.is_empty() && state.stop.core_blocks >= 1 {
-                journal::log(
-                    "core.unapproved",
-                    run.project.as_ref(),
-                    vec![
-                        ("task", Value::String(task.id.clone())),
-                        ("count", Value::from(owed.len())),
-                    ],
-                );
-            } else if !owed.is_empty() {
-                state.stop.core_blocks = 1;
-                marks.push(format!("core:{}", util::digest(&owed.join("\n"), 8)));
-                reasons.extend(owed);
             }
         }
     }
@@ -2685,7 +2748,6 @@ fn refuse_stop(
         waited: previous.waited,
         lint_blocks: previous.lint_blocks,
         claims_blocks: previous.claims_blocks,
-        core_blocks: previous.core_blocks,
         leftover_blocks: previous.leftover_blocks,
         no_task_blocks: previous.no_task_blocks,
         prompted: previous.prompted,
@@ -2767,6 +2829,15 @@ fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
     )
 }
 
+/// Keep what one model request used, where the tool reports it to a hook and in no file harness reads.
+fn keep_usage(run: &Run) -> Result<()> {
+    let project = project_at(&run.cwd);
+    match crate::economics::meter::read_codex_post_model(&run.payload) {
+        Some(call) if project.initialized() && !run.session.is_empty() => crate::usage::keep_call(&project, &run.session, &call),
+        _ => Ok(()),
+    }
+}
+
 /// Put on record how long a turn took, once it is over: what [`crate::retro`] measures the time
 /// spent on verification against.
 fn turn_over(run: &Run) -> Result<()> {
@@ -2775,12 +2846,17 @@ fn turn_over(run: &Run) -> Result<()> {
     }
     let mut state = load_session(run);
     let prompted = std::mem::take(&mut state.turn);
+    let task = std::mem::take(&mut state.turn_task);
     if prompted.is_empty() {
         return Ok(());
     }
     save_session(run, &mut state)?;
     let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
-    journal::log("turn", run.project.as_ref(), vec![("duration_s", Value::from(took))]);
+    journal::log("turn", run.project.as_ref(), vec![
+        ("duration_s", Value::from(took)),
+        ("session", Value::from(session_name(&run.session))),
+        ("task", Value::from(task)),
+    ]);
     Ok(())
 }
 
@@ -2985,6 +3061,14 @@ fn session_end(run: &mut Run) -> Result<()> {
             Ok(path) => kept = path,
             Err(why) => not_kept = why,
         }
+        state.kept_subagents.clear();
+        for file in crate::usage::subagent_files(Path::new(&transcript)) {
+            let agent = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = format!("{}-{agent}", session_name(if run.session.is_empty() { "session" } else { &run.session }));
+            if let Ok(path) = evidence::keep_file(run.project.as_ref().expect("the project is found"), &file, &name)? {
+                state.kept_subagents.push(path);
+            }
+        }
     }
     state.ended = util::iso(util::now());
     state.kept = kept.clone();
@@ -3095,7 +3179,15 @@ fn permission_request(run: &mut Run) -> Result<()> {
     } else {
         None
     };
-    let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
+    let preview = weighed(
+        run,
+        &tool,
+        &command,
+        &path,
+        tool_input.as_ref(),
+        &segments,
+        task.as_ref(),
+    );
     let red = preview.level == auth::RED;
     let decision = auth::gate(
         run.project.as_ref(),
@@ -3121,11 +3213,12 @@ fn permission_request(run: &mut Run) -> Result<()> {
             "permissionDecision": "ask",
             "permissionDecisionReason": format!(
                 "harness: {}{} (scenario {}, scope {}). Allowing it counts as an \
-                 approval; three in a row of exactly this make it standing.",
+                 approval; three in a row make it standing for {}.",
                 lead_of(&decision),
                 decision.reason,
                 decision.scenario,
-                decision.scope
+                decision.scope,
+                auth::scope_reach(&decision.scenario, &decision.scope)
             ),
         }})),
         _ => run.say_json(json!({"hookSpecificOutput": {
@@ -5787,6 +5880,21 @@ mod tests {
     }
 
     #[test]
+    fn codex_gets_its_context_as_json_because_it_drops_text_that_begins_with_our_mark() {
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        for (event, native, input, said) in [
+            ("session-start", "SessionStart", json!({"source": "startup"}), "Add retry"),
+            ("prompt", "UserPromptSubmit", json!({"prompt": "Please add a retry"}), "M-1"),
+        ] {
+            let outcome = world.hook_as(event, input, "codex", &[]);
+            let value: Value = serde_json::from_str(&outcome.stdout).unwrap_or_else(|_| panic!("{}", outcome.stdout));
+            assert_eq!(value["hookSpecificOutput"]["hookEventName"], native);
+            assert!(value["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains(said), "{value}");
+        }
+    }
+
+    #[test]
     fn other_tools_get_nothing_at_compaction() {
         let mut world = world();
         world.make_task("Add retry", "", &["Retries proven"], &[]);
@@ -6134,8 +6242,10 @@ mod tests {
             asked.stderr
         );
         assert!(
-            asked.stderr.contains("scenario owner-decision, scope core-path@owner-repo"),
-            "{}",
+            asked
+                .stderr
+                .contains("scenario owner-decision, scope core-path:src/order.go#"),
+            "the scope names the file and the line: {}",
             asked.stderr
         );
         let waiting = auth::pending(None).unwrap();
@@ -6176,7 +6286,16 @@ mod tests {
             "the edit can be undone, so it is not called irreversible: {}",
             reason
         );
-        assert!(reason.contains("scope core-path@owner-repo"), "{}", reason);
+        assert!(
+            reason.contains("scope core-path:src/order.go#"),
+            "the scope names the file and the line: {}",
+            reason
+        );
+        assert!(
+            reason.contains("only that dependency line in src/order.go"),
+            "the prompt says what three approvals would cover: {}",
+            reason
+        );
     }
 
     #[test]
@@ -6201,23 +6320,23 @@ mod tests {
         assert_eq!(held.code, 2, "{}", held.stderr);
         assert!(
             held.stderr.contains(
-                "This task changes what a core path depends on, and the human has not said yes to:\n\
-                 - src/order.go:4 adds `d := client.New(cfg)`"
+                "- core-deps Every change to what a core path depends on is approved —\n\
+                 \x20   This task changes what a core path depends on, and the human has not said yes to:\n\
+                 \x20   - src/order.go:4 adds `d := client.New(cfg)`"
             ),
             "{}",
             held.stderr
         );
-        // The same wall again: said once, counted after.
+        // The same wall again: refused again, because a shell-written line holds every stop until
+        // it is covered — not only the first one.
         let again = world.hook("stop", json!({}));
+        assert_eq!(again.code, 2, "{}", again.stderr);
         assert!(
-            !again.stderr.contains("core path"),
-            "a second refusal of the same words teaches nothing: {}",
+            again
+                .stderr
+                .contains("src/order.go:4 adds `d := client.New(cfg)`"),
+            "a shell-written line holds every stop: {}",
             again.stderr
-        );
-        assert_eq!(
-            journal::tail(50, &["core.unapproved"], "").len(),
-            1,
-            "and the later refusal is counted for the record"
         );
         // The human already said so in this chat: triaged as a decision for the task, naming the file.
         let project = paths::find_project(Some(&world.repo())).expect("the repository is a project");

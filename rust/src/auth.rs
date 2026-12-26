@@ -856,6 +856,8 @@ pub struct Policy {
     /// Names of environments, as the engineer and the project declare them.
     pub environments: crate::config::Environments,
     pub problems: Vec<String>,
+    /// `[[freeze]]` windows in force for the project, parsed from the accepted contract.
+    pub freezes: Vec<crate::freeze::Window>,
     /// The exact targets the human took off a red line.
     reclassified: Vec<Reclassified>,
 }
@@ -1297,6 +1299,9 @@ fn build_policy(project: Option<&Project>) -> Policy {
                 &mut project_rules,
                 true,
             );
+            let mut freeze_problems = Vec::new();
+            policy.freezes = crate::freeze::windows(&in_force, &mut freeze_problems);
+            policy.problems.extend(freeze_problems);
         }
     }
     let mut wrong = Vec::new();
@@ -2381,6 +2386,10 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
     if grant.get("scenario").and_then(Value::as_str) != Some(scenario) || kind == "contract" {
         return false;
     }
+    if legacy_core_grant(grant) {
+        // Made by counting before scopes named a line: kept on record, never honoured.
+        return false;
+    }
     let project = grant
         .get("project")
         .and_then(Value::as_str)
@@ -2409,6 +2418,173 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
             .and_then(Value::as_str)
             .unwrap_or("tripwire")
             == kind
+}
+
+/// The prefix a core-path scope starts with: `core-path:<file>#<digest>` names one dependency line
+/// of one file. A bare `core-path` (or `core-path@<project>`) is what older versions made by
+/// counting, and covers no line any more.
+pub const CORE_SCOPE_PREFIX: &str = "core-path";
+
+/// Whether a grant's scope names one file and one line: `core-path:<file>#<digest>`.
+pub fn names_core_line(scope: &str) -> bool {
+    scope
+        .strip_prefix(CORE_SCOPE_PREFIX)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .is_some_and(|rest| {
+            rest.rsplit_once('#')
+                .is_some_and(|(file, digest)| !file.is_empty() && !digest.is_empty())
+        })
+}
+
+/// Whether `grant` is an old project-wide core-path grant made by counting: its scope is
+/// `core-path@<project>` (or bare `core-path`), which no line of a file is filed under now. Such a
+/// grant is kept on record and never honoured. A grant the human wrote by hand (`source = manual`)
+/// is not this: `harness auth grant owner-decision --scope core-path` still covers every line.
+pub fn legacy_core_grant(grant: &Value) -> bool {
+    let scenario = grant.get("scenario").and_then(Value::as_str).unwrap_or("");
+    let scope = grant.get("scope").and_then(Value::as_str).unwrap_or("");
+    if scenario != "owner-decision" || scope.is_empty() {
+        return false;
+    }
+    (scope == CORE_SCOPE_PREFIX || scope.starts_with(&format!("{CORE_SCOPE_PREFIX}@")))
+        && grant.get("source").and_then(Value::as_str) != Some("manual")
+}
+
+/// What a standing grant covers, in words: the file and line for a core-path grant, the recipient
+/// for a message, the target for a shared change. The confirmation, the notification and the list
+/// all say this instead of "exactly this".
+pub fn reach(grant: &Value) -> String {
+    let field = |name: &str| grant.get(name).and_then(Value::as_str).unwrap_or("");
+    if legacy_core_grant(grant) {
+        return "nothing any more: an older project-wide core-path grant, kept and not honoured — \
+                approve each line again, or write `harness auth grant owner-decision --scope core-path` yourself"
+            .to_string();
+    }
+    let (scenario, scope) = (field("scenario"), field("scope"));
+    if grant.get("source").and_then(Value::as_str) == Some("manual") {
+        let place = match field("project") {
+            WILDCARD => "in every project",
+            NO_PROJECT => "outside any project",
+            _ => "in this project",
+        };
+        return manual_reach(scenario, scope, place);
+    }
+    scope_reach(scenario, scope)
+}
+
+/// What a grant written by hand covers, in words: its whole scenario, one label, one file of core
+/// paths, or one line's scope. `place` is how the grant's project reads: `in this project`,
+/// `in every project` or `outside any project`.
+fn manual_reach(scenario: &str, scope: &str, place: &str) -> String {
+    if scope.is_empty() || scope == WILDCARD {
+        return match scenario {
+            "external-message" => format!("every message this scenario asks about {place}"),
+            "shared-change" => format!("every shared change this scenario asks about {place}"),
+            _ => format!("everything filed under this scenario {place}"),
+        };
+    }
+    if scope == CORE_SCOPE_PREFIX {
+        return format!("every dependency line of the core paths {place}");
+    }
+    if let Some(file) = scope.strip_prefix(&format!("{CORE_SCOPE_PREFIX}:")) {
+        if file.contains('#') {
+            return scope_reach(scenario, scope);
+        }
+        return format!("every dependency line of {file} {place}");
+    }
+    let label = scope.split('#').next().unwrap_or(scope);
+    let target = label.split_once(':').map(|(_, target)| target).unwrap_or("");
+    if target.is_empty() {
+        match (scenario, label) {
+            ("external-message", "email") => {
+                return format!("every email, to any recipient, {place}")
+            }
+            ("external-message", "sms") => {
+                return format!("every text message, to any number, {place}")
+            }
+            ("external-message", "chat") => {
+                return format!("every chat message, to any channel, {place}")
+            }
+            ("external-message", "mcp-message") => {
+                return format!("every connector message {place}")
+            }
+            ("shared-change", "pull-request-merge") => {
+                return format!("every pull request merge {place}")
+            }
+            ("shared-change", "image") => {
+                return format!("every image push {place}")
+            }
+            ("shared-change", "cluster") => {
+                return format!("every production cluster change {place}")
+            }
+            ("shared-change", "host") => {
+                return format!("every production host change {place}")
+            }
+            ("shared-change", "protected-push") => {
+                return format!("every push to a protected branch {place}")
+            }
+            ("shared-change", "infrastructure") => {
+                return format!("every infrastructure change {place}")
+            }
+            ("shared-change", "deploy-script") => {
+                return format!("every production deploy script {place}")
+            }
+            ("shared-change", "layerfs-publish") => {
+                return format!("every LayerFS publish {place}")
+            }
+            _ => {}
+        }
+        return format!("everything filed under `{scope}` {place}");
+    }
+    scope_reach(scenario, scope)
+}
+
+/// What a grant for this scenario and scope would cover: the words a confirmation, a prompt and
+/// the list use to say what a standing grant allows.
+pub fn scope_reach(scenario: &str, scope: &str) -> String {
+    if names_core_line(scope) {
+        let body = scope.strip_prefix(&format!("{CORE_SCOPE_PREFIX}:")).unwrap_or(scope);
+        let (file, digest) = body.rsplit_once('#').unwrap_or((body, ""));
+        return format!("only that dependency line in {file} (line digest {digest})");
+    }
+    let label = scope.split('#').next().unwrap_or(scope);
+    let (kind, target) = label.split_once(':').unwrap_or((label, ""));
+    match scenario {
+        "external-message" => match kind {
+            "email" if !target.is_empty() => format!("any email to {target}"),
+            "sms" if !target.is_empty() => format!("any text to {target}"),
+            "chat" if !target.is_empty() => format!("any message to the chat target {target}"),
+            "mcp-message" if !target.is_empty() => format!("any message to {target}"),
+            _ => "any message filed under this scope".to_string(),
+        },
+        "shared-change" => match kind {
+            "pull-request-merge" if !target.is_empty() => {
+                format!("every pull request merged into {target}")
+            }
+            "image" if !target.is_empty() => {
+                format!("every push of the image {target}, whatever its tag")
+            }
+            "cluster" if !target.is_empty() => {
+                format!("every change to the cluster target {target}")
+            }
+            "host" if !target.is_empty() => format!("every change to the host {target}"),
+            "protected-push" if !target.is_empty() => {
+                format!("every push to the protected branch target {target}")
+            }
+            "infrastructure" if !target.is_empty() => {
+                format!("every infrastructure change to {target}")
+            }
+            "deploy-script" if !target.is_empty() => {
+                format!("every deploy script run against {target}")
+            }
+            "layerfs-publish" if !target.is_empty() => {
+                format!("every publish to the LayerFS project {target}")
+            }
+            _ => "every change filed under this scope".to_string(),
+        },
+        _ if scope.contains('#') => "only the exact action asked about".to_string(),
+        _ => format!("only what is filed under `{scope}`"),
+    }
 }
 
 /// The origin of a request that asks the human to declare an incident, and of a grant that holds
@@ -2497,26 +2673,6 @@ pub fn for_incident(grant: &Value) -> bool {
     grant.get("origin").and_then(Value::as_str) == Some(INCIDENT)
 }
 
-/// The standing grant that covers a tripwire's question of this scenario and scope, when the human
-/// gave one. `Err` when the record of approvals cannot be read: nothing that needs one can run.
-pub fn standing(
-    project: Option<&Project>,
-    scenario: &str,
-    scope: &str,
-) -> Result<Option<Value>, HarnessError> {
-    let mut state = read_state()?;
-    normalise(&mut state)?;
-    let policy = load_policy(project, false);
-    Ok(find_grant(
-        &state,
-        policy.level_of(scenario, "", scope),
-        scenario,
-        scope,
-        &project_key(project),
-        "tripwire",
-    ))
-}
-
 // --- the gate ----------------------------------------------------------------------------
 
 /// One authorization decision: what happens and why.
@@ -2540,6 +2696,8 @@ pub struct Decision {
     pub unread: Vec<String>,
     /// Let through, though a file it runs holds a command that would have asked.
     pub inside: Vec<Inside>,
+    /// The change freeze window that covers this action right now, when one does.
+    pub freeze: Option<crate::freeze::Window>,
 }
 
 impl Default for Decision {
@@ -2559,6 +2717,7 @@ impl Default for Decision {
             facts: Vec::new(),
             unread: Vec::new(),
             inside: Vec::new(),
+            freeze: None,
         }
     }
 }
@@ -2954,6 +3113,8 @@ pub fn inspect(
     let mut state: Option<Value> = None;
     let mut covered: Vec<Value> = Vec::new();
     let mut uncovered: Vec<(&Match, String)> = Vec::new();
+    let mut frozen: Option<crate::freeze::Window> = None;
+    let mut suspended = false;
     for found in &matches {
         let rule = found.rule;
         let title = scenario_title(&policy, &rule.scenario);
@@ -2966,6 +3127,9 @@ pub fn inspect(
                 &rule.reason
             }
         );
+        let scope_now = found.scope();
+        let freeze = crate::freeze::active(&policy.freezes, util::now(), &rule.scenario, &scope_now)
+            .cloned();
         match effect_of(&policy, rule).as_str() {
             DENY => {
                 let mut decision = Decision::new(DENY);
@@ -2973,13 +3137,36 @@ pub fn inspect(
                     "{}. This engineer's policy forbids it.",
                     why.trim_end_matches(['.', ' '])
                 );
+                if let Some(window) = &freeze {
+                    decision.reason = format!(
+                        "{} {}.",
+                        decision.reason.trim_end_matches(['.', ' ']),
+                        window.sentence()
+                    );
+                }
                 decision.scenario = rule.scenario.clone();
-                decision.scope = found.scope();
+                decision.scope = scope_now;
                 decision.rule = rule.id.clone();
+                decision.freeze = freeze;
                 return decision;
             }
             ALLOW => continue,
             _ => {}
+        }
+        if let Some(window) = &freeze {
+            if window.denies() {
+                let mut decision = Decision::new(DENY);
+                decision.reason = format!(
+                    "{}. {}: it cannot run until the freeze ends.",
+                    why.trim_end_matches(['.', ' ']),
+                    window.sentence()
+                );
+                decision.scenario = rule.scenario.clone();
+                decision.scope = scope_now;
+                decision.rule = rule.id.clone();
+                decision.freeze = Some(window.clone());
+                return decision;
+            }
         }
         if state.is_none() {
             match read_state().and_then(|mut read| {
@@ -3002,17 +3189,32 @@ pub fn inspect(
                 }
             }
         }
+        // A change freeze suspends a standing grant: it is kept, not honoured, and works again
+        // once the window ends without being earned anew.
         let grant = find_grant(
             state.as_ref().expect("the state was just read"),
-            policy.level_of(&rule.scenario, &rule.id, &found.scope()),
+            policy.level_of(&rule.scenario, &rule.id, &scope_now),
             &rule.scenario,
-            &found.scope(),
+            &scope_now,
             &key,
             "tripwire",
         );
+        let grant = if freeze.is_some() {
+            if grant.is_some() {
+                suspended = true;
+            }
+            None
+        } else {
+            grant
+        };
         match grant {
             Some(grant) => covered.push(grant),
-            None => uncovered.push((found, why)),
+            None => {
+                if let Some(window) = &freeze {
+                    frozen = Some(window.clone());
+                }
+                uncovered.push((found, why));
+            }
         }
     }
     if uncovered.is_empty() {
@@ -3056,11 +3258,27 @@ pub fn inspect(
         reason = format!("{}; and also: {}", why.trim_end_matches(['.', ' ']), joined);
     }
     let mut asked = Decision::new(ASK);
+    if let Some(window) = &frozen {
+        let why_frozen = window.sentence();
+        if !reason.contains(&why_frozen) {
+            reason = format!(
+                "{}. {}{}",
+                reason.trim_end_matches(['.', ' ']),
+                why_frozen,
+                if suspended {
+                    ". A standing grant would cover this, but the freeze suspends it; approve once, with a reason, for this action"
+                } else {
+                    ". It cannot run until the freeze ends, unless approved once as an emergency exception with a reason"
+                }
+            );
+        }
+    }
     asked.reason = reason;
     asked.scenario = first.rule.scenario.clone();
     asked.scope = first.scope();
     asked.rule = first.rule.id.clone();
     asked.level = level(first).to_string();
+    asked.freeze = frozen.clone();
     asked.mark = mark_for(tool, command, path, tool_input);
     let content: Vec<&str> = uncovered
         .iter()
@@ -3300,6 +3518,41 @@ fn use_grant(grant_id: &str) -> Result<()> {
     )
 }
 
+/// Spend one approved request: a yes answers one question. Used when the action it approved ran
+/// through a path that weighed coverage itself (an edit of a core dependency line).
+pub fn spend_request(request_id: &str) -> Result<bool> {
+    let mut spent = false;
+    let request_id = request_id.to_string();
+    util::update_json(
+        &paths::auth_state(),
+        empty_state(),
+        util::PRIVATE_MODE,
+        |state| {
+            normalise(state)?;
+            if let Some(request) = state
+                .get_mut("requests")
+                .and_then(Value::as_object_mut)
+                .and_then(|requests| requests.get_mut(&request_id))
+            {
+                if request.get("state").and_then(Value::as_str) == Some("approved") {
+                    request["state"] = Value::String("used".into());
+                    request["used"] = Value::String(util::iso(util::now()));
+                    spent = true;
+                }
+            }
+            Ok(())
+        },
+    )?;
+    if spent {
+        journal::log(
+            "auth.use",
+            None,
+            vec![("request", Value::String(request_id))],
+        );
+    }
+    Ok(spent)
+}
+
 /// A standing grant let an action through: count it, and spend the approvals it replaces.
 ///
 /// The approval that completed the streak is still waiting to be used; left alone
@@ -3465,6 +3718,7 @@ fn file_with(
         scope = format!("{}#{}", scope, &mark[..10.min(mark.len())]);
     }
     let level = policy.level_of(scenario, rule, &scope);
+    let freeze = crate::freeze::active(&policy.freezes, util::now(), scenario, &scope).cloned();
     let mut grant_id: Option<String> = None;
     let mut spent: Option<Value> = None;
     let mut fresh: Option<Value> = None;
@@ -3488,7 +3742,13 @@ fn file_with(
             util::PRIVATE_MODE,
             |state| {
                 normalise(state)?;
-                if let Some(grant) = find_grant(state, level, &scenario, &scope, &key, &kind) {
+                // A change freeze suspends standing grants: the question is asked (or refused) again.
+                let grant = if freeze.is_some() {
+                    None
+                } else {
+                    find_grant(state, level, &scenario, &scope, &key, &kind)
+                };
+                if let Some(grant) = grant {
                     if spend {
                         count_use(state, &grant)?;
                     }
@@ -3571,6 +3831,9 @@ fn file_with(
                                 }
                                 stored["level"] = Value::String(level.into());
                                 stored["state"] = Value::String(waits.into());
+                                if let Some(window) = &freeze {
+                                    stored["freeze"] = window.marker();
+                                }
                                 if origin == "native" {
                                     stored["origin"] = Value::String("native".into());
                                 }
@@ -3632,6 +3895,9 @@ fn file_with(
                         ]);
                         if !facts.is_empty() {
                             fields.push(("facts", Value::from(facts.to_vec())));
+                        }
+                        if let Some(window) = &freeze {
+                            fields.push(("freeze", window.marker()));
                         }
                         let record = util::object(fields);
                         if let Some(requests) =
@@ -3895,6 +4161,7 @@ pub fn plan(
                 ("at", Value::String(util::iso(util::now()))),
             ]);
             request["state"] = Value::String(PENDING.into());
+            request["asked"] = Value::String(util::iso(util::now()));
             planned = request.clone();
             Ok(())
         },
@@ -4037,6 +4304,38 @@ pub(crate) fn decide_checked(
                         request_id
                     );
                 }
+                // During a change freeze a yes is an emergency exception: it must say why, it is
+                // single-use, and it never becomes a standing grant. The window ends by its own
+                // `until`, so a request filed during it is ordinary again after that moment.
+                let frozen: Option<Value> = state["requests"][request_id.as_str()]
+                    .get("freeze")
+                    .filter(|marker| {
+                        marker
+                            .get("until")
+                            .and_then(Value::as_str)
+                            .and_then(|text| util::parse_iso(text).ok())
+                            .is_some_and(|until| util::now() < until)
+                    })
+                    .cloned();
+                if approve && frozen.is_some() && note.trim().is_empty() {
+                    let until = frozen
+                        .as_ref()
+                        .and_then(|marker| marker.get("until"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    bail!(
+                        "request {} was filed during a change freeze (until {}): approve it as an emergency exception, with a reason: `harness auth approve {} --note \"<why this cannot wait>\"`",
+                        request_id,
+                        until,
+                        request_id
+                    );
+                }
+                if approve && frozen.is_some() && always {
+                    bail!(
+                        "request {} was filed during a change freeze: an emergency exception is approved once and never becomes a standing grant. Approve it without `always`",
+                        request_id
+                    );
+                }
                 let target = target_of(&state["requests"][request_id.as_str()]);
                 if red && approve && named.is_empty() {
                     bail!(
@@ -4085,9 +4384,12 @@ pub(crate) fn decide_checked(
                     request["by"] = Value::String(vouched_for(&via));
                     // Who answered, not only through what (#234): read from the channel alone, and
                     // written as unverified where the channel names nobody.
-                    request["once"] = Value::Bool(once);
+                    request["once"] = Value::Bool(once || (approve && frozen.is_some()));
                     if !note.is_empty() {
                         request["note"] = Value::String(util::one_line(&note, 300));
+                    }
+                    if approve && frozen.is_some() && !note.trim().is_empty() {
+                        request["emergency"] = Value::String(util::one_line(&note, 300));
                     }
                     if !approve {
                         request["state"] = Value::String("denied".into());
@@ -4106,15 +4408,17 @@ pub(crate) fn decide_checked(
                     } else {
                         0
                     };
+                    let single = once || frozen.is_some();
                     let mut streak = state["streaks"][streak_key.as_str()].as_i64().unwrap_or(0);
-                    if !once && threshold != 0 {
+                    if !single && threshold != 0 {
                         streak += 1;
                         state["streaks"][streak_key.as_str()] = Value::from(streak);
                         outcome.streak = streak;
                         outcome.threshold = threshold;
                     }
-                    let promoted = threshold != 0 && !once && streak >= threshold;
+                    let promoted = threshold != 0 && !single && streak >= threshold;
                     if (promoted || always) && kind != "contract" && policy.mode(&scenario) != DENY
+                        && frozen.is_none()
                     {
                         let what = state["requests"][request_id.as_str()]
                             .get("what")
@@ -4161,6 +4465,24 @@ pub(crate) fn decide_checked(
         )?;
     }
     let (scenario, scope, project) = recorded.expect("the state edit ran");
+    let emergency = outcome
+        .request
+        .get("emergency")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let mut fields: Vec<(&str, Value)> = vec![
+        ("request", Value::String(request_id.to_string())),
+        ("scenario", Value::String(scenario)),
+        ("scope", Value::String(scope)),
+        ("project_id", Value::String(project)),
+        ("via", Value::String(via.to_string())),
+        ("once", Value::Bool(once)),
+    ];
+    if !emergency.is_empty() {
+        fields.push(("emergency", Value::Bool(true)));
+        fields.push(("note", Value::String(emergency)));
+    }
     journal::log(
         if approve {
             "auth.approve"
@@ -4168,14 +4490,7 @@ pub(crate) fn decide_checked(
             "auth.denied"
         },
         None,
-        vec![
-            ("request", Value::String(request_id.to_string())),
-            ("scenario", Value::String(scenario)),
-            ("scope", Value::String(scope)),
-            ("project_id", Value::String(project)),
-            ("via", Value::String(via.to_string())),
-            ("once", Value::Bool(once)),
-        ],
+        fields,
     );
     if !outcome.grant.is_null() {
         let grant = outcome.grant.clone();
@@ -4231,7 +4546,7 @@ pub(crate) fn decide_checked(
                 grant.get("scope").and_then(Value::as_str).unwrap_or("?")
             ),
             &format!(
-                "{}, this no longer asks in project {}:\n{}\nRevoke: harness auth revoke {}",
+                "{}, this no longer asks in project {}:\n{}\nIt covers {}.\nRevoke: harness auth revoke {}",
                 capitalize(grant.get("note").and_then(Value::as_str).unwrap_or("")),
                 project_name(
                     grant
@@ -4240,6 +4555,7 @@ pub(crate) fn decide_checked(
                         .unwrap_or(WILDCARD)
                 ),
                 grant.get("what").and_then(Value::as_str).unwrap_or(""),
+                reach(&grant),
                 grant_id
             ),
             None,
@@ -4299,7 +4615,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
             },
         )?;
     }
-    let request = request.expect("the edit ran or failed");
+    let mut request = request.expect("the edit ran or failed");
     journal::log(
         "auth.withdraw",
         None,
@@ -4338,12 +4654,13 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
     );
     if was_asked {
         // the human was asked: tell them the question is gone, so nobody approves a stale one
-        notify::send(
+        let told = notify::send(
             "approval",
             &format!("No longer needed: {}", request_id),
             &format!(
-                "{}\n\nWithdrawn — {}",
+                "{}\n\n{}Withdrawn — {}",
                 request.get("what").and_then(Value::as_str).unwrap_or(""),
+                crate::waits::after(&request),
                 why
             ),
             None,
@@ -4355,6 +4672,7 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
             request_id,
             false,
         )?;
+        request["told"] = Value::Bool(told);
     }
     Ok(request)
 }
@@ -5164,7 +5482,7 @@ fn chat_decision_regex() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     SLOT.get_or_init(|| {
         FancyRegex::new(&format!(
-            "(?im){}(?:[ \\t]+(?!{MODES}\\s*[.。!！]?\\s*$)(\\S+?))?(?:\\s+({MODES}))?\\s*[.。!！]?\\s*$",
+            "(?im){}(?:[ \\t]+(?!{MODES}\\s*[.。!！]?\\s*$)(?!--note\\b)(\\S+?))?(?:\\s+({MODES}))?(?:\\s+--note\\s+(\"[^\"]*\"|'[^']*'|\\S+))?\\s*[.。!！]?\\s*$",
             CHAT_WORDS
         ))
         .expect("the chat decision pattern compiles")
@@ -5205,6 +5523,8 @@ pub struct ChatDecision {
     pub mode: String,
     /// The target they named, as a red line needs; "" when they named none.
     pub named: String,
+    /// The reason given with `--note "..."`, for an emergency exception during a change freeze.
+    pub note: String,
 }
 
 /// Decisions the human typed: (the answers, nothing else in the message?).
@@ -5233,7 +5553,11 @@ pub fn chat_decisions(text: &str) -> (Vec<ChatDecision>, bool) {
             .get(3)
             .map(|m| m.as_str().trim_matches(['`', '"', '\'']).to_string())
             .unwrap_or_default();
-        found.push(ChatDecision { id: ident, yes: chat_yes(&word), mode, named });
+        let note = captures
+            .get(5)
+            .map(|m| m.as_str().trim_matches(['`', '"', '\'']).to_string())
+            .unwrap_or_default();
+        found.push(ChatDecision { id: ident, yes: chat_yes(&word), mode, named, note });
     }
     let rest = decision.replace_all(text, "");
     let alone = !found.is_empty() && rest.trim().is_empty();
@@ -8940,6 +9264,7 @@ mod tests {
                     yes: approve,
                     mode: mode.to_string(),
                     named: String::new(),
+                    note: String::new(),
                 }],
                 "{}",
                 text
@@ -9822,6 +10147,164 @@ mod tests {
                 Some("owner-decision")
             );
         }
+    }
+
+
+    // --- change freezes -------------------------------------------------------------------------
+
+    const FREEZE_ASK: &str = "\n[[freeze]]\nfrom = \"2026-12-24T00:00:00+08:00\"\n\
+until = \"2026-12-26T00:00:00+08:00\"\nreason = \"Year-end release freeze\"\n\
+scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
+
+    const FREEZE_DENY: &str = "\n[[freeze]]\nfrom = \"2026-12-24T00:00:00+08:00\"\n\
+until = \"2026-12-26T00:00:00+08:00\"\nreason = \"Year-end release freeze\"\nmode = \"deny\"\n\
+scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
+
+    fn check_in(project: &Project, repo: &Path, command: &str) -> Decision {
+        inspect(
+            Some(project),
+            "Bash",
+            command,
+            "",
+            None,
+            repo.to_str().expect("utf-8"),
+            None,
+        )
+    }
+
+    /// A scratch engineer home (which holds the environment lock; advance its clock with
+    /// `home.set_more("HARNESS_NOW", ...)`), a repository of `acme/shop` with the given
+    /// `[[freeze]]` windows, and its project.
+    fn frozen_shop(prefix: &str, freeze: &str) -> (Home, TempDir, PathBuf, Project) {
+        let home = Home::new(prefix);
+        let (dir, repo) = repo_dir(prefix);
+        shop(&repo);
+        let project = project_with(&repo, freeze);
+        (home, dir, repo, project)
+    }
+
+    #[test]
+    fn a_change_freeze_suspends_a_standing_grant_until_its_end() {
+        let (mut home, _dir, repo, project) = frozen_shop("auth-freeze-", FREEZE_ASK);
+        let key = project_key(Some(&project));
+        let grant = add_grant("shared-change", "pull-request-merge:acme/shop", &key, "", "", "")
+            .expect("the human grants");
+        let grant_id = grant["id"].as_str().unwrap().to_string();
+        home.set_more("HARNESS_NOW", "2026-12-23T15:59:59Z");
+        assert_eq!(
+            check_in(&project, &repo, "gh pr merge 4").action,
+            ALLOW,
+            "one second before the start, in +08:00"
+        );
+        home.set_more("HARNESS_NOW", "2026-12-23T16:00:00Z");
+        let decision = check_in(&project, &repo, "gh pr merge 4");
+        assert_eq!(decision.action, ASK, "at the start, in +08:00");
+        assert!(decision.reason.contains("Year-end release freeze"), "{}", decision.reason);
+        assert!(decision.reason.contains("2026-12-25T16:00:00Z"), "{}", decision.reason);
+        assert!(decision.reason.contains("suspends"), "{}", decision.reason);
+        assert_eq!(decision.grant, Value::Null);
+        assert!(
+            grants(Some(&project)).unwrap().iter().any(|g| g["id"] == grant_id),
+            "the grant is kept, not erased"
+        );
+        home.set_more("HARNESS_NOW", "2026-12-25T15:59:59Z");
+        assert_eq!(check_in(&project, &repo, "gh pr merge 4").action, ASK, "one second before the end");
+        home.set_more("HARNESS_NOW", "2026-12-25T16:00:00Z");
+        let after = check_in(&project, &repo, "gh pr merge 4");
+        assert_eq!(after.action, ALLOW, "at the end, in +08:00: the same grant works again");
+        assert_eq!(after.grant["id"].as_str(), Some(grant_id.as_str()));
+        assert_eq!(grants(Some(&project)).unwrap().len(), 1, "nothing was accumulated anew");
+        assert!(streaks().unwrap().is_empty(), "{:?}", streaks().unwrap());
+    }
+
+    #[test]
+    fn during_a_freeze_an_emergency_approval_needs_a_reason_and_is_single_use() {
+        let (mut home, _dir, repo, project) = frozen_shop("auth-freeze-once-", FREEZE_ASK);
+        home.set_more("HARNESS_NOW", "2026-12-24T00:00:00Z");
+        let first = gate_in(&project, &repo, "gh pr merge 4", "t1");
+        assert_eq!(first.action, ASK);
+        assert!(first.reason.contains("Year-end release freeze"), "{}", first.reason);
+        assert!(first.reason.contains("2026-12-25T16:00:00Z"), "{}", first.reason);
+        let ident = first.request["id"].as_str().unwrap().to_string();
+        assert_eq!(first.request["freeze"]["reason"].as_str(), Some("Year-end release freeze"));
+        let no_reason = decide(&ident, true, "tty", false, "", false, "").unwrap_err();
+        assert!(no_reason.message.contains("change freeze"), "{}", no_reason.message);
+        let always = decide(&ident, true, "tty", false, "hotfix", true, "").unwrap_err();
+        assert!(always.message.contains("never becomes a standing grant"), "{}", always.message);
+        let outcome = decide(&ident, true, "tty", false, "hotfix for the checkout", false, "").unwrap();
+        assert_eq!(outcome.request["emergency"].as_str(), Some("hotfix for the checkout"));
+        assert_eq!(outcome.request["once"].as_bool(), Some(true));
+        assert!(outcome.grant.is_null(), "an emergency exception never becomes standing");
+        assert!(streaks().unwrap().is_empty(), "and does not count towards one");
+        let approved = gate_in(&project, &repo, "gh pr merge 4", "t2");
+        assert_eq!(approved.action, ALLOW, "the emergency exception lets this one action through");
+        let again = gate_in(&project, &repo, "gh pr merge 4", "t3");
+        assert_eq!(again.action, ASK, "single use");
+        let last = journal::tail(10, &["auth.approve"], "")
+            .into_iter()
+            .rev()
+            .find(|entry| entry["request"].as_str() == Some(ident.as_str()))
+            .expect("the approval was journaled");
+        assert_eq!(last["emergency"].as_bool(), Some(true));
+        assert_eq!(last["note"].as_str(), Some("hotfix for the checkout"));
+        let stored = get_request(&ident).unwrap();
+        assert_eq!(stored["note"].as_str(), Some("hotfix for the checkout"));
+    }
+
+    #[test]
+    fn a_deny_freeze_refuses_with_reason_and_end_time_until_it_ends() {
+        let (mut home, _dir, repo, project) = frozen_shop("auth-freeze-deny-", FREEZE_DENY);
+        let key = project_key(Some(&project));
+        let grant = add_grant("shared-change", "pull-request-merge:acme/shop", &key, "", "", "")
+            .expect("the human grants");
+        let grant_id = grant["id"].as_str().unwrap().to_string();
+        home.set_more("HARNESS_NOW", "2026-12-24T00:00:00Z");
+        let refused = check_in(&project, &repo, "gh pr merge 4");
+        assert_eq!(refused.action, DENY);
+        assert!(refused.reason.contains("Year-end release freeze"), "{}", refused.reason);
+        assert!(refused.reason.contains("2026-12-25T16:00:00Z"), "{}", refused.reason);
+        assert!(pending(Some(&project)).unwrap().is_empty(), "nothing is filed for a refusal");
+        home.set_more("HARNESS_NOW", "2026-12-25T16:00:00Z");
+        let after = check_in(&project, &repo, "gh pr merge 4");
+        assert_eq!(after.action, ALLOW, "after the freeze the standing grant works again");
+        assert_eq!(after.grant["id"].as_str(), Some(grant_id.as_str()));
+    }
+
+    #[test]
+    fn a_freeze_only_holds_for_the_scenarios_and_targets_it_names() {
+        let (mut home, _dir, repo, project) = frozen_shop("auth-freeze-scope-", FREEZE_ASK);
+        let key = project_key(Some(&project));
+        add_grant("shared-change", "protected-push:acme/shop:main", &key, "", "", "").unwrap();
+        add_grant("external-message", "email:boss@example.com", &key, "", "", "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-12-24T00:00:00Z");
+        assert_eq!(check_in(&project, &repo, "gh pr merge 4").action, ASK, "the named target");
+        assert_eq!(
+            check_in(&project, &repo, "git push origin main").action,
+            ALLOW,
+            "another target of the same scenario"
+        );
+        assert_eq!(
+            check_in(&project, &repo, "mail -s 'Release' boss@example.com").action,
+            ALLOW,
+            "another scenario"
+        );
+    }
+
+    #[test]
+    fn a_freeze_window_is_read_from_a_cross_timezone_clock() {
+        let west = "\n[[freeze]]\nfrom = \"2026-12-24T22:00:00-05:00\"\n\
+until = \"2026-12-25T02:00:00-05:00\"\nreason = \"West coast window\"\n";
+        let (mut home, _dir, repo, project) = frozen_shop("auth-freeze-west-", west);
+        let key = project_key(Some(&project));
+        add_grant("shared-change", "pull-request-merge:acme/shop", &key, "", "", "").unwrap();
+        home.set_more("HARNESS_NOW", "2026-12-25T02:59:59Z");
+        assert_eq!(check_in(&project, &repo, "gh pr merge 4").action, ALLOW, "21:59:59 in -05:00");
+        home.set_more("HARNESS_NOW", "2026-12-25T03:00:00Z");
+        assert_eq!(check_in(&project, &repo, "gh pr merge 4").action, ASK, "22:00 in -05:00");
+        home.set_more("HARNESS_NOW", "2026-12-25T06:59:59Z");
+        assert_eq!(check_in(&project, &repo, "gh pr merge 4").action, ASK, "01:59:59 in -05:00");
+        home.set_more("HARNESS_NOW", "2026-12-25T07:00:00Z");
+        assert_eq!(check_in(&project, &repo, "gh pr merge 4").action, ALLOW, "02:00 in -05:00");
     }
 
 }

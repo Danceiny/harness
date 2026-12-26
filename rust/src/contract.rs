@@ -24,6 +24,7 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use crate::bail;
+use crate::clock;
 use crate::config::{self, Approval, ProjectConfig};
 use crate::journal;
 use crate::paths::{self, Project};
@@ -195,8 +196,17 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         high: config.risk.high.neat(),
     };
     terms.insert("risk".to_string(), serde_json::json!(risk));
+    // As the project states it, so an unchanged number is no change when a built-in one moves.
+    if !config.time.is_empty() {
+        terms.insert("time".to_string(), serde_json::json!(config.time));
+    }
     if config.audit.on {
         terms.insert("audit".to_string(), Value::Bool(true));
+    }
+    // Left out when none is declared, for the same reason: a contract written before freezes existed
+    // reads as it did, and a question already open stays the same question.
+    if !config.freeze.is_empty() {
+        terms.insert("freeze".to_string(), serde_json::json!(config.freeze));
     }
     sort_keys(Value::Object(terms))
 }
@@ -516,6 +526,20 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             out.push(format!("`{}` left out of the high-risk paths", &path[1..]));
         }
     }
+    // More lanes spend more; less time for checks leaves more of them out. How long to wait is no such thing.
+    for mode in clock::MODES {
+        let (was, is) = (limits_of(old, mode), limits_of(new, mode));
+        if is.lanes > was.lanes {
+            out.push(format!("{} lanes side by side in {mode} mode, up from {}", is.lanes, was.lanes));
+        }
+        if is.checks < was.checks {
+            out.push(format!(
+                "{} for further checks in {mode} mode, down from {}",
+                clock::shown(is.checks),
+                clock::shown(was.checks)
+            ));
+        }
+    }
     if audit_of(old) && !audit_of(new) {
         out.push("the audit of what ran without a question switched off".to_string());
     }
@@ -577,6 +601,10 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         // A party that is no longer claimed shares what was isolated; another action does something else.
         if ["claim", "prepare", "act"].iter().any(|key| item.get(*key) != now.get(*key)) {
             out.push(format!("project check `{}` changed what it claims, prepares or does in its environment", ident));
+        }
+        let further = |item: &Value| item.get("further") == Some(&Value::Bool(true));
+        if further(now) && !further(item) {
+            out.push(format!("project check `{ident}` may be left out when time is short"));
         }
         // Another name for the same check is how a unit test would pass for an integration test.
         if item.get("level") != now.get("level") {
@@ -644,6 +672,16 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             }
         }
     }
+    // A freeze window is a restriction: removing or changing an accepted one lets a grant through
+    // again during that time. Any rewrite is asked about; a new window only tightens.
+    for window in freezes_of(old) {
+        if !freezes_of(new).contains(&window) {
+            out.push(format!(
+                "change freeze {} removed or changed",
+                freeze_label(&window)
+            ));
+        }
+    }
     // The whole operation gone counts too: it could come back, or under another name, without asking.
     let now = approvals_of(new);
     for (name, needed) in approvals_of(old) {
@@ -663,6 +701,27 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         }
     }
     out
+}
+
+/// The `[[freeze]]` windows of terms, as written.
+fn freezes_of(terms: &Value) -> Vec<Value> {
+    terms
+        .get("freeze")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// One window in a sentence: its reason (or its bounds when it has none).
+fn freeze_label(window: &Value) -> String {
+    let field = |name: &str| window.get(name).and_then(Value::as_str).unwrap_or("");
+    let reason = field("reason");
+    let bounds = format!("{} .. {}", field("from"), field("until"));
+    if reason.is_empty() {
+        format!("`{bounds}`")
+    } else {
+        format!("`{}` ({bounds})", reason)
+    }
 }
 
 fn rehearsals_of(terms: &Value) -> BTreeMap<String, String> {
@@ -719,6 +778,20 @@ fn risk_of(terms: &Value) -> config::RiskConfig {
         .get("risk")
         .and_then(|risk| serde_json::from_value(risk.clone()).ok())
         .unwrap_or_default()
+}
+
+fn time_of(terms: &Value) -> BTreeMap<String, config::TimeLimits> {
+    terms.get("time").and_then(|time| serde_json::from_value(time.clone()).ok()).unwrap_or_default()
+}
+
+fn limits_of(terms: &Value, mode: clock::Mode) -> clock::Limits {
+    let base = clock::limits(mode);
+    time_of(terms).get(mode.as_str()).and_then(|said| said.over(base).ok()).unwrap_or(base)
+}
+
+/// The limits of a time mode in this project, as accepted.
+pub fn limits(project: &Project, mode: clock::Mode) -> clock::Limits {
+    limits_of(&in_force(project), mode)
 }
 
 /// Whether the project writes down what ran without a question, as accepted.
@@ -894,8 +967,30 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     let low = if old_verify.is_empty() || is.low.run.is_empty() { is.low } else { was.low };
     put(&mut terms, "risk", serde_json::json!(config::RiskConfig { low, high }));
+    let mut time = time_of(new);
+    for mode in clock::MODES {
+        let (was, is) = (limits_of(old, mode), limits_of(new, mode));
+        if is.lanes > was.lanes || is.checks < was.checks {
+            let kept = time.entry(mode.to_string()).or_default();
+            kept.lanes = Some(is.lanes.min(was.lanes));
+            kept.checks = Some(format!("{}s", is.checks.max(was.checks).num_seconds()));
+        }
+    }
+    if !time.is_empty() {
+        put(&mut terms, "time", serde_json::json!(time));
+    }
     if audit_of(old) || audit_of(new) {
         put(&mut terms, "audit", Value::Bool(true));
+    }
+    // Every accepted window stays in force; a new one is added on top.
+    let mut freeze = freezes_of(old);
+    for window in freezes_of(new) {
+        if !freeze.contains(&window) {
+            freeze.push(window);
+        }
+    }
+    if !freeze.is_empty() {
+        put(&mut terms, "freeze", Value::Array(freeze));
     }
     Value::Object(terms)
 }
@@ -2556,4 +2651,87 @@ mod tests {
             assert!(parts_of(&extract(&config, vec![], vec![])).is_empty());
         }
     }
+    // --- change freezes -------------------------------------------------------------------------
+
+    const WINDOW: &str = "\n[[freeze]]\nfrom = \"2026-12-24T00:00:00+08:00\"\n\
+until = \"2026-12-26T00:00:00+08:00\"\nreason = \"Year-end release freeze\"\n\
+scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
+
+    fn add_window(repo: &Path, window: &str) {
+        let path = repo.join(".harness/project.toml");
+        fs::write(&path, fs::read_to_string(&path).unwrap() + window).unwrap();
+    }
+
+    #[test]
+    fn a_freeze_window_is_part_of_the_accepted_contract_and_removing_it_asks() {
+        let _home = Home::new("contract-freeze-");
+        let (_dir, repo) = repo_dir("contract-freeze-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        add_window(&repo, WINDOW);
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok", "a new window only tightens");
+        assert_eq!(freezes_of(&in_force(&project)).len(), 1);
+        // Removing the window is a weakening: until the human says yes it stays in force.
+        let path = repo.join(".harness/project.toml");
+        fs::write(&path, fs::read_to_string(&path).unwrap().replace(WINDOW, "")).unwrap();
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert_eq!(
+            dispute(&project),
+            vec!["change freeze `Year-end release freeze` (2026-12-24T00:00:00+08:00 .. 2026-12-26T00:00:00+08:00) removed or changed".to_string()]
+        );
+        assert_eq!(freezes_of(&in_force(&project)).len(), 1, "the accepted window stays in force");
+        let request = auth::pending(Some(&project)).unwrap();
+        assert_eq!(request.len(), 1);
+        assert!(request[0]["what"].as_str().unwrap().contains("change freeze"));
+        auth::decide(request_of(&verdict).as_str(), true, "tty", false, "", false, "").unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(freezes_of(&in_force(&project)).is_empty(), "accepted: the window is gone");
+    }
+
+    #[test]
+    fn shortening_or_loosening_a_freeze_window_is_a_weakening_too() {
+        let _home = Home::new("contract-freeze-tight-");
+        let (_dir, repo) = repo_dir("contract-freeze-tight-");
+        let project = project_with(&repo, "true");
+        add_window(&repo, WINDOW);
+        review(&project, "", "").unwrap();
+        for change in [
+            WINDOW.replace("2026-12-26T00:00:00+08:00", "2026-12-25T00:00:00+08:00"),
+            WINDOW.replace("mode = ", "").replace("reason = \"Year-end release freeze\"\n", "reason = \"Year-end release freeze\"\nmode = \"ask\"\n"),
+            WINDOW.replace("targets = [\"pull-request-merge:*\"]", "targets = [\"pull-request-merge:acme/shop\"]"),
+        ] {
+            let path = repo.join(".harness/project.toml");
+            let base = fs::read_to_string(&path).unwrap();
+            let prefix = base.split("\n[[freeze]]").next().unwrap().to_string();
+            fs::write(&path, format!("{prefix}\n{}", change.trim_start_matches('\n'))).unwrap();
+            let project = Project::new(&repo);
+            assert!(!weakenings(&Value::Object(accepted(&record_on_disk(&repo))), &current(&project).unwrap()).is_empty(), "{change}");
+            assert_eq!(state_of(&review(&project, "", "").unwrap()), "pending", "{change}");
+            // restore the accepted window for the next case
+            fs::write(&path, format!("{prefix}{WINDOW}")).unwrap();
+            let restored = Project::new(&repo);
+            assert!(dispute(&restored).is_empty());
+            review(&restored, "", "").unwrap();
+        }
+    }
+
+    #[test]
+    fn a_malformed_freeze_window_is_reported_and_changes_nothing() {
+        let _home = Home::new("contract-freeze-bad-");
+        let (_dir, repo) = repo_dir("contract-freeze-bad-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        add_window(&repo, "\n[[freeze]]\nfrom = \"2026-12-26T00:00:00Z\"\nuntil = \"2026-12-24T00:00:00Z\"\nreason = \"Backwards\"\n");
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "ok", "a broken window cannot be accepted as a restriction");
+        let policy = auth::load_policy(Some(&project), true);
+        assert!(policy.problems.iter().any(|problem| problem.contains("freeze #1")), "{:?}", policy.problems);
+        assert!(policy.freezes.is_empty());
+    }
+
 }

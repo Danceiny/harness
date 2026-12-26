@@ -375,6 +375,16 @@ Nothing is edited: when the human chose something else, both stay, and `harness 
 was proposed, what the human chose, and why. This difference is what teaches the next proposal. The message is quoted, so
 anybody can see whether it says that.
 
+**The human only has to say it.** "No, one queue per customer" is triaged like any message. When it is a decision, a change
+or feedback, and a proposal on that task still waits for the human's word, `harness inbox triage` names the proposal and
+prints the command that keeps the answer. Whether the message answers it is for the agent to read; harness does not guess.
+
+**What is changed again and again comes back without a like title.** When the human changed the call at one fork on two or
+more tasks in half a year, `harness judge` says so at that fork on any work, with the last one. `harness growth` shows you
+all of them by fork, for you alone; from the third at one fork it asks whether there is one rule in them. A rule becomes a
+[lesson](concepts.md#passing-on-what-you-know), which is at hand in the next session and can be passed on. `harness retro -t`
+shows those of one task. There is no rate, and an agreement is not counted.
+
 `harness task new` names `harness judge` in one line from P6 up. A smaller task gets that line only when the human changed a
 call on work like it, or such work was called off or had to be repaired. A call is no item of the Definition of Done, and
 one on `option` does not meet `decided`.

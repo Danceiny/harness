@@ -135,6 +135,59 @@ fn an_agents_call_is_a_proposal_and_the_humans_stands_beside_it() {
 }
 
 #[test]
+fn a_word_of_the_human_is_held_against_what_was_proposed_before_it() {
+    let world = World::new("heard");
+    world.task(START, "Export the orders to a sheet", &[]);
+    for (id, source) in [("M-1", "prompt"), ("M-2", "manual"), ("M-3", "prompt"), ("M-4", "prompt")] {
+        world.heard(id, "no, one queue per customer", source);
+    }
+    let triage = |id: &str, kind: &str| world.ok(START, &["inbox", "triage", id, "--kind", kind]);
+    assert!(!triage("M-1", "decision").contains("Proposed before"), "nothing was proposed");
+    world.take(LATER, "option", "one queue", &[]);
+    assert!(!triage("M-1", "decision").contains("Proposed before"), "said before the proposal");
+    world.take("2026-03-01T08:00:00Z", "who", "ada", &[]);
+    let said = triage("M-1", "decision");
+    assert!(said.contains("Proposed before this was said: who \u{201c}ada\u{201d}. If M-1") && !said.contains("one queue\u{201d}"), "{said}");
+    assert!(said.contains("harness judge take who \"<what they chose>\" --why \"<their reason>\" --from M-1 -t T-"), "{said}");
+    assert!(!triage("M-2", "change").contains("Proposed before"), "an agent's summary is no word of the human");
+    assert!(!triage("M-3", "question").contains("Proposed before"), "a question changes nothing");
+    world.take("2026-03-01T08:00:00Z", "worth", "worth it", &[]);
+    assert!(triage("M-3", "change").contains("harness judge take <fork>"), "two of them: whoever read it knows which");
+    world.take(START, "who", "ada and the bank", &["--from", "M-4"]);
+    world.take(START, "worth", "worth it", &["--from", "M-4"]);
+    assert!(!triage("M-4", "decision").contains("Proposed before"), "both have the human's word");
+}
+
+#[test]
+fn what_the_human_changes_again_and_again_is_seen_without_a_like_title() {
+    let world = World::new("habit");
+    world.heard("M-1", "smaller", "prompt");
+    let change = |title: &str| {
+        let made = world.task(START, title, &[]);
+        let id = made.split("/tasks/").nth(1).unwrap().split('/').next().unwrap().to_string();
+        world.take(START, "test", &format!("everything in {title}"), &["-t", &id]);
+        world.take(START, "test", "the edge", &["--from", "M-1", "-t", &id]);
+        id
+    };
+    change("Export the orders");
+    let page = |fork: &str| world.ok(LATER, &["judge", fork, "-t", "invoice"]);
+    world.task(LATER, "Sort the invoice list", &[]);
+    assert!(!page("test").contains("- Before:"), "once is no habit");
+    change("Rotate old keys");
+    let said = page("test");
+    assert!(said.contains("- Before: the human changed this call on 2 other tasks, the last time from") && said.contains("to \u{201c}the edge\u{201d}, because ten people use it [T-"), "{said}");
+    assert!(!page("option").contains("- Before:"), "another fork is another matter");
+    assert!(!world.task(LATER, "Paint the shed", &[]).contains("harness judge"), "small work is not bothered with it");
+
+    let grown = world.ok(LATER, &["growth"]);
+    assert!(grown.contains("## Where you changed what was proposed") && grown.contains("On 2 task(s):") && !grown.contains("lesson add"), "{grown}");
+    let last = change("Drop the beta flag");
+    assert!(world.ok(LATER, &["growth"]).contains("`harness lesson add"), "the third time there may be a rule in it");
+    assert!(world.ok(LATER, &["retro", "-t", &last]).contains("test: proposed everything in Drop the beta flag; chosen the edge, because ten people use it"));
+    assert!(!world.ok("2027-03-01T09:00:00Z", &["judge", "test", "-t", "invoice"]).contains("- Before:"), "a year ago is no habit");
+}
+
+#[test]
 fn the_record_answers_what_it_can_at_the_start_and_on_the_way() {
     let world = World::new("record");
     world.heard("M-1", "finance wants the orders in a sheet", "prompt");

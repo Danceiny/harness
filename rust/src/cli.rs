@@ -1262,6 +1262,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 required("message", "state, decision or next step — what a successor needs")
                     .with_short('m'),
+                ArgSpec {
+                    default: None,
+                    ..opt(
+                        "next",
+                        "also write this as the first line of \"## Next steps\": the one thing whoever picks the task up does next",
+                    )
+                }
+                .with_value_name("STEP"),
                 flag("sync", "kept for compatibility; handoffs are never committed"),
                 task_opt(),
             ],

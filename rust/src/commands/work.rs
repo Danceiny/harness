@@ -2768,8 +2768,19 @@ fn try_openviking(
 pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = task_for(args)?;
-    let path = handoff::checkpoint(&task, args.opt("message"))?;
+    // `--next ""` is not "no next step": it is a line asked for and not given.
+    let next = args.given("next");
+    if next.is_some_and(|step| step.trim().is_empty()) {
+        bail!("--next needs the line itself: what whoever picks this task up does next.");
+    }
+    let path = handoff::checkpoint_with_next(&task, args.opt("message"), next)?;
     say(&format!("Noted in {}", project.relative(&path)));
+    if let Some(step) = next {
+        say(&format!(
+            "Next: {}",
+            step.split_whitespace().collect::<Vec<_>>().join(" ")
+        ));
+    }
     // `--sync` committed the handoff in the old model; task records live in the engineer's home now
     // and are never committed to a repository, so there is nothing to commit.
     Ok(EXIT_OK)
@@ -5829,6 +5840,69 @@ mod tests {
             ]
         );
         assert!(text.ends_with("- 2026-03-01T11:30:00Z Attempts in; refunds next\n"));
+    }
+
+    /// A5's target 3 waited on this: one command writes both halves of what a put-down asks for —
+    /// the log line, and the line under "## Next steps" that says what the next agent does.
+    #[test]
+    fn test_checkpoint_next_writes_the_first_line_of_the_next_steps_section() {
+        let mut home = Home::new("work-handoff-checkpoint-next-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        at(&mut home, "2026-03-01T10:00:00Z");
+        let (result, cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[
+                    ("message", word("attempts in")),
+                    ("next", word("ship the retry helper")),
+                ],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let said = out_of(&cell);
+        assert!(said.contains("Noted in "), "{said}");
+        assert!(said.contains("Next: ship the retry helper"), "{said}");
+        let record = tasks::load(&task).unwrap();
+        let text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
+        assert_eq!(handoff::next_step_text(&text), "ship the retry helper");
+        assert_eq!(
+            handoff::log_entries(&text).last().map(String::as_str),
+            Some("- 2026-03-01T10:00:00Z attempts in"),
+            "the log line is written as it was before"
+        );
+    }
+
+    #[test]
+    fn test_checkpoint_next_without_a_line_is_refused() {
+        // `--next ""` is not "no next step": it is the line asked for and not given, and writing
+        // an empty one would satisfy a check that exists to make somebody write it.
+        let mut home = Home::new("work-handoff-checkpoint-next-empty-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("attempts in")), ("next", word("   "))],
+                &[],
+            ))
+        });
+        let error = result.expect_err("an empty --next is a usage error");
+        assert!(error.message.contains("--next needs the line itself"), "{}", error.message);
+        let record = tasks::load(&task).unwrap();
+        let text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
+        assert_eq!(handoff::next_step_text(&text), "", "nothing was written");
+        assert_eq!(
+            handoff::log_entries(&text).len(),
+            1,
+            "and no log line either: the command refused before it wrote"
+        );
     }
 
     #[test]

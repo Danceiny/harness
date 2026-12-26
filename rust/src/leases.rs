@@ -790,7 +790,10 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     // both only "an ignored path is here" — so harness follows the repository's own `.gitignore`
     // rather than guess which of your ignored files you meant to keep, and says what went instead
     // of guessing. Ignored content that matters is kept by committing it or by holding the worktree
-    // under a lease of its own. See `ignored_entries` below and `docs/concepts.md`.
+    // under a lease of its own. See `ignored_entries` above and `docs/concepts.md`. That count is read
+    // in a second `git status` on the success path rather than taken from one `--ignored` call here,
+    // so the call this decision rests on stays exactly the one #182 landed: reporting is added beside
+    // the guard, never woven into it.
     let (looked, changes, _) = util::git(path, &["status", "--porcelain"]);
     if looked != 0 {
         return (false, "it cannot be shown to be free of uncommitted changes".to_string());

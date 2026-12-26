@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A refusal over a quote from a run that did not pass now says the run is why (#435).** Only a run that passed is read
+  for the words `--quote` names, and a run that did not pass is never one of those, so `harness dod attest` answered a
+  quote taken from such a run's own sealed output with "is in none of what is cited" — it sent you looking for a
+  mistyped quote when the quote was right and the run was the problem. The refusal now names the run and what set it
+  aside (it did not pass, its output was omitted, it ran before the task, its exit code proves nothing), and says the
+  words are in it. A quote that really is nowhere is answered as before. Whether a run recorded red can carry a quote
+  at all is unchanged and still open.
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **钩子和授权检查的耗时降到原来的三分之一。** 每次工具调用都要跑的 `pre-tool` 钩子，在 4 核 Linux 上从约 30 毫秒降到 10 毫秒，`harness auth check` 从约 45 毫秒降到 15 毫秒。
+  原来每等一次 `git` 固定睡 5 毫秒，而它不到 2 毫秒就结束：现在 0.2 毫秒后就再看一眼，逐步加到 5 毫秒。`fancy-regex` 从 0.14 升到 0.22，
+  不再为只用一次的正则生成完整 DFA。2,449 条命令在新旧两版上得到的判定完全相同。
+- **如果你在策略或 `[core]` 里自己写过正则：写在分组里的标志现在只管到分组结束。** `^(ship(?i)) now` 以前能匹配 `ship NOW`，现在不能了，规则拦到的会变少；在分组里关掉的标志，出了分组又会生效，`unless` 里这样写，放行的会变多。
+  这是新版 `fancy-regex` 带来的。`harness doctor` 和 `harness auth policy` 会点名这样的规则；`[core]` 的依赖正则在改好之前，每一行改动都算数。把标志移到开头即可，例如 `(?i)^(ship) now`。
+  反向引用如果指向还没匹配到的分组，或者写在 `(?i)` 之下，结果也可能不同。harness 自带的规则都不受影响。
+- **用 MoonBit 做出了一条 harness 命令，harness 仍留在 Rust（#81）。** MoonBit 版 `report lint` 对拍 12,695 次都和 Rust 版逐字节一致，耗时不到一半；钩子估计 10 毫秒里能省约 2 毫秒。
+  这不足以抵消 17.3 万行重写，外加为用户写的规则自带一个正则引擎（→ [MoonBit 与 Rust](docs/moonbit-dual-stack.zh-CN.md#9-实做之后moonbit-能给什么不能给什么)）。
 - **RSI 验证者只在编译器看得见差异时才重建第二个 arm（#439）。** `make verify` 最长的那个 part 是 `rsi012`，1773 秒 part 用时里占
   378 秒，而它两个 pilot 各自 82–87% 的时间都花在 `harness rsi reverify` 内部的 `cargo build` 上：两个 arm 共用一个 target 目录，
   而 `build_arm` 会把导出树里每个文件都 touch 一遍，好让 cargo 永远不能复用另一个 arm 的二进制——于是每跑一次门禁，`harness` crate

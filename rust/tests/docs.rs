@@ -780,7 +780,7 @@ fn missing_symbols(text: &str, source: &dyn Fn(&str) -> Option<String>) -> (usiz
         let [_, file, symbols] = cells.as_slice() else {
             continue;
         };
-        let Ok(Some(found)) = link.captures(file) else {
+        let Ok(Some(found)) = link.captures(*file) else {
             continue;
         };
         rows += 1;
@@ -789,7 +789,7 @@ fn missing_symbols(text: &str, source: &dyn Fn(&str) -> Option<String>) -> (usiz
             problems.push(format!("{file} does not exist"));
             continue;
         };
-        for found in symbol.captures_iter(symbols).flatten() {
+        for found in symbol.captures_iter(*symbols).flatten() {
             if !source.contains(&found[1]) {
                 problems.push(format!("{file} has no `{}`", &found[1]));
             }
@@ -1133,7 +1133,7 @@ fn the_contract_names_only_what_the_skill_explains() {
     let skill = read(&root().join("rust/data/skill/SKILL.md"));
     let named = pattern(r"`harness ([a-z]+)");
     let mut unexplained = BTreeSet::new();
-    for found in named.captures_iter(&contract).flatten() {
+    for found in named.captures_iter(contract.as_str()).flatten() {
         let name = &found[1];
         let spelled = Regex::new(&format!(r"harness {name}\b")).expect("a command name");
         if !spelled.is_match(&skill).unwrap_or(false) {
@@ -1186,7 +1186,7 @@ fn links_between_documents_resolve() {
         let without_blocks = pattern(r"(?s)```.*?```")
             .replace_all(&text, "")
             .into_owned();
-        for found in link.captures_iter(&without_blocks).flatten() {
+        for found in link.captures_iter(without_blocks.as_str()).flatten() {
             let target = &found[1];
             let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
             let elsewhere = pattern(r"^[a-z][a-z0-9+.-]*:");
@@ -1359,7 +1359,7 @@ fn the_examples_are_what_their_readme_lists_and_they_load() {
     let link = pattern(r"\]\(([\w.-]+)\)");
     let readme = read(&examples.join("README.md"));
     let listed: BTreeSet<String> = link
-        .captures_iter(&readme)
+        .captures_iter(readme.as_str())
         .flatten()
         .map(|found| found[1].to_string())
         .collect();

@@ -793,9 +793,17 @@ fn timed_out(timeout: Duration) -> String {
     }
 }
 
-/// How long the parent sleeps between looks at a running child. It never sleeps past the deadline, so this
-/// is a ceiling on the gap between looks, not a floor under the budget.
+/// How long the parent sleeps between looks at a running child: `FIRST_LOOK`, then what [`next_step`] says, up
+/// to `POLL_STEP`. Most children are a `git` that ends in under 2 ms, and every hook waits
+/// for two or three of them: a flat 5 ms was most of what they cost. It never sleeps past the deadline, so
+/// this is a ceiling on the gap between looks, not a floor under the budget.
+const FIRST_LOOK: Duration = Duration::from_micros(200);
 const POLL_STEP: Duration = Duration::from_millis(5);
+
+/// The sleep after one of `step`: half as long again.
+fn next_step(step: Duration) -> Duration {
+    (step * 3 / 2).min(POLL_STEP)
+}
 
 /// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
 /// parent waits, so waiting for a hung child costs no more than the timeout. Starting it, killing it and
@@ -817,6 +825,7 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
     let out = std::thread::spawn(move || drain(stdout));
     let err = std::thread::spawn(move || drain(stderr));
     let deadline = Instant::now() + timeout;
+    let mut step = FIRST_LOOK; // not a flat POLL_STEP: see there
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -829,7 +838,8 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
                     let _ = child.wait();
                     return Err(timed_out(timeout));
                 }
-                std::thread::sleep(left.min(POLL_STEP));
+                std::thread::sleep(left.min(step));
+                step = next_step(step);
             }
             Err(error) => {
                 let _ = child.kill();
@@ -1439,6 +1449,18 @@ mod tests {
             waited.saturating_sub(child) < Duration::from_millis(5),
             "a 1 ms budget took {waited:?}, and a child alone {child:?}"
         );
+    }
+
+    #[test]
+    fn a_quick_child_is_looked_at_early_and_a_slow_one_rarely() {
+        // Read from the steps and not from a clock: what starting a child costs on a busy machine is more than
+        // the 5 ms this is about. A `git` ends in under 2 ms and is looked at several times by then.
+        let steps: Vec<Duration> = std::iter::successors(Some(FIRST_LOOK), |step| Some(next_step(*step))).take(40).collect();
+        let mut slept = Duration::ZERO;
+        let early = steps.iter().take_while(|step| { slept += **step; slept <= Duration::from_millis(2) }).count();
+        assert!(early >= 4, "only {early} looks in the first 2 ms: {steps:?}");
+        assert!(steps.iter().all(|step| *step <= POLL_STEP));
+        assert_eq!(steps.last(), Some(&POLL_STEP), "a long child is looked at every 5 ms, not more");
     }
 
     #[test]

@@ -57,7 +57,8 @@ const LINE: usize = 200;
 pub struct Rule {
     /// Globs against a file's path from the root of the project whose contract this is.
     pub paths: Vec<String>,
-    /// Each pattern, and what evaluates it. `None` when it does not compile — and then every line
+    /// Each pattern, and what evaluates it. `None` when it does not compile, or sets a flag that ends before the
+    /// pattern does and so may see less than it was written to see — and then every line
     /// counts, because a wire that cannot be evaluated must not wave a change on.
     dependencies: Vec<(String, Option<FancyRegex>)>,
 }
@@ -99,7 +100,10 @@ impl Rule {
                 .filter_map(|pattern| {
                     let pattern = pattern.trim();
                     (!pattern.is_empty())
-                        .then(|| (pattern.to_string(), FancyRegex::new(pattern).ok()))
+                        .then(|| {
+                            let read = FancyRegex::new(pattern).ok().filter(|_| !auth::flag_ends_early(pattern));
+                            (pattern.to_string(), read)
+                        })
                 })
                 .collect(),
         }
@@ -759,8 +763,8 @@ pub fn owed_lines(owed: &[Owed]) -> Vec<String> {
         }
         for pattern in &owed.broken {
             lines.push(format!(
-                "- The contract's pattern `{pattern}` cannot be evaluated, so every changed line \
-                 counts. Fix it in .harness/project.toml."
+                "- The contract's pattern `{pattern}` cannot be evaluated, or sets a flag in a group that \
+                 ends before the pattern does, so every changed line counts. Fix it in .harness/project.toml."
             ));
         }
     }
@@ -864,6 +868,9 @@ mod tests {
         let broken = rule(&["**"], &[r"client\.New\(", "["]);
         assert!(broken.broken().contains(&"["));
         assert_eq!(broken.dependency("return nil"), Some("["));
+        // `fancy-regex` used to read the end of this without regard to case, and does not any more.
+        let early = rule(&["**"], &["(client(?i))New"]);
+        assert_eq!(early.dependency("return nil"), Some("(client(?i))New"));
     }
 
     #[test]

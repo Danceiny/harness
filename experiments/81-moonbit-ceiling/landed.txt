@@ -1,0 +1,26 @@
+The two changes as they landed (fancy-regex 0.22, not the patched 0.14 of results.txt), by bench.py.
+A: 4f767f3. B: a9d99a78. Two rounds: 60 runs on a quiet machine, 40 on a busy one.
+
+runs 60; load 1.66; wall ms: minimum, median, median over `true`; cpu ms: mean
+true                0.99   1.11   0.00     1.67
+git rev-parse       1.29   1.46   0.35     1.67
+version        A    2.42   2.73   1.61     3.33
+version        B    2.30   2.67   1.55     2.00
+report lint    A   18.73  20.31  19.20    13.67
+report lint    B   10.77  11.69  10.58    12.83
+auth check     A   37.02  39.54  38.42    29.83
+auth check     B   10.98  12.52  11.41    13.17
+hook pre-tool  A   25.50  26.72  25.61    21.17
+hook pre-tool  B    8.07   9.29   8.17     9.00
+version: one stdout, stderr and exit code across the binaries
+report lint: one stdout, stderr and exit code across the binaries
+auth check: one stdout, stderr and exit code across the binaries
+hook pre-tool: one stdout, stderr and exit code across the binaries
+
+runs 40; load 6.16; wall ms: minimum, median, median over `true`; cpu ms: mean
+auth check     A   36.60  46.66  45.39    33.75
+auth check     B   11.37  15.02  13.76    15.00
+hook pre-tool  A   25.57  32.45  31.19    23.75
+hook pre-tool  B    8.11  10.16   8.89     9.75
+
+authdiff.py A B: 2,449 commands (as the sources stood at B), 250 of them from the golden corpus; different 0

@@ -7,6 +7,29 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A lesson no longer loses its rule in silence, and two lessons can no longer collapse into a false repeat (#408).**
+  `harness lesson add` asks for "what went wrong and the rule that prevents it" and kept the text to 400 characters,
+  cutting the **end** — which, in the order its own help names, is the rule. Nothing was said: the command's output on a
+  900-character lesson was the line a 40-character one prints. It now reports the cut, says which half a cut takes and
+  how to check, so a lesson stored without its remedy is visible at the moment it is written instead of whenever
+  somebody next reads the store. The cap itself is unchanged — terse lessons are the point — and this makes no judgement
+  about raising it.
+  The worse half was quieter. Lessons are deduplicated by a digest, and the digest was taken of the text **as stored**,
+  after the cut. Two lessons sharing a long diagnosis and differing only in the rule they end with therefore truncated to
+  the same 400 characters and the second was filed as a recurrence of the first — `L-1 came back (seen 2 times)` for two
+  lessons that were never the same lesson. A recurrence is the evidence `harness lesson promote` acts on, so the store
+  did not merely lose text: it manufactured a repeat that had not happened and then recommended acting on it, and no
+  warning line can undo that. The digest is now taken of the lesson **as written**, at both cap sites — `learn`, and the
+  `give_lesson` path a lesson arrives on from another engineer. For every lesson at or under the cap this is a no-op,
+  because `lesson_digest` already folds case and runs of non-word characters to a single space, so it changes only the
+  lessons the cut would have merged.
+  Four of the six new tests were shown to fail against the behaviour as it was, in one build, with the new tests and the
+  new helper kept and only the three behavioural hunks reverted. They compare the store against **the text the command
+  was given**, never against what the store holds, and read `lessons.jsonl` as a file rather than through
+  `harness lesson list`: the list echoes the store faithfully, the store already held the cut string, so the two agreed
+  for the same reason and a check written across them would have passed on a broken write path forever
+  (→ [concepts](docs/concepts.md#memory-and-lessons)).
+
 - **`harness checkpoint --next "<line>"` writes the next step, not just the log line (#267).** Until now nothing wrote
   under "## Next steps": `harness checkpoint -m` appended to the log, and the one line a successor reads first — what
   do I do now? — could only be put there by hand-editing `HANDOFF.md`. `--next` writes it, **first** under that

@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness auth plan` 会说明上限把回滚计划的末尾截掉了（#428）。** 人在批准红线前据以判断的每个字段都被限制在 500 字符，而
+  `util::one_line` 截的是**末尾**，所以 `--rollback "<the steps>"` 丢掉的是它最后几步——一份步骤清单按构造就是末尾承重的：让撤销
+  完成的那一步正是最后一步。这次端到端地跑了一遍（立案时没有跑过）：一份 559 字符的计划被存成截断在 `verify t…`，说「撤销已完成」
+  的那个从句正好被砍掉，而 `harness auth plan` 报告的是一次平常的成功。上限留下的那个 `…` 只说明「有东西结束了」，并不说明 harness
+  丢掉了 59 个字符的步骤。现在这个截断在上限遮蔽原文之前、按命令实际收到的文本来度量，并在任何读到这份计划的地方说明：对请示者说，
+  因为缩短计划的是他；也对人说，出现在批准通知和 `harness auth show` 里。上限本身没有改动，也没有拒绝任何计划——与 #408 一样，
+  上限可以是有意为之，而沉默仍然是缺陷（→ [授权](docs/authorization.zh-CN.md)）。
+
 - **用 stdin 喂数据的命令，被切断时会说清它的预算到底有多长（#442）。**
   `integrations::run_with_stdin` 用 `timeout.as_secs()` 格式化超时，而这正是 #434 因为同一个理由从 `util::run_timed`
   里拿掉的表达式：任何亚秒预算都会读成「timed out after 0 seconds」，把最紧的那种截止期说成根本没有截止期。现在它会说

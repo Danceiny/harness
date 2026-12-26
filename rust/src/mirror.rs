@@ -225,9 +225,8 @@ fn deliver_command(
         .stderr(std::process::Stdio::piped())
         .spawn()
         .map_err(|error| format!("cannot start mirror command: {error}"))?;
-    use std::io::Write;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(input.as_bytes()).map_err(|error| error.to_string())?;
+        crate::util::feed(&mut stdin, input.as_bytes()).map_err(|error| error.to_string())?;
     }
     let mut stderr = String::new();
     if let Some(mut pipe) = child.stderr.take() {

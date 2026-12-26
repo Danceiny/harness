@@ -2390,6 +2390,10 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
     if grant.get("scenario").and_then(Value::as_str) != Some(scenario) || kind == "contract" {
         return false;
     }
+    if legacy_core_grant(grant) {
+        // Made by counting before scopes named a line: kept on record, never honoured.
+        return false;
+    }
     let project = grant
         .get("project")
         .and_then(Value::as_str)
@@ -2418,6 +2422,173 @@ fn covers(grant: &Value, scenario: &str, scope: &str, key: &str, kind: &str) -> 
             .and_then(Value::as_str)
             .unwrap_or("tripwire")
             == kind
+}
+
+/// The prefix a core-path scope starts with: `core-path:<file>#<digest>` names one dependency line
+/// of one file. A bare `core-path` (or `core-path@<project>`) is what older versions made by
+/// counting, and covers no line any more.
+pub const CORE_SCOPE_PREFIX: &str = "core-path";
+
+/// Whether a grant's scope names one file and one line: `core-path:<file>#<digest>`.
+pub fn names_core_line(scope: &str) -> bool {
+    scope
+        .strip_prefix(CORE_SCOPE_PREFIX)
+        .and_then(|rest| rest.strip_prefix(':'))
+        .is_some_and(|rest| {
+            rest.rsplit_once('#')
+                .is_some_and(|(file, digest)| !file.is_empty() && !digest.is_empty())
+        })
+}
+
+/// Whether `grant` is an old project-wide core-path grant made by counting: its scope is
+/// `core-path@<project>` (or bare `core-path`), which no line of a file is filed under now. Such a
+/// grant is kept on record and never honoured. A grant the human wrote by hand (`source = manual`)
+/// is not this: `harness auth grant owner-decision --scope core-path` still covers every line.
+pub fn legacy_core_grant(grant: &Value) -> bool {
+    let scenario = grant.get("scenario").and_then(Value::as_str).unwrap_or("");
+    let scope = grant.get("scope").and_then(Value::as_str).unwrap_or("");
+    if scenario != "owner-decision" || scope.is_empty() {
+        return false;
+    }
+    (scope == CORE_SCOPE_PREFIX || scope.starts_with(&format!("{CORE_SCOPE_PREFIX}@")))
+        && grant.get("source").and_then(Value::as_str) != Some("manual")
+}
+
+/// What a standing grant covers, in words: the file and line for a core-path grant, the recipient
+/// for a message, the target for a shared change. The confirmation, the notification and the list
+/// all say this instead of "exactly this".
+pub fn reach(grant: &Value) -> String {
+    let field = |name: &str| grant.get(name).and_then(Value::as_str).unwrap_or("");
+    if legacy_core_grant(grant) {
+        return "nothing any more: an older project-wide core-path grant, kept and not honoured — \
+                approve each line again, or write `harness auth grant owner-decision --scope core-path` yourself"
+            .to_string();
+    }
+    let (scenario, scope) = (field("scenario"), field("scope"));
+    if grant.get("source").and_then(Value::as_str) == Some("manual") {
+        let place = match field("project") {
+            WILDCARD => "in every project",
+            NO_PROJECT => "outside any project",
+            _ => "in this project",
+        };
+        return manual_reach(scenario, scope, place);
+    }
+    scope_reach(scenario, scope)
+}
+
+/// What a grant written by hand covers, in words: its whole scenario, one label, one file of core
+/// paths, or one line's scope. `place` is how the grant's project reads: `in this project`,
+/// `in every project` or `outside any project`.
+fn manual_reach(scenario: &str, scope: &str, place: &str) -> String {
+    if scope.is_empty() || scope == WILDCARD {
+        return match scenario {
+            "external-message" => format!("every message this scenario asks about {place}"),
+            "shared-change" => format!("every shared change this scenario asks about {place}"),
+            _ => format!("everything filed under this scenario {place}"),
+        };
+    }
+    if scope == CORE_SCOPE_PREFIX {
+        return format!("every dependency line of the core paths {place}");
+    }
+    if let Some(file) = scope.strip_prefix(&format!("{CORE_SCOPE_PREFIX}:")) {
+        if file.contains('#') {
+            return scope_reach(scenario, scope);
+        }
+        return format!("every dependency line of {file} {place}");
+    }
+    let label = scope.split('#').next().unwrap_or(scope);
+    let target = label.split_once(':').map(|(_, target)| target).unwrap_or("");
+    if target.is_empty() {
+        match (scenario, label) {
+            ("external-message", "email") => {
+                return format!("every email, to any recipient, {place}")
+            }
+            ("external-message", "sms") => {
+                return format!("every text message, to any number, {place}")
+            }
+            ("external-message", "chat") => {
+                return format!("every chat message, to any channel, {place}")
+            }
+            ("external-message", "mcp-message") => {
+                return format!("every connector message {place}")
+            }
+            ("shared-change", "pull-request-merge") => {
+                return format!("every pull request merge {place}")
+            }
+            ("shared-change", "image") => {
+                return format!("every image push {place}")
+            }
+            ("shared-change", "cluster") => {
+                return format!("every production cluster change {place}")
+            }
+            ("shared-change", "host") => {
+                return format!("every production host change {place}")
+            }
+            ("shared-change", "protected-push") => {
+                return format!("every push to a protected branch {place}")
+            }
+            ("shared-change", "infrastructure") => {
+                return format!("every infrastructure change {place}")
+            }
+            ("shared-change", "deploy-script") => {
+                return format!("every production deploy script {place}")
+            }
+            ("shared-change", "layerfs-publish") => {
+                return format!("every LayerFS publish {place}")
+            }
+            _ => {}
+        }
+        return format!("everything filed under `{scope}` {place}");
+    }
+    scope_reach(scenario, scope)
+}
+
+/// What a grant for this scenario and scope would cover: the words a confirmation, a prompt and
+/// the list use to say what a standing grant allows.
+pub fn scope_reach(scenario: &str, scope: &str) -> String {
+    if names_core_line(scope) {
+        let body = scope.strip_prefix(&format!("{CORE_SCOPE_PREFIX}:")).unwrap_or(scope);
+        let (file, digest) = body.rsplit_once('#').unwrap_or((body, ""));
+        return format!("only that dependency line in {file} (line digest {digest})");
+    }
+    let label = scope.split('#').next().unwrap_or(scope);
+    let (kind, target) = label.split_once(':').unwrap_or((label, ""));
+    match scenario {
+        "external-message" => match kind {
+            "email" if !target.is_empty() => format!("any email to {target}"),
+            "sms" if !target.is_empty() => format!("any text to {target}"),
+            "chat" if !target.is_empty() => format!("any message to the chat target {target}"),
+            "mcp-message" if !target.is_empty() => format!("any message to {target}"),
+            _ => "any message filed under this scope".to_string(),
+        },
+        "shared-change" => match kind {
+            "pull-request-merge" if !target.is_empty() => {
+                format!("every pull request merged into {target}")
+            }
+            "image" if !target.is_empty() => {
+                format!("every push of the image {target}, whatever its tag")
+            }
+            "cluster" if !target.is_empty() => {
+                format!("every change to the cluster target {target}")
+            }
+            "host" if !target.is_empty() => format!("every change to the host {target}"),
+            "protected-push" if !target.is_empty() => {
+                format!("every push to the protected branch target {target}")
+            }
+            "infrastructure" if !target.is_empty() => {
+                format!("every infrastructure change to {target}")
+            }
+            "deploy-script" if !target.is_empty() => {
+                format!("every deploy script run against {target}")
+            }
+            "layerfs-publish" if !target.is_empty() => {
+                format!("every publish to the LayerFS project {target}")
+            }
+            _ => "every change filed under this scope".to_string(),
+        },
+        _ if scope.contains('#') => "only the exact action asked about".to_string(),
+        _ => format!("only what is filed under `{scope}`"),
+    }
 }
 
 /// The origin of a request that asks the human to declare an incident, and of a grant that holds
@@ -2504,29 +2675,6 @@ fn text_field<'a>(value: &'a Value, field: &str) -> &'a str {
 /// Whether a grant holds only while an incident is declared.
 pub fn for_incident(grant: &Value) -> bool {
     grant.get("origin").and_then(Value::as_str) == Some(INCIDENT)
-}
-
-/// The standing grant that covers a tripwire's question of this scenario and scope, when the human
-/// gave one. `Err` when the record of approvals cannot be read: nothing that needs one can run.
-pub fn standing(
-    project: Option<&Project>,
-    scenario: &str,
-    scope: &str,
-) -> Result<Option<Value>, HarnessError> {
-    let mut state = read_state()?;
-    normalise(&mut state)?;
-    let policy = load_policy(project, false);
-    if crate::freeze::active(&policy.freezes, util::now(), scenario, scope).is_some() {
-        return Ok(None);
-    }
-    Ok(find_grant(
-        &state,
-        policy.level_of(scenario, "", scope),
-        scenario,
-        scope,
-        &project_key(project),
-        "tripwire",
-    ))
 }
 
 // --- the gate ----------------------------------------------------------------------------
@@ -3390,6 +3538,41 @@ fn use_grant(grant_id: &str) -> Result<()> {
             Ok(())
         },
     )
+}
+
+/// Spend one approved request: a yes answers one question. Used when the action it approved ran
+/// through a path that weighed coverage itself (an edit of a core dependency line).
+pub fn spend_request(request_id: &str) -> Result<bool> {
+    let mut spent = false;
+    let request_id = request_id.to_string();
+    util::update_json(
+        &paths::auth_state(),
+        empty_state(),
+        util::PRIVATE_MODE,
+        |state| {
+            normalise(state)?;
+            if let Some(request) = state
+                .get_mut("requests")
+                .and_then(Value::as_object_mut)
+                .and_then(|requests| requests.get_mut(&request_id))
+            {
+                if request.get("state").and_then(Value::as_str) == Some("approved") {
+                    request["state"] = Value::String("used".into());
+                    request["used"] = Value::String(util::iso(util::now()));
+                    spent = true;
+                }
+            }
+            Ok(())
+        },
+    )?;
+    if spent {
+        journal::log(
+            "auth.use",
+            None,
+            vec![("request", Value::String(request_id))],
+        );
+    }
+    Ok(spent)
 }
 
 /// A standing grant let an action through: count it, and spend the approvals it replaces.
@@ -4442,7 +4625,7 @@ pub(crate) fn decide_checked(
                 grant.get("scope").and_then(Value::as_str).unwrap_or("?")
             ),
             &format!(
-                "{}, this no longer asks in project {}:\n{}\nRevoke: harness auth revoke {}",
+                "{}, this no longer asks in project {}:\n{}\nIt covers {}.\nRevoke: harness auth revoke {}",
                 capitalize(grant.get("note").and_then(Value::as_str).unwrap_or("")),
                 project_name(
                     grant
@@ -4451,6 +4634,7 @@ pub(crate) fn decide_checked(
                         .unwrap_or(WILDCARD)
                 ),
                 grant.get("what").and_then(Value::as_str).unwrap_or(""),
+                reach(&grant),
                 grant_id
             ),
             None,

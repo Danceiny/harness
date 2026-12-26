@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A worktree dirtied only by content git ignores is given back, and the release says so (#182).** The promise harness
+  makes in its own voice — a worktree with uncommitted work is kept — never covered what `.gitignore` names, and nothing
+  said so. Measured, not read off the code: a real worktree whose only dirt was a `target/` was removed, and so was one
+  whose only dirt was an ignored `secrets.env`, while an untracked file of the same name and contents held its worktree
+  back. That line stays where it is **deliberately**. Holding a worktree for ignored content would free nothing on any
+  checkout that has ever built — `target/`, `node_modules/`, `.venv/` — and no signal, `--porcelain --ignored` included,
+  tells a stale build directory from a hand-written `.env`: both are only "an ignored path is here". So harness follows
+  your own `.gitignore` rather than guess which of your ignored files you meant, and stops removing them in silence:
+  `worktree removed (2.0 KB, with 1 path git ignores)`. A test pins both sides, so a later reader cannot take the edge
+  for an oversight (→ [concepts](docs/concepts.md), [H3](docs/requirements/H3-reclaimed-environments.md)).
+
 - **What you correct in a proposal is no longer lost.** When you say "no, do it this way", `harness inbox triage` names the
   proposal that was waiting for your word and prints the command that keeps your answer. What you changed at one fork on two
   or more tasks comes back there on any work, not only under a like title. `harness growth` shows you all of them, and from
@@ -210,6 +221,16 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **A dependency line of a core path cannot close a task without your yes (#266).** With `[core]` declared, a line
+  added or removed by a shell or an edit tool holds every stop and `harness done` through a new `core-deps`
+  Definition-of-Done item, until an approval, a standing grant or your triaged message covers it. A grant names the
+  file and the line (`core-path:<file>#<digest>`), so three yeses to three lines no longer add up to a grant for the
+  project. A project-wide grant made by counting before this change is kept on record and not honoured; `harness
+  doctor` names it. `harness auth grant owner-decision --scope core-path` (or `--scope core-path:<file>`) still
+  writes a wide grant by hand. `harness auth approve`, the chat confirmation, `harness auth list` and `harness auth
+  grants` now say what is covered — the line, the recipient, or the shared-change target — instead of "exactly
+  this". A repository without `[core]` is asked nothing and sees no new item
+  (→ [configuration](docs/configuration.md)).
 - **Experiments: export and import a versioned organization acceptance pack (Refs #159).** `experiments/org-x1/` packages approved reusable acceptance assets (acceptance contract, rule, check and regression cases) into a versioned Org Pack bundle that records its id, version, source org, conditions, maintainer and revocation method, with a sha256 digest over the manifest and every item. Raw logs, customer data, credentials, grants/authorizations and old pass verdicts are excluded by default, each listed with a class and a reason; an unapproved asset or one changed after approval never travels, and sensitive content in the payload refuses the export without echoing the value. Import into an empty workspace replays the regression cases through the real binary (`harness prove`); tampered bundles and version conflicts (same version with another digest, a downgrade) are refused without touching the installed tree, a second import is a no-op with the same state digest, and a newer version upgrades in place. An offline experiment only: no product Rust behaviour changed (→ [ORG-X1](experiments/org-x1/README.md)).
 - **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
 - **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex

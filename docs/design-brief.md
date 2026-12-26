@@ -56,14 +56,15 @@ the work.
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
 | 1. Engineering method | 16 | 0 | 15 | 1 | 0 | 0.4 |
-| 2. Harness and authorization | 8 | 3 | 5 | 0 | 0 | 0.3 |
+| 2. Harness and authorization | 8 | 4 | 4 | 0 | 0 | 0.3 |
 | 3. How to express | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **All** | **37** | **11** | **25** | **1** | **0** | |
+| **All** | **37** | **12** | **24** | **1** | **0** | |
 
-**Every row was read against the code again on 2026-12-24, at `0491cb0`.** Three rows went down: long memory (M12),
-core-path dependencies (H7) and the handoff (A5) are partial, because the check stops short of what the row
-asks. Four went up from advice: owner maps (M4), architecture checks (M5), review (M9) and debt (M10). A test
+**Every row was read against the code again on 2026-12-24, at `0491cb0`, and H7 again on 2026-12-25 for #266.**
+Three rows went down: long memory (M12), core-path dependencies (H7) and the handoff (A5) are partial, because the
+check stops short of what the row asks; H7 went back up to built when #266 closed its gaps. Four went up from
+advice: owner maps (M4), architecture checks (M5), review (M9) and debt (M10). A test
 now holds the counts, the status of each row and its page together.
 
 What is built is process control: what may not be undone, what done means, asking others early, keeping work
@@ -121,7 +122,7 @@ are `experimental`, and the rest are only told the rules or stay beside harness.
 | [H4](requirements/H4-reversible-allowed.md) | Reversible actions are allowed | **built** — what no rule recognises runs without a question. By default it leaves no record; a project can switch on an audit, read by task and reason. On purpose, changes to what others are using and to declared core paths ask even though they can be undone | Real use of the audit: which programs show up as `unmatched` | [#183](https://github.com/Danceiny/harness/issues/183) | — |
 | [H5](requirements/H5-irreversible-by-scenario.md) | Irreversible actions: per scenario, remembered, tunable by the human | **built** — eight scenarios, 33 rules and 15 detectors that read a command line the way a shell runs it. Five scenarios hold red lines, asked every time. `policy.toml` is the human's. What no rule knows runs | Judge what a connector tool is given; rule packs per field; change freezes; the gate seen firing in real Codex and ZCode sessions | [#250](https://github.com/Danceiny/harness/issues/250), [#233](https://github.com/Danceiny/harness/issues/233), [#238](https://github.com/Danceiny/harness/issues/238), [#196](https://github.com/Danceiny/harness/issues/196) | — |
 | [H6](requirements/H6-three-in-a-row.md) | The same ask approved three times in a row becomes automatic | **built** — three yeses in a row make a standing grant, per scenario, scope and project; messages and shared changes count by target. Red lines never become standing. A denial resets; grants are listed and revocable | The confirmation names what a grant covers; a change freeze suspends grants without erasing them | [#238](https://github.com/Danceiny/harness/issues/238), [#266](https://github.com/Danceiny/harness/issues/266) | — |
-| [H7](requirements/H7-core-path-dependencies.md) | What a core request path depends on is the human's decision | **partial** — with `[core]` declared, an edit that adds or removes a dependency line waits for a yes. A line written by a shell is refused at one stop only and does not hold `harness done`, and three yeses cover the whole project | A Definition-of-Done item holds the task until each line is covered; a grant names file and line; edit and stop accept the same approvals | [#266](https://github.com/Danceiny/harness/issues/266) | 0.3 |
+| [H7](requirements/H7-core-path-dependencies.md) | What a core request path depends on is the human's decision | **built** — with `[core]` declared, an edit that adds or removes a dependency line waits for a yes. A line written by a shell holds every stop and `harness done` through a `core-deps` item, the grant names the file and line (`core-path:<file>#<digest>`), and edit and stop accept the same approvals, grants and triaged messages. A repository without `[core]` is asked nothing | — (closed with [#266](https://github.com/Danceiny/harness/issues/266)) | [#266](https://github.com/Danceiny/harness/issues/266) | 0.3 |
 | [H8](requirements/H8-verifiable-environments.md) | Verifiable environments for OTA and IM | **partial** — a project item states constraints over eleven dimensions, read by commands or by a provider on protocol v1; it is not run on anything else, a run whose facts moved is void, a matrix runs per cell, windows are observed, and an open effect holds the task. A check claims a party all or none, prepares and acts, and undoes it all after the run; a task resolves what its checks need when it starts; providers are registered once for the organization. A k8s lane bridge binds the services the task changed to its commits and reaches L3 against a real API server with no nodes; a compose bridge reaches L3 on a docker snapshot. No cluster with nodes, docker daemon, config centre, device farm or supplier sandbox has been connected | Eleven dimensions; specs with constraints bound to the task; providers as executables speaking a versioned JSON protocol (discover, identify, health, claim, unclaim, prepare, act, observe, compensate); isolation first and optimistic validation, never a lock on one machine; the fingerprint sealed on the record; conformance levels L0–L4 | [#316](https://github.com/Danceiny/harness/issues/316), [#236](https://github.com/Danceiny/harness/issues/236) | 0.5 |
 
 ## 3. How to express

@@ -190,7 +190,11 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
         ));
     }
     for request in &listed {
-        say(&request_line(request));
+        say(&format!(
+            "{} — covers {}",
+            request_line(request),
+            auth::scope_reach(&text_of(request, "scenario"), &text_of(request, "scope"))
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -721,12 +725,13 @@ fn announce(outcome: &Outcome) {
     if outcome.grant.is_object() {
         let grant = &outcome.grant;
         say(&format!(
-            "Standing grant {}: {} / {} in project {} no longer asks ({}). It covers exactly this, nothing wider:",
+            "Standing grant {}: {} / {} in project {} no longer asks ({}). It covers {}:",
             text_of(grant, "id"),
             text_of(grant, "scenario"),
             text_of(grant, "scope"),
             auth::project_name(&text_of(grant, "project")),
-            text_of(grant, "note")
+            text_of(grant, "note"),
+            auth::reach(grant)
         ));
         say(&format!(
             "  {}",
@@ -738,13 +743,14 @@ fn announce(outcome: &Outcome) {
         ));
     } else if outcome.threshold != 0 && !field_is_true(request, "once") {
         say(&format!(
-            "{} of {} approvals in a row of exactly this ({} / {}); at {} it becomes a standing \
-             grant (approve with --once to keep it out of the count).",
+            "{} of {} approvals in a row of the same thing ({} / {}); at {} it becomes a standing \
+             grant covering {} (approve with --once to keep it out of the count).",
             outcome.streak,
             outcome.threshold,
             text_of(request, "scenario"),
             text_of(request, "scope"),
-            outcome.threshold
+            outcome.threshold,
+            auth::scope_reach(&text_of(request, "scenario"), &text_of(request, "scope"))
         ));
     }
 }
@@ -843,6 +849,15 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&outcome.request, "what"), 100),
         args.first("")
     ));
+    let (scenario, scope) = (
+        text_of(&outcome.request, "scenario"),
+        text_of(&outcome.request, "scope"),
+    );
+    say(&format!(
+        "It covers {} (scope {}).",
+        auth::scope_reach(&scenario, &scope),
+        scope
+    ));
     announce(&outcome);
     Ok(EXIT_OK)
 }
@@ -902,12 +917,12 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
     }
     let policy = auth::load_policy(maybe_project().as_ref(), false);
     for grant in &listed {
-        let reach = match text_of(grant, "source").as_str() {
-            _ if !policy.honours(grant) => "not honoured: a red line asks every time",
-            _ if auth::for_incident(grant) => "exactly this, only while an incident is declared",
-            "manual" => "everything under this scope",
-            "auto" | "human" => "exactly this",
-            _ => "exactly this",
+        let reach = if !policy.honours(grant) {
+            "not honoured: a red line asks every time".to_string()
+        } else if auth::for_incident(grant) {
+            format!("exactly this, only while an incident is declared ({})", auth::reach(grant))
+        } else {
+            auth::reach(grant)
         };
         let suspended = crate::freeze::active(
             &policy.freezes,
@@ -1049,8 +1064,9 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
             format!(" until {}", expires)
         }
     ));
+    say(&format!("It covers {}.", auth::reach(&grant)));
     if text_of(&grant, "source") == "manual" {
-        say("It covers everything filed under that scope — `harness auth grants` shows what has used it.");
+        say("`harness auth grants` shows what has used it.");
     }
     Ok(EXIT_OK)
 }
@@ -5482,6 +5498,134 @@ mod command_tests {
             );
         }
         listing.says("Tune it: `harness auth policy --edit`");
+    }
+
+    #[test]
+    fn the_confirmation_and_the_list_say_what_a_grant_covers() {
+        let mut s = Sandbox::new("gates-reach-");
+        let key = auth::project_key(Some(&s.project()));
+        // A request for a shared change of one repository: approving it names the repository.
+        let (request, _) = auth::file_request(
+            Some(&s.project()),
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            "gh pr merge 1 --squash",
+            "gh pr merge 1 --squash",
+            "shared-change.pull-request-merge",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let id = text_of(&request, "id");
+        s.human("auth approve", &[&id])
+            .ends_with("auth approve", EXIT_OK)
+            .says("It covers every pull request merged into acme/shop (scope pull-request-merge:acme/shop).");
+        // Three approvals in a row make a grant whose confirmation says the same.
+        let (second, _) = auth::file_request(
+            Some(&s.project()),
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            "gh pr merge 2 --squash",
+            "gh pr merge 2 --squash",
+            "shared-change.pull-request-merge",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let second_id = text_of(&second, "id");
+        s.human("auth approve", &[&second_id]).ends_with("auth approve", EXIT_OK);
+        // The third approval makes the standing grant; it names the repository.
+        let (third, _) = auth::file_request(
+            Some(&s.project()),
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            "gh pr merge 3 --squash",
+            "gh pr merge 3 --squash",
+            "shared-change.pull-request-merge",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let third_id = text_of(&third, "id");
+        let approved = s
+            .human("auth approve", &[&third_id])
+            .ends_with("auth approve", EXIT_OK);
+        assert!(
+            approved.out.contains("It covers every pull request merged into acme/shop"),
+            "the grant confirmation names the repository: {}",
+            approved.out
+        );
+        // `harness auth grants` says what it covers too.
+        let listing = s.ok("auth grants", &["auth", "grants"]);
+        assert!(
+            listing.out.contains("every pull request merged into acme/shop"),
+            "{}",
+            listing.out
+        );
+        // A manual grant of a scenario: the list says the whole scenario.
+        auth::add_grant("external-message", "email", &key, "", "", "").unwrap();
+        let listing = s.ok("auth grants", &["auth", "grants"]);
+        assert!(
+            listing.out.contains("every email, to any recipient, in this project"),
+            "{}",
+            listing.out
+        );
+        // A manual core-path grant covers every line; the confirmation says so.
+        let (core_request, _) = auth::file_request(
+            Some(&s.project()),
+            "owner-decision",
+            "core-path:src/order.go#0123456789",
+            "src/order.go:4 adds `c := client.New(ctx)`",
+            "",
+            "core-path",
+            "declared",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let core_id = text_of(&core_request, "id");
+        s.human("auth approve", &[&core_id])
+            .ends_with("auth approve", EXIT_OK)
+            .says("It covers only that dependency line in src/order.go (line digest 0123456789)");
+        // `harness auth list` names the target a request is for.
+        let (pending, _) = auth::file_request(
+            Some(&s.project()),
+            "external-message",
+            "sms:+15555550100",
+            "twilio api:core:messages:create --to +15555550100",
+            "twilio api:core:messages:create --to +15555550100",
+            "external-message.sms",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let pending_id = text_of(&pending, "id");
+        let listed = s.ok("auth list", &["auth", "list"]);
+        assert!(
+            listed.out.contains(&format!("({pending_id}) [pending] external-message/sms:+15555550100"))
+                && listed.out.contains("covers any text to +15555550100"),
+            "{}",
+            listed.out
+        );
     }
 
     // --- the 0.3 adds: ask, tool note, bootstrap -------------------------------------------------

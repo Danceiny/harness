@@ -846,8 +846,6 @@ struct StopState {
     lint_blocks: i64,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
-    /// Refusals for a dependency line of a core path with no yes behind it: the same.
-    core_blocks: i64,
     /// Refusals for a completion claim with a leftover list and no structured record: one teaches.
     leftover_blocks: i64,
     /// Refusals for a completion claim in a session with no task in hand: one teaches.
@@ -1244,13 +1242,11 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                                     ""
                                 }
                             );
-                            if let Some(grant_id) =
-                                outcome.grant.get("id").and_then(Value::as_str)
-                            {
+                            if let Some(grant) = outcome.grant.as_object() {
                                 note += &format!(
-                                    " It is now a standing grant ({}): exactly this no \
-                                     longer asks.",
-                                    grant_id
+                                    " It is now a standing grant ({}): it covers {}.",
+                                    grant.get("id").and_then(Value::as_str).unwrap_or("?"),
+                                    auth::reach(&outcome.grant)
                                 );
                             }
                             if let Some(emergency) = outcome
@@ -1472,8 +1468,8 @@ fn native_ask(reason: &str, scenario: &str, scope: &str, lead: &str) -> Value {
         "permissionDecision": "ask",
         "permissionDecisionReason": format!(
             "harness: {}{} (scenario {}, scope {}). Allowing it counts as an \
-             approval; three in a row of exactly this make it standing.",
-            lead, reason, scenario, scope
+             approval; three in a row make it standing for {}.",
+            lead, reason, scenario, scope, auth::scope_reach(scenario, scope)
         ),
     }})
 }
@@ -1507,6 +1503,7 @@ fn weighed(
     path: &str,
     tool_input: Option<&Value>,
     segments: &[Segment],
+    task: Option<&Task>,
 ) -> auth::Decision {
     if let Some(refused) = auth::unpublishable(run.project.as_ref(), segments) {
         return refused;
@@ -1527,7 +1524,7 @@ fn weighed(
         return preview;
     }
     let landing = run.project.as_ref().expect("the project is found");
-    core_path_edit(landing, tool, path, tool_input, &run.cwd).unwrap_or(preview)
+    core_path_edit(landing, tool, path, tool_input, &run.cwd, task).unwrap_or(preview)
 }
 
 /// What the repository's `[core]` rule says about an edit of a file, when it says anything.
@@ -1537,6 +1534,7 @@ fn core_path_edit(
     path: &str,
     tool_input: Option<&Value>,
     cwd: &str,
+    task: Option<&Task>,
 ) -> Option<auth::Decision> {
     if path.is_empty() || !matches!(tool, "Write" | "Edit" | "MultiEdit") {
         return None;
@@ -1547,7 +1545,7 @@ fn core_path_edit(
     if !rule.asks() {
         return None;
     }
-    core::edit_decision(&rule, project, tool, path, tool_input, Path::new(cwd))
+    core::edit_decision(&rule, project, tool, path, tool_input, Path::new(cwd), task)
 }
 
 fn pre_tool(run: &mut Run) -> Result<()> {
@@ -1583,19 +1581,22 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     }
     let landing = acting_in(run, &segments, &path);
     run.project = Some(landing);
-    let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
-    let audited = run.project.as_ref().is_some_and(crate::audit::on);
-    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
-    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
-    if ordinary && !audited {
-        return Ok(());
-    }
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
     } else {
         None
     };
+    let preview = weighed(
+        run,
+        &tool,
+        &command,
+        &path,
+        tool_input.as_ref(),
+        &segments,
+        task.as_ref(),
+    );
+    let audited = run.project.as_ref().is_some_and(crate::audit::on);
     let note = |run: &Run, decision: &auth::Decision| {
         if let Some(project) = run.project.as_ref().filter(|_| audited) {
             let task = task.as_ref().map(|task| task.id.as_str()).unwrap_or("");
@@ -1610,6 +1611,8 @@ fn pre_tool(run: &mut Run) -> Result<()> {
             crate::audit::note(project, &passed);
         }
     };
+    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
+    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
     if ordinary {
         note(run, &preview);
         return Ok(());
@@ -1922,12 +1925,13 @@ fn post_tool(run: &mut Run) -> Result<()> {
                     .unwrap_or_default()
             };
             run.say(&format!(
-                "{} That approval was the {} in a row: {} / {} is now a standing grant ({}).",
+                "{} That approval was the {} in a row: {} / {} is now a standing grant ({}). It covers {}.",
                 MARK,
                 ordinal(grant.get("after").and_then(Value::as_i64).unwrap_or(0)),
                 field("scenario"),
                 field("scope"),
                 field("id"),
+                auth::reach(&outcome.grant),
             ));
         }
     }
@@ -2386,6 +2390,13 @@ fn stop(run: &mut Run) -> Result<()> {
                 crate::clock::line(Some(brief::times_of(task)), None)?
             )];
             for item in open_items.iter().take(8) {
+                if item.id == core::ITEM {
+                    lines.push(format!("- {} {} —", item.id, item.text));
+                    for line in item.detail.lines().take(24) {
+                        lines.push(format!("    {line}"));
+                    }
+                    continue;
+                }
                 lines.push(format!(
                     "- {} {} — {}",
                     item.id,
@@ -2539,23 +2550,6 @@ fn stop(run: &mut Run) -> Result<()> {
                         reasons.push(leftover_refusal(&leftover_list, Some(task)));
                     }
                 }
-            }
-            // What a shell wrote into a core path is judged here, and only a yes covers it (H7) —
-            // refused once: the later refusals are counted for the record.
-            let owed = core::problems(task)?;
-            if !owed.is_empty() && state.stop.core_blocks >= 1 {
-                journal::log(
-                    "core.unapproved",
-                    run.project.as_ref(),
-                    vec![
-                        ("task", Value::String(task.id.clone())),
-                        ("count", Value::from(owed.len())),
-                    ],
-                );
-            } else if !owed.is_empty() {
-                state.stop.core_blocks = 1;
-                marks.push(format!("core:{}", util::digest(&owed.join("\n"), 8)));
-                reasons.extend(owed);
             }
         }
     }
@@ -2786,7 +2780,6 @@ fn refuse_stop(
         waited: previous.waited,
         lint_blocks: previous.lint_blocks,
         claims_blocks: previous.claims_blocks,
-        core_blocks: previous.core_blocks,
         leftover_blocks: previous.leftover_blocks,
         no_task_blocks: previous.no_task_blocks,
         prompted: previous.prompted,
@@ -3218,7 +3211,15 @@ fn permission_request(run: &mut Run) -> Result<()> {
     } else {
         None
     };
-    let preview = weighed(run, &tool, &command, &path, tool_input.as_ref(), &segments);
+    let preview = weighed(
+        run,
+        &tool,
+        &command,
+        &path,
+        tool_input.as_ref(),
+        &segments,
+        task.as_ref(),
+    );
     // A red line and a change on another machine are explained first and answered in words.
     let red = preview.level == auth::RED || !preview.remote.is_empty();
     let decision = auth::gate(
@@ -3245,11 +3246,12 @@ fn permission_request(run: &mut Run) -> Result<()> {
             "permissionDecision": "ask",
             "permissionDecisionReason": format!(
                 "harness: {}{} (scenario {}, scope {}). Allowing it counts as an \
-                 approval; three in a row of exactly this make it standing.",
+                 approval; three in a row make it standing for {}.",
                 lead_of(&decision),
                 decision.reason,
                 decision.scenario,
-                decision.scope
+                decision.scope,
+                auth::scope_reach(&decision.scenario, &decision.scope)
             ),
         }})),
         _ => run.say_json(json!({"hookSpecificOutput": {
@@ -6323,8 +6325,10 @@ mod tests {
             asked.stderr
         );
         assert!(
-            asked.stderr.contains("scenario owner-decision, scope core-path@owner-repo"),
-            "{}",
+            asked
+                .stderr
+                .contains("scenario owner-decision, scope core-path:src/order.go#"),
+            "the scope names the file and the line: {}",
             asked.stderr
         );
         let waiting = auth::pending(None).unwrap();
@@ -6365,7 +6369,16 @@ mod tests {
             "the edit can be undone, so it is not called irreversible: {}",
             reason
         );
-        assert!(reason.contains("scope core-path@owner-repo"), "{}", reason);
+        assert!(
+            reason.contains("scope core-path:src/order.go#"),
+            "the scope names the file and the line: {}",
+            reason
+        );
+        assert!(
+            reason.contains("only that dependency line in src/order.go"),
+            "the prompt says what three approvals would cover: {}",
+            reason
+        );
     }
 
     #[test]
@@ -6390,23 +6403,23 @@ mod tests {
         assert_eq!(held.code, 2, "{}", held.stderr);
         assert!(
             held.stderr.contains(
-                "This task changes what a core path depends on, and the human has not said yes to:\n\
-                 - src/order.go:4 adds `d := client.New(cfg)`"
+                "- core-deps Every change to what a core path depends on is approved —\n\
+                 \x20   This task changes what a core path depends on, and the human has not said yes to:\n\
+                 \x20   - src/order.go:4 adds `d := client.New(cfg)`"
             ),
             "{}",
             held.stderr
         );
-        // The same wall again: said once, counted after.
+        // The same wall again: refused again, because a shell-written line holds every stop until
+        // it is covered — not only the first one.
         let again = world.hook("stop", json!({}));
+        assert_eq!(again.code, 2, "{}", again.stderr);
         assert!(
-            !again.stderr.contains("core path"),
-            "a second refusal of the same words teaches nothing: {}",
+            again
+                .stderr
+                .contains("src/order.go:4 adds `d := client.New(cfg)`"),
+            "a shell-written line holds every stop: {}",
             again.stderr
-        );
-        assert_eq!(
-            journal::tail(50, &["core.unapproved"], "").len(),
-            1,
-            "and the later refusal is counted for the record"
         );
         // The human already said so in this chat: triaged as a decision for the task, naming the file.
         let project = paths::find_project(Some(&world.repo())).expect("the repository is a project");

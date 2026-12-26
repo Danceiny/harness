@@ -397,6 +397,90 @@ fn alternatives(pattern: &str) -> Option<Vec<&str>> {
     Some(found)
 }
 
+/// Whether a pattern sets a flag inside a group and goes on after it with something the flag bears on, as
+/// `^(ship(?i)) now` does. The flag ends with its group. Until `fancy-regex` 0.20 it held on after it, so a pattern
+/// written then may match differently now. Both readings are kept side by side, and the first place where they part on
+/// a flag that matters there is the answer. Only `(?:…)` and `(?i:…)` ended a flag in the old one.
+pub(crate) fn flag_ends_early(pattern: &str) -> bool {
+    fn set(flags: &mut String, on: &str, off: &str) {
+        flags.push_str(on);
+        flags.retain(|flag| !off.contains(flag));
+    }
+    let (mut old, mut new) = (String::new(), String::new());
+    // What each open group gives back at its end: the old reading's flags, where it did, and the new one's.
+    let mut open: Vec<(Option<String>, String)> = Vec::new();
+    let mut class = false;
+    let mut rest = pattern;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let part = |flag: char| old.contains(flag) != new.contains(flag);
+        match c {
+            '\\' => {
+                // `\x73` is a letter as much as `s` is; `\b`, `\s` and `\.` do not know case.
+                if rest.starts_with(['x', 'u']) && part('i') {
+                    return true;
+                }
+                rest = rest.char_indices().nth(1).map_or("", |(next, _)| &rest[next..]);
+                continue;
+            }
+            '(' if !class => {
+                let Some(inner) = rest.strip_prefix('?') else {
+                    open.push((None, new.clone()));
+                    continue;
+                };
+                let after = inner.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-' || c == ' ');
+                let flags = &inner[..inner.len() - after.len()];
+                let (on, off) = flags.split_once('-').unwrap_or((flags, ""));
+                if inner.starts_with('#') {
+                    rest = inner.split_once(')').map_or("", |(_, rest)| rest);
+                } else if after.starts_with([')', ':']) {
+                    if after.starts_with(':') {
+                        open.push((Some(old.clone()), new.clone()));
+                    }
+                    set(&mut old, on, off);
+                    set(&mut new, on, off);
+                    rest = &after[1..];
+                } else {
+                    open.push((None, new.clone()));
+                    // `(?P<name>`, `(?=`, `(?<!`, `(?>`: the name is not text the pattern matches.
+                    let name = inner.trim_start_matches(['P', '<']);
+                    let named = name.starts_with(|c: char| c.is_alphabetic() || c == '_') && inner.contains('<');
+                    rest = name.split_once('>').filter(|_| named).map_or(name, |(_, rest)| rest);
+                }
+                continue;
+            }
+            ')' if !class => {
+                if let Some((before, now)) = open.pop() {
+                    old = before.unwrap_or(old);
+                    new = now;
+                }
+                continue;
+            }
+            '[' if !class => {
+                class = true;
+                rest = rest.strip_prefix('^').unwrap_or(rest);
+                rest = rest.strip_prefix(']').unwrap_or(rest);
+                continue;
+            }
+            ']' if class => {
+                class = false;
+                continue;
+            }
+            _ => {}
+        }
+        let matters = match c {
+            '.' => !class && part('s'),
+            '^' | '$' => !class && part('m'),
+            '#' => !class && part('x'),
+            _ => c.is_alphabetic() && part('i') || c.is_whitespace() && !class && part('x'),
+        };
+        if matters {
+            return true;
+        }
+    }
+    false
+}
+
 /// `text` as a rule's pattern. One a person wrote is compiled now, so that a mistake in it is
 /// reported when the policy is read (`lazy` is for the built-in rules, which a test compiles).
 fn pattern(
@@ -498,7 +582,7 @@ fn chars_prefix(text: &str, limit: usize) -> String {
 }
 
 /// The last capturing group that took part, as Python's `match.lastindex` names it.
-fn last_group_index(captures: &fancy_regex::Captures<'_>) -> usize {
+fn last_group_index(captures: &fancy_regex::Captures<'_, str>) -> usize {
     for index in (1..captures.len()).rev() {
         if captures.get(index).is_some() {
             return index;
@@ -746,7 +830,7 @@ impl Rule {
             let mut found: BTreeSet<String> = BTreeSet::new();
             for pattern in &self.targets {
                 let Some(regex) = pattern.get() else { continue };
-                for captures in regex.captures_iter(&seen).flatten() {
+                for captures in regex.captures_iter(seen.as_str()).flatten() {
                     let index = last_group_index(&captures);
                     found.insert(label(captures.get(index).map(|m| m.as_str()).unwrap_or("")));
                 }
@@ -1056,6 +1140,17 @@ fn add_rules(
                 continue;
             }
         };
+        let patterns = [&rule.command, &rule.unless, &rule.tool];
+        for pattern in patterns.into_iter().flatten().chain(&rule.targets) {
+            if source != BUILT_IN && pattern.literal.is_none() && flag_ends_early(&format!("(?s){}", pattern.text)) {
+                policy.problems.push(format!(
+                    "{source} rule {}: a flag set inside a group ends with the group, so the rest of `{}` is read without \
+                     it, and may match differently than it did; put the flag at the start of the pattern",
+                    repr(raw.get("id").unwrap_or(&Value::Null)),
+                    pattern.text
+                ));
+            }
+        }
         if rule.id.is_empty() {
             policy
                 .problems
@@ -5963,6 +6058,71 @@ mod tests {
             }
         }
         assert!(seen > 15, "only {seen} patterns were read");
+    }
+
+    #[test]
+    fn a_flag_that_ends_before_the_pattern_does_is_noticed() {
+        for early in [
+            r"^(shipit(?i)) now\b",
+            "((a(?i)b))c",
+            "((?i)a)|b",
+            "((?s)a)+.",
+            "((?m)a)$",
+            "(?P<n>a(?i)) b",
+            "(?=(?i)a)a",
+            "(?x)(ship(?i )) now",
+            "(?#[)(ship(?i)) now",
+            "(a(?i))[b]",
+            r"(ship(?i))\x73",
+            "(?i)a(?-i)(ship(?i)) now",
+            "(?i-s)a(?-i)(ship(?i)) now",
+            // Lost inside a group that turned it off, and turned off no longer: the second matches more than it did.
+            r"(?i)^shipit (?-i:(now(?i)) prod)\b",
+            r"(?i)\s(--(?-i)dry)-run\b",
+            r"(ship(?i))[\x73]",
+        ] {
+            assert!(flag_ends_early(early), "{early}");
+        }
+        for fine in [
+            r"^(?i)shipit now\b",
+            "(?i:ship) now",
+            "((a(?i)b))",
+            r"(\(?i)a",
+            "([(?i)]a)b",
+            "(?!a)b",
+            "(?P<n>a)b",
+            // `(?:…)` and `(?i:…)` always ended a flag with themselves.
+            "(?:ship(?i)) now",
+            "(?:a|(?i)b)c",
+            "^(?:(?i)deploy)$",
+            "(?:(ship(?i))) now",
+            // Nothing the flag bears on comes after.
+            r"(ship(?i)now)$",
+            r"(ship(?i)now)\b",
+            "(ship(?i)now)+",
+            "((?s)a) b",
+            // The flag holds there anyway, or says nothing about what comes.
+            "(?i)^((?i)ship) now",
+            "(a(?i)b)(?i)c",
+            "(?s)((?s)a).",
+            "(a(?x)b)c",
+            "((?u)a)b",
+            "((?-i)a)b",
+            "(?i)(?-i:(now)) prod",
+            "((?i)a(?-i)b)c",
+        ] {
+            assert!(!flag_ends_early(fine), "{fine}");
+        }
+        for raw in builtin_policy()["rule"].as_array().expect("rules") {
+            let rule = Rule::from_raw(raw, BUILT_IN).expect("a built-in rule");
+            for pattern in [&rule.command, &rule.unless, &rule.tool].into_iter().flatten().chain(&rule.targets) {
+                assert!(!flag_ends_early(&pattern.text), "{}: {}", rule.id, pattern.text);
+            }
+        }
+        let raw = json!([{"id": "ship", "scenario": "shared-change", "decision": "ask", "command": r"^(shipit(?i)) now\b"}]);
+        let mut policy = Policy::default();
+        add_rules(&mut policy, raw.as_array(), "policy.toml", &mut Vec::new(), false);
+        assert!(policy.problems.iter().any(|problem| problem.contains("'ship'") && problem.contains("ends with the group")), "{:?}", policy.problems);
     }
 
     #[test]

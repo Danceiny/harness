@@ -146,14 +146,31 @@ fn decide(
 // --- authorization ----------------------------------------------------------------------------
 
 fn request_line(request: &Value) -> String {
-    format!(
+    let base = format!(
         "{} ({}) [{}] {}/{}",
         util::one_line(&text_of(request, "what"), 90),
         text_of(request, "id"),
         text_of(request, "state"),
         text_of(request, "scenario"),
         text_of(request, "scope")
-    )
+    );
+    // An answered request names the approver it recorded; a record from before approvers were
+    // kept, or one whose channel names nobody, reads as unverified (#234).
+    let via = text_of(request, "via");
+    if via.is_empty() || via == "asker" {
+        return base;
+    }
+    format!("{} — answered by {}", base, approver_text(request))
+}
+
+/// Who answered a request, as its record says: the name, or `unverified (未核实)`.
+fn approver_text(request: &Value) -> String {
+    let by = text_of(request, "by");
+    if by.is_empty() || by == auth::UNVERIFIED {
+        "unverified (未核实)".to_string()
+    } else {
+        by
+    }
 }
 
 /// One document for another program: its schema first, then its fields.
@@ -476,6 +493,10 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
                 ""
             }
         ));
+        let via = text_of(&request, "via");
+        if !via.is_empty() && via != "asker" {
+            say(&format!("Answered by: {}", approver_text(&request)));
+        }
     }
     let note = text_of(&request, "note");
     if !note.is_empty() {

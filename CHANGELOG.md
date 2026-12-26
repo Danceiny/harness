@@ -7,6 +7,22 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+- **A sign-off binds the content it saw, project items can name a signer, and approvals say who approved (Refs #234).**
+  Follow-up to the signer item in #381. A sign-off now keeps the content version it was made on — a digest of the
+  item text, the signer it names and a reviewed file's snapshot digest — as well as the commit, so editing the item
+  or the reviewed file invalidates the sign-off and re-opens the item even outside a git repository (the commit
+  alone said nothing there). `harness task new … --dod "<item>" --signer "<who>"` records the signer on the task's
+  acceptance items at creation; a project `[[dod.item]]` takes `signer = "<who>"` (with or without `run`: alone it
+  is closed by the sign-off only, and its sign-off lives on the task; `harness dod attest <item id> --evidence "…"`
+  in a human's own terminal or registered channel signs it, an agent session is refused). `harness dod list`,
+  `harness task show`, `harness dod check --json` and `harness board --json` show the signer and the sign-off.
+  `harness auth list --all` and `harness auth show` print who answered (`answered by <name>` or
+  `unverified (未核实)`), standing grants record the approver of the yes that made them (or `by` unverified), and
+  `[auth] channel_identity = { name = "Li Si" }` gives a registered chat bridge an identity to record; an unnamed
+  channel, and an old record without a `by`, read as unverified and are never guessed. Project items are held to
+  their `signer` as to their command: changing it is a weakening that waits for the human. Items without a signer
+  and old records behave as before.
 - **The testing playbook says that a gate on each branch is not a gate on the merged tree.** Two branches that each pass alone have not tested the tree that merges them, and the case that prompted it is the one nobody checks: both edited one file, git merged it with no conflict, and neither branch's own gate ever held both changes, so a loss there would have reached main green behind honest passing gates.
 
 - **The lanes test says which of its two failures it took, and stops waiting out a patience that is not its own.**

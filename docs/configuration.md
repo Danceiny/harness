@@ -83,6 +83,8 @@ approval_ttl_hours = 4       # an unused approval expires (a red line's after 30
 native_prompt = "auto"       # Claude Code's own prompt: "auto" (only when you are there) | "always" | "never"
 chat_approval = true         # `approve R-…` sent as a message of its own in the agent's chat is your answer
 channels = []                # chat bridges allowed to relay your decisions; see "Notify" below
+channel_identity = {}        # who speaks through a registered channel: { review-room = "Li Si" };
+                             # recorded as approver or signer, and `unverified` when absent (#234)
 protected_branches = ["main", "master", "trunk", "develop", "release", "release/*", "release-*", "prod", "production"]
                              # a push to these asks, and a force-push or a delete is a red line;
                              # the remote's default branch always counts
@@ -274,6 +276,14 @@ text = "Backend API tests pass"
 run = "make test-api"
 level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+
+# One a named person or role has to sign off (#234): with no `run` the sign-off alone closes it;
+# with a `run` both the run and the sign-off must hold. They sign in their own terminal or a
+# registered channel with `harness dod attest sre-accept --evidence "…"`; an agent cannot.
+[[dod.item]]
+id = "sre-accept"
+text = "Report reviewed by the SRE owner"
+signer = "the SRE owner"
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
 [[dod.item]]

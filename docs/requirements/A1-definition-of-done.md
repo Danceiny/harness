@@ -12,8 +12,9 @@
 **A task closes only when every item of its Definition of Done passes, and an agent's word is not a pass.** Items come
 from three places: eight generic ones plus some that appear only when a change calls for them, the project's, and the
 task's own. Since [#244](https://github.com/Danceiny/harness/pull/244) an attestation must name a run or a message of the
-human, and work is not verified by checks it loosened. Left are a named signer and an acceptance made from outside the
-session.
+human, and work is not verified by checks it loosened. Since #234 an item can name who signs it off: an agent cannot
+sign for them, the sign-off records who, when, channel and the content version seen, and falls when that changes. Left is
+an acceptance made from outside the session.
 
 ## Requirement and scope
 
@@ -35,7 +36,12 @@ Out of scope: which test level a change needs (M8), the depth of verification (M
 | Task | `D1`, `D2`, … from `harness task new --dod` or `harness dod add` | The agent, on the record: a removal or waiver needs a reason and is listed at the close |
 
 An item is decided by a command, whose passing run is kept and reused while the tree is unchanged, by an attestation, or
-by a waiver.
+by a waiver. A task item (`harness dod add … --signer`, `harness task new … --signer`) or a project
+`[[dod.item]]` (`signer = "…"`) can name a signer against its id: only that person or role closes it, from their own
+terminal or a registered channel; an agent session is refused on `attest`, `waive` and `rm`, so `harness done` cannot
+close without them. The sign-off keeps `by` (the identity the channel vouches for, else `unverified`), the channel, the
+time, the content version (item text and reviewed snapshot digest) and the commit; a change to either ends it. Answered
+authorization requests and standing grants record the approver the same way, and `harness auth list` / `show` print it.
 
 - **An attestation by an agent** names a run (`E-…`) that passed since the task began and is not a bare `echo` or `true`,
   or a message of the human (`M-…`), quoted on the record. Another agent session can attest a file it reviewed.
@@ -46,8 +52,6 @@ by a waiver.
 
 ### Target
 
-- An item may name a signer, a person or a role. Attesting it as an agent is refused with the name to ask, and the
-  signature falls when what was signed changes (#234).
 - An independent verifier reads a frozen contract and read-only sources and answers pass, fail or insufficient. It runs
   beside the present closure until its pilot has met its own gates (#122).
 
@@ -78,6 +82,7 @@ What must stay true: no generic item can be dropped for one task, and nothing le
 |---|---|---|
 | Items, evaluation, closing | [tasks.rs](../../rust/src/tasks.rs) | `BUILTIN_ITEMS`, `evaluate`, `dod_add`, `dod_remove`, `dod_waive_with`, `close` |
 | What an attestation may rest on | [claims.rs](../../rust/src/claims.rs) | `attestation`, `human_word`, `PROVES_NOTHING` |
+| Signers, sign-offs, invalidation | [tasks.rs](../../rust/src/tasks.rs), [auth.rs](../../rust/src/auth.rs) | `Sign`, `sign_digest`, `signer_speaking`, `moved_since_sign_off`, `project_dod_attest`, `vouched_for` |
 | Loosened checks | [loosened.rs](../../rust/src/loosened.rs) | `found`, `gate_changes`, `fewer_tests`, `look` |
 | The command behind an attestation | [work.rs](../../rust/src/commands/work.rs) | `cmd_dod_attest` |
 | The accepted contract | [contract.rs](../../rust/src/contract.rs) | `weakenings`, `in_force` |
@@ -85,9 +90,7 @@ What must stay true: no generic item can be dropped for one task, and nothing le
 
 ### What is left
 
-1. Signers and the identity of who approved (#234). Done when an agent cannot close an item that names a reviewer, and
-   old records behave as before. The limits under one system user are written down first.
-2. The verifier pilot (#122): ten shadow deliveries, at least eight with a verdict, no critical false pass. Only then a
+1. The verifier pilot (#122): ten shadow deliveries, at least eight with a verdict, no critical false pass. Only then a
    paired trial.
 
 ## Evaluation
@@ -111,7 +114,9 @@ What must stay true: no generic item can be dropped for one task, and nothing le
 | New tests are added | No `checks` item. Holds today |
 | `harness dod waive verify --why x` | Refused: generic items stay. Holds today |
 | The cited run's log is edited afterwards | The item fails again. Holds today |
-| An item with a named signer, attested by the agent | Refused, naming the signer |
+| An item with a named signer, attested by the agent | Refused, naming the signer. Holds today |
+| A signer's sign-off, then the item text or reviewed file changes | The sign-off falls and the item re-opens. Holds today |
+| An answered request through a channel that names nobody | Recorded and printed as `unverified (未核实)`. Holds today |
 
 ### What was run
 

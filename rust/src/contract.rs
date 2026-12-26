@@ -109,7 +109,13 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
             .unwrap_or_default()
             .trim()
             .to_string();
-        if !ident.is_empty() && !run.is_empty() {
+        let signer = raw
+            .get("signer")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if !ident.is_empty() && (!run.is_empty() || !signer.is_empty()) {
             items.insert(ident, raw);
         }
     }
@@ -564,6 +570,9 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             || !same_option((item.get("env"), item.get("provider")), (now.get("env"), now.get("provider")))
         {
             out.push(format!("project check `{}` changed what it must run on, or how that is read", ident));
+        }
+        if item.get("signer") != now.get("signer") {
+            out.push(format!("project check `{}` changed who must sign it", ident));
         }
         // A party that is no longer claimed shares what was isolated; another action does something else.
         if ["claim", "prepare", "act"].iter().any(|key| item.get(*key) != now.get(*key)) {

@@ -4144,6 +4144,7 @@ pub(crate) fn decide_checked(
                             ("expires", Value::String(String::new())),
                             ("uses", Value::from(0)),
                             ("last_used", Value::String(String::new())),
+                            ("by", Value::String(vouched_for(&via))),
                         ]);
                         if let Some(grants) = state.get_mut("grants").and_then(Value::as_array_mut)
                         {
@@ -4692,6 +4693,16 @@ pub fn add_grant_for(
         ("uses", Value::from(0)),
         ("last_used", Value::String(String::new())),
     ]);
+    {
+        // Who wrote a manual grant: the channel the human ran it in, or unverified (#234).
+        let channel = human_channel();
+        let channel = if channel.is_empty() { "unverified".to_string() } else { channel };
+        let by = vouched_for(&channel);
+        grant["by"] = Value::String(by);
+        if channel.starts_with("channel:") {
+            grant["via"] = Value::String(channel);
+        }
+    }
     if !like.is_empty() {
         let request = get_request(like)?;
         grant["scenario"] = request
@@ -5112,11 +5123,28 @@ pub const UNVERIFIED: &str = "unverified";
 /// names them. A chat bridge and an agent tool's own prompt carry no name of their own, so they are
 /// recorded as [`UNVERIFIED`]: harness writes down what it can confirm and does not guess the rest.
 pub fn vouched_for(channel: &str) -> String {
-    if channel == "tty" {
+    if channel == "tty" || channel == "terminal" {
         let engineer = config::load_engineer().map(|config| config.engineer).unwrap_or_default();
         let who = if engineer.name.is_empty() { engineer.id } else { engineer.name };
         if !who.is_empty() {
             return who;
+        }
+        let user = crate::config::os_user();
+        if !user.is_empty() {
+            return user;
+        }
+        return UNVERIFIED.to_string();
+    }
+    // A registered channel names who speaks through it when the engineer said so under
+    // `[auth] channel_identity`; without that it names nobody, and is never guessed (#234).
+    let name = channel.strip_prefix("channel:").unwrap_or(channel);
+    let cfg = config::load_engineer().map(|config| config.auth).unwrap_or_default();
+    if cfg.channels.iter().any(|known| known == name) {
+        if let Some(identity) = cfg.channel_identity.get(name) {
+            let identity = identity.trim();
+            if !identity.is_empty() {
+                return identity.to_string();
+            }
         }
     }
     UNVERIFIED.to_string()
@@ -8172,6 +8200,58 @@ mod tests {
             assert_eq!(request.get("by").and_then(Value::as_str), Some(expected), "answered over {via}");
             assert_eq!(request.get("via").and_then(Value::as_str), Some(via), "how, as before");
         }
+    }
+
+    /// A registered channel records the identity the engineer gave it under `[auth]
+    /// channel_identity`; a channel with no identity, and a record written before approvers were
+    /// kept, read as unverified — never guessed (#234).
+    #[test]
+    fn a_registered_channel_records_its_identity_and_an_unnamed_one_is_unverified() {
+        let home = Home::new("auth-chan-id-");
+        let (_dir, work) = work_dir("auth-chan-id-");
+        write_engineer_toml(
+            &home,
+            "[engineer]\nid = \"ada\"\nname = \"Ada\"\n\n[auth]\nchannels = [\"review-room\"]\nchannel_identity = { review-room = \"Li Si\" }\n",
+        );
+        assert_eq!(vouched_for("channel:review-room"), "Li Si");
+        assert_eq!(vouched_for("channel:elsewhere"), UNVERIFIED, "not registered, not named");
+        let ident = gate_cmd(&work, "mail -s hi boss@example.com", "t1").request["id"]
+            .as_str()
+            .expect("a request was filed")
+            .to_string();
+        decide(&ident, true, "channel:review-room", true, "", false, "").expect("the human answers");
+        let request = get_request(&ident).expect("the request reads");
+        assert_eq!(request.get("via").and_then(Value::as_str), Some("channel:review-room"));
+        assert_eq!(request.get("by").and_then(Value::as_str), Some("Li Si"));
+        // A standing grant made by always records the approver the same way.
+        let grant = add_grant("owner-decision", "ship", NO_PROJECT, "", "", "").expect("a manual grant");
+        assert_eq!(grant.get("by").and_then(Value::as_str), Some(UNVERIFIED), "no channel in a test process");
+    }
+
+    /// A record from before approvers were kept has no `by`; it still reads, and names nobody.
+    #[test]
+    fn an_old_record_without_an_approver_still_reads_and_is_unverified() {
+        let home = Home::new("auth-old-by-");
+        let (_dir, work) = work_dir("auth-old-by-");
+        let ident = gate_cmd(&work, "mail -s hi boss@example.com", "t1").request["id"]
+            .as_str()
+            .expect("a request was filed")
+            .to_string();
+        decide(&ident, true, "tty", true, "", false, "").expect("the human answers");
+        // Strip `by` to mimic a record written before #234.
+        util::update_json(&paths::auth_state(), empty_state(), util::PRIVATE_MODE, |state| {
+            if let Some(request) = state.get_mut("requests").and_then(Value::as_object_mut).and_then(|r| r.get_mut(&ident)) {
+                if let Some(object) = request.as_object_mut() {
+                    object.remove("by");
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
+        let request = get_request(&ident).expect("the old record reads");
+        assert_eq!(request.get("by"), None);
+        let snapshot = crate::snapshot::request(&request);
+        assert_eq!(snapshot.get("by").and_then(Value::as_str), Some(UNVERIFIED), "absent is unverified, not a guess");
     }
 
     #[test]

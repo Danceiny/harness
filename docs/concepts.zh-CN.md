@@ -210,6 +210,8 @@ harness task import payment-retry.task.json            # here; --to <engineer> f
 - **证明（attestation）**——`harness dod attest D1 --evidence "limits read against the contract, E-20261224-8c9e54"`；用于命令无法判定的事。只有 agent 自己的说法会被拒绝：证据要指明一次通过的运行（`harness prove -- <command>`，在任务开始后记录，且不是单纯的 `echo` 或 `true`），或人确认此事的那条消息（`M-3`，原话会引在记录里）。人在自己的终端里可以用自己的话证明；另一个 agent 会话在 `harness dod review` 下读过成品文件后，用 `--review <digest>` 证明；
 - **豁免（waiver）**——`harness dod waive D2 --why "<reason>"`；在交接和关闭记录中可见。带 `--until <when>` 时为有期限豁免，时刻过去后该项重新打开；`--compensate "<control>"` 和 `--because <class>` 记录补偿控制及其所属阶梯等级。
 
+**验收项可以声明签收人（#234）。** `harness dod add "<item>" --signer "<人或角色>"`，任务自己的项也可在创建时用 `harness task new … --dod "<item>" --signer "<谁>"`；项目的 `[[dod.item]]` 写 `signer = "<谁>"`（带不带 `run` 都行）。这样的项只有签收人能关闭：在 Agent 会话里，对它执行 `harness dod attest`、`harness dod waive`、`harness dod rm` 都会被拒绝并说明该找谁，因此没有他们 `harness done` 关不掉任务。签收人在自己的终端或通过已登记渠道签收（任务项用 `harness dod attest`，项目项用其 id）。签收记录保留被当作他们的身份（`by`：`tty` 上是工程师的名字，已登记渠道则取 `[auth] channel_identity` 里的身份，否则为 `unverified`）、渠道、时间、所看内容的版本（项文字与评审快照摘要的摘要）和提交。这些内容变化或签收之后的提交都会让签收失效并重新打开该项。本机同一系统用户下它能防什么、防不了什么，见[授权](authorization.zh-CN.md#它拦不住什么)。
+
 **改动不能靠自己放松过的检查来验证。** 契约记住的是门禁的命令行；命令实际运行的内容是文件，测试也是文件。harness 把任务与它开始时的提交比较（包括未提交的改动）：门禁背后的 make 目标、package 脚本或脚本文件运行的内容变了，或者整个改动里测试、断言变少，或跳过的测试变多，就会出现 `checks`。新增测试、移动测试、改注释都不会触发。如果改动是对的，由另一个 agent 会话读过 diff，或由人同意，再带上 `harness dod check` 显示的摘要记录下来：`harness dod attest checks --review <digest> --evidence "<what was compared, or M-3>"`。之后再改这些地方会重新要求。它只计数，不理解含义：断言被换成更弱的，或测试运行器自身配置的改动，它看不到；是哪个会话在说话，取自该会话的环境变量。
 
 `harness dod check` 评估全部内容，只有全部通过才退出 0。`harness done --summary "<one line: the outcome>"` 关闭任务并记录验证时的提交和证据 id（记录留在工程师主目录，永不提交）。

@@ -349,6 +349,18 @@ An item is decided in one of three ways:
   With `--until <when>` it is time-bounded and re-opens the item once the moment passes; `--compensate
   "<control>"` and `--because <class>` record the compensating control and the ladder class it is under.
 
+**An item can name who signs it off (#234).** `harness dod add "<item>" --signer "<person or role>"`, or
+`harness task new … --dod "<item>" --signer "<who>"` for the task's own items; a project `[[dod.item]]` takes
+`signer = "<who>"` (with or without `run`). Such an item is that signer's to close: in an agent session
+`harness dod attest`, `harness dod waive` and `harness dod rm` on it are refused, naming whom to ask, so
+`harness done` cannot close the task without them. They sign in their own terminal or through a registered
+channel (`harness dod attest` in the item's place; for a project item its id). The sign-off records who was
+taken for them (`by` — the engineer's name on `tty`, a registered channel's identity from
+`[auth] channel_identity`, else `unverified`), the channel, the time, the content version seen (a digest of
+the item text and a reviewed file's snapshot digest) and the commit. A change to that content or a commit
+after the sign-off falls it and re-opens the item. What this does and does not prove under one system user
+is in [Authorization](authorization.md#what-it-does-not-catch).
+
 **The work is not verified by checks it loosened.** The contract remembers the gate's command line; what that
 command runs is files, and so are the tests. The task is compared with the commit it began at, uncommitted
 work included, and `checks` appears when the make target, package script or script behind the gate runs

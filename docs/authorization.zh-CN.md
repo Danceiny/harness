@@ -396,7 +396,7 @@ harness 第一次看到一个仓库时会接受它找到的内容：没有更早
 - 它拒绝向 `auth.json`、`policy.toml`、`engineer.toml`、日志、证据库和已接受契约的写入——无论路径怎么拼写；也拒绝把 harness hook 从 Agent 工具设置里移除的编辑。
 - 在聊天里输入的批准只算你单独发出的一条消息——不算它出现在文件、网页或 Agent 读到的工具结果里。
 - 任务只有在你的话下才离开 Agent 的手：暂停、取消或为另一个任务让路，需要你在终端，或写下此话的消息（`--from <message id>`）。系统会告诉你哪段话被当作了你的授权。
-- 声明了签收人的验收项（`harness dod add "<item>" --signer "<谁>"`）属于那个人：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它一律拒绝，并在拒绝里说明该找谁。该项保持打开，因此没有他们，`harness done` 关不掉任务。他们在自己的终端、或从自己登记过的聊天桥签收；记录保留被当作他们的身份、经由哪个渠道、何时，以及他们看到的那个提交——身份只从渠道读出，渠道本身不带名字时写成 `unverified`。签收之后的提交会让它失效：该项重新判定为失败，并指出他们看过的提交和工作现在所在的提交。已答复的授权请求用同样的方式记录批准人，与渠道并列（`via` 旁边的 `by`）。
+- 声明了签收人的验收项（`harness dod add "<item>" --signer "<谁>"`、`harness task new … --signer "<谁>"`，或项目 `[[dod.item]]` 里的 `signer = "<谁>"`）属于那个人：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它一律拒绝，并在拒绝里说明该找谁。该项保持打开，因此没有他们，`harness done` 关不掉任务。他们在自己的终端、或从自己登记过的聊天桥签收；记录保留被当作他们的身份、经由哪个渠道、何时、所看内容的版本（项文字与评审文件快照的摘要，所以内容一改就失效，git 仓库之外也一样）以及他们看到的那个提交——身份只从渠道读出：`tty` 是这个主目录所属工程师的名字，已登记渠道的身份取 `[auth] channel_identity`，渠道不带名字时写成 `unverified`（未核实）。签收之后的提交或内容变化会让它失效：该项重新判定为失败，并指出变了什么。已答复的授权请求用同样的方式记录批准人，与渠道并列（`via` 旁边的 `by`），`harness auth list` / `harness auth show` 会打印出来（渠道说不出名字、或是记录批准人之前的旧记录时显示 `unverified (未核实)`）。长期授权记录使其生效的那次同意的批准人，或 `by` 为 unverified。
 
 ## harness 自身损坏时
 

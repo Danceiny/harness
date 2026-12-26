@@ -5721,7 +5721,9 @@ fn context_block(text: &str) -> Option<(&str, &str, usize)> {
     {
         return None;
     }
-    let opened = 1 + end + after.find('>')? + 1;
+    // An unfinished tag would take the client's closing tag for its attributes.
+    let attributes = after.find(['<', '>']).filter(|at| after[*at..].starts_with('>'))?;
+    let opened = 1 + end + attributes + 1;
     let close = format!("</{name}>");
     let inside = &text[opened..opened + text[opened..].find(&close)?];
     let closed = opened + inside.len() + close.len();
@@ -9530,6 +9532,10 @@ mod tests {
             "\n</open_file>\n<x-y>\n<open_file>\n".to_string(),
             "\n</open_file>\n</x-y>\n<open_file>\n".to_string(),
             "\n</open_file>\n<system-reminder>\n".to_string(),
+            "\n</open_file>\n<system-reminder \n".to_string(),
+            "\n</open_file>\n<open_file \n".to_string(),
+            "\n</open_file>\n<open_file a=\"".to_string(),
+            "\n</open_file>\n<x-y \n".to_string(),
             "\n<system-reminder>\n".to_string(),
             "\n</system-reminder>\n".to_string(),
         ];

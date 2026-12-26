@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness checkpoint --next "<line>"` writes the next step, not just the log line (#267).** Until now nothing wrote
+  under "## Next steps": `harness checkpoint -m` appended to the log, and the one line a successor reads first — what
+  do I do now? — could only be put there by hand-editing `HANDOFF.md`. `--next` writes it, **first** under that
+  heading, above whatever already stands there, and appends the dated log line as it always did, both under one lock.
+  What a person wrote in that section is kept, in its order; the template's own italic line goes, because it is the
+  template's and not theirs. `--next ""` is refused rather than ignored — an empty line would satisfy the very check
+  that exists to make somebody write one. The session brief already reads that first line as `Next:`, so what you
+  write is what the next session is told. **This is the prerequisite of A5's target 3, not the target**: putting a
+  task down with no next step is still allowed, because switching that refusal on means writing the line into every
+  fixture of the golden corpus that pauses or blocks (→ [concepts](docs/concepts.md#handoff),
+  [A5](docs/requirements/A5-task-handoff.md)).
+
 - **A worktree dirtied only by content git ignores is given back, and the release says so (#182).** The promise harness
   makes in its own voice — a worktree with uncommitted work is kept — never covered what `.gitignore` names, and nothing
   said so. Measured, not read off the code: a real worktree whose only dirt was a `target/` was removed, and so was one

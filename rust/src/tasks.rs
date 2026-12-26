@@ -4018,6 +4018,9 @@ pub fn block_with_ask(
         since: util::iso(util::now()),
         rest: Map::new(),
     };
+    if !blocked.ask.is_empty() && !blocked.recommend.is_empty() {
+        crate::asks::recommended(&task.id, &blocked.ask, &blocked.recommend)?;
+    }
     let previous = task.state.clone();
     task.blocked = Some(blocked.clone());
     task.state = "blocked".to_string();

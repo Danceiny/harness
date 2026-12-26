@@ -379,11 +379,18 @@ anybody can see whether it says that.
 or feedback, and a proposal on that task still waits for the human's word, `harness inbox triage` names the proposal and
 prints the command that keeps the answer. Whether the message answers it is for the agent to read; harness does not guess.
 
+**An answer to a recommendation is kept without a command.** An agent that has to wait for you writes down what it would do
+(`harness task block --recommend "…" --ask Q-…`) and closes the ask when you answer (`harness ask answer Q-… "…" --from M-4`).
+The two are put side by side: on the next work like it, `harness task new` and `harness judge` show what was recommended and
+your answer in your own words. If the agent named no message, its note of the answer is shown, and said to be that. A bare
+"go" is left out. Harness does not say whether you agreed; whoever reads the two sees it. A proposal that was only said in
+the chat is on no record.
+
 **What is changed again and again comes back without a like title.** When the human changed the call at one fork on two or
 more tasks in half a year, `harness judge` says so at that fork on any work, with the last one. `harness growth` shows you
 all of them by fork, for you alone; from the third at one fork it asks whether there is one rule in them. A rule becomes a
 [lesson](concepts.md#passing-on-what-you-know), which is at hand in the next session and can be passed on. `harness retro -t`
-shows those of one task. There is no rate, and an agreement is not counted.
+shows those of one task. Both pages list the answers to recommendations too. There is no rate, and an agreement is not counted.
 
 `harness task new` names `harness judge` in one line from P6 up. A smaller task gets that line only when the human changed a
 call on work like it, or such work was called off or had to be repaired. A call is no item of the Definition of Done, and

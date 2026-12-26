@@ -448,6 +448,14 @@ pub fn get(project: &Project, ident: &str) -> Result<Message> {
         })
 }
 
+/// The messages with these ids, read in one pass.
+pub fn among(ids: &std::collections::BTreeSet<&str>) -> Vec<Message> {
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    replay(&inbox_path()).into_iter().filter(|message| ids.contains(message.id.as_str())).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

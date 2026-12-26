@@ -4150,12 +4150,36 @@ pub fn plan_lines(request: &Value) -> Vec<String> {
     if !said("evidence").is_empty() {
         lines.push(format!("  Evidence: {}", said("evidence")));
     }
+    // A field the cap cut reads as complete next to the ones it did not: the end is simply missing,
+    // and in `--rollback "<the steps>"` the end is the step that finishes the undo. Say so to the
+    // asker, who can shorten it, and to the human, who is about to approve against what is left (#428).
+    for (name, whole) in plan.get("cut").and_then(Value::as_object).into_iter().flatten() {
+        let tail = if name == "rollback" { ", and the step that finishes the undo is the last one" } else { "" };
+        lines.push(format!(
+            "  Kept to {} of {} characters: the end of --{} was cut{}.",
+            PLAN_CHARS,
+            whole,
+            name.replace('_', "-"),
+            tail
+        ));
+    }
     lines
 }
 
 /// The other machines a request changes something on, joined by `, `; empty for this one.
 pub fn remote_of(request: &Value) -> &str {
     text_field(request, "remote")
+}
+
+/// What each field of a plan is kept to, in characters — counted the way `util::truncate` counts.
+pub const PLAN_CHARS: usize = 500;
+
+/// The field's whole length in characters when it is longer than a plan keeps, else `None`.
+/// `harness auth plan` asks for `--rollback "<the steps>"`, and the cap takes the end, so what a cut
+/// drops is the step that finishes the undo. The plan records it rather than read as complete (#428).
+pub fn plan_cut(text: &str) -> Option<usize> {
+    let whole = util::one_line(text, usize::MAX).chars().count();
+    (whole > PLAN_CHARS).then_some(whole)
 }
 
 /// The asker says what a red line affects and how it is undone; only then is the human asked. A change on another
@@ -4171,9 +4195,20 @@ pub fn plan(
     rehearsal: Option<Value>,
     no_rehearsal: &str,
 ) -> Result<Value> {
-    let impact = util::one_line(impact, 500);
-    let rollback = util::one_line(rollback, 500);
-    let no_rollback = util::one_line(no_rollback, 500);
+    // Measured on the arguments, before the caps shadow them: the store holds the cut text, so what
+    // was lost can only be counted here. Each field's cap takes the end (#428).
+    let cut: Vec<(&str, usize)> = [
+        ("impact", impact),
+        ("rollback", rollback),
+        ("no_rollback", no_rollback),
+        ("no_rehearsal", no_rehearsal),
+    ]
+    .into_iter()
+    .filter_map(|(name, text)| plan_cut(text).map(|whole| (name, whole)))
+    .collect();
+    let impact = util::one_line(impact, PLAN_CHARS);
+    let rollback = util::one_line(rollback, PLAN_CHARS);
+    let no_rollback = util::one_line(no_rollback, PLAN_CHARS);
     let too_short = |text: &str| text.chars().filter(|c| c.is_alphanumeric()).count() < 4;
     if too_short(&impact) {
         bail!("say what it affects: --impact \"<who and what changes, and how much>\"");
@@ -4186,7 +4221,7 @@ pub fn plan(
     if too_short(&format!("{rollback}{no_rollback}")) {
         bail!("say how it is undone in a sentence the human can act on");
     }
-    let no_rehearsal = util::one_line(no_rehearsal, 500);
+    let no_rehearsal = util::one_line(no_rehearsal, PLAN_CHARS);
     if rehearsal.is_some() && !no_rehearsal.is_empty() {
         bail!("give --rehearsal or --no-rehearsal, not both");
     }
@@ -4237,6 +4272,11 @@ pub fn plan(
             }
             if !no_rehearsal.is_empty() {
                 request["plan"]["no_rehearsal"] = Value::String(no_rehearsal.clone());
+            }
+            if !cut.is_empty() {
+                request["plan"]["cut"] = util::object(
+                    cut.iter().map(|(name, whole)| (*name, Value::from(*whole as u64))).collect(),
+                );
             }
             request["state"] = Value::String(PENDING.into());
             request["asked"] = Value::String(util::iso(util::now()));

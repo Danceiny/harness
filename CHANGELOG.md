@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
+  approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
+  loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last
+  one. Driven end to end, which the issue had not been: a 559-character plan was stored cut at `verify t…`, dropping the
+  clause that said the undo was complete, and `harness auth plan` reported a plain success. The `…` the cap leaves says
+  that something ended, not that harness dropped 59 characters of procedure. The cut is now measured on the text the
+  command was given, before the cap shadows it, and named wherever the plan is read: to the asker, who can shorten it,
+  and to the human, in the approval notification and `harness auth show`. The cap itself is unchanged and no plan is
+  refused — as in #408, the limit may be deliberate and the silence still be the defect
+  (→ [authorization](docs/authorization.md#red-lines)).
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.

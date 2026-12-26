@@ -195,8 +195,12 @@ inside the prefix it preserves.
 **And every reader finds its heading the same way now**, which is what target 3 will stand on: the section excerpt, the
 log lines and the owner map each go through `heading_at`, and `harness checkpoint` decides whether a handoff *has* a
 log heading by that rule rather than by those words appearing anywhere in the file. The excerpt reader is how several
-Definition-of-Done items ask whether a section was written (`debt`, `fundamentals`, `lifecycle`, `growth` all test
-`section_excerpt(...).is_some()`), so a task whose own goal or acceptance named a section satisfied the item it had
+Definition-of-Done items ask whether a section was written. Counted on `a458d42`: **nine predicate sites in five
+modules** — `debt.rs:150`, `fundamentals.rs:556`, `lifecycle.rs:143`, `requirements.rs:157` and five `Experience`
+rows in `growth.rs` — with a sixth `Experience` row, the cross-organisation one at `growth.rs:250`, gated on
+`owner_map_names`, which is another of the readers this change touches. Two of the nine loop over a list of headings (`lifecycle` over rollout and rollback,
+`fundamentals` over nine named sections), so they answer more questions than they have lines. Five further call sites
+only show the text (`takeover.rs` twice, `tasks.rs:2343`, `review.rs:514`, and `growth.rs:96`). So a task whose own goal or acceptance named a section satisfied the item it had
 asked for out of the managed block's quotation of itself — a goal reading ``write `## Scope` in the handoff`` counted
 as a Scope section nobody had written, and the reader returned the block's own text as that section's prose.
 `a_section_a_task_only_names_does_not_count_as_written`, `an_excerpt_comes_from_the_section_not_from_a_mention_in_the_managed_block`,

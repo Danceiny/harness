@@ -1,7 +1,7 @@
 # 81 · `report lint`, built in MoonBit
 
-**The MoonBit program says exactly what the Rust one says, in less than half the time.** Most of the lead is that MoonBit
-builds its regular expressions with the program, and Rust at every start. What follows from it is in
+**The MoonBit program says exactly what the Rust one says, in less than half the time.** On a short draft most of the lead is
+that MoonBit builds its regular expressions with the program, and Rust at every start; on a large document it is not. What follows from it is in
 [MoonBit and Rust, section 9](../../docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not).
 
 | | |
@@ -40,6 +40,7 @@ python3 diff.py ../../rust/target/release/harness $R $M
 python3 run.py product=../../rust/target/release/harness rust=$R moonbit=$M
 python3 -I policy.py --common --posix > policy.lst && $R patterns policy.lst "gh repo delete a/b" && $M patterns policy.lst "gh repo delete a/b"
 $M policy "gh repo delete a/b"  # the same patterns, compiled with the program
+python3 -I policy.py --hook > hook.lst && $R patterns hook.lst "ls -la"  # what a hook compiles
 ```
 
 ## What to know before trusting the numbers

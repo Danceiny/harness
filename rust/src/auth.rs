@@ -404,6 +404,7 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
     // Each open group: whether a flag used to leave it, how much of `left` is older than it, and the flags set in it.
     let mut open: Vec<(bool, usize, String)> = Vec::new();
     let mut left = String::new(); // the flags that used to hold from here on
+    let mut set_for_all = String::new(); // the flags set outside every group, which still hold
     let mut class = false;
     let mut rest = pattern;
     while let Some(c) = rest.chars().next() {
@@ -413,11 +414,16 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
             'i' => c.is_alphabetic(),
             's' => c == '.' && !within,
             'm' => matches!(c, '^' | '$') && !within,
-            '-' => false,
+            'x' => (c.is_whitespace() || c == '#') && !within,
+            '-' | 'u' | ' ' => false,
             _ => true,
         };
         match c {
             '\\' => {
+                // `\x73` is a letter as much as `s` is; `\b`, `\s` and `\.` do not know case.
+                if rest.starts_with(['x', 'u']) && left.contains('i') && !set_for_all.contains('i') {
+                    return true;
+                }
                 rest = rest.char_indices().nth(1).map_or("", |(next, _)| &rest[next..]);
                 continue;
             }
@@ -433,6 +439,8 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
                 } else if let Some(after) = after.strip_prefix(')') {
                     if let Some((_, _, set)) = open.last_mut() {
                         set.push_str(flags);
+                    } else {
+                        set_for_all.push_str(flags.split('-').next().unwrap_or(""));
                     }
                     rest = after;
                 } else if let Some(after) = after.strip_prefix(':') {
@@ -464,7 +472,7 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
             ']' => class = false,
             _ => {}
         }
-        if left.chars().any(bears) {
+        if left.chars().any(|flag| !set_for_all.contains(flag) && bears(flag)) {
             return true;
         }
     }
@@ -1132,7 +1140,7 @@ fn add_rules(
         };
         let patterns = [&rule.command, &rule.unless, &rule.tool];
         for pattern in patterns.into_iter().flatten().chain(&rule.targets) {
-            if source != BUILT_IN && pattern.literal.is_none() && flag_ends_early(&pattern.text) {
+            if source != BUILT_IN && pattern.literal.is_none() && flag_ends_early(&format!("(?s){}", pattern.text)) {
                 policy.problems.push(format!(
                     "{source} rule {}: a flag set inside a group ends with the group, so the rest of `{}` is read without \
                      it, and may match less than it did; put the flag at the start of the pattern",
@@ -6045,6 +6053,8 @@ mod tests {
             "(?x)(ship(?i )) now",
             "(?#[)(ship(?i)) now",
             "(a(?i))[b]",
+            r"(ship(?i))\x73",
+            r"(ship(?i))[\x73]",
         ] {
             assert!(flag_ends_early(early), "{early}");
         }
@@ -6066,6 +6076,12 @@ mod tests {
             r"(ship(?i)now)\b",
             "(ship(?i)now)+",
             "((?s)a) b",
+            // The flag holds there anyway, or says nothing about what comes.
+            "(?i)^((?i)ship) now",
+            "(a(?i)b)(?i)c",
+            "(?s)((?s)a).",
+            "(a(?x)b)c",
+            "((?u)a)b",
         ] {
             assert!(!flag_ends_early(fine), "{fine}");
         }

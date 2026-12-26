@@ -40,9 +40,17 @@ fn tree(dir: &Path) -> BTreeMap<String, (Vec<u8>, Option<SystemTime>)> {
             if path.is_dir() {
                 walk(&path, base, found);
             } else if path.is_file() {
-                let relative = path.strip_prefix(base).expect("under the base").to_string_lossy();
-                let changed = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok();
-                found.insert(relative.into_owned(), (std::fs::read(&path).expect("bytes"), changed));
+                let relative = path
+                    .strip_prefix(base)
+                    .expect("under the base")
+                    .to_string_lossy();
+                let changed = std::fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .ok();
+                found.insert(
+                    relative.into_owned(),
+                    (std::fs::read(&path).expect("bytes"), changed),
+                );
             }
         }
     }
@@ -111,7 +119,10 @@ fn the_rec02_tests_hold() {
         "test_rounds_are_derived_per_gap_with_the_evidence_each_had_by_then",
         "test_the_schema_agrees_with_the_code",
     ] {
-        assert!(stdout.contains(name), "missing REC-02 test {name} in:\n{stdout}\n{stderr}");
+        assert!(
+            stdout.contains(name),
+            "missing REC-02 test {name} in:\n{stdout}\n{stderr}"
+        );
     }
 }
 
@@ -124,7 +135,10 @@ fn the_rec02_replay_runs_end_to_end_and_writes_nothing() {
     let root = root();
     let experiment = root.join("experiments/rec-02");
     let before = tree(&experiment);
-    assert!(before.contains_key("decide.py"), "the experiment is where it is expected");
+    assert!(
+        before.contains_key("decide.py"),
+        "the experiment is where it is expected"
+    );
     let output = Command::new("sh")
         .arg(experiment.join("replay.sh"))
         .current_dir(&root)
@@ -137,7 +151,11 @@ fn the_rec02_replay_runs_end_to_end_and_writes_nothing() {
         "experiments/rec-02/replay.sh failed:\n{stdout}\n{stderr}"
     );
     // Read-only: the replay leaves every file of the experiment as it was, and adds none.
-    assert_eq!(tree(&experiment), before, "the replay wrote into experiments/rec-02");
+    assert_eq!(
+        tree(&experiment),
+        before,
+        "the replay wrote into experiments/rec-02"
+    );
     let last = stdout
         .lines()
         .rev()
@@ -152,7 +170,10 @@ fn the_rec02_replay_runs_end_to_end_and_writes_nothing() {
         "real_gaps=105 real_rounds=218 real_pairs=113 real_no_new_pairs=97",
         "real_pairs_with_a_record_between=16 real_share=85.8",
     ] {
-        assert!(last.contains(expected), "unexpected last line: {last:?}\n{stdout}");
+        assert!(
+            last.contains(expected),
+            "unexpected last line: {last:?}\n{stdout}"
+        );
     }
     let tests = last
         .split_whitespace()
@@ -160,8 +181,14 @@ fn the_rec02_replay_runs_end_to_end_and_writes_nothing() {
         .unwrap_or_else(|| panic!("the last line counts no tests: {last:?}"));
     let (passed, total) = tests.split_once('/').unwrap_or(("0", "0"));
     assert_eq!(passed, total, "the replay's suite did not pass: {last:?}");
-    assert!(stdout.contains("ok - out-of-order.json refused reason=out-of-order order=round"), "{stdout}");
-    assert!(stdout.contains("ok - duplicate-delivery.jsonl decided rounds=3 gaps=1 hints=2"), "{stdout}");
+    assert!(
+        stdout.contains("ok - out-of-order.json refused reason=out-of-order order=round"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - duplicate-delivery.jsonl decided rounds=3 gaps=1 hints=2"),
+        "{stdout}"
+    );
     assert!(
         stdout.contains("approvals:23/24 contract:23/24 verify:9/12 D1:8/11 handoff:8/9"),
         "the real history's pairs by item are not what was recorded:\n{stdout}"

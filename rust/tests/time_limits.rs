@@ -1,0 +1,318 @@
+//! What a time mode allows (A9), through the real binary with a pinned clock: the same moments give the same
+//! answers, a wait ends without a yes, and little time leaves out only what the project said it may.
+#![cfg(unix)]
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{json, Value};
+
+const START: &str = "2026-03-02T08:00:00Z";
+
+struct Place {
+    root: PathBuf,
+    now: String,
+}
+
+impl Place {
+    fn new(name: &str, verify: &str, more: &str) -> Self {
+        let root = std::env::temp_dir().join(format!("harness-limits-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("repo")).unwrap();
+        let place = Self { root, now: START.to_string() };
+        place.git(&["init", "-q", "-b", "main"]);
+        place.ok(&["setup", "--name", "ada"]);
+        let file = place.root.join("repo/.harness/project.toml");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, format!("[project]\nid = \"demo\"\n\n[gates]\nverify = \"{verify}\"\n\n{more}")).unwrap();
+        place.git(&["add", "-A"]);
+        place.git(&["commit", "-q", "-m", "x"]);
+        place
+    }
+
+    /// The clock stands `minutes` after the start.
+    fn at(&mut self, minutes: i64) -> &Self {
+        let start = chrono::DateTime::parse_from_rfc3339(START).unwrap();
+        self.now = (start + chrono::TimeDelta::minutes(minutes)).format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        self
+    }
+
+    fn command(&self, program: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.root.join("repo"))
+            .env_clear()
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("HOME", self.root.join("user"))
+            .env("TZ", "UTC")
+            .env("HARNESS_HOME", self.root.join("home"))
+            .env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"))
+            .env("HARNESS_NOW", &self.now)
+            .env("HARNESS_SESSION", "s1")
+            // Whoever runs this suite, the commands below are an agent's.
+            .env("CLAUDECODE", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stderr(Stdio::piped())
+            .stdout(Stdio::piped());
+        command
+    }
+
+    fn git(&self, args: &[&str]) {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+        assert!(self.command("git").args(who).args(args).status().unwrap().success(), "{args:?}");
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(env!("CARGO_BIN_EXE_harness")).args(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.run(args);
+        assert!(out.status.success(), "{args:?}: {}", said(&out));
+        said(&out)
+    }
+
+    fn hook(&self, event: &str, more: Value) -> String {
+        let mut payload = json!({"session_id": "s1", "cwd": self.root.join("repo")});
+        payload.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        let mut child =
+            self.command(env!("CARGO_BIN_EXE_harness")).args(["hook", event, "--agent", "claude"]).stdin(Stdio::piped()).spawn().unwrap();
+        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        said(&child.wait_with_output().unwrap())
+    }
+
+    fn prompt(&self) -> String {
+        self.hook("prompt", json!({"prompt": "Please go on with it"}))
+    }
+
+    fn tool(&self) -> String {
+        self.hook("post-tool", json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {}}))
+    }
+
+    /// An action that needs the human, tried in the session.
+    fn mail(&self) -> String {
+        self.hook("pre-tool", json!({"tool_name": "Bash", "tool_input": {"command": "mail -s Refund boss@example.com < note.txt"}}))
+    }
+
+    fn requests(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.root.join("home/auth/state.json"))
+            .or_else(|_| std::fs::read_to_string(self.root.join("home/auth.json")));
+        let state: Value = match text {
+            Ok(text) => serde_json::from_str(&text).unwrap(),
+            Err(_) => serde_json::from_str(&self.find("requests")).unwrap(),
+        };
+        state["requests"].as_object().unwrap().values().cloned().collect()
+    }
+
+    /// The one JSON file of the home that has `key` at its top.
+    fn find(&self, key: &str) -> String {
+        let mut left = vec![self.root.join("home")];
+        while let Some(dir) = left.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    left.push(path);
+                } else if let Ok(text) = std::fs::read_to_string(&path) {
+                    if serde_json::from_str::<Value>(&text).is_ok_and(|value| value.get(key).is_some()) {
+                        return text;
+                    }
+                }
+            }
+        }
+        panic!("no file with {key}");
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn said(out: &Output) -> String {
+    String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+}
+
+fn at_most(text: &str) -> String {
+    text.lines().filter(|line| line.contains("Limits:") || line.contains("Mode:")).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn a_replayed_clock_gives_the_same_modes_limits_and_announcements() {
+    let replay = |name: &str| {
+        let mut place = Place::new(name, "true", "");
+        place.ok(&["task", "new", "Partial refund", "--due", "25h", "--dod", "x"]);
+        let mut told = Vec::new();
+        // 25 h left, then 24, 4, 1 and none; the deadline is moved a day; and back to an hour.
+        for (minute, due) in [(0, ""), (60, ""), (21 * 60, ""), (24 * 60, ""), (25 * 60 + 1, ""), (25 * 60 + 2, "30h"), (25 * 60 + 3, "1h")] {
+            place.at(minute);
+            if !due.is_empty() {
+                place.ok(&["task", "due", due]);
+            }
+            let first = place.prompt();
+            let again = place.prompt();
+            assert!(!again.contains(" mode: "), "one announcement: {again}");
+            told.push((at_most(&place.ok(&["clock"])), at_most(&first)));
+        }
+        told
+    };
+    let told = replay("replay-a");
+    let wanted = [
+        ("deep", "4 lanes side by side, 8h of waiting for a human, 7h30m for"),
+        ("standard", "3 lanes side by side, 2h of waiting for a human, 3h for"),
+        ("sprint", "3 lanes side by side, 15m of waiting for a human, 45m for"),
+        ("blitz", "3 lanes side by side, 0m of waiting for a human, 15m for"),
+        ("overdue", "3 lanes side by side, 0m of waiting for a human, 0m for"),
+        ("deep", "4 lanes side by side, 8h of waiting for a human, 8h for"),
+        ("blitz", "3 lanes side by side, 0m of waiting for a human, 15m for"),
+    ];
+    for ((clock, prompt), (mode, limits)) in told.iter().zip(wanted) {
+        assert!(clock.contains(&format!("Mode: {mode} ")) && clock.contains(limits), "{mode}: {clock}");
+        assert!(prompt.contains(limits), "{mode}: {prompt}");
+    }
+    assert_eq!(told, replay("replay-b"));
+}
+
+#[test]
+fn a_project_sets_its_own_numbers_and_more_of_them_waits_for_the_human() {
+    let place = Place::new("numbers", "true", "[time.sprint]\nlanes = 2\nwait = \"5m\"\nchecks = \"20m\"\n");
+    place.ok(&["task", "new", "Partial refund", "--due", "3h", "--dod", "x"]);
+    let clock = place.ok(&["clock"]);
+    assert!(clock.contains("2 lanes side by side, 5m of waiting for a human, 20m for"), "{clock}");
+    let refused = place.mail();
+    assert!(refused.contains("--timeout 5m"), "{refused}");
+    place.run(&["dod", "check"]); // the contract is taken as it stands
+    let file = place.root.join("repo/.harness/project.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("lanes = 2\nwait = \"5m\"\nchecks = \"20m\"", "lanes = 9\nwait = \"7m\"\nchecks = \"1m\"")).unwrap();
+    let clock = place.ok(&["clock"]);
+    assert!(clock.contains("2 lanes side by side, 7m of waiting for a human, 20m for"), "{clock}");
+    std::fs::write(&file, text.replace("[time.sprint]", "[time.sprnt]")).unwrap();
+    let wrong = place.run(&["dod", "check"]);
+    assert!(!wrong.status.success() && said(&wrong).contains("[time.sprnt]"), "{}", said(&wrong));
+}
+
+#[test]
+fn a_wait_that_runs_out_is_told_once_and_is_never_a_yes() {
+    let mut place = Place::new("wait", "true", "");
+    place.ok(&["task", "new", "Partial refund", "--due", "3h", "--dod", "x"]);
+    let refused = place.mail();
+    assert!(refused.contains("--timeout 15m"), "{refused}");
+    let id = place.requests()[0]["id"].as_str().unwrap().to_string();
+    assert!(!place.at(15).tool().contains("The wait for"), "not before the limit");
+    let note = place.at(16).tool();
+    assert!(note.contains(&format!("The wait for {id}")) && note.contains("16m without an answer, and sprint mode allows 15m"), "{note}");
+    assert!(note.contains("auth withdraw") && note.contains("task block"), "{note}");
+    assert!(place.mail().contains("Not run"), "still refused");
+    assert!(!place.tool().contains("The wait for") && !place.at(40).prompt().contains("The wait for"), "once");
+    // Asked to wait longer, an agent does not: the budget ran from when the request was filed.
+    let began = std::time::Instant::now();
+    let waited = place.run(&["auth", "wait", &id, "--timeout", "30m"]);
+    assert!(waited.status.code() == Some(3) && began.elapsed().as_secs() < 20, "{}", said(&waited));
+    assert!(said(&waited).contains("No answer is not a yes"), "{}", said(&waited));
+    assert_eq!(place.requests()[0]["state"], "pending");
+    let gone = place.ok(&["auth", "withdraw", &id, "--why", "Left the message as a draft in the repository"]);
+    assert!(gone.contains("tell the human in your reply that nobody answered"), "{gone}");
+}
+
+#[test]
+fn without_a_way_round_the_task_is_blocked_and_the_request_stays() {
+    let mut place = Place::new("blocked", "true", "");
+    place.ok(&["task", "new", "Partial refund", "--due", "3h", "--dod", "x"]);
+    place.mail();
+    let id = place.requests()[0]["id"].as_str().unwrap().to_string();
+    place.at(20).tool();
+    place.ok(&["checkpoint", "-m", "The message is written; sending it is what is left"]);
+    let out = place.run(&["task", "block", "--reason", "Only a sent message proves it", "--need", &format!("approve {id}")]);
+    assert!(out.status.success(), "{}", said(&out));
+    assert_eq!(place.at(60).requests()[0]["state"], "pending");
+    assert!(!place.tool().contains("The wait for"));
+}
+
+#[test]
+fn nobody_sits_out_a_wait_for_a_human_who_has_been_silent_for_hours() {
+    let mut place = Place::new("away", "true", "");
+    place.ok(&["task", "new", "Partial refund", "--due", "20h", "--dod", "x"]);
+    place.prompt();
+    let refused = place.at(3 * 60).mail();
+    assert!(refused.contains("last heard 3h ago: do not wait"), "{refused}");
+    let id = place.requests()[0]["id"].as_str().unwrap().to_string();
+    let began = std::time::Instant::now();
+    assert_eq!(place.run(&["auth", "wait", &id]).status.code(), Some(3));
+    assert!(began.elapsed().as_secs() < 20);
+    assert!(!place.at(4 * 60).tool().contains("The wait for"), "the request keeps its two hours");
+}
+
+const FURTHER: &str = "[[dod.item]]\nid = \"owed\"\ntext = \"Unit tests\"\nrun = \"echo owed >> ../ran\"\n\n\
+    [[dod.item]]\nid = \"a-slow\"\ntext = \"Load test\"\nrun = \"echo slow >> ../ran; sleep 6\"\nfurther = true\n\n\
+    [[dod.item]]\nid = \"b-more\"\ntext = \"Browser test\"\nrun = \"echo more >> ../ran\"\nfurther = true\n\n\
+    [time.blitz]\nchecks = \"2s\"\n";
+
+#[test]
+fn further_checks_stop_at_the_limit_and_are_said_to_be_not_run() {
+    let place = Place::new("further", "echo gate >> ../ran", FURTHER);
+    place.ok(&["task", "new", "Partial refund", "--due", "20m", "--dod", "x"]);
+    std::fs::write(place.root.join("repo/a.txt"), "changed").unwrap();
+    let out = said(&place.run(&["dod", "check"]));
+    assert_eq!(std::fs::read_to_string(place.root.join("ran")).unwrap(), "gate\nowed\nslow\n", "what is owed first: {out}");
+    let line = |id: &str| out.lines().find(|line| line.contains(&format!(" {id} "))).unwrap_or_else(|| panic!("{id}: {out}")).to_string();
+    assert!(line("owed").contains("PASS"), "{out}");
+    assert!(line("a-slow").contains("NOT RUN") && line("b-more").contains("NOT RUN"), "{out}");
+    assert!(out.contains("stopped after 2s") && out.contains("no time is left for it"), "{out}");
+    // Time spent stays spent, and more time makes room again.
+    place.run(&["dod", "check"]);
+    assert_eq!(std::fs::read_to_string(place.root.join("ran")).unwrap(), "gate\nowed\nslow\n");
+}
+
+#[test]
+fn an_overdue_task_still_owes_the_least_and_nothing_else() {
+    let mut place = Place::new("overdue", "echo gate >> ../ran", FURTHER);
+    place.ok(&["task", "new", "Partial refund", "--due", "20m", "--dod", "x"]);
+    std::fs::write(place.root.join("repo/a.txt"), "changed").unwrap();
+    let out = said(&place.at(30).run(&["dod", "check"]));
+    assert_eq!(std::fs::read_to_string(place.root.join("ran")).unwrap(), "gate\nowed\n", "{out}");
+    // With the deadline moved there is time for them.
+    place.ok(&["task", "due", "3h"]);
+    let out = said(&place.run(&["dod", "check"]));
+    assert!(std::fs::read_to_string(place.root.join("ran")).unwrap().contains("more"), "{out}");
+}
+
+#[test]
+fn the_human_hears_that_the_least_checks_take_longer_than_is_left() {
+    let mut place = Place::new("late", "sleep 2", "");
+    place.ok(&["task", "new", "Partial refund", "--due", "61s", "--dod", "x"]);
+    std::fs::write(place.root.join("repo/a.txt"), "changed").unwrap();
+    place.run(&["dod", "check"]);
+    assert!(!place.prompt().contains("Time is short"), "a minute is enough");
+    std::fs::write(place.root.join("repo/a.txt"), "changed again").unwrap();
+    let told = place.at(1).prompt();
+    assert!(told.contains("Time is short: the least checks this change owes usually take 2s, and 1s is left"), "{told}");
+    assert!(told.contains("cut the scope, or move the deadline"), "{told}");
+    assert!(!place.prompt().contains("Time is short"), "once for a deadline");
+}
+
+#[test]
+fn a_check_does_not_become_optional_unseen_and_never_at_the_level_a_high_risk_change_owes() {
+    let item = "[[dod.item]]\nid = \"seam\"\ntext = \"Integration tests\"\nrun = \"echo seam >> ../ran\"\nlevel = \"integration\"\n";
+    let place = Place::new("optional", "true", item);
+    place.ok(&["task", "new", "Partial refund", "--due", "20m", "--dod", "x"]);
+    place.run(&["dod", "check"]);
+    let file = place.root.join("repo/.harness/project.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, format!("{text}further = true\n\n[time.blitz]\nchecks = \"0m\"\n")).unwrap();
+    let out = said(&place.run(&["dod", "check"]));
+    assert!(out.contains("`seam` may be left out when time is short"), "{out}");
+    assert!(out.contains("0m for further checks in blitz mode, down from 15m"), "{out}");
+    assert!(!out.contains("NOT RUN"), "{out}");
+
+    let high = format!("{item}further = true\n\n[time.blitz]\nchecks = \"0m\"\n\n[risk.high]\npath = [\"pay/**\"]\nlevel = \"integration\"\n");
+    let place = Place::new("optional-high", "true", &high);
+    place.ok(&["task", "new", "Partial refund", "--due", "20m", "--dod", "x"]);
+    std::fs::write(place.root.join("repo/a.txt"), "changed").unwrap();
+    assert!(said(&place.run(&["dod", "check"])).contains("NOT RUN"));
+    std::fs::create_dir_all(place.root.join("repo/pay")).unwrap();
+    std::fs::write(place.root.join("repo/pay/a.txt"), "changed").unwrap();
+    let out = said(&place.run(&["dod", "check"]));
+    assert!(!out.contains("NOT RUN") && place.root.join("ran").is_file(), "{out}");
+}

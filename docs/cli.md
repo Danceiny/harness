@@ -160,7 +160,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 |---|---|---|
 | `harness auth check` | anyone | Would this action need approval? Changes nothing. One argument is read as a command line (`'cd pkg && npm publish'`); several are the words of one command |
 | `harness auth request` | agent | Ask before an irreversible action no tripwire would catch |
-| `harness auth wait` | agent | Block until a request is answered |
+| `harness auth wait` | agent | Block until a request is answered; an agent waits no longer than its [time mode](concepts.md#the-clock) allows |
 | `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
 | `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
@@ -438,7 +438,7 @@ appear under the same schema; a field that goes away or changes meaning gets a n
 The board covers this engineer's work in every project: `requests` waiting for the human, open `asks`, `open`
 tasks by priority and the last twenty `closed`. Each task carries the last verdict of every item:
 
-- `status` is `pass`, `fail`, `skip`, `waived` or `unchecked`. An expired waiver is `fail`.
+- `status` is `pass`, `fail`, `skip`, `waived`, `not-run` (no time was left for it) or `unchecked`. An expired waiver is `fail`.
 - `tree` says what those verdicts are worth now: `same` tree as when they were reached, `changed` since,
   `unknown` (git did not answer), `unchecked` (no verdict yet), or `recorded` for a closed task. Show a pass as a
   pass only when `tree` is `same` or `recorded`. It compares repository content and nothing else, such as

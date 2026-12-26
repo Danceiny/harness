@@ -156,7 +156,7 @@ harness [-C <dir>] <command> [<args>]
 |---|---|---|
 | `harness auth check` | 任何人 | 这个操作需要批准吗？不改变任何东西。单个参数会被当作整条命令行（`'cd pkg && npm publish'`）；多个参数是同一命令的多个词 |
 | `harness auth request` | Agent | 在绊线抓不到的不可撤销操作前请示 |
-| `harness auth wait` | Agent | 阻塞直到请求被答复 |
+| `harness auth wait` | Agent | 阻塞直到请求被答复；Agent 最多等到[时间模式](concepts.zh-CN.md#时钟)允许的时长 |
 | `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
 | `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
@@ -407,7 +407,7 @@ harness economics reconcile --round round-1 --offline --events events.json
 看板覆盖这位工程师在所有项目里的工作：等待人处理的 `requests`、未答复的 `asks`、按优先级排列的 `open`
 任务，以及最近二十个 `closed` 任务。每个任务带有每一项的最近判定：
 
-- `status` 为 `pass`、`fail`、`skip`、`waived` 或 `unchecked`。过期的豁免是 `fail`。
+- `status` 为 `pass`、`fail`、`skip`、`waived`、`not-run`（没有时间跑）或 `unchecked`。过期的豁免是 `fail`。
 - `tree` 说明这些判定现在还算不算数：`same` 与判定时的代码树相同，`changed` 之后改过，`unknown` git 没有
   回答，`unchecked` 还没有判定，已关闭的任务为 `recorded`。只有 `tree` 为 `same` 或 `recorded` 时，才能把通过
   显示为通过。它只比较仓库内容，不包括其他变化，例如之后新到的消息。

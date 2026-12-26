@@ -1421,7 +1421,7 @@ mod tests {
 
     #[test]
     fn a_block_names_its_ask_and_an_unrelated_sent_ask_does_not_release_it() {
-        let mut world = world("asks-block-ask-", "2026-12-18T10:00:00Z");
+        let world = world("asks-block-ask-", "2026-12-18T10:00:00Z");
         let id = &world.task.id;
         // A block can be recorded without naming an ask; the gate then refuses it, saying how.
         let mut task = tasks::load(id).unwrap();

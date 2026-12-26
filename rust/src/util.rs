@@ -780,8 +780,32 @@ pub fn capture(
     capture_raw(argv, cwd, timeout, extra_env).text()
 }
 
+/// How long a budget was, in a unit that still says something about it: ``300ms``, ``1.5s``, ``60s``.
+/// Every reader that decides a child was cut off looks for the opening, so the opening does not change.
+fn timed_out(timeout: Duration) -> String {
+    let ms = timeout.as_millis();
+    if ms < 1000 {
+        format!("timed out after {}ms", ms)
+    } else if ms % 1000 == 0 {
+        format!("timed out after {}s", ms / 1000)
+    } else {
+        format!("timed out after {}s", timeout.as_secs_f64())
+    }
+}
+
+/// How long the parent sleeps between looks at a running child. It never sleeps past the deadline, so this
+/// is a ceiling on the gap between looks, not a floor under the budget.
+const POLL_STEP: Duration = Duration::from_millis(5);
+
 /// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
-/// parent waits, so a hung child costs no more than the timeout.
+/// parent waits, so waiting for a hung child costs no more than the timeout. Starting it, killing it and
+/// reaping it are outside that cap: it is a cap on the wait, not on the whole call.
+///
+/// The drain threads are joined only where what they read is wanted. On the way out of a timeout it is
+/// discarded, and joining them there waited for whatever still held the pipe open — a grandchild that
+/// outlives the killed child made a 200 ms budget cost 5 s, and one that never ends never returned. That
+/// join was two thirds of the cost of a hung child on a busy machine; the threads are left to end on their
+/// own, which they do as soon as the dead child's ends of the pipes are closed (#406).
 fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
     let mut child = command
         .stdout(Stdio::piped())
@@ -796,19 +820,20 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
             Ok(None) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = out.join();
-                let _ = err.join();
-                return Err(format!("timed out after {} seconds", timeout.as_secs()));
+                // A flat step reads the deadline only on waking, so it overshoots every budget that is not
+                // a multiple of it — and honours no budget shorter than itself at all.
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(timed_out(timeout));
+                }
+                std::thread::sleep(left.min(POLL_STEP));
             }
             Err(error) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                let _ = out.join();
-                let _ = err.join();
                 return Err(error.to_string());
             }
         }
@@ -1361,6 +1386,80 @@ mod tests {
             )
             .0,
             127
+        );
+    }
+
+    // --- what `run_timed` promises a caller (#406) ------------------------------------------------
+
+    #[test]
+    fn a_timeout_says_how_long_the_budget_was_even_when_it_was_under_a_second() {
+        // `timeout.as_secs()` reported every sub-second budget as "0 seconds", which is exactly the
+        // budget whose deadline is tightest. The "timed out after" opening stays: `upkeep::lockfiles`,
+        // `leases` and `integrations` all decide a child was cut off by looking for it.
+        assert_eq!(timed_out(Duration::from_millis(300)), "timed out after 300ms");
+        assert_eq!(timed_out(Duration::ZERO), "timed out after 0ms");
+        assert_eq!(timed_out(Duration::from_millis(1500)), "timed out after 1.5s");
+        assert_eq!(timed_out(GIT_TIMEOUT), "timed out after 60s");
+        for budget in [Duration::ZERO, Duration::from_millis(300), GIT_TIMEOUT] {
+            assert!(
+                timed_out(budget).starts_with("timed out after "),
+                "{}",
+                timed_out(budget)
+            );
+        }
+        let (code, _, err) = capture(
+            &strings(&["sleep", "10"]),
+            Path::new("."),
+            Duration::from_millis(300),
+            &[],
+        );
+        assert_eq!(code, 127, "{}", err);
+        assert_eq!(err, "timed out after 300ms");
+    }
+
+    #[test]
+    fn a_hung_child_is_not_waited_for_past_the_deadline() {
+        // The poll slept a flat 5 ms and read the deadline only on waking, so no budget under 5 ms could
+        // be honoured at all: a 1 ms budget cost at least one whole sleep. The quickest of twenty runs is
+        // the statistic, because a loaded machine can delay any single one of them — but none of them can
+        // beat that 5 ms floor, so this does not depend on the machine being quiet.
+        let budget = Duration::from_millis(1);
+        let quickest = (0..20)
+            .map(|_| {
+                let start = Instant::now();
+                let (code, _, err) = capture(&strings(&["sleep", "10"]), Path::new("."), budget, &[]);
+                assert_eq!(code, 127, "{}", err);
+                start.elapsed()
+            })
+            .min()
+            .expect("twenty runs");
+        assert!(
+            quickest < Duration::from_millis(5),
+            "the quickest of twenty 1 ms budgets took {:?}",
+            quickest
+        );
+    }
+
+    #[test]
+    fn a_hung_child_does_not_cost_what_a_grandchild_costs() {
+        // The streams are drained on helper threads so that a hung child costs no more than the timeout —
+        // and then the timeout path joined those very threads, which is where the guarantee went. A
+        // grandchild holds the write end of stdout open after the child is killed, so the join waits for
+        // the grandchild: a 200 ms budget cost 5 s here, and a grandchild that never ends never returns.
+        let start = Instant::now();
+        let (code, _, err) = capture(
+            &strings(&["sh", "-c", "sleep 5 & exec sleep 30"]),
+            Path::new("."),
+            Duration::from_millis(200),
+            &[],
+        );
+        let took = start.elapsed();
+        assert_eq!(code, 127, "{}", err);
+        assert!(err.starts_with("timed out after "), "{}", err);
+        assert!(
+            took < Duration::from_secs(2),
+            "a 200 ms budget cost {:?} because a grandchild still held the pipe",
+            took
         );
     }
 

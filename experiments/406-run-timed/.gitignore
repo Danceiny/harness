@@ -1,0 +1,6 @@
+# The compiled probes and the 52 000 raw rows: `sh run.sh results` rebuilds both in about 17 minutes.
+# `results/by-arm.csv` and `results/summary.txt` are the aggregates every figure in README.md comes from.
+probe
+grandchild
+results/probe
+results/rows.csv

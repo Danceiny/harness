@@ -7,6 +7,38 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A hung child costs what `util::run_timed` promised, and a sub-second timeout says how long the budget was (#406).**
+  The function's own doc comment credited the drain threads with the guarantee — "the streams are drained on helper
+  threads while the parent waits, so a hung child costs no more than the timeout" — and the timeout path then **joined
+  those very threads**, whose output it discards there. The mechanism the comment named as the reason for the cap was
+  the mechanism that broke it. Decomposed before anything was changed, on 4 cores with 40 concurrent callers beside 32
+  busy loops: a hung child given 0 ms ran **386.8 ms** past its budget on average over 1600 calls, and of that, joining
+  the two drain threads was **256.3 ms (66%)**, starting the child **121.3 ms (31%)**, reaping it 9.2 ms (2%), and the
+  5 ms poll sleep **0.0 ms (0%)** — at that budget the loop never sleeps even once. Over 10 000 killed children under
+  that load the poll was never more than **19.6 ms** late, average 2.3 ms; the sleep was never the story under load,
+  and on a quiet machine it was the whole story and bounded at 5.1 ms. The join is not merely slow but **unbounded**: a
+  grandchild that outlives the killed child keeps the write end of stdout open, so `read_to_end` never reaches EOF —
+  a 200 ms budget cost **5.00 s** against a grandchild that slept 5 s, and one that never ends never returns. The
+  threads are now left to end on their own, which they do as soon as the dead child's ends of the pipes are closed, and
+  the poll no longer sleeps past the deadline: a flat 5 ms step honoured no budget shorter than itself and overshot
+  every budget that was not a multiple of it, which is every budget a caller computes from the time it has left.
+  Together, with both versions interleaved in the same workers so that neither met a quieter machine, the overshoot of
+  a hung child under that load fell from a median of **109.0 ms to 14.2 ms**, p99 977.5 → 565.2 ms, worst seen
+  1447.2 → 915.2 ms. **What was deliberately not changed is the spawn**, which still runs before the deadline is taken.
+  Charging it to the budget was measured too, and it buys nothing: process creation is the cost, and moving the
+  deadline only relabels a slow spawn as a timeout. With the spawn charged, `git` on a 47 ms budget was cut off **565
+  times in 1600 instead of 194**, and a child that does nothing at all (`true`) was killed on a 300 ms budget because
+  its spawn alone took 344 ms — while the overshoot was no better than leaving it alone (median 11.9 ms against
+  14.2 ms, worse at p99 and worst-case). `upkeep::lockfiles` reads a cut-off as the one silence it may not take for an
+  answer, so nearly tripling them to recover nothing is the wrong trade. The doc comment is therefore **restated rather
+  than made true in full**: the cap is on waiting for the child, and starting, killing and reaping it are outside it,
+  and it now says so. The timeout message built with `timeout.as_secs()` reported every sub-second budget as "timed out
+  after 0 seconds" — exactly the budgets whose deadline is tightest — and now reads `300ms`, `1.5s`, `60s`; the "timed
+  out after" opening is unchanged, because `upkeep::lockfiles`, `leases` and `integrations` each decide a child was cut
+  off by looking for it. Three tests, each shown red against the code before the change. The defect stays latent at the
+  budgets harness itself uses: on a 3 s budget, 0 of 400 `git` calls were cut off either way. The probe, the runner and
+  every raw row are in `experiments/406-run-timed/`.
+
 - **A session's notice about its own background command is no longer filed as a message from the human (#405).**
   `harness done` could not close a task from a background command, because running it created the condition that
   blocked it: the Definition of Done ran `make verify`, which outran the agent tool's foreground limit and was moved to

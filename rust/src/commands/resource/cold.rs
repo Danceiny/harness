@@ -1,4 +1,4 @@
-//! Only compiler libraries. Never walk or remove an entire profile.
+//! Compiler libraries and explicitly selected test executables. Never walk or remove an entire profile.
 use super::{existing_lock, Command, File, OpenOptions, Path, Result, Value};
 use serde_json::json;
 use std::{
@@ -93,16 +93,20 @@ fn library(path: &Path, kind: &str) -> bool {
     }
 }
 
-pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> {
+mod tests_only;
+pub(super) fn inspect(root: &Path, target: &Path, apply: bool, tests: bool) -> Result<Value> {
     let base = target.join("debug");
     let deps = base.join("deps");
     let skip = |why: &str| json!({"path":deps,"action":why,"logical_bytes":0});
     if deps.canonicalize().as_ref().ok() != Some(&deps)
         || !deps.is_dir()
         || deps.metadata()?.dev() != root.metadata()?.dev()
-        || !cold(&deps.metadata()?)
+        || (!tests && !cold(&deps.metadata()?))
     {
         return Ok(skip("recent_or_unknown"));
+    }
+    if tests && !tests_only::retired(root) {
+        return Ok(skip("not_retired"));
     }
     let ignored = Command::new("git")
         .current_dir(root)
@@ -115,6 +119,11 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
     let directory = File::open(&deps)?;
     let pin = directory.metadata()?;
     let re = regex::Regex::new(r"^lib([A-Za-z0-9_]+)-([a-f0-9]{16})\.(rlib|rmeta)$").unwrap();
+    let catalog = if tests {
+        Some(tests_only::catalog(&base)?)
+    } else {
+        None
+    };
     let mut candidates = Vec::new();
     for item in fs::read_dir(&deps)? {
         let path = item?.path();
@@ -125,6 +134,16 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
+        if let Some(catalog) = &catalog {
+            if m.dev() == pin.dev()
+                && m.nlink() == 1
+                && m.mode() & 0o111 != 0
+                && tests_only::matches(&path, name, catalog)
+            {
+                candidates.push((name.to_owned(), m));
+            }
+            continue;
+        }
         let Some(c) = re.captures(name) else { continue };
         let dep = deps.join(format!("{}-{}.d", &c[1], &c[2]));
         if m.nlink() != 1
@@ -147,7 +166,7 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
         candidates.push((name.to_owned(), m));
     }
     // Scan without holding Cargo up. Recheck activity immediately before taking locks.
-    if apply && !unused(root) {
+    if apply && ((tests && !tests_only::retired(root)) || !unused(root)) {
         return Ok(skip("busy_or_unknown"));
     }
     let mut locks = Vec::new();
@@ -164,7 +183,8 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
     let now = deps.metadata()?;
     if now.ino() != pin.ino()
         || now.dev() != pin.dev()
-        || !cold(&now)
+        || now.modified()? != pin.modified()?
+        || (!tests && !cold(&now))
         || deps.canonicalize()? != deps
     {
         return Ok(skip("changed"));
@@ -175,6 +195,8 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool) -> Result<Value> 
         if current.ino() != m.ino()
             || current.dev() != m.dev()
             || current.nlink() != 1
+            || current.modified()? != m.modified()?
+            || current.len() != m.len()
             || !cold(&current)
             || !current.is_file()
         {

@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Preview old Cargo test executables separately.** The opt-in --cold-tests mode checks Cargo fingerprints, merged linked worktrees, process activity and build locks before reclaiming debug test programs.
 - **A hung child costs what `util::run_timed` promised, and a sub-second timeout says how long the budget was (#406).**
   The function's own doc comment credited the drain threads with the guarantee — "the streams are drained on helper
   threads while the parent waits, so a hung child costs no more than the timeout" — and the timeout path then **joined

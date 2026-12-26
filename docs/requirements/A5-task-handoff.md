@@ -146,10 +146,12 @@ was the same thing: a fixture that pauses or blocks a task without a line under 
 fixture does, because no command writes one.
 
 On 2026-12-26, on Linux, with `--next` in: `make verify` was green on the tree that merges this change with
-`9ae4353` — **1741 of 1741 unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. The
+`0c32b29` — **1743 of 1743 unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. The
 merged tree is the one that counts: two branches that each pass alone have not tested the tree that merges them, and
-this was re-gated against main four times as main moved (`6d28817`, `c220a55`, `b067fcf`, `9ae4353`), the last two
-of them after the `heading_at` fix below, which reaches four functions beyond `--next` itself. The option itself
+this was re-gated against main five times as main moved (`6d28817`, `c220a55`, `b067fcf`, `9ae4353`, `0c32b29`), the
+last three of them after the `heading_at` fix below, which reaches four functions beyond `--next` itself. The option
+landed in [#401](https://github.com/Danceiny/harness/pull/401) and the heading fix in
+[#402](https://github.com/Danceiny/harness/pull/402); what review of #402 found is in the paragraph after next. The option itself
 landed in [#401](https://github.com/Danceiny/harness/pull/401) at the figure for `c220a55`, with the bug the fix
 below takes out. Eight unit tests hold the option
 (`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`,

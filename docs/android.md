@@ -17,7 +17,8 @@ desktop app on your computer. There is no server in between and no account.
 
 ## Build and install
 
-You need the Android SDK (Android Studio brings it) and a phone with USB debugging on. From a checkout:
+You need the Android SDK (Android Studio brings it) and a phone with USB debugging on. From a checkout of `main` (release tags
+leave the app out):
 
 ```bash
 cd apps/android && ./gradlew installDebug

@@ -724,8 +724,13 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
         "",
         "",
     )?;
-    if status == "pending" {
-        approval_help(&request);
+    // Only a yes keeps it: a request can wait in more ways than one.
+    if status != "approved" && status != "granted" {
+        if status == auth::NEEDS_PLAN {
+            crate::commands::gates::approval_help(&request);
+        } else {
+            approval_help(&request);
+        }
         return Ok(auth::EXIT_ASK);
     }
     let kept = evolve::keep(&mut task, &project.root, &candidate, &check, &measurement)?;
@@ -1078,6 +1083,20 @@ mod tests {
         );
         let manifest = std::fs::read_to_string(world.repo.join(crate::tools::MANIFEST)).unwrap();
         assert!(!manifest.contains("learn-1"), "{manifest}");
+
+        // A check that changes another machine needs a plan first: that is no yes either.
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_keep(&args(
+                "evolve keep",
+                &[("run", text("true")), ("check", text("test -f ready || ssh build1 touch ready"))],
+                &[&id],
+            ))
+        });
+        let out = out_of(&cell);
+        let manifest = std::fs::read_to_string(world.repo.join(crate::tools::MANIFEST)).unwrap();
+        assert!(!manifest.contains("learn-1"), "kept with nobody's yes: {manifest}");
+        assert_eq!(result.unwrap(), auth::EXIT_ASK, "{out}");
+        assert!(out.contains("harness auth plan"), "{out}");
 
         // The human approves once; the same command keeps it.
         world.human();

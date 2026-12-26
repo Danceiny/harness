@@ -15,7 +15,7 @@
 
 ## 构建和安装
 
-需要 Android SDK（装 Android Studio 就有），以及一部打开了 USB 调试的手机。在仓库里运行：
+需要 Android SDK（装 Android Studio 就有），以及一部打开了 USB 调试的手机。在 `main` 分支的仓库里运行（发布标签不含这个应用）：
 
 ```bash
 cd apps/android && ./gradlew installDebug

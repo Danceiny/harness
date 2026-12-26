@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
+  request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
+  the contract with nobody asked. It now goes on only when the request is approved or granted.
 - **`install.sh --source` finds a Rust toolchain that is not on `PATH` (#416).** It looked on `PATH` and in `~/.cargo/bin` only,
   so a machine with Rust from Homebrew's rustup, in `CARGO_HOME`, or only under `~/.rustup/toolchains` was told to install Rust.
   It now looks in those places too, and passes over a cargo that is older than 1.85 or does not run. With no usable one, the

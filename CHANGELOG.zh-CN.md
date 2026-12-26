@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **检查会改动另一台机器时，`harness evolve keep` 没有得到同意就不会保留它。** 从 0.2.12 起，这类请求要先写清影响和撤销办法，而 `keep` 只把 `pending` 当作未答复，于是没问过人就把检查写进了工具或契约。现在只有请求已批准或已有授权时才继续。
 - **`install.sh --source` 能找到不在 `PATH` 上的 Rust 工具链（#416）。** 以前只查 `PATH` 和 `~/.cargo/bin`，所以用 Homebrew 的 rustup、
   设了 `CARGO_HOME`、或只在 `~/.rustup/toolchains` 下有工具链的机器，会被要求去装 Rust。现在这些位置都会查，并跳过低于 1.85
   或无法运行的 cargo。确实没有可用的时，提示会说明找到了什么，以及两条出路：改用不需要 Rust 的 `--release`，或安装 Rust。

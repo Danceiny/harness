@@ -171,7 +171,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness auth wait` | Agent | 阻塞直到请求被答复；Agent 最多等到[时间模式](concepts.zh-CN.md#时钟)允许的时长 |
 | `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人。[在另一台机器上](authorization.zh-CN.md#在另一台机器上)的改动还要 `--rehearsal <运行编号>`，或用 `--no-rehearsal` 写明原因 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
-| `harness auth list` | 任何人 | 等待人处理的请求；`--json` |
+| `harness auth list` | 任何人 | 等待人处理的请求，几个工作树问的[同一个问题](authorization.zh-CN.md#答复)只占一行；`--all` 列出提过的全部；`--json` |
 | `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
 | `harness auth audit` | 任何人 | 哪些操作没有询问就执行了，按原因分组（`--task`、`--reason`、`--json`），需要项目[开启审计](authorization.zh-CN.md#哪些操作没有询问就执行了)。`on`、`off`、`auto` 切换；少记要引用人的消息：`--from M-n` |
@@ -417,6 +417,9 @@ harness economics reconcile --round round-1 --offline --events events.json
 它们不运行任何检查，也不写入任何内容，仓库和工程师主目录都不写。`harness dod check` 不在其列：即使加了
 `--no-run`，它也会写日志，并为过期豁免创建后续任务。同一 schema 下可能增加字段；字段被移除或含义改变时会
 换新版本。
+
+几个工作树在等[同一个问题](authorization.zh-CN.md#答复)时，它在 `requests` 里只占一条，其余请求的编号在 `also` 里；
+`harness auth list --all --json` 逐条列出每个请求。
 
 看板覆盖这位工程师在所有项目里的工作：等待人处理的 `requests`、未答复的 `asks`、按优先级排列的 `open`
 任务，以及最近二十个 `closed` 任务。每个任务带有每一项的最近判定：

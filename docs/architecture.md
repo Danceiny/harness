@@ -185,7 +185,9 @@ integrated terminal descends from the process that runs the hooks is taken for t
 engineer home, in one file per place (`contracts/<place>.json`) with a record per checkout. Every write is
 a locked merge, so two checkouts accepting at once both keep their record; a place-level record from older
 builds seeds only its own checkout (its recorded root, or the main checkout). A later change that demands
-less is a question for the human in that checkout; one that demands more applies there. Authorization
+less is a question for the human in that checkout; one that demands more applies there. A question is
+named by its words, which say what gives way and what takes its place, not by the whole file, so an added check does
+not ask it again; and checkouts that wait with the same question share one answer. Authorization
 requests record the checkout they came from: the human's list stays project-wide, the stop gate's
 `approvals` item and contract review look only at the calling checkout, and the three-approval count and
 the standing grant stay per place (the repository and its worktrees), because the grant covers every
@@ -201,9 +203,10 @@ of those records are taken at once; looser ones are the same question. Otherwise
 cheapest way around the memory: weaken the file there, and its first sight is a clean one.
 
 **Cost.** The first contract seen in each place is trusted. Review it before adopting a repository you
-did not write. A copy of a repository at another path is another place. A weakening is asked per checkout,
-except where a sibling's human already took those terms, and an old place-level record is seeded into one
-checkout only.
+did not write. A copy of a repository at another path is another place. An answer settles the checkouts that wait
+at that moment and no later one, so a checkout with accepted terms of its own that comes to the same change next
+week asks again: an answer that stood for later questions would outlive the human's change of mind, a freeze window
+and a red line set since. An old place-level record is seeded into one checkout only.
 
 ### A LayerFS Workspace is named by its Branch
 

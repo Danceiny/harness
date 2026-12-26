@@ -7,6 +7,25 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The same question about the project contract is asked once, and one answer settles every worktree that waits (#225).**
+  In two days one owner got the same sentence 28 times from 13 worktrees of this repository and answered none of them,
+  while no task in those worktrees could be closed. There were two causes. A question was named after the whole new
+  file, so any other line that changed took it back and asked it again in the same words: that happened to eight of the
+  28, each less than two seconds later. It is now named after its own words, so an added check neither repeats a question
+  nor reopens one you answered with no; and every sentence says from what to what, which "tripwire `x` changed" did
+  not. And every worktree told the human by itself. Requests are still filed and spent
+  per checkout, so a worktree is held up by its own question only; but identical ones that wait together are told once
+  and shown once in `harness auth list`, the brief, the board and the apps, and your yes or no settles all that wait at
+  that moment. One that asks later is a new question. Replayed on those 28 requests, three messages take the place of
+  36. This replaces the rule of 2026-12-22 that an answer counts for one checkout only. Pushes, messages, red lines and
+  whatever is asked during a change freeze stay as they were: asked twice, they are two decisions. The question also
+  says what waiting holds up, and lists every change when its one line cuts them short. The first look after the
+  update asks once more, under the new name, what is waiting, what you refused in the last thirty days, and what you
+  approved but no worktree has used yet (→ [authorization](docs/authorization.md#answering)).
+- **`harness retro --hygiene` finds approvals nobody answers.** When at least five were asked for and fewer than one in
+  five got an answer, it says how many lapsed, were taken back or still wait, and which question was filed most often in
+  the same words. The audit used to report nothing while such a queue ran idle
+  (→ [principles](docs/principles.md)).
 - **A command that ends without reading its input no longer ends harness with it on macOS (#450).** Since the bridge and mirror
   payloads are written on a thread of their own, a task recall or mirror command that ended early killed `harness done`, or
   whatever else had started it, by SIGPIPE. The write held the signal back on its own thread, which is enough on Linux;

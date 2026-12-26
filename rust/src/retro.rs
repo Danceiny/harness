@@ -3,7 +3,7 @@
 //! Numbers first, then the few suggestions the numbers support. This is the raw material for getting
 //! better: a pattern here becomes a lesson, and a lesson that recurs becomes a check.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
@@ -297,6 +297,8 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     let requests = of("auth.request");
     let approved = of("auth.approve");
     let denied = of("auth.denied");
+    // As many requests as were asked for: one answer may settle several.
+    let settled = |answers: &[&Value]| answers.iter().map(|answer| crate::auth::settled(answer)).sum::<usize>();
     let automatic = of("auth.auto");
     let refused = of("auth.deny");
     let grants = of("auth.promote");
@@ -315,8 +317,8 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
              {} refused by policy; {} standing grant(s) created",
             requests.len(),
             most,
-            approved.len(),
-            denied.len(),
+            settled(&approved),
+            settled(&denied),
             automatic.len(),
             refused.len(),
             grants.len()
@@ -459,6 +461,60 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// How many requests it takes to judge the approvals, and the share the human should at least answer.
+const APPROVALS_ENOUGH: usize = 5;
+const APPROVALS_ANSWERED: f64 = 0.2;
+
+/// Approvals that are asked for and hardly ever answered: they stop nothing and hold work up.
+///
+/// A prompt the agent tool puts up itself is left out: it is answered on the spot, or not at all.
+fn idle_approvals(project: Option<&Project>, since: &str, days: i64) -> Option<String> {
+    let asked: Vec<Value> = crate::auth::requests(project, &[])
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|request| {
+            field(request, "created").is_some_and(|at| at >= since)
+                && field(request, "origin") != Some("native")
+                && field(request, "state") != Some(crate::auth::NEEDS_PLAN)
+        })
+        .collect();
+    // Whoever takes an answered request back leaves who had answered it.
+    let by_human = |request: &&Value| {
+        !field(request, "by").unwrap_or("").is_empty() || !matches!(field(request, "via").unwrap_or(""), "" | "asker")
+    };
+    let answered = asked.iter().filter(by_human).count();
+    if asked.len() < APPROVALS_ENOUGH || answered as f64 >= asked.len() as f64 * APPROVALS_ANSWERED {
+        return None;
+    }
+    let ended = |state: &str| asked.iter().filter(|one| !by_human(one) && field(one, "state") == Some(state)).count();
+    let mut words: BTreeMap<&str, usize> = BTreeMap::new();
+    for request in &asked {
+        *words.entry(field(request, "what").unwrap_or("")).or_default() += 1;
+    }
+    let again = words.into_iter().max_by_key(|(_, times)| *times).filter(|(_, times)| *times > 2);
+    let contract = asked.iter().any(|one| !by_human(&one) && field(one, "origin") == Some("contract"));
+    Some(format!(
+        "[context-not-control] {} approval(s) asked for in {} day(s), {} answered by the human: {} lapsed, {} taken \
+         back, {} waiting.{} A question nobody answers protects nothing and holds work up. The human can allow what \
+         can be undone (`harness auth grant`) and take out a rule that stops nothing (`harness auth policy --edit`).{}",
+        asked.len(),
+        days,
+        answered,
+        ended("expired"),
+        ended("withdrawn"),
+        ended("pending"),
+        again.map_or(String::new(), |(what, times)| {
+            format!(" Filed {times} times in the same words: \"{}\".", util::one_line(what, 90))
+        }),
+        if contract {
+            " A change to the project contract is asked about every time: one answer settles it for every checkout \
+             that waits with it."
+        } else {
+            ""
+        }
+    ))
+}
+
 /// Day-1 / anti-bureaucracy hygiene audit (`harness retro --hygiene`).
 ///
 /// Guards against harness itself accumulating maintenance tax, process theater, or micromanagement
@@ -547,6 +603,7 @@ pub fn hygiene(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
             over_budget_tasks.join(", ")
         ));
     }
+    findings.extend(idle_approvals(project, &since, days));
     if let Some(proj) = project {
         let nudges = inbox::messages(proj)
             .into_iter()
@@ -662,6 +719,18 @@ mod tests {
             &"Tasks: 1 opened, 1 done, 0 cancelled, 0 blocked, 1 stalled; median time to done 1h30m".to_string()
         ));
         assert!(lines.contains(&"- 1 task(s) stalled: read their handoffs, and write the cause down as a lesson (`harness lesson add`).".to_string()));
+    }
+
+    #[test]
+    fn an_answer_counts_for_every_request_it_settled() {
+        let (_dir, _env) = sandbox("retro-also-");
+        for _ in 0..5 {
+            journal::log("auth.request", None, vec![("scenario", json!("owner-decision"))]);
+        }
+        journal::log("auth.approve", None, vec![("also", json!(["R-2", "R-3"]))]);
+        journal::log("auth.denied", None, vec![("also", json!(["R-5"]))]);
+        let said = summarize(7, None).unwrap().join("\n");
+        assert!(said.contains("Authorization: 5 request(s) (owner-decision ×5) — 3 approved, 2 denied"), "{said}");
     }
 
     #[test]
@@ -882,6 +951,46 @@ mod tests {
             "{:?}",
             lines
         );
+    }
+
+    #[test]
+    fn hygiene_flags_approvals_that_nobody_answers() {
+        let (dir, mut env) = sandbox("retro-hygiene-idle-");
+        let project = project_in(&dir, "idle-repo", "idle");
+        let ask = |what: &str| {
+            let (request, _) = crate::auth::file_request(
+                Some(&project), "shared-change", what, what, "", "", "declared", "", "", "", "", "",
+            )
+            .unwrap();
+            request["id"].as_str().unwrap().to_string()
+        };
+        let finding = |days: i64, project: Option<&Project>| {
+            hygiene(days, project).unwrap().into_iter().find(|line| line.contains("approval(s) asked for"))
+        };
+        env.set_more("HARNESS_NOW", "2026-06-03T09:00:00Z");
+        ask("Merge PR 1");
+        ask("Merge PR 1b");
+        env.set_more("HARNESS_NOW", "2026-06-04T12:00:00Z");
+        crate::auth::withdraw(&ask("Merge PR 1"), "opened a new PR instead").unwrap();
+        ask("Merge PR 1");
+        assert_eq!(finding(7, Some(&project)), None, "four are too few to judge");
+        env.set_more("HARNESS_NOW", "2026-06-08T12:00:00Z");
+        ask("Merge PR 1");
+        let told = finding(7, Some(&project)).expect("a finding");
+        assert!(told.contains("5 approval(s) asked for in 7 day(s), 0 answered by the human"), "{told}");
+        assert!(told.contains("3 lapsed, 1 taken back, 1 waiting"), "{told}");
+        assert!(told.contains("Filed 4 times in the same words: \"Merge PR 1\""), "{told}");
+        // The window counts, and so does the project.
+        assert_eq!(finding(1, Some(&project)), None);
+        assert_eq!(finding(7, Some(&project_in(&dir, "other-repo", "other"))), None);
+        assert!(finding(7, None).is_some());
+        assert!(!told.contains("project contract"), "{told}");
+        // One answer in five is a queue that somebody works through, whatever became of the action since.
+        let last = crate::auth::pending(Some(&project)).unwrap().remove(0);
+        let last = last["id"].as_str().unwrap();
+        crate::auth::decide(last, true, "tty", false, "", false, "").unwrap();
+        crate::auth::withdraw(last, "the merge was not needed after all").unwrap();
+        assert_eq!(finding(7, Some(&project)), None);
     }
 
     #[test]

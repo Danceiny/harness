@@ -60,6 +60,8 @@ After that the app shows **Approve once** and **Deny**. harness checks each answ
 - An answer counts only for the request as the app showed it. If it is another one by now, you read it again.
 - An approval is for one use and never adds up to a standing grant. A [credential](authorization.md#credentials-by-name)
   is the exception: its yes holds as long as the request says, and the button reads **Approve as described**.
+- A change to the project contract that [several worktrees wait for](authorization.md#answering) is one entry, and one
+  answer settles it for all of them. The request says so, not how many they are; `harness auth list` does.
 - An app that an agent started is refused.
 
 `harness auth channel desktop --remove` takes it back.

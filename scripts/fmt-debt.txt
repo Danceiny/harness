@@ -10,7 +10,7 @@
 # only whitespace, and delete its line here. Never run `cargo fmt --all` while other branches
 # are open — that is the rewrite, and it conflicts with all of them silently.
 #
-# Measured on 7a4316b3 with rustfmt 1.11.0-stable: 205 of 247 files.
+# Measured on main at acc01952 with rustfmt 1.11.0-stable: 205 of 247 files.
 
 rust/crates/harness-bridge/src/compose.rs
 rust/crates/harness-bridge/src/k8s_lane.rs

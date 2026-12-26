@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
+  request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
+  the contract with nobody asked. It now goes on only when the request is approved or granted.
 - **An answer typed alone in the chat counts when the chat client adds its context to it (#404).** `approve R-…` was refused
   because of text the client had added, and the only advice was to send it alone again, which failed the same way.
   Whole context blocks on one side of the answer (`<environment_context>…</environment_context>`) are now set apart;

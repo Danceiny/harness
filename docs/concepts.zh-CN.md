@@ -129,6 +129,10 @@ run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
 等级由任务开始以来的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
 
 - **等级只是基准，单个任务可以在运行时调整。** 你说「快速验一下就行」或「这个要仔细测」，Agent 就用 `harness task depth light|full|deep --from M-n` 记录下来，`auto` 恢复基准。Agent 可以自己要求多验；少验必须有你的消息，而且高风险文件的检查仍然保留。
+- **单元测试证明不了的地方，要求更高的测试级别。** 给 `[[dod.item]]` 写上 `level`（`unit`、`integration`、`api`、`e2e`），给 `[risk.high]`
+  写上最低级别，如 `level = "integration"`。高风险路径里新增一条查询，却只有单元测试，任务就不能完成，`risk` 项会指出缺哪一级。通过只对当时那棵树有效。
+  级别只是声明：harness 看不出测试是否用了真实数据库。改动已接受检查项的级别会先问你。`harness init` 按脚本名字起草找到的级别，写成注释；
+  已经初始化过的仓库，用 `harness bootstrap --environments` 打印同样的草稿。
 - 高风险检查只有人能豁免：人在自己的终端运行 `harness dod waive risk --why "<why>"`，或由 Agent 在 `--why` 里写明人的那条消息（`M-…`）。豁免会留下记录；改动又涉及别的高风险文件时，豁免失效。
 - 新增或修改 `low`，以及从 `high` 里拿掉路径或检查，都要先问人。增加 `high` 立即生效。这些检查背后的脚本和门禁脚本一样受到监视。
 - `harness retro` 显示检查占用的工作时间比例。工具的 hook 要能报告回合结束，才有这个数字。
@@ -155,7 +159,7 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **当较低级门禁挡住较高级任务时**，阶梯就是默认裁决：较高级可以越过较低级，但若较低级门禁本身正是为了防止较高级的伤害（例如密钥扫描门禁阻止明文凭据、资金路径场景检查），那就不算冲突——先寻找同时满足两者的路径。只有在不存在这样的路径时：按较高级处理，并记录一条例外，写明事实、门禁、尝试过的路径、补偿控制、到期时间和后续任务。高于阶梯最低级的任务调用 `harness task block` 时，必须给出 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么这些路径都无法解决——只有人能提供什么>"`：缺少任一标志时命令拒绝阻塞并点名缺少的标志，停止闸门也会在两者尚未记录（且尚未向某人发出请示）之前拒绝让 Agent 停下。例外本身就是有期限的豁免：`harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]` 记录到期时间（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时间会被拒绝）、补偿控制和阶梯等级（`--because` 必须是阶梯上的等级）。带 `--until` 的豁免在时刻过去后自行重新打开：该项变成失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、停止闸门会拒绝；首次看到到期时（在 `harness dod check`、`harness done` 或停止闸门中）会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`，绝不重复创建。不带 `--until` 的普通豁免与以前一样永久有效，不记录任何新字段。`harness task show`、会话简报、交接和 `harness board` 显示尝试过的路径与 why-human（为空时输出不变）；`harness task show`、`harness dod list`、会话简报、交接和关闭记录（`harness record` 按 `--because` 等级统计豁免项）将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`，到期后显示 `waiver expired <when>`（普通豁免输出不变）。会话简报会打印阶梯和这条规则。（→ [授权](authorization.zh-CN.md#优先级冲突当门禁挡住更高级任务时)）
 
-**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）。也接受 P 编码并存储为名称；为空表示未声明。Agent 可以调高已写明的层级；调低要写明人的消息（`--from M-n`）。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
+**层级（Layer）**（`--layer`、`harness task edit --layer`）是能够负责修复的最低责任层：`task`（P5）、`module`（P6）、`system`（P7）、`cross_org`（P8）、`platform`（P9）、`company`（P10）。也接受 P 编码并存储为名称；为空表示未声明。Agent 可以调高已写明的层级；调低要写明人的消息（`--from M-n`）。它会显示在 `harness task show`、会话简报和交接中；`harness task escalate --layer <above> --why "<the root cause>"` 记录根因位于任务层级之上，`escalation` 完成标准在任务提升到该层级或请示送达该层 owner 之前拒绝在更低层修复（→ [组织分层](org-layers.zh-CN.md#层级阶梯组织席位)）。
 
 **状态**：`queued` → `active` ⇄ `paused` → `done`，另有 `blocked`（只有人能解除，且会明确说出需要什么；高于阶梯最低级时还必须说明已经尝试过什么以及为什么只有人能推进：`harness task block --tried … --why-human …`）、`stalled`（Agent 停止取得进展；已通知人）和 `cancelled`。每个检出只有一个手头任务；当该检出已有手头任务时新建的任务在队列中等待。
 
@@ -176,7 +180,7 @@ harness task export <id> --out payment-retry.task.json
 harness task import payment-retry.task.json            # here; --to <engineer> for another engineer on this machine
 ```
 
-任务包携带任务记录、交接、请示以及任务引用的证据记录（每个文件绑定 SHA-256）；不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物，或工程师的身份与策略。导入在写入前校验全部内容，把 `root` 重指向本地检出（任务包的 root 不在本机时用 `--root PATH`），并拒绝用不同内容覆盖已存在的任务 id 或证据。
+任务包携带任务记录、交接、请示，以及任务记录引用的证据记录——还有只在交接里出现的那些，这样下一位 Agent 在正文里读到的编号就能打开。交接里提到、而本工程师的存储拿不出来的编号，会在导出时、以及导入时再一次，列为「未携带」并说明原因：绝不悄悄漏掉。每个文件都绑定 SHA-256。任务包不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物，或工程师的身份与策略。原始日志默认不携带，需要 `--with-logs`：每条记录仍带命令、退出码、提交以及日志的 SHA-256 与大小，未带原始日志的记录导入后标为「原文未附带」，不算已核对。写入前，导出会列出将带走的文件及大小，发现常见敏感内容时拒绝导出，只指出位置、绝不回显内容；人可按编号逐项放行（→ [检查能找到与找不到什么](cli.zh-CN.md#配方)）。导入在写入前校验全部内容，把 `root` 重指向本地检出（任务包的 root 不在本机时用 `--root PATH`），并拒绝用不同内容覆盖已存在的任务 id 或证据。
 
 **动态粒度：** 一个父任务打开期间可以派生无限多个**分叉**（`harness task fork`）处理侧线；每个分叉用自己的完成标准关闭并**回写**父任务交接。父任务 **done** 之后，可以发起无限多个**追问**（`harness task inquire`）回答后来的问题；每个回答归档到父任务上，并成为**下一次提问的上下文**。→ [任务脉络](task-lineage.zh-CN.md)。
 
@@ -235,7 +239,7 @@ harness evidence show E-20260301-9d8892
 
 完成标准和关闭记录通过 ID 引用证据，所以「它通过了」永远可以被打开查看。
 
-**被改过的记录不算通过。** 每条记录生成时会计算各文件的摘要，并在记录之外串成链。之后日志、元数据或产物有变化时，`harness evidence show` 指出是哪个文件并以 2 退出，`harness dod check` 和 `harness done` 会重新运行该检查，引用这次运行的确认和最终消息会被拒绝。harness 开始保存摘要之前的记录显示为「未校验」（`not verified`），不会被当成改过。没能保存的产物会连同原因一起列出。如果以后要证明没有被改写过，把 `harness evidence show` 输出的 `seal:` 一行贴到这台机器改不到的地方（→ [这条链看不出什么](architecture.zh-CN.md#证据用链式摘要封存)）。
+**被改过的记录不算通过。** 每条记录生成时会计算各文件的摘要，并在记录之外串成链。之后日志、元数据或产物有变化时，`harness evidence show` 指出是哪个文件并以 2 退出，`harness dod check` 和 `harness done` 会重新运行该检查，引用这次运行的确认和最终消息会被拒绝。harness 开始保存摘要之前的记录显示为「未校验」（`not verified`），不会被当成改过。以不带日志的任务包导入的记录显示为「原文未附带」（`omitted`）：命令、退出码、提交和日志摘要都在，原始输出不在，不算已核对。没能保存的产物会连同原因一起列出。如果以后要证明没有被改写过，把 `harness evidence show` 输出的 `seal:` 一行贴到这台机器改不到的地方（→ [这条链看不出什么](architecture.zh-CN.md#证据用链式摘要封存)）。
 
 ## 时钟
 
@@ -261,10 +265,11 @@ harness handoff            # print it
 harness handoff --check    # is it portable?
 ```
 
-两条规则让它跨会话、模型、Agent 工具和机器工作：
+三条规则让它跨会话、模型、Agent 工具和机器工作：
 
 1. **它和任务记录一起留在工程师主目录，以任务包形式迁移。** `harness task export` / `harness task import` 把任务、交接及其引用的证据移到另一台机器或另一位工程师；不会向仓库提交任何东西（`harness sync` 会说明）。
-2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录和无法解析的链接。
+2. **引用是工作区相对的。** `harness handoff --check`——以及完成标准中的 `handoff` 项——拒绝绝对路径、主目录、任何以 `/` 开头的链接目标，以及经 `../` 或符号链接解析到工作区外的链接。正文里的接口路由（例如 `/api/orders`）不是文件，可以通过；正文路径检查的根目录名单为 `/Users`、`/home`、`/root`、`/private`、`/var/folders`、`/tmp`、`/opt`、`/mnt`、`/Volumes`、`/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享。
+3. **它描述的就是下一个人眼前的代码。** 检查点会记下写这条记录时内容的摘要——只有摘要，没有文件名。**放下任务**时，`harness done`、`harness task pause` 和 `harness task block` 会在内容已经变过之后拒绝通过。git 以内容命名树，所以把记录描述的内容原样提交不算改动；没有记下摘要的记录也不算过期。平时还在做的时候，这只是停止时的一句提示，绝不拦截；导出时会提示但仍然写出任务包——任务常常正是因为知道它的 Agent 已经不在了才被导出。
 
 被压缩或恢复的会话会被要求：以交接为准，而不是以自己的记忆为准。
 
@@ -545,7 +550,11 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 | `visual` | 评判外观的人 | 屏幕与状态，前后对比 |
 | `business` | 业务负责人 | 用他们的单位表示的影响与结果 |
 
-`harness report lint <file>` 检查草稿：结论在最先且简短，整体在预算内，读者绝不能错过的少数要点被标出——是少数，不是全部。安装了停止 hook 时，埋没结论的长最终消息会被发回一次。
+`harness report lint <file>` 检查草稿：结论在最先且简短，整体在预算内，读者绝不能错过的少数要点被标出——是少数，不是全部。安装了停止 hook 时，埋没结论的长最终消息会被发回。
+
+在 `engineer.toml` 的 `[report]` 里用 `audience` 写一次平时的读者，两处检查就按他的篇幅来判，并查他需要的内容：给 lead 的报告要写明需要决定什么，
+或写明没有。退回信息会写出读者是谁。某个任务是给别人看的：`harness task edit --for quality`。某一条消息：第一行写 `For: quality`。
+几位读者就写几份，从 `harness report --for lead,quality` 开始；一起检查时，数字和未完成项必须一致。
 
 ## 日志
 

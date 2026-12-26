@@ -4,14 +4,15 @@
 
 | | |
 |---|---|
-| Status | **partial** |
+| Status | **built** |
 | Release | 0.3 |
 | Tracked by | [#192](https://github.com/Danceiny/harness/issues/192) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `138a558` with this change, 2026-12-25 |
 
-**Harness can shape a report for eight kinds of reader, but only when the agent asks for one.** It does not know who
-reads the final message, so the stop gate judges every message by the same limits. The plan is a default reader in
-the engineer's settings, an override per task, and a gate that judges by that reader and says so.
+**A report is judged for the reader somebody named, and a refusal says whose measure was used.** The engineer's settings
+name the usual reader; a task or a single message can name another. The check covers that reader's length and what they
+cannot do without. It reads words, not sense: it sees that a manager's report speaks of a decision, not that it is the
+right one. Nobody named: every check is what it was.
 
 ## Requirement and scope
 
@@ -23,28 +24,32 @@ Out of scope: the pyramid itself (X1), and market material, which has its own is
 
 ## Design
 
-### How it works today
+### How it works
 
 - `AUDIENCES` holds eight readers: programmer, architect, quality, lead, product-logic, product-design, visual,
   business. Each has a need, a budget (600 units for a lead, 2400 for a programmer) and three or four sections.
-- `harness report --for lead` prints that shape with the facts on record: task, items with their verdicts, recent
-  runs, size of the change. It writes no report, and it does not list the task's open asks.
-- `harness report lint <file> --for lead` applies that reader's total budget. The opening, paragraph and bold limits
-  stay the engineer's.
-- The session text tells the agent to choose a reader. Nothing checks that it did. `report_problems` calls `lint`
-  without a budget, so the gate never uses a reader's.
+- **Who reads it.** `[report] audience` in `engineer.toml` is the usual reader. `harness task new --for quality` or
+  `harness task edit --for quality` names another for one task, `--for any` nobody. A message whose first line is
+  `For: quality` (or `读者：quality`) is judged for that reader alone. Nothing is guessed from the conversation.
+- **The stop gate** uses that reader's budget, from half of it on, and never later than `lint_over_chars`: 300 units
+  for a lead. It adds whose measure it was and who named them. `harness report lint` does the same.
+- **What they need.** Each reader has one or two sections they cannot do without. The words of the section count, in
+  English and Chinese, not only its title. A title with nothing under it does not. "Nothing is needed from you" is an
+  answer for a lead.
+- **Several versions.** `harness report --for lead,quality,programmer` prints a shape for each and one set of facts,
+  with what still waits for an answer. The agent writes the sentences. `harness report lint` with several files judges
+  each for its reader, compares numbers, asks that each names the open items, and looks up every run they cite.
 
-### Target
-
-1. The engineer's settings name a default reader. A task or a message may name another.
-2. The stop gate uses that reader's budget, checks that the parts the reader needs are there, and names the reader in
-   its refusal.
-3. One command prepares several views from one task record. Harness supplies the same facts to each; the agent writes
-   the sentences.
-4. With no reader named, everything behaves as today.
-
-A part is recognised by the section names the skeleton gives, in either language. For a lead that means an ask, or an
-explicit "none".
+| Reader | Not complete without |
+|---|---|
+| programmer | Proof |
+| architect | Trade-offs |
+| quality | Coverage; failure and rollback |
+| lead | Ask |
+| product-logic | Open decisions |
+| product-design | Deviations |
+| visual | Differences |
+| business | Impact; next |
 
 ### Decisions and alternatives
 
@@ -52,15 +57,20 @@ explicit "none".
 |---|---|---|
 | The human or the task names the reader | Guess it from the conversation | A wrong guess gives a manager a file list. A default is right most of the time and easy to correct |
 | Facts from the record, sentences from the agent | Generate the prose in harness | Harness drives no model. A template with facts keeps numbers equal across views |
+| Look for the words of a section | Demand its exact title | A short message to a manager needs no headings |
+| The override is on the task, or in the message's first line | In the session | The task survives a change of session; the first line is visible to whoever reads it |
 | Extend `harness report` | A new report entity | A report is a view of the task record. Storing it would create a second truth |
 
 ### Failure modes
 
 - **The wrong reader is set.** The refusal names the reader, so the mistake is visible in one round.
-- **Section names without content.** A heading with an empty line under it must not count as present.
-- **Views that disagree.** Two texts written by hand can drift. The check compares numbers and evidence ids, not
-  meaning.
-- **A short reply to a manager.** Messages under 800 units skip the shape check today, while a lead's budget is 600.
+- **Words without an answer.** "The decision was hard" passes for a lead. Only the reader can tell.
+- **The agent names an easier reader.** It can, on the task or in the message. Both are visible, and neither asks a human.
+- **Views that disagree.** The check compares numbers that count the same word, ids of open items and ids of runs. Two
+  texts that contradict each other in words pass. A number that counts something else under the same word is flagged,
+  and naming it more exactly settles it.
+- **An unknown reader.** The command refuses it with the list. In the settings it judges nothing, and
+  `harness doctor` says so: a typing mistake must not hold every turn.
 
 ## Implementation
 
@@ -69,20 +79,16 @@ explicit "none".
 | Part | File | Symbols |
 |---|---|---|
 | Readers, their budgets and other names for them | [report.rs](../../rust/src/report.rs) | `AUDIENCES`, `ALIASES`, `audience` |
-| Skeleton with the facts on record | [report.rs](../../rust/src/report.rs) | `skeleton`, `Facts` |
-| Command, with a reader's budget for the check | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_report`, `report_facts` |
-| Gate that has no reader yet | [hooks.rs](../../rust/src/hooks.rs) | `report_problems` |
+| Who reads it, what they need, versions compared | [readers.rs](../../rust/src/readers.rs) | `of`, `addressed`, `lint`, `compare` |
+| Skeletons with the facts on record | [report.rs](../../rust/src/report.rs) | `skeletons`, `Facts` |
+| Command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_report`, `report_lint`, `report_facts` |
+| Gate | [hooks.rs](../../rust/src/hooks.rs) | `report_problems` |
 | Method per reader | [expression.md](../../rust/data/playbooks/expression.md) | `harness report --for <audience>` |
 
 ### What is left
 
-All of it is in [#192](https://github.com/Danceiny/harness/issues/192).
-
-1. A default reader in the settings and an override. Done when an unset reader leaves today's output unchanged.
-2. The gate judges by reader. Done when the same 700-unit text is refused for a lead and passes for a programmer, and
-   the refusal says for whom.
-3. A check for missing parts. Done when a report to a lead without an ask, or "none", is named as incomplete.
-4. Open asks among the facts, and at least three views from one record with equal facts.
+Nothing that [#192](https://github.com/Danceiny/harness/issues/192) asked for. Whether real readers of each kind find
+what they need has not been measured.
 
 ## Evaluation
 
@@ -108,11 +114,9 @@ All of it is in [#192](https://github.com/Danceiny/harness/issues/192).
 
 ### What was run
 
-On 2026-12-24, at `0491cb0` on Linux: the 31 tests selected by `report::` passed, including
-`every_audience_gets_a_skeleton_with_its_reader_budget_and_shape` and
-`the_skeleton_carries_the_facts_on_record_for_the_task`. With the real binary, a text of 686 units passed
-the check with no reader, failed it for a lead (budget 600) and passed for a programmer. The gate-by-reader cases were
-not run: that part is not built.
+On 2026-12-25 on Linux, through the real binary in scratch homes ([readers.rs](../../rust/tests/readers.rs)): every
+case in the table except the finished task, which was run with one item open. The stop hook was called with a payload
+as Claude Code sends it, not from a live session.
 
 ### What this cannot show
 
@@ -120,5 +124,4 @@ No reader of any of the eight kinds has judged a report. The budgets are choices
 
 ## Open questions
 
-- Where does an override live: on the task, or in a line of the message? Proposed: the task, because it survives a
-  change of session.
+- Should the reader be asked for when a repository is adopted? Proposed: no, until somebody sets one and keeps it.

@@ -1,0 +1,35 @@
+{
+  "schema": "harness.rsi.reference/v0",
+  "id": "protected-push-needs-a-verified-commit",
+  "repo": "Danceiny/harness",
+  "pr": 314,
+  "group": "protected-push",
+  "problem": "a-push-to-a-protected-branch-needs-no-verified-commit",
+  "split": "exploration",
+  "origin": "history",
+  "fix_sha": "2f5b21dff965b04bb8d7741a1fd26eed41cf5c6f",
+  "merge_sha": "2f5b21dff965b04bb8d7741a1fd26eed41cf5c6f",
+  "fix_commits": [
+    "73adc1572cfb065bd91a918d2bd97bd73f3bd424"
+  ],
+  "base_tree": "4a5a784207ef7aa7ed8251160763f024f27a95b0",
+  "fix_tree": "c930da087b2ec14ed6164435520e5ff3a29d4da8",
+  "expect": {
+    "base": "fail",
+    "fix": "pass"
+  },
+  "measures": "behaviour",
+  "measures_note": "behaviour: the pre-tool hook's exit code on six push commands, before and after a verification run of the commit. No message text.",
+  "acceptance": {
+    "script": "accept.sh",
+    "runner": "sh accept.sh <path-to-harness-binary>",
+    "assertions": [
+      "a push to the protected branch does not run while nothing has verified the commit",
+      "a bare push does not run either",
+      "a push of HEAD to the protected branch does not run either",
+      "a push to a topic branch runs",
+      "a dry run of the push to the protected branch runs",
+      "after a verification run of that very commit, the exact push runs"
+    ]
+  }
+}

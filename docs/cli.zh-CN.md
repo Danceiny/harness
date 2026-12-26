@@ -32,7 +32,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness setup` | 创建本机工程师：身份、策略、记忆。再次运行保留已有内容；`--force`（*人的*）重写身份 |
 | `harness engineer record` | 本机每位工程师在各领域、各层级做成过什么，来自已关闭的任务；用 `--area` 和 `--layer` 问谁做过这样的事 → [关闭记录](record.zh-CN.md#谁做过这样的事) |
 | `harness engineer as` | 这位工程师的角色；由*人*选择（Agent 要加 `--from M-n`） → [工程基本功](fundamentals.zh-CN.md#选择角色) |
-| `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`。`--accept`（*人的*）按现状接受被放松的项目契约 |
+| `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`；找到的测试级别写成注释草稿，缺失的列出来。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入 |
 | `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
@@ -53,14 +53,14 @@ harness [-C <dir>] <command> [<args>]
 | `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式（→ [会话简报](concepts.zh-CN.md#会话简报)） |
 | `harness board` | 所有打开的任务及其理由：先是正在发生的损害，再是人说过的顺序，然后按 severity 和优先级；`--team` 加上本机所有工程师，只读；`--json` 输出[供其他程序读取的快照](#供其他程序读取的-json) |
 | `harness incident` | 用一个事实新建事故并请人宣布；不带参数时显示当前生效的事故和已准备的步骤 → [工程基本功](fundamentals.zh-CN.md#事故期间) |
-| `harness task debt` | 把留到以后的事建成有期限、有代价说明的任务；代码里的标记消失后才能关闭 → [工程基本功](fundamentals.zh-CN.md#留到以后的事) |
+| `harness task debt` | 把留到以后的事建成有期限、有代价说明的任务；有提交去掉代码里的标记后才能关闭。不带内容时，列出这里欠下的事 → [工程基本功](fundamentals.zh-CN.md#留到以后的事) |
 | `harness task improve` | 把以后要改进的做法建成有期限的任务 → [工程基本功](fundamentals.zh-CN.md#复盘) |
 | `harness task needs` | 写明一个任务要等另一个完成；`--drop` 取消 |
 | `harness task plan` | 拆解后的任务：谁承接什么、什么决定日期、哪里有风险；`--all` 汇总所有未关闭任务里需要你处理的 → [工程基本功](fundamentals.zh-CN.md#拆解) |
 | `harness task rollout` | 用一页说明这次发什么、还缺什么 → [工程基本功](fundamentals.zh-CN.md#上线之前) |
 | `harness task watch` | 留下一个任务，到期提醒查看上线效果 |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
-| `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--layer <task\|module\|system\|cross_org\|platform>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
+| `harness task new` | 开一个任务：`--due`、`--dod`、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--for <audience>`（谁读它的报告）、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
 | `harness task list` | 按优先级列出任务 |
 | `harness task show` | 显示一个任务 |
 | `harness task card` | 一页需求卡：范围、验收项、决定、未决疑问、变更，以及还没人说清的内容 |
@@ -70,16 +70,16 @@ harness [-C <dir>] <command> [<args>]
 | `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值。高于阶梯最低级的任务还必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么只有人能推进>"` |
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外 |
-| `harness task due` | 设置或清除截止时间 |
-| `harness task edit` | 修改标题、目标、紧急度、重要度、各自的理由（`--why-urgent`、`--why-important`）、损害状态（`--harm now\|possible\|none`）、层级或 severity（`--severity <class> --severity-evidence "<事实>"`；`--severity none` 清除） |
+| `harness task due` | 设置或清除截止时间。把留到以后的事再往后推，要写 `--why` |
+| `harness task edit` | 修改标题、目标、紧急度、重要度、各自的理由（`--why-urgent`、`--why-important`）、损害状态（`--harm now\|possible\|none`）、读者（`--for <audience>`）、层级或 severity（`--severity <class> --severity-evidence "<事实>"`；`--severity none` 清除） |
 | `harness task order` | 把人自己定的顺序放上看板：依次写任务 id；`--from M-n` 写明是哪条消息（Agent 必须写），`--clear` 取消 |
 | `harness task depth` | 单个任务按 `light`、`full` 或 `deep` 验证，不受项目风险等级限制；`auto` 恢复。少验需要人的消息：`--from M-n` |
 | `harness task escalate` | 记录根因位于该任务层级之上（`--layer <above> --why "<the root cause>"`）；在任务提升到该层级或向该层 owner 发送请示之前不能关闭 |
 | `harness task transfer` | 把未关闭任务移交给本机另一位工程师：记录移到对方主目录，owner 改变 |
-| `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
-| `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据 |
+| `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。先列出将带走的每个文件及大小；发现常见敏感内容时拒绝导出并指出位置，绝不回显内容；人可用 `--allow-sensitive S-…` 逐项放行（记入任务包）。默认**不**带原始日志，需要 `--with-logs`：每条记录仍带命令、退出码、提交以及日志的 SHA-256 与大小。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
+| `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，并拒绝用不同内容覆盖已存在的任务 id 或证据。任务包未携带原始日志的记录写为「原文未附带」，不算已核对：`harness evidence show` 会显示 `raw output not carried` |
 | `harness dod list` | 该任务的完成含义 |
-| `harness dod add` | 添加验收项，可选带 `--check <command>` |
+| `harness dod add` | 添加验收项，可选带 `--check <command>`；由指定的人或角色签收时用 `--signer "<谁>"` |
 | `harness dod rm` | 移除任务自己的项，带 `--why`：保留在记录中，关闭时展示 |
 | `harness dod attest` | 为命令无法证明的项做证明，`--evidence` 要指明一次通过的运行（`E-…`）或人的消息（`M-…`）；`--quote` 写出其中能说明这一项的原话 → [签收](fundamentals.zh-CN.md#签收) |
 | `harness dod waive` | 豁免一项，记入档案，带 `--why`；可选 `--until <when>`（到期后重新打开该项并留下一个后续任务）、`--compensate "<control>"` 和 `--because <class>`（优先级阶梯上的等级）。`harness dod waive risk` 豁免高风险改动的检查，只有人能做 |
@@ -108,13 +108,20 @@ harness [-C <dir>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位 |
+| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位 |
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 最近运行（`--json`） |
 | `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
 | `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
+| `harness upkeep` | 没人提但已到期的事：旧的锁文件、在同一提交上既通过又失败的检查，以及 `[[upkeep]]` 里声明的事；每条都有依据和建任务的命令；它不执行也不建任务 → [日常维护](fundamentals.zh-CN.md#日常维护) |
+| `harness review` | 把别人的改动放到一页上：`harness review <分支>`、`<base>..<tip>`，或 `-t <任务>`。列出分量重的文件、改了或少了的测试、作者的说法、还不知道的事，以及由此产生的问题。不运行，也不检出 → [读别人的改动](fundamentals.zh-CN.md#读别人的改动) |
+| `harness judge` | 开工前要回答的问题：`worth`、`budget`、`who`，站在任务的层级或 `--layer` 指定的层级看。写上其中一个，或 `option`、`test`、`turn`，就只看那个岔口；标题没对上场景时，用 `--scene` 自己选。每个问题附上已有的事实 → [判断力](fundamentals.zh-CN.md#判断力) |
+| `harness judge take` | 把某个岔口的回答和依据（`--why`）记在任务旁边。Agent 的是建议；人的（`--from M-n`，或在自己的终端里）为准。用在 `budget` 上时，`--stop-at` 写明何时重新想一想 |
+| `harness bet add` | 写下一个选择、放弃了什么（`--over`）、预计会看到什么（`--expect`）、哪天回来看（`--in`）→ [判断力](fundamentals.zh-CN.md#判断力) |
+| `harness bet list` | 现在该回头看的、还没到日子的，以及已有结果的 |
+| `harness bet settle` | 说出一条的结果：`--held`、`--missed` 或 `--unclear`，并写明看到了什么（`--saw`） |
 | `harness hypothesis add` | 写下一个可能的原因，以及它预测什么（`--predicts`） |
 | `harness hypothesis confirm` | 用两次结果不同的运行证实：一次有这个原因（`--with`），一次没有（`--without`） |
 | `harness hypothesis refute` | 用一次运行或一条记录（`--by`）证伪 |
@@ -122,8 +129,22 @@ harness [-C <dir>] <command> [<args>]
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
 | `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
-| `harness tools` | 组织操作，来自 `project.toml` 和 `engineer.toml` |
-| `harness x` | 运行已登记的操作：经过授权、有记录 |
+| `harness tools` | 组织、工程师和项目的操作：各自执行什么、需要什么批准、怎么预演、怎么撤销（`--json`） |
+| `harness x` | 运行已登记的操作：经过授权、有记录。名称前加 `--dry-run` 则执行它声明的预演 |
+| `harness testbed list` | 本项目和本工程师可用的可验证环境提供方 → [H8](requirements/H8-verifiable-environments.zh-CN.md) |
+| `harness testbed discover` | 提供方有哪些实例 |
+| `harness testbed identify` | 提供方读出的实例取值，带版本号（`--key`、`--instance`） |
+| `harness testbed conform` | 对提供方跑一致性测试，输出它达到的级别（L0 到 L4） |
+| `harness testbed ledger` | 任务还占着哪些认领、还有哪些副作用没撤销；两者都清空才能关闭 |
+| `harness testbed resolve` | 现在就读出每个项目检查项对环境的要求：已就绪的、缺口、为只有人能给的东西起草的请示。`harness task new` 也会做 |
+| `harness testbed claim` | 在资源自己的系统里认领单用资源，各自拿到防护令牌，要么全部认领要么一个不占（先请示） |
+| `harness testbed unclaim` | 退回认领 |
+| `harness testbed act` | 通过提供方驱动业务场景（先请示）；它报告的每个副作用都会挡住任务关闭 |
+| `harness testbed compensate` | 通过提供方撤销一个副作用（先请示） |
+| `harness testbed schema` | 输出提供方协议的 JSON Schema：`request`、`response` 或 `manifest` → [协议](testbed-protocol.zh-CN.md) |
+| `harness testbed serve` | 作为内置桥接器充当提供方，写在清单的 `command` 里：`harness testbed serve k8s-lane --baseline staging` 用 `kubectl` 读泳道（`--context`、`--kubectl`），加 `--cluster` 则读写一个集群快照文件 |
+
+用 `harness dod add "<item>" --signer "<谁>"` 建的验收项由那个人关闭：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它都会拒绝并说明该找谁，因此没有他们，`harness done` 关不掉任务。他们从自己的终端或已登记的聊天桥签收，记录保留被当作他们的身份、渠道、时间和他们看到的提交；签收之后的提交会让它失效。这能证明和不能证明什么，见[授权](authorization.zh-CN.md#它拦不住什么)。
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 
@@ -174,7 +195,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness lane stop` | 结束通道，保留它的工作 |
 | `harness lane resume` | 从交接继续停下或中断的通道 |
 | `harness lane drop` | 取消通道并归还工作树；里面有未提交的内容时拒绝 |
-| `harness report` | 面向受众的结论先行报告骨架；`harness report lint` 检查草稿，并核对根因引用的是已证实的假设 |
+| `harness report` | 面向受众的结论先行报告骨架，可以一次给几位读者（`--for lead,quality`）；`harness report lint` 按读者检查草稿，比对多个版本，并核对根因引用的是已证实的假设 |
 
 ## 记忆
 
@@ -207,8 +228,10 @@ harness [-C <dir>] <command> [<args>]
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |
+| `harness estimate` | 只给你自己看：你给的日期和实际结果的对比，以及延期是不是在到期前说的；`--days`，默认 90 → [工程基本功](fundamentals.zh-CN.md#守得住的日期) |
+| `harness takeover` | 接手一个系统、目录或文件：怎么运行、从哪里读、有哪些记录、可以问谁，以及没有找到什么；`--days` 设定统计改动的天数（默认 365） → [工程基本功](fundamentals.zh-CN.md#接手一个系统) |
 | `harness record` | 工程师的关闭记录，只读：按项目，把当前周期与上一个等长周期对比（`--period`，默认 `7d`）——已关闭任务（分母）、每个已关闭任务的纠正、停止闸门拒绝、无支撑断言和决定、保留检查的命中、授权使用情况；少于 3 个已关闭任务时不可比较；跨模型更换时按模型分别报告；`--project`、`--json` → [关闭记录](record.zh-CN.md) |
-| `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
+| `harness economics score` | 按奖励指标和成本账给聚焦任务（或 `--task`）打分；`--layer <task\|module\|system\|cross_org\|platform\|company>` 给本机所有工程师在该责任层的全部任务打分；`--json` 供机器读取 |
 | `harness economics diff` | 两个评分 JSON 基线之间的 ΔScore；奖励指标回退时非零退出（拒绝 keep） |
 | `harness economics round` | 启动有上限的实验轮（`--id` 配 `--tokens`、`--cost`，可选 `--pricing`），或 `--uncapped` 仅用于回放；显示某一轮；`--effective <run:candidate\|mainline:run>` 标记计入的交付；`--list`；`--json` |
 | `harness economics reserve` | 在派发模型调用前，针对轮次上限和会话的 50/10/40 份额预留 token 与成本上界。超预算、无价格、已预留、用量未知或仅回放时退出 2 并打印 `REFUSED (reason)`；`--no-write` 只检查不写入 |
@@ -253,6 +276,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness resource status` | 以 JSON 显示主机容量、压力、活跃命令持有者、优先级与等待队列 |
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |
+| `harness resource costs` | 本检出中每条缓存检查学习到的 p95 耗时，以及缓存命中和运行中合并避免的执行（`--json`）；见[主机资源管理](host-resources.zh-CN.md#使用-p2-1合并确定性检查并学习命令耗时) |
 
 ## 桥
 
@@ -271,7 +295,7 @@ harness [-C <dir>] <command> [<args>]
 | `harness rsi seeds` | 验证回放种子目录与拆分；`--blind`、`--verify`、`--report`、`--json` |
 | `harness rsi compare` | 在隔离环境中用同一任务运行两个 harness 二进制；逐项 JSON diff、A/A 噪声、不稳定结果标为待复验、永不采用 |
 | `harness rsi reverify` | 在验证方一侧的冻结 holdout 折上独立复验源码候选 |
-| `harness comments scan` | 列出文件中的复述性注释（Comment Sicko） |
+| `harness comments scan` | 列出文件中只复述下一行代码的注释。`--changed`：只看手头任务在各文件里新增的 |
 | `harness comments apply` | 删除文件中整行的复述性注释 |
 | `harness formal init` | 在 `.harness/formal/<name>/` 下写 TLA+ 骨架 |
 | `harness formal check` | 存在时对形式化骨架运行 `tlc` |
@@ -298,11 +322,18 @@ harness done --summary "Export endpoint is limited to 60 requests a minute per a
 
 ```sh
 harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task export T-payments-20260301-add-retry --out retry.task.json --with-logs   # carry raw output too
 harness task import retry.task.json                 # into this engineer's home, root re-pointed here
 harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
 ```
 
 任务包（schema `harness.task.bundle/v1`）包含 `task.json`、`HANDOFF.md`、`asks.json` 以及任务引用的证据记录，每个文件带大小与 SHA-256。它**不**包含租约、授权请求或授权、焦点指针、其他任务、记忆与教训、收件箱消息、日志、证据产物或会话记录、微变更账本、EKB 发布记录，或工程师的身份与策略。导入会在写入任何东西前校验整个任务包，拒绝被篡改的摘要、缺失的必需文件、未知 schema、已存在的任务 id，或已存在但内容不同的证据 id；同一任务包第二次导入会报告任务已存在且不做任何更改。
+
+**带走什么，以及检查能找到什么。** 写入前，`harness task export` 会先列出将带走的每个文件、大小以及是否真的带走。原始日志（`output.log`）默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数（`log_sha256`、`log_size`、`log_included`），接收方据此知道跑了什么，之后也能比对日志；未带原始日志导入的记录标为「原文未附带」（`harness evidence show --json` 的 `omitted`，文本显示 `raw output not carried`），不算已核对，需要完整记录的检查会拒绝它，直到重新运行。`--allow-sensitive S-…` 由人按编号逐项放行；放行记录（工程师、通道、时间、位置）写入任务包的 `sensitive_allowances`，Agent 会话不能做这个决定。
+
+检查会读取任务记录、交接、请示、任务包携带的每条证据记录的 `meta.json`（`label`、`command`、`under_test` 及其他字段）与每份日志（包括解码后的 base64 片段），寻找：中国大陆手机号、带合理出生日期的 18 位中国大陆身份证号、PEM 私钥（`-----BEGIN … PRIVATE KEY-----`）、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JSON Web Token），以及高熵 token（32 个以上字母、数字与 `+ / = _ -`，同时含大小写和数字，非十六进制、非路径，40 字符以下每字符熵 ≥ 4.5，40 及以上 ≥ 4.2）。命中时拒绝导出（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。
+
+检查**找不到**的类型（读者不要假定它能找到）：姓名、住址与邮箱；银行卡号；中国大陆以外的手机号、身份证号等标识；旧版 15 位身份证号；没有固定形态的口令与密钥（一句话里的密码、跨行的密钥）；加密或压缩过的数据；图片与其他二进制产物；任务包不携带的内容（租约、收件箱、记忆、日志、产物、其他任务）。导出通过只表示没有发现上述形态。
 
 **不可撤销的操作**
 

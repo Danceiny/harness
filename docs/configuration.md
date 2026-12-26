@@ -33,9 +33,9 @@ level = ""                   # display shorthand (e.g. P5); structured grade bel
 language = ""                # language for reports to people; empty follows the person
 bio = ""                     # one line on how this engineer works
 
-[engineer.grade]             # normative layer; ladder tops at P9 (platform)
-layer = ""                   # entry | task | module | system | cross_org | platform
-label = ""                   # P5 … P9
+[engineer.grade]             # normative layer; ladder tops at P10 (company)
+layer = ""                   # entry | task | module | system | cross_org | platform | company
+label = ""                   # P5 … P10
 
 # Channel grades by problem-domain × stack (optional)
 # [[profiles]]
@@ -109,6 +109,7 @@ max_chars = 4000             # a longer message is stored truncated
 # --- reports -----------------------------------------------------------------------------------
 [report]
 enforce_on_stop = true       # send back a final message that is not a pyramid (every time, until it fits)
+audience = ""                # who usually reads the reports: lead, quality, programmer ...; empty: nobody in particular
 lint_over_chars = 800        # shorter answers are never linted
 lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
 max_chars = 6000
@@ -186,11 +187,14 @@ after = ""                   # "@ada": wait until that engineer's human vouches 
 max_iterations = 6
 time_limit = "2h"
 
-# --- operations (project scope; org catalogue federation — docs/enterprise-stack.md) ----------
-# [tools.vpn-up]
-# run = "sudo wg-quick up office"
-# about = "Bring the office VPN up"
-# scenario = "infra"           # 0.5: maps to auth.policy scenario
+# --- operations: yours, and where the organization's are ----------------------------------------
+[org]
+tools = "~/org-pack/tools.toml"   # its [tools.*]; a relative path starts at the engineer's home
+providers = "~/org-pack/providers" # testbed bridges registered once for everyone; by default providers/ beside tools when tools names a directory
+
+[tools.vpn-up]
+run = "sudo wg-quick up office"
+about = "Bring the office VPN up"
 ```
 
 The tiers are the token-efficiency lever. A tier is any agent CLI and any model: point `flash` at a local
@@ -220,6 +224,19 @@ timeout_minutes = 30
 interrogate_layers = []      # optional high-bar layers (e.g. ["system", "cross_org", "platform"] or ["2-2", "3-1", "3-2"]) requiring `harness interrogate`
 require_block_recommendation = false  # require `--recommend` on `harness task block` so escalations carry options/defaults
 
+# Extra inputs of the verification cache key (#105): a changed input forces the check to run again.
+[[gates.input]]
+kind = "toolchain"           # "toolchain" or "command": run `value` in the repo root, hash exit code + stdout
+value = "rustc --version"
+
+[[gates.input]]
+kind = "file"                # hash the file's content; missing is its own state, not empty
+value = "Cargo.lock"
+
+[[gates.input]]
+kind = "env"                 # hash an env var's value (unset is its own state); secret-looking names are ignored
+value = "RUSTFLAGS"
+
 [dod]
 disable = []                 # generic items to switch off here, e.g. ["pushed"] for a repository with no remote
 
@@ -234,6 +251,7 @@ run = "make docs-check"
 [risk.high]
 path = ["payments/**"]       # a change to any of these runs these checks on top of the gate
 run = ["make e2e"]
+level = "integration"        # and a passing `[[dod.item]]` at this test level or above: unit, integration, api, e2e
 
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
@@ -254,6 +272,7 @@ megabytes = 5
 id = "api-tests"
 text = "Backend API tests pass"
 run = "make test-api"
+level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
@@ -274,10 +293,69 @@ run = "make hil"
 on = { hw = "B" }                                     # what the run must be about
 read = { hw = "cat /sys/firmware/devicetree/base/revision" }   # how each value is read: never stated
 
+# A check on a verifiable environment (H8): constraints per fact, read by `read` commands and a provider.
+[[dod.item]]
+id = "book-with-addon"
+text = "A rate with the add-on can be booked on the supplier sandbox"
+run = "sh e2e/book_with_addon.sh"
+provider = "lane"                                     # .harness/providers/lane.toml reads what `read` does not
+read = { "data.rows" = "sh e2e/count_rates.sh" }
+[dod.item.env]
+"code.*" = { bound = "task" }                         # every service runs this task's commit
+"route.lane" = { isolate = "task" }                   # a lane of the task's own, shared with nobody
+"data.rows" = { at_least = 1, fresh_days = 1 }
+"ext.supplier" = { equals = "sandbox" }
+"client.app" = { one_of = ["oldest-supported", "latest"] }   # one run per cell: $HARNESS_TESTBED_CLIENT_APP
+"observe.order" = { within_s = 300, until = "addon present" }
+
+# What a check does to its environment around the run (H8): all through the provider, each operation
+# authorized first, and everything given back and undone afterwards, whether the run passed or not.
+[[dod.item]]
+id = "delivered-everywhere"
+text = "A message reaches the oldest and the newest client"
+run = "sh e2e/delivery.sh"
+provider = "devices"
+claim = ["phone-old", "phone-new", "tablet"]          # all of them, or none: two of three are given back
+prepare = { "config.push" = "sandbox" }               # set before the run, put back after
+act = { send = "hello" }                              # a real action once the environment is checked
+# A check that must never be cached: it talks to the network, needs secrets or changed API endpoints, or has side effects.
+[[dod.item]]
+id = "smoke"
+text = "Staging smoke test passes"
+run = "make smoke"
+live = true                       # never cached, never remembered, never joined in flight: always runs
+
+# Parts of the verification gate that cache per part while the files they read stay the same.
+[[gates.part]]
+id = "docs"
+run = "make docs-check"
+reads = ["docs/**"]
+# live = true                     # a live part always runs; non-live parts still cache per part
+
+# What is due although nobody asks: `harness upkeep` lists it and never runs it (see docs/fundamentals.md).
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                # days or weeks; due when no passing run of `check` is on record within it
+check = "scripts/restore-rehearsal.sh"
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"         # in place of `every` and `check`
+before = "30d"               # due this long before the date (the default)
+who = "the platform team"    # optional, with either form: whom to ask
+
 # The project's operations: `harness tools` lists them, `harness x <name>` runs them, recorded.
 [tools.deploy-staging]
 run = "make deploy-staging"
 about = "Deploy the current commit to staging"
+kind = "release"             # logs | monitoring | release | rollback
+args = "[SERVICE=<name>]"    # what it takes, in words
+dry_run = "make deploy-staging DRY_RUN=1"   # `harness x --dry-run deploy-staging`: changes nothing, asks nothing
+rollback = "undo-staging"    # the operation that undoes it; a release without one is listed with a warning
+
+[tools.undo-staging]
+run = "make undo-staging"
+kind = "rollback"
 
 [tools.prod-migrate]
 run = "make migrate-prod"
@@ -323,7 +401,8 @@ task = "P5"
 module = "P6"
 cross_module = "P7"
 cross_org = "P8"
-platform = "P9"              # formal top of the ladder
+platform = "P9"
+company = "P10"              # formal top of the ladder
 
 [org.ladder.aliases]         # ByteDance comparison column — not official
 task = "1-2"
@@ -331,6 +410,7 @@ module = "2-1"
 cross_module = "2-2"
 cross_org = "3-1"
 platform = "3-2"
+company = "4-1"
 
 # Separate git repo of org packs — see docs/data-organization.md
 [packs]
@@ -347,6 +427,18 @@ and on the default branch alike. Without `when`, an item applies to every task.
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.
+
+The same table can stand in three files: the organization's (`[org] tools` in `engineer.toml` names it), the engineer's
+and the project's. What an entry runs comes from the nearest file that says it, the project's first. A `scenario` adds up:
+a nearer file can ask for more and never for less. `harness tools` shows where an entry comes from and what it stands in
+front of.
+
+A `scenario` holds for the command too, not only for `harness x`: an agent that types `make migrate-prod` itself is asked
+the same question. The exact `dry_run` is let through. The command is recognized by its beginning, as it was declared; with
+its options in another order it is not, and only the built-in rules still look at it. Several commands in one `run` are not
+recognized when typed, and `harness tools` says so: put them in a script. Taking a `scenario` out of `project.toml` asks
+you first. The organization's file changes in its own repository: an agent does not edit the copy in use, and when that
+copy cannot be read, the one last read stays in force.
 
 `[core]` names the paths whose dependencies are the human's to decide: a `path` is a glob from the
 repository's root, a `dependency` a regular expression tried against one line at a time. An edit that adds
@@ -387,15 +479,98 @@ ladder in force, the session brief prints it with the gate-conflict rule, and `h
 first. → [Priority ladder and severity](concepts.md#task)
 
 `[risk.low]` and `[risk.high]` take a `path` (globs from the repository's root, `!` in front leaves files out
-again) and a `run` (commands), one or a list each. A level missing either is not declared.
+again) and a `run` (commands), one or a list each. A level missing either is not declared. `[risk.high]` can take a
+`level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
+
+### The k8s lane bridge
+
+A lane is a namespace labelled `harness.dev/lane=<name>`, owned by the task in `harness.dev/task=<task id>`. A
+service is a Deployment: its repository is `harness.dev/repo` (else its name), its commit the pod template's
+`harness.dev/commit` (else its image tag). Declare it once:
+
+```toml
+# .harness/providers/lane.toml
+name = "lane"
+command = "harness testbed serve k8s-lane --baseline staging --context staging"
+dimensions = ["code", "route"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "platform team"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`identify` reads what a request from the task's lane reaches: the lane's Deployment, else the baseline's, marked
+`(baseline staging)`, and `(rolling out: …)` while a rollout is not complete. `bound = "task"` binds only the
+repositories the task changed, an abbreviated commit of seven or more digits counting as the commit; uncommitted
+changes are never deployed, so they never match. Every write is a JSON Patch whose first operation tests the
+object's `resourceVersion`: the API server is the arbiter, and of two writers on any machines one gets `conflict`.
+A task id longer than a label value may be (63 characters, as a forked task's is) is labelled by its digest and
+written whole in the annotation `harness.dev/task`. `prepare` and `compensate` of `code.<repo>` wait for the rollout,
+up to half the provider's `timeout_s`.
+
+To try it against a real API server without a cluster,
+[k8s-real.sh](../rust/tests/fixtures/testbed/k8s-real.sh) downloads etcd, `kube-apiserver`,
+`kube-controller-manager` and `kubectl` into a directory, starts them on this machine, seeds a baseline and two
+lanes, and writes a kubeconfig and a manifest there:
+
+```sh
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s       # prints the kubeconfig and the manifest
+cp /tmp/k8s/lane.toml .harness/providers/lane.toml
+KUBECONFIG=/tmp/k8s/kubeconfig harness testbed conform lane
+rust/tests/fixtures/testbed/k8s-real.sh /tmp/k8s stop
+```
+
+There is no kubelet: no pod ever runs, so its Deployments have `replicas: 0`, whose rollout the controller manager
+completes. On a cluster with nodes, `conform` sets the first service of the first lane to `conformance-target`:
+give that service its commit in the pod template's `harness.dev/commit`, so the rollout restarts an image that
+exists. Written in the image tag, it asks for an image that does not, and stays `rolling out`.
+
+### The compose bridge
+
+The laptop counterpart of the k8s lane bridge. An instance is a docker compose project, as
+`docker compose ls --all` lists it; the task that owns it is the label `harness.dev/task=<task id>` on its services
+(a project name is lower case, a task id is not, so the name cannot carry it). A service's repository is the label
+`harness.dev/repo` (else the service's name), its commit the label `harness.dev/commit` (else its image tag):
+
+```toml
+# .harness/providers/compose.toml
+name = "compose"
+command = "harness testbed serve compose"
+dimensions = ["code", "route", "config"]
+ops = ["discover", "identify", "health", "claim", "unclaim", "prepare", "compensate"]
+owner = "the owner of this machine"
+[scenario]
+claim = "shared-change"
+unclaim = "shared-change"
+prepare = "shared-change"
+compensate = "shared-change"
+```
+
+`route.lane` is the project's name, with `(task <id>)` when a task owns it. `code.<repo>` reads `not running (exited)`
+for a service whose containers are not running, never the commit it ran last. `config.<service>.<VAR>` is the
+environment value the container runs with, read only when the key is named exactly: an environment holds secrets,
+and `config.*` reads none. A fact's version is each container's id and start time, which only recreating or
+restarting it changes. `prepare` sets `code.<repo>` (the image tag or the label) or `config.<service>.<VAR>` by
+writing an override file and running `docker compose up -d --no-deps <service>`; its undo effect carries what to
+restore, and an undo over a value that moved since is refused as `conflict`. Docker has no compare-and-set, so every
+write takes the project's lock (a directory made with `mkdir`), reads the versions inside it, then writes: of two
+sessions on the laptop, one gets `conflict`, and a `docker compose up` run by hand in between is not seen. Claims are
+a file beside the override, with a fencing token that only grows. All of it lives in `.harness-compose/<project>/`
+under `--project-dir`, else under the compose project's own directory: add `.harness-compose/` to `.gitignore`. A
+daemon that does not answer is `unavailable`; a socket this user may not open is `needs_human`, from the owner of
+this machine. `--docker` names the program, and `--snapshot <file>` reads and writes a JSON file shaped like
+`docker compose ls` and `docker inspect` instead of docker, for trying a spec.
 
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
-accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, and
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, every `[[upkeep]]`, and
 the `scenario` of every `[tools.<name>]` — and treats a change that **loosens** them (another `verify` command, a
-check, tripwire or owner area removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+check, tripwire, owner area or `[[upkeep]]` item removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
 and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
 `harness init --accept`. → [Authorization](authorization.md#the-project-contract)
 

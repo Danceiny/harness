@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-const BASICS: [&str; 17] = [
-    "scope", "reproduced", "tested", "reviewed", "debt", "rollback", "rollout", "decided", "observed", "agreed", "adoption", "worth",
+const BASICS: [&str; 18] = [
+    "scope", "reproduced", "measured", "tested", "reviewed", "debt", "rollback", "rollout", "decided", "observed", "agreed", "adoption", "worth",
     "parts", "accepted", "versions", "timeline", "aftermath",
 ];
 

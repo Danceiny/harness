@@ -158,6 +158,12 @@ that declares no level is verified as before.
 - **The levels are a baseline; one task can leave it while it runs.** When you say "just the quick checks" or "test this
   one thoroughly", the agent records it: `harness task depth light|full|deep --from M-n`, and `auto` goes back. An agent may
   ask for more on its own. Less takes your message, and even then a high-risk file keeps its checks.
+- **Ask for a test level where unit tests prove too little.** Give a `[[dod.item]]` a `level` (`unit`, `integration`, `api`,
+  `e2e`) and `[risk.high]` the lowest one, `level = "integration"`. A new query in a high-risk path that only unit tests
+  cover then stays open, and the `risk` item names the missing level. A pass counts on the tree it was made on. The label
+  is a claim: harness does not see whether the test uses a real database. Changing the label of an accepted check asks you.
+  `harness init` drafts the levels it finds in the names of your scripts, as comments; `harness bootstrap --environments`
+  prints the same drafts for a repository that is set up already.
 - Only the human waives the high-risk checks: `harness dod waive risk --why "<why>"` in their own terminal, or by an
   agent that names their message (`M-…`) in `--why`. The waiver is on the record, and ends when the change
   touches another high-risk file.
@@ -234,7 +240,8 @@ this rule.
 (→ [authorization](authorization.md#priority-conflicts-when-a-gate-blocks-a-higher-class))
 
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
-`task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
+`task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9),
+`company` (P10). Its P-code is accepted and
 stored as the name; empty means not stated. An agent can raise a stated layer; lowering it takes the human's
 message (`--from M-n`). It is shown in `harness task show`, the session brief and the
 handoff; `harness task escalate --layer <above> --why "<the root cause>"` records a root cause above the
@@ -281,12 +288,21 @@ harness task export <id> --out payment-retry.task.json
 harness task import payment-retry.task.json            # here; --to <engineer> for another engineer on this machine
 ```
 
-The bundle carries the task record, handoff, asks and the evidence records the task references
-(each file bound by SHA-256); it does not carry leases, auth grants, the focus pointer, other
-tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy. Import
-validates everything before writing, re-points `root` at the local checkout (`--root PATH` when
-the bundle's root is not on this machine), and refuses to overwrite an existing task id or
-evidence with different content.
+The bundle carries the task record, handoff, asks and the evidence records the task
+references — and the ones only its handoff names, so an id the next agent reads in the prose
+is one they can open. An id named in the handoff that this engineer's store cannot produce is
+listed as not carried, with the reason, at the export and again at the import: it is never
+dropped in silence. Each file is bound by SHA-256. The bundle does not carry leases, auth grants,
+the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity
+and policy. Raw logs are
+not carried unless `--with-logs` is given: each record still carries its command, exit code,
+commit and the log's SHA-256 and size, and an import marks a record without its log omitted, not
+verified. Before writing, the export lists the files it will carry with their sizes and refuses
+on common sensitive content, naming where it is and never the value; a person may allow each
+finding by id (→ [what the check finds and does not](cli.md#recipes)). Import validates everything
+before writing, re-points `root` at the local checkout (`--root PATH` when the bundle's root is
+not on this machine), and refuses to overwrite an existing task id or evidence with different
+content.
 
 **Dynamic granularity:** one parent task can spawn unlimited **forks** (`harness task fork`) for
 side threads while it is open; each fork closes with its own DoD and **writebacks** into the parent's
@@ -416,7 +432,9 @@ The Definition of Done and the closing record refer to evidence by id, so "it pa
 chained outside the record. If the log, the metadata or an artifact differs later, `harness evidence show` names
 the file and exits 2, `harness dod check` and `harness done` run the check again, and an attestation or a final
 message that cites the run is refused. A record made before harness kept digests is shown as not verified; it
-is not taken for a changed one. An artifact that could not be kept is listed with the reason. To show later that
+is not taken for a changed one. A record that arrived in a bundle exported without logs is shown as omitted
+(`omitted`): its command, exit code, commit and log digest are here, its raw output is not, and it is not
+treated as verified. An artifact that could not be kept is listed with the reason. To show later that
 nothing was rewritten, quote the `seal:` line of `harness evidence show` somewhere this machine cannot edit
 (→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
 
@@ -448,13 +466,25 @@ harness handoff            # print it
 harness handoff --check    # is it portable?
 ```
 
-Two rules make it work across sessions, models, agent tools and machines:
+Three rules make it work across sessions, models, agent tools and machines:
 
 1. **It lives with the task record in the engineer home and travels as a bundle.** `harness task
 export` / `harness task import` move the task, its handoff and the evidence it cites to another
 machine or engineer; nothing is committed to a repository (`harness sync` says so).
 2. **References are workspace-relative.** `harness handoff --check` — and the `handoff` item of the
-   Definition of Done — reject absolute paths, home directories and links that do not resolve.
+   Definition of Done — reject absolute paths, home directories, any link target that starts with `/` and any
+   link that resolves outside the workspace, through `../` or a symlink. A route in plain text, such as
+   `/api/orders`, is not a file and passes; the roots listed for plain-text paths are `/Users`, `/home`,
+   `/root`, `/private`, `/var/folders`, `/tmp`, `/opt`, `/mnt`, `/Volumes`, `/data`, `/srv`, `/etc`, `/usr`,
+   `/workspace` and network shares.
+3. **It describes the code in front of the next reader.** A checkpoint records a digest of the
+   content the note was written on — the digest only, no file names. When the work is **put
+   down**, `harness done`, `harness task pause` and `harness task block` refuse while the content
+   has moved on since that note. Git names a tree by its content, so committing exactly what the
+   note described is not a change, and a note no digest was recorded for is not called stale.
+   While the agent is still working this is a remark at a stop and never a refusal, and an export
+   says it and still writes the bundle — a task is often exported because the agent that knew it is
+   gone.
 
 A session that was compacted or resumed is told to trust the handoff over what it remembers.
 
@@ -837,7 +867,13 @@ conclusion, shaped for who will read it:
 
 `harness report lint <file>` checks a draft: the conclusion comes first and is short, the whole fits its
 budget, and the few things the reader must not miss are marked — a few, not everything. With the stop hook
-installed, a long final message that buries its conclusion is sent back once.
+installed, a long final message that buries its conclusion is sent back.
+
+Name the usual reader once, with `audience` under `[report]` in `engineer.toml`, and both checks use that reader's
+length and look for what they need: a lead's report says what is to be decided, or that nothing is. A refusal names the
+reader. One task for somebody else: `harness task edit --for quality`. One message: `For: quality` as its first line.
+Several readers get several files from `harness report --for lead,quality`; checked together, their numbers and open
+items have to agree.
 
 ## The journal
 

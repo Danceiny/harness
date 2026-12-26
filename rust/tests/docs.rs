@@ -194,6 +194,11 @@ fn problems_in(span: &str, command: &CommandLine) -> Vec<String> {
                 let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/playbooks").join(format!("{unknown}.md"));
                 return if page.is_file() { Vec::new() } else { vec![format!("no playbook '{unknown}' ships")] };
             }
+            // `harness judge <fork>` prints the question at a fork, beside its action `take`.
+            const FORKS: [&str; 6] = ["worth", "budget", "who", "option", "test", "turn"];
+            if depth == 1 && tokens[0] == "judge" && alternatives.iter().all(|part| FORKS.contains(part)) {
+                break;
+            }
             return vec![format!(
                 "unknown {} '{}'",
                 if depth == 0 { "command" } else { "action" },

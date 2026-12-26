@@ -1,0 +1,40 @@
+{
+  "as_of": "2026-12-25T00:00:00Z",
+  "cases": [
+    {
+      "id": "external:rsi-002-round-2",
+      "version": "rsi-002-round-2-2026-12-25",
+      "hypothesis": "At 3-5 runs per arm with the runner budget raised to 2.50 USD and the 600 s wall timeout kept, the degraded arm produces at least one timed_out and known-fix's cost difference leaves the A/A noise band.",
+      "evidence": [
+        "experiments/rsi-002/results/report.json: the frozen round-1 report (plan_sha256 c320a2b195077cce, 2026-12-21, 3 arms x 2 runs, 4.9724 USD, 7,275,116 tokens)",
+        "experiments/rsi-002/results/report.json: both degraded runs ended on the 1.50 USD budget (error_max_budget_usd) at 392.8 s and 563.4 s, so timed_out is 0 and no real timeout sample exists",
+        "experiments/rsi-002/results/report.json: known-fix cost_usd 0.7552 -> 0.2012 (delta -0.5540) is within-noise against the A/A band 0.1263-1.3841 USD (width 1.2578)",
+        "rust/src/rsi_compare.rs: the A/A noise band is range_of() over the A/A arm's runs (max - min) and `within-noise` compares |delta of the means| with that width",
+        "experiments/rsi-002/README.md: the next hypothesis as the experiment itself recorded it (3-5 runs per arm, budget 2.50 USD, timeout 600 s)",
+        "the owner stated the delivery date for this spend as today, 2026-12-25, relayed to this session by the session that started it; issue #14's rule then gives the latest start in `latest_start`, computed in experiments/rsi-015/case.py from the durations in protocol.json"
+      ],
+      "reconsider_if": "A re-run reports degraded.timed_out = 0, or known-fix's cost_usd is still within-noise.",
+      "authorization": "required",
+      "signal": "none",
+      "latest_start": "2026-12-25T22:10:26Z",
+      "costs": {
+        "cost_micro": {
+          "save": {
+            "unknown": "no observable upstream change is scheduled that would make this measurement cheaper: the Claude CLI still exposes no --seed or --temperature (experiments/rsi-002/results/report.json, randomness), which is what makes the A/A band wide"
+          },
+          "delay": {
+            "unknown": "no customer or roadmap delivery date for this re-run, so the cost of delay cannot be priced; with no delivery date issue #14's latest-start rule (delivery minus implementation, re-verification and rollback) has nothing to subtract from"
+          },
+          "review": 0.0,
+          "basis": "no scheduled review: there is nothing observable to wait for, so no review is planned; the unit is micro-USD of model spend, measured for round 1 in experiments/rsi-002/results/report.json"
+        }
+      },
+      "pilot": {
+        "question": "Can the parameters this hypothesis names (3-5 runs per arm, 2.50 USD budget, 600 s timeout) produce either of the two outcomes it claims, given the frozen round-1 per-run cost and wall time?",
+        "max_tokens": 0,
+        "max_cost_micro": 0,
+        "stop_if": "The recomputation shows the named parameters cannot produce an outcome: stop that clause and re-specify before any budget is reserved."
+      }
+    }
+  ]
+}

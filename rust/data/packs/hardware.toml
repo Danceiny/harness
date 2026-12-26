@@ -1,0 +1,84 @@
+# harness rule pack: hardware — Hardware: eFuse and flash (espefuse.py, esptool.py, idf.py), fastboot, nrfjprog, AWS IoT
+# Hardware benches and fleets: ESP32 eFuses and flash (espefuse.py, esptool.py, idf.py),
+# Android fastboot, Nordic nRF (nrfjprog), and AWS IoT device jobs.
+#
+# Add these rules to .harness/project.toml with `harness auth packs apply hardware` (run it
+# yourself, in your own terminal: adding rules tightens the contract, and nothing is enabled by
+# itself). Each rule uses the existing [[auth.rule]] format; `note` is for people reading this file
+# and is ignored by harness. Official documentation was checked on 2026-12-25 where a URL says so;
+# a version is named only where the page named one.
+#
+# Red lines: every rule below that burns an eFuse, erases flash, or locks or unlocks a bootloader
+# is `level = "red"` in the red `data-loss` scenario. It asks every time, needs a plan first, takes
+# no standing grant and no `always`, cannot be switched off, and is approved only by naming the
+# target. Reading a chip (`espefuse.py summary`, `fastboot devices`, `aws iot list-things`) and
+# flashing your own dev board are not here and stay allowed.
+
+[[auth.rule]]
+id = "hardware.espefuse.burn"
+scenario = "data-loss"
+level = "red"
+scope = "hardware-efuse"
+reason = "Burning an eFuse is permanent: it cannot be un-burned, and a wrong key or protection bit bricks the chip."
+command = '^(?:espefuse(?:\.py)?|esptool(?:\.py)?\s+espefuse)(?=\s|$).*\b(?:burn[_-]efuse|burn[_-]key|burn[_-]key[_-]digest|burn[_-]block[_-]data|burn[_-]bit|burn[_-]custom[_-]mac|write[_-]protect[_-]efuse|set[_-]flash[_-]voltage)\b'
+unless = '\s(?:--help|-h|summary)\b'
+note = "espefuse.py burn_efuse, burn_key, burn_key_digest, burn_block_data, burn_bit, write_protect_efuse, set_flash_voltage. Docs: https://docs.espressif.com/projects/esptool/en/latest/esp32/espefuse/burn-efuse-cmd.html and .../espefuse/index.html (fetched 2026-12-25; page version 'latest', esptool release number not shown: unverified). The docs spell the commands with hyphens (burn-efuse, burn-key); both spellings match."
+
+[[auth.rule]]
+id = "hardware.esptool.erase_flash"
+scenario = "data-loss"
+level = "red"
+scope = "hardware-flash"
+reason = "Erasing flash destroys the firmware, calibration data and NVS on the device; it cannot be undone."
+command = '^(?:esptool(?:\.py)?|idf\.py)(?=\s|$)(?=.*\s(?:erase[_-]flash|erase[_-]region|erase[_-]all)\b)|^esptool(?:\.py)?\b.*\s-e\b.*\s(?:write[_-]flash|--erase-all)\b|^esptool(?:\.py)?\b.*\s--erase-all\b'
+unless = '\s(?:--help|-h)\b'
+note = "esptool.py erase_flash / erase_region, idf.py erase-flash, esptool --erase-all. Docs: https://docs.espressif.com/projects/esptool/en/latest/esp32/esptool/basic-commands.html (fetched 2026-12-25; page version 'latest': unverified). The docs spell it erase-flash / erase-region; both spellings match."
+
+[[auth.rule]]
+id = "hardware.fastboot.lock"
+scenario = "data-loss"
+level = "red"
+scope = "hardware-bootloader"
+reason = "Locking the bootloader is irreversible on many devices and makes unsigned images unbootable; unlocking again wipes the device."
+command = '^fastboot{options}\s+(?:flashing\s+lock\b|oem\s+(?:lock|relock)\b)'
+unless = '\s(?:--help|-h)\b'
+note = "fastboot flashing lock. Docs: https://source.android.com/docs/core/architecture/bootloader/locking_unlocking (fetched 2026-12-25; 'To lock the bootloader and reset the device, run the fastboot flashing lock command'). fastboot version not shown: unverified."
+
+[[auth.rule]]
+id = "hardware.fastboot.unlock"
+scenario = "data-loss"
+level = "red"
+scope = "hardware-bootloader"
+reason = "Unlocking the bootloader wipes user data and turns off verified boot."
+command = '^fastboot{options}\s+(?:flashing\s+unlock\b|oem\s+unlock\b)'
+unless = '\s(?:--help|-h)\b'
+note = "fastboot flashing unlock. Docs: https://source.android.com/docs/core/architecture/bootloader/locking_unlocking (fetched 2026-12-25; 'run the fastboot flashing unlock command on the device'). fastboot version not shown: unverified."
+
+[[auth.rule]]
+id = "hardware.nrfjprog.erase"
+scenario = "data-loss"
+level = "red"
+scope = "hardware-nrf"
+reason = "Erasing the nRF device's flash removes its firmware and persistent data; it cannot be undone."
+command = '^(?:nrfjprog|nrfutil)(?=\s|$)(?=.*\s(?:--eraseall|--erase|-e|--recover)\b)'
+unless = '\s(?:--help|-h)\b'
+note = "nrfjprog --eraseall / --erase / -e / --recover. Docs: https://docs.nordicsemi.com/bundle/nrf5x-downloader/page/UG/nrf5x_downloader.html (not fetched: unverified)."
+
+[[auth.rule]]
+id = "hardware.awsiot.job"
+scenario = "shared-change"
+scope = "hardware-iot-job"
+reason = "An AWS IoT job or OTA update runs on devices in the field and changes what they run."
+command = '^aws{options}\s+iot\s+(?:create-job|cancel-job|delete-job|create-ota-update|create-stream|create-job-template)\b'
+unless = '\s(?:--help|-h|--dry-run)\b'
+note = "aws iot create-job. Docs: https://docs.aws.amazon.com/cli/latest/reference/iot/create-job.html (fetched 2026-12-25; AWS CLI 2.44.8 command reference)."
+
+[[auth.rule]]
+id = "hardware.awsiot.delete"
+scenario = "data-loss"
+level = "red"
+scope = "hardware-iot-registry"
+reason = "Deleting a thing, certificate or policy from the AWS IoT registry cuts devices off and cannot be undone."
+command = '^aws{options}\s+iot\s+(?:delete-thing|delete-thing-group|delete-certificate|delete-policy|delete-policy-version|delete-topic-rule|detach-thing-principal|update-certificate|reject-certificate-transfer)\b'
+unless = '\s(?:--help|-h|--dry-run)\b'
+note = "aws iot delete-thing and friends. Docs: https://docs.aws.amazon.com/cli/latest/reference/iot/create-job.html (page fetched 2026-12-25; delete pages not fetched: unverified)."

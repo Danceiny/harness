@@ -126,7 +126,7 @@ impl Default for Identity {
     }
 }
 
-/// Structured default grade for the engineer (ladder tops at P9 / `platform`).
+/// Structured default grade for the engineer (ladder tops at P10 / `company`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IdentityLevel {
@@ -488,6 +488,9 @@ impl Default for InboxConfig {
 #[serde(default)]
 pub struct ReportConfig {
     pub enforce_on_stop: bool,
+    /// Who reads this engineer's reports unless the task names somebody else; empty: nobody in particular.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub audience: String,
     /// Messages up to this width are not judged.
     pub lint_over_chars: i64,
     /// The conclusion, the first paragraph; a paragraph below it may run to three of these.
@@ -502,6 +505,7 @@ impl Default for ReportConfig {
     fn default() -> Self {
         Self {
             enforce_on_stop: true,
+            audience: String::new(),
             lint_over_chars: 800,
             lead_max_chars: 200,
             max_chars: 6000,
@@ -572,7 +576,7 @@ pub struct EngineerConfig {
     pub update: UpdateConfig,
     pub resources: Resources,
     pub lanes: Lanes,
-    /// Channel grades by domain × stack (P5–P9 profiles).
+    /// Channel grades by domain × stack (P5–P10 profiles).
     #[serde(default)]
     pub profiles: Vec<GradeProfile>,
 }
@@ -691,7 +695,7 @@ pub struct Gates {
     /// The one command that says this tree is good; empty closes tasks without a verification run.
     pub verify: String,
     pub timeout_minutes: i64,
-    /// Ownership layers (e.g. `system`, `cross_org`, `platform`, `P7`–`P9`, `2-2`–`3-2`) that
+    /// Ownership layers (e.g. `system`, `cross_org`, `platform`, `P7`–`P10`, `2-2`–`4-1`) that
     /// automatically require an evidence-backed `harness interrogate` report before stopping.
     pub interrogate_layers: Vec<String>,
     /// Require `--recommend` on `harness task block` so escalations carry options and a recommendation.
@@ -699,6 +703,29 @@ pub struct Gates {
     /// Parts of the gate that need not run again while the files they read stay the same.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub part: Vec<GatePart>,
+    /// Inputs beyond the tree that decide whether a remembered verification result still holds:
+    /// a toolchain command, a dependency file, an environment variable (#105). Empty keeps the
+    /// cache key exactly what it was before these existed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub input: Vec<CacheInput>,
+}
+
+/// One declared input of the verification cache key: `kind = "command" | "toolchain" | "file" | "env"`.
+/// `command` and `toolchain` run `value` in the repository root and hash its exit code and stdout;
+/// `file` hashes the content of the file at `value` (or an explicit "absent" token); `env` hashes
+/// the value of the environment variable `value` (never the value itself).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CacheInput {
+    pub kind: String,
+    pub value: String,
+}
+
+impl CacheInput {
+    pub fn is_usable(&self) -> bool {
+        matches!(self.kind.trim(), "command" | "toolchain" | "file" | "env")
+            && !self.value.trim().is_empty()
+    }
 }
 
 /// One part of the verification gate: a command, and every tracked or untracked file that can change
@@ -710,6 +737,9 @@ pub struct GatePart {
     pub run: String,
     /// Globs; `!` in front leaves files out again.
     pub reads: Vec<String>,
+    /// A live check: never cached, never remembered, never joined in flight — it always runs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub live: bool,
 }
 
 impl GatePart {
@@ -747,6 +777,7 @@ impl Default for Gates {
             interrogate_layers: Vec::new(),
             require_block_recommendation: false,
             part: Vec::new(),
+            input: Vec::new(),
         }
     }
 }
@@ -762,12 +793,26 @@ pub struct ProjectItem {
     /// Limits the item to changes that touch matching paths; empty is every task.
     #[serde(rename = "when")]
     pub when: Vec<String>,
+    /// Which test level it is, one of [`TEST_LEVELS`]; empty is none.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub level: String,
     /// What the run must be about, `hw` → `B` (#236). The check is not started on anything else.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub on: BTreeMap<String, String>,
     /// For each key of `on`, the command that prints what the run is about now.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub read: BTreeMap<String, String>,
+    /// What the run's environment must satisfy, beyond `on` (H8): constraints per fact key, as
+    /// [`crate::testbed::spec::Spec::parse`] reads them.
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    pub env: Map<String, Value>,
+    /// The provider that identifies the environment for the keys `read` does not cover, by the name
+    /// of its manifest.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub provider: String,
+    /// A live check: never cached, never remembered, never joined in flight — it always runs.
+    #[serde(default)]
+    pub live: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -779,8 +824,12 @@ impl Default for ProjectItem {
             text: String::new(),
             run: String::new(),
             when: Vec::new(),
+            level: String::new(),
             on: BTreeMap::new(),
             read: BTreeMap::new(),
+            env: Map::new(),
+            provider: String::new(),
+            live: false,
             rest: Map::new(),
         }
     }
@@ -812,6 +861,14 @@ pub struct Tool {
     /// The scenario when the operation cannot be undone; empty is "it can".
     pub scenario: String,
     pub scope: String,
+    /// `logs`, `monitoring`, `release` or `rollback`.
+    pub kind: String,
+    /// What it takes, in words: `<service> [--since 1h]`.
+    pub args: String,
+    /// The command that rehearses it and changes nothing.
+    pub dry_run: String,
+    /// The operation that undoes it.
+    pub rollback: String,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -823,6 +880,10 @@ impl Default for Tool {
             about: String::new(),
             scenario: String::new(),
             scope: String::new(),
+            kind: String::new(),
+            args: String::new(),
+            dry_run: String::new(),
+            rollback: String::new(),
             rest: Map::new(),
         }
     }
@@ -960,7 +1021,7 @@ impl Default for StacksConfig {
     }
 }
 
-/// Organization pack: ladder mapping through P9.
+/// Organization pack: ladder mapping through P10.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OrgConfig {
@@ -983,6 +1044,14 @@ pub struct RiskConfig {
     pub high: RiskLevel,
 }
 
+/// The test levels, from the closest to the code to the closest to the user.
+pub const TEST_LEVELS: [&str; 4] = ["unit", "integration", "api", "e2e"];
+
+/// How high a test level stands; None when it is no level.
+pub fn test_level(name: &str) -> Option<usize> {
+    TEST_LEVELS.iter().position(|level| *level == name)
+}
+
 /// One risk level: the paths that put a change there, and the commands it owes. A level without
 /// both is not declared.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -993,9 +1062,17 @@ pub struct RiskLevel {
     pub path: Vec<String>,
     #[serde(deserialize_with = "crate::rules::one_or_many::deserialize")]
     pub run: Vec<String>,
+    /// `high` only: the lowest test level a check of this change has to be at (M8).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub level: String,
 }
 
 impl RiskLevel {
+    /// Whether the project names this level at all.
+    pub fn declared(&self) -> bool {
+        !self.path.is_empty()
+    }
+
     pub fn covers(&self, path: &str) -> bool {
         covers(&self.path, path)
     }
@@ -1005,8 +1082,8 @@ impl RiskLevel {
         let neat = |values: &[String]| -> Vec<String> {
             values.iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect()
         };
-        let level = Self { path: neat(&self.path), run: neat(&self.run) };
-        if level.path.is_empty() || level.run.is_empty() { Self::default() } else { level }
+        let level = Self { path: neat(&self.path), run: neat(&self.run), level: self.level.trim().to_string() };
+        if level.path.is_empty() || level.run.is_empty() && level.level.is_empty() { Self::default() } else { level }
     }
 }
 
@@ -1136,6 +1213,9 @@ pub struct ProjectConfig {
     pub secrets: SecretsConfig,
     #[serde(default, skip_serializing_if = "AuditConfig::unset")]
     pub audit: AuditConfig,
+    /// `[[upkeep]]` as written: a wrong item is told by name there and spoils nothing else ([`crate::upkeep`]).
+    #[serde(skip_serializing_if = "Value::is_null")]
+    pub upkeep: Value,
 }
 
 /// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
@@ -1224,6 +1304,7 @@ impl Default for ProjectConfig {
             lanes: LanesConfig::default(),
             secrets: SecretsConfig::default(),
             audit: AuditConfig::default(),
+            upkeep: Value::Null,
         }
     }
 }
@@ -1643,8 +1724,13 @@ pub fn engineer_toml(identity: &Identity) -> String {
     .join("\n")
 }
 
+/// The check a new project file shows when nothing in the repository suggests one.
+pub const EXAMPLE_CHECK: &str = "# [[dod.item]]\n# id = \"api-tests\"\n# text = \"Backend API tests pass\"\n# run = \"make test-api\"\n# when = [\"api/**\", \"server/**\"]";
+
 /// A new project's file.
-pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &str) -> String {
+///
+/// `checks` are the drafted items, as comments; empty is the example everybody gets.
+pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &str, checks: &str) -> String {
     let quoted =
         |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
     [
@@ -1671,11 +1757,7 @@ pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &
         String::new(),
         "# Extra Definition-of-Done items for every task in this repository.".to_string(),
         "# `when` limits an item to changes that touch matching paths.".to_string(),
-        "# [[dod.item]]".to_string(),
-        "# id = \"api-tests\"".to_string(),
-        "# text = \"Backend API tests pass\"".to_string(),
-        "# run = \"make test-api\"".to_string(),
-        "# when = [\"api/**\", \"server/**\"]".to_string(),
+        if checks.is_empty() { EXAMPLE_CHECK.to_string() } else { checks.to_string() },
         String::new(),
         "# The project's operations, one discoverable entry each: `harness tools`,".to_string(),
         "# `harness x <name>`. Name the scenario when an operation cannot be undone.".to_string(),
@@ -1813,6 +1895,7 @@ mod tests {
             "harness",
             "make verify",
             "It is the gate.",
+            "",
         );
         let value: toml::Value = toml::from_str(&text).expect("project.toml template");
         assert_eq!(value["gates"]["verify"].as_str(), Some("make verify"));

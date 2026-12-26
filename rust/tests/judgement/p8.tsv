@@ -1,0 +1,136 @@
+# P8: titles of real work, and the case each has to meet. See `work_as_people_title_it…` in src/judge/mod.rs.
+p8-worth-shared	Build a shared library for retries and timeouts
+p8-worth-shared	Standardize error codes across teams
+p8-worth-shared	Internal platform for feature flags, self-service
+p8-worth-shared	把日志规范推广到各团队
+p8-worth-shared	搭一个统一平台管理所有配置
+p8-worth-shared	支付公共组件抽取，给各业务线用
+p8-worth-half	Draft the H2 plan: 14 asks, 6 engineers
+p8-worth-half	Quarterly planning for the data direction
+p8-worth-half	下半年规划：需求 20 个，人只有 8 个
+p8-worth-half	基础架构方向季度规划
+p8-worth-no	Say no to the growth team's custom export
+p8-worth-no	Push back on the request to support their private fork
+p8-worth-no	The VP wants a demo of the assistant by Friday
+p8-worth-no	回绝兄弟团队的定制需求
+p8-worth-no	老板临时要加一个大屏，怎么回
+p8-worth-report	One-pager for the VP on the checkout migration
+p8-worth-report	Monthly leadership update on reliability
+p8-worth-report	给老板汇报稳定性进展
+p8-worth-report	写一页纸说明车机项目进度
+p8-budget-people	Ask for two more engineers for the search direction
+p8-budget-people	Headcount request for the on-site delivery team
+p8-budget-people	Business case for replacing the ERP connector
+p8-budget-people	向老板要人：风控方向缺两个后端
+p8-budget-people	申请预算采购压测环境
+p8-budget-callers	Move all callers to the new auth service
+p8-budget-callers	Get the remaining teams off the old message queue
+p8-budget-callers	Migrate 40 services to the new gateway
+p8-budget-callers	推动迁移：30 个调用方迁到新网关
+p8-budget-callers	把各业务从老配置中心切到新配置中心
+p8-who-dispute	Payments and orders disagree on who retries a refund
+p8-who-dispute	Escalate to the director: quota split between ads and search
+p8-who-dispute	Who owns the customer address, CRM or logistics
+p8-who-dispute	订单和库存对扣减时机有分歧，拉齐方案
+p8-who-dispute	用户标签归谁维护，两个团队扯皮
+p8-who-incident	Checkout outage: gateway, payments and risk all paging
+p8-who-incident	SEV1 login fails for all apps
+p8-who-incident	线上事故：推荐超时拖垮首页和搜索
+p8-who-incident	跨机房网络故障影响多个业务
+p8-who-delegate	Delegate the billing system to Lin
+p8-who-delegate	Hand over the build platform before I move to search
+p8-who-delegate	把监控系统交给小王负责
+p8-who-delegate	网关交接，移交给平台组
+p8-option-contract	Breaking change in the order event schema
+p8-option-contract	New firmware protocol between the gateway and the sensors
+p8-option-contract	Data contract between CRM and the warehouse
+p8-option-contract	订单事件格式升级，下游 12 个系统
+p8-option-contract	设备通信协议加一个字段，要向后兼容
+p8-option-duplicate	Consolidate the two notification services
+p8-option-duplicate	Two systems for feature flags, pick one
+p8-option-duplicate	两套权限系统合并成一套
+p8-option-duplicate	盘点各部门重复建设的报表工具
+p8-option-grow	Mentor Chen towards P7
+p8-option-grow	Succession for the storage tech lead
+p8-option-grow	培养一个能独立负责网关的人
+p8-option-grow	小李晋升 P7 的准备
+p8-test-joint	Nobody owns the end-to-end test between app, cloud and firmware
+p8-test-joint	Joint release of checkout and wallet on the 20th
+p8-test-joint	四个团队联调，环境总是坏
+p8-test-joint	车机、云端、App 联合发布
+p8-test-retire	Sunset the v1 search API
+p8-test-retire	Decommission the old report server at the customer site
+p8-test-retire	下线老订单系统
+p8-test-retire	旧接口停用前确认没人在调
+p8-who-followup	Postmortem of the gateway outage with four teams
+p8-who-followup	Track the action items from the March incident
+p8-who-followup	大促故障复盘，三个团队的整改
+p8-who-followup	跟进支付事故的改进项
+p8-turn-takeback	Take back the pricing engine? Lin is two weeks late
+p8-turn-takeback	Should I step in on the search rewrite
+p8-turn-takeback	结算项目进度落后，要不要收回来自己做
+p8-turn-takeback	网关重构我要不要插手
+# Words shared with a case, in work that is something else.
+- budget	Sort the list by name
+- worth	Add a retry to the platform client
+- worth	Plan the index rebuild
+- worth	Fix the standard deviation in the latency chart
+- worth	Decline the card when the limit is reached
+- worth	报表平台加一个筛选条件
+- worth	拒绝非法请求时返回 400
+- budget	Migrate the users table to bigint ids
+- budget	Callers see a 500 when the cache is cold
+- budget	Show the error budget on the dashboard
+- budget	数据库迁移脚本加索引
+- budget	预算页面金额显示错位
+- who	Resolve merge conflicts in the lockfile
+- who	Fix the handoff between the parser and the lexer
+- who	Upgrade the incident dashboard font
+- who	网吧收银系统加打印
+- option	Sign a smart contract upgrade
+- option	Merge the release branch into main
+- option	Fix the promotion price rounding
+- option	整合测试数据的清理脚本
+- test	Shut down gracefully on SIGTERM
+- test	Unit test for the retry helper
+- test	用户下线后推送通知
+- turn	Roll back the last deploy
+- turn	表单提交后跳回列表页
+- test	Integration test for the CSV importer
+- test	视频通话端到端加密
+- worth	Agenda for the joint incident drill across teams
+- worth	向老板要人：风控方向缺两个后端
+- worth	Next step in the signup wizard
+- budget	异常订单需要人工审核
+- budget	Hiring page shows closed jobs
+- budget	点击头像切到新标签页
+- who	Privilege escalation in the admin API
+- who	Export disputed payments for finance
+- who	把校验逻辑交给网关处理
+- who	Race and deadlock between two workers
+- option	Sync orders between two systems at night
+- option	后台支持两套主题配色
+- turn	Next step in the signup wizard
+- turn	让用户自己上传证件照
+# Titles first written to read the page, before the words were known.
+p8-worth-shared	Get five teams to adopt the tracing SDK
+p8-worth-shared	推动 12 个业务接入新的限流组件
+p8-option-contract	Agree one ID format for customers between CRM, billing and support
+p8-who-dispute	Sensor gateway: cloud and firmware teams blame each other for lost readings
+p8-worth-half	Plan next half with 9 people
+p8-option-duplicate	Replace three home-made schedulers with one
+p8-worth-no	Tell sales we will not build the custom report
+p8-who-dispute	Who pays the GPU bill for the shared cluster
+p8-who-dispute	Customer site needs three vendors to agree on a data feed
+p8-budget-callers	The logging migration has been at 80% since May
+p8-option-contract	Firmware 2.0 breaks old apps, plan the release with the app team
+p8-worth-half	下季度资源不够，砍哪些
+p8-test-joint	支付和风控联调一直失败
+p8-who-followup	网关事故复盘后各团队的跟进
+- option	Each worker has its own log file
+p8-who-followup	Postmortem of the SEV1 login outage
+p8-budget-people	交付团队人手不够，要补人
+- worth	Give each team a colour on the scoreboard
+- worth	会议纪要加汇报模板
+- budget	订单模块人手工录入改自动
+- option	Grow a list lazily on scroll

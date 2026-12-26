@@ -140,8 +140,8 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
-    /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org` or
-    /// `platform` (P5–P9), as `docs/org-layers.md` names them. Empty means not stated (the readers
+    /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
+    /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
     /// in `brief` and `archive` treat an empty layer as `task`). Kept out of the record when empty so
     /// older records stay byte for byte as they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -151,7 +151,7 @@ pub struct Task {
     /// session). Kept out of the record when empty so existing records stay unchanged.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
-    /// A root cause the engineer found above `layer` (P5–P9), with why and, when handed on, the
+    /// A root cause the engineer found above `layer` (P5–P10), with why and, when handed on, the
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub escalation: Option<Escalation>,
@@ -191,6 +191,12 @@ pub struct Task {
     /// How deep this task is verified when somebody moved it off the project's levels.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<crate::risk::Depth>,
+    /// Who reads what is said about this task, when that is not the engineer's usual reader ([`crate::readers`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reader: String,
+    /// What was left for later, when this task is what pays it back ([`crate::debt`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debt: Option<crate::debt::Debt>,
     /// Keys a newer harness wrote that this one does not model.
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -221,8 +227,8 @@ pub struct Escalation {
     pub by: String,
 }
 
-/// The ownership layers a task can name, lowest first — the P5–P9 ladder of `docs/org-layers.md`.
-pub const LAYERS: [&str; 5] = ["task", "module", "system", "cross_org", "platform"];
+/// The ownership layers a task can name, lowest first — the P5–P10 ladder of `docs/org-layers.md`.
+pub const LAYERS: [&str; 6] = ["task", "module", "system", "cross_org", "platform", "company"];
 
 /// The code a layer is shown by: `task` → `P5`, `platform` → `P9`; empty for an unknown layer.
 pub fn layer_code(layer: &str) -> &'static str {
@@ -232,6 +238,7 @@ pub fn layer_code(layer: &str) -> &'static str {
         "system" => "P7",
         "cross_org" => "P8",
         "platform" => "P9",
+        "company" => "P10",
         _ => "",
     }
 }
@@ -248,6 +255,7 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
         "p7" | "2_2" => Some("system"),
         "p8" | "3_1" => Some("cross_org"),
         "p9" | "3_2" => Some("platform"),
+        "p10" | "4_1" => Some("company"),
         _ => None,
     };
     if let Some(name) = by_code {
@@ -262,13 +270,13 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
         return Ok(layer);
     }
     bail!(
-        "unknown layer `{}`: use one of {} (P5–P9 / 1-2–3-2)",
+        "unknown layer `{}`: use one of {} (P5–P10 / 1-2–4-1)",
         layer,
         LAYERS.join(", ")
     );
 }
 
-/// Where a layer sits on the ladder: 0 for `task` (P5) … 4 for `platform` (P9); None for an
+/// Where a layer sits on the ladder: 0 for `task` (P5) … 5 for `company` (P10); None for an
 /// unknown name. An empty layer is `task`.
 pub fn layer_rank(layer: &str) -> Option<usize> {
     if layer.is_empty() {
@@ -291,7 +299,7 @@ pub fn layer_above(higher: &str, lower: &str) -> bool {
 pub fn escalate(task: &mut Task, layer: &str, why: &str, ask: &str) -> Result<Escalation> {
     let layer = normalize_layer(layer)?;
     if layer.is_empty() {
-        bail!("say which layer owns the root cause: `harness task escalate --layer <name|P5–P9> --why \"<the root cause>\"`");
+        bail!("say which layer owns the root cause: `harness task escalate --layer <name|P5–P10> --why \"<the root cause>\"`");
     }
     let why = util::one_line(why, 300);
     if why.chars().count() < 8 {
@@ -390,6 +398,8 @@ impl Default for Task {
             harm: String::new(),
             risk_waiver: None,
             depth: None,
+            debt: None,
+            reader: String::new(),
             rest: Map::new(),
             loaded: None,
         }
@@ -477,9 +487,53 @@ pub struct Item {
     /// else, or about nothing named, does not attest it. Omitted when empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub on: BTreeMap<String, String>,
+    /// Who signs this item off — a person or a role (#234). An item that names one is theirs to
+    /// close: an agent session cannot attest it, waive it or take it off the list. Omitted when
+    /// empty, so an item that names nobody and every older record stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signer: String,
+    /// What was recorded when the signer closed it. Omitted until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed: Option<Sign>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
+
+/// One sign-off of an item that names a signer: who was taken for them, how they spoke, when, and
+/// the commit they saw. `by` is read from the channel alone and is [`UNVERIFIED`] when the channel
+/// names nobody: harness records what it can confirm, and does not guess at the rest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sign {
+    /// The signer the item names, as it names them.
+    pub signer: String,
+    /// The identity the channel vouches for, or [`UNVERIFIED`].
+    pub by: String,
+    /// How they spoke: `tty`, or `channel:<name>` for a bridge listed under `[auth] channels`.
+    pub channel: String,
+    pub at: String,
+    /// The commit the work stood on when they signed; empty outside a repository.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub head: String,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for Sign {
+    fn default() -> Self {
+        Self {
+            signer: String::new(),
+            by: String::new(),
+            channel: String::new(),
+            at: String::new(),
+            head: String::new(),
+            rest: Map::new(),
+        }
+    }
+}
+
+/// What a sign-off records as the signer when the channel vouches for no name of its own.
+pub use crate::auth::UNVERIFIED;
 
 impl Default for Item {
     fn default() -> Self {
@@ -498,6 +552,8 @@ impl Default for Item {
             waive_compensate: String::new(),
             waive_because: String::new(),
             on: BTreeMap::new(),
+            signer: String::new(),
+            signed: None,
             rest: Map::new(),
         }
     }
@@ -714,13 +770,14 @@ fn home_relative(path: &Path) -> String {
     }
 }
 
-/// The engineer-side DoD state of one checkout: the verdict cache, the last verdicts and the
-/// detected gate, under `<engineer home>/projects/<project id>/checkouts/<checkout>/`.
+/// The engineer-side DoD state of one checkout: the verdict cache, the in-flight claims, the
+/// learned costs, the last verdicts and the detected gate, under
+/// `<engineer home>/projects/<project id>/checkouts/<checkout>/`.
 ///
 /// Sibling worktrees of one repository are distinct checkouts ([`paths::checkout`]), so they never
 /// read or write each other's cache. The old project-wide files beside `checkouts/` are read only
 /// as a one-time seed ([`owns_legacy_state`]).
-fn workspace_state_dir(root: &Path) -> PathBuf {
+pub fn workspace_state_dir(root: &Path) -> PathBuf {
     legacy_workspace_state_dir(root)
         .join("checkouts")
         .join(paths::checkout(root))
@@ -1942,19 +1999,22 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
 }
 
 /// A task that owns something left for later: it closes when the marker that names it is gone from the code.
-pub fn debt(from: &Task, what: &str, cost: &str, when: &str) -> Result<Task> {
+pub fn debt(from: &Task, what: &str, when: &str, terms: crate::debt::Debt) -> Result<Task> {
     let what = util::one_line(what, 140);
-    let cost = util::one_line(cost, 240);
+    let cost = util::one_line(&terms.cost, 240);
     if what.is_empty() || cost.is_empty() {
         bail!("say what is left and what it costs meanwhile: `harness task debt \"retry is a fixed sleep\" --cost \"slow under load\" --in 30d`");
     }
     let title = format!("{}{}", crate::fundamentals::DEBT, what);
     let mut task = create(
-        Path::new(&from.root), Some(Path::new(&from.root)), &title, &cost, when, Some(false), true,
+        Path::new(&from.root), Some(Path::new(&from.root)), &title, &cost, when, None, true,
         &[&what], &[], &[], Some(false),
     )?;
-    let check = format!("! git grep -qF {}", task.id);
-    add_item(&mut task, "Its marker is gone from the code", &check, &[])?;
+    if task.deadline.is_none() {
+        task.deadline = Some(util::iso(util::now() + TimeDelta::days(30)));
+    }
+    let first_due = task.deadline.clone().unwrap_or_default();
+    task.debt = Some(crate::debt::Debt { cost, first_due, ..terms });
     save(&mut task)?;
     relate(&mut task, &from.id)?;
     Ok(task)
@@ -2156,6 +2216,8 @@ fn spawn_lineage(
         harm: String::new(),
         risk_waiver: None,
         depth: None,
+        debt: None,
+        reader: String::new(),
         rest: Map::new(),
         loaded: None,
     };
@@ -2257,6 +2319,7 @@ fn spawn_lineage(
                 "kind",
                 Value::String(child.lineage_kind.clone().unwrap_or_default()),
             ),
+            ("deadline", child.deadline.clone().map_or(Value::Null, Value::String)),
         ],
     );
     Ok(child)
@@ -2507,6 +2570,8 @@ pub fn create(
         harm: String::new(),
         risk_waiver: None,
         depth: None,
+        debt: None,
+        reader: String::new(),
         rest: Map::new(),
         loaded: None,
     };
@@ -2605,6 +2670,8 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         waive_compensate: String::new(),
         waive_because: String::new(),
         on: BTreeMap::new(),
+        signer: String::new(),
+        signed: None,
         rest: Map::new(),
     };
     task.dod.push(item.clone());
@@ -2612,12 +2679,21 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
 }
 
 pub fn dod_add(task: &mut Task, text: &str, command: &str, when: &[String]) -> Result<Item> {
-    dod_add_on(task, text, command, when, &[])
+    dod_add_on(task, text, command, when, &[], "")
 }
 
 /// [`dod_add`] for an item that names what its run must be about: `--on hw=B` (#236). Such an item is
-/// attested with a run that recorded those values, so it takes no check command.
-pub fn dod_add_on(task: &mut Task, text: &str, command: &str, when: &[String], on: &[String]) -> Result<Item> {
+/// attested with a run that recorded those values, so it takes no check command. `signer` names the
+/// person or role whose sign-off closes it (#234): nobody else's word does, so such an item takes
+/// neither a check command nor `--on`, which would close it without them.
+pub fn dod_add_on(
+    task: &mut Task,
+    text: &str,
+    command: &str,
+    when: &[String],
+    on: &[String],
+    signer: &str,
+) -> Result<Item> {
     let mut wanted = BTreeMap::new();
     for pair in on {
         let (key, value) = evidence::split_pair(pair)?;
@@ -2630,15 +2706,110 @@ pub fn dod_add_on(task: &mut Task, text: &str, command: &str, when: &[String], o
             "an item that names what it runs on is attested with a run that recorded it: drop --check, run              `harness prove --on-read KEY=COMMAND -- <check>` and attest with the id it prints"
         );
     }
+    let signer = util::one_line(signer, 120);
+    if !signer.is_empty() && !command.trim().is_empty() {
+        bail!(
+            "an item {signer} signs off is closed by their word, not by a command: drop --check, or drop --signer"
+        );
+    }
+    if !signer.is_empty() && !wanted.is_empty() {
+        bail!("an item {signer} signs off is closed by their word, not by a run: drop --on, or drop --signer");
+    }
     let mut item = add_item(task, text, command, when)?;
-    if !wanted.is_empty() {
+    if !wanted.is_empty() || !signer.is_empty() {
         let at = item_index(task, &item.id)?;
         task.dod[at].on = wanted;
+        task.dod[at].signer = signer;
         item = task.dod[at].clone();
     }
-    note(task, &format!("dod.add {}: {}", item.id, item.text));
+    note(
+        task,
+        &format!(
+            "dod.add {}: {}{}",
+            item.id,
+            item.text,
+            if item.signer.is_empty() {
+                String::new()
+            } else {
+                format!(" [signed off by {}]", item.signer)
+            }
+        ),
+    );
     save(task)?;
     Ok(item)
+}
+
+/// How the human is speaking, or empty when this process cannot be them: an agent's session is
+/// never the human, whatever terminal it holds, and neither is a shell an agent started.
+///
+/// The same test [`crate::bundle::human_allowing`] and `harness auth approve` make. It is not a
+/// sandbox: see "What it does not catch" in `docs/authorization.md` for where it ends.
+fn human_speaking() -> String {
+    if crate::commands::is_agent() {
+        return String::new();
+    }
+    auth::human_channel()
+}
+
+/// The refusal an item that names a signer owes a caller before anything else is asked of them
+/// (#234): `harness dod attest` weighs the evidence first, and "name a run that passed" is the
+/// wrong answer to "this is Li's to sign". [`attest_review`] makes the same check itself, so this
+/// one only moves it earlier; it is not what holds the line.
+pub fn only_the_signer(task: &Task, item_id: &str) -> Result<()> {
+    if let Some(item) = task.dod.iter().find(|item| item.id.eq_ignore_ascii_case(item_id)) {
+        signer_speaking(item, &task.id, "attest it")?;
+    }
+    Ok(())
+}
+
+/// Why a sign-off no longer holds: the work moved on from the commit the signer looked at (#234).
+/// None while it still stands, for an item nobody signed, and outside a repository, where there is
+/// no commit to compare.
+fn moved_since_sign_off(item: &Item, root: &Path) -> Option<String> {
+    let sign = item.signed.as_ref()?;
+    if sign.head.is_empty() {
+        return None;
+    }
+    let now: String = util::git_head(root).chars().take(12).collect();
+    if now == sign.head {
+        return None;
+    }
+    if now.is_empty() {
+        // Not the same as "it has not moved": there is nothing here to compare the commit they saw
+        // with, so nothing says they saw this tree. A guard that allows what it could not read is
+        // no guard — the same shape as `lineage::Stop::Unread`, which `auth::agent_origin` refuses
+        // rather than reads as the human.
+        return Some(format!(
+            "{} signed it off on {}, and the commit here cannot be read, so nothing says that is this tree: \
+             repair the checkout, then ask them to attest {} again",
+            sign.signer, sign.head, item.id
+        ));
+    }
+    Some(format!(
+        "{} signed it off on {}, and the work is now on {}: the sign-off is for what they saw, so ask them \
+         to look again and attest {} themselves",
+        sign.signer, sign.head, now, item.id
+    ))
+}
+
+/// An item that names a signer is theirs to close (#234). `doing` is what is being attempted, for
+/// the refusal. Returns how the human is speaking; empty when the item names nobody, so an item
+/// without a signer behaves exactly as it did.
+fn signer_speaking(item: &Item, task_id: &str, doing: &str) -> Result<String> {
+    if item.signer.is_empty() {
+        return Ok(String::new());
+    }
+    let channel = human_speaking();
+    if channel.is_empty() {
+        return Err(HarnessError::refused(format!(
+            "{} is {}'s to sign off: an agent session cannot {doing} in their place. Ask {} to run \
+             `harness dod attest {} --task {task_id} --evidence \"<what they looked at>\"` in a terminal of \
+             their own, or to send it from a chat bridge they listed under [auth] channels. Until then the \
+             item stays open; if it no longer applies, they waive it themselves.",
+            item.id, item.signer, item.signer, item.id
+        )));
+    }
+    Ok(channel)
 }
 
 fn item_index(task: &Task, item_id: &str) -> Result<usize> {
@@ -2709,6 +2880,7 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
     {
         bail!("withdraw the output from the delivery location before removing its review");
     }
+    signer_speaking(&task.dod[at], &task.id, "take it off the list")?;
     let item = task.dod.remove(at);
     let gone = Gone {
         id: item.id.clone(),
@@ -2784,6 +2956,7 @@ pub fn dod_waive_with(
     }
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
+    signer_speaking(&task.dod[at], &task.id, "waive it")?;
     let item = &mut task.dod[at];
     if item.review.as_ref().is_some_and(|r| !r.producer.is_empty()) {
         bail!("an output review needs a separate reviewer; withdraw the file if it is no longer being delivered");
@@ -2899,6 +3072,20 @@ pub fn waiver_state_text(item: &Item, moment: Moment) -> String {
 /// The title of the follow-up an expired waiver leaves: `Re-check waiver <item> on <task>`.
 pub fn waiver_followup_title(task_id: &str, item_id: &str) -> String {
     format!("Re-check waiver {} on {}", item_id, task_id)
+}
+
+/// The same for tasks that closed with a waiver which has run out since: nobody checks them any more. Once per
+/// waiver: a follow-up that is closed settles it. Returns what was created.
+pub fn recheck_closed_waivers() -> Result<Vec<String>> {
+    let moment = util::now();
+    let mut created = Vec::new();
+    for mut task in all_tasks()? {
+        let left = |item: &Item| waiver_expired(item, moment) && !item.rest.contains_key("waive_followup");
+        if task.state == "done" && task.dod.iter().any(left) {
+            created.extend(record_expired_waivers(&mut task)?);
+        }
+    }
+    Ok(created)
 }
 
 /// Record the follow-up of every expired waiver of `task`, once: a queued task (never the focused
@@ -3131,6 +3318,7 @@ pub fn attest_review(
             );
         }
     }
+    let signing = signer_speaking(&task.dod[at], &task.id, "attest it")?;
     let root = PathBuf::from(&task.root);
     let item = &mut task.dod[at];
     if let Some(review) = &mut item.review {
@@ -3151,8 +3339,30 @@ pub fn attest_review(
     item.evidence = evidence_text.trim().to_string();
     item.at = util::iso(util::now());
     item.head = Some(util::git_head(&root).chars().take(12).collect());
+    if !signing.is_empty() {
+        // What the signer saw, so a later change can be told from what they looked at: the commit
+        // the work stood on, and for a reviewed file the digest the review was bound to.
+        item.signed = Some(Sign {
+            signer: item.signer.clone(),
+            by: auth::vouched_for(&signing),
+            channel: signing,
+            at: item.at.clone(),
+            head: item.head.clone().unwrap_or_default(),
+            rest: Map::new(),
+        });
+    }
     let item = item.clone();
-    note(task, &format!("dod.attest {}", item.id));
+    note(
+        task,
+        &format!(
+            "dod.attest {}{}",
+            item.id,
+            match &item.signed {
+                Some(sign) => format!(" [signed off by {} as {} on {}]", sign.signer, sign.by, sign.channel),
+                None => String::new(),
+            }
+        ),
+    );
     save(task)?;
     Ok(item)
 }
@@ -3729,6 +3939,44 @@ struct RepoState {
     appeared: bool,
 }
 
+/// What joining a check in flight came to: a pass to reuse, or this process claimed the key and
+/// is the producer that runs the command.
+enum JoinedCheck {
+    /// A pass to reuse; the flag says this process waited on a live producer (joined in flight)
+    /// rather than finding the receipt already there.
+    Reused(ItemResult, bool),
+    Producer(Option<(String, crate::verif_cache::ClaimGuard)>),
+}
+
+/// Seconds a check may run for the in-flight claim: `Some(minutes)` → minutes × 60; `0` means no
+/// limit and `None` the default thirty minutes, matching the project's default timeout.
+fn timeout_seconds(timeout_minutes: Option<f64>) -> f64 {
+    match timeout_minutes {
+        Some(minutes) if minutes != 0.0 => minutes * 60.0,
+        Some(_) => 0.0,
+        None => 30.0 * 60.0,
+    }
+}
+
+/// Declared inputs and dirty submodules of one repository, as [`crate::verif_cache::inputs`]
+/// folds them. Empty when the project declares none and has no submodules.
+fn inputs_of(repo: &Path) -> crate::verif_cache::Inputs {
+    let project = Project::new(repo);
+    crate::verif_cache::inputs(repo, project.config().ok())
+}
+
+/// The inputs digest for a reader: empty when there are none, or `unknown` when one has no answer
+/// right now (a reader never runs an input command: it only hashes what is known).
+fn inputs_text(repo: &Path) -> String {
+    let project = Project::new(repo);
+    let inputs = crate::verif_cache::inputs(repo, project.config().ok());
+    if inputs.unknown {
+        "unknown".to_string()
+    } else {
+        inputs.digest
+    }
+}
+
 /// One pass over every item, sharing the tree identity and the change set of the workspace.
 struct Evaluation<'a> {
     task: &'a Task,
@@ -3736,6 +3984,12 @@ struct Evaluation<'a> {
     repos: Vec<RepoState>,
     /// The tree identity the verdict cache is keyed by: every repository's content id.
     content: String,
+    /// Declared toolchain, file, environment inputs and dirty submodules (#105). Empty keeps every
+    /// cache key byte-identical to what it was before these existed; `unknown` (a failing input
+    /// command) turns caching off for the pass: a miss every time, never a false hit.
+    inputs: crate::verif_cache::Inputs,
+    /// Where this checkout's evidence state lives (cache, in-flight claims, learned costs).
+    state_dir: PathBuf,
     /// What a check reads and git does not see, in a LayerFS Workspace: [`crate::layerfs::unseen`].
     unseen: Option<Option<String>>,
     cache: Map<String, Value>,
@@ -3784,6 +4038,7 @@ impl<'a> Evaluation<'a> {
         }
         let mut repos = Vec::new();
         let mut content = String::new();
+        let mut inputs = crate::verif_cache::Inputs::default();
         for record in &records {
             let path = root.join(&record.path);
             let exclude = Project::new(&path)
@@ -3793,6 +4048,7 @@ impl<'a> Evaluation<'a> {
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
             let moved = util::git_head(&path) != record.head || content_id != record.tree;
+            let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
                 path,
@@ -3809,6 +4065,32 @@ impl<'a> Evaluation<'a> {
                 content.push('\u{0}');
                 content.push_str(&content_id);
             }
+            if !repo_inputs.is_empty() {
+                if records.len() == 1 && record.path.is_empty() {
+                    inputs = repo_inputs;
+                } else {
+                    let piece = if repo_inputs.unknown {
+                        format!("{}\u{0}unknown", record.path)
+                    } else {
+                        format!("{}\u{0}{}", record.path, repo_inputs.digest)
+                    };
+                    if inputs.digest.is_empty() && !inputs.unknown {
+                        inputs = crate::verif_cache::Inputs {
+                            digest: util::digest(&piece, 24),
+                            unknown: repo_inputs.unknown,
+                        };
+                    } else {
+                        let digest = util::digest(
+                            &format!("{}\u{0}{piece}", inputs.digest),
+                            24,
+                        );
+                        inputs = crate::verif_cache::Inputs {
+                            digest,
+                            unknown: inputs.unknown || repo_inputs.unknown,
+                        };
+                    }
+                }
+            }
         }
         let cache = read_state_json(root, "dod-cache.json")?
             .and_then(|value| value.as_object().cloned())
@@ -3818,6 +4100,8 @@ impl<'a> Evaluation<'a> {
             run,
             repos,
             content,
+            inputs,
+            state_dir: workspace_state_dir(root),
             unseen: unseen(root),
             cache,
             new_receipts: Map::new(),
@@ -3828,6 +4112,18 @@ impl<'a> Evaluation<'a> {
             altered: BTreeMap::new(),
             dropped: BTreeMap::new(),
         })
+    }
+
+    /// The tree identity a reader compares: the content id, and declared inputs and submodule
+    /// dirt when there are any (empty inputs leave it exactly the content id).
+    fn full_content(&self) -> String {
+        if self.inputs.is_empty() {
+            self.content.clone()
+        } else if self.inputs.unknown {
+            format!("{}\u{0}unknown", self.content)
+        } else {
+            format!("{}\u{0}{}", self.content, self.inputs.digest)
+        }
     }
 
     fn compute_changed(&self) -> Option<Vec<String>> {
@@ -3892,19 +4188,32 @@ impl<'a> Evaluation<'a> {
                 }
             }
         }
+        if self.inputs.unknown {
+            return None;
+        }
         Some(
             parts
                 .iter()
                 .zip(read)
                 .map(|(part, read)| {
-                    util::digest(&format!("part\0{gate}\0{}\0{read}", part.run.trim()), 24)
+                    // Declared inputs and submodule dirt move every part's key: a toolchain bump
+                    // reruns every part. With none, the key is byte-identical to what it was.
+                    let inputs = if self.inputs.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\0{}", self.inputs.digest)
+                    };
+                    util::digest(
+                        &format!("part\0{gate}\0{}\0{read}{inputs}", part.run.trim()),
+                        24,
+                    )
                 })
                 .collect(),
         )
     }
 
-    /// Forget a remembered pass whose record is no longer what was written when it ran: the check runs
-    /// again, or stands as not run.
+    /// Forget a remembered pass whose record is no longer what was written when it ran (or that
+    /// arrived without its raw output): the check runs again, or stands as not run.
     fn distrust(&mut self, project: &Project, key: &str) {
         let Some(id) = self.receipt(key).and_then(|hit| hit.get("evidence")?.as_str()) else {
             return;
@@ -3912,13 +4221,22 @@ impl<'a> Evaluation<'a> {
         let id = id.to_string();
         let why = self.altered.entry(id.clone()).or_insert_with(|| {
             // A run retention removed, or one recorded under another project, is not a changed one.
-            evidence::load(project, &id).ok().and_then(|meta| crate::seal::altered(&meta))
+            evidence::load(project, &id).ok().and_then(|meta| {
+                if let Some(why) = crate::seal::altered(&meta) {
+                    return Some(format!(
+                        "the record of {id} is not what was written when it ran ({why})"
+                    ));
+                }
+                if crate::seal::omitted(&meta) {
+                    return Some(format!(
+                        "the record of {id} arrived without its raw output (omitted, not verified)"
+                    ));
+                }
+                None
+            })
         });
         if let Some(why) = why {
-            self.dropped.insert(
-                key.to_string(),
-                format!("the record of {id} is not what was written when it ran ({why})"),
-            );
+            self.dropped.insert(key.to_string(), why.clone());
             if let Some(sealed) = self.sealed(key) {
                 self.cache.remove(&sealed);
             }
@@ -3978,7 +4296,7 @@ impl<'a> Evaluation<'a> {
         let mut last = String::new();
         let mut failed: Option<ItemResult> = None;
         for command in &risk.run {
-            let outcome = self.command(project, item_id, text, "generic", command, Some(minutes))?;
+            let outcome = self.command(project, item_id, text, "generic", command, Some(minutes), false, false)?;
             if outcome.status == "pass" {
                 last = outcome.evidence;
             } else if failed.is_none() {
@@ -3991,7 +4309,10 @@ impl<'a> Evaluation<'a> {
             }
         }
         Ok(failed.unwrap_or_else(|| {
-            let detail = format!("{level} ({}): `{}` passed", risk.why, risk.run.join("`, `"));
+            let detail = match risk.run.as_slice() {
+                [] => format!("{level} ({})", risk.why),
+                run => format!("{level} ({}): `{}` passed", risk.why, run.join("`, `")),
+            };
             result(item_id, text, "generic", "pass", &detail, &last)
         }))
     }
@@ -4008,29 +4329,47 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
-        self.distrust(project, &whole);
-        let known = self.receipt(&whole).is_some();
-        if !self.run || (known && !self.whole) {
-            return self.command(project, item_id, text, source, command, timeout_minutes);
-        }
         let parts = contract::gate_parts(project, command);
+        // A live part always runs and is never remembered, so a gate with one has no whole receipt.
+        let any_live = parts.iter().any(|part| part.live);
+        self.distrust(project, &whole);
+        let known = !any_live && self.receipt(&whole).is_some();
+        if !self.run || (known && !self.whole) {
+            return self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole);
+        }
         let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
         for key in &keys {
             self.distrust(project, key);
         }
         let stale: Vec<usize> = (0..keys.len())
-            .filter(|&index| self.whole || self.receipt(&keys[index]).is_none())
+            .filter(|&index| {
+                self.whole || parts[index].live || self.receipt(&keys[index]).is_none()
+            })
             .collect();
         if stale.len() == keys.len() {
-            if self.whole {
+            if any_live {
+                self.disprove(whole.clone());
+            } else if self.whole {
                 if let Some(key) = self.sealed(&whole) {
                     self.cache.remove(&key);
                 }
             }
-            let outcome = self.command(project, item_id, text, source, command, timeout_minutes)?;
+            let outcome =
+                self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole)?;
             if outcome.status == "pass" {
-                for key in &keys {
-                    self.remember(key, &outcome.evidence, item_id);
+                if !any_live {
+                    for key in &keys {
+                        let _ = self.remember(key, &outcome.evidence, item_id);
+                    }
+                    let _ = self.remember(&whole, &outcome.evidence, item_id);
+                } else {
+                    // A live part's answer is never remembered; the non-live parts that ran and
+                    // passed still are.
+                    for (index, key) in keys.iter().enumerate() {
+                        if !parts[index].live {
+                            let _ = self.remember(key, &outcome.evidence, item_id);
+                        }
+                    }
                 }
             } else {
                 self.disprove(whole);
@@ -4045,23 +4384,107 @@ impl<'a> Evaluation<'a> {
             .unwrap_or("")
             .to_string();
         let mut failed: Vec<(String, ItemResult)> = Vec::new();
-        let mut ran: Vec<&str> = Vec::new();
-        if !stale.is_empty() {
-            let slot = crate::place_slots::admit(&project.root, command, &self.task.id)?;
-            for &index in &stale {
-                let part = &parts[index];
-                let label = format!("{item_id}:{}", part.id.trim());
-                let env = slot.child_env();
-                let outcome =
-                    self.execute(project, &label, text, source, &part.run, timeout_minutes, &env, &BTreeMap::new())?;
-                ran.push(part.id.trim());
-                evidence = outcome.evidence.clone();
-                // Every part runs, whatever another says: a red one hides no other.
-                if outcome.status == "pass" {
-                    self.remember(&keys[index], &outcome.evidence, &label);
-                } else {
-                    failed.push((part.id.trim().to_string(), outcome));
+        let mut ran: Vec<String> = Vec::new();
+        let mut joined_parts: Vec<String> = Vec::new();
+        // The verify slot is taken only by a process that actually runs a command: a joiner reuses
+        // the producer's run and takes no second slot.
+        let mut slot: Option<crate::place_slots::Guard> = None;
+        for &index in &stale {
+            let part = &parts[index];
+            let label = format!("{item_id}:{}", part.id.trim());
+            let timeout_s = timeout_seconds(timeout_minutes);
+            if !part.live {
+                // A process waiting on another's check must not hold the place slot it already
+                // took for an earlier part: release it while joining, and admit again if this
+                // process becomes the producer.
+                if let Some(sealed) = self.sealed(&keys[index]) {
+                    if crate::verif_cache::other_claim_live(&self.state_dir, &sealed) {
+                        drop(slot.take());
+                    }
                 }
+                match self.join_check(
+                    &keys[index],
+                    &label,
+                    text,
+                    source,
+                    part.run.trim(),
+                    part.id.trim(),
+                    timeout_s,
+                    self.whole,
+                )? {
+                    JoinedCheck::Reused(outcome, joined) => {
+                        if joined {
+                            joined_parts.push(part.id.trim().to_string());
+                        } else {
+                            ran.push(part.id.trim().to_string());
+                        }
+                        evidence = outcome.evidence.clone();
+                        continue;
+                    }
+                    JoinedCheck::Producer(claim) => {
+                        let guard = match slot.take() {
+                            Some(guard) => guard,
+                            None => {
+                                crate::place_slots::admit(&project.root, command, &self.task.id)?
+                            }
+                        };
+                        let env = guard.child_env();
+                        let (outcome, duration) = self.execute(
+                            project,
+                            &label,
+                            text,
+                            source,
+                            &part.run,
+                            timeout_minutes,
+                            &env,
+                            &BTreeMap::new(),
+                        )?;
+                        slot = Some(guard);
+                        ran.push(part.id.trim().to_string());
+                        evidence = outcome.evidence.clone();
+                        self.record(&keys[index], &part.run, part.id.trim(), duration);
+                        if outcome.status == "pass" {
+                            if let Some((sealed_key, receipt)) =
+                                self.remember(&keys[index], &outcome.evidence, &label)
+                            {
+                                if let Some((sealed, _claim)) = claim {
+                                    if sealed_key == sealed {
+                                        self.publish(&project.root, &sealed, &receipt);
+                                    }
+                                }
+                            }
+                        }
+                        // A failed producer publishes nothing: its claim is released on drop so
+                        // waiters take over and run the command for themselves.
+                        // Every part runs, whatever another says: a red one hides no other.
+                        if outcome.status != "pass" {
+                            failed.push((part.id.trim().to_string(), outcome));
+                        }
+                        continue;
+                    }
+                }
+            }
+            // A live part runs again every time and is never joined, claimed or remembered.
+            let guard = match slot.take() {
+                Some(guard) => guard,
+                None => crate::place_slots::admit(&project.root, command, &self.task.id)?,
+            };
+            let env = guard.child_env();
+            let (outcome, _) = self.execute(
+                project,
+                &label,
+                text,
+                source,
+                &part.run,
+                timeout_minutes,
+                &env,
+                &BTreeMap::new(),
+            )?;
+            slot = Some(guard);
+            ran.push(part.id.trim().to_string());
+            evidence = outcome.evidence.clone();
+            if outcome.status != "pass" {
+                failed.push((part.id.trim().to_string(), outcome));
             }
         }
         if let Some((_, first)) = failed.first() {
@@ -4069,18 +4492,138 @@ impl<'a> Evaluation<'a> {
             let detail = format!("part {}: {}", names.join(", "), first.detail);
             return Ok(result(item_id, text, source, "fail", &detail, &first.evidence));
         }
-        self.remember(&whole, &evidence, item_id);
-        let kept: Vec<&str> = (0..keys.len())
-            .filter(|index| !stale.contains(index))
-            .map(|index| parts[index].id.trim())
-            .collect();
+        if !any_live {
+            let _ = self.remember(&whole, &evidence, item_id);
+        }
+        let kept: Vec<usize> = (0..keys.len()).filter(|index| !stale.contains(index)).collect();
+        let mut suffix = String::new();
+        for &index in &kept {
+            let part = &parts[index];
+            let hit_evidence = self
+                .receipt(&keys[index])
+                .and_then(|hit| hit.get("evidence"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let cost = self.costs_hit(
+                &keys[index],
+                &hit_evidence,
+                part.run.trim(),
+                part.id.trim(),
+                false,
+            );
+            if !cost.is_empty() {
+                suffix = cost;
+            }
+        }
+        let kept_names: Vec<&str> = kept.iter().map(|&index| parts[index].id.trim()).collect();
+        let joined_note = if joined_parts.is_empty() {
+            String::new()
+        } else {
+            format!("; joined in flight: {}", joined_parts.join(", "))
+        };
         let mut detail = format!(
-            "ran {}; unchanged since they passed: {}",
+            "ran {}{joined_note}; unchanged since they passed: {}{suffix}",
             if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
-            kept.join(", ")
+            kept_names.join(", ")
         );
         detail.push_str(&self.why_again(&keys));
         Ok(result(item_id, text, source, "pass", &detail, &evidence))
+    }
+
+    /// Join a non-live check already running in flight for `root_key`: wait for the producer's
+    /// pass and reuse it, or claim the key and be the producer that runs the command.
+    #[allow(clippy::too_many_arguments)]
+    fn join_check(
+        &mut self,
+        root_key: &str,
+        label: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        part: &str,
+        timeout_s: f64,
+        force: bool,
+    ) -> Result<JoinedCheck> {
+        if force {
+            return Ok(JoinedCheck::Producer(None));
+        }
+        let Some(sealed) = self.sealed(root_key) else {
+            return Ok(JoinedCheck::Producer(None));
+        };
+        let allow_cached = !self.dropped.contains_key(root_key);
+        let known = self.receipt(root_key).and_then(|hit| {
+            Some((
+                hit.get("evidence")?.as_str()?.to_string(),
+                hit.get("at").and_then(Value::as_str).unwrap_or("").to_string(),
+            ))
+        });
+        match crate::verif_cache::join(
+            &self.state_dir,
+            &sealed,
+            timeout_s,
+            label,
+            &self.task.id,
+            known,
+            allow_cached,
+        )? {
+            crate::verif_cache::Joined::Producer(claim) => {
+                Ok(JoinedCheck::Producer(Some((sealed, claim))))
+            }
+            crate::verif_cache::Joined::Reused {
+                evidence,
+                at,
+                joined,
+                ..
+            } => {
+                let (item, _) = label.split_once(':').unwrap_or((label, label));
+                let receipt = json!({"at": at, "evidence": evidence, "item": label});
+                self.cache.insert(sealed.clone(), receipt.clone());
+                self.new_receipts.insert(sealed.clone(), receipt.clone());
+                self.answered.insert(root_key.to_string(), receipt);
+                let suffix = self.costs_hit(
+                    root_key,
+                    &evidence,
+                    command,
+                    if part.is_empty() { item } else { part },
+                    joined,
+                );
+                let detail = if joined {
+                    format!("joined in flight: {evidence}{suffix}")
+                } else {
+                    format!("cached: unchanged since {at}{suffix}")
+                };
+                Ok(JoinedCheck::Reused(
+                    ItemResult {
+                        id: item.to_string(),
+                        text: text.to_string(),
+                        source: source.to_string(),
+                        status: "pass".to_string(),
+                        detail,
+                        evidence,
+                        rest: Map::new(),
+                    },
+                    joined,
+                ))
+            }
+        }
+    }
+
+    fn costs_hit(&self, root_key: &str, evidence: &str, command: &str, part: &str, joined: bool) -> String {
+        if !self.run {
+            return String::new();
+        }
+        let key = self.cost_key(root_key);
+        crate::verif_cache::avoided(&self.state_dir, &key, evidence, command, part, joined)
+    }
+
+    /// Record one completed execution of `root_key` for the learned p95.
+    fn record(&self, root_key: &str, command: &str, part: &str, duration_s: f64) {
+        if !self.run {
+            return;
+        }
+        let key = self.cost_key(root_key);
+        crate::verif_cache::record_cost(&self.state_dir, &key, duration_s, command, part);
     }
 
     /// The key the cache holds a receipt under: `key`, and what git does not see. `None` when that is not
@@ -4090,6 +4633,16 @@ impl<'a> Evaluation<'a> {
             _ if key.is_empty() => None,
             None => Some(key.to_string()),
             Some(unseen) => Some(util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24)),
+        }
+    }
+
+    /// The costs key of a cache key: `cost:` and a digest of the key, so learned cost is per cache
+    /// key and local to this checkout.
+    fn cost_key(&self, key: &str) -> String {
+        if key.is_empty() {
+            String::new()
+        } else {
+            format!("cost:{}", util::digest(key, 24))
         }
     }
 
@@ -4115,11 +4668,26 @@ impl<'a> Evaluation<'a> {
     }
 
     fn command_key(&self, command: &str) -> String {
-        if self.content.is_empty() {
+        if self.content.is_empty() || self.inputs.unknown {
             String::new()
-        } else {
+        } else if self.inputs.is_empty() {
             util::digest(&format!("{}\0{}", command, self.content), 24)
+        } else {
+            util::digest(
+                &format!("{}\0{}\0{}", command, self.content, self.inputs.digest),
+                24,
+            )
         }
+    }
+
+    /// Put a pass receipt on disk right away, before this pass finishes, so a waiter joining in
+    /// flight sees the pass the moment it lands. Starts from the legacy seed like [`Self::finish`].
+    fn publish(&self, root: &Path, sealed: &str, receipt: &Value) {
+        let fallback = legacy_seed(root, "dod-cache.json")
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| json!({}));
+        crate::verif_cache::publish_receipt(&self.state_dir, sealed, receipt, fallback);
     }
 
     fn disprove(&mut self, key: String) {
@@ -4128,13 +4696,15 @@ impl<'a> Evaluation<'a> {
         }
     }
 
-    fn remember(&mut self, key: &str, evidence: &str, item_id: &str) {
+    /// Remember a pass under `key`; returns the sealed key and what was stored so a producer can
+    /// publish it to disk before releasing its in-flight claim.
+    fn remember(&mut self, key: &str, evidence: &str, item_id: &str) -> Option<(String, Value)> {
         let receipt = json!({"at": util::iso(util::now()), "evidence": evidence, "item": item_id});
-        if let Some(sealed) = self.sealed(key) {
-            self.cache.insert(sealed.clone(), receipt.clone());
-            self.new_receipts.insert(sealed, receipt.clone());
-            self.answered.insert(key.to_string(), receipt);
-        }
+        let sealed = self.sealed(key)?;
+        self.cache.insert(sealed.clone(), receipt.clone());
+        self.new_receipts.insert(sealed.clone(), receipt.clone());
+        self.answered.insert(key.to_string(), receipt.clone());
+        Some((sealed, receipt))
     }
 
     fn command(
@@ -4145,31 +4715,49 @@ impl<'a> Evaluation<'a> {
         source: &str,
         command: &str,
         timeout_minutes: Option<f64>,
+        live: bool,
+        force: bool,
     ) -> Result<ItemResult> {
-        let key = self.command_key(command);
+        // A live check is never cached, never remembered and never joined in flight: it always runs.
+        let key = if live { String::new() } else { self.command_key(command) };
         if !key.is_empty() {
             self.distrust(project, &key);
+        }
+        if !key.is_empty() && !force {
             if let Some(hit) = self.receipt(&key).cloned() {
-                self.answered.insert(key, hit.clone());
+                self.answered.insert(key.clone(), hit.clone());
+                let at = hit.get("at").and_then(Value::as_str).unwrap_or("").to_string();
+                let evidence = hit
+                    .get("evidence")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
                 return Ok(ItemResult {
                     id: item_id.to_string(),
                     text: text.to_string(),
                     source: source.to_string(),
                     status: "pass".to_string(),
-                    detail: format!(
-                        "cached: unchanged since {}",
-                        hit.get("at").and_then(Value::as_str).unwrap_or("")
-                    ),
-                    evidence: hit
-                        .get("evidence")
-                        .and_then(Value::as_str)
-                        .unwrap_or("")
-                        .to_string(),
+                    detail: format!("cached: unchanged since {at}{suffix}"),
+                    evidence,
                     rest: Map::new(),
                 });
             }
         }
         if !self.run {
+            // Nothing may run (`--no-run`, the stop hook): a live check is never remembered, so
+            // it cannot be answered here — it is skipped rather than left failing forever, and
+            // `harness dod check` / `harness done` run it.
+            if live {
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "skip",
+                    "live check: always runs, never cached — run the check",
+                    "",
+                ));
+            }
             return Ok(result(
                 item_id,
                 text,
@@ -4182,6 +4770,15 @@ impl<'a> Evaluation<'a> {
                 "",
             ));
         }
+        let timeout_s = timeout_seconds(timeout_minutes);
+        let claim = if key.is_empty() {
+            None
+        } else {
+            match self.join_check(&key, item_id, text, source, command, item_id, timeout_s, force)? {
+                JoinedCheck::Reused(outcome, _) => return Ok(outcome),
+                JoinedCheck::Producer(claim) => claim,
+            }
+        };
         // The project's verification gate is the heavy command. Sibling checkouts of one place
         // share a small number of slots; a cached pass never takes one.
         let slot = if item_id == "verify" {
@@ -4197,7 +4794,7 @@ impl<'a> Evaluation<'a> {
             .as_ref()
             .map(|guard| guard.child_env())
             .unwrap_or_default();
-        let mut outcome = self.execute(
+        let (mut outcome, duration) = self.execute(
             project,
             item_id,
             text,
@@ -4208,109 +4805,353 @@ impl<'a> Evaluation<'a> {
             &BTreeMap::new(),
         )?;
         drop(slot);
+        if !key.is_empty() {
+            self.record(&key, command, item_id, duration);
+        }
         if outcome.status == "pass" && !key.is_empty() {
             outcome.detail.push_str(&self.why_again(std::slice::from_ref(&key)));
-            self.remember(&key, &outcome.evidence, item_id);
+            if let Some((sealed_key, receipt)) = self.remember(&key, &outcome.evidence, item_id) {
+                if let Some((sealed, _claim)) = claim {
+                    if sealed_key == sealed {
+                        self.publish(&project.root, &sealed, &receipt);
+                    }
+                }
+            }
         }
         Ok(outcome)
     }
 
-    /// Run one command, recorded as evidence, and say how it went.
+    /// A project check on a verifiable environment (H8): `[dod.item.env]` says what the run must be on,
+    /// `read` and the item's provider read it. The facts are read first and checked against the spec;
+    /// a run on anything else is not started. Nothing is locked: the same facts are read again when the
+    /// run ends, and a run during which any of them moved is void. A spec with `one_of` runs once per
+    /// cell, each cell its own record. Windows are observed through the provider after the run. A pass
+    /// is remembered for the tree and the spec together.
+    ///
+    /// `on = { hw = "B" }` with `read = { hw = "<command>" }` (#236) is the same path: each `on` pair is an
+    /// equality read by the local provider. A pass there is remembered for the tree and the values
+    /// together: the tree was shown on B, whatever is plugged in later. A live check is never cached,
+    /// never remembered and never joined in flight.
     #[allow(clippy::too_many_arguments)]
-    /// A project check that must run on something named (#236): `on = { hw = "B" }`, with
-    /// `read = { hw = "<command>" }` printing what it runs on now. The values are read first; a run on
-    /// anything else is not started, since it would prove nothing. A pass is remembered for the tree
-    /// and the values wanted together: the tree was shown on B, whatever is plugged in later.
-    #[allow(clippy::too_many_arguments)]
-    fn command_on(
+    fn command_env(
         &mut self,
         project: &Project,
         item_id: &str,
         text: &str,
-        source: &str,
         command: &str,
         timeout_minutes: Option<f64>,
-        wanted: &BTreeMap<String, String>,
+        env: &serde_json::Map<String, Value>,
         reads: &BTreeMap<String, String>,
+        provider_name: &str,
+        live: bool,
+        plan: &crate::testbed::stage::Plan,
     ) -> Result<ItemResult> {
-        let unread: Vec<String> = wanted
-            .keys()
-            .filter(|key| reads.get(*key).is_none_or(|command| command.trim().is_empty()))
-            .map(|key| format!("read.{key}"))
-            .collect();
-        if !unread.is_empty() {
-            return Ok(result(
-                item_id,
-                text,
-                source,
-                "fail",
-                &format!(
-                    "on {} needs {} in .harness/project.toml: a command that prints the value, so it is read and not stated",
-                    wanted_text(wanted),
-                    unread.join(", ")
-                ),
-                "",
-            ));
+        use crate::testbed::{run, spec::Spec, stage, validate};
+        let source = "project";
+        let fail = |detail: String| result(item_id, text, source, "fail", &detail, "");
+        let spec = match Spec::parse(env) {
+            Ok(spec) => spec,
+            Err(error) => return Ok(fail(format!("env: {}", error.message))),
+        };
+        let manifest = if provider_name.is_empty() {
+            None
+        } else {
+            match run::find_provider(&project.root, provider_name) {
+                Ok(manifest) => Some(manifest),
+                Err(error) => return Ok(fail(format!("{}; not run", error.message))),
+            }
+        };
+        if !plan.is_empty() && manifest.is_none() {
+            return Ok(fail("claim, prepare and act go through a provider, and this item names none; not run".to_string()));
         }
-        let key = self.command_key(&format!("{command}\0on {}", wanted_text(wanted)));
+        let described = spec.describe();
+        let key = if live {
+            String::new()
+        } else {
+            self.command_key(&format!("{command}\0env {described}\0provider {provider_name}"))
+        };
         if !key.is_empty() {
             self.distrust(project, &key);
             if let Some(hit) = self.receipt(&key).cloned() {
-                self.answered.insert(key, hit.clone());
+                self.answered.insert(key.clone(), hit.clone());
+                let evidence = hit.get("evidence").and_then(Value::as_str).unwrap_or("").to_string();
+                let suffix = self.costs_hit(&key, &evidence, command, item_id, false);
                 return Ok(result(
                     item_id,
                     text,
                     source,
                     "pass",
                     &format!(
-                        "cached: unchanged since {}, on {}",
-                        hit.get("at").and_then(Value::as_str).unwrap_or(""),
-                        wanted_text(wanted)
+                        "cached: unchanged since {}, on {described}{suffix}",
+                        hit.get("at").and_then(Value::as_str).unwrap_or("")
                     ),
-                    hit.get("evidence").and_then(Value::as_str).unwrap_or(""),
+                    &evidence,
                 ));
             }
         }
         if !self.run {
-            return Ok(result(item_id, text, source, "fail", "not run on this tree yet", ""));
+            if live {
+                return Ok(result(item_id, text, source, "skip", "live check: always runs, never cached — run the check", ""));
+            }
+            return Ok(fail("not run on this tree yet".to_string()));
         }
-        let mut under_test = BTreeMap::new();
-        for name in wanted.keys() {
-            match evidence::UnderTest::read(&project.root, name, &reads[name]) {
-                Ok(value) => {
-                    under_test.insert(name.clone(), value);
-                }
-                Err(error) => {
-                    return Ok(result(item_id, text, source, "fail", &format!("{}; not run", error.message), ""));
+        let claim = if key.is_empty() {
+            None
+        } else {
+            match self.join_check(&key, item_id, text, source, command, item_id, timeout_seconds(timeout_minutes), false)? {
+                JoinedCheck::Reused(outcome, _) => return Ok(outcome),
+                JoinedCheck::Producer(claim) => claim,
+            }
+        };
+        // What the item does around its run: authorized first, without asking at the keyboard; then a
+        // party claimed all or none, and the changes prepared. Everything is given back and undone
+        // after the cells, whatever they did.
+        let dir = task_dir(&self.task.id);
+        let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
+        let mut held = Vec::new();
+        let mut effects = Vec::new();
+        if let Some(manifest) = manifest.as_ref().filter(|_| !plan.is_empty()) {
+            let mut requests = Vec::new();
+            for op in plan.ops() {
+                let Some(scenario) = manifest.scenario.get(op.name()) else {
+                    return Ok(fail(format!(
+                        "provider `{}` declares no scenario for {}, so the item cannot {}; not run",
+                        manifest.name,
+                        op.name(),
+                        op.name()
+                    )));
+                };
+                requests.push([
+                    scenario.clone(),
+                    manifest.name.clone(),
+                    format!("{} on {} for {item_id}: {}", op.name(), manifest.name, plan.describe()),
+                    format!("testbed {} {} {}", op.name(), manifest.name, plan.describe()),
+                    format!("testbed:{}:{}", manifest.name, op.name()),
+                ]);
+            }
+            let waiting = crate::commands::gates::authorized_quietly(project, &requests, &self.task.id)?;
+            if !waiting.is_empty() {
+                return Ok(fail(format!("waiting for authorization: {}; not run", waiting.join("; "))));
+            }
+            let claim_keys: Vec<String> = spec
+                .rules
+                .iter()
+                .filter(|rule| matches!(rule.constraint, crate::testbed::spec::Constraint::Claimed { .. }))
+                .map(|rule| rule.key.clone())
+                .collect();
+            let at = util::iso(util::now());
+            let staged = stage::claim_party(manifest, &self.task.id, "", &plan.claim, &claim_keys, &mut ledger).and_then(|got| {
+                held = got;
+                stage::prepare(manifest, &self.task.id, "", &plan.prepare, &mut ledger, &at)
+            });
+            match staged {
+                Ok(made) => effects = made,
+                Err(why) => {
+                    let stuck = stage::release(manifest, &self.task.id, &held, &mut ledger);
+                    ledger.save(&dir)?;
+                    let mut detail = format!("{why}; not run");
+                    if !stuck.is_empty() {
+                        detail.push_str(&format!("; still held: {}", stuck.join("; ")));
+                    }
+                    return Ok(fail(detail));
                 }
             }
+            ledger.save(&dir)?;
         }
-        let wrong: Vec<String> = wanted
-            .iter()
-            .filter(|(name, value)| under_test[*name].value != **value)
-            .map(|(name, value)| format!("{name}={value} wanted, found {}", under_test[name].describe(name)))
-            .collect();
-        if !wrong.is_empty() {
-            return Ok(result(
-                item_id,
-                text,
-                source,
-                "fail",
-                &format!("{}; not run: a pass there would not show this", wrong.join("; ")),
-                "",
+        let claimed = ledger.claimed_keys();
+        let outcome = (|| -> Result<ItemResult> {
+        let binding = run::binding(&project.root, &self.task.baselines);
+        let sources = run::Sources { root: &project.root, reads, provider: manifest.as_ref(), task: &self.task.id };
+        let keys = spec.keys_to_read();
+        let cells = spec.expand();
+        let mut passed = Vec::new();
+        for cell_spec in &cells {
+            let cell = if cells.len() > 1 { run::cell_of(&spec, cell_spec) } else { BTreeMap::new() };
+            let at = if cell.is_empty() {
+                String::new()
+            } else {
+                format!(" (cell {})", cell.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", "))
+            };
+            let before = match run::identify(&sources, &keys, &cell) {
+                Ok(found) => found,
+                Err(error) => return Ok(fail(format!("{}{at}; not run", error.message))),
+            };
+            if let Some(needed) = &before.needs_human {
+                crate::testbed::resolve::draft_ask(&self.task.id, needed, item_id);
+                return Ok(fail(format!(
+                    "needs {} from {}{at}: an ask is drafted (`harness ask list`); not run",
+                    needed.what, needed.owner
+                )));
+            }
+            let now = util::iso(util::now());
+            let wrong = cell_spec.check(&before.fingerprint, &binding, &self.task.id, &claimed, &now);
+            if !wrong.is_empty() {
+                let read = crate::testbed::under_test_of(&before.fingerprint);
+                let wrong: Vec<String> = wrong.iter().map(|miss| run::mismatch_text(cell_spec, miss, &read)).collect();
+                return Ok(fail(format!("{}{at}; not run: a pass there would not show this", wrong.join("; "))));
+            }
+            let mut record = crate::testbed::Record {
+                spec: cell_spec.describe(),
+                provider: provider_name.to_string(),
+                instance: before.instance.clone(),
+                cell: cell.clone(),
+                fingerprint: before.fingerprint.clone(),
+                ..Default::default()
+            };
+            let mut after = |exit_code: i32| {
+                if exit_code == 0 {
+                    record.validation = Some(match run::identify(&sources, &keys, &cell) {
+                        Ok(again) => validate::compare(&before.fingerprint, &again.fingerprint),
+                        Err(error) => validate::Validation {
+                            drifted: vec![validate::Drift {
+                                key: "*".to_string(),
+                                before: "read".to_string(),
+                                after: format!("(cannot read again: {})", error.message),
+                            }],
+                            unversioned: Vec::new(),
+                        },
+                    });
+                    for (window_key, within_s, until) in cell_spec.windows() {
+                        let window = match &manifest {
+                            Some(manifest) => validate::observe(
+                                manifest, &self.task.id, &before.instance, &window_key, &until, within_s, 5,
+                                &mut |seconds| std::thread::sleep(std::time::Duration::from_secs(seconds)),
+                            )
+                            .unwrap_or_else(|error| validate::Window {
+                                key: window_key.clone(),
+                                until: until.clone(),
+                                within_s,
+                                samples: vec![validate::Sample { t_s: 0.0, satisfied: false, note: error.message }],
+                                ..Default::default()
+                            }),
+                            None => validate::Window {
+                                key: window_key.clone(),
+                                until: until.clone(),
+                                within_s,
+                                samples: vec![validate::Sample {
+                                    t_s: 0.0,
+                                    satisfied: false,
+                                    note: "a window is observed through a provider, and this item names none".to_string(),
+                                }],
+                                ..Default::default()
+                            },
+                        };
+                        record.windows.push(window);
+                    }
+                }
+                Some(record.clone())
+            };
+            if let (Some(manifest), Some(params)) = (manifest.as_ref(), plan.act.as_ref()) {
+                let now = util::iso(util::now());
+                let acted = stage::act(manifest, &self.task.id, &before.instance, params, &mut ledger, &now);
+                ledger.save(&dir)?;
+                match acted {
+                    Ok(made) => effects.extend(made),
+                    Err(why) => return Ok(fail(format!("{why}{at}; not run"))),
+                }
+            }
+            let under_test = crate::testbed::under_test_of(&before.fingerprint);
+            let label = format!("{item_id}{at}");
+            let slot = if item_id == "verify" {
+                Some(crate::place_slots::admit(&project.root, command, &self.task.id)?)
+            } else {
+                None
+            };
+            let mut child_env = run::cell_env(&cell);
+            child_env.extend(slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default());
+            let meta = evidence::run_recorded_testbed(
+                project,
+                &CommandSpec::Shell(command.to_string()),
+                &label,
+                &self.task.id,
+                timeout_minutes.filter(|minutes| *minutes != 0.0).map(|minutes| minutes * 60.0),
+                &[],
+                false,
+                None,
+                &child_env,
+                None,
+                &under_test,
+                &mut after,
+            )?;
+            drop(slot);
+            if !key.is_empty() {
+                self.record(&key, command, item_id, meta.duration_s);
+            }
+            if meta.exit_code != 0 {
+                return Ok(result(item_id, text, source, "fail", &format!("{}{at}", evidence::receipt(&meta)), &meta.id));
+            }
+            let kept = meta.testbed.clone().unwrap_or_default();
+            if let Some(validation) = kept.validation.as_ref().filter(|validation| !validation.holds()) {
+                let moved: Vec<String> =
+                    validation.drifted.iter().map(|d| format!("{} {} → {}", d.key, d.before, d.after)).collect();
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "fail",
+                    &format!("void{at}: {} changed during the run; run it again, or isolate it", moved.join("; ")),
+                    &meta.id,
+                ));
+            }
+            if let Some(window) = kept.windows.iter().find(|window| !window.satisfied) {
+                let how = if window.timed_out { "not yet" } else { "failed" };
+                let last = window.samples.last().map(|sample| sample.note.clone()).unwrap_or_default();
+                return Ok(result(
+                    item_id,
+                    text,
+                    source,
+                    "fail",
+                    &format!("{how}{at}: {} not seen within {}s ({last})", window.until, window.within_s),
+                    &meta.id,
+                ));
+            }
+            let unversioned = kept.validation.map(|validation| validation.unversioned).unwrap_or_default();
+            passed.push((meta.id.clone(), unversioned));
+        }
+        let (evidence_id, _) = passed.last().cloned().unwrap_or_default();
+        let unversioned: std::collections::BTreeSet<String> = passed.iter().flat_map(|(_, keys)| keys.clone()).collect();
+        let mut detail = format!("on {described}");
+        if cells.len() > 1 {
+            detail.push_str(&format!(", {} cells", cells.len()));
+        }
+        if !unversioned.is_empty() {
+            detail.push_str(&format!(
+                "; {} carry no version, so a concurrent change that left them equal is not ruled out",
+                unversioned.into_iter().collect::<Vec<_>>().join(", ")
             ));
         }
-        let mut outcome =
-            self.execute(project, item_id, text, source, command, timeout_minutes, &[], &under_test)?;
-        if outcome.status == "pass" {
-            outcome.detail.push_str(&format!(", on {}", wanted_text(wanted)));
-            if !key.is_empty() {
-                self.remember(&key, &outcome.evidence, item_id);
+        if !key.is_empty() {
+            if let Some((sealed_key, receipt)) = self.remember(&key, &evidence_id, item_id) {
+                if let Some((sealed, _claim)) = claim {
+                    if sealed_key == sealed {
+                        self.publish(&project.root, &sealed, &receipt);
+                    }
+                }
             }
+        }
+        Ok(result(item_id, text, source, "pass", &detail, &evidence_id))
+        })();
+        // Undo and give back, newest first, whatever happened. What cannot be stays on the ledger and
+        // holds the task.
+        let Some(manifest) = manifest.as_ref().filter(|_| !plan.is_empty()) else {
+            return outcome;
+        };
+        let mut stuck = stage::compensate(manifest, &self.task.id, &effects, &mut ledger);
+        stuck.extend(stage::release(manifest, &self.task.id, &held, &mut ledger));
+        ledger.save(&dir)?;
+        let mut outcome = outcome?;
+        if !effects.is_empty() || !held.is_empty() {
+            outcome.detail.push_str(&if stuck.is_empty() {
+                format!("; {} undone, {} given back", effects.len(), held.len())
+            } else {
+                format!("; not undone, holding the task: {}", stuck.join("; "))
+            });
         }
         Ok(outcome)
     }
 
+    /// Run one command, recorded as evidence, and say how it went. The second value is its
+    /// duration in seconds (from the evidence record), for the learned p95.
     #[allow(clippy::too_many_arguments)]
     fn execute(
         &self,
@@ -4322,7 +5163,7 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
         env: &[(String, String)],
         under_test: &BTreeMap<String, evidence::UnderTest>,
-    ) -> Result<ItemResult> {
+    ) -> Result<(ItemResult, f64)> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
@@ -4339,16 +5180,20 @@ impl<'a> Evaluation<'a> {
             None,
             under_test,
         )?;
+        let duration = meta.duration_s;
         if meta.exit_code == 0 {
-            return Ok(ItemResult {
-                id: item_id.to_string(),
-                text: text.to_string(),
-                source: source.to_string(),
-                status: "pass".to_string(),
-                detail: format!("{:.1}s", meta.duration_s),
-                evidence: meta.id.clone(),
-                rest: Map::new(),
-            });
+            return Ok((
+                ItemResult {
+                    id: item_id.to_string(),
+                    text: text.to_string(),
+                    source: source.to_string(),
+                    status: "pass".to_string(),
+                    detail: format!("{:.1}s", meta.duration_s),
+                    evidence: meta.id.clone(),
+                    rest: Map::new(),
+                },
+                duration,
+            ));
         }
         let reason = if meta.timed_out {
             "timed out".to_string()
@@ -4362,15 +5207,18 @@ impl<'a> Evaluation<'a> {
             util::one_line(command.strip_prefix("# ").and_then(|script| script.lines().next()).unwrap_or(command), 120),
             meta.tail.unwrap_or_default()
         );
-        Ok(ItemResult {
-            id: item_id.to_string(),
-            text: text.to_string(),
-            source: source.to_string(),
-            status: "fail".to_string(),
-            detail,
-            evidence: meta.id.clone(),
-            rest: Map::new(),
-        })
+        Ok((
+            ItemResult {
+                id: item_id.to_string(),
+                text: text.to_string(),
+                source: source.to_string(),
+                status: "fail".to_string(),
+                detail,
+                evidence: meta.id.clone(),
+                rest: Map::new(),
+            },
+            duration,
+        ))
     }
 
     fn finish(&mut self, root: &Path) -> Result<()> {
@@ -4682,6 +5530,11 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // Something left for later is paid back when the code says so (M10).
+    if let Some((paid, detail)) = crate::debt::judge(task) {
+        results.push(result(crate::debt::ITEM, crate::debt::TEXT, "generic", if paid { "pass" } else { "fail" }, &detail, ""));
+    }
+
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
@@ -4732,6 +5585,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             "",
         ));
     }
+    // The verdicts on a high-risk change that also wait for a check at a test level.
+    let mut floors: Vec<(String, String)> = Vec::new();
     for repo in &repos {
         let suffix = if single {
             String::new()
@@ -4780,7 +5635,12 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     let detail = format!("high risk ({}): {} [{}]", risk.why, waiver.why, waiver.by);
                     result(&id, crate::risk::TEXT, "generic", "waived", &detail, "")
                 }
-                None => ev.checks(&repo_project, &id, crate::risk::TEXT, &risk, "high risk", minutes)?,
+                None => {
+                    if !risk.test.is_empty() {
+                        floors.push((id.clone(), risk.test.clone()));
+                    }
+                    ev.checks(&repo_project, &id, crate::risk::TEXT, &risk, "high risk", minutes)?
+                }
             });
         }
         let mut committed = committed_result(
@@ -4858,6 +5718,33 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         });
     }
 
+    // Claims and real effects in shared environments (H8): a task with no ledger is asked nothing; one
+    // with a ledger cannot close until every effect is compensated and every claim given back. A ledger
+    // that does not read fails, never passes: an empty reading would hide a real order.
+    if !disabled.iter().any(|id| id == crate::testbed::ledger::ITEM)
+        && task_dir(&task.id).join(crate::testbed::ledger::FILE).exists()
+    {
+        let (status, detail) = match crate::testbed::ledger::Ledger::load(&task_dir(&task.id)) {
+            Ok(ledger) => {
+                let holds = ledger.holds_task();
+                if holds.is_empty() {
+                    ("pass", String::new())
+                } else {
+                    ("fail", format!("{} — `harness testbed ledger -t {}`", holds.join("; "), task.id))
+                }
+            }
+            Err(error) => ("fail", error.to_string()),
+        };
+        results.push(result(
+            crate::testbed::ledger::ITEM,
+            crate::testbed::ledger::TEXT,
+            "generic",
+            status,
+            &detail,
+            "",
+        ));
+    }
+
     for (item_id, extra) in terms
         .get("items")
         .and_then(Value::as_object)
@@ -4873,6 +5760,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         let text = match extra.get("text").and_then(Value::as_str) {
             Some(text) if !text.is_empty() => text.to_string(),
             _ => item_id.clone(),
+        };
+        let text = match extra.get("level").and_then(Value::as_str).filter(|level| !level.is_empty()) {
+            Some(level) => format!("{text} [{level}]"),
+            None => text,
         };
         if command.is_empty() || disabled.contains(item_id) {
             continue;
@@ -4926,12 +5817,30 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 })
                 .unwrap_or_default()
         };
+        let live = extra.get("live").and_then(Value::as_bool).unwrap_or(false);
         let wanted = table("on");
-        results.push(if wanted.is_empty() {
-            ev.command(&project, item_id, &text, "project", &command, Some(minutes))?
-        } else {
-            ev.command_on(&project, item_id, &text, "project", &command, Some(minutes), &wanted, &table("read"))?
-        });
+        let env = extra.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
+        let provider = extra.get("provider").and_then(Value::as_str).unwrap_or("").to_string();
+        let plan = match crate::testbed::stage::Plan::of(extra.as_object().unwrap_or(&serde_json::Map::new())) {
+            Ok(plan) => plan,
+            Err(error) => {
+                results.push(result(item_id, &text, "project", "fail", &error.message, ""));
+                continue;
+            }
+        };
+        if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
+            let mut whole = env.clone();
+            for (key, value) in &wanted {
+                whole.entry(key.clone()).or_insert_with(|| Value::String(value.clone()));
+            }
+            results.push(ev.command_env(&project, item_id, &text, &command, Some(minutes), &whole, &table("read"), &provider, live, &plan)?);
+            continue;
+        }
+        results.push(ev.command(&project, item_id, &text, "project", &command, Some(minutes), live, false)?);
+    }
+
+    for (id, test) in &floors {
+        crate::risk::hold_to_level(id, test, terms.get("items").and_then(Value::as_object), &mut results);
     }
 
     let moment = util::now();
@@ -4975,6 +5884,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     "task",
                     &item.check,
                     Some(minutes),
+                    false,
+                    false,
                 )?);
             }
         } else if item
@@ -4989,6 +5900,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             let since = changes.get_or_insert_with(|| crate::requirements::changes(task));
             let (status, detail) = if let Some(change) = crate::requirements::changed_since(&item.at, since) {
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
+            } else if let Some(moved) = moved_since_sign_off(item, root) {
+                ("fail", moved)
             } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
                 ("fail", format!(
                     "attested, but no cited run is about {}: {}",
@@ -5002,6 +5915,20 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ("fail", format!("attested, but it {}", changed.join("; ")))
             };
             results.push(result(&item.id, &item.text, "task", status, &detail, ""));
+        } else if !item.signer.is_empty() {
+            // Pointing the agent at `dod attest` here would point it at the one command that is
+            // refused for this item: say whom it is waiting on instead.
+            results.push(result(
+                &item.id,
+                &item.text,
+                "task",
+                "fail",
+                &format!(
+                    "waiting on {} to sign it off, from a terminal of their own or a chat bridge they registered: it is not an agent's to attest, waive or remove",
+                    item.signer
+                ),
+                "",
+            ));
         } else {
             results.push(result(
                 &item.id,
@@ -5036,6 +5963,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         .chain(std::iter::once(ESCALATION_ITEM.to_string()))
         .chain(std::iter::once(crate::loosened::ITEM.to_string()))
         .chain(std::iter::once(crate::risk::ITEM.to_string()))
+        .chain(std::iter::once(crate::testbed::ledger::ITEM.to_string()))
         .chain(crate::fundamentals::FUNDAMENTALS.iter().map(|known| known.id.to_string()))
         .collect();
     results.retain(|item| {
@@ -5073,7 +6001,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
     ev.finish(root)?;
-    remember(root, task, &results, &with_unseen(ev.content.clone(), &ev.unseen))?;
+    remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;
     Ok(results)
 }
 
@@ -5347,8 +6275,10 @@ pub fn prove_on(
             && Evaluation::new(root, &task, false)?.content == ev.content
             && gate_for(root)? == command
         {
-            for key in keys {
-                ev.remember(&key, &meta.id, "verify");
+            if !parts.iter().any(|part| part.live) {
+                for key in keys {
+                    let _ = ev.remember(&key, &meta.id, "verify");
+                }
             }
         }
         ev.finish(root)?;
@@ -5728,6 +6658,40 @@ pub fn content_unwritten(root: &Path, task: &Task) -> String {
             .collect::<Vec<_>>()
             .join("\u{0}"),
     };
+    let mut inputs = String::new();
+    let mut input_paths: Vec<String> = task
+        .baselines
+        .iter()
+        .map(|record| record.path.clone())
+        .collect();
+    for found in repo_paths(root) {
+        if !input_paths.contains(&found) {
+            input_paths.push(found);
+        }
+    }
+    let single_repo = input_paths.len() == 1;
+    for relative in input_paths {
+        let path = root.join(&relative);
+        let repo_inputs = inputs_text(&path);
+        if repo_inputs.is_empty() {
+            continue;
+        }
+        if relative.is_empty() && single_repo {
+            inputs = repo_inputs;
+        } else {
+            if !inputs.is_empty() {
+                inputs.push('\u{0}');
+            }
+            inputs.push_str(&relative);
+            inputs.push('\u{0}');
+            inputs.push_str(&repo_inputs);
+        }
+    }
+    let content = if inputs.is_empty() {
+        content
+    } else {
+        format!("{content}\u{0}{inputs}")
+    };
     with_unseen(content, &unseen(root))
 }
 
@@ -5783,6 +6747,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
             .collect(),
         rest: Map::new(),
     });
+    crate::debt::close(task);
     let summary = task.summary.clone();
     set_state(task, "done", &summary, None)?;
     if task.parent.is_some() {
@@ -5794,7 +6759,7 @@ pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]
 // --- what "verified" means -------------------------------------------------------------------------------
 
 /// The verification command somebody wrote down: the engineer's own note for the place, else the project's.
-fn stated_gate(root: &Path) -> Option<String> {
+pub(crate) fn stated_gate(root: &Path) -> Option<String> {
     let note = paths::home()
         .join("repos")
         .join(format!("{}.toml", paths::place(root)));
@@ -7177,6 +8142,169 @@ mod tests {
         );
     }
 
+    /// The engineer home as it is, plus `extra` — e.g. the chat bridges the human has registered.
+    fn engineer_toml(extra: &str) {
+        std::fs::write(
+            paths::engineer_config(),
+            format!("[engineer]\nid = \"ada-test\"\n{extra}"),
+        )
+        .unwrap();
+        config::forget();
+        crate::auth::forget();
+    }
+
+    /// An acceptance item that names who signs it off is that person's to close. The refusal is
+    /// what this is about: an agent session that calls `dod attest` on such an item is stopped and
+    /// told whom to ask — and it cannot get round the item by waiving it or taking it off the list
+    /// either, which would close the task just as well (#234).
+    #[test]
+    fn an_agent_cannot_sign_an_item_off_in_the_signers_place() {
+        let (mut home, root) = sandbox("tasks-signer-");
+        let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
+        let item = dod_add_on(
+            &mut task,
+            "Report reviewed by the SRE owner",
+            "",
+            &[],
+            &[],
+            "Li, the SRE owner",
+        )
+        .unwrap();
+        assert_eq!(item.signer, "Li, the SRE owner");
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), "D1").clone();
+        assert_eq!(open.status, "fail");
+        assert!(
+            open.detail.contains("waiting on Li, the SRE owner to sign it off")
+                && !open.detail.contains("harness dod attest"),
+            "an open signed item says whom it waits on, not to run the command that is refused: {}",
+            open.detail
+        );
+
+        // A delegated session: harness runs inside the agent, whatever terminal the shell holds.
+        home.set_more("HARNESS_DELEGATED", "1");
+        let refused = dod_attest(&mut task, "D1", "SRE owner Li reviewed it in a meeting")
+            .expect_err("an agent cannot sign in the owner's place");
+        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
+        for expected in ["Li, the SRE owner", "agent session cannot attest it", "[auth] channels"] {
+            assert!(refused.message.contains(expected), "{}", refused.message);
+        }
+        assert_eq!(load(&task.id).unwrap().dod[0].status, "open", "nothing was recorded");
+
+        // Nor by closing it another way: both of these would satisfy `harness done` as surely.
+        let waived = dod_waive(&mut task, "D1", "the owner is on leave").expect_err("not an agent's to waive");
+        assert!(waived.message.contains("waive it in their place"), "{}", waived.message);
+        let removed = dod_remove(&mut task, "D1", "out of scope now").expect_err("not an agent's to remove");
+        assert!(
+            removed.message.contains("take it off the list in their place"),
+            "{}",
+            removed.message
+        );
+        assert_eq!(load(&task.id).unwrap().dod.len(), 1, "the item is still on the list");
+
+        // A shell an agent started is the agent too, terminal or not.
+        home.set_more("HARNESS_DELEGATED", "");
+        home.set_more("CLAUDECODE", "1");
+        assert!(
+            dod_attest(&mut task, "D1", "reviewed").is_err(),
+            "a shell an agent started is not the human"
+        );
+
+        // The human, through a bridge they registered: the sign-off goes through and is recorded.
+        home.set_more("CLAUDECODE", "");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "review-room");
+        engineer_toml("\n[auth]\nchannels = [\"review-room\"]\n");
+        let signed = dod_attest(&mut task, "D1", "read the report and the dashboard").unwrap();
+        assert_eq!(signed.status, "attested");
+        let sign = signed.signed.as_ref().expect("a sign-off was recorded");
+        assert_eq!(sign.signer, "Li, the SRE owner");
+        assert_eq!(sign.channel, "channel:review-room");
+        assert_eq!(sign.by, UNVERIFIED, "a bridge carries no name of its own: it is not guessed at");
+        assert!(!sign.at.is_empty() && !sign.head.is_empty(), "{sign:?}");
+        assert_eq!(
+            verdicts(&evaluate(&root, &load(&task.id).unwrap(), true).unwrap(), "D1").status,
+            "pass"
+        );
+    }
+
+    /// Who a channel speaks for: this machine's terminal is this engineer, a bridge is nobody in
+    /// particular, and what cannot be confirmed is written down as unconfirmed.
+    #[test]
+    fn a_sign_off_names_only_an_identity_a_registered_channel_vouches_for() {
+        let (_home, _root) = sandbox("tasks-signer-who-");
+        assert_eq!(auth::vouched_for("tty"), "ada-test");
+        assert_eq!(auth::vouched_for("channel:review-room"), UNVERIFIED);
+        assert_eq!(auth::vouched_for("native"), UNVERIFIED);
+        engineer_toml("name = \"Ada\"\n");
+        assert_eq!(auth::vouched_for("tty"), "Ada");
+    }
+
+    /// The sign-off is for what the signer saw. Once the work moves past that commit the item
+    /// stops passing, and the signer is asked to look again.
+    #[test]
+    fn a_sign_off_does_not_carry_over_to_work_the_signer_has_not_seen() {
+        let (mut home, root) = sandbox("tasks-signer-stale-");
+        let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
+        dod_add_on(&mut task, "Report reviewed by the SRE owner", "", &[], &[], "the SRE owner").unwrap();
+        home.set_more("HARNESS_HUMAN_CHANNEL", "review-room");
+        engineer_toml("\n[auth]\nchannels = [\"review-room\"]\n");
+        dod_attest(&mut task, "D1", "read the report").unwrap();
+        let task = load(&task.id).unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        commit(&root);
+        let after = verdicts(&evaluate(&root, &task, true).unwrap(), "D1").clone();
+        assert_eq!(after.status, "fail");
+        assert!(
+            after.detail.contains("the SRE owner signed it off on") && after.detail.contains("look again"),
+            "{}",
+            after.detail
+        );
+
+        // A commit that cannot be read at all is not "unchanged": nothing there says the signer saw
+        // this tree, so the sign-off does not stand. A guard that allows what it could not read is
+        // no guard, whatever the input that came back unreadable.
+        let signed = load(&task.id).unwrap().dod[0].clone();
+        let elsewhere = root.parent().unwrap().join("not-a-repository");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let unreadable =
+            moved_since_sign_off(&signed, &elsewhere).expect("an unreadable commit is not a pass");
+        assert!(unreadable.contains("cannot be read"), "{unreadable}");
+    }
+
+    /// An item nobody signs is what it always was: an agent attests it with evidence, waives it and
+    /// removes it, exactly as before.
+    #[test]
+    fn an_item_that_names_no_signer_is_unchanged_for_an_agent() {
+        let (mut home, root) = sandbox("tasks-signer-none-");
+        let mut task = new_task(
+            &root,
+            "Add retry",
+            NewTask { dod: lines(&["Idempotency reviewed", "Rollback rehearsed"]), ..NewTask::default() },
+        );
+        home.set_more("HARNESS_DELEGATED", "1");
+        dod_attest(&mut task, "D1", "client sends an idempotency key").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+        assert!(load(&task.id).unwrap().dod[0].signed.is_none(), "no sign-off record is invented");
+        dod_waive(&mut task, "D2", "the rollback is a follow-up").unwrap();
+        dod_remove(&mut task, "D2", "covered by the follow-up").unwrap();
+    }
+
+    /// A signer and a check command would be two different ways to close one item, and the command
+    /// is the one an agent can run. Naming both is refused at the point the item is written.
+    #[test]
+    fn an_item_someone_signs_off_takes_no_command_and_no_run_condition() {
+        let (_home, root) = sandbox("tasks-signer-add-");
+        let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
+        let with_check = dod_add_on(&mut task, "Reviewed", "test -f report.pdf", &[], &[], "the SRE owner")
+            .expect_err("a command would close it without them");
+        assert!(with_check.message.contains("drop --check"), "{}", with_check.message);
+        let with_on = dod_add_on(&mut task, "Reviewed", "", &[], &["env=staging".to_string()], "the SRE owner")
+            .expect_err("a run would close it without them");
+        assert!(with_on.message.contains("drop --on"), "{}", with_on.message);
+        assert!(task.dod.is_empty(), "neither item was written");
+    }
+
     #[test]
     fn a_waiver_is_visible_and_needs_a_reason() {
         let (_home, root) = sandbox("tasks-");
@@ -7787,6 +8915,121 @@ mod tests {
         // A changed tree is shown again, on what is plugged in now.
         std::fs::write(root.join("new.txt"), "x\n").unwrap();
         assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "hil").status, "fail");
+    }
+
+    #[test]
+    fn a_project_item_with_an_environment_spec_is_checked_run_validated_and_recorded() {
+        let (home, _root) = sandbox("tasks-item-env-");
+        let supplier = home.dir.path().join("supplier");
+        let rows = home.dir.path().join("rows");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"book\"\ntext = \"Books on the sandbox\"\nrun = \"test -d .\"\n\
+             read = {{ \"ext.supplier\" = \"cat {}\", \"data.rows\" = \"cat {}\" }}\n\
+             [dod.item.env]\n\"ext.supplier\" = {{ equals = \"sandbox\" }}\n\"data.rows\" = {{ at_least = 2 }}\n",
+            supplier.display(),
+            rows.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "Book", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+
+        std::fs::write(&supplier, "real\n").unwrap();
+        std::fs::write(&rows, "5\n").unwrap();
+        let on_real = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(on_real.status, "fail");
+        assert!(on_real.detail.contains("ext.supplier=sandbox wanted, found ext.supplier=real (read by `cat "), "{}", on_real.detail);
+        assert!(on_real.detail.contains("not run"), "{}", on_real.detail);
+        assert_eq!(on_real.evidence, "");
+
+        std::fs::write(&supplier, "sandbox\n").unwrap();
+        std::fs::write(&rows, "1\n").unwrap();
+        let too_few = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(too_few.status, "fail");
+        assert!(too_few.detail.contains("data.rows"), "{}", too_few.detail);
+
+        std::fs::write(&rows, "3\n").unwrap();
+        let passed = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert_eq!(passed.status, "pass", "{}", passed.detail);
+        assert!(passed.detail.contains("ext.supplier=sandbox"), "{}", passed.detail);
+        assert!(passed.detail.contains("carry no version"), "{}", passed.detail);
+        let meta = evidence::load(&Project::new(&root), &passed.evidence).unwrap();
+        let record = meta.testbed.expect("a run on a verifiable environment keeps its record");
+        assert_eq!(record.fingerprint["ext.supplier"].value, "sandbox");
+        assert_eq!(record.fingerprint["ext.supplier"].provider, "local");
+        let validation = record.validation.expect("read again after the run");
+        assert!(validation.holds());
+        assert_eq!(validation.unversioned, vec!["data.rows".to_string(), "ext.supplier".to_string()]);
+        assert_eq!(meta.under_test["ext.supplier"].source, "read");
+
+        let again = verdicts(&evaluate(&root, &task, true).unwrap(), "book").clone();
+        assert!(again.detail.starts_with("cached"), "{}", again.detail);
+    }
+
+    #[test]
+    fn a_run_during_which_what_it_read_changed_is_void() {
+        let (home, _root) = sandbox("tasks-item-env-drift-");
+        let flag = home.dir.path().join("flag");
+        let item = format!(
+            "\n[[dod.item]]\nid = \"flagged\"\nrun = \"echo off > {flag}\"\nread = {{ \"config.flag\" = \"cat {flag}\" }}\n\
+             [dod.item.env]\n\"config.flag\" = \"on\"\n",
+            flag = flag.display()
+        );
+        let root = repo(&home, "root", &item);
+        let task = new_task(&root, "Drift", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        std::fs::write(&flag, "on\n").unwrap();
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "flagged").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.starts_with("void"), "{}", verdict.detail);
+        assert!(verdict.detail.contains("config.flag on → off"), "{}", verdict.detail);
+        assert!(!verdict.evidence.is_empty(), "the run happened and is on the record");
+    }
+
+    #[test]
+    fn a_spec_with_one_of_runs_each_cell_and_fails_on_the_cell_it_cannot_reach() {
+        let (home, _root) = sandbox("tasks-item-env-matrix-");
+        let item = "\n[[dod.item]]\nid = \"clients\"\nrun = \"test -n \\\"$HARNESS_TESTBED_CLIENT_APP\\\"\"\n\
+                    read = { \"client.app\" = \"echo old\" }\n\
+                    [dod.item.env]\n\"client.app\" = { one_of = [\"old\", \"new\"] }\n";
+        let root = repo(&home, "root", item);
+        let task = new_task(&root, "Matrix", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "clients").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.contains("(cell client.app=new)"), "{}", verdict.detail);
+    }
+
+    #[test]
+    fn an_environment_spec_that_does_not_parse_fails_the_item_and_says_why() {
+        let (home, _root) = sandbox("tasks-item-env-bad-");
+        let root = repo(&home, "root", "\n[[dod.item]]\nid = \"bad\"\nrun = \"true\"\n[dod.item.env]\n\"x\" = { nonsense = 1 }\n");
+        let task = new_task(&root, "Bad", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let verdict = verdicts(&evaluate(&root, &task, true).unwrap(), "bad").clone();
+        assert_eq!(verdict.status, "fail");
+        assert!(verdict.detail.starts_with("env: "), "{}", verdict.detail);
+    }
+
+    #[test]
+    fn a_task_cannot_close_while_its_testbed_ledger_holds_an_effect() {
+        use crate::testbed::{ledger::Ledger, protocol::Effect};
+        let (home, _root) = sandbox("tasks-ledger-");
+        let root = repo(&home, "root", "");
+        let task = new_task(&root, "Real order", NewTask { dod: lines(&["x"]), ..NewTask::default() });
+        let nothing = evaluate(&root, &task, true).unwrap();
+        assert!(!nothing.iter().any(|item| item.id == "testbed"), "no ledger, no item");
+
+        let dir = task_dir(&task.id);
+        let mut ledger = Ledger::default();
+        let effect = Effect { id: "order-42".into(), what: "order 42 placed".into(), kind: "real".into() };
+        ledger.add_effect("supplier", "", effect, "2026-12-25T00:00:00Z");
+        ledger.save(&dir).unwrap();
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").clone();
+        assert_eq!(open.status, "fail");
+        assert!(open.detail.contains("order 42 placed"), "{}", open.detail);
+
+        assert!(ledger.compensate("supplier", "order-42", "cancelled"));
+        ledger.save(&dir).unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "pass");
+
+        std::fs::write(dir.join("testbed.json"), "{ not json").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "testbed").status, "fail");
     }
 
     #[test]
@@ -9944,10 +11187,11 @@ mod tests {
         assert_eq!(normalize_layer("").unwrap(), "");
         let error = normalize_layer("team").unwrap_err();
         assert!(error.message.contains("unknown layer"), "{}", error.message);
-        assert!(error.message.contains("P5–P9"), "{}", error.message);
+        assert!(error.message.contains("P5–P10"), "{}", error.message);
         assert_eq!(layer_code("task"), "P5");
         assert_eq!(layer_code("system"), "P7");
         assert_eq!(layer_code("platform"), "P9");
+        assert_eq!((normalize_layer("P10").unwrap().as_str(), layer_code("company")), ("company", "P10"));
         assert_eq!(layer_code("nonsense"), "");
     }
 
@@ -9969,13 +11213,14 @@ mod tests {
     }
 
     #[test]
-    fn the_ladder_orders_layers_from_task_to_platform() {
+    fn the_ladder_orders_layers_from_task_to_company() {
         assert_eq!(layer_rank("task"), Some(0));
         assert_eq!(layer_rank("platform"), Some(4));
         assert_eq!(layer_rank(""), Some(0));
         assert_eq!(layer_rank("nonsense"), None);
         assert!(layer_above("system", "task"));
         assert!(layer_above("platform", "cross_org"));
+        assert!(layer_above("company", "platform"));
         assert!(!layer_above("task", "system"));
         assert!(!layer_above("system", "system"));
         assert!(!layer_above("nonsense", "task"));
@@ -10353,6 +11598,214 @@ mod tests {
         assert_eq!(get_focus_in(&root), task.id);
         set_focus_in(&root, &other.id).unwrap();
         assert_eq!(get_focus_in(&root), other.id);
+    }
+
+    // --- #105: extended inputs, live checks, learned costs -------------------------------------
+
+    /// Rewrite the project contract with extra TOML appended and commit it; accept it as the human
+    /// (the test channel), so gate parts and items in force are the rewritten ones.
+    fn add_contract(root: &Path, extra: &str) {
+        let file = root.join(".harness/project.toml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, format!("{text}{extra}")).unwrap();
+        commit(root);
+    }
+
+    #[test]
+    fn declared_inputs_move_the_cache_key_and_unknown_inputs_never_hit() {
+        // Each scratch Home holds the test environment lock, so the two passes are scoped apart.
+        {
+            let (_home, root, _log) = sandbox_of_parts("tasks-inputs-");
+            // Nothing declared: the key is the old one, a digest of command and content id only.
+            let task = new_task(&root, "Change the app", NewTask::default());
+            let ev = Evaluation::new(&root, &task, true).unwrap();
+            let command = format!(
+                "echo whole >> {}; test ! -e whole.red",
+                root.parent().unwrap().join("runs.log").display()
+            );
+            assert_eq!(
+                ev.command_key(&command),
+                util::digest(&format!("{command}\0{}", ev.content), 24),
+                "no declarations keeps the old key byte-identical"
+            );
+            assert!(ev.inputs.is_empty());
+            // Declared file input: changes the key; the same file yields the same key.
+            std::fs::write(root.join("Cargo.lock"), "one\n").unwrap();
+            add_contract(&root, "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n");
+            let task = new_task(&root, "With inputs", NewTask::default());
+            let ev = Evaluation::new(&root, &task, true).unwrap();
+            assert!(!ev.inputs.is_empty() && !ev.inputs.unknown);
+            let first_key = ev.command_key(&command);
+            assert_ne!(first_key, util::digest(&format!("{command}\0{}", ev.content), 24));
+            assert_eq!(ev.command_key(&command), first_key);
+            let parts = contract::gate_parts(&Project::new(&root), &command);
+            let first_part = ev.part_keys(&root, &command, &parts);
+            assert!(first_part.is_some());
+            std::fs::write(root.join("Cargo.lock"), "two\n").unwrap();
+            let moved = Evaluation::new(&root, &task, true).unwrap();
+            assert_ne!(moved.command_key(&command), first_key);
+            assert_ne!(moved.part_keys(&root, &command, &parts), first_part);
+            // A failing input command is unknown: no key at all (a miss, never a false hit).
+            add_contract(&root, "[[gates.input]]\nkind = \"command\"\nvalue = \"exit 5\"\n");
+            let unknown = Evaluation::new(&root, &task, true).unwrap();
+            assert!(unknown.inputs.unknown);
+            assert!(unknown.command_key(&command).is_empty());
+            assert!(unknown.part_keys(&root, &command, &parts).is_none());
+        }
+        // The real gate misses with a changed file input and hits with the same one.
+        let (_home, root, log) = sandbox_of_parts("tasks-inputs-run-");
+        std::fs::write(root.join("Cargo.lock"), "one\n").unwrap();
+        add_contract(&root, "\n[[gates.input]]\nkind = \"file\"\nvalue = \"Cargo.lock\"\n");
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        assert_eq!(verified(&root, &log, false), pair("pass", ""));
+        std::fs::write(root.join("Cargo.lock"), "two\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        assert_eq!(verified(&root, &log, false), pair("pass", ""));
+    }
+
+    #[test]
+    fn a_live_dod_item_always_runs_and_is_never_cached() {
+        let (home, root) = sandbox("tasks-live-item-");
+        let counter = home.dir.path().join("live-runs");
+        let check = format!("sh -c 'echo run >> {}'", counter.display());
+        let task = new_task(
+            &root,
+            "Live check",
+            NewTask {
+                checks: vec![format!("Live :: {check}")],
+                ..NewTask::default()
+            },
+        );
+        // Task items are cached by default: run, then hit.
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+        assert_eq!(counted_runs(&counter), 1);
+        let hit = evaluate(&root, &task, true).unwrap();
+        assert!(verdicts(&hit, "D1").detail.contains("cached: unchanged since"));
+        assert_eq!(counted_runs(&counter), 1);
+        // A live project item runs on every pass and writes no receipt.
+        let live_counter = home.dir.path().join("live-project");
+        add_contract(
+            &root,
+            &format!(
+                "\n[[dod.item]]\nid = \"liveone\"\ntext = \"Live project one\"\nrun = \"sh -c 'echo run >> {}'\"\nlive = true\n",
+                live_counter.display()
+            ),
+        );
+        let _ = contract::review(&Project::new(&root), "", "test");
+        let _ = contract::accept(&Project::new(&root), "test");
+        assert_eq!(
+            verdicts(&evaluate(&root, &task, true).unwrap(), "liveone").status,
+            "pass"
+        );
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "liveone").status, "pass");
+        assert_eq!(counted_runs(&live_counter), 2, "a live item ran on every check");
+        // No receipt was written for its key: the cache has only the task item's entry.
+        let book = util::read_json(&workspace_state_dir(&root).join("dod-cache.json"))
+            .unwrap()
+            .unwrap();
+        for (_key, receipt) in book.as_object().unwrap() {
+            assert_ne!(
+                receipt.get("item").and_then(Value::as_str),
+                Some("liveone"),
+                "a live item never writes a receipt"
+            );
+        }
+    }
+
+    #[test]
+    fn a_live_gate_part_always_runs_and_the_whole_key_is_not_remembered() {
+        let (home, root) = sandbox("tasks-live-part-");
+        let live_counter = home.dir.path().join("live-part");
+        let cached_counter = home.dir.path().join("cached-part");
+        let other_counter = home.dir.path().join("other-part");
+        let whole_counter = home.dir.path().join("whole-part");
+        std::fs::create_dir_all(root.join("live")).unwrap();
+        std::fs::create_dir_all(root.join("cached")).unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join("live/a.txt"), "a\n").unwrap();
+        std::fs::write(root.join("cached/b.txt"), "b\n").unwrap();
+        std::fs::write(root.join("other/c.txt"), "c\n").unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            format!(
+                "[project]\nid = \"demo\"\n[gates]\nverify = \"sh -c 'echo run >> {}'\"\n\
+                 [[gates.part]]\nid = \"livepart\"\nrun = \"sh -c 'echo run >> {}'\"\nreads = [\"live/**\"]\nlive = true\n\
+                 [[gates.part]]\nid = \"cachedpart\"\nrun = \"sh -c 'echo run >> {}'\"\nreads = [\"cached/**\"]\n\
+                 [[gates.part]]\nid = \"otherpart\"\nrun = \"sh -c 'echo run >> {}'\"\nreads = [\"other/**\"]\n",
+                whole_counter.display(),
+                live_counter.display(),
+                cached_counter.display(),
+                other_counter.display()
+            ),
+        )
+        .unwrap();
+        commit(&root);
+        // First pass: nothing remembered, the whole gate runs.
+        let first = run_verify(&root, None, false).unwrap();
+        assert_eq!(first.status, "pass", "{}", first.detail);
+        assert_eq!(counted_runs(&whole_counter), 1);
+        assert_eq!(counted_runs(&live_counter), 0);
+        // Second pass: the live part runs, the cached parts are reused, the whole is not run.
+        let second = run_verify(&root, None, false).unwrap();
+        assert_eq!(second.status, "pass", "{}", second.detail);
+        assert!(second.detail.contains("ran livepart"), "{}", second.detail);
+        assert!(
+            second.detail.contains("unchanged since they passed: cachedpart, otherpart"),
+            "{}",
+            second.detail
+        );
+        assert_eq!(counted_runs(&whole_counter), 1);
+        assert_eq!(counted_runs(&live_counter), 1);
+        // Third pass: the live part again; the cached parts never re-run.
+        let _ = run_verify(&root, None, false).unwrap();
+        assert_eq!(counted_runs(&live_counter), 2);
+        assert_eq!(counted_runs(&cached_counter), 0);
+        assert_eq!(counted_runs(&other_counter), 0);
+        // No whole receipt is ever written for a gate with a live part.
+        let book = util::read_json(&workspace_state_dir(&root).join("dod-cache.json"))
+            .unwrap()
+            .unwrap();
+        assert!(
+            !book
+                .as_object()
+                .unwrap()
+                .values()
+                .any(|receipt| receipt.get("part").is_some()),
+            "unexpected receipts: {book}"
+        );
+    }
+
+    #[test]
+    fn a_cached_hit_counts_an_avoided_execution_and_prints_the_learned_cost() {
+        let (_home, root) = sandbox("tasks-costs-");
+        let task = new_task(&root, "Counted", NewTask::default());
+        let ev = Evaluation::new(&root, &task, true).unwrap();
+        let state = workspace_state_dir(&root);
+        let key = ev.cost_key(&ev.command_key("sh -c 'echo run'"));
+        // Twenty samples 1..20: p95 is nearest rank ceil(0.95 × 20) = 19 → 19.0 s.
+        for index in 1..=20 {
+            crate::verif_cache::record_cost(&state, &key, index as f64, "sh -c 'echo run'", "D1");
+        }
+        let suffix = crate::verif_cache::avoided(&state, &key, "E-1", "sh -c 'echo run'", "D1", false);
+        assert!(suffix.contains("p95 19.0s, n=20; avoided 1 runs ≈ 19.0s"), "{suffix}");
+        let rows = crate::verif_cache::costs_rows(&state).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["p95_s"], 19.0);
+        assert_eq!(rows[0]["n"], 20);
+        assert_eq!(rows[0]["hits"], 1);
+        assert_eq!(rows[0]["avoided_runs"], 1);
+        assert_eq!(rows[0]["avoided_s"], 19.0);
+        // A key with fewer than 20 samples: unknown, never zero.
+        let key2 = "cost:short";
+        crate::verif_cache::record_cost(&state, key2, 2.0, "true", "D2");
+        let suffix = crate::verif_cache::avoided(&state, key2, "E-2", "true", "D2", true);
+        assert_eq!(suffix, " (p95 unknown: n=1<20; avoided 1 runs)");
+        let rows = crate::verif_cache::costs_rows(&state).unwrap();
+        let row = rows.iter().find(|row| row["key"] == key2).unwrap();
+        assert!(row["p95_s"].is_null());
+        assert_eq!(row["unknown"], "n<20");
+        assert!(row["avoided_s"].is_null());
+        assert_eq!(row["joined"], 1);
     }
 }
 

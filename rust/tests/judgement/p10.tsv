@@ -1,0 +1,78 @@
+# P10: titles of real work, and the case each has to meet. See `work_as_people_title_it…` in src/judge/mod.rs.
+p10-worth-shift	Set our AI strategy for the next three years
+p10-worth-shift	Should we go all in on generative AI?
+p10-worth-shift	What large language models do to our support product
+p10-worth-shift	大模型对我们主营业务的影响和应对
+p10-worth-shift	公司 AI 战略：未来三年投什么
+p10-worth-merger	Technical due diligence on the mapping company
+p10-worth-merger	Decide whether to acquire the vector search team
+p10-worth-merger	收购对方支付团队前的技术尽调
+p10-worth-owned	Digital transformation plan for the factory group
+p10-worth-owned	Replace the ERP or keep patching it
+p10-worth-owned	集团数字化三年规划
+p10-worth-owned	IT 外包到什么程度，哪些收回来自己做
+p10-worth-one-bet	Nine months of runway: what does the startup build
+p10-worth-one-bet	Pivot to selling the engine instead of the app
+p10-worth-one-bet	创业第一年，技术上只押一件事
+p10-budget-timing	Order GPUs for the next two years
+p10-budget-timing	Move to the next hardware generation now or wait
+p10-budget-timing	Build a second data center
+p10-budget-timing	要不要自己做芯片
+p10-budget-timing	明年算力采购：买还是租
+p10-budget-research	Start a research lab for robotics
+p10-budget-research	Keep funding long-term research on storage
+p10-budget-research	成立基础研究团队，五年不考核收入
+p10-budget-research	研究院明年的预算
+p10-who-grades	Rewrite the promotion criteria for senior engineers
+p10-who-grades	Fix our engineering culture after the outage year
+p10-who-grades	重做技术职级和晋升标准
+p10-who-successor	Choose the next chief architect
+p10-who-successor	Succession plan for the head of platform
+p10-who-successor	物色首席架构师
+p10-who-successor	给基础设施线找接班人
+p10-option-own	Reduce our dependence on one cloud
+p10-option-own	Build our own database or stay with the vendor
+p10-option-own	Get out of the lock-in with the messaging supplier
+p10-option-own	数据库要不要自研
+p10-option-own	核心业务下云的利弊
+p10-option-open	Open source our query engine
+p10-option-open	Make our device protocol an industry standard
+p10-option-open	把调度框架对外开源
+p10-option-open	把车端接口推成行业标准
+p10-test-shut-off	Prepare for the new data residency law
+p10-test-shut-off	What if export controls stop our supplier
+p10-test-shut-off	应对数据出境新规
+p10-test-shut-off	核心系统国产化替代
+p10-turn-wrong	Wind down our own cloud
+p10-turn-wrong	Write off the voice assistant bet
+p10-turn-wrong	自建云关停方案
+p10-turn-wrong	及时止损：智能硬件线怎么收
+# Work where the general question is the right one, though the words are near.
+- worth	Ten-year view of our technology
+- worth	Merge the two search teams
+- worth	Show the model name in the settings page
+- worth	Add a pivot table to the sales report
+- worth	未来十年公司技术往哪走
+- worth	把两个仓库合并
+- budget	Sort the list by name
+- budget	Research date pickers for the booking form
+- budget	Money for the developer platform next year
+- budget	明年技术投入怎么分
+- who	Upgrade to a production-grade logger
+- who	Launch the summer promotion page
+- who	Who signs off on company-wide language choices
+- who	促销活动页面上线
+- option	Upgrade an open source JSON parser
+- option	One programming language for new services
+- option	统一全公司的服务框架
+- option	Sign the ten-year agreement with the telecom operator
+- test	Regular expression for phone numbers
+- test	Prove that the new product line has buyers
+- test	验证新方向有没有客户
+- turn	Write off-by-one tests for the pager
+- turn	Admin page for the partner portal
+- turn	Halfway review of the device strategy
+- turn	三年战略中期复盘
+p10-turn-wrong	Admit that the device line was a mistake
+- turn	Admit guests without a badge at the front gate
+p10-option-own	Decide what we own and what we rent from the cloud

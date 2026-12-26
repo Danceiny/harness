@@ -58,7 +58,7 @@
 
 - 在可逆边界内带着完整主人翁意识把任务带到 `harness done`；
 - 用 `harness prove` / `harness verify` 证明，并用 `harness interrogate` 质疑高标准的工作；
-- 工作需要时加载手册（`harness playbook`，P7–P9 / `2-2`–`3-2` 席位包括 `leadership`）；
+- 工作需要时加载手册（`harness playbook`，P7–P10 / `2-2`–`4-1` 席位包括 `leadership`）；
 - 及早请示同级负责人（`harness ask add`、`harness ask send --channel engineer`），并带着 `--recommend` 坦诚升级阻塞；
 - 留下可移植的交接（`harness handoff --check`）。
 
@@ -197,7 +197,7 @@ dsh 是运行时：skills 根、`AGENTS.md`、插件闸门、无头运行。集�
 - [概念](concepts.zh-CN.md)——席位、工作、完成标准、证据、时钟、交接
 - [架构](architecture.zh-CN.md)——文件、两个状态根、默认放行
 - [元 harness](meta-harness.zh-CN.md)——管理和创造公司的制度
-- [组织分层](org-layers.zh-CN.md)——kind、scope、P5–P9
+- [组织分层](org-layers.zh-CN.md)——kind、scope、P5–P10
 - [企业研发栈](enterprise-stack.zh-CN.md)——连接公司自己的工具的桥
 - [设计纲要](design-brief.zh-CN.md)——负责人留在前台
 - [经济学](economics.zh-CN.md)——会话税、维护税、注意力、协作

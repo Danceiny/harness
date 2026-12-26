@@ -1034,6 +1034,15 @@ def _pilot_may_reserve(ctx, step, requested_tokens, call_id):
     """A pilot reserves only inside its remaining absolute caps; returns the cost cap or None.
 
     A reserve that would exceed a cap is never made: the scheduling ends as `pilot_cap`.
+
+    A pilot whose two caps are both zero is a registered check that spends nothing (issue #365,
+    `experiments/rsi-015/policy.py`): no step of the plan runs under it, so the first step it
+    reaches stops as `zero_spend_pilot` with nothing reserved and its registered question is
+    answered offline. The arithmetic below already refused such a pilot -- no reserve fits inside a
+    cap of 0 -- but it filed the refusal as `cap_would_be_exceeded`, which reads as a pilot that
+    ran out of room rather than one that never asked for any. Only the name is new here; the
+    branch was also unreachable for a zero-cap pilot until #365, because the policy refused to
+    select one at all.
     """
     if not (ctx.policy_on and ctx.pilot):
         return None
@@ -1045,13 +1054,23 @@ def _pilot_may_reserve(ctx, step, requested_tokens, call_id):
     max_cost = int(ctx.pilot.get("max_cost_micro") or 0)
     remaining_tokens = max_tokens - int(spent.get("tokens") or 0)
     remaining_cost = max_cost - int(spent.get("cost_micro") or 0)
-    if int(requested_tokens) > remaining_tokens or remaining_cost <= 0:
+    stop_reason, reason, detail = "", "", ""
+    if max_tokens == 0 and max_cost == 0:
+        stop_reason = "zero_spend_pilot"
+        reason = "zero-spend pilot reserves nothing"
+        detail = ("zero-spend pilot: both caps are 0, so %s reserves nothing and no step of the "
+                  "plan runs; answer the registered question offline, and the round starts only "
+                  "once that answer and the owner's authorization allow it" % step)
+    elif int(requested_tokens) > remaining_tokens or remaining_cost <= 0:
+        stop_reason = "cap_would_be_exceeded"
+        reason = "pilot cap would be exceeded"
         detail = "%s reserve of %s tokens exceeds the remaining pilot cap %s tokens / %s micro-USD" % (
             step, requested_tokens, remaining_tokens, remaining_cost)
+    if stop_reason:
         ctx.state["pilot_stop"] = {
             "candidate_id": ctx.round_def["candidate"]["id"],
             "stopped": True,
-            "stop_reason": "cap_would_be_exceeded",
+            "stop_reason": stop_reason,
             "cap": {"max_tokens": max_tokens, "max_cost_micro": max_cost},
             "spent": spent,
             "step": step,
@@ -1060,8 +1079,8 @@ def _pilot_may_reserve(ctx, step, requested_tokens, call_id):
         }
         ctx.save()
         ctx.trigger("pilot_stopped", candidate_id=ctx.state["pilot_stop"]["candidate_id"],
-                    stop_reason="cap_would_be_exceeded", spent=spent, cap=ctx.state["pilot_stop"]["cap"])
-        raise ScheduleEnd("pilot_cap", "pilot cap would be exceeded", detail=detail,
+                    stop_reason=stop_reason, spent=spent, cap=ctx.state["pilot_stop"]["cap"])
+        raise ScheduleEnd("pilot_cap", reason, detail=detail,
                           extra={"pilot_stop": ctx.state["pilot_stop"]})
     return remaining_cost
 
@@ -1394,6 +1413,38 @@ def step_candidate(ctx):
     return result
 
 
+# The cheapest real engineer run this repository has ever measured, from the six runs recorded in
+# experiments/rsi-002/results/report.json: 0.1262944 USD, and wall times of 44.1 s to 313.5 s. The
+# template's own defaults (0.05 USD, 60 s) belong to scripts/fake_agent.sh, which costs nothing and
+# answers at once. Configure a real runner without raising them and every run is killed by its cap
+# before it can answer, which produces no comparison and still spends the budget it did reach.
+CHEAPEST_MEASURED_RUN_USD = 0.1262944
+LONGEST_MEASURED_RUN_S = 313.5
+
+
+def _check_runner_caps(cli, fake_agent, budget_usd, timeout_s):
+    """Refuse a runner whose caps cannot cover a run this repository has already measured."""
+    if cli == fake_agent:
+        return
+    problems = []
+    if budget_usd < CHEAPEST_MEASURED_RUN_USD:
+        problems.append(
+            f"budget_usd {budget_usd} is below {CHEAPEST_MEASURED_RUN_USD}, the cheapest real run "
+            f"measured in experiments/rsi-002/results/report.json"
+        )
+    if timeout_s < LONGEST_MEASURED_RUN_S:
+        problems.append(
+            f"timeout_s {timeout_s} is below {LONGEST_MEASURED_RUN_S}, the longest real run "
+            f"measured in experiments/rsi-002/results/report.json"
+        )
+    if problems:
+        raise LoopError(
+            "compare.runner would be cut short by its own caps: "
+            + "; ".join(problems)
+            + ". Raise them in the round's compare.runner, or record a cheaper measurement first."
+        )
+
+
 def step_compare(ctx):
     """One comparison; a pilot repeats an inconclusive one inside its registered attempts and caps."""
     while True:
@@ -1450,11 +1501,23 @@ def _compare_once(ctx):
     expectation = compare_def.get("expectation", {"item": "task_done", "direction": "up"})
     fixture = compare_def.get("fixture") or "experiments/rsi-005/fixture/brief-fixture"
     fixture_path = Path(fixture) if Path(fixture).is_absolute() else (ctx.repo / fixture)
+    runner_def = compare_def.get("runner") or {}
+    fake_agent = str((ctx.repo / "experiments/rsi-005/scripts/fake_agent.sh").resolve())
+    chosen = {}
+    if runner_def.get("cli"):
+        cli = str(runner_def["cli"])
+        chosen["cli"] = cli if Path(cli).is_absolute() else str((ctx.repo / cli).resolve())
+    if runner_def.get("model"):
+        chosen["model"] = str(runner_def["model"])
+    if "budget_usd" in runner_def:
+        chosen["budget_usd"] = float(runner_def["budget_usd"])
+    if "timeout_s" in runner_def:
+        chosen["timeout_s"] = int(runner_def["timeout_s"])
     replacements = {
         "__PLAN_ID__": json.dumps(f"rsi005-{round_id}")[1:-1],
         "__HYPOTHESIS__": json.dumps(ctx.round_def["hypothesis"])[1:-1],
         "__FIXTURE__": json.dumps(str(fixture_path.resolve()))[1:-1],
-        "__FAKE_AGENT__": json.dumps(str((ctx.repo / "experiments/rsi-005/scripts/fake_agent.sh").resolve()))[1:-1],
+        "__FAKE_AGENT__": json.dumps(fake_agent)[1:-1],
         "__RUNS__": str(int(compare_def.get("runs", 2))),
         "__BASELINE_BIN__": json.dumps(base_build["binary"])[1:-1],
         "__CANDIDATE_BIN__": json.dumps(cand_build["binary"])[1:-1],
@@ -1468,6 +1531,19 @@ def _compare_once(ctx):
     plan = parse_json(template)
     if not isinstance(plan, dict):
         raise LoopError("generated compare plan is not valid JSON")
+    # The template keeps the stand-in's runner literally, so it stays the one-placeholder JSON that
+    # experiments/rsi-015/case.py reads as a frozen artefact. A round that names its own runner
+    # overrides it here, after the parse, rather than through placeholders of its own. Only the keys
+    # the round actually names are overridden: the template's own values still decide the rest, so
+    # editing them there is not silently ignored.
+    runner = plan.setdefault("runner", {})
+    runner.update(chosen)
+    _check_runner_caps(
+        str(runner.get("cli") or fake_agent),
+        fake_agent,
+        float(runner.get("budget_usd", 0.0)),
+        int(runner.get("timeout_s", 0)),
+    )
     write_json(plan_path, plan)
 
     started = time.monotonic()
@@ -2217,12 +2293,16 @@ def drive(ctx):
         except ScheduleEnd as end:
             if end.outcome == "pilot_cap":
                 # A pilot that cannot reserve another step inside its absolute caps has stopped:
-                # it is a terminal pilot outcome, not a retryable pause.
+                # it is a terminal pilot outcome, not a retryable pause. A zero-spend pilot stops
+                # the same way and reserves the same nothing, under its own name
+                # (`zero_spend_pilot`, issue #365), so the reason is read back from the record
+                # rather than restated here.
                 stop_record = ctx.state.get("pilot_stop") or {}
                 progress = ctx.state.get("pilot_progress") or {}
+                stopped_because = stop_record.get("stop_reason") or "cap_would_be_exceeded"
                 state["result"] = {
                     "outcome": "pilot",
-                    "decision": "cap_would_be_exceeded",
+                    "decision": stopped_because,
                     "candidate_id": ctx.round_def["candidate"]["id"],
                     "pilot": ctx.pilot,
                     "pilot_stop": stop_record,
@@ -2238,7 +2318,7 @@ def drive(ctx):
                     "at": now_iso(),
                     "status": "pilot_stopped",
                     "outcome": "pilot_cap",
-                    "stop_reason": "cap_would_be_exceeded",
+                    "stop_reason": stopped_because,
                     "detail": end.detail,
                     "spent": stop_record.get("spent"),
                     "cap": stop_record.get("cap"),
@@ -2255,7 +2335,7 @@ def drive(ctx):
                 state["updated_at"] = now_iso()
                 state["result"]["task_close"] = close_pilot_task(ctx, stop_record)
                 ctx.save()
-                print(f"pilot stopped: cap_would_be_exceeded at step {step}: {end.detail}")
+                print(f"pilot stopped: {stopped_because} at step {step}: {end.detail}")
                 return 0
             finalize_schedule_end(ctx, end, step)
             print(f"{SCHEDULE_END_TEXT.get(end.outcome, 'scheduling ended')}: {end.outcome}")

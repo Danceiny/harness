@@ -8,7 +8,7 @@ load_when: tempted by a shortcut or a temporary workaround, receiving the same c
 Build for the long run: a shortcut is a loan with a recorded principal, interest and repayment trigger, and a temporary arrangement has an end date and an exit. The second time a correction repeats, turn it into a mechanical check and delete the prose.
 
 ## Method
-1. **Write the loan before taking a shortcut.** Take it only when `harness clock` says blitz or sprint or the human chose it, and say so in the report. Produces: debt note in a checkpoint and a repayment task (`harness task new "Repay: <debt>" --important --not-urgent --due <trigger date>`).
+1. **Write the loan before taking a shortcut.** Take it only when `harness clock` says blitz or sprint or the human chose it, and say so in the report. Produces: a repayment task, `harness task debt "<principal>" --cost "<interest>" --in 30d` (`--when "<command>"` for an event, `--owner` for somebody else), and its id in the code: `TODO(T-…)`. `harness task debt` lists what is owed.
    - Principal: the proper work you are skipping.
    - Interest: what it costs per week or release (manual steps, risk, confusion).
    - Repayment trigger: a date, event or metric that forces the fix.

@@ -7,12 +7,14 @@
 | 状态 | **部分** |
 | 版本 | 0.5 |
 | 跟踪 | [#316](https://github.com/Danceiny/harness/issues/316)、[#236](https://github.com/Danceiny/harness/issues/236)、[#189](https://github.com/Danceiny/harness/issues/189) |
-| 核对基线 | `2f5b21d`，2026-12-25 |
+| 核对基线 | `ac33550` 加 H8 收尾分支，2026-12-25 |
 
-**运行记录已经能写明这次测的是什么，值是读出来的而不是声明的，检查项也能拒绝在别处跑出的通过。但这只覆盖
-"一个值、相等比较"。OTA 的一次预订、IM 的一次送达，取决于十个服务、一条泳道、一个供应商账号、一个数据前提、
-一组设备矩阵和一条推送通道。这些今天都写不进规格，没有统一接口去准备，没法在一个时间窗口里观测，真实操作之后
-也没法补偿。** 本页是针对这两类产品的方案。每个难点一行；每行写明由环境的哪一部分回答、桥接哪个系统、
+**项目检查项现在可以用十一个维度上的约束写明它必须在什么上运行：每个事实由命令或说协议第 1 版的提供方读出，
+不符就不运行；运行期间读过的值变了，这次运行作废；矩阵每格跑一次；能观测时间窗口；副作用没撤销，任务就关不了。
+检查项还能把一组设备全部认领或一个都不占，在运行前后对环境做准备、执行操作，事后全部撤销；任务一开始就读出
+各检查项的要求，只有人能补上的缺口第一分钟就会请示。提供方可以为组织一次性登记；k8s 泳道桥接器对真实 API Server
+达到 L3，compose 桥接器在 docker 快照上达到 L3。它仍是"部分"，因为检查有多真取决于各公司的桥接器：还没接过任何配置中心、
+设备农场、供应商沙箱或推送通道，k8s 泳道桥接器下面也还没有 Pod 真正发布过，所以 OTA 的预订、IM 的送达还没有端到端检查过。**  本页是针对这两类产品的方案。每个难点一行；每行写明由环境的哪一部分回答、桥接哪个系统、
 通过时怎么证明打到了目标。
 
 ## 需求与范围
@@ -167,7 +169,8 @@ run = "sh e2e/book_with_addon.sh"
 ### 桥接协议
 
 提供方是一个可执行文件：从标准输入读一个 JSON 请求，往标准输出写一个 JSON 响应，协议带版本号。LoopX 桥现在
-就是这么工作的：内核仍然是一个没有运行时依赖的二进制，桥接器用什么语言写都行，可以放进组织包分发。
+就是这么工作的：内核仍然是一个没有运行时依赖的二进制，桥接器用什么语言写都行，可以放进组织包分发。企业编写桥接器
+所依据的规范是[测试环境提供方协议](../testbed-protocol.zh-CN.md)。
 
 | 操作 | 作用 | 可撤销 | harness 怎么对待 |
 |---|---|---|---|
@@ -281,27 +284,41 @@ run = "sh e2e/book_with_addon.sh"
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
-| 一次运行测的是什么：读出、声明、写进记录 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test`、`run_recorded_on` |
+| 一次运行测的是什么：读出、声明、写进记录 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test`、`run_recorded_on`、`run_recorded_testbed` |
 | 要求被测对象的任务检查项，以及核对它的签收 | [tasks.rs](../../rust/src/tasks.rs) | `dod_add_on`、`prove_on`、`wanted_text` |
-| 先读后跑的项目检查项 | [tasks.rs](../../rust/src/tasks.rs) | `command_on` |
+| 先读后跑的项目检查项，无论用 `on` 和 `read` 还是用规格：同一条路径 | [tasks.rs](../../rust/src/tasks.rs) | `command_env` |
+| 维度、带提供方/时间/版本号的事实、指纹、封印的记录 | [testbed/mod.rs](../../rust/src/testbed/mod.rs) | `DIMENSIONS`、`Fact`、`Fingerprint`、`Record`、`under_test_of` |
+| 规格：八种约束、矩阵、核对 | [testbed/spec.rs](../../rust/src/testbed/spec.rs) | `Constraint`、`parse`、`expand`、`check`、`describe` |
+| 协议第 1 版及其错误码、Schema 和响应规则（[规范](../testbed-protocol.zh-CN.md)） | [testbed/protocol.rs](../../rust/src/testbed/protocol.rs) | `Op`、`Request`、`Response`、`Claim`、`Effect`、`NeedsHuman`、`CODES`、`SCHEMAS`、`violations` |
+| 清单、仓库/工程师/组织三级目录、调用提供方、本地提供方、含协议规则的一致性测试套件 | [testbed/provider.rs](../../rust/src/testbed/provider.rs) | `Manifest`、`catalogue`、`hold`、`call`、`identify_local`、`conform`、`protocol_rules` |
+| 组织一次性登记提供方的地方 | [catalogue.rs](../../rust/src/catalogue.rs) | `organization_providers` |
+| 乐观校验和观测窗口 | [testbed/validate.rs](../../rust/src/testbed/validate.rs) | `compare`、`Validation`、`observe`、`Window` |
+| 任务的认领和副作用账本 | [testbed/ledger.rs](../../rust/src/testbed/ledger.rs) | `Ledger`、`holds_task` |
+| 从命令和提供方读出指纹；把代码绑定到任务 | [testbed/run.rs](../../rust/src/testbed/run.rs) | `identify`、`binding`、`mismatch_text` |
+| 检查项在运行前后对环境做的事：一组资源全认领或全不占、准备改动、一次真实操作，事后全部撤销 | [testbed/stage.rs](../../rust/src/testbed/stage.rs) | `Plan`、`claim_party`、`release`、`prepare`、`act`、`compensate` |
+| 一个检查项的所有操作一次性请示授权，不在键盘前提问 | [commands/gates.rs](../../rust/src/commands/gates.rs) | `authorized_quietly` |
+| 先解析：任务开始时读出每个检查项的要求，起草请示 | [testbed/resolve.rs](../../rust/src/testbed/resolve.rs)、[commands/work.rs](../../rust/src/commands/work.rs) | `resolve`、`draft_ask`、`cmd_task_new` |
+| `harness testbed`：列出、识别、解析、一致性测试，以及在授权下成组认领、操作、补偿 | [commands/testbed.rs](../../rust/src/commands/testbed.rs) | `cmd_resolve`、`cmd_conform`、`cmd_claim`、`cmd_act`、`cmd_compensate`、`authorized` |
 | 拿检查项的要求核对被引用的运行 | [claims.rs](../../rust/src/claims.rs) | `not_about` |
-| 改检查项要求的被测对象算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
+| 改检查项要求的被测对象、读法，或它认领、准备、执行的东西，算放宽契约 | [contract.rs](../../rust/src/contract.rs) | `weakenings` |
 | 找出仓库里已有的环境 | [bootstrap.rs](../../rust/src/bootstrap.rs) | `find_environments`、`render_environments` |
+| k8s 泳道桥接器：泳道是命名空间，服务是 Deployment，写入是先测 `resourceVersion` 的 JSON Patch，另有集群快照 | [k8s_lane.rs](../../rust/crates/harness-bridge/src/k8s_lane.rs) | `serve`、`Kube`、`Kubectl`、`Snapshot` |
+| compose 桥接器：实例是 compose 项目，事实以容器 id 和启动时间为版本号，写入是锁目录下的 override 文件，认领是带防护令牌的文件，另有 docker 快照 | [compose.rs](../../rust/crates/harness-bridge/src/compose.rs) | `serve`、`Compose`、`DockerCli`、`Snapshot` |
+| 作为提供方运行的内置桥接器；带参数的清单命令 | [commands/testbed.rs](../../rust/src/commands/testbed.rs)、[testbed/provider.rs](../../rust/src/testbed/provider.rs) | `cmd_serve`、`program_of` |
 | 一个已有的、对接外部可执行文件的桥 | [loopx.rs](../../rust/src/bridge/loopx.rs) | `executable`、`version`、`status_pull` |
 
 ### 剩余工作
 
-1. **模型和协议第 1 版。** 维度、规格约束、提供方清单、八个操作。`under_test` 扩展成指纹，每个值带提供方和时间。
-   完成标准：今天的 `on` 和 `read` 改写成"相等约束 + 本地命令提供方"，所有现有测试和 golden 用例不改一字照样通过。
-2. **一致性测试套件。** 把 L0 到 L4 做成能对任意提供方运行的检查。完成标准：一个故意写坏的提供方，在它坏掉的
-   那一级失败。
-3. **两个参考桥接器：本地 compose 和 k8s 泳道。** 完成标准：在泳道里，OTA 的版本向量绑定到任务提交；有一个服务
-   跑的是别的提交时，运行被拦下。这就是复现并拦住案例第 8 行。
-4. **观测窗口和补偿。** `observe` 带采样记录；`compensate` 未确认就不能关任务。完成标准："还没生效"和"失败"分开
-   计数；真实操作的补偿没确认，任务保持打开。
-5. **矩阵展开和参与方。** 完成标准：IM 的三方、两版本规格每格产出一条记录；三台设备只认领到两台时，两台都退回。
-6. **先解析和 `needs_human`。** 完成标准：`identity.supplier` 前提不成立的规格，任务开始一分钟内发出请示。
-7. **目录。** 提供方通过 H1 和组织包在全组织登记一次。
+第一版的六项都已完成：`on` 和 `read` 合成一条路径（`command_on` 已删除，原有测试不改一字）；compose 桥接器，以及 k8s
+泳道桥接器对真实 API Server 运行；一组资源全认领或全不占；检查项可以认领、准备、执行操作，运行后全部撤销；任务开始时
+先解析；为组织一次性登记提供方。剩下的需要本仓库没有的基础设施和团队：
+
+1. **有节点的集群，以及 docker 守护进程。** k8s 泳道桥接器跑过的 API Server 没有 kubelet，所以还没有 Pod 在它下面真正
+   发布过；compose 桥接器只在 docker 快照上跑过。完成标准：`harness testbed conform` 在 Pod 会真正发布的泳道上达到 L3
+   （把 `k8s-real.sh` 换成 kind 集群或公司自己的集群），并在笔记本的 docker 上达到 L3。
+2. **公司自己的桥接器。** 配置中心、设备农场、供应商沙箱和推送通道都是各公司自己的：从[桥接器编写指南](../bridge-guide.zh-CN.md)
+   和它的模板开始。完成标准：一个 OTA 团队通过供应商沙箱完成预订，一个 IM 团队把消息送达一组认领好的设备，两者都是
+   只在所指定环境上才能通过的项目检查项。
 
 ## 评测
 
@@ -337,9 +354,47 @@ run = "sh e2e/book_with_addon.sh"
 
 ### 已经跑过什么
 
-截至 2026-12-25，目标方案一项都没有跑过：没有提供方、没有协议，规格也只有 `on` 和 `read`。已有部分在 PR #293
-合并时由 `make verify` 检查过：要求板子 B 的项目检查项会先读板子，在板子 A 上不运行；在硬件 A 上跑出的运行签收不了
-要求 B 的检查项；读不出或重复给出的值会被拒绝。还没有接过任何泳道、配置中心、供应商沙箱、设备农场或推送通道。
+2026-12-25，本分支上 `make verify` 通过，全部 Rust 测试（合并 main 后 1534 个）。用本地命令和 `rust/tests/fixtures/testbed`
+里的模拟提供方，它证明了：
+
+- 规格要 `sandbox`、读出的供应商是 `real` 的检查项不运行；低于 `at_least` 前提的也不运行；
+- 通过的运行把规格、指纹和校验结果封印进记录，代码树不变时走缓存；
+- 运行改了自己读过的值，这次运行作废；提供方版本号变了，也作废；
+- `one_of` 规格每格跑一次，并写明失败的是哪一格；
+- 通过提供方观测的窗口连同采样一起记录；
+- 账本里有未撤销副作用的任务不能关闭；账本损坏时判失败，而不是判通过；
+- 模拟提供方达到 L4，每个故意写坏的变体都停在它坏掉的那一级；
+- 通过真实二进制和 k8s 泳道桥接器、在集群快照上：任务泳道跑的是任务的提交时，绑定任务的检查通过；任务再提交一次后
+  不运行；泳道属于别的任务时失败；桥接器达到 L3，并把快照恢复原样。它自己的测试还证明：在已经变了的
+  `resourceVersion` 上写入会被当作冲突拒绝；同一资源只有一次认领成功，令牌只增不减；覆盖别人改动的撤销会被拒绝。
+- 通过真实二进制和 compose 桥接器、在 docker 快照上：任务的 compose 项目跑的是任务的提交时，绑定任务的检查通过；
+  任务再提交一次后不运行；项目属于别的任务时失败；桥接器达到 L3，并把快照恢复原样；守护进程不应答时会报出来。它自己的
+  测试还证明：停掉的服务读作没在运行；在已经变了的容器版本上写入会被当作冲突拒绝；八个并发认领恰好一个成功，令牌只增
+  不减；补偿是幂等的，换一个进程也能做；覆盖别人改动的撤销会被拒绝；协议 2 被拒绝。
+
+第一版之后补上的部分，同样只用模拟提供方和本地命令跑过：
+
+- `on` 和 `read` 走规格的路径：#236 的测试不改一字照样通过；要求 B 的检查项在硬件 A 上不运行，并写明 A 是怎么读出来的；
+- 通过真实二进制和模拟提供方：另一个任务占着一台设备时，要认领三台设备的检查项不运行，也不占任何设备；三台都空出来后
+  它运行并把三台都退回。要准备、执行操作的检查项会一次性等三个操作的授权；运行失败后两者都撤销，值恢复原样；下一次
+  运行要重新请示，因为一次批准只用于它放行的那次运行；
+- `harness task new` 在开工前读出每个检查项的要求：已就绪的、不符的值（附读法），以及提供方的 `needs_human`，对此只起草
+  一次请示；
+- 通过 `[org] tools` 或 `[org] providers` 找到组织的提供方；仓库里的同名清单用自己的命令运行，但场景是组织规定的；
+- 改动检查项的 `claim`、`prepare` 或 `act` 算放宽契约。
+
+2026-12-25，k8s 泳道桥接器通过 `kubectl` 对一个真实 API Server 跑过：kube-apiserver、kube-controller-manager
+（只开 deployment 和 replicaset 控制器）和 kubectl 都是 v1.38.0，etcd 是 v3.7.5，由
+[k8s-real.sh](../../rust/tests/fixtures/testbed/k8s-real.sh) 在一台机器上启动。`harness testbed conform` 在其中写入的
+泳道上达到 L3，跑完后泳道恢复原样，只多了只增不减的防护注解。这个服务器拒绝了快照放过的东西，桥接器逐一修好了：
+资源名放不进注解键的认领（`device/1`）；任务 id 超过标签值的 63 个字符（派生任务的 id 就会这样），连 identify 都会失败。
+四个写入方用同一个 `if_version` 竞争：一个成功，三个得到 `conflict`。暂停 controller manager 时，`identify` 读到
+`(rolling out: …)`，直到它恢复运行。这里没有 kubelet 和调度器，没有任何 Pod 运行过：其中的 Deployment 都是
+`replicas: 0`，完成的发布并没有东西要启动。一致性测试的目标值在那里写进 Pod 模板的注解；在有节点的集群上如果写进镜像
+标签，它指向一个不存在的镜像，发布就一直完成不了。
+
+还没有接过任何有节点的真实集群、配置中心、供应商沙箱、设备农场或推送通道。也没有接过 docker 守护进程：compose 桥接器
+会调用 `docker`，但这里没有运行过。
 
 ### 说明不了什么
 

@@ -6,9 +6,18 @@
 //! Reachable wall clock (so coordination is not double-counted):
 //!
 //! ```text
-//! wall_total     = now_or_closed - task.created
+//! end            = task.closed, or now while the task is open
+//! wall_total     = end - task.created
 //! ask_open_sum   = asks::waiting (union of sent-ask open spans)
 //! wall_reachable = max(0, wall_total - ask_open_sum)
+//! ```
+//!
+//! The clock indicator ([`clock_verdict`]), measured at that same `end`:
+//!
+//! ```text
+//! span           = task.deadline - (task.started or task.created)
+//! budget         = mode_wall_budget(clock::mode_for(span))
+//! clock_ok       = end <= task.deadline && wall_reachable <= budget
 //! ```
 
 pub mod ledger;
@@ -80,9 +89,20 @@ pub struct Coordination {
 pub struct WallClock {
     pub total_seconds: i64,
     pub reachable_seconds: i64,
+    /// The urgency mode `harness clock` prints, frozen at the close for a closed task.
     pub mode: String,
-    /// Seconds allowed for reachable work in this mode; null when the mode has no cap.
+    /// The mode of the whole span the task was planned for: the one `mode_budget_seconds` comes
+    /// from. It does not move as the deadline approaches, where `mode` does.
+    #[serde(default)]
+    pub budget_mode: String,
+    /// Seconds allowed for reachable work over a span of that size; null when it has no cap.
     pub mode_budget_seconds: Option<i64>,
+    /// The task ran past its deadline — on its own enough to fail `clock_ok`, whatever the budget.
+    #[serde(default)]
+    pub overdue: bool,
+    /// Which rule produced `clock_ok` ([`CLOCK_BASIS`]); empty in a baseline saved before it landed.
+    #[serde(default)]
+    pub clock_basis: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -112,6 +132,9 @@ pub struct Diff {
     pub nudges_delta: i64,
     pub waiting_seconds_delta: i64,
     pub reachable_seconds_delta: i64,
+    /// The two Scores judged the clock by different rules, so `clock_ok` was left uncompared.
+    #[serde(default)]
+    pub clock_not_compared: bool,
     pub allow_keep: bool,
     pub refuse_reason: String,
 }
@@ -155,17 +178,32 @@ impl Score {
             ));
         }
         lines.push(format!(
-            "Wall: reachable {} (total {}, waiting on others {}); mode {}{}",
+            "Wall: reachable {} (total {}, waiting on others {}); mode {}",
             util::human_delta(TimeDelta::seconds(self.wall.reachable_seconds)),
             util::human_delta(TimeDelta::seconds(self.wall.total_seconds)),
             util::human_delta(TimeDelta::seconds(self.coordination.waiting_seconds)),
             self.wall.mode,
+        ));
+        // The budget and the mode it came from stay on one line: the budget answers for the span the
+        // task was planned for, never for the time left, and the line has to say which it is.
+        lines.push(format!(
+            "Clock: {} span{}{}",
+            if self.wall.budget_mode.is_empty() {
+                "unrecorded"
+            } else {
+                self.wall.budget_mode.as_str()
+            },
             match self.wall.mode_budget_seconds {
                 Some(seconds) => format!(
                     " (budget {})",
                     util::human_delta(TimeDelta::seconds(seconds))
                 ),
                 None => " (no wall budget)".to_string(),
+            },
+            if self.wall.overdue {
+                "; past its deadline"
+            } else {
+                ""
             }
         ));
         lines.push(format!(
@@ -246,12 +284,20 @@ fn messages_for(project: &Project, task_id: &str) -> Vec<Message> {
         .collect()
 }
 
+/// The moment a task's economics are judged at: when it closed, or now while it is open.
+///
+/// Everything time-shaped in a Score reads this and not the wall clock, so re-scoring a closed task
+/// a week later reads exactly what it read the day it closed.
+fn judged_at(task: &Task, moment: Moment) -> Result<Moment> {
+    match &task.closed {
+        Some(closed) if !closed.is_empty() => util::parse_iso(closed),
+        _ => Ok(moment),
+    }
+}
+
 fn wall_span(task: &Task, moment: Moment) -> Result<TimeDelta> {
     let created = util::parse_iso(&task.created)?;
-    let end = match &task.closed {
-        Some(closed) if !closed.is_empty() => util::parse_iso(closed)?,
-        _ => moment,
-    };
+    let end = judged_at(task, moment)?;
     Ok(if end > created {
         end - created
     } else {
@@ -269,6 +315,68 @@ fn times_of(task: &Task) -> clock::Times<'_> {
         created: Some(task.created.as_str()),
         deadline: task.deadline.as_deref().filter(|text| !text.is_empty()),
     }
+}
+
+/// Which rule produced `clock_ok`. A Score saved as a baseline before the span rule landed carries
+/// an empty string instead, and [`diff`] then leaves `clock_ok` out of the comparison rather than
+/// read two conventions as one trend.
+pub const CLOCK_BASIS: &str = "planned-span";
+
+/// Why a task's timing passes or fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClockVerdict {
+    /// The mode of the whole span the task was planned for — the one that picks `budget`.
+    pub budget_mode: Mode,
+    /// Reachable wall clock allowed for a task of that span; `None` when the span has no cap.
+    pub budget: Option<TimeDelta>,
+    /// The task ran past its deadline, measured at its close for a closed task.
+    pub overdue: bool,
+    pub ok: bool,
+}
+
+/// Judge a task's timing as of `end` — its close, or now while it is open.
+///
+/// A task fails its clock for two reasons and no others: it ran past its deadline, or the reachable
+/// wall clock outgrew the budget for the span it was *planned* for.
+///
+/// The budget's mode comes from the whole span, `deadline - start` (`created` when work never
+/// began), never from the time left. Reading it from the time left compared two different things —
+/// time *spent* against the budget for the time *remaining* — so a three-day task scored `clock=FAIL`
+/// the moment it entered its last hour, on time or not. The span is fixed when the task is created,
+/// which is what makes the verdict hold still while the deadline approaches.
+///
+/// Measuring at `end` is the other half: a closed task is judged at the moment it closed, so its
+/// score is settled and re-scoring it later cannot move it.
+pub fn clock_verdict(task: &Task, end: Moment, reachable: TimeDelta) -> Result<ClockVerdict> {
+    let Some(deadline) = task.deadline.as_deref().filter(|text| !text.is_empty()) else {
+        // No deadline is not a failure: `harness clock` calls this open and says to set one.
+        return Ok(ClockVerdict {
+            budget_mode: Mode::Open,
+            budget: None,
+            overdue: false,
+            ok: true,
+        });
+    };
+    let deadline = util::parse_iso(deadline)?;
+    let start = task
+        .started
+        .as_deref()
+        .filter(|text| !text.is_empty())
+        .unwrap_or(task.created.as_str());
+    let span = deadline.signed_duration_since(util::parse_iso(start)?);
+    let budget_mode = clock::mode_for(Some(span));
+    let budget = mode_wall_budget(budget_mode);
+    let overdue = end > deadline;
+    let within_budget = match budget {
+        Some(budget) => reachable <= budget,
+        None => true,
+    };
+    Ok(ClockVerdict {
+        budget_mode,
+        budget,
+        overdue,
+        ok: !overdue && within_budget,
+    })
 }
 
 /// Score one task. Reads DoD (no command run), inbox, asks and the clock.
@@ -309,12 +417,11 @@ pub fn score(task: &Task, moment: Option<Moment>) -> Result<Score> {
         TimeDelta::seconds(seconds)
     };
 
-    let state = clock::status(Some(times_of(task)), Some(moment))?;
-    let mode_budget = mode_wall_budget(state.mode);
-    let clock_ok = match mode_budget {
-        Some(budget) => wall_reachable <= budget,
-        None => true,
-    };
+    let end = judged_at(task, moment)?;
+    // Read at `end`, not at `moment`: a closed task's mode is the mode it closed in.
+    let state = clock::status(Some(times_of(task)), Some(end))?;
+    let verdict = clock_verdict(task, end, wall_reachable)?;
+    let clock_ok = verdict.ok;
 
     let tied = messages_for(&project, &task.id);
     let decisions = tied
@@ -337,7 +444,10 @@ pub fn score(task: &Task, moment: Option<Moment>) -> Result<Score> {
             total_seconds: wall_total.num_seconds(),
             reachable_seconds: wall_reachable.num_seconds(),
             mode: state.mode.as_str().to_string(),
-            mode_budget_seconds: mode_budget.map(|delta| delta.num_seconds()),
+            budget_mode: verdict.budget_mode.as_str().to_string(),
+            mode_budget_seconds: verdict.budget.map(|delta| delta.num_seconds()),
+            overdue: verdict.overdue,
+            clock_basis: CLOCK_BASIS.to_string(),
         },
         human_attention: HumanAttention {
             messages: tied.len() as i64,
@@ -386,7 +496,7 @@ pub struct LayerTask {
     pub asks_hygiene_ok: bool,
 }
 
-/// The layer scoreboard: every task at one ownership layer (P5–P9) across the engineers on this
+/// The layer scoreboard: every task at one ownership layer (P5–P10) across the engineers on this
 /// machine, read-only, with the four reward indicators held for the layer as a whole. This is the
 /// evaluation unit the economics page names `R_layer` — a task is a row, the layer is the score.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -488,7 +598,7 @@ pub fn layer_score(layer: &str, moment: Option<Moment>) -> Result<LayerScore> {
     let layer = tasks::normalize_layer(layer)?;
     if layer.is_empty() {
         bail!(
-            "name the layer to score: `harness economics score --layer <task|module|system|cross_org|platform>` (P5–P9)"
+            "name the layer to score: `harness economics score --layer <task|module|system|cross_org|platform|company>` (P5–P10)"
         );
     }
     let mut rows: Vec<LayerTask> = Vec::new();
@@ -510,12 +620,8 @@ pub fn layer_score(layer: &str, moment: Option<Moment>) -> Result<LayerScore> {
             let waiting = asks::waiting_in(&dir, Some(moment)).num_seconds();
             let total = wall_span(task, moment)?.num_seconds();
             let reachable = (total - waiting).max(0);
-            let state = clock::status(Some(times_of(task)), Some(moment))?;
-            let mode_budget = mode_wall_budget(state.mode);
-            let clock_ok = match mode_budget {
-                Some(budget) => reachable <= budget.num_seconds(),
-                None => true,
-            };
+            let end = judged_at(task, moment)?;
+            let clock_ok = clock_verdict(task, end, TimeDelta::seconds(reachable))?.ok;
             let dod_ok = task.state == "done"
                 && task
                     .result
@@ -604,8 +710,15 @@ fn indicator_names() -> [(&'static str, fn(&Indicators) -> bool); 4] {
 /// Compare a baseline Score to a later one. Reward regression (true→false on any indicator)
 /// refuses keep; ledger deltas are reported for the outer RSI loop.
 pub fn diff(before: &Score, after: &Score) -> Diff {
+    // A baseline saved before the span rule landed holds a `clock_ok` that was read off the time
+    // left. Comparing it with one read off the planned span would report a trend in the rule, not in
+    // the task, so the indicator is left out and the diff says so instead of guessing.
+    let clock_not_compared = before.wall.clock_basis != after.wall.clock_basis;
     let mut regressed = Vec::new();
     for (name, get) in indicator_names() {
+        if clock_not_compared && name == "clock_ok" {
+            continue;
+        }
         if get(&before.indicators) && !get(&after.indicators) {
             regressed.push(name.to_string());
         }
@@ -631,6 +744,7 @@ pub fn diff(before: &Score, after: &Score) -> Diff {
         waiting_seconds_delta: after.coordination.waiting_seconds
             - before.coordination.waiting_seconds,
         reachable_seconds_delta: after.wall.reachable_seconds - before.wall.reachable_seconds,
+        clock_not_compared,
         allow_keep: !reward_regressed,
         refuse_reason,
     }
@@ -651,6 +765,12 @@ impl Diff {
                 self.reachable_seconds_delta
             ),
         ];
+        if self.clock_not_compared {
+            lines.push(
+                "clock_ok not compared: the baseline judged the clock by another rule — re-baseline with `harness economics score --json`."
+                    .to_string(),
+            );
+        }
         if self.reward_regressed {
             lines.push(format!(
                 "KEEP REFUSED: {}",
@@ -696,7 +816,10 @@ pub fn gate_task_for_keep(task: &Task) -> Result<Score> {
                 total_seconds: 0,
                 reachable_seconds: 0,
                 mode: "open".to_string(),
+                budget_mode: "open".to_string(),
                 mode_budget_seconds: None,
+                overdue: false,
+                clock_basis: CLOCK_BASIS.to_string(),
             },
             human_attention: HumanAttention {
                 messages: 0,
@@ -815,6 +938,170 @@ mod tests {
         assert_eq!(mode_wall_budget(Mode::Open), None);
     }
 
+    /// A task with nothing on it but the times the clock reads. The verdict is a function of those
+    /// times and the reachable work, so it is pinned here without a task directory or a DoD.
+    fn timed(created: &str, deadline: Option<&str>, closed: Option<&str>) -> Task {
+        Task {
+            id: "T-clock-20261215-span".to_string(),
+            title: "A task with a deadline".to_string(),
+            state: "active".to_string(),
+            created: created.to_string(),
+            started: Some(created.to_string()),
+            updated: created.to_string(),
+            closed: closed.map(str::to_string),
+            deadline: deadline.map(str::to_string),
+            ..Task::default()
+        }
+    }
+
+    fn at(text: &str) -> Moment {
+        util::parse_iso(text).unwrap()
+    }
+
+    #[test]
+    fn the_clock_verdict_holds_still_as_the_deadline_approaches() {
+        // One task, one amount of work, read at two moments inside its own span. Nothing about the
+        // task changed between the two readings, so nothing about the verdict may change either.
+        //
+        // This is the defect itself. With the budget read off the *time left*, the mode walked down
+        // the bands as the deadline neared and the identical work passed early and failed late.
+        // The test names no budget and no band — it only asks the two readings to agree — so it
+        // stays honest if the project ever renumbers the table.
+        let task = timed("2026-12-15T09:00:00Z", Some("2026-12-18T09:00:00Z"), None);
+        let work = TimeDelta::hours(48);
+        let early = clock_verdict(&task, at("2026-12-16T09:00:00Z"), work).unwrap();
+        let late = clock_verdict(&task, at("2026-12-18T08:15:00Z"), work).unwrap();
+        assert_eq!(
+            early.budget_mode, late.budget_mode,
+            "the span the task was planned for did not change: {early:?} vs {late:?}"
+        );
+        assert_eq!(early.budget, late.budget, "{early:?} vs {late:?}");
+        assert_eq!(early.ok, late.ok, "{early:?} vs {late:?}");
+        assert!(!late.overdue, "it is still inside its deadline: {late:?}");
+    }
+
+    #[test]
+    fn a_long_task_that_landed_on_time_reports_its_clock_as_ok() {
+        // The goal of the fix, as the product promises it. The reachable work here is the task's
+        // whole span — the most a task of this length could possibly have spent — so a red here can
+        // only mean a span of this size was given a budget smaller than itself, and no task of that
+        // length could ever pass. That would be the product's problem, not this test's arithmetic.
+        let task = timed(
+            "2026-12-15T09:00:00Z",
+            Some("2026-12-18T09:00:00Z"),
+            Some("2026-12-18T08:00:00Z"),
+        );
+        let verdict = clock_verdict(&task, at("2026-12-18T08:00:00Z"), TimeDelta::hours(71)).unwrap();
+        assert!(verdict.ok, "three days of work inside a three-day deadline: {verdict:?}");
+        assert!(!verdict.overdue, "it closed an hour early: {verdict:?}");
+    }
+
+    #[test]
+    fn a_task_past_its_deadline_fails_its_clock_with_no_work_at_all() {
+        // Zero reachable work cannot blow any budget, whatever the table says, so the deadline is
+        // the only thing left that can fail this task — and one second is the whole difference.
+        let task = timed("2026-12-15T09:00:00Z", Some("2026-12-18T09:00:00Z"), None);
+        let over = clock_verdict(&task, at("2026-12-18T09:00:01Z"), TimeDelta::zero()).unwrap();
+        assert!(over.overdue, "{over:?}");
+        assert!(!over.ok, "a task that ran past its deadline is not on time: {over:?}");
+        let on_time = clock_verdict(&task, at("2026-12-18T09:00:00Z"), TimeDelta::zero()).unwrap();
+        assert!(!on_time.overdue, "{on_time:?}");
+        assert!(on_time.ok, "{on_time:?}");
+    }
+
+    #[test]
+    fn a_task_with_no_deadline_has_no_wall_budget_to_blow() {
+        // Open: `harness clock` asks for a deadline, it does not fail the task. However long the
+        // work ran there is nothing to measure it against.
+        let task = timed("2026-12-15T09:00:00Z", None, None);
+        let verdict = clock_verdict(&task, at("2027-06-01T00:00:00Z"), TimeDelta::hours(4000)).unwrap();
+        assert_eq!(verdict.budget_mode, Mode::Open);
+        assert_eq!(verdict.budget, None, "{verdict:?}");
+        assert!(verdict.ok && !verdict.overdue, "{verdict:?}");
+    }
+
+    #[test]
+    fn a_closed_task_is_judged_at_its_close_and_does_not_move_afterwards() {
+        // It closed an hour before its deadline. Scored the next minute or the next year, it reads
+        // the same. Judging a closed task at `now` let its mode walk on past the deadline into
+        // overdue, so a landed task's score became a function of when somebody looked at it.
+        let task = timed(
+            "2026-12-15T09:00:00Z",
+            Some("2026-12-18T09:00:00Z"),
+            Some("2026-12-18T08:00:00Z"),
+        );
+        let work = TimeDelta::hours(71);
+        let close = at("2026-12-18T08:00:00Z");
+        let a_minute_later = at("2026-12-18T08:01:00Z");
+        let a_year_later = at("2027-12-18T08:00:00Z");
+        assert_eq!(judged_at(&task, a_year_later).unwrap(), close, "judged at its close");
+        let first = clock_verdict(&task, judged_at(&task, a_minute_later).unwrap(), work).unwrap();
+        let later = clock_verdict(&task, judged_at(&task, a_year_later).unwrap(), work).unwrap();
+        assert_eq!(first, later, "a closed task's clock is settled");
+        assert!(first.ok, "{first:?}");
+        assert!(!first.overdue, "{first:?}");
+        // An open task is still read at the moment it is scored.
+        let open = timed("2026-12-15T09:00:00Z", Some("2026-12-18T09:00:00Z"), None);
+        assert_eq!(judged_at(&open, a_year_later).unwrap(), a_year_later);
+    }
+
+    #[test]
+    fn score_reads_the_clock_from_the_span_not_from_the_time_left() {
+        // The same case through the real `score`, so the fix is pinned where the command reads it
+        // and not only in the helper: a three-day task, scored inside its final hour.
+        let world = world("econ-span-", "2026-12-18T08:15:00Z");
+        let mut task = world.task.clone();
+        task.created = "2026-12-15T09:00:00Z".to_string();
+        task.started = Some("2026-12-15T09:00:00Z".to_string());
+        task.deadline = Some("2026-12-18T09:00:00Z".to_string());
+        let scored = score(&task, Some(at("2026-12-18T08:15:00Z"))).unwrap();
+        assert!(
+            scored.indicators.clock_ok,
+            "on time in its last hour: {:?} {:?}",
+            scored.indicators, scored.wall
+        );
+        assert!(!scored.wall.overdue, "{:?}", scored.wall);
+        assert_eq!(scored.wall.clock_basis, CLOCK_BASIS);
+        // The urgency mode `harness clock` prints is still reported, and is no longer what the
+        // budget is read from — the two now answer different questions about the same task.
+        assert_ne!(
+            scored.wall.budget_mode, scored.wall.mode,
+            "the budget is read from the span, not from the time left: {:?}",
+            scored.wall
+        );
+        let lines = scored.render_lines();
+        assert!(
+            lines.iter().any(|line| line.starts_with(&format!("Clock: {} span", scored.wall.budget_mode))),
+            "the line names the span the budget came from: {lines:?}"
+        );
+    }
+
+    #[test]
+    fn score_settles_a_closed_task_so_it_reads_the_same_a_year_later() {
+        // A task that closed an hour inside its deadline, scored twice a year apart. Reading the
+        // clock at `now` rather than at the close made a landed task's score drift: the mode walked
+        // on into overdue long after the work was done and nothing about it could change.
+        let world = world("econ-closed-", "2026-12-18T08:15:00Z");
+        let mut task = world.task.clone();
+        task.created = "2026-12-15T09:00:00Z".to_string();
+        task.started = Some("2026-12-15T09:00:00Z".to_string());
+        task.deadline = Some("2026-12-18T09:00:00Z".to_string());
+        task.closed = Some("2026-12-18T08:00:00Z".to_string());
+        task.state = "done".to_string();
+        let settled = score(&task, Some(at("2026-12-18T08:01:00Z"))).unwrap();
+        let a_year_later = score(&task, Some(at("2027-12-18T08:00:00Z"))).unwrap();
+        assert!(settled.indicators.clock_ok, "it landed on time: {:?}", settled.wall);
+        assert_eq!(
+            settled.wall, a_year_later.wall,
+            "a closed task's wall clock is settled, mode and all"
+        );
+        assert_eq!(
+            settled.indicators.clock_ok, a_year_later.indicators.clock_ok,
+            "{:?} vs {:?}",
+            settled.wall, a_year_later.wall
+        );
+    }
+
     #[test]
     fn a_fresh_task_with_acceptance_reports_attention_and_asks_ok() {
         let world = world("econ-fresh-", "2026-12-18T10:00:00Z");
@@ -848,7 +1135,10 @@ mod tests {
                 total_seconds: 100,
                 reachable_seconds: 100,
                 mode: "sprint".into(),
+                budget_mode: "sprint".into(),
                 mode_budget_seconds: Some(4 * 3600),
+                overdue: false,
+                clock_basis: CLOCK_BASIS.into(),
             },
             human_attention: HumanAttention {
                 messages: decisions,
@@ -868,6 +1158,38 @@ mod tests {
             dod_open: Vec::new(),
             ask_problems: Vec::new(),
         }
+    }
+
+    #[test]
+    fn diff_leaves_clock_ok_uncompared_when_the_baseline_judged_it_by_another_rule() {
+        let mut before = bare_score("T-a", indicators(true), 0);
+        // A baseline saved before the span rule landed: its clock_ok was read off the time left.
+        before.wall.clock_basis = String::new();
+        let mut after = bare_score("T-a", indicators(true), 0);
+        after.indicators.clock_ok = false;
+        let delta = diff(&before, &after);
+        assert!(delta.clock_not_compared, "{delta:?}");
+        assert!(
+            !delta.regressed.contains(&"clock_ok".to_string()),
+            "a change of rule is not a regression in the task: {delta:?}"
+        );
+        assert!(delta.allow_keep, "{delta:?}");
+        let lines = delta.render_lines();
+        assert!(
+            lines.iter().any(|line| line.contains("clock_ok not compared")),
+            "the diff says so rather than reading two conventions as one trend: {lines:?}"
+        );
+        // Another indicator still regresses across the two, so nothing else is let through.
+        let mut both = after.clone();
+        both.indicators.attention_ok = false;
+        let delta = diff(&before, &both);
+        assert!(delta.regressed.contains(&"attention_ok".to_string()), "{delta:?}");
+        assert!(!delta.allow_keep, "{delta:?}");
+        // Two Scores on the same rule compare exactly as they did.
+        let delta = diff(&bare_score("T-a", indicators(true), 0), &after);
+        assert!(!delta.clock_not_compared, "{delta:?}");
+        assert!(delta.regressed.contains(&"clock_ok".to_string()), "{delta:?}");
+        assert!(!delta.allow_keep, "{delta:?}");
     }
 
     #[test]

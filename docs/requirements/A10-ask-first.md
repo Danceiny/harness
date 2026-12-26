@@ -78,8 +78,9 @@ Out of scope: approvals of irreversible actions (H5), and how decisions are queu
 1. The first two points of the target, and one defect ([#270](https://github.com/Danceiny/harness/issues/270)): the help of `harness ask send` promises to send
    every draft when no id is given, but the command answers "no ask in this task". The function for it, `send_all`,
    has no caller.
-2. The order and timing of what reaches the human: [#155](https://github.com/Danceiny/harness/issues/155) has a
-   prototype outside the product, [#156](https://github.com/Danceiny/harness/issues/156) is not started.
+2. The order and timing of what reaches the human: [#155](https://github.com/Danceiny/harness/issues/155) and
+   [#156](https://github.com/Danceiny/harness/issues/156) have experiments outside the product; per-item reminders stay the
+   default until a real pilot shows the target holds.
 
 ## Evaluation
 
@@ -113,6 +114,11 @@ sending without an id failed. The new behaviour in cases three to five is not bu
 
 [ATT-01](../../experiments/att-01/README.md) replayed 20 synthetic events through its queue for human decisions. It
 contacts nobody and is not part of the product.
+
+[ATT-02](../../experiments/att-02/README.md) compared per-item reminders with decision windows on the same synthetic
+event streams: the main stream cut interruptions by 50.3% with nothing newly overdue or omitted, but 10 of 10,000
+further synthetic days gained an overdue or omitted item, so per-item stays the default. Handling minutes are a model,
+not a measurement, and no real person was timed. One command returns to per-item.
 
 ### What this cannot show
 

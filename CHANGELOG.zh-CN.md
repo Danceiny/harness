@@ -5,6 +5,225 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **测试 playbook 现在讲了：各分支各自绿，不等于合并后的那棵树绿。** 两个各自通过的分支并没有测过把它们合在一起的那棵树；促成这条的正是没人去看的那种情形——两边改了同一个文件、git 无冲突地合并了它，而没有哪个分支自己的门禁同时装着两处改动，于是那里真丢了东西，会在几个诚实的绿色门禁背后以绿色进入 main。
+
+- **lanes 测试现在会说出它走的是两种失败中的哪一种，也不再去空等一份不属于它的耐心。**
+  `two_tasks_are_worked_on_apart_and_each_result_is_told_once` 在 main 唯一的一次 ARM 验证上变红
+  （`verify and installer (macOS)`，提交 `059cdd9`，job 160310218599），**而 panic 信息是空的**：一句
+  `assert!(!said.contains("KEPT") && Instant::now() < end, "{said}")` 把两个互不相干的原因压在一起，
+  而那段文字只描述了其中第一个，真正触发的却是第二个。在 Linux 上以同样的特征复现了——让一个进程把工作目录停在
+  lane 的工作树里，5 次跑 5 次在 66 秒后变红，信息为空——随后从失败留下的租约里读了出来：一次钩子自己的
+  `gc --auto` 在开跑一秒后发现工作树被占用，打印了 `KEPT`，把 `kept: process N works there` 写在租约上，
+  并将这个租约搁置一小时（`reclaim::RETRY`）；此后循环发出的那 550 多次 `gc --auto` 全都什么也没打印、
+  什么也没回收。**那 60 秒的预算从来不是原因，调大也救不了**：一小时之内没有任何东西会回收那个租约。
+  现在循环改为从 `harness lease list` 读出这次搁置，而不是把它等完；又因为 `--auto` 的耐心并非故障，
+  而产品承诺的是「已关闭任务的工作树会消失」，于是它用 `harness gc --all` 去要，并要求它必须交还。
+  三条出口每一条都说出自己是哪一条，并带上 gc 给出的理由。在占用者在场的情况下 10 次全绿，用时 10 秒而非 66 秒。
+  与上面那条 upkeep 预算同属一族（Refs #371）。
+- **描述旧代码的交接，放下任务时不再蒙混过关（#267）。** `harness checkpoint` 现在会记下写这条记录时内容的摘要——只有摘要，没有
+  文件名，存在记录旁边的 `handoff-content.json` 里。只要内容在那条记录之后变过，`harness done`、`harness task pause`、
+  `harness task block` 就会拒绝（退出码 2，什么都不改）。git 以内容命名树，所以把记录描述的内容原样提交**不算**改动，仍然通过；
+  没有记下摘要的记录也不算过期。干活途中什么都不变——Stop 钩子以 `Note:` 说一句，完成标准里的 `handoff` 项原样不动，所以途中的
+  `harness verify` 不会被拦住——`harness task export` 会提示但照样写出任务包，因为任务常常正是因为知道它的 Agent 已经不在了才被
+  导出。暂停进行中的任务仍然先是人的决定：那个拒绝不会被抢话。两头都验过：在 `01eeaf0` 上，同样这三个放下命令，拿着写在两次提交
+  之前的记录照样通过。**这次没有做：** A5 的另一半——未完成的任务必须写明下一步。读取那一环在
+  （`handoff::next_step_text`，会话简报现在也共用它），拒绝也写过，但没有任何命令会写那一行——`harness checkpoint -m` 追加到日志，
+  不写进「## Next steps」——于是它拒绝了一个暂停却无从满足，仅此一项就让黄金语料里十五个录制用例变红。它得先有
+  给 `harness checkpoint` 加 `--next` 之类的选项（→ [概念](docs/concepts.zh-CN.md#交接)、
+  [A5](docs/requirements/A5-task-handoff.zh-CN.md)）。
+- **任务包会带上交接里提到的证据，带不了的会说是哪个（#268）。** 导出此前只读任务记录，于是只写在交接正文里、记录里没有的证据
+  编号，就成了一个背后什么都没有的编号跟着走：接收方读到它却打不开，而两个命令都一声不响。现在导出也读交接，并把那些记录带上
+  ——`meta.json`，加上 `--with-logs` 时还有原始日志；本工程师的存储拿不出来的编号，会作为「未携带」连同原因写进任务包，导出时说
+  一次，导入时再说一次。**任务记录**引用、而存储里没有的编号，仍然让导出失败，因为那是发送方自己的声明；只在交接里提到的则不会，
+  因为那通常正是任务被导出的原因。新字段出现之前写的任务包照样能导入，而且导入会自己读它的交接，所以它的接收方同样会被告知。
+  两头都验过：在 `01eeaf0` 上，任务包里只有任务记录自己的编号（→ [概念](docs/concepts.zh-CN.md#交接)、
+  [A6](docs/requirements/A6-workspace-sync.zh-CN.md)）。
+- **`harness handoff --check` 本来就拒绝一切绝对路径链接目标和跳出工作区的链接（#269）：已核实，未改动。** 这个检查对着代码读过，
+  也用真实二进制在临时工作区里跑过：`/data/shared/x.txt`、`/etc/hosts`、`/srv/x`、`/usr/bin/python3`、`/workspace/app` 和
+  `//server/share` 在正文里都会被报出来；以 `/` 开头的链接目标不论根目录一律拒绝；指向真实存在的 `../outside.md` 的链接，会以
+  「解析到工作区外」拒绝；而 `/api/orders`、`/v1/users` 这类路由通过。它在 0.2.10 就已发布，五个测试原样通过；是 issue 没关，不是
+  行为缺失。
+- **读不到祖先链的进程不再被发信号。** `leases::never_signalled` 会拒绝 1 号进程和自身所有祖先进程，向上走到
+  `MAX_DEPTH` 层仍看不到头时也会拒绝——但走到某个根本读不出来的进程时却不会，而这正是祖先在遍历途中退出、
+  或 `/proc` 不作答时的样子。这样一个缺口之上的进程从未被看见，所询问的那个进程完全可能就是本命令自己的祖先；
+  harness 却把没看见的部分当成空的，放行了这次信号。现在它改为保留该租约，并说出是哪个进程不作答——这正是
+  `auth.rs` 早已对两种不完整遍历一视同仁的处理方式。保留的租约一小时后会再试一次，而发错的信号收不回来。
+  来自把 issue #182 的验收标准与 #253 实际交付的内容逐条比对（Refs #182）。
+- **有未提交改动的工作树被保留，是因为 harness 自己这么规定，而不是因为 git 碰巧这么做。** `harness gc`
+  承诺不动这样的工作树，它也确实没动——但那只是因为 `release_worktree` 调用 `git worktree remove` 时没带
+  `--force`，于是这个承诺架在另一个工具的默认行为上，而 `--force` 就能关掉它，将来的 git 也可能改掉它。
+  现在 harness 自己读 `git status --porcelain` 并保留租约，说明有几个路径未提交；读不到状态时同样保留，
+  因为没有证据就不回收。这道检查紧挨着「所在提交没有任何分支或标签指向」那一道，后者本来就是 harness 自己的。
+  新增测试把「拒绝」和「把同一个工作树的改动提交后即可回收」配成一对——单看任何一半都抓不到 `--force`
+  重新溜回来——并新增 golden 用例 `leases/release-worktree-dirty`，这是 17 个 `leases/*`
+  用例中第一个覆盖此行为的（Refs #182）。
+- **成本为 0 的检查，RSI-015 策略现在叫得出名字了。** `pilot` 前面的两道门都要求 token 数严格为正，于是「下一步有用的动作不花钱」
+  ——重放冻结语料、重算已发布的报告——在策略里没有合法形状：`budget_check` 判它 `pilot_invalid`，整次调度随后被归到
+  `missing_evidence`，也就是把一次免费的验证记成了「未验证」。两个真实决定撞上了它，并且都如实上报而不是绕过去
+  （`experiments/rsi-015/cases/rsi-002-round-2/`、`.../rsi-005-three-rounds/`）。现在两个上限同时为 `0` 就是「这次检查不花钱」的
+  登记形状：理由 `zero_spend_pilot`，不预留、计划里的任何一步都不在它下面跑，账本也完全不读——因为那之下的每一道门都是花钱的门。
+  0 在两条轴上意思相同，所以 `0` token 配 `500` micro-USD 会被拒：不许任何人从一次免费检查里读出一笔花钱的额度。
+  `plan.reserve_tokens >= 1` 原样保留，而且 issue 说它拦住了这两个案例是不对的：两个案例都为免费检查之后的那一轮登记了真实预留
+  （13,000,000 与 14,000,000 token），所以真正触发过的只有 `pilot.max_tokens >= 1`。`experiments/rsi-005/loop.py` 本来就不会在 0
+  上限下预留任何东西（0 里装不下任何预留），但它把这件事记成 `cap_would_be_exceeded`——读起来像「先试把额度用完了」，而不是
+  「从没要过额度」；现在记成 `zero_spend_pilot`。三份把这里称作策略缺口的记录都带上了日期补记，并且有一个测试断言这些补记在场，
+  因为写在 issue 里的指针没有任何东西会检查（Closes #365）。
+- **验收项可以声明签收人，Agent 不能代签。** `harness dod add "<item>" --signer "<谁>"`
+  记下由哪个人或角色的话来关闭这一项。在 Agent 会话里对这样的项执行 `harness dod attest` 会以退出码 4
+  被拒绝，并说明该找谁；同样能关掉它的另外两条路——`harness dod waive` 和 `harness dod rm`——一并拒绝，
+  于是没有他们，`harness done` 关不掉这个任务。用的是产品里本就存在的那套判断（`is_agent`
+  加上已登记的渠道，`harness auth approve` 和任务包敏感内容放行都用它），收窄到单个验收项，而不是新造一套机制。拒绝发生在证据检查之前，未签收的项在 `harness dod check` 里读作
+  「waiting on <谁> to sign it off」：先被问证据，Agent 会去找一次运行来引用，而它该做的是去找一个人。
+  签收记录保留被当作签收人的身份、渠道、时间，以及他们看到的那个提交；签收之后的提交会让该项重新打开，
+  并指出两个提交；而当这里的提交根本读不出来时，判定为拒绝而不是当作「没变」——这正是
+  `lineage::Stop::Unread` 在 `auth::agent_origin` 里的形状：读不全的进程祖先同样不被当成人。身份只从渠道读出——终端代表这个主目录的工程师，聊天桥谁也不代表——无法确认时写成
+  `unverified` 而不是猜测；已答复的授权请求现在也以同样方式记录批准人（`via` 旁边的 `by`）。
+  没有声明签收人的项行为完全不变，旧记录逐字节不变。在同一系统用户下这能证明和不能证明什么，写在
+  [授权](docs/authorization.zh-CN.md#它拦不住什么)里：它让 Agent 必须开口说，而不能悄悄做掉，
+  但它不是「那个人确实签了」的证明。每一处检查都被逐一删掉验证过，每一次对应的测试都变红（Refs #234）。
+- **简报的 upkeep 查看改用 3 秒预算，而超时的那次查看不再算当天的查看。**
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` 的沉默，原因是
+  `upkeep::brief_line` 只给这次查看 300 毫秒，而这个预算要覆盖三次 git 调用——在争用之下，三次装不下。
+  在一台高负载机器上测了 2736 次查看：单次调用中位数 51 毫秒、99 分位 167 毫秒，三次合起来观测到的最差值
+  462 毫秒，其中 53 次（1.9%）耗尽了预算——此时这次查看报告「没有待办」，于是简报对一个
+  `harness upkeep` 在同一时刻就点得出来的锁文件只字不提。那 54 次拒绝全部是超时，没有一次是别的 git 故障；
+  所以先前为这个预算开脱的探测——60 次 git 调用、最大 71 毫秒——是拿一个中位数量级的余量去挡一个尾部量级的故障。
+  预算现在是 3 秒：约为观测最差值的六倍、`PATIENT` 的二十分之一，而且它是上限而非开销，因为空闲机器上这三次
+  调用一共约 20 毫秒。另外，因为没时间而被切断的那次查看不再算作当天的查看：`told.looked` 保持原样，
+  于是下一个会话会重新查看，而不是让一个高负载的瞬间买走一整天对真正到期的 upkeep 的沉默。
+  同一负载下的 A/B，各 400 次：300 毫秒下失败 13 次，60 秒下 0 次；修好的代码在三档负载下共跑 700 次，
+  0 次失败（Refs #371）。
+- **`harness economics score` 不再因为任务快到期就判一个长任务失败。** `clock_ok` 过去按任务*剩余*时间挑选墙钟预算，
+  再拿它跟任务创建以来*已用*的时间比——这是两样不同的东西。一个三天的任务一进入最后一小时，就要按一小时的 blitz 预算受审，
+  无论进展多好都打出 `clock=FAIL`；而已经关闭的任务仍按当前时刻挑选模式，于是时间越往后走，它的分数越漂移。现在预算的模式
+  取自任务规划的总时长 `deadline − started`：它在任务创建时就固定下来，使判断在截止时间逼近时保持不变；超过截止时间本身
+  即为失败，这是只看总时长抓不到的；一切与时间有关的量都按任务关闭的那一刻计算，已关闭任务的分数就此定下，一年后读到的还是
+  同一个。Score 新增 `wall.budget_mode`、`wall.overdue` 和 `wall.clock_basis`；当基线是按旧口径保存的时，
+  `harness economics diff` 会把 `clock_ok` 排除在比较之外并单起一行说明，而不是把口径的变化读成任务的趋势（Closes #271）。
+- **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
+- **测试 playbook 现在讲了怎么读一个偶发失败的测试。** 第 6 步本来就要求并发测试跑十次、一次失败即为缺陷，却没讲结果长什么样。
+  一个比率是竞态，而每次都失败——或只在你自己的启动器下失败——那是测量工具本身：一个脱离的启动器，或者几个并行副本写检出里同一个
+  固定路径，清理它们比找到一个真竞态还费时。来自一整天的压力扫描，其中三个脏结果出自测量工具，两个出自产品。
+- **沉默的 upkeep 简报现在会说出它当时掌握的东西。** 在负载下跑 100 次，
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` 失败了 16 次，而失败信息只有
+  `a line` 一句；`upkeep::brief_line` 有不止一条路可以什么都不说，却不会说出走的是哪一条：那次查看只给 git
+  300 毫秒，超时就保持沉默，而状态写入失败同样会让这一行消失——这是有意为之，且不留痕迹
+  （`line.filter(|_| looked.is_ok())`）。断言本身没有放宽：简报仍必须在那一刻、第一次询问时就点出这个锁文件。
+  变的是失败时会打印出它为这个检出保存的状态，以及有耐心的 `harness upkeep` 在同一时刻看到了什么，这能区分
+  「查看了却什么也没找到」和「状态根本写不进去」。那 16 次失败**没有**得到解释：对原始测试在同样负载下跑 100 次，
+  记录 `brief_line` 返回的每一个 `None`，没有记录到任何一次超时；随后在新容器里该测试 100 次全过（Refs #371）。
+- **taste 回放写明了它的结果目录为什么是就地覆盖、从不清空。** `experiments/taste/judge/replay.sh`
+  重新生成到一个固定路径，而 `the_taste_judge_tests_hold` 正从同一个测试程序的另一个线程读它。`arena.write_json`
+  在重写过程中保持每个文件完整（mkstemp 加 rename），其后一步又让两次生成的内容完全一致，所以那个读者分辨不出
+  自己读到的是哪一次。为了整洁在那里加一个 `rm -rf`，会把一次无害的重叠变成 `make verify` 在负载下的偶发失败。
+  仅注释。
+- **发布不再等待 Apple 芯片的构建机器。** GitHub 没有可分配的机器，v0.2.10 因此两次没能发出。发布流水线现在用 Intel
+  macOS 机器构建这个安装包，并检查它的架构和签名。发布前不再试启动它，因为 Intel Mac 运行不了。
+- **清理检查现在问的是清理所承诺的事。** 上一处修复让
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` 去问「不留下没有数字 `pid` 的条目」，这能抓住埋下的垃圾条目，
+  却比 `note_agent` 自己的 `retain` 弱：后者只保留 `pid` 读得出数字**并且** `lineage::alive` 为真的条目，所以一个 `pid`
+  是数字但进程已死的条目能通过这条检查。现在它与 retain 一致。两个方向都验过——在这样的条目从清理中存活下来的状态下，
+  先前那条检查通过，这一条失败。
+- **一条测试声称「垃圾条目随清理一起出局」，而它根本无从察觉条目是否还在。**
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` 里的检查写的是 `all(Value::is_object)`，可它埋下的垃圾条目
+  `{"not-an-object": true}` 本身就是一个对象，所以无论清理有没有把它丢掉，这条断言都通过。`note_agent` 只保留 `pid` 读得出
+  活进程号的条目，而这正是该条目缺的东西，于是检查改问这件事：不留下任何没有数字 `pid` 的条目。两个方向都验过——在垃圾条目
+  存活的状态下，旧检查通过，新检查带着它一直写着的那句消息失败。
+- **通过的安装器测试不再打印 `fatal:`。** `tests/installer.sh` 会建一个临时远端，把当前检出推进去；如果这次运行自己的 git 配置打开了 push negotiation，
+  这个探测在还没有任何引用的远端上会失败，git 就先打印 ``fatal: expected 'acknowledgments', received 'packfile'``，然后退回普通方式照常推送。
+  推送一直是成功的，代价是一个通过的测试旁边出现了那个词——下一个排查真实安装器故障的人正是搜它。现在这条推送加了 `-c push.negotiate=false`，
+  这是 git 2.43 认识的写法：`--no-use-push-negotiation` 在那个版本里不是一个选项。
+
+- **检查项可以对环境动手，并撤销自己做过的事（Refs #316）。** 项目检查项接受 `claim = [...]`（全部认领或一个都不占：三台设备只认领到两台就都退回）、`prepare = { key = value }` 和 `act = { ... }`，都经由它的提供方。所有操作一次性请示授权，不在键盘前提问，全部批准后才用掉批准；运行之后无论通过、失败还是根本没跑，一切都撤销、退回，撤销不了的留在任务台账上挡住任务关闭。`harness testbed claim` 和 `unclaim` 可以一次处理多个资源，要么全成要么全不做。改动 `claim`、`prepare` 或 `act` 算放宽契约。
+
+- **先解析（Refs #316）。** `harness task new` 在开工前就读出每个项目检查项对环境的要求，对提供方回答的每个 `needs_human` 起草请示，缺账号这类事第一分钟就问出来；`harness testbed resolve` 可以再读一遍。提供方的 `needs_human` 按协议是一种拒绝，过去被当成读取失败报告而没有起草请示，现在会起草。
+
+- **为组织一次性登记提供方（Refs #316）。** `engineer.toml` 里的 `[org] providers` 指定一个清单目录，默认是组织运维目录旁边的 `providers/`；仓库或工程师的同名清单决定提供方怎么运行，但组织规定的场景压过它，`harness testbed list` 会写明。`on` 和 `read` 与规格走同一条路径：`command_on` 已删除，相等约束不满足时两者都会写明值是怎么读出来的。
+
+- **k8s 泳道桥接器对真实 API Server 达到 L3（Refs #316）。** `harness testbed conform` 通过 `kubectl` 对 etcd v3.7.5 上的 kube-apiserver 和 kube-controller-manager v1.38.0 跑过它，没有节点（由 [k8s-real.sh](rust/tests/fixtures/testbed/k8s-real.sh) 搭建）；那个服务器拒绝的两种写入——对 `device/1` 这类资源的认领、超过 63 个字符的任务 id——现在都能用了，`code.<repo>` 的 `prepare` 和 `compensate` 会在时限内等发布完成。
+- **compose 桥接器（Refs #316）。** `harness testbed serve compose` 是 k8s 泳道桥接器在笔记本上的对应物：一个实例就是一个 docker compose 项目，归属任务记在其服务的标签 `harness.dev/task` 上。它从标签 `harness.dev/commit` 或镜像标签读 `code.<repo>`，停掉的服务读作 `not running`，`config.<service>.<VAR>` 只按完整键名读，版本号都是容器 id 加启动时间。`prepare` 写一个 override 文件并运行 `docker compose up -d --no-deps`，撤销副作用任何进程都能补偿；写入和认领（带防护令牌）都先拿 `.harness-compose/` 下的锁目录，笔记本上两个会话同时写，总有一个拿到 `conflict`。守护进程不应答是 `unavailable`，用户打不开套接字是 `needs_human`。只对 docker 快照文件（`--snapshot`）跑过，在那里达到 L3；没有接过 docker 守护进程。
+
+- **把分支条目重放到 main 的列表上时，不再丢掉条目的续行。** 十二条分支经同一处 `[Unreleased]` 冲突落地时，取分支自己的条目是按首行取的，于是唯一一条写成多行的条目（#235 的）只带着开头半句进了 main。那十二行已补回；错在判据的主语是「条目的首行」而不是「条目」。
+
+- **测试 playbook 点名了「会因错误原因失败」的那类检查。** 一个复述了自己并不拥有的值的测试——从它所守护的文件里抄来的默认值、从配置里抄来的字面量——能通过反向探针，然后在有人出于正当理由改动那个值的那天变红，并把账算到代码头上。`harness playbook testing` 现在会问：如果有人合法地改了这个测试点名的值，它会不会为错误的原因变红；并把「复述借来的值」与「断言 mock 自己的输出」并列为反模式。
+
+### Added
+
+- **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
+- **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
+- **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。
+- **留到以后的事，到时候会回来（#191）。** 不带内容的 `harness task debt` 列出这里欠下的事、什么时候到期、在代码的哪里。`--when` 写一条命令，通过就提前到期；`--owner` 写谁来还。延期要写 `--why`，第二次起要有人的话。有提交去掉标记才能关闭，只在工作区删掉不算。新增的 `TODO(T-…)` 必须写明你的未完成任务。任务关闭之后才到期的豁免，看板也会留下后续任务（→ [基本功](docs/fundamentals.zh-CN.md#留到以后的事)）。
+
+- **报告按你指定的读者来判（#192）。** `engineer.toml` 的 `[report]` 里用 `audience` 写平时的读者；`harness task new --for` 或
+  `harness task edit --for` 为一个任务另行指定，消息第一行写 `For: quality` 只管这一条。停止检查和 `harness report lint` 按这位读者的篇幅判，
+  指出缺了他需要的什么，并写明读者是谁。`harness report --for lead,quality` 从同一份记录开始写多个版本，一起检查时会比对数字、未完成项和引用的运行。
+  没有指定读者时，停止检查和原来一样（→ [概念](docs/concepts.zh-CN.md#报告)）。
+
+## [0.2.10] - 2026-12-25
+
+- **任务包默认不带原始日志，导出前检查敏感内容（#235）。** `harness task export` 现在先列出将带走的每个文件及大小。原始 `output.log` 默认**不**携带，需要 `--with-logs`：每条证据记录仍带命令、退出码、提交以及日志的 SHA-256 与字节数；导入不带日志的任务包时，记录写为「原文未附带」、不算已核对（`harness evidence show` 显示 `raw output not carried`）。写入前，导出会读取任务记录、交接、请示，以及将带走的每条证据记录（其 `meta.json` 与日志，含解码后的 base64 片段），检查常见敏感内容——中国大陆手机号、18 位身份证号、PEM 私钥、已知前缀的密钥（`AKIA…`、`sk-…`、`sk_live_…`、`ghp_…`、`xox…-…`、`AIza…`、JWT）与高熵 token——命中即拒绝（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容。人在自己的终端可用 `--allow-sensitive S-…` 按编号逐项放行，放行记入任务包；Agent 会话不能做这个决定。没有新字段的旧任务包仍能导入并通过校验（→ [检查能找到与找不到什么](docs/cli.zh-CN.md#配方)）。**如果你依赖旧行为：** 默认导出不再携带 `output.log`，要像以前一样带上请加 `--with-logs`。
+
+- **桥接器编写指南，附一个达到 L3 的模板（Refs #316）。** [docs/bridge-guide.zh-CN.md](docs/bridge-guide.zh-CN.md) 带企业团队走完全程：把系统映射到模型、如实读取、不加锁的写入、带防护令牌的认领、任何进程都能执行的撤销、用对拒绝错误码，直到发布清单并在 CI 里验收桥接器。模板 `examples/testbed-config-centre` 是一个用 POSIX sh 写的配置中心桥接器，只通过五个待替换的函数访问系统；有测试对它运行一致性测试套件。
+- **测试环境提供方协议成文（Refs #316）。** [docs/testbed-protocol.zh-CN.md](docs/testbed-protocol.zh-CN.md) 是企业编写自己桥接器所依据的契约：传输、清单、每个字段、各个操作、事实与版本号、不加锁的并发、封闭的错误码列表、安全和版本规则。JSON Schema 编进了二进制（`harness testbed schema request|response|manifest`），并有测试把它和代码对齐。请求现在带 `id` 和 `actor`，拒绝带 `code`，清单带 `protocol`。违反规则的响应会被 harness 拒收；一致性测试套件的 L1 现在还检查：未知操作和协议 2 以 `unsupported` 拒绝，不认识的字段被忽略。
+- **k8s 泳道桥接器（Refs #316）。** `harness testbed serve k8s-lane` 是以 Kubernetes 命名空间为泳道的提供方（`harness.dev/lane`、`harness.dev/task`）：它读的是从任务泳道发出的请求实际打到哪里——泳道里的 Deployment，没有就是基线的——发布没完成的会单独标出；写入只通过先测 `resourceVersion` 的 JSON Patch，由 API Server 在任意机器上的写入方之间裁决。`bound = "task"` 现在绑定工作区里任务改过的每个仓库，接受七位及以上的缩写提交，未提交的改动永远对不上。清单的 `command` 可以带参数，其中的 `harness` 就是调用它的那个二进制。只对集群快照文件（`--cluster`）跑过，没有接过真实集群。
+- **可验证环境第一版（Refs #316）。** 项目的 `[[dod.item]]` 可以带 `[dod.item.env]`：按事实写约束（`equals`、`one_of`、`at_least_version`、`bound = "task"`、带新鲜度的 `at_least`、`isolate = "task"`、`claim = true`、`within_s` 加 `until`），由 `read` 命令和 `provider` 读出。提供方是在 `.harness/providers/<名字>.toml` 里声明、通过标准输入输出说带版本 JSON 协议的可执行文件。运行前先读取并核对事实，不符就不运行；不加任何锁：运行后再读一次，运行期间有值变了，这次运行作废。`one_of` 每格跑一次。观测窗口通过提供方读取，"还没生效"和"失败"分开。规格、指纹、校验和窗口都封印进证据。`harness testbed` 能列出提供方、识别实例、跑一致性测试（L0–L4），并在授权下认领、操作和补偿；有未撤销的副作用或未退回的认领，任务不能关闭。改 `env` 或 `provider` 要等人同意。用本地命令和一个模拟提供方测试过，还没有接过真实的泳道、配置中心、设备农场或供应商沙箱（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
+
+- **确定性检查被合并运行，并学习其耗时（#105）。** 验证缓存键现在还覆盖声明的工具链、文件和环境输入（`.harness/project.toml` 里的 `[[gates.input]]`），以及每个 git 子模块的 HEAD 与工作树脏状态；输入变化或无法回答会强制未命中，不声明任何输入的项目保持原有的键、回执和输出。同一检出里两个进程同时运行同一检查时共享一次执行——第二个加入运行并复用证据；失败或中途死亡的产出者会被等待者接管，绝不会变成通过。标为 `live = true` 的检查（`[[dod.item]]` 或 `[[gates.part]]`）从不缓存、不合并，每次都运行。每个键最近 50 个完成耗时给出最近秩 p95（少于 20 个样本为未知，从不是 0）；每次缓存命中或加入复用都计为一次避免的执行，显示在缓存行上，并可用 `harness resource costs [--json]` 查看。**如果你依赖旧行为：** `harness resource costs` 是新命令；声明了 `[[gates.input]]`、含子模块或 `live = true` 的项目会看到新的未命中与详情后缀；把已接受的 `live = true` 项改成关闭会先问人（→ [主机资源管理](docs/host-resources.zh-CN.md#使用-p2-1合并确定性检查并学习命令耗时)）。
+
+- **本仓自身的并行交付实测（Refs #9 #14）。** 用 git 与 GitHub API 复盘两轮并行会话的 13 次合格交付：每次交付的
+
+- **采用判定现在会说清是哪一种证据库撑住的（Refs #19 #21）。** 上一轮那道「判定必须有留存运行支撑」的闸门，是可以在
+
+- **场景规则包：SaaS、国内云、客户现场和硬件（Refs #233）。** 二进制自带四个可读 TOML 规则包（`rust/data/packs/`），共 26 条普通 `[[auth.rule]]`，每条都带官方文档备注和至少一条应询问、一条应放行的样例（`samples.json`）：`saas`（Vercel、Wrangler、Supabase、Stripe live、Netlify、Firebase、Fly、Heroku）、`cn-cloud`（`aliyun` 删除/停机、`odpscmd` 破坏性 SQL、`ossutil rm/rb`、`lark-cli im`）、`on-site`（`scp`/`rsync` 把数据文件拷到另一台主机、`psql`/`mysql`/`sqlcmd` 对非 localhost 的破坏性 SQL）和 `hardware`（`espefuse.py burn_efuse`、`esptool.py erase_flash`、`fastboot flashing lock|unlock`、`nrfjprog --eraseall`、AWS IoT 作业与注册表删除）。不可恢复的硬件动作是红线（`data-loss` 场景里 `level = "red"`）：每次询问、需要先写计划、不产生长期授权、拒绝 `always`。`harness init` 和 `harness doctor` 按仓库文件与依赖推荐包、不自动启用；由人用 `harness auth packs apply <name>` 启用（Agent 会话被拒绝，退出码 4），`harness auth packs list|show` 只读。`experiments/scn-02/` 离线回放用真实二进制跑 159 条样例：47 条询问、55 条放行、57 条开发/只读 0 误拦（→ [场景规则包](docs/auth-packs.zh-CN.md)）。
+
+- **把重任务路由到远程 Linux worker 的模型（#106）。** 离线模拟器（`experiments/host-106/`）与纯策略函数（`rust/src/remote_route.rs`，未接命令或 I/O）：显式数据边界（密钥留在本地，除非对该确切路径和内容摘要单独授权）、平台兼容矩阵、两端校验的传输清单、字节/秒/请求会话上限且超限回退本地、结果溯源与启用路由前的等价输出证明。23 个合成用例中 6 个可路由任务端到端 15.9 s，本地 51.7 s；全部输出与本地一致（→ [多工作区主机资源](docs/host-resources.zh-CN.md#远程-linux-worker106)）。
+
+- **实验：把误放和误拒归因到验证器规则版本（Refs #157）。** `experiments/ver-01/` 是一个离线、只用 Python 标准库的实验：独立裁决（只读适配 `experiments/idv/` 已提交记录）、用户纠正和生产反馈被关联到原验收项、验证器规则版本和证据，按「验收项 + 版本 + 内容摘要」去重，并归为 `false_accept`（误放）、`false_reject`（误拒）、`missing_evidence`（缺证）、`requirement_change`（需求变更）或 `unknown`（未知）。只有前两类计作验证器错误：缺证与需求变更进入错误率分母但不进分子，`unknown` 与未归因反馈两者都不进。每个规则版本输出带明确分子/分母的错误率、误放率/误拒率、复验一致率、成本和人工升级率；分母为 0 或没有记录的字段为 `null` 并列出未知项 ID，绝不为零；每条裁决保留判定依据。四类各有一个自包含复现案例，重放得到同一类别和规则。20 个固定种子的确定性合成反馈流覆盖四类与重复：默认种子 1 共 25 条原始反馈，去重后 17 条（验证器错误 6、非错误 8、未知 3）；IDV 只读适配 0 条反馈，错误率为 `null`、复验一致率 12/12。全部是合成数据，不是真实规则版本的实测。测试：`experiments/ver-01/tests/test_ver01.py`（68 项）与 `rust/tests/ver_01.rs`；复跑：`sh experiments/ver-01/replay.sh`（→ [ver-01](experiments/ver-01/README.md)）。
+
+- **RSI-000 的记录要对得上它自己（Refs #15）。** 两个测试直接读 Day 0 实验的目录：里面的每个文件都必须在报告里被点到名，
+
+- **发布说明里混进来的变更日志条目能被抓住（Refs #343）。** v0.2.9 定版时，一个跨着这次发布还开着的分支把自己那条未发布的条目合并进了带日期的小节，
+
+### Added
+
+- **一轮实验可以指名它的对照要跑哪个工程师（Refs #22）。** RSI-005 的 compare 步骤过去只会跑那个离线替身：计划模板直接写死了它的
+  runner，连同 0.05 USD 和 60 秒的上限，所以真实工程师根本没有入口。现在一轮的 `compare` 块可以指名 `cli`、`model`、
+  `budget_usd` 和 `timeout_s`，默认值就是模板原来的值；模板本身一字未改，RSI-015 当作冻结物读的那份哈希照旧。
+  若上限覆盖不了本仓库已经量到的运行——0.1262944 USD、313.5 秒，出自
+  `experiments/rsi-002/results/report.json` 的六次运行——则在调用 runner 之前就拒绝，而不是把每一次运行都掐死、换来零个对照。
+- **读取 MCP 服务器的测试接入 CI，用固定版本的 MCP SDK 运行，并写明它的能力和限制（Refs #273）。** CI 新增两个作业：`mcp` 构建二进制，从 `integrations/chatgpt/requirements-test.txt` 在一次性虚拟环境里安装 `mcp==1.30.0`，并用临时的 `HOME` 和 `HARNESS_HOME` 运行 `integrations/chatgpt/test_mcp.py`；`codex-plugin` 安装 `@openai/codex@0.177.4` 并在一次性主目录里运行 `integrations/chatgpt/test_install.py`。支持的 MCP SDK 范围是 `>=1.21.1,<2`（`integrations/chatgpt/mcp_compat.py`）；`test_mcp.py` 在导入 SDK 之前先检查版本，版本不符时打印已安装版本、支持范围和安装命令并以 2 退出。`test_mcp_version.py` 和 `rust/tests/mcp_compat.rs` 覆盖版本范围、提示信息和固定版本。企业研发栈与集成文档（中英文）写明读取服务器提供什么、不能做什么；已验证的版本和手动步骤见 `integrations/chatgpt/TESTING.md`。（→ [集成](docs/integrations.zh-CN.md#本地-mcp-服务器a4)）
+- **一份操作目录，包括组织的（#184）。** `engineer.toml` 的 `[org] tools` 指向组织分发的文件，其中的操作和你的、项目的一起列在 `harness tools` 里。条目可以写明怎么预演（`harness x --dry-run <名称>`）、由哪个操作撤销；没有退路的发布会被指出。审批要求累加，仓库不能取消组织的要求。**如果你依赖旧行为：** 带 `scenario` 的操作，直接输入它的命令现在也会询问；命令本身已知的风险（例如发布），`harness x` 也会另外询问（→ [配置](docs/configuration.zh-CN.md#projecttoml)）。
+- **再加九个回放种子，并测出隐藏验收可以断言什么（#16）。** 回放种子目录现在是 19 个问题组共 20 个种子（本轮加九个）：又从本仓库的合并历史里筛了十个候选，九个成为种子，第十个被筛除——它的检查需要一个已接受的项目契约，而接受只能由人在自己的终端里做。每个验收都在参考元数据里标明它测的是行为（退出码、文件字节、写下来的 id 或结构）还是它所处的环境（一句话、一个预算、一个路径）：八个测行为，一个同时测机器。"测环境的验收更容易坏"这个说法，用五个种子的"仅凭措辞"孪生脚本做了对照检验，在与 `main` 的这个距离上并不成立（→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)）。
+- **Worker 记录会说交付物来自哪个工作区，并带上它所指名证据的印章（Refs #29）。** 两处各把原本混为一谈的状态拆开：交付物记下
+  `workspace`（`<机器>:<标记>`，标记取自仓库自己的首个根提交；没有任何东西可资区分那棵树时为 `unmarked`），每个证据 id 在
+  `evidence_store` 旁记下 `evidence_seal`——那个库当时在这条留存记录上盖的印章，只在 harness 自己在那里读过该记录、且该库的印章链
+  当时为它背书时才写。`harness worker check` 现在为每个交付物报告三种工作区状态——就在本机、在别处、或者同名路径下是**另一棵树**
+  （算问题）——并且只在工作区确实在本机时才去磁盘上读那个文件，于是留在另一台机器上的工作区不再被说成「文件缺失」。在读不到那个库的地方
+  读到的证明会说明它当初被记录时是经过核对的；被带到本机的证明会与它的印章对照，而不是印章所覆盖的那份记录的副本会被拒绝，不会被当真。
+  印章是那个库自己的——它说的是这份记录自封存以来没有被改动，而不是它当初写下的内容为真——`worker check` 会把这一点与状态一起打印。
+  退出码不变；`--json` 新增 `workspace[]` 与 `proof[].seal`（→ [worker 记录](docs/worker-record.zh-CN.md)）。
+- **发生了什么，哪个原因得到了证明（#188）。** `harness timeline` 把提交、有记录的运行、事件，以及你导入的部署、配置或日志文件放到同一个时钟下，每条都带来源。没人记录的时段写 `no data`；时间没写时区的文件会被拒绝。`harness hypothesis` 记录可能的原因：只有两次运行，一次有这个原因、一次没有，才能证实。`harness report lint` 和完成标准会拒绝引用其他内容的根因。**处理事故时：** 交接里的 `## Root cause` 现在必须引用已证实的假设，或写明 `Unknown:`；`[dod] disable = ["cause"]` 可关闭（→ [概念](docs/concepts.zh-CN.md#发生了什么为什么)）。
+- **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
+- **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
+- **高风险改动只有单元测试不算完成（#189）。** 给检查项写上测试级别 `level`，给 `[risk.high]` 写上最低级别：新增查询却只有单元测试，任务就不能完成，并会指出缺 `integration`。要跳过，须由你写明理由豁免。`harness init` 把脚本里找到的级别起草成注释，并列出缺失的。没写级别的项目，检查方式不变（→ [概念](docs/concepts.zh-CN.md#项目)）。
+- **你给的日期守不守得住，只给你自己看。** `harness estimate` 把每个已完成任务的第一个日期和关闭时间对比：中位数和中间一半的范围、差得最远的任务及其记录、延期是不是在到期前就有记录。不足 5 个任务时不给典型值。之前的计划明显超时，新定日期时会多一行提示，但不改任何东西。方法见 `harness playbook estimating`（→ [工程基本功](docs/fundamentals.zh-CN.md#守得住的日期)）。
+- **没人提但已到期的事，现在看得到。** `harness upkeep` 列出 90 天没有提交动过的锁文件、在同一个提交上既通过又失败的检查，以及项目在 `[[upkeep]]` 里声明的事：有周期和命令的演练，或证书到期这样的日期。每行都有依据和建任务的命令；它不执行也不建任务，演练只能由一次通过的运行来了结。会话简报最多说一行，同一件事一个月内不重复。修改或删除已声明的项要先问人（→ [日常维护](docs/fundamentals.zh-CN.md#日常维护)）。
+- **接手没人说得清的系统。** `harness takeover [path]` 用一页写明一个系统或目录怎么运行和验证、上次什么时候通过、从哪里开始读、有哪些相关记录、可以问谁。没有找到的内容逐条列成问题，并给出一行可以建成任务的命令。它不写入任何东西。方法见 `harness playbook takeover`（→ [工程基本功](docs/fundamentals.zh-CN.md#接手一个系统)）。
+- **别人的改动，一页看清。** `harness review <分支>` 列出评审的人先要知道的事：出错时不是退回就能了事的文件、改了或少了的测试、反复修的文件、作者的说法、harness 没看到的，以及这些事实引出的问题。它只读 git，不运行任何东西，也不下结论。加 `-t <任务>` 还会列出任务的记录和怎么签；谁能签没有变。`harness playbook review` 讲怎么读改动和设计、怎么写意见（→ [基本功](docs/fundamentals.zh-CN.md#读别人的改动)）。
+- **可读性和性能结论，用你已有的工具来检查（#190）。** 配置了却没人运行的 linter，`harness init` 和 `harness doctor` 会点名，`harness bootstrap --linters` 起草检查项。`[risk.high]` 里的改动要由另一个会话读过。承诺变快的任务要满足 `measured`：改动前后各跑一次同一个基准，或在交接里写 `## Measurements`。**觉得太多：**`[dod] disable = ["measured"]`（→ [基本功](docs/fundamentals.zh-CN.md#性能结论)）。
+- **`harness comments scan --changed` 只看任务新增的注释。** 扫描把整条注释和下面的代码比较；`harness comments apply` 不再把一条注释删掉一半，也不再删除字符串里的行。大约每八条仍有一条判断错误，所以默认不作为检查项，由你决定是否放进去。
+
+### Fixed
+
+- 别人写的文字（例如 `harness timeline` 里的提交标题）可能把控制字符带进你的终端；凡是 harness 按单行打印的地方，现在都会去掉。
+- `harness growth --days` 给特别大的数不再崩溃。
+- 已结束的 lane 有时会多留一小时工作目录，或让 `harness lane drop` 被拒绝，原因是它自己的进程还站在里面。
+
+### Fixed
+
+- **`harness handoff --check` 拒绝任何绝对路径的链接目标，以及任何跳出工作区的链接（#269）。** 以 `/` 开头的 Markdown 链接目标不管根目录是哪个都拒绝；相对目标先按任务根目录解析、跟随 `../` 和符号链接再判断，所以 `/data/shared/x.txt` 和指向 `../outside.md` 的链接不再通过。正文的根目录名单加长，新增 `/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享，而 `/api/orders` 这类路由仍然通过（→ [概念](docs/concepts.zh-CN.md#交接)，[A7](docs/requirements/A7-portable-references.zh-CN.md)）。
+
+## [0.2.9] - 2026-12-25
 
 ### Added
 
@@ -39,10 +258,7 @@
 - **把一位工程师知道的传给别人。** `harness lesson share L-3 --to bob --run E-…` 把一位工程师学到的教训，连同证明它有效的运行，传给本机另一位工程师；由人决定。`harness lesson shared` 看那边有没有再犯，`harness lesson withdraw` 收回。记忆也一样：`harness memory share`、`shared`、`withdraw`，副本过期会指出来。`harness playbook add` 保存你自己的 playbook，和自带的放在一起；`harness playbook share` 把它传出去，并数它被打开过几次（→ [概念](docs/concepts.zh-CN.md#把知道的传给别人)）。
 - **归属和架构边界有人帮着声明，也不能悄悄拿掉（#186）。** `harness bootstrap --boundaries` 从你的 CODEOWNERS 起草归属，并为你已在用的架构工具起草检查项。带 `path`、`bad`、`good` 的项目检查是一条自证的规则：先在坏样例上失败、在好样例上通过，才算数。**如果你在用 `[[owners.area]]`：** 对照表的每一格现在都要填，删除或修改区域会先问你（→ [配置](docs/configuration.zh-CN.md)）。
 - **改动请求路径要写出调用链（#187）。** 改动了 `[core]` 路径下的代码，交接里就要有一张逐跳表格。完成标准会指出哪一跳有空格、哪些调用超出时限、哪几层重复重试；没有运行能证明的跳标为推断。`harness chain` 把表格画成依赖图，`harness chain --from <file.py>:<函数>` 从 Python 代码起草。**如果你的项目声明了 `[core]`：** 从下一个任务起生效，`[dod] disable = ["chain"]` 可关闭（→ [配置](docs/configuration.zh-CN.md)）。
-- **发生了什么，哪个原因得到了证明（#188）。** `harness timeline` 把提交、有记录的运行、事件，以及你导入的部署、配置或日志文件放到同一个时钟下，每条都带来源。没人记录的时段写 `no data`；时间没写时区的文件会被拒绝。`harness hypothesis` 记录可能的原因：只有两次运行，一次有这个原因、一次没有，才能证实。`harness report lint` 和完成标准会拒绝引用其他内容的根因。**处理事故时：** 交接里的 `## Root cause` 现在必须引用已证实的假设，或写明 `Unknown:`；`[dod] disable = ["cause"]` 可关闭（→ [概念](docs/concepts.zh-CN.md#发生了什么为什么)）。
 - **一位工程师知道的，能传到别的机器。** `harness exchange join <仓库>` 加入一个你们共用的私有 git 仓库；之后用 `--to @bob` 把教训、记忆或 playbook 传到 bob 的机器，两边各跑一次 `harness exchange sync`，完成交付、更新、收回，并回报效果（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
-- **新版本先在一台机器上试。** 写上 `[update] after = "@ada"` 的机器，要等 ada 那边的人认可才装新版本。`harness self trial` 按各自关闭的任务对比新旧版本，`harness self vouch` 让其他机器装上，收回时它们会得到提醒（→ [自动升级](docs/updates.zh-CN.md#先在一台机器上试)）。
-- **skill 能传到别的机器，由那边的人同意后才安装。** `harness skill share pdf --to @bob` 传出你 Agent 工具里的 skill。那边用 `harness skill show` 看到全部内容、哪些文件是程序、它要求什么；`harness skill accept` 安装的就是看到的那份，内容变了要重新同意（→ [概念](docs/concepts.zh-CN.md#传到另一台机器)）。
 
 ### Changed
 
@@ -446,7 +662,9 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
+[0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6

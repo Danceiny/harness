@@ -7,10 +7,12 @@
 | 状态 | **已建成** |
 | 版本 | 0.1；任务包 0.2.1 |
 | 跟踪 | [#235](https://github.com/Danceiny/harness/issues/235)、[#268](https://github.com/Danceiny/harness/issues/268) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `0491cb0`，2026-12-24；交接里的证据于 2026-12-25 带上 |
 
 **代码和文档必须提交并推送，任务才能关闭；任务记录只有在有人导出时才会迁移。** 前一半有闸门。后一半是有意为之：
-任务记录不进仓库，所以没有后台同步。还有两个缺口：任务包可能带走日志里的敏感内容而不提示；只在交接里提到的证据会被悄悄漏掉。
+任务记录不进仓库，所以没有后台同步。导出会先列出将带走的内容，发现常见敏感内容时拒绝，默认不带原始日志
+（需要 `--with-logs`），并且除了任务记录引用的证据，也带上交接里提到的证据——带不了的，会在导出时、导入时各说一次是哪个编号、
+为什么带不了。
 
 ## 需求与范围
 
@@ -28,7 +30,7 @@
 - `.harness/local/` 被 Git 忽略。任务记录和交接都在工程师主目录里。
 - `harness sync` 什么也不搬，只说明记录在哪里，以及用哪两条命令迁移任务。
 - `harness task export` 写出一个 JSON 文件：任务、交接、请示，以及任务记录提到的每条证据，每个文件附 SHA-256。
-  `harness task import` 全部校验完才写入，把任务指向本地的克隆，并拒绝覆盖已有记录。
+  导出先列出将带走的每个文件、大小以及是否真的带走；原始日志默认不携带，需要 `--with-logs`（每条记录仍带命令、退出码、提交以及日志的 SHA-256 与大小）；发现常见敏感内容时拒绝导出，只指出位置、绝不回显内容，人可按编号逐项放行（`--allow-sensitive`），放行记入任务包。`harness task import` 全部校验完才写入，把任务指向本地的克隆，未带原始日志的记录标为「原文未附带」、不算已核对，并拒绝覆盖已有记录。
 
 ### 目标方案
 
@@ -38,8 +40,10 @@
 2. 导入要么全部写入，要么什么都不写。
 3. 任务包带了什么，要和没带什么说得一样清楚。
 
-新增两点：导出前列出将带走的日志，发现疑似密钥或个人信息时拒绝导出（[#235](https://github.com/Danceiny/harness/issues/235)）；
-同时检查交接里提到的证据编号，要么一并带上，要么指明没有带上（[#268](https://github.com/Danceiny/harness/issues/268)）。
+导出前先列出将带走的文件（含大小），发现疑似密钥或个人信息时拒绝导出（[#235](https://github.com/Danceiny/harness/issues/235)）；
+并检查交接里提到的证据编号，要么一并带上，要么指明没有带上（[#268](https://github.com/Danceiny/harness/issues/268)）。任务记录
+引用、而存储里拿不出来的编号，仍然会让导出失败，因为那是发送方自己的声明；只在交接里提到的则不会，因为任务常常正是因为记录它的
+Agent 已经不在了才被导出。
 
 ### 决定与备选
 
@@ -64,13 +68,14 @@
 |---|---|---|
 | 每个仓库的验收项 | [tasks.rs](../../rust/src/tasks.rs) | `committed_result`、`BUILTIN_ITEMS`、`how_to_push` |
 | 读取 Git 状态 | [util.rs](../../rust/src/util.rs) | `git_is_pushed`、`git_has_remote`、`git_status` |
-| 任务包 | [bundle.rs](../../rust/src/bundle.rs) | `export`、`import`、`NOT_CARRIED`、`referenced_evidence` |
+| 任务包 | [bundle.rs](../../rust/src/bundle.rs) | `export`、`import`、`NOT_CARRIED`、`referenced_evidence`、`mentioned_evidence`、`MissingEvidence`、`prepare_export`、`ExportOptions` |
+| 敏感内容检查 | [sensitive.rs](../../rust/src/sensitive.rs) | `Finding`、`scan_text`、`scan_value` |
 | 命令 | [work.rs](../../rust/src/commands/work.rs) | `cmd_sync`、`nothing to` |
 
 ### 剩余工作
 
-1. 任务包里的敏感数据和原始日志。完成标准见 [#235](https://github.com/Danceiny/harness/issues/235)。
-2. 只在交接里提到的证据（[#268](https://github.com/Danceiny/harness/issues/268)）。完成标准：这类编号要么带上，要么列为未携带并说明原因，导入时再提示一次。
+本页自己的目标没有剩余。把证据镜像到机器之外属于 H2（[#181](https://github.com/Danceiny/harness/issues/181)），
+也还没有任何任务在两台真实的计算机之间被测量过。
 
 ## 评测
 
@@ -92,7 +97,12 @@
 | 没有远程 | `pushed` 为 SKIP，其余各项照常判定 |
 | 导入到另一个路径下的克隆 | 任务指向新的克隆，交接检查通过 |
 | 再次导入同一个任务包 | 拒绝，什么都不变 |
-| 交接提到的证据，任务记录里没有 | 导出时提示；现在是一声不响地漏掉 |
+| 交接提到的证据，任务记录里没有 | 记录和日志一并带上；已建 |
+| 交接提到的证据，本机存储拿不出来 | 列为未携带并说明原因，导出时一次、导入时再一次；导出照样写出；已建 |
+| 旧任务包的交接提到了它没带的证据 | 能导入，并且导入时会说出接收方打不开哪个编号；已建 |
+| 日志里有假手机号、假身份证号或假密钥 | 拒绝导出（退出码 1），只指出类型、位置与 finding 编号，绝不回显内容；人可按编号放行 |
+| 同一值以 base64 出现在日志里 | 先解码再查，命中拒绝，位置标 `(base64)` |
+| 不带 `--with-logs` 导出后导入 | 记录保留命令、退出码、提交与日志的 SHA-256 和大小；`evidence show` 显示原文未附带；不算已核对 |
 
 ### 已经跑过什么
 
@@ -100,7 +110,20 @@
 `uncommitted_work_and_unpushed_commits_are_not_done` 也通过。六个用例都在临时仓库里用真实二进制试过，前五个和表中一致。
 最后一个，导出显示带了 0 条证据，而包里的交接仍写着那次运行的编号。
 
+2026-12-25 在本分支的 macOS 上：`bundle::` 的 20 个测试、`sensitive::` 的 5 个以及 `commands::work` 的导出/导入测试通过，
+真实二进制在临时主目录里跑过。对日志含假手机号的任务执行 `harness task export`：打印清单、拒绝（退出码 1）、没有写入；
+经登记的聊天桥放行后写出不带 `output.log` 的任务包；导入时提示「原文未附带」，`harness evidence show` 显示 `omitted, not verified`。
+`--with-logs` 路径当时没有手工跑过，其测试通过。
+
 远程分支被删的情形也看到了：远程删掉分支后，`pushed` 仍然通过。
+
+2026-12-25 在 Linux 上，带着交接里的证据：`bundle::` 选中的 25 个测试通过。其中四个是新加的，每个都写明了它在什么条件下失败——
+只在交接里提到的编号，其记录和原始日志逐字节出现在任务包里
+（`evidence_named_only_in_the_handoff_is_carried_in_the_bundle`）；同样的字节落进第二位工程师的存储，她读到的编号真的能打开
+（`an_import_leaves_the_handoffs_evidence_in_the_receiving_store`）；本机拿不出来的编号被列出并说明原因，而不是被漏掉
+（`evidence_the_handoff_names_and_the_store_lacks_is_listed_not_dropped`）；没有新字段的旧任务包仍能导入，并且仍会告诉接收方
+（`an_import_says_again_what_the_handoff_names_and_the_bundle_lacks`）。第一个也在 `01eeaf0` 上跑过，在那里失败：任务包只带了
+任务记录自己的编号，交接提到的那个什么都没有。
 
 ### 说明不了什么
 

@@ -7,6 +7,376 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The testing playbook says that a gate on each branch is not a gate on the merged tree.** Two branches that each pass alone have not tested the tree that merges them, and the case that prompted it is the one nobody checks: both edited one file, git merged it with no conflict, and neither branch's own gate ever held both changes, so a loss there would have reached main green behind honest passing gates.
+
+- **The lanes test says which of its two failures it took, and stops waiting out a patience that is not its own.**
+  `two_tasks_are_worked_on_apart_and_each_result_is_told_once` went red on main's only ARM verification
+  (`verify and installer (macOS)` on `059cdd9`, job 160310218599) with **an empty panic message**: one
+  `assert!(!said.contains("KEPT") && Instant::now() < end, "{said}")` held two unrelated causes under a text that
+  described only the first, and the cause that fired was the second. Reproduced on Linux with the same signature —
+  a process parked with its working directory in the lane worktree, 5 of 5 runs red after 66 s with a blank
+  message — and then read off the lease the failure leaves behind: a hook's own `gc --auto` found the worktree
+  occupied a second into the run, printed `KEPT`, wrote `kept: process N works there` on the lease and put the
+  lease off for an hour (`reclaim::RETRY`), after which every one of the 550+ `gc --auto` calls the loop made
+  printed nothing and reclaimed nothing. **The 60 s budget was never the cause and a larger one could not have
+  helped**: nothing under an hour was going to reclaim that lease. The loop now reads the put-off from
+  `harness lease list` instead of waiting it out, and — since `--auto`'s patience is not a fault, while what the
+  product promises is that the worktree of a closed task goes — asks for it with `harness gc --all` and holds it
+  to giving it back. Each of the three ways out names itself and carries the reason the gc gave. 10 of 10 green
+  with the occupier present, in 10 s rather than 66. Same family as the upkeep budget above (Refs #371).
+- **A handoff that describes earlier code no longer survives putting the work down (#267).** `harness checkpoint`
+  now records a digest of the content the note was written on — the digest alone, no file names, beside the record in
+  `handoff-content.json`. `harness done`, `harness task pause` and `harness task block` refuse (exit 2, nothing
+  changed) while the content has moved on since that note. Git names a tree by its content, so committing exactly what
+  the note described is **not** a change and still passes, and a note no digest was recorded for is not called stale.
+  Nothing changes while the agent is still working — the Stop hook says it once as a `Note:` and the `handoff` item of
+  the Definition of Done is untouched, so a mid-work `harness verify` is not held up — and `harness task export` says
+  it and still writes the bundle, because a task is often exported precisely because the agent that knew it is gone.
+  Pausing an active task is still the human's call first: that refusal is not spoken over. Shown both ways: against
+  `01eeaf0` the same three put-down commands all go through with a note written on code two commits old. **Not in
+  this change:** A5's other half, that an open task must state a next step. The reader is there
+  (`handoff::next_step_text`, which the session brief now shares) and the refusal was written, but nothing writes that
+  line — `harness checkpoint -m` appends to the log, not to "## Next steps" — so it refused a pause nothing could
+  satisfy, and turned fifteen recorded cases of the golden corpus red for that reason alone. It needs
+  a `--next` option on `harness checkpoint`, or the like, first (→ [concepts](docs/concepts.md#handoff),
+  [A5](docs/requirements/A5-task-handoff.md)).
+- **A task bundle carries the evidence its handoff names, or says which it could not (#268).** The export read only
+  the task record, so an evidence id written in the handoff's prose and nowhere in the record travelled as an id with
+  nothing behind it: the receiver read it and could not open it, and no line of either command said so. The export now
+  reads the handoff too and carries those records — `meta.json`, and the raw log with `--with-logs` — and an id this
+  engineer's store cannot produce is listed in the bundle as not carried, with the reason, said once at the export and
+  again at the import. An id the **record** names and the store lacks still refuses the export, because the record is
+  the sender's own claim; one only the handoff names does not, because that is usually why a task is being exported.
+  Bundles written before the new field still import, and the import reads their handoff itself, so their receiver is
+  told too. Shown both ways: against `01eeaf0` the bundle holds only the record's own id (→
+  [concepts](docs/concepts.md#handoff), [A6](docs/requirements/A6-workspace-sync.md)).
+- **`harness handoff --check` already refused every absolute link target and every link that leaves the workspace
+  (#269): verified, not changed.** The check was read against the code and run with the real binary in a scratch
+  workspace: `/data/shared/x.txt`, `/etc/hosts`, `/srv/x`, `/usr/bin/python3`, `/workspace/app` and `//server/share`
+  are reported in prose, a link target beginning with `/` is refused whatever the root, a link to an existing
+  `../outside.md` is refused as resolving outside the workspace, and the routes `/api/orders` and `/v1/users` pass.
+  It shipped in 0.2.10 and its five tests still pass unchanged; the issue was open, the behaviour was not missing.
+- **A process whose ancestry could not be read is no longer signalled.** `leases::never_signalled` refuses
+  pid 1 and every process above this one, and refused as well when the walk up stopped `MAX_DEPTH` processes
+  deep with no end in sight — but not when it stopped at a process it could not read at all, which is what an
+  ancestor that exits mid-walk, or a `/proc` that will not answer, looks like. Everything above such a gap was
+  never seen, so the process asked about may be this command's own ancestor; harness took the unseen tree for
+  empty and allowed the signal. It now keeps the lease instead and says which process would not answer, the
+  treatment `auth.rs` already gives both incomplete walks. A kept lease is tried again in an hour; a wrong
+  signal cannot be taken back. Found by comparing issue #182's acceptance criteria against what #253 delivered
+  (Refs #182).
+- **A worktree with uncommitted changes is kept because harness says so, not because git happens to.**
+  `harness gc` promised to leave such a worktree alone, and it did — but only because `release_worktree`
+  shells out to `git worktree remove` without `--force`, so the promise rested on another tool's default,
+  which `--force` switches off and a later git could change. Harness now reads `git status --porcelain`
+  itself and keeps the lease, saying how many paths are uncommitted; a status it cannot read also keeps it,
+  since nothing is given back on no proof. The guard sits beside the one for a commit no branch or tag
+  holds, which was already harness's own. Covered by a test that pairs the refusal with the release of the
+  very same worktree once the change is committed — neither half alone would catch `--force` creeping back
+  in — and by the golden case `leases/release-worktree-dirty`, the first of the 17 `leases/*` cases to
+  exercise this (Refs #182).
+- **A check that costs nothing is now something the RSI-015 policy can name.** Both gates in front of a pilot
+  required a strictly positive token count, so a round whose next useful action was free — replaying a frozen
+  corpus, recomputing a shipped report — had no legal shape: `budget_check` refused it as `pilot_invalid`, and
+  the scheduling then filed the whole decision under `missing_evidence`, which is a free verification recorded
+  as unverified. Two live decisions hit it and both reported it rather than working around it
+  (`experiments/rsi-015/cases/rsi-002-round-2/`, `.../rsi-005-three-rounds/`). Both pilot caps at `0` is now the
+  registered shape for a check that spends nothing: `zero_spend_pilot`, nothing reserved, no step of the plan run
+  under it, and the ledger not read at all, because every gate below that point is a gate on spending. Zero means
+  the same on both axes, so `0` tokens with `500` micro-USD is refused — nobody reads a spending allowance out of
+  a free check. `plan.reserve_tokens >= 1` is unchanged, and the issue was wrong that it blocked these cases:
+  both declare a real reserve (13,000,000 and 14,000,000 tokens) for the round the free check precedes, so
+  `pilot.max_tokens >= 1` was the only gate that ever fired. `experiments/rsi-005/loop.py` already reserved
+  nothing under a zero cap — nothing fits inside 0 — but filed it as `cap_would_be_exceeded`, which reads as a
+  pilot that ran out of room rather than one that never asked for any; it now stops as `zero_spend_pilot`. The
+  three records that called this a gap in the policy carry dated amendments, and a test asserts those amendments
+  are there, because a pointer that lives in an issue is checked by nothing (Closes #365).
+- **An acceptance item can name who signs it off, and an agent cannot sign in their place.**
+  `harness dod add "<item>" --signer "<who>"` records the person or role whose word closes it. In an agent
+  session `harness dod attest` on such an item is refused with exit 4, naming whom to ask — and so are the two
+  ways round it that close the item just as surely, `harness dod waive` and `harness dod rm`, so `harness done`
+  cannot close the task without them. It is the same test the product already makes for `harness auth approve`
+  and for a sensitive bundle export (`is_agent` plus a registered channel), narrowed to one item rather than a
+  new mechanism. The refusal comes before the evidence check, and an open signed item reads "waiting on
+  <who> to sign it off": asked for a run first, an agent goes looking for one to cite when what it has to do
+  is ask a person. The sign-off keeps who was taken for the signer, the channel, the time and the commit they
+  saw; a commit after it re-opens the item, naming both commits, and a commit that cannot be read at all is
+  refused rather than read as "unchanged" — the shape `lineage::Stop::Unread` has in `auth::agent_origin`,
+  where an ancestry that could not be read is likewise not taken for the human. Identity is read from the channel alone — a
+  terminal speaks for this home's engineer, a chat bridge for nobody — and is written as `unverified` rather
+  than guessed; an answered authorization request now records the approver the same way (`by` beside `via`).
+  An item that names nobody behaves exactly as before, and older records stay byte-identical. What this does
+  and does not prove under one system user is written down in
+  [Authorization](docs/authorization.md#what-it-does-not-catch): it makes an agent say so instead of doing it
+  quietly, and it is not proof that the person signed. Each check was deleted in turn and the test went red for
+  each (Refs #234).
+- **The brief's upkeep look gets 3s, and a look that ran out of time is no longer the day's look.**
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` fell silent because
+  `upkeep::brief_line` ran its look on a 300ms budget covering three git invocations, and under contention
+  three of them do not fit. Measured over 2736 looks on a loaded machine: one invocation runs to a median of
+  51ms and a 99th percentile of 167ms, the three together to an observed worst of 462ms, and the budget ran out
+  on 53 of them (1.9%) — whereupon the look reports nothing due and the brief says nothing about a lockfile
+  that `harness upkeep` names in the same instant. Every one of those 54 refusals was the deadline and none was
+  a git of any other kind, so the earlier probe that cleared the budget, 60 git invocations with a maximum of
+  71ms, was a median-sized margin held against a tail-sized failure. The budget is now 3s: about six times the
+  observed worst, a twentieth of `PATIENT`, and a cap rather than a cost, since the three invocations take
+  about 20ms on an idle machine. Separately, a look that git was cut off from for want of time no longer counts
+  as the day's: `told.looked` is left as it was, so the next session looks again instead of one loaded moment
+  buying a day of silence about upkeep that is really due. An A/B at one load, 400 runs each: 13 failures at
+  300ms against 0 at 60s; 700 runs on the fixed tree across three load levels, 0 failures (Refs #371).
+- **`harness economics score` no longer fails a long task for being nearly due.** `clock_ok` picked its wall-clock
+  budget from the time *left* on the task and then compared it with the time *spent* since the task was created —
+  two different things. A three-day task entering its last hour was judged against the one-hour blitz budget and
+  scored `clock=FAIL` however well it was going, and a task already closed kept picking its mode from the current
+  moment, so its score drifted as the clock ran on past it. The budget's mode now comes from the whole span the
+  task was planned for, `deadline − started`, which is fixed when the task is created and holds the verdict still
+  as the deadline approaches; running past the deadline is its own failure, which the span alone would not catch;
+  and everything time-shaped is measured at the task's close, so a closed task's score is settled and reads the
+  same a year later. The Score gains `wall.budget_mode`, `wall.overdue` and `wall.clock_basis`, and
+  `harness economics diff` leaves `clock_ok` out of the comparison — saying so on its own line — when a baseline
+  was saved under the old rule, rather than reading a change of rule as a trend in the task (Closes #271).
+- **`harness loopx status` works against real LoopX, and 2.4.x is supported.** It ran `loopx todo show`, which no
+  LoopX has, so it always failed; it now reads the todo with `loopx todo list --todo-id`, still read-only, and says so
+  when the goal has no such todo. `harness loopx version-ok` accepts 2.4.x, after a run on 2.4.0 and 2.4.5. A test holds
+  the bridge's arguments to commands LoopX has. The documentation now states a limit: the agent holding the claim can
+  replace the todo's validation command and close it, so `harness dod check` is the answer that counts
+  (→ [integrations](docs/integrations.md#loopx--bridge)).
+- **The testing playbook says how to read a test that only fails sometimes.** Step 6 already said to run
+  concurrency tests ten times and treat one failure as a bug; it did not say what the result looks like. A rate is
+  a race, but every time — or only under your own launcher — is the measuring harness, and a detached launcher or
+  parallel copies writing one fixed path in the checkout cost more to clear than a real race costs to find. Found
+  across a day of load sweeps in which three dirty results were the harness and two were the product.
+- **A silent upkeep brief now says what it had to go on.**
+  `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` failed 16 times in 100 runs under
+  load saying only `a line`, and `upkeep::brief_line` has more than one way to say nothing without saying which:
+  the look gives git 300ms and stays silent when that runs out, and a failed state write silences the line too,
+  deliberately and without a trace (`line.filter(|_| looked.is_ok())`). The assertion is unchanged — the brief
+  must name the lockfile, at that instant, on the first ask — but a failure now prints the state kept for the
+  checkout and what the patient `harness upkeep` made of the same moment, which tells a look that found nothing
+  from a state that could not be written. The 16 failures are **not** explained: instrumenting every `None` that
+  `brief_line` returns, across 100 runs of the original test under the same load, recorded no timed-out look at
+  all, and the test then passed 100 of 100 in a fresh container (Refs #371).
+- **The taste replay says why its results are overwritten in place and never emptied.**
+  `experiments/taste/judge/replay.sh` regenerates into a fixed path that `the_taste_judge_tests_hold` reads from
+  another thread of the same test binary. `arena.write_json` keeps each file whole across the rewrite (mkstemp
+  and rename) and the step after it holds the content identical between two regenerations, so that reader cannot
+  tell which regeneration it got. An `rm -rf` there, for tidiness, would turn a harmless overlap into an
+  intermittent failure of `make verify` under load. Comment only.
+- **A release no longer waits for an Apple Silicon runner.** v0.2.10 was held up twice because GitHub had none to
+  give. The release workflow now builds that archive on the Intel macOS runner and checks its architecture and its
+  signature. It is no longer started before it is released: an Intel Mac cannot run it.
+- **The prune check now asks what the prune promises.** Yesterday's fix made
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` ask that no entry is left without a numeric `pid`,
+  which catches the planted junk entry but is weaker than `note_agent`'s own `retain`: that keeps an entry only
+  where the `pid` reads as a number **and** `lineage::alive` is true of it, so an entry with a numeric but dead
+  `pid` passed the check. It now mirrors the retain. Shown both ways against a state where such an entry survives
+  the prune — the previous check passes there, this one fails.
+- **A test said the junk entry went out with the prune, and could not have noticed if it stayed.** The check in
+  `note_agent_remembers_the_runner_once_and_prunes_the_dead` read `all(Value::is_object)`, but the junk entry it
+  plants is `{"not-an-object": true}` — itself an object, so the assertion passed whether or not the prune dropped
+  it. `note_agent` keeps an entry only where `pid` reads as a live number, which is what the entry lacks, so the
+  check now asks that: no entry is left without a numeric `pid`. Shown both ways against a state where the junk
+  entry survives — the old check passes there, the new one fails with the message it always carried.
+- **A passing installer test no longer prints `fatal:`.** `tests/installer.sh` builds a scratch remote and pushes the
+  checkout into it; where a run's own git config turns push negotiation on, that probe fails against a remote with no
+  refs and git prints ``fatal: expected 'acknowledgments', received 'packfile'`` before falling back and pushing
+  anyway. The push always worked; the word beside a passing test is the cost, because the next person reading a real
+  installer failure greps for it. The fixture push now sets `-c push.negotiate=false`, which is the form git 2.43
+  knows — `--no-use-push-negotiation` is not an option there.
+
+- **A check acts on its environment, and undoes what it did (Refs #316).** A project item takes `claim = [...]`, claimed all or none (two of three devices claimed gives both back), `prepare = { key = value }` and `act = { ... }`, all through its provider. Every operation is authorized at once, without asking at the keyboard, and a yes is spent only when all have one; everything is undone and given back after the run, whether it passed, failed or never started, and what cannot be stays on the task's ledger and holds the task. `harness testbed claim` and `unclaim` take several resources, all or none. Changing `claim`, `prepare` or `act` is a weakening of the contract.
+
+- **Resolve first (Refs #316).** `harness task new` reads what each project check needs of its environment before any work, and drafts an ask for every `needs_human` a provider answers, so a missing account is asked about in the first minute; `harness testbed resolve` reads it again. A provider's `needs_human`, a refusal by the protocol, used to be reported as a failure to read instead of drafting the ask: it now drafts it.
+
+- **Providers registered once for the organization (Refs #316).** `[org] providers` in `engineer.toml` names a directory of manifests, by default `providers/` beside the organization's operations; a repository's or an engineer's manifest of the same name says how the provider runs, but the organization's scenarios hold over it, and `harness testbed list` says which. `on` and `read` take the same path as a spec: `command_on` is gone, and an equality that fails says how the value was read, for both.
+
+- **The k8s lane bridge reaches L3 against a real API server (Refs #316).** `harness testbed conform` ran it through `kubectl` against kube-apiserver and kube-controller-manager v1.38.0 on etcd v3.7.5, with no nodes ([k8s-real.sh](rust/tests/fixtures/testbed/k8s-real.sh) sets it up); a claim on a resource like `device/1` and a task id over 63 characters, both refused by that server, now work, and `prepare` and `compensate` wait for the rollout within the deadline.
+
+- **The compose bridge (Refs #316).** `harness testbed serve compose` is the laptop counterpart of the k8s lane bridge: an instance is a docker compose project, owned by the task in the label `harness.dev/task` on its services. It reads `code.<repo>` from the label `harness.dev/commit` or the image tag, a stopped service as `not running`, and `config.<service>.<VAR>` only by its exact key, each versioned by container id and start time. `prepare` writes an override file and runs `docker compose up -d --no-deps`, with an undo effect any process can compensate; writes and claims (with fencing tokens) take a lock directory under `.harness-compose/`, so of two sessions on the laptop one gets `conflict`. A daemon that does not answer is `unavailable`, a socket the user may not open `needs_human`. Run against a docker snapshot file (`--snapshot`) only: it reaches L3 there; no docker daemon has been reached.
+
+- **A changelog entry's continuation lines are no longer dropped when a branch's entry is replayed onto main's list.** Resolving twelve branches through the same `[Unreleased]` conflict took each branch's own entries by their first line, so the one entry written across several lines (#235's) landed on main as its opening clause alone. The twelve lines are restored; the mistake was a check whose subject was an entry's first line rather than the entry.
+
+- **The testing playbook names the check that fails for the wrong reason.** A test that restates a value it does not own — a default copied from the file it guards, a literal from a config — survives a negative probe and then goes red the day someone changes that value for a good reason, blaming the code. `harness playbook testing` now asks whether a legitimate change to a named value would turn the test red, and names restating a borrowed value as an anti-pattern beside asserting a mock's own output.
+
+### Added
+
+- **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
+  right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
+  outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
+  outcome back. No score, and nobody has to bet. `harness playbook judgement` starts with whether to do it at all
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The everyday forks of the work have a question, asked from your layer.** `harness judge` asks whether it is worth it,
+  what it may cost and who decides; on the way it asks which option, how to test it, and whether to go on. Under each
+  question stand the few facts on record, with their source. `harness judge take` keeps the answer beside the task: an
+  agent's is a proposal, the human's stands, and where they differ the next work like it is told. `--stop-at` on a budget
+  makes the session brief say, once, that it is time to think again. The page lists the situations it knows; `--scene`
+  picks one when the title did not find it. No score, and nothing waits for an answer
+  (→ [basics](docs/fundamentals.md#judgement)).
+- **The ladder goes up to P10, `company` (`4-1`):** a company's direction in technology, over years. Whatever P9 owes, P10
+  owes too, `harness growth --gaps` holds a P9's record against it, and the `cio` position now owns up to it. Records and
+  `[org.ladder]` tables without the new layer work as before (→ [layers](docs/org-layers.md)).
+- **What you leave for later comes back (#191).** `harness task debt` without a text lists what is left here, when it is due
+  and where it is in the code. `--when` names a command that makes it due before its date, `--owner` who pays it back.
+  Putting it off needs `--why`, from the second time the human's word. It closes when a commit took its marker out, no
+  longer when the marker is only gone from the working tree. A new `TODO(T-…)` has to name an open task of yours. The board
+  also leaves the follow-up of a waiver that ran out after its task was closed
+  (→ [basics](docs/fundamentals.md#something-left-for-later)).
+
+- **A report is judged for the reader you name (#192).** `audience` under `[report]` in `engineer.toml` names the usual one;
+  `harness task new --for` or `harness task edit --for` another for one task, a first line `For: quality` for one message.
+  The stop check and `harness report lint` use that reader's length, say what they need that is missing, and name the
+  reader. `harness report --for lead,quality` starts several versions from one record, and linting them together compares
+  their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
+  (→ [concepts](docs/concepts.md#reports)).
+
+## [0.2.10] - 2026-12-25
+
+- **A task bundle leaves without raw logs and with a sensitive-content check (#235).** `harness task export` now lists
+  every file it would carry with its size first. Raw `output.log` is **not** carried unless `--with-logs` is given: each
+  evidence record still carries its command, exit code, commit and the log's SHA-256 and byte count, and an import of a
+  bundle without logs writes the record as omitted, not verified (`harness evidence show` says `raw output not
+  carried`). Before writing, the export reads the task record, handoff, asks, and every carried evidence
+  record (its `meta.json` and its log, decoded base64 runs included) for common sensitive content — a
+  mainland China mobile number, an 18-digit resident ID, a PEM private key,
+  keys with a known prefix (`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JWT) and high-entropy tokens
+  — and refuses (exit 1) naming the kind, place and a finding id, never the value. A person at their own terminal may
+  allow each finding by id with `--allow-sensitive S-…`; the allowance is recorded in the bundle, and an agent session
+  cannot make it. Older bundles without the new fields still import and verify (→ [what the check finds and does
+  not](docs/cli.md#recipes)). **If you relied on it:** a default export no longer carries `output.log`; pass
+  `--with-logs` to carry it as before.
+
+- **A guide to writing a bridge, with a template that reaches L3 (Refs #316).** [docs/bridge-guide.md](docs/bridge-guide.md) takes a company team from mapping its system to the model, through reading faithfully, writing without locks, claims with fencing tokens, undo that any process can do, and the right refusal codes, to shipping the manifest and accepting the bridge in CI. Its template, `examples/testbed-config-centre`, is a config centre bridge in POSIX sh whose system is reached through five functions to replace; a test runs the conformance kit on it.
+- **The testbed provider protocol, written down (Refs #316).** [docs/testbed-protocol.md](docs/testbed-protocol.md) is the contract a company writes its own bridges against: transport, manifest, every field, the operations, facts and versions, concurrency without locks, a closed list of error codes, security and versioning. The JSON Schemas are compiled in (`harness testbed schema request|response|manifest`) and a test holds them to the code. Requests now carry `id` and `actor`, refusals a `code`, manifests a `protocol`. Harness refuses a response that breaks the rules, and the conformance kit's L1 now checks that an unknown operation and protocol 2 are refused as `unsupported` and an unknown field is ignored.
+- **The k8s lane bridge (Refs #316).** `harness testbed serve k8s-lane` is a provider for lanes that are Kubernetes namespaces (`harness.dev/lane`, `harness.dev/task`): it reads what a request from the task's lane reaches — the lane's Deployment, else the baseline's — with rollouts that are not complete told apart, and writes only through JSON Patches that test `resourceVersion`, so the API server decides between writers on any machines. `bound = "task"` now binds every repository of the workspace the task changed, accepts an abbreviated commit of seven digits or more, and never matches uncommitted changes. A manifest's `command` may carry arguments, and `harness` there is the binary that calls it. Run against a cluster snapshot file (`--cluster`) only; no real cluster has been reached.
+- **Verifiable environments, first version (Refs #316).** A project `[[dod.item]]` can carry `[dod.item.env]`: constraints per fact (`equals`, `one_of`, `at_least_version`, `bound = "task"`, `at_least` with freshness, `isolate = "task"`, `claim = true`, `within_s` with `until`), read by `read` commands and by a `provider` — an executable speaking a versioned JSON protocol on stdin and stdout, declared in `.harness/providers/<name>.toml`. Facts are read and checked before the run, which is not started on anything else; nothing is locked: they are read again after the run, and a run during which one moved is void. `one_of` runs once per cell. Windows are observed through the provider, "not yet" told apart from "failed". The spec, fingerprint, validation and windows are sealed in the evidence. `harness testbed` lists providers, identifies instances, runs a conformance kit (L0–L4), and claims, acts and compensates under authorization; a task with an open effect or claim cannot close. Changing `env` or `provider` waits for the human. Tested with local commands and a fake provider; no real lane, config centre, device farm or supplier sandbox has been connected (→ [H8](docs/requirements/H8-verifiable-environments.md)).
+
+- **Deterministic checks are coalesced and their costs learned (#105).** A verification cache key now also covers declared toolchain, file and environment inputs (`[[gates.input]]` in `.harness/project.toml`) and every git submodule's HEAD and working-tree dirt; a changed or unknown input forces a miss, and a project that declares none keeps its exact old keys, receipts and output. Two processes in one checkout running the same check at the same time share one execution — the second joins in flight and reuses the evidence; a failed or killed producer is taken over, never turned into a pass. Checks marked `live = true` (`[[dod.item]]` or `[[gates.part]]`) are never cached or joined and always run. The last 50 completed durations per key give a nearest-rank p95 (fewer than 20 samples is unknown, never zero); each cache hit or joined reuse counts as an avoided execution, shown on the cached line and read with `harness resource costs [--json]`. **If you rely on the old behaviour:** `harness resource costs` is new; a project with `[[gates.input]]`, a submodule or `live = true` sees the new misses and detail suffixes; turning an accepted `live = true` item off asks the human (→ [host resources](docs/host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs)).
+
+- **Parallel delivery, measured on this repository (Refs #9 #14).** Thirteen deliveries from two rounds of
+
+- **An adoption verdict now says which kind of evidence store held it up (Refs #19 #21).** The gate that came with
+
+- **Scenario rule packs: SaaS, China cloud, customer on-site and hardware (Refs #233).** Four readable TOML packs of ordinary `[[auth.rule]]` entries ship in the binary (`rust/data/packs/`), 26 rules in all, each with a documentation note and at least one ask and one allow sample (`samples.json`): `saas` (Vercel, Wrangler, Supabase, Stripe live, Netlify, Firebase, Fly, Heroku), `cn-cloud` (`aliyun` deletes/stops, `odpscmd` destructive SQL, `ossutil rm/rb`, `lark-cli im`), `on-site` (`scp`/`rsync` of data files to another host, `psql`/`mysql`/`sqlcmd` destructive SQL that is not localhost) and `hardware` (`espefuse.py burn_efuse`, `esptool.py erase_flash`, `fastboot flashing lock|unlock`, `nrfjprog --eraseall`, AWS IoT jobs and registry deletes). Irreversible hardware actions are red lines (`level = "red"` in `data-loss`): always ask, need a plan, take no standing grant, refuse `always`. `harness init` and `harness doctor` recommend a pack from the repository's files and dependencies and enable nothing; the human applies it with `harness auth packs apply <name>` (an agent session is refused, exit 4), and `harness auth packs list|show` read. Offline replay in `experiments/scn-02/` runs 159 samples through the real binary: 47 ask, 55 allow, 57 dev/read-only with 0 false blocks (→ [scenario rule packs](docs/auth-packs.md)).
+
+- **A model for routing heavy work to remote Linux workers (#106).** Offline simulator
+
+- **Experiments: attributing false accepts and false rejects to verifier rule versions (Refs #157).** `experiments/ver-01/` is an offline standard-library experiment with an attribution model: independent verdicts (adapted read-only from `experiments/idv/`), user corrections and production feedback are linked to the original acceptance item, verifier rule version and evidence, deduped by item + version + content digest, and classified as `false_accept`, `false_reject`, `missing_evidence`, `requirement_change` or `unknown`. Only the first two count as verifier errors: missing evidence and requirement changes enter the error-rate denominator but not its numerator, and `unknown`/unattributed stay out of both. Per rule version it reports error rate with explicit numerator and denominator, false-accept/false-reject rates, re-verification agreement, cost and human escalation rate; zero denominators and unrecorded fields are `null` with the unknown IDs listed, never zero. One self-contained reproduction case per kind replays to the same class and rule, and the committed decision basis is kept. A deterministic synthetic stream of 20 fixed seeds covers all four kinds and duplicates: on default seed 1, 25 raw feedback dedupe to 17 (6 verifier errors, 8 non-errors, 3 unknown); the read-only IDV adapter has 0 feedback, so its error rate is `null` and agreement is 12/12. Everything is synthetic, not a measurement of real rule versions. Tests: `experiments/ver-01/tests/test_ver01.py` (68) and `rust/tests/ver_01.rs`; replay: `sh experiments/ver-01/replay.sh`.
+
+- **The RSI-000 record is held to itself (Refs #15).** Two tests read the Day 0 experiment's own directory: every
+
+- **A changelog line merged into a release's notes is caught (Refs #343).** v0.2.9 was dated and a branch open
+
+### Added
+
+- **A round can name the engineer its comparison runs (Refs #22).** RSI-005's compare step always ran the offline
+  stand-in, whose runner the plan template named directly along with its 0.05 USD and 60 s caps, so there was no path
+  for a real engineer at all. A round's `compare` block can now name `cli`, `model`, `budget_usd` and `timeout_s`,
+  each defaulting to what the template held, which it still holds byte for byte so the frozen artefact RSI-015 reads
+  is unchanged. Caps that cannot cover a run this repository has already measured — 0.1262944 USD and 313.5 s, from
+  the six runs in `experiments/rsi-002/results/report.json` — are refused before the runner is called, instead of
+  killing every run and buying no comparison.
+- **The read MCP server's tests run in CI, against a pinned MCP SDK, and its capabilities and limits are written down (Refs #273).**
+  CI has two new jobs: `mcp` builds the binary, installs `mcp==1.30.0` from
+  `integrations/chatgpt/requirements-test.txt` in a throwaway virtual environment and runs
+  `integrations/chatgpt/test_mcp.py` with a temporary `HOME` and `HARNESS_HOME`; `codex-plugin` installs
+  `@openai/codex@0.177.4` and runs `integrations/chatgpt/test_install.py` in a throwaway home. The supported
+  MCP SDK range is `>=1.21.1,<2` (`integrations/chatgpt/mcp_compat.py`); `test_mcp.py` checks it before
+  importing the SDK and prints the installed version, the range and the install command on anything else,
+  exiting 2. `test_mcp_version.py` and `rust/tests/mcp_compat.rs` cover the range, the message and the pin.
+  The enterprise-stack and integrations pages (English and Chinese) now say what the read server exposes
+  and what it cannot do; verified versions and manual steps are in `integrations/chatgpt/TESTING.md`.
+  (→ [integrations](docs/integrations.md#local-mcp-servers-a4))
+- **One catalogue of operations, the organization's included (#184).** `[org] tools` in `engineer.toml` names a file your
+  organization ships, and its operations join yours and the project's in `harness tools`. An entry can say how it is
+  rehearsed (`harness x --dry-run <name>`) and which operation undoes it; a release without a way back is pointed out.
+  Requirements for approval add up, so a repository cannot lift the organization's. **If you relied on it:** an operation
+  with a `scenario` now also asks when its command is typed directly, and `harness x` also asks what the command itself is
+  known to do, such as publishing (→ [configuration](docs/configuration.md#projecttoml)).
+- **Nine more replay seeds, and a measured answer about what a hidden acceptance may assert (#16).** The replay-seed
+  catalog is 20 seeds in 19 problem groups: ten more candidates were screened from this repository's merged history
+  and nine became seeds, the tenth screened out because the state its check needs — an accepted project contract — is
+  the human's to give. Each acceptance is classified in its reference as measuring behaviour (an exit code, a file's
+  bytes, the ids or shape of what was written) or its environment (a sentence, a budget, a path); eight measure
+  behaviour, one also measures the machine. The claim that environment-measuring acceptances break more was tested
+  against wording-only twins of five seeds and did not hold at this distance from `main`
+  (→ [`rsi/README.md`](rsi/README.md#round-3-2026-12-25-nine-more-seeds-and-what-an-acceptance-may-measure)).
+- **A worker record says which workspace a deliverable came from, and carries the seal of the evidence it
+  names (Refs #29).** Two states that used to be one, each: a deliverable records `workspace`
+  (`<machine>:<mark>`, the mark being the repository's own first commit, or `unmarked` when nothing tells
+  that tree apart), and every evidence id records `evidence_seal` beside `evidence_store` — what that store
+  had sealed over the kept run, written only when harness read the record there and the store's chain
+  vouched for it. `harness worker check` now reports three workspace states per deliverable — here,
+  elsewhere, or a path of that name holding **another tree** (a problem) — and reads the file from disk only
+  where its workspace is, so a workspace left on the other machine is no longer called a missing file. Proof
+  read where that store cannot be reached says it was verified when it was recorded; proof carried here is
+  held to its seal, and a copy that is not the record the seal covered is refused rather than believed. A
+  seal is the store's own — it says the record is unchanged since it was sealed, not that what it recorded
+  was true — and `worker check` prints that with the states. Exit codes are unchanged; `--json` gains
+  `workspace[]` and `proof[].seal` (→ [worker record](docs/worker-record.md)).
+- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
+  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
+  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
+  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
+  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
+  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
+- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
+  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
+  `harness self vouch` lets the others have it, and taking it back tells them
+  (→ [updates](docs/updates.md#one-machine-first)).
+- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
+  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
+  for; `harness skill accept` installs exactly that, and a change waits for a new yes
+  (→ [concepts](docs/concepts.md#on-another-machine)).
+- **A high-risk change is not done on unit tests alone (#189).** Give your checks a test `level` and `[risk.high]` the
+  lowest one: a new query with only unit tests stays open, and the item says that `integration` is missing. Skipping it
+  takes your waiver, with a reason. `harness init` drafts the levels it finds in your scripts as comments and names the
+  missing ones. Projects that name no level are checked as before (→ [concepts](docs/concepts.md#project)).
+- **Whether your dates hold, for you alone.** `harness estimate` compares the first date you gave each finished task with
+  when it closed: a median and the middle half, the tasks furthest off with what is on record about them, and whether a
+  slip was put on record before the date passed. With fewer than 5 it shows no typical value. A new date gets one line
+  when your last plans clearly ran over; it changes nothing. `harness playbook estimating` is the method
+  (→ [engineering basics](docs/fundamentals.md#dates-that-hold)).
+- **What is due although nobody asked.** `harness upkeep` lists lockfiles no commit has touched for 90 days, checks that
+  passed and failed on the same commit, and what the project declares under `[[upkeep]]`: a rehearsal with a period and a
+  command, or a date such as a certificate's. Each line has its fact and the command that would make it a task; nothing is run or
+  filed, and only a passing run ends a rehearsal's turn. The brief says it in one line, at most once a month for the same thing.
+  Changing or removing a declared item asks the human (→ [upkeep](docs/fundamentals.md#upkeep)).
+- **Taking on a system nobody can explain any more.** `harness takeover [path]` puts on one page how a system or directory is
+  run and verified and when that last passed, where to start reading, what is on record about it, and who can be asked.
+  What it could not find it names, one question each, with a line that makes a task of them. It writes nothing.
+  `harness playbook takeover` is the method (→ [engineering basics](docs/fundamentals.md#taking-on-a-system)).
+- **Somebody else's change on one page.** `harness review <branch>` shows what a reviewer starts from: the files that cost more
+  than a revert when wrong, tests changed or lost, files repaired again and again, what the author claims, what harness
+  could not see, and the questions these facts raise. It reads git, runs nothing and gives no verdict. With `-t <task>` it
+  adds the task's record and how to sign; who may sign has not changed. `harness playbook review` says how to read a change
+  or a design and how to write a finding (→ [basics](docs/fundamentals.md#reading-somebody-elses-change)).
+- **Readable code and claims of speed are checked with what you already have (#190).** `harness init` and `harness doctor`
+  name a linter that nothing runs, and `harness bootstrap --linters` drafts its check. A change under `[risk.high]` is read
+  by another session. A task that promises something faster owes `measured`: the same benchmark before and after, or
+  `## Measurements` in the handoff. **If this is too much:** `[dod] disable = ["measured"]`
+  (→ [basics](docs/fundamentals.md#a-claim-of-speed)).
+- **`harness comments scan --changed` reads only the comments a task added.** The scanner compares a whole comment with the
+  code below, and `harness comments apply` no longer cuts a comment in half or deletes lines inside strings. About one
+  finding in eight is still wrong, so it is off as a check until you put it in.
+
+### Fixed
+
+- Text written by somebody else, such as a commit subject in `harness timeline`, could carry escape codes to your terminal.
+  They are taken out wherever harness prints it on one line.
+- `harness growth --days` with a very large number no longer crashes.
+- A finished lane could keep its worktree for another hour, or refuse `harness lane drop`, because its own process was still
+  standing in it.
+
+### Fixed
+
+- **`harness handoff --check` refuses every absolute link target and every link that leaves the workspace (#269).** A
+  Markdown link target that starts with `/` is refused whatever the root is, and a relative target is resolved from
+  the task root through `../` and symlinks before it is accepted, so `/data/shared/x.txt` and a link to
+  `../outside.md` no longer pass. Plain text refuses a longer list of roots — `/data`, `/srv`, `/etc`, `/usr`, `/workspace` and
+  network shares — while a route such as `/api/orders` still passes (→ [concepts](docs/concepts.md#handoff),
+  [A7](docs/requirements/A7-portable-references.md)).
+
+## [0.2.9] - 2026-12-25
 
 ### Added
 
@@ -88,23 +458,9 @@ All notable changes to this project are recorded here. The format follows
   a graph, and `harness chain --from <file.py>:<function>` drafts it from Python code. **If your project declares
   `[core]`:** this applies from the next task; `[dod] disable = ["chain"]` turns it off
   (→ [configuration](docs/configuration.md)).
-- **What happened, and what is proven to have caused it (#188).** `harness timeline` puts commits, recorded runs, events
-  and the deploy, configuration or log files you import on one clock, each with its source. A stretch nobody recorded
-  says `no data`, and a file whose times name no zone is refused. `harness hypothesis` keeps the possible causes: only
-  two runs, one with the cause and one without, confirm one. `harness report lint` and the Definition of Done refuse a
-  root cause that cites anything else. **On an incident:** a `## Root cause` in the handoff must now cite a confirmed
-  hypothesis or say `Unknown:`; `[dod] disable = ["cause"]` turns it off (→ [concepts](docs/concepts.md#what-happened-and-why)).
 - **What one engineer knows reaches other machines.** `harness exchange join <repository>` joins a private git repository
   you share; then `--to @bob` passes a lesson, memory or playbook on to bob's machine, and `harness exchange sync` on
   each side hands over, updates, takes back and reports what came of it (→ [concepts](docs/concepts.md#on-another-machine)).
-- **A new release on one machine first.** With `[update] after = "@ada"` a machine installs a release only once ada's
-  human vouches for it. `harness self trial` holds a release against the one before by the tasks closed with each,
-  `harness self vouch` lets the others have it, and taking it back tells them
-  (→ [updates](docs/updates.md#one-machine-first)).
-- **A skill reaches other machines, and is installed on a human's yes.** `harness skill share pdf --to @bob` offers a skill of
-  your agent tools. Over there `harness skill show` prints all of it and says which files are programs and what it asks
-  for; `harness skill accept` installs exactly that, and a change waits for a new yes
-  (→ [concepts](docs/concepts.md#on-another-machine)).
 
 ### Changed
 
@@ -1160,7 +1516,9 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.8...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
+[0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8
 [0.2.7]: https://github.com/Danceiny/harness/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/Danceiny/harness/compare/v0.2.5...v0.2.6

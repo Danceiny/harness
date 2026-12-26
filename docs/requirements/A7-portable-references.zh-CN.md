@@ -5,13 +5,13 @@
 | | |
 |---|---|
 | 状态 | **已建成** |
-| 版本 | 0.1 |
+| 版本 | 0.1；0.2.9 之后补齐漏洞 |
 | 跟踪 | [#269](https://github.com/Danceiny/harness/issues/269) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `44e4074` 加上 #269 的改动，2026-12-25 |
 
-**交接里有主目录路径、工作区自身的绝对路径，或打不开的相对链接，任务就关不掉。** 这几类闸门都拦得住。
-但它没有做到“不允许任何绝对路径”：不在名单里的根目录，例如 `/data` 或 `/etc`，能通过；用 `../` 跳出工作区的链接也能通过。
-补上这些漏洞，只需改一个函数。
+**交接里有主目录路径、工作区自身的绝对路径、任何绝对路径的链接目标，或者解析后跳出工作区的链接，任务就关不掉。**
+这几类闸门都拦得住。Markdown 链接目标只要以 `/` 开头就拒绝，不管根目录是哪个；相对目标先按任务根目录解析、跟随符号链接，再判断是否在工作区内。
+正文里写在名单之外的根目录（例如 `/data`），仍然只有在名单点到它时才拦。
 
 ## 需求与范围
 
@@ -27,13 +27,14 @@
 
 | 交接里写了什么 | 现在的结果 |
 |---|---|
-| 用户主目录、临时目录、`/opt`、`/mnt` 或 `/Volumes` 下的路径；带盘符的路径；文件 URL | 拒绝，并给出行号 |
+| 用户主目录、临时目录、`/opt`、`/mnt`、`/Volumes`、`/data`、`/srv`、`/etc`、`/usr` 或 `/workspace` 下的路径；网络共享；带盘符的路径；文件 URL | 拒绝，并给出行号 |
 | 工作区根目录或用户主目录，不论在哪里 | 拒绝 |
+| 以 `/` 开头的 Markdown 链接目标，或以主目录、盘符、文件 URL、网络共享为目标的链接 | 拒绝，并给出行号 |
+| 通过 `../` 或符号链接解析到工作区之外的链接，不管本机有没有这个文件 | 拒绝，并给出行号 |
 | Markdown 链接指向工作区里不存在的文件 | 拒绝 |
 | 代码块里的任何内容 | 跳过：粘贴的输出是证据，不是引用 |
 | 网址、邮件链接、页内锚点 | 跳过 |
-| `/data/shared/x.txt`、`/etc/hosts`、`/srv/x`，写成正文或链接目标 | 通过 |
-| 指向 `../outside.md` 的链接，文件在本机存在 | 通过 |
+| 正文里的 `/api/orders` 或 `/v1/users` | 通过：这是路由，不是文件 |
 | 反引号里的文件名，文件不存在 | 通过 |
 
 `harness handoff --check` 和完成标准里的 `handoff` 项用的是同一个函数。正因为有这一项，Agent 没法靠嘴说绕过去。
@@ -51,6 +52,7 @@
 |---|---|---|
 | 拒绝并指出行号 | 自动改写路径 | harness 不知道作者的本意，区块以下的文字归作者所有 |
 | 正文用名单，链接拦所有根目录 | 凡是以 `/` 开头的词都拒绝 | 交接里常有接口路由，而链接目标一定是引用 |
+| 从任务根目录解析链接，跟随符号链接 | 只看目标字符串 | `docs/../..` 和符号链接看着无害，在另一台机器上却会打开工作区外的文件 |
 | 跳过代码块 | 代码块也检查 | 编译输出里全是本机路径。拦它，等于逼人把证据移出交接 |
 
 ### 失效情形
@@ -59,6 +61,8 @@
 - **看着像文件的路由**，例如 HTTP 接口里的 `/data/orders`：名单加长后会误报。写进代码块就不会检查。
 - **链接在另一个分支上才对。** 只按此时此地的文件判断。
 - **一个根目录下有多个仓库。** 链接从任务根目录解析，不是从各个仓库解析。
+- **先跳出又回到工作区的链接**，例如 `docs/../../repo/docs/a.md`：整体解析后仍在工作区内，通过。
+- **目标不存在，路径本身也不存在。** 从最深的已存在祖先开始按词法归一化，所以越过根目录的 `..` 仍会被拒绝。
 
 ## 实现
 
@@ -66,15 +70,14 @@
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
-| 检查及其模式 | [handoff.rs](../../rust/src/handoff.rs) | `check`、`absolute_pattern`、`link_pattern`、`blank_block` |
+| 检查及其模式 | [handoff.rs](../../rust/src/handoff.rs) | `check`、`absolute_pattern`、`absolute_link_target`、`link_pattern`、`resolved_target`、`blank_block` |
 | 验收项 | [tasks.rs](../../rust/src/tasks.rs) | `handoff::check` |
 | 命令 | [work.rs](../../rust/src/commands/work.rs) | `cmd_handoff` |
 | 导入时重写本机根目录 | [bundle.rs](../../rust/src/bundle.rs) | `repoint`、`refresh_in` |
 
 ### 剩余工作
 
-目标方案的前三点（[#269](https://github.com/Danceiny/harness/issues/269)）。完成标准：下面的用例全部通过，现有测试不用改。`check` 里有句注释说绝对路径的链接“上面已经报告过”，
-对不在名单里的根目录并不成立，修好之后才对。
+目标方案没有剩余。这一页跟踪的三个漏洞都已补上（#269）。什么情况下重开：出现真实的交接，正文里不在名单内的根目录路径漏过了且确实影响使用。
 
 ## 评测
 
@@ -93,21 +96,25 @@
 | 链接指向工作区里存在的文件 | 通过；已建 |
 | 链接指向不存在的文件 | 拒绝并给出行号；已建 |
 | 某人主目录下的路径，或带盘符的路径 | 拒绝；已建 |
-| 链接目标是 `/data/shared/x.txt` | 拒绝；现在会通过 |
-| 链接指向 `../outside.md`，本机上有这个文件 | 拒绝；现在会通过 |
-| 正文写着“GET /api/orders 返回 200” | 通过 |
+| 链接目标是 `/data/shared/x.txt`、`/etc/hosts`、`/srv/x`、`/workspace/x` 或 `//server/share/x` | 拒绝；已建 |
+| 链接指向 `../outside.md`，本机上有这个文件 | 拒绝；已建 |
+| 经符号链接指向工作区外的文件 | 拒绝；已建 |
+| 正文写着“GET /api/orders 返回 200” | 通过；已建 |
 | 代码块里有带本机路径的编译输出 | 通过；已建 |
 
 ### 已经跑过什么
 
-2026-12-24 在 Linux 上，基于 `0491cb0`：`handoff::` 选中的 25 个测试通过，包括
-`check_reports_every_kind_of_machine_specific_path` 和 `check_ignores_paths_inside_code_fences`。
-“现在怎么工作”那张表，除了不在名单目录下的工作区根目录、文件 URL、邮件链接、页内锚点、`/opt`、`/mnt` 和 `/Volumes`，每一行都在临时仓库里用真实二进制试过，表中的漏洞都是实际观察到的。
-把交接导入另一路径下的克隆，检查也通过。
+2026-12-25，在 macOS（aarch64）上，基于 `44e4074` 加上本次改动：`cargo test --locked --offline -p harness --lib handoff::`
+通过 31 个测试。改动前已有的 26 个交接测试全部不变通过，包括 `check_reports_every_kind_of_machine_specific_path`
+和 `check_ignores_paths_inside_code_fences`。新增测试为 `check_refuses_every_absolute_link_target`、
+`check_reports_the_extended_roots_in_prose`、`check_refuses_a_link_that_resolves_outside_the_workspace`、
+`check_accepts_links_inside_the_workspace_and_routes_in_prose` 和
+`check_refuses_a_link_through_a_symlink_that_leaves_the_workspace`。`cargo test --locked --offline -p harness --test docs`
+通过 27 个测试。
 
 ### 说明不了什么
 
-没有扫描过一批真实的交接，所以不知道这些漏洞多久会碰到一次。引用能打开，也可能指错了文件。
+没有扫描过一批真实的交接，所以不知道这些漏洞多久会碰到一次。引用能打开，也可能指错了文件。正文里以名单内根目录开头的路由，例如 `/data/orders`，仍会被拒绝。
 
 ## 待决问题
 

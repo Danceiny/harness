@@ -36,7 +36,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness setup` | Create this machine's engineer: identity, policy, memory. Running it again keeps what exists; `--force` (*human*) rewrites the identity |
 | `harness engineer record` | What each engineer on this machine has done, by area and layer, from closed tasks; `--area` and `--layer` ask who has done such work → [closure record](record.md#who-has-done-such-work-before) |
 | `harness engineer as` | What this engineer works as; choosing is *human* (an agent adds `--from M-n`) → [engineering basics](fundamentals.md#what-you-work-as) |
-| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
+| `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`, with the test levels it finds drafted as comments and the missing ones named. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
 | `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired |
 | `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Reports Claude Code `disableAllHooks: true` when that key is readable. Exit 1 on a failure |
 | `harness whoami` | Who this engineer is |
@@ -57,14 +57,14 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout (→ [the session brief](concepts.md#the-session-brief)) |
 | `harness board` | Every open task and why it matters: harm under way, then the human's stated order, then severity and priority; `--team` adds every engineer on this machine, read-only; `--json` is one [snapshot for another program](#json-for-another-program) |
 | `harness incident` | Open an incident with a fact and ask the human to declare it; with no argument, what is in force and which steps are prepared → [engineering basics](fundamentals.md#during-an-incident) |
-| `harness task debt` | Leave something for later as a task with a date and a cost; it closes when its marker is gone from the code → [engineering basics](fundamentals.md#something-left-for-later) |
+| `harness task debt` | Leave something for later as a task with a date and a cost; it closes when a commit took its marker out of the code. Without a text: what is left here → [engineering basics](fundamentals.md#something-left-for-later) |
 | `harness task improve` | Leave what will be done differently as a task with a date → [engineering basics](fundamentals.md#looking-back) |
 | `harness task needs` | Say that a task waits until another is done; `--drop` takes it back |
 | `harness task plan` | A split task: who carries what, what decides the date, what is at risk; `--all` shows what needs you over all open tasks → [engineering basics](fundamentals.md#splitting-work) |
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--layer <task\|module\|system\|cross_org\|platform>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
+| `harness task new` | Start a task: `--due`, `--dod`, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
@@ -74,16 +74,16 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default. A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
-| `harness task due` | Set or remove the deadline |
-| `harness task edit` | Change title, goal, urgency, importance, their reasons (`--why-urgent`, `--why-important`), harm (`--harm now\|possible\|none`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
+| `harness task due` | Set or remove the deadline. Putting off what was left for later needs `--why` |
+| `harness task edit` | Change title, goal, urgency, importance, their reasons (`--why-urgent`, `--why-important`), harm (`--harm now\|possible\|none`), reader (`--for <audience>`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
 | `harness task order` | Put the human's own order on the board: the task ids, first to last; `--from M-n` names the message (an agent needs one), `--clear` takes it back |
 | `harness task depth` | Verify one task `light`, `full` or `deep`, whatever the project's risk levels say; `auto` goes back. Verifying less needs the human's message: `--from M-n` |
 | `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
-| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
-| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content |
+| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Lists every file it will carry with its size first; refuses on common sensitive content and names where it is, never the value; a person allows each finding by id with `--allow-sensitive S-…` (recorded in the bundle). Raw logs are **not** carried unless `--with-logs` is given: each record still carries its command, exit code, commit and the log's SHA-256 and size. Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
+| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content. A record whose log the bundle did not carry is written as omitted, not verified: `harness evidence show` says `raw output not carried` |
 | `harness dod list` | What done means for the task |
-| `harness dod add` | Add an acceptance item, optionally with `--check <command>` |
+| `harness dod add` | Add an acceptance item, optionally with `--check <command>`, or with `--signer "<who>"` when a named person or role signs it off |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
 | `harness dod attest` | Attest an item no command can prove, with `--evidence` naming a run that passed (`E-…`) or the human's message (`M-…`); `--quote` gives the words in it that show this item → [sign-off](fundamentals.md#signing-off) |
 | `harness dod waive` | Waive an item, on the record, with `--why`; optional `--until <when>` (the waiver re-opens the item and leaves a follow-up task when it expires), `--compensate "<control>"` and `--because <class>` (a class on the priority ladder). `harness dod waive risk` waives the checks of a high-risk change: the human only |
@@ -112,13 +112,20 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` also asks whether what was verified may go to main, as a [LayerFS Commit](integrations.md#check-before-a-publish) or a [git push](authorization.md#a-push-to-a-protected-branch), and prints the command. The gate takes a place slot |
+| `harness verify` | Run the project's verification gate, recorded as evidence. With `[[gates.part]]`, only the parts whose files changed run; `--whole` runs all of it. `[[gates.input]]` and dirty submodules extend the cache key; a second process with the same key joins in flight; `live = true` parts always run. `--workspace <sandbox>:<name>` verifies a [LayerFS Commit](integrations.md#verify-a-commit-on-this-computer-or-in-a-sandbox) where it is mounted; `--publishable` also asks whether what was verified may go to main, as a [LayerFS Commit](integrations.md#check-before-a-publish) or a [git push](authorization.md#a-push-to-a-protected-branch), and prints the command. The gate takes a place slot |
 | `harness queue status` | Show this place's gate slots: holders, waiters, pid and process group |
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs (`--json`) |
 | `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
+| `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
+| `harness review` | Somebody else's change on one page: `harness review <branch>`, `<base>..<tip>`, or `-t <task>`. Shows what weighs more, tests changed or lost, what the author says, what is not known, and the questions that follow. Runs and checks out nothing → [reading a change](fundamentals.md#reading-somebody-elses-change) |
+| `harness judge` | The questions before the start, seen from the task's layer or `--layer`: `worth`, `budget`, `who`. Name one of these, or `option`, `test`, `turn`, for that fork alone; `--scene` names the situation when the title did not find it. Each with the facts on record → [judgement](fundamentals.md#judgement) |
+| `harness judge take` | Keep the answer at a fork beside the task, with the fact it rests on (`--why`). An agent's is a proposal; the human's (`--from M-n`, or their own terminal) stands. On `budget`, `--stop-at` says when to think again |
+| `harness bet add` | Write down a choice, what lost (`--over`), what will be seen (`--expect`) and when to look (`--in`) → [judgement](fundamentals.md#judgement) |
+| `harness bet list` | Bets to look at now, those still ahead, and what came back |
+| `harness bet settle` | Say what came of one: `--held`, `--missed` or `--unclear`, with what was seen (`--saw`) |
 | `harness hypothesis add` | Write down a possible cause and what it `--predicts` |
 | `harness hypothesis confirm` | Confirm it with two runs, one `--with` the cause and one `--without`, whose outcomes differ |
 | `harness hypothesis refute` | Refute it, `--by` a run or a record |
@@ -126,8 +133,22 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
-| `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
-| `harness x` | Run a registered operation: authorized, recorded |
+| `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
+| `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
+| `harness testbed list` | The providers of verifiable environments this project and this engineer can use → [H8](requirements/H8-verifiable-environments.md) |
+| `harness testbed discover` | The instances a provider offers |
+| `harness testbed identify` | What a provider reads of an instance, with versions (`--key`, `--instance`) |
+| `harness testbed conform` | Run the conformance kit against a provider and print the level it reaches, L0 to L4 |
+| `harness testbed ledger` | What the task holds claimed and has not undone; it cannot close until both are empty |
+| `harness testbed resolve` | Read what each project check needs of its environment, now: ready, gaps, asks drafted for what only a person gives. `harness task new` does it too |
+| `harness testbed claim` | Claim single-use resources in their own system, each with a fencing token, all or none (asks first) |
+| `harness testbed unclaim` | Give claims back |
+| `harness testbed act` | Drive a business scenario through a provider (asks first); each effect it reports holds the task |
+| `harness testbed compensate` | Undo one effect through its provider (asks first) |
+| `harness testbed schema` | Print a JSON Schema of the provider protocol: `request`, `response` or `manifest` → [protocol](testbed-protocol.md) |
+| `harness testbed serve` | Be a built-in bridge as a provider, for a manifest's `command`: `harness testbed serve k8s-lane --baseline staging` reads lanes with `kubectl` (`--context`, `--kubectl`), or a cluster snapshot file with `--cluster` |
+
+An item made with `harness dod add "<item>" --signer "<who>"` is that person's to close: `harness dod attest`, `harness dod waive` and `harness dod rm` on it refuse in an agent session and name whom to ask, so `harness done` does not close the task without them. They sign it from their own terminal or a registered chat bridge, and the record keeps who was taken for them, the channel, the time and the commit they saw; a commit after the sign-off ends it. What that does and does not prove is in [Authorization](authorization.md#what-it-does-not-catch).
 
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` records what the run was made on beyond the commit: a value a command reads (`--on-read`, kept with the command) or one you state (`--on`, kept as declared). An item made with `harness dod add "<claim>" --on hw=B` is attested only by a passing run that recorded `hw=B`.
 
@@ -178,7 +199,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lane stop` | End lanes and keep their work |
 | `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
 | `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
-| `harness report` | A conclusion-first report skeleton for an audience; `harness report lint` checks a draft, and that its root cause cites a confirmed hypothesis |
+| `harness report` | A conclusion-first report skeleton for an audience, or for several (`--for lead,quality`); `harness report lint` checks a draft for its reader, compares several, and that its root cause cites a confirmed hypothesis |
 
 ## Remember
 
@@ -211,8 +232,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |
+| `harness estimate` | For you alone: how the dates you gave compare with what happened, and whether a slip was said before the date; `--days`, default 90 → [engineering basics](fundamentals.md#dates-that-hold) |
+| `harness takeover` | Take on a system, a directory or a file: how it runs, where to read, what is on record, whom to ask, and what could not be found; `--days` sets how far back changes are counted (default 365) → [engineering basics](fundamentals.md#taking-on-a-system) |
 | `harness record` | The engineer's closure record, read-only: per project, the current period against the previous equal-length one (`--period`, default `7d`) — closed tasks (exposure), per-closed-task corrections, stop-gate blocks, unsupported claims and decisions, kept-check hits, authorization usage; not comparable under 3 closed tasks; per model across a model change; `--project`, `--json` → [closure record](record.md) |
-| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
+| `harness economics score` | Score the focused task (or `--task`) on reward indicators and cost ledgers; `--layer <task\|module\|system\|cross_org\|platform\|company>` scores every task at that ownership layer across the engineers on this machine; `--json` for machines |
 | `harness economics diff` | ΔScore between two score JSON baselines; exit non-zero if reward indicators regressed (keep refused) |
 | `harness economics round` | Start a capped round (`--id` with `--tokens`, `--cost`, optional `--pricing`), or `--uncapped` for replay-only; show one round; `--effective <run:candidate\|mainline:run>` marks a delivery that counted; `--list`; `--json` |
 | `harness economics reserve` | Hold a token and cost upper bound against a round's cap and the session's 50/10/40 share before dispatching a model call. Exit 2 and `REFUSED (reason)` when over budget, unpriced, already held, usage unknown, or replay-only; `--no-write` checks without writing |
@@ -257,6 +280,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |
+| `harness resource costs` | Learned p95 cost per cached check and the executions avoided by cache hits and in-flight joins in this checkout (`--json`); see [host resources](host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs) |
 
 ## Bridges
 
@@ -275,7 +299,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
 | `harness rsi compare` | Run two harness binaries on the same task in isolation; itemized JSON diff, A/A noise, 待复验 for unstable results, never adopted |
 | `harness rsi reverify` | Independent reverification of a source candidate on a verifier-side frozen holdout fold |
-| `harness comments scan` | List restating comments in a file (Comment Sicko) |
+| `harness comments scan` | List comments that only repeat the line below, in a file. `--changed`: only those the task in hand added, in every file |
 | `harness comments apply` | Delete whole-line restatements from a file |
 | `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |
 | `harness formal check` | Run `tlc` against a formal skeleton when present |
@@ -302,6 +326,7 @@ harness done --summary "Export endpoint is limited to 60 requests a minute per a
 
 ```sh
 harness task export T-payments-20260301-add-retry --out retry.task.json
+harness task export T-payments-20260301-add-retry --out retry.task.json --with-logs   # carry raw output too
 harness task import retry.task.json                 # into this engineer's home, root re-pointed here
 harness task import retry.task.json --to grace --root ~/work/payments   # another engineer on this machine
 ```
@@ -314,6 +339,32 @@ the engineer's identity and policy. Import validates the whole bundle before wri
 a tampered digest, a missing required file, an unknown schema, an existing task id, or an evidence id
 that already exists with different content; a second import of the same bundle reports the task
 exists and changes nothing.
+
+**What leaves, and what the check finds.** Before writing, `harness task export` lists every file the
+bundle would carry with its size and whether it travels. Raw logs (`output.log`) are **not** carried
+unless `--with-logs` is given: each evidence record still carries its command, exit code, commit and the
+log's SHA-256 and byte count (`log_sha256`, `log_size`, `log_included`), so the receiver can tell what ran
+and can compare a log later; a record imported without its log is marked omitted (`omitted` in
+`harness evidence show --json`, "raw output not carried"), is not treated as verified, and a check that
+needs an intact record refuses it until it is run again. `--allow-sensitive S-…` lets a person allow a
+finding by id; the allowance (engineer, channel, time, place) is written into the bundle's
+`sensitive_allowances`, and an agent session cannot make it.
+
+The check reads the task record, the handoff, the asks, every evidence record's `meta.json` as the
+bundle carries it (`label`, `command`, `under_test` and any other field) and every log (decoded base64
+runs included) for: a mainland China mobile number, an 18-digit mainland China resident ID with a
+plausible birth date, a PEM private key (`-----BEGIN … PRIVATE KEY-----`), keys with a known prefix
+(`AKIA…`, `sk-…`, `sk_live_…`, `ghp_…`, `xox…-…`, `AIza…`, a JSON Web Token), and a high-entropy token
+(32+ characters of letters, digits and `+ / = _ -`, mixed case with a digit, not hex, not a path, 4.5
+bits of entropy per character under 40 characters and 4.2 from 40 up). A hit refuses the export (exit 1)
+and names the kind, the place and a finding id, never the value.
+
+What the check does **not** find, and the reader should not assume it does: names, addresses and e-mail
+addresses; bank card numbers; phone numbers, national IDs and other identifiers outside mainland China;
+legacy 15-digit Chinese ID numbers; passwords and secrets that match no shape (a password in a sentence,
+a key split across lines); encrypted or compressed data; images and other binary artifacts; anything the
+bundle does not carry (leases, inbox, memory, the journal, artifacts, other tasks). A clean export means
+only that none of the listed shapes was seen.
 
 **Something that cannot be undone**
 

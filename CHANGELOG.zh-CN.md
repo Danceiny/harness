@@ -136,6 +136,42 @@
   即为失败，这是只看总时长抓不到的；一切与时间有关的量都按任务关闭的那一刻计算，已关闭任务的分数就此定下，一年后读到的还是
   同一个。Score 新增 `wall.budget_mode`、`wall.overdue` 和 `wall.clock_basis`；当基线是按旧口径保存的时，
   `harness economics diff` 会把 `clock_ok` 排除在比较之外并单起一行说明，而不是把口径的变化读成任务的趋势（Closes #271）。
+- **阻塞指明它的请示，过期的请示要求一个动作（#270）。** `harness task block --ask <id>` 把阻塞关联到承载它的已发请示；停止闸门会拦下没指明已发请示的阻塞，所以发一条不相干的请示不再能换来放行（草稿、未知、已答复或已撤回的请示会被 `task block` 拒绝）。请示过了 `by` 期限要求一个动作——`harness ask followup <id> --note "…"`（可带 `--by`）、`harness ask reschedule <id> --by <when>`、`harness ask answer` 或 `harness ask withdraw`——由下一次检查（停止闸门或简报）点名一次，并记在请示上（`reminded_by`、`reminded_at`），该期限不再提醒。新期限到期前不出声。没有请示也没有阻塞的任务不受影响。
+- **`harness ask send` 不写编号时发出任务的全部草稿（#270）。** 以前帮助说会发出全部草稿，实际却回答“no ask in this task”；写了编号时行为不变。
+- **`harness ask followup` 和 `harness ask reschedule`。** 跟进已发出的请示（联系了谁、对方说了什么，并可用 `--by` 约定新期限），或单独约定新期限；旧期限不再提醒，新期限到期后提醒一次。
+- **核心路径的依赖行没有你的同意不能关闭任务（#266）。** 声明 `[core]` 后，shell 或编辑工具增删的依赖行通过新的完成标准项 `core-deps`
+  挡住每次停止和 `harness done`，直到批准、长期授权或你的已归类消息覆盖它。授权写明文件和行（`core-path:<文件>#<摘要>`），
+  三个不同行的同意不再累加成覆盖整个项目的授权。此前靠计数得到的项目级授权保留记录但不生效，`harness doctor` 会点名。
+  `harness auth grant owner-decision --scope core-path`（或 `--scope core-path:<文件>`）仍可由人写出宽授权。
+  `harness auth approve`、聊天里的确认语、`harness auth list` 和 `harness auth grants` 现在写明覆盖什么——这一行、收件人，
+  或共享改动的目标——不再说「正是这一件」。没有 `[core]` 的仓库不会被问，也不会多出这一项（→ [配置](docs/configuration.zh-CN.md)）。
+- **实验：导出版本化的组织验收包并导入空白工作区（Refs #159）。** `experiments/org-x1/` 把已批准复用的验收资产（验收契约、规则、检查和回归案例）打成一个版本化 Org Pack 包，记录 id、版本、来源组织、适用条件、维护者和撤销方式，并对清单与每个条目计算 SHA-256 摘要。默认排除原始日志、客户数据、凭据、授权记录和旧通过结论，每份被排除的文件都带类别与理由；未批准或批准后被改动的资产不会导出，载荷中有敏感内容时导出直接拒绝且不回显原值。导入空白工作区后用真实二进制（`harness prove`）重放回归案例；被篡改的包与版本冲突（同版本不同摘要、降级）一律拒绝且不改动已安装树，重复导入是同一状态摘要的 no-op，新版本原地升级。仅离线实验，不改产品 Rust 行为（→ [ORG-X1](experiments/org-x1/README.md)）。
+- **跨机器的只读团队进展汇总，默认不含个人排名（Refs #237，SCN-06）。** `harness summary export` 预览（默认不写文件）或导出本工程师的未完成事项、截止时间、阻塞、待决定事项和证据编号（`harness.team.summary/v1`）；`harness summary merge <文件...>` 写出一份按延期风险和待决策排序的文件，标出每份来源的 `generated_at`，较早于 `--stale-after`（默认 `24h`）的来源标为不是最新。不含按人统计的拦截、纠正和消息数量，也不含消息原文；常见敏感值会被脱敏；只有文件，不引入常驻服务或数据库（→ [跨机器的团队进展汇总](docs/concepts.zh-CN.md#跨机器的团队进展汇总)）。
+- **Codex 升为 `enforced`：已在真实客户端里看到闸门触发（#196）。** `scripts/codex-gates.py` 用脚本扮演的模型运行真实的 Codex CLI，不需要账号，CI 也会重复这项检查。**如果你用 Codex：** 用 `/hooks` 信任这些 hooks 之前，什么都拦不住；没有信任时 `harness doctor` 现在会提醒（→ [集成](docs/integrations.zh-CN.md)）。
+- **按任务和层级查看用量（Refs #193）。** `harness economics usage` 列出 Token、成本、时间和返工次数，Claude Code 和 Codex 的主会话与子 Agent
+  都算在内。工具没报告的写未知；已知的达到 90% 才给 flash 占比。`harness retro` 用一行写出占比，并点名编辑全留在旗舰上的任务。
+  `harness drive` 各轮的耗时现在计入总时长。不做自动路由（→ [Token 效率](docs/requirements/A3-token-efficiency.zh-CN.md)）。
+
+- **时间模式给出的是上限，不再只是建议（#195）。** 后台通道数、等人时长和额外检查用时都在一张表里，项目用 `[time.<mode>]` 修改。
+  等待到时提醒一次，`harness auth wait` 也在那时返回给 Agent：走可撤销的方案，或把任务标为受阻，绝不当作同意。写了 `further = true` 的
+  `[[dod.item]]` 可以因时间不够而不跑，并写明 `NOT RUN`；其余的总要跑，超期也一样。必过检查需要的时间超过剩余时间时，人会收到通知
+  （→ [时钟](docs/concepts.zh-CN.md#时钟)）。
+
+### Fixed
+
+- **没写 `--ask` 的阻塞不再能通过停止闸门。** 只用 `--reason` 和 `--need` 记录的阻塞仍会被 `harness task block` 接受，但停止闸门会一直拦到它指明一条已发请示（`--ask <id>`）。**如果你依赖旧行为：** 先发请示（`harness ask add` … `harness ask send`），再用 `--ask <id>` 重新记录阻塞；旧的 `task block --reason --need` 仍能记录，只是停止会被拦住。
+- **Codex 现在能收到会话简报了。** Codex 把以 `[` 开头的 hook 输出当作 JSON，读不懂就丢掉，也不提示；而 harness 的简报和消息提示都以 `[harness]` 开头，以前从没送到模型那里（#196）。
+- **改动另一台机器要先预演，连接中断不算有结果（#197）。** 通过 `ssh` 的命令需要询问时，问人之前要写明目标主机、预演记录
+  （没法预演要说明原因）和回滚方法。只是查看不会问。连接中断时结果未知，核对过那台主机之前，这项改动不会再执行
+  （→ [在另一台机器上](docs/authorization.zh-CN.md#在另一台机器上)）。
+- **停止闸门在 dsh 里不再无限拒绝（#197）。** dsh 把拒绝的文字当成提示发回来，计数因此重新开始。在 dsh `0.3.0-rc.5` 的会话里，
+  两道闸门都用脚本模型触发过；级别保持 `contract`（→ [dsh](docs/integrations.zh-CN.md#dsh--contract)）。
+
+- **封网期暂停长期授权，提示写明原因和结束时间（Refs #238）。** 项目在 `.harness/project.toml` 里声明 `[[freeze]]` 窗口（`from`、`until`，可选 `timezone`、`reason`、`mode = "ask" | "deny"`、`scenarios`、`targets`）。窗口内命中的长期授权保留但不生效，结束后立刻恢复，不需要重新积累。`ask` 会重新询问并写明原因和结束时间；紧急放行用 `--note "<理由>"` 批准，只生效一次，不会变成长期授权。`deny` 直接禁止。删除或放松已接受的窗口按削弱契约处理，会先询问（→ [授权](docs/authorization.zh-CN.md#封网期)、[配置](docs/configuration.zh-CN.md)）。
+- **证据有了写明上限，也能脱敏后复制到本机之外（#181）。** 点名的产物超过 64 MB 或单次运行超过 256 MB 时，不再保留，而是连同原因记入 `artifacts_not_kept`；`meta.json` 读不出来或已封存记录的目录不见了的记录，`harness evidence show` 报告为被改过，`harness dod check` 和 `harness done` 拒绝。在 `engineer.toml` 设 `[mirror] target`（`dir:/路径` 或一条 shell 命令），每条写完的记录会脱敏后复制出去：私钥、常见 API 令牌和中国大陆手机号、身份证号会被替换，`MIRROR.json` 把发出的文件与 SHA-256 绑定并带上原始封印。发送失败不影响本地记录，只进入队列，用 `harness evidence mirror --flush` 重试；`harness evidence mirror --verify` 核对恢复后的本地副本。脱敏只覆盖这些形状，不覆盖任意个人数据（→ [概念](docs/concepts.zh-CN.md#证据)）。
+
+## [0.2.11] - 2026-12-26
+
 - **`harness loopx status` 在真实的 LoopX 上可用了，并支持 2.4.x。** 它原来运行 `loopx todo show`，而 LoopX 没有这个命令，所以总是失败；现在用 `loopx todo list --todo-id` 读取，仍然只读，目标里没有这个 todo 时会直说。在 2.4.0 和 2.4.5 上跑过之后，`harness loopx version-ok` 接受 2.4.x。新增测试把桥的参数限定在 LoopX 真有的命令之内。文档写明一个限制：持有认领的 Agent 可以换掉 todo 的验证命令再关闭它，所以以 `harness dod check` 的回答为准（→ [集成](docs/integrations.zh-CN.md#loopx--bridge)）。
 - **测试 playbook 现在讲了怎么读一个偶发失败的测试。** 第 6 步本来就要求并发测试跑十次、一次失败即为缺陷，却没讲结果长什么样。
   一个比率是竞态，而每次都失败——或只在你自己的启动器下失败——那是测量工具本身：一个脱离的启动器，或者几个并行副本写检出里同一个
@@ -185,18 +221,8 @@
 
 ### Added
 
-- **阻塞指明它的请示，过期的请示要求一个动作（#270）。** `harness task block --ask <id>` 把阻塞关联到承载它的已发请示；停止闸门会拦下没指明已发请示的阻塞，所以发一条不相干的请示不再能换来放行（草稿、未知、已答复或已撤回的请示会被 `task block` 拒绝）。请示过了 `by` 期限要求一个动作——`harness ask followup <id> --note "…"`（可带 `--by`）、`harness ask reschedule <id> --by <when>`、`harness ask answer` 或 `harness ask withdraw`——由下一次检查（停止闸门或简报）点名一次，并记在请示上（`reminded_by`、`reminded_at`），该期限不再提醒。新期限到期前不出声。没有请示也没有阻塞的任务不受影响。
-- **`harness ask send` 不写编号时发出任务的全部草稿（#270）。** 以前帮助说会发出全部草稿，实际却回答“no ask in this task”；写了编号时行为不变。
-- **`harness ask followup` 和 `harness ask reschedule`。** 跟进已发出的请示（联系了谁、对方说了什么，并可用 `--by` 约定新期限），或单独约定新期限；旧期限不再提醒，新期限到期后提醒一次。
-- **核心路径的依赖行没有你的同意不能关闭任务（#266）。** 声明 `[core]` 后，shell 或编辑工具增删的依赖行通过新的完成标准项 `core-deps`
-  挡住每次停止和 `harness done`，直到批准、长期授权或你的已归类消息覆盖它。授权写明文件和行（`core-path:<文件>#<摘要>`），
-  三个不同行的同意不再累加成覆盖整个项目的授权。此前靠计数得到的项目级授权保留记录但不生效，`harness doctor` 会点名。
-  `harness auth grant owner-decision --scope core-path`（或 `--scope core-path:<文件>`）仍可由人写出宽授权。
-  `harness auth approve`、聊天里的确认语、`harness auth list` 和 `harness auth grants` 现在写明覆盖什么——这一行、收件人，
-  或共享改动的目标——不再说「正是这一件」。没有 `[core]` 的仓库不会被问，也不会多出这一项（→ [配置](docs/configuration.zh-CN.md)）。
-- **实验：导出版本化的组织验收包并导入空白工作区（Refs #159）。** `experiments/org-x1/` 把已批准复用的验收资产（验收契约、规则、检查和回归案例）打成一个版本化 Org Pack 包，记录 id、版本、来源组织、适用条件、维护者和撤销方式，并对清单与每个条目计算 SHA-256 摘要。默认排除原始日志、客户数据、凭据、授权记录和旧通过结论，每份被排除的文件都带类别与理由；未批准或批准后被改动的资产不会导出，载荷中有敏感内容时导出直接拒绝且不回显原值。导入空白工作区后用真实二进制（`harness prove`）重放回归案例；被篡改的包与版本冲突（同版本不同摘要、降级）一律拒绝且不改动已安装树，重复导入是同一状态摘要的 no-op，新版本原地升级。仅离线实验，不改产品 Rust 行为（→ [ORG-X1](experiments/org-x1/README.md)）。
-- **跨机器的只读团队进展汇总，默认不含个人排名（Refs #237，SCN-06）。** `harness summary export` 预览（默认不写文件）或导出本工程师的未完成事项、截止时间、阻塞、待决定事项和证据编号（`harness.team.summary/v1`）；`harness summary merge <文件...>` 写出一份按延期风险和待决策排序的文件，标出每份来源的 `generated_at`，较早于 `--stale-after`（默认 `24h`）的来源标为不是最新。不含按人统计的拦截、纠正和消息数量，也不含消息原文；常见敏感值会被脱敏；只有文件，不引入常驻服务或数据库（→ [跨机器的团队进展汇总](docs/concepts.zh-CN.md#跨机器的团队进展汇总)）。
-- **Codex 升为 `enforced`：已在真实客户端里看到闸门触发（#196）。** `scripts/codex-gates.py` 用脚本扮演的模型运行真实的 Codex CLI，不需要账号，CI 也会重复这项检查。**如果你用 Codex：** 用 `/hooks` 信任这些 hooks 之前，什么都拦不住；没有信任时 `harness doctor` 现在会提醒（→ [集成](docs/integrations.zh-CN.md)）。
+- **按需回收闲置的 Cargo 依赖。** 仅清理超过 24 小时的 debug 注册表依赖库，保留程序和工作区源码。检测到占用或状态不明时跳过。
+
 - **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。
@@ -206,25 +232,6 @@
   `harness task edit --for` 为一个任务另行指定，消息第一行写 `For: quality` 只管这一条。停止检查和 `harness report lint` 按这位读者的篇幅判，
   指出缺了他需要的什么，并写明读者是谁。`harness report --for lead,quality` 从同一份记录开始写多个版本，一起检查时会比对数字、未完成项和引用的运行。
   没有指定读者时，停止检查和原来一样（→ [概念](docs/concepts.zh-CN.md#报告)）。
-
-- **按任务和层级查看用量（Refs #193）。** `harness economics usage` 列出 Token、成本、时间和返工次数，Claude Code 和 Codex 的主会话与子 Agent
-  都算在内。工具没报告的写未知；已知的达到 90% 才给 flash 占比。`harness retro` 用一行写出占比，并点名编辑全留在旗舰上的任务。
-  `harness drive` 各轮的耗时现在计入总时长。不做自动路由（→ [Token 效率](docs/requirements/A3-token-efficiency.zh-CN.md)）。
-
-- **时间模式给出的是上限，不再只是建议（#195）。** 后台通道数、等人时长和额外检查用时都在一张表里，项目用 `[time.<mode>]` 修改。
-  等待到时提醒一次，`harness auth wait` 也在那时返回给 Agent：走可撤销的方案，或把任务标为受阻，绝不当作同意。写了 `further = true` 的
-  `[[dod.item]]` 可以因时间不够而不跑，并写明 `NOT RUN`；其余的总要跑，超期也一样。必过检查需要的时间超过剩余时间时，人会收到通知
-  （→ [时钟](docs/concepts.zh-CN.md#时钟)）。
-
-### Fixed
-
-- **没写 `--ask` 的阻塞不再能通过停止闸门。** 只用 `--reason` 和 `--need` 记录的阻塞仍会被 `harness task block` 接受，但停止闸门会一直拦到它指明一条已发请示（`--ask <id>`）。**如果你依赖旧行为：** 先发请示（`harness ask add` … `harness ask send`），再用 `--ask <id>` 重新记录阻塞；旧的 `task block --reason --need` 仍能记录，只是停止会被拦住。
-- **Codex 现在能收到会话简报了。** Codex 把以 `[` 开头的 hook 输出当作 JSON，读不懂就丢掉，也不提示；而 harness 的简报和消息提示都以 `[harness]` 开头，以前从没送到模型那里（#196）。
-- **改动另一台机器要先预演，连接中断不算有结果（#197）。** 通过 `ssh` 的命令需要询问时，问人之前要写明目标主机、预演记录
-  （没法预演要说明原因）和回滚方法。只是查看不会问。连接中断时结果未知，核对过那台主机之前，这项改动不会再执行
-  （→ [在另一台机器上](docs/authorization.zh-CN.md#在另一台机器上)）。
-- **停止闸门在 dsh 里不再无限拒绝（#197）。** dsh 把拒绝的文字当成提示发回来，计数因此重新开始。在 dsh `0.3.0-rc.5` 的会话里，
-  两道闸门都用脚本模型触发过；级别保持 `contract`（→ [dsh](docs/integrations.zh-CN.md#dsh--contract)）。
 
 ## [0.2.10] - 2026-12-25
 
@@ -294,8 +301,6 @@
 
 ### Added
 
-- **封网期暂停长期授权，提示写明原因和结束时间（Refs #238）。** 项目在 `.harness/project.toml` 里声明 `[[freeze]]` 窗口（`from`、`until`，可选 `timezone`、`reason`、`mode = "ask" | "deny"`、`scenarios`、`targets`）。窗口内命中的长期授权保留但不生效，结束后立刻恢复，不需要重新积累。`ask` 会重新询问并写明原因和结束时间；紧急放行用 `--note "<理由>"` 批准，只生效一次，不会变成长期授权。`deny` 直接禁止。删除或放松已接受的窗口按削弱契约处理，会先询问（→ [授权](docs/authorization.zh-CN.md#封网期)、[配置](docs/configuration.zh-CN.md)）。
-- **证据有了写明上限，也能脱敏后复制到本机之外（#181）。** 点名的产物超过 64 MB 或单次运行超过 256 MB 时，不再保留，而是连同原因记入 `artifacts_not_kept`；`meta.json` 读不出来或已封存记录的目录不见了的记录，`harness evidence show` 报告为被改过，`harness dod check` 和 `harness done` 拒绝。在 `engineer.toml` 设 `[mirror] target`（`dir:/路径` 或一条 shell 命令），每条写完的记录会脱敏后复制出去：私钥、常见 API 令牌和中国大陆手机号、身份证号会被替换，`MIRROR.json` 把发出的文件与 SHA-256 绑定并带上原始封印。发送失败不影响本地记录，只进入队列，用 `harness evidence mirror --flush` 重试；`harness evidence mirror --verify` 核对恢复后的本地副本。脱敏只覆盖这些形状，不覆盖任意个人数据（→ [概念](docs/concepts.zh-CN.md#证据)）。
 - **OTA 与 IM 验证环境的需求页（Refs #316）。** H8 列出这两类产品难以验证的原因（预言机在供应商、数据是活的、真实订单不可逆、泳道里的十个服务、多方多端、旧客户端、外部推送、规模），并给每一条写明由环境的哪个维度回答、桥接哪个系统、怎么证明运行打到了目标。方案提出：提供方是说带版本 JSON 协议的可执行文件；先按任务隔离、再乐观校验，不加锁（其他机器上的开发者看不见本机锁）；指纹封印进记录。只有这一页，目标方案还没有实现（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
 - **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
   10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、
@@ -730,7 +735,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.10...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.11...HEAD
+[0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10
 [0.2.9]: https://github.com/Danceiny/harness/compare/v0.2.8...v0.2.9
 [0.2.8]: https://github.com/Danceiny/harness/compare/v0.2.7...v0.2.8

@@ -1203,3 +1203,56 @@ fn ts_prune_preserves_tracked_recent_unknown_and_dependency_files() {
     for name in keep {assert!(h.join(format!("{name}.tsbuildinfo")).exists(),"{name}")}
     assert!(h.join("pointer.tsbuildinfo").is_symlink());
 }
+
+#[test]
+fn cold_registry_libraries_require_an_idle_checkout_and_all_locks() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::io::AsRawFd;
+    let tmp = TempDir::new("cold-deps-").unwrap();
+    let h = tmp.path().canonicalize().unwrap();
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&h).status().unwrap().success());
+    fs::write(h.join("Cargo.toml"), "[workspace]").unwrap();
+    fs::write(h.join(".gitignore"), "/target/\n").unwrap();
+    let base = h.join("target/debug");
+    let deps = base.join("deps");
+    fs::create_dir_all(&deps).unwrap();
+    fs::write(h.join("target/.rustc_info.json"), "{}").unwrap();
+    let fake = h.join("lsof");
+    let run = |apply: bool| {
+        let mut c = cli(&h);
+        c.env("PATH", format!("{}:{}", h.display(), std::env::var("PATH").unwrap()))
+            .args(["reclaim","--cold-deps","--path","target"]);
+        if apply { c.arg("--apply"); }
+        let out = c.output().unwrap();
+        assert!(out.status.success(), "{:?}", out.stderr);
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()["entries"][0]["action"].clone()
+    };
+    for name in [".cargo-lock",".cargo-build-lock",".cargo-artifact-lock"] {
+        fs::write(base.join(name),"").unwrap();
+    }
+    let lib = deps.join("libdemo-0123456789abcdef.rlib");
+    let info = deps.join("demo-0123456789abcdef.d");
+    let other = deps.join("libuser-0123456789abcdef.rlib");
+    fs::write(&lib, b"!<arch>\n").unwrap();
+    fs::write(&other, b"!<arch>\n").unwrap();
+    fs::write(&info, format!("{}: /home/test/.cargo/registry/src/index/demo/lib.rs",lib.display())).unwrap();
+    assert_eq!(run(true),"recent_or_unknown");
+    for path in [&lib,&info,&other,&deps] {
+        fs::File::open(path).unwrap().set_modified(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1000000000)).unwrap();
+    }
+    fs::write(&fake,"#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&fake,fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(run(true),"busy_or_unknown");
+    fs::write(&fake,"#!/bin/sh\necho p$PPID; echo fcwd; echo n/; echo p1; echo n$HOME\n").unwrap();
+    assert_eq!(run(true),"busy_or_unknown");
+    fs::write(&fake,"#!/bin/sh\necho p$PPID; echo fcwd; echo n/\n").unwrap();
+    let lock = fs::File::open(base.join(".cargo-build-lock")).unwrap();
+    // SAFETY: lock stays open through the child invocation.
+    assert_eq!(unsafe { libc::flock(lock.as_raw_fd(),libc::LOCK_EX) },0);
+    assert_eq!(run(true),"busy");
+    drop(lock);
+    assert_eq!(run(false),"preview");
+    assert!(lib.exists());
+    assert_eq!(run(true),"removed");
+    assert!(!lib.exists() && other.exists() && info.exists());
+}

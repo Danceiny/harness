@@ -70,8 +70,11 @@ pub fn cmd_decision_resolve(args: &Args) -> Result<i32> {
 
 pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     let path = args.first("");
+    if args.flag("changed") {
+        return scan_changed(&path);
+    }
     if path.is_empty() {
-        bail!("name the file: `harness comments scan <file>`");
+        bail!("name the file, `harness comments scan <file>`, or `--changed`");
     }
     let source = std::fs::read_to_string(&path).map_err(|error| {
         crate::util::HarnessError::new(format!("{path}: {error}"))
@@ -84,6 +87,27 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     for line in problems {
         say(&line);
     }
+    Ok(EXIT_ERROR)
+}
+
+/// The comments this change added, in every file or in `only`. A file nobody can read as text is left out.
+fn scan_changed(only: &str) -> Result<i32> {
+    let root = project()?.root;
+    let base = crate::paths::Project::new(&root).config().map(|config| config.project.base.clone()).unwrap_or_default();
+    let edited = match tasks::focused_in(&root) {
+        Some(task) => crate::loosened::edited(&PathBuf::from(&task.root), &task, |_| true),
+        None => crate::loosened::edited_since(&root, &crate::util::git_base(&root, &base)),
+    };
+    let mut lines = Vec::new();
+    for (path, before, now) in edited.iter().filter(|(path, ..)| only.is_empty() || path == only) {
+        lines.extend(comments::scan_added(path, before.as_deref(), now)?.iter().map(|found| comments::shown(path, found)));
+    }
+    if lines.is_empty() {
+        say("comments: clean");
+        return Ok(EXIT_OK);
+    }
+    lines.iter().for_each(|line| say(line));
+    say("Each only repeats the line below it: delete it, or say what the code cannot.");
     Ok(EXIT_ERROR)
 }
 
@@ -141,6 +165,51 @@ pub fn cmd_chain(args: &Args) -> Result<i32> {
     };
     say(&drawn);
     Ok(if right { EXIT_OK } else { crate::commands::EXIT_NOT_DONE })
+}
+
+pub fn cmd_timeline(args: &Args) -> Result<i32> {
+    let named = !args.first("").is_empty();
+    let task = if named { Some(resolve_task(args)?) } else { None };
+    let (since, until) = (args.opt("since"), args.opt("until"));
+    let from = match &task {
+        _ if !since.is_empty() => crate::timeline::bound(since)?,
+        Some(task) => crate::util::parse_iso(&task.created)?,
+        None => crate::timeline::bound("1d")?,
+    };
+    let to = if until.is_empty() { crate::util::now() } else { crate::timeline::bound(until)? };
+    let here = match &task {
+        Some(_) => PathBuf::new(),
+        None => project()?.root,
+    };
+    let asked = crate::timeline::Asked { imports: args.list("import"), zones: args.list("zone"), skews: args.list("skew"), matches: args.list("match") };
+    say(&crate::timeline::draw(&crate::timeline::roots_of(task.as_ref(), &here), from, to, &asked)?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_upkeep(_args: &Args) -> Result<i32> {
+    // A project file that cannot be read hides neither the lockfiles nor the runs.
+    let project = crate::paths::Project::lenient(project()?.root);
+    say(&crate::upkeep::render(&crate::upkeep::look(&project, crate::upkeep::PATIENT)));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_takeover(args: &Args) -> Result<i32> {
+    say(&crate::takeover::draw(&args.first(""), args.number("days").unwrap_or(365.0) as i64)?);
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_hypothesis(args: &Args) -> Result<i32> {
+    use crate::hypotheses as ledger;
+    let task = crate::tasks::resolve(args.opt("task"))?;
+    let what = args.positionals.first().map_or("", String::as_str);
+    let settled = |known: ledger::Hypothesis| say(&format!("{} {}: {}", known.id, known.status, known.because));
+    match args.path.rsplit(' ').next().unwrap_or("") {
+        "add" => say(&format!("{} is open", ledger::add(&task, what, args.opt("predicts"))?)),
+        "confirm" => settled(ledger::confirm(&task, what, args.opt("with"), args.opt("without"))?),
+        "refute" => settled(ledger::refute(&task, what, args.opt("by"))?),
+        _ => say(&ledger::render(&task)),
+    }
+    Ok(EXIT_OK)
 }
 
 pub fn cmd_interrogate(args: &Args) -> Result<i32> {
@@ -216,6 +285,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "formal init" => cmd_formal_init,
         "formal check" => cmd_formal_check,
         "chain" => cmd_chain,
+        "timeline" => cmd_timeline,
+        "upkeep" => cmd_upkeep,
+        "takeover" => cmd_takeover,
+        "hypothesis list" | "hypothesis add" | "hypothesis confirm" | "hypothesis refute" => cmd_hypothesis,
         "interrogate" => cmd_interrogate,
         "correct" => cmd_correct,
         _ => return None,

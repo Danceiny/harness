@@ -164,6 +164,22 @@ fn find_audience(key: &str) -> Option<&'static Audience> {
         .map(|(_, audience)| audience)
 }
 
+/// The total budget of a known audience, in display units.
+pub fn budget_of(key: &str) -> i64 {
+    find_audience(key).map_or(0, |audience| audience.budget)
+}
+
+/// Who a known audience is.
+pub fn who_is(key: &str) -> &'static str {
+    find_audience(key).map_or("", |audience| audience.who)
+}
+
+/// What a named section of a known audience's report is to say.
+pub fn section_of(key: &str, name: &str) -> Option<&'static str> {
+    let label = format!("**{name}** — ");
+    find_audience(key)?.sections.iter().find_map(|section| section.strip_prefix(label.as_str()))
+}
+
 /// The audience a name or alias stands for. Python spells the error's name with `%r`, single quotes.
 pub fn audience(name: &str) -> Result<&'static str> {
     let key = name.trim().to_lowercase();
@@ -257,26 +273,35 @@ pub struct Facts {
 
 /// The shape of a report for one audience, pre-filled with the facts on record.
 pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
-    let key = audience(name)?;
-    let audience = find_audience(key).expect("audience() only returns known names");
+    skeletons(&[audience(name)?], facts)
+}
+
+/// The same for several audiences: a shape for each, and one set of facts for all of them.
+pub fn skeletons(names: &[&'static str], facts: Option<&Facts>) -> Result<String> {
     let cfg = config::load_engineer()?.report;
-    let mut lines = vec![
-        format!("# Report for: {} — {}", key, audience.who),
-        format!("They need {}.", audience.need),
-        format!(
-            "Budget: {} characters in all; the first paragraph is the conclusion, at most {}. Each paragraph \
-             below it is one layer, at most {}. Mark the key points in **bold** (at most {}). No preamble, no \
-             narration of what you did.",
-            audience.budget,
-            cfg.lead_max_chars,
-            cfg.lead_max_chars * 3,
-            cfg.max_highlights
-        ),
-        String::new(),
-        "## Shape".to_string(),
-    ];
-    for section in audience.sections {
-        lines.push(format!("- {}", section));
+    let mut lines = Vec::new();
+    for key in names {
+        let audience = find_audience(key).expect("audience() only returns known names");
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.extend([
+            format!("# Report for: {} — {}", key, audience.who),
+            format!("They need {}.", audience.need),
+            format!(
+                "Budget: {} characters in all; the first paragraph is the conclusion, at most {}. Each paragraph \
+                 below it is one layer, at most {}. Mark the key points in **bold** (at most {}). No preamble, no \
+                 narration of what you did.",
+                audience.budget,
+                cfg.lead_max_chars,
+                cfg.lead_max_chars * 3,
+                cfg.max_highlights
+            ),
+            String::new(),
+            "## Shape".to_string(),
+        ]);
+        lines.extend(audience.sections.iter().map(|section| format!("- {}", section)));
+        lines.push(format!("Not complete without: {}. If there is nothing, say so.", crate::readers::needs_of(key).join(", ")));
     }
     if let Some(task) = facts.and_then(|facts| facts.task.as_ref()) {
         lines.push(String::new());
@@ -337,8 +362,15 @@ pub fn skeleton(name: &str, facts: Option<&Facts>) -> Result<String> {
         }
     }
     lines.push(String::new());
-    lines
-        .push("Check the result with `harness report lint <file>` before you send it.".to_string());
+    lines.push(if names.len() == 1 {
+        format!("Check the result with `harness report lint <file> --for {}` before you send it.", names[0])
+    } else {
+        format!(
+            "Write one file for each, from the same facts, and name every open item by its id. Then \
+             `harness report lint <file> <file> ... --for {}` checks each for its reader and compares their numbers.",
+            names.join(",")
+        )
+    });
     Ok(lines.join("\n"))
 }
 
@@ -371,7 +403,7 @@ fn fence() -> &'static fancy_regex::Regex {
     })
 }
 
-fn strip_fences(text: &str) -> String {
+pub(crate) fn strip_fences(text: &str) -> String {
     let mut out = String::new();
     let mut last = 0;
     for found in fence().find_iter(text).flatten() {
@@ -575,7 +607,7 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
                         | "调用"
                         | "使用"
                         | "请求"
-                        | "携程"
+                        | "供应商"
                         | "编号"
                         | "已完成"
                         | "结果"
@@ -614,7 +646,7 @@ fn readable_identifiers() {
         "证据：E-20261223-abc123",
         "R-20261223-abc123 等待审批",
         "aB9012cX345678",
-        "订单号 1000373",
+        "订单号 7004218",
     ] {
         assert!(!identifier_problems(bad).is_empty(), "{bad}");
     }
@@ -661,18 +693,18 @@ fn readable_identifiers() {
         3
     );
     for bad in [
-        "调用接口 `1000373` 获取报价",
-        "API ID: 1000373",
-        "|阶段|携程接口|\n|---|---|\n|详情|**`1000373`**|",
+        "调用接口 `7004218` 获取报价",
+        "API ID: 7004218",
+        "|阶段|供应商接口|\n|---|---|\n|详情|**`7004218`**|",
     ] {
         assert_eq!(identifier_problems(bad).len(), 1);
     }
     for good in [
-        "酒店报价接口（`/giftToken`，**`1000373`**）",
+        "房型报价接口（`/quote`，**`7004218`**）",
         "20261223",
-        "金额 | 数量\n---|---\n酒店 | 1000373",
-        "```\n接口 1000373\n```",
-        "接口名称未核实（1000373）",
+        "金额 | 数量\n---|---\n商品 | 7004218",
+        "```\n接口 7004218\n```",
+        "接口名称未核实（7004218）",
     ] {
         assert!(identifier_problems(good).is_empty(), "{good}");
     }
@@ -796,6 +828,7 @@ mod tests {
 
     fn limits() -> ReportConfig {
         ReportConfig {
+            audience: String::new(),
             enforce_on_stop: true,
             lint_over_chars: 800,
             lead_max_chars: 60,
@@ -1111,7 +1144,7 @@ mod tests {
             }
             assert_eq!(
                 *lines.last().unwrap(),
-                "Check the result with `harness report lint <file>` before you send it.",
+                format!("Check the result with `harness report lint <file> --for {key}` before you send it."),
                 "{}",
                 key
             );

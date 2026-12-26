@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 
 use fancy_regex::Regex as FancyRegex;
 use regex::{NoExpand, Regex};
+use serde_json::{json, Value};
 
 use crate::paths;
 use crate::tasks::{self, ClosedItem, Task};
@@ -378,6 +379,9 @@ pub fn checkpoint(task: &Task, message: &str) -> Result<PathBuf> {
         &format!("{}{}{}{}", text, eol, entry, eol),
         util::DEFAULT_MODE,
     )?;
+    // What this note was written on, so a later put-down can tell a note that describes the work
+    // from one the work has moved past. Only the digest is kept (A5).
+    note_content(task, &content_digest(Path::new(&task.root)));
     Ok(path)
 }
 
@@ -631,15 +635,89 @@ pub fn log_entries(text: &str) -> Vec<String> {
 
 // --- portability check -----------------------------------------------------------------
 
-/// Paths people typed for another machine: absolute, under a home, or a drive letter.
+/// Paths people typed for another machine: absolute, under a home, or a drive letter. Plain text
+/// stays a list of roots, because a route such as `/api/orders` is not a file; link targets are
+/// checked on their own.
 fn absolute_pattern() -> &'static FancyRegex {
     static PATTERN: OnceLock<FancyRegex> = OnceLock::new();
     PATTERN.get_or_init(|| {
         FancyRegex::new(
-            r#"(?<![\w./:-])(?:/(?:Users|home|root|private|var/folders|tmp|opt|mnt|Volumes)/[^\s`)"']*|~/[^\s`)"']*|[A-Za-z]:\\[^\s`)"']*|file://[^\s`)"']*)"#,
+            r#"(?<![\w./:-])(?:/(?:Users|home|root|private|var/folders|tmp|opt|mnt|Volumes|data|srv|etc|usr|workspace)/[^\s`)"']*|//[^\s`)"'/]+/[^\s`)"']*|\\\\[^\s`)"'\\]+\\[^\s`)"']*|~/[^\s`)"']*|[A-Za-z]:\\[^\s`)"']*|file://[^\s`)"']*)"#,
         )
         .expect("absolute path pattern")
     })
+}
+
+/// Whether a Markdown link target names an absolute place: any root beginning with `/`, a home
+/// path, a drive letter, a file URL or a UNC share. A link target is always a reference, never a route.
+fn absolute_link_target(target: &str) -> bool {
+    target.starts_with('/')
+        || target.starts_with('\\')
+        || target == "~"
+        || target.starts_with("~/")
+        || target.to_ascii_lowercase().starts_with("file:")
+        || (target.len() >= 3
+            && target.as_bytes()[0].is_ascii_alphabetic()
+            && target.as_bytes()[1] == b':'
+            && matches!(target.as_bytes()[2], b'\\' | b'/'))
+}
+
+/// Resolve `.` and `..` without touching the disk.
+fn lexically_normal(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => match out.components().next_back() {
+                Some(std::path::Component::Normal(_)) => {
+                    out.pop();
+                }
+                Some(std::path::Component::RootDir) => {}
+                _ => out.push(component.as_os_str()),
+            },
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Where a relative link target lands under `root`. Symlinks are followed where the target exists,
+/// and a dangling symlink still leads to the place it names; a target with no such component is
+/// settled lexically from its deepest existing ancestor, so `..` is still applied before the check.
+fn resolved_target(root: &Path, target: &str) -> PathBuf {
+    let joined = root.join(target);
+    if let Ok(real) = fs::canonicalize(&joined) {
+        return real;
+    }
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut probe = joined.as_path();
+    loop {
+        if let Ok(real) = fs::canonicalize(probe) {
+            let mut out = real;
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return lexically_normal(&out);
+        }
+        if let Ok(link) = fs::read_link(probe) {
+            let parent = probe.parent().unwrap_or_else(|| Path::new("/"));
+            let base = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            let mut out = if link.is_absolute() { link } else { base.join(link) };
+            for part in tail.iter().rev() {
+                out.push(part);
+            }
+            return lexically_normal(&out);
+        }
+        let Some(name) = probe.file_name() else {
+            break;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = probe.parent() else {
+            break;
+        };
+        probe = parent;
+    }
+    lexically_normal(&joined)
 }
 
 /// `[text](target)` — but not an image `![text](target)`.
@@ -704,8 +782,20 @@ pub fn check(root: &Path, task: &Task) -> Vec<String> {
         if in_fence {
             continue;
         }
+        // Links are checked as references on their own; their targets are masked out of the plain
+        // text pass so one line is reported once.
+        let links: Vec<(&str, std::ops::Range<usize>)> = link_pattern()
+            .captures_iter(line)
+            .flatten()
+            .filter_map(|found| found.get(1).map(|captured| (captured.as_str(), captured.range())))
+            .collect();
+        let mut prose = line.as_bytes().to_vec();
+        for (_, range) in &links {
+            prose[range.clone()].fill(b' ');
+        }
+        let prose = String::from_utf8(prose).unwrap_or_else(|_| line.to_string());
         let mut hits: Vec<String> = absolute_pattern()
-            .find_iter(line)
+            .find_iter(&prose)
             .flatten()
             .map(|found| found.as_str().to_string())
             .collect();
@@ -714,7 +804,7 @@ pub fn check(root: &Path, task: &Task) -> Vec<String> {
             home.to_string_lossy().into_owned(),
         ] {
             if !prefix.is_empty()
-                && line.contains(&prefix)
+                && prose.contains(&prefix)
                 && !hits.iter().any(|hit| hit.starts_with(&prefix))
             {
                 hits.push(prefix);
@@ -727,16 +817,36 @@ pub fn check(root: &Path, task: &Task) -> Vec<String> {
                 util::truncate(hit, 60)
             ));
         }
-        for found in link_pattern().captures_iter(line).flatten() {
-            let target = found[1].to_string();
-            if scheme_pattern().is_match(&target) || target.starts_with('#') {
-                continue; // URL, mailto:, or an in-page anchor
+        for (target, _) in &links {
+            let target = *target;
+            if target.starts_with('#') {
+                continue; // an in-page anchor
             }
-            let clean = anchor_pattern().replace(&target, "").into_owned();
-            if clean.is_empty() || Path::new(&clean).is_absolute() {
-                continue; // absolute targets were reported above
+            if absolute_link_target(target) {
+                problems.push(format!(
+                    "line {}: link target {} is an absolute path — use a workspace-relative path",
+                    number,
+                    util::truncate(target, 60)
+                ));
+                continue;
+            }
+            if scheme_pattern().is_match(target) {
+                continue; // URL or mailto:
+            }
+            let clean = anchor_pattern().replace(target, "").into_owned();
+            if clean.is_empty() {
+                continue;
             }
             // A reference is resolved against the task's root — that is the workspace another machine sees.
+            let resolved = resolved_target(&root, &clean);
+            if !resolved.starts_with(&root) {
+                problems.push(format!(
+                    "line {}: link target {} resolves outside the workspace",
+                    number,
+                    util::truncate(&clean, 60)
+                ));
+                continue;
+            }
             if !root.join(&clean).exists() {
                 problems.push(format!(
                     "line {}: link target {} does not exist in the workspace",
@@ -760,6 +870,137 @@ fn untouched(body: &str) -> bool {
         .all(|(_heading, placeholder)| body.contains(placeholder))
 }
 
+// --- is the note written on the work that is there now? (A5) ----------------------------------
+
+/// Where the digest of the content a note was written on is kept: beside the record, never in a
+/// repository. Only the digest travels into it — no file names, no paths.
+pub const CONTENT_FILE: &str = "handoff-content.json";
+
+/// What the work stands on right now: every repository under `root`, by the content of its working
+/// tree rather than by its commits. Git names a tree by what is in it, so committing exactly what
+/// was there gives the same digest — a note written before that commit still describes the same
+/// work. Empty when there is no repository to read, which is not a change: it is nothing to compare.
+pub fn content_digest(root: &Path) -> String {
+    if root.as_os_str().is_empty() || !root.is_dir() {
+        return String::new();
+    }
+    let mut parts: Vec<String> = Vec::new();
+    for baseline in tasks::baselines(root) {
+        let path = if baseline.path.is_empty() {
+            root.to_path_buf()
+        } else {
+            root.join(&baseline.path)
+        };
+        let exclude = paths::Project::new(&path)
+            .config()
+            .map(|config| config.state.dir.clone())
+            .unwrap_or_default();
+        let content = util::git_content_id_unwritten(&path, &exclude);
+        if content.is_empty() {
+            continue;
+        }
+        parts.push(format!("{}\u{0}{}", baseline.path, content));
+    }
+    if parts.is_empty() {
+        return String::new();
+    }
+    util::digest(&parts.join("\u{1}"), 24)
+}
+
+/// Remember what the work stood on when this note was written. Best effort: a note that was
+/// written is worth more than a digest that failed to be, so a write that fails is not an error.
+fn note_content(task: &Task, digest: &str) {
+    let path = tasks::task_dir(&task.id).join(CONTENT_FILE);
+    let _ = util::atomic_write(
+        &path,
+        &format!(
+            "{}\n",
+            json!({"content": digest, "at": util::iso(util::now())})
+        ),
+        util::DEFAULT_MODE,
+    );
+}
+
+/// The content the last note was written on, as [`checkpoint`] recorded it. `None` when no note
+/// has recorded one — a record from before this existed, or a handoff nobody has checkpointed —
+/// and `Some("")` when there was no repository to read at the time.
+pub fn recorded_content(task: &Task) -> Option<String> {
+    let path = tasks::task_dir(&task.id).join(CONTENT_FILE);
+    let text = fs::read_to_string(&path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    Some(
+        value
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+    )
+}
+
+/// The first thing written under "Next steps", if anyone wrote one, with its bullet or number
+/// taken off. The template's own italic line is not one. A line that only holds a placeholder —
+/// `TBD`, `N/A` — is returned as it stands: judging that is the caller's, and no caller judges it
+/// yet (see [`put_down_problems`]). The session brief reads the section through this.
+pub fn next_step_text(text: &str) -> String {
+    let Some((_head, rest)) = text.split_once("## Next steps") else {
+        return String::new();
+    };
+    // The heading's own line is skipped, as the Python's `splitlines()[1:]` does.
+    for line in rest.lines().skip(1) {
+        let stripped = line.trim();
+        if stripped.starts_with("## ") {
+            break;
+        }
+        if stripped.is_empty() || (stripped.starts_with('_') && stripped.ends_with('_')) {
+            continue;
+        }
+        return util::one_line(
+            stripped.trim_start_matches([
+                '-', '*', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ' ',
+            ]),
+            200,
+        );
+    }
+    String::new()
+}
+
+/// What a handoff must also answer when the work is **put down** — completed, paused, blocked, or
+/// carried off the machine in a bundle — on top of what [`check`] asks of it at any time: the note
+/// describes the content the work stands on now. Committing what it described is not a change —
+/// [`content_digest`] names a tree by its content — and there being nothing to compare is not one
+/// either.
+///
+/// While the agent is still working this is not asked: a note per edit is noise, and noise is what
+/// the next reader skips.
+///
+/// The second half of A5's target — a task somebody picks up must state its next step — is **not**
+/// here. [`next_step_text`] reads the section, but refusing a pause or a block for want of a line
+/// under "## Next steps" would need a command that writes one (`harness checkpoint -m` appends to
+/// the log, not to that section), so today it would refuse a pause nothing can satisfy. See
+/// `docs/requirements/A5-task-handoff.md`.
+pub fn put_down_problems(root: &Path, task: &Task) -> Vec<String> {
+    let path = path_for(task);
+    if !path.is_file() {
+        return Vec::new(); // `check` already says the handoff is missing.
+    }
+    let Some(recorded) = recorded_content(task) else {
+        return Vec::new(); // No note recorded a digest: nothing to compare.
+    };
+    if recorded.is_empty() {
+        return Vec::new(); // There was no repository to read when the note was written.
+    }
+    let now = content_digest(root);
+    if now.is_empty() || now == recorded {
+        return Vec::new();
+    }
+    vec![format!(
+        "the handoff was last written on other content than the work stands on now: run \
+         `harness checkpoint -m \"<state, decisions, next>\"` so the next agent reads this code, \
+         not the earlier one ({})",
+        home_relative(&path),
+    )]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -775,11 +1016,27 @@ mod tests {
 
     impl World {
         fn new() -> Self {
+            Self::build(false)
+        }
+
+        /// The same world, with the workspace root a git repository holding one committed file:
+        /// what the A5 content digest reads.
+        fn in_repository() -> Self {
+            Self::build(true)
+        }
+
+        fn build(repository: bool) -> Self {
             let mut home = Home::new("handoff-");
             home.set_more("HARNESS_PROJECT", "");
             home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
             let root = home.dir.path().join("workspace");
-            std::fs::create_dir_all(&root).unwrap();
+            if repository {
+                crate::testutil::repository(&root);
+                std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+                commit_in(&root, "app");
+            } else {
+                std::fs::create_dir_all(&root).unwrap();
+            }
             std::fs::create_dir_all(paths::home()).unwrap();
             std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
             let task = tasks::create(
@@ -828,6 +1085,50 @@ mod tests {
         fn problems(&self) -> Vec<String> {
             check(&self.root, &self.task)
         }
+
+        /// Replace whatever stands under `heading`, whether that is the template's placeholder or
+        /// something written earlier: a test may set the same section twice.
+        fn set_section(&self, heading: &str, body: &str) {
+            let text = self.text();
+            let (head, rest) = text.split_once(heading).expect("the heading is there");
+            let tail: String = rest
+                .match_indices("\n## ")
+                .next()
+                .map(|(at, _)| rest[at..].to_string())
+                .unwrap_or_default();
+            fs::write(
+                self.path(),
+                format!("{head}{heading}\n{body}\n{tail}"),
+            )
+            .unwrap();
+        }
+
+        /// What the handoff still owes when the work is put down.
+        fn put_down(&self) -> Vec<String> {
+            put_down_problems(&self.root, &self.task)
+        }
+
+        fn commit(&self, message: &str) {
+            commit_in(&self.root, message);
+        }
+    }
+
+    fn commit_in(root: &Path, message: &str) {
+        crate::testutil::git(root, &["git", "add", "-A"]);
+        crate::testutil::git(
+            root,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                message,
+            ],
+        );
     }
 
     impl Drop for World {
@@ -1258,6 +1559,137 @@ mod tests {
     }
 
     #[test]
+    fn check_refuses_every_absolute_link_target() {
+        let targets = [
+            "/data/shared/x.txt",
+            "/etc/hosts",
+            "/srv/x",
+            "/workspace/x",
+            "//server/share/x",
+            "/var/lib/x",
+            "file:///etc/hosts",
+            "~/notes.md",
+            "C:/Users/ada/x.txt",
+        ];
+        let world = World::new();
+        let body: Vec<String> = targets
+            .iter()
+            .map(|target| format!("See [the file]({}).", target))
+            .collect();
+        world.write_section("## References", &body.join("\n"));
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target"))
+            .collect();
+        assert_eq!(problems.len(), targets.len(), "{:?}", problems);
+        for target in targets {
+            assert!(
+                problems
+                    .iter()
+                    .any(|p| p.contains(&format!("link target {} is an absolute path", target))),
+                "{}: {:?}",
+                target,
+                problems
+            );
+        }
+    }
+
+    #[test]
+    fn check_reports_the_extended_roots_in_prose() {
+        let roots = [
+            "/data/shared/x.txt",
+            "/etc/hosts",
+            "/srv/x",
+            "/usr/bin/python3",
+            "/workspace/app",
+            "//server/share/x.txt",
+        ];
+        let world = World::new();
+        let body: Vec<String> = roots
+            .iter()
+            .map(|root| format!("See {} here.", root))
+            .collect();
+        world.write_section("## References", &body.join("\n"));
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("absolute path"))
+            .collect();
+        assert_eq!(problems.len(), roots.len(), "{:?}", problems);
+        for root in roots {
+            assert!(
+                problems.iter().any(|p| p.contains(root)),
+                "{}: {:?}",
+                root,
+                problems
+            );
+        }
+    }
+
+    #[test]
+    fn check_refuses_a_link_that_resolves_outside_the_workspace() {
+        let world = World::new();
+        fs::write(world.root.parent().unwrap().join("outside.md"), "# Outside\n").unwrap();
+        world.write_section(
+            "## References",
+            "- [outside](../outside.md)\n- [ghost](../missing.md)",
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target"))
+            .collect();
+        assert_eq!(problems.len(), 2, "{:?}", world.problems());
+        for problem in &problems {
+            assert!(problem.contains("resolves outside the workspace"), "{}", problem);
+        }
+    }
+
+    #[test]
+    fn check_accepts_links_inside_the_workspace_and_routes_in_prose() {
+        let world = World::new();
+        std::fs::create_dir_all(world.root.join("docs")).unwrap();
+        fs::write(world.root.join("docs/inside.md"), "# Inside\n").unwrap();
+        fs::write(world.root.join("a.md"), "# A\n").unwrap();
+        world.write_section(
+            "## References",
+            "- [inside](docs/inside.md) and [dot](./a.md) and [parent](docs/../a.md)\n\
+             - GET /api/orders returns 200, and /v1/users too",
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target") || p.contains("absolute path"))
+            .collect();
+        assert!(problems.is_empty(), "{:?}", problems);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn check_refuses_a_link_through_a_symlink_that_leaves_the_workspace() {
+        let world = World::new();
+        std::fs::create_dir_all(world.root.join("docs")).unwrap();
+        let outside = world.root.parent().unwrap().join("outside.md");
+        fs::write(&outside, "# Outside\n").unwrap();
+        std::os::unix::fs::symlink(&outside, world.root.join("docs/escape.md")).unwrap();
+        std::os::unix::fs::symlink("../../elsewhere.md", world.root.join("docs/dangling.md")).unwrap();
+        world.write_section(
+            "## References",
+            "- [escape](docs/escape.md)\n- [dangling](docs/dangling.md)",
+        );
+        let problems: Vec<String> = world
+            .problems()
+            .into_iter()
+            .filter(|p| p.contains("link target"))
+            .collect();
+        assert_eq!(problems.len(), 2, "{:?}", world.problems());
+        for problem in &problems {
+            assert!(problem.contains("resolves outside the workspace"), "{}", problem);
+        }
+    }
+
+    #[test]
     fn a_fresh_handoff_reports_nothing_recorded_since_creation() {
         let world = World::new();
         let problems = world.problems();
@@ -1343,5 +1775,128 @@ mod tests {
         let text = world.text();
         assert!(text.contains("line-from-a"), "{text}");
         assert!(text.contains("line-from-b"), "{text}");
+    }
+
+    // --- is the note written on the work that is there now? (A5, #267) -------------------
+
+    /// A note written on the code as it stood, with a next step under the heading: nothing about
+    /// this handoff is open but whether the content has moved since.
+    fn noted(world: &World) {
+        world.set_section("## Next steps", "- ship the retry helper");
+        checkpoint(&world.task, "retry with jitter added").unwrap();
+    }
+
+    #[test]
+    fn a_checkpoint_records_the_content_the_note_was_written_on() {
+        let world = World::in_repository();
+        assert_eq!(recorded_content(&world.task), None, "nothing noted yet");
+        noted(&world);
+        let recorded = recorded_content(&world.task).expect("the checkpoint recorded the content");
+        assert_eq!(
+            recorded,
+            content_digest(&world.root),
+            "the digest is of the content the note was written on"
+        );
+        assert!(!recorded.is_empty(), "a repository has content to digest");
+        // Only the digest: no file names, no paths.
+        let kept = fs::read_to_string(tasks::task_dir(&world.task.id).join(CONTENT_FILE)).unwrap();
+        assert!(!kept.contains("app.txt"), "{kept}");
+        assert!(!kept.contains(&world.root.to_string_lossy().into_owned()), "{kept}");
+    }
+
+    #[test]
+    fn a_note_written_before_the_code_changed_does_not_survive_a_put_down() {
+        let world = World::in_repository();
+        noted(&world);
+        assert!(
+            world.put_down().is_empty(),
+            "the note was written on this content"
+        );
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let problems = world.put_down();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains("other content than the work stands on now"),
+            "{problems:?}"
+        );
+        // Committing the change does not make the older note describe it again.
+        world.commit("the retry helper");
+        let after = world.put_down();
+        assert_eq!(after.len(), 1, "{after:?}");
+        assert!(
+            after[0].contains("other content than the work stands on now"),
+            "{after:?}"
+        );
+        // The note is stale whether the work is being finished or parked: it is the same note.
+        assert_eq!(world.put_down().len(), 1);
+    }
+
+    #[test]
+    fn committing_exactly_what_the_note_describes_is_not_a_change() {
+        let world = World::in_repository();
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        noted(&world);
+        assert!(world.put_down().is_empty(), "written on this content");
+        world.commit("the retry helper");
+        assert!(
+            world.put_down().is_empty(),
+            "a commit of the content the note was written on is not a change: {:?}",
+            world.put_down()
+        );
+    }
+
+    #[test]
+    fn an_ordinary_check_says_nothing_about_a_note_the_work_moved_past() {
+        let world = World::in_repository();
+        noted(&world);
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        assert!(
+            !world.put_down().is_empty(),
+            "the put-down sees it"
+        );
+        assert!(
+            world.problems().is_empty(),
+            "an ordinary check does not: {:?}",
+            world.problems()
+        );
+    }
+
+    #[test]
+    fn the_next_step_reader_skips_the_templates_own_line() {
+        // `brief::next_step` reads the section through this, so the brief and anything that comes
+        // to ask about a next step agree on what is written there.
+        let world = World::in_repository();
+        assert_eq!(next_step_text(&world.text()), "", "the template's italic line is not a step");
+        world.set_section("## Next steps", "- ship the retry helper");
+        assert_eq!(next_step_text(&world.text()), "ship the retry helper");
+        assert_eq!(next_step_text("no such heading"), "");
+    }
+
+    #[test]
+    fn a_handoff_with_no_recorded_content_is_not_called_stale() {
+        // A record from before the digest existed, or a handoff nobody checkpointed: there is
+        // nothing to compare, and nothing to compare is not a change.
+        let world = World::in_repository();
+        world.set_section("## Next steps", "- ship the retry helper");
+        assert_eq!(recorded_content(&world.task), None);
+        assert!(world.put_down().is_empty());
+        noted(&world);
+        fs::remove_file(tasks::task_dir(&world.task.id).join(CONTENT_FILE)).unwrap();
+        fs::write(world.root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        assert!(
+            world.put_down().is_empty(),
+            "{:?}",
+            world.put_down()
+        );
+    }
+
+    #[test]
+    fn a_workspace_that_is_no_repository_has_no_content_to_compare() {
+        let world = World::new(); // a plain directory, as the other tests use
+        world.set_section("## Next steps", "- ship the retry helper");
+        checkpoint(&world.task, "a note").unwrap();
+        assert_eq!(content_digest(&world.root), "");
+        assert_eq!(recorded_content(&world.task).as_deref(), Some(""));
+        assert!(world.put_down().is_empty());
     }
 }

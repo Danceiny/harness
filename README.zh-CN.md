@@ -181,7 +181,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 - **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的，以及会改动他人正在使用的东西的，归入八类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`access`、`shared-change`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权；付款、数据丢失、暴露、发布和权限变更每次都问。→ [docs/authorization.zh-CN.md](docs/authorization.zh-CN.md)
 - **时钟与可迁移交接。** 按截止时间自动切入时间模式（`blitz`、`sprint`、`standard`、`deep`），约束并行度、验证深度和等待授权的耐心。`harness checkpoint` 把状态、决定和下一步写进 `HANDOFF.md`，换会话、换模型、换工具、换机器都不用从头交代。
 - **模型分层与前台。** 配置里把角色映射到模型层级；`harness delegate` 把有边界的工单交给快模型，返回结果记为待核实的证据，而不是既成证明。没有 stop hook 的工具用 `harness drive` 从外部兜住循环。人类消息全量入档归类，Agent 不能自行暂停或取消任务。
-- **多仓库、子任务与 P5–P9 责任分层。** 单个任务可跨多仓库，可派生[子任务](docs/task-lineage.md)并把结论回写父任务，支持标注 P5–P9 责任层（`--layer`，见 [docs/org-layers.zh-CN.md](docs/org-layers.zh-CN.md)）和跨负责人目录门禁（owner map）。同一台机器上的多位工程师共享只读团队看板（`harness board --team`），支持跨席位提问（`harness ask send --channel engineer`）、按 ID 查阅同事证据、以及移交任务（`harness task transfer`）。任务记录只保存在 engineer home（不提交进仓库）；`harness task export` / `harness task import` 以带 SHA-256 校验的可移植 bundle 在机器或工程师之间迁移任务、handoff 及其引用的证据。
+- **多仓库、子任务与 P5–P10 责任分层。** 单个任务可跨多仓库，可派生[子任务](docs/task-lineage.md)并把结论回写父任务，支持标注 P5–P10 责任层（`--layer`，见 [docs/org-layers.zh-CN.md](docs/org-layers.zh-CN.md)）和跨负责人目录门禁（owner map）。同一台机器上的多位工程师共享只读团队看板（`harness board --team`），支持跨席位提问（`harness ask send --channel engineer`）、按 ID 查阅同事证据、以及移交任务（`harness task transfer`）。任务记录只保存在 engineer home（不提交进仓库）；`harness task export` / `harness task import` 以带 SHA-256 校验的可移植 bundle 在机器或工程师之间迁移任务、handoff 及其引用的证据。
 - **经济学评分与 RSI 接缝。** `harness economics score` 按单个任务或责任层（`--layer`）计算四项指标；重复犯的错可通过 `harness lesson promote` 升级为强制检查；`harness evolve` 与 `harness rsi` 用证据、ΔScore 和独立工作树回滚验证把关候选改进（见 [docs/rsi-adapter.zh-CN.md](docs/rsi-adapter.zh-CN.md)）。
 - **按需加载的方法论。** 一页纸工程手册，通过 `harness playbook` 按需读取，不塞爆常驻上下文。→ [docs/methodology.zh-CN.md](docs/methodology.zh-CN.md)
 **正在推进和验证（路线图，今天还不是已上线命令）：**
@@ -264,7 +264,7 @@ Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate`
 - **人的权限 Agent 够不着。** 批准、长期授权、策略编辑、放宽仓库契约，从设计上拒绝在 Agent 进程树内执行。
 - **验证要适度。** 迭代时跑窄检查，完整门禁跑一次，代码未变直接复用结果。
 - **常驻文本有硬预算，始终保持创业期的精简。** 每个会话默认加载的内容受字数预算和测试守卫；方法论放在按需加载的手册里，并用 `harness retro --hygiene` 定期排查形式主义门禁与维护税膨胀，防止 harness 自身异化为大公司病。
-- **边界摆在明面上，用独立反例拉高 Bar。** 集成级别、豁免、跳过项都明确打印，不藏着；结论段拦截含糊打太极，高阶任务（`P7`–`P9` / `2-2`–`3-2`）可强制要求独立反例审查（`harness interrogate`）。
+- **边界摆在明面上，用独立反例拉高 Bar。** 集成级别、豁免、跳过项都明确打印，不藏着；结论段拦截含糊打太极，高阶任务（`P7`–`P10` / `2-2`–`4-1`）可强制要求独立反例审查（`harness interrogate`）。
 
 实现与取舍理由：[docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) ·
 [docs/principles.zh-CN.md](docs/principles.zh-CN.md) · [docs/design-brief.zh-CN.md](docs/design-brief.zh-CN.md) ·

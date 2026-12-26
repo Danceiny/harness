@@ -12,7 +12,7 @@
 | **元做什么** | **管理**生命周期 + **创造**新的组织语料 | 在 hook、完成标准、授权下执行任务 |
 | **字节放在哪** | 只放在 harness 仓库 `data/` | 组织 pack git（+ 产品仓库里的 site） |
 
-元 harness **不**把组织正文吸收进源码树。它把组织 harness 作为一等对象**操作**——**按层**（kind、domain scope、pack 树、P5–P9 责任归属），而不是平铺的语料。见[组织分层](org-layers.zh-CN.md)。
+元 harness **不**把组织正文吸收进源码树。它把组织 harness 作为一等对象**操作**——**按层**（kind、domain scope、pack 树、P5–P10 责任归属），而不是平铺的语料。见[组织分层](org-layers.zh-CN.md)。
 
 分区见[数据组织](data-organization.zh-CN.md)；研发桥见[企业研发栈](enterprise-stack.zh-CN.md)。
 

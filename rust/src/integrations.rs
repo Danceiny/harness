@@ -37,7 +37,7 @@ pub const BLOCK_BEGIN: &str = "<!-- harness:begin -->";
 pub const BLOCK_END: &str = "<!-- harness:end -->";
 pub const EXCLUDE_BEGIN: &str = "# harness:begin";
 pub const EXCLUDE_END: &str = "# harness:end";
-const SKILL: &str = "harness";
+pub(crate) const SKILL: &str = "harness";
 
 /// The levels a tool's wiring can be at, in the order `--list` shows them.
 pub const LEVELS: [(&str, &str); 7] = [
@@ -1825,7 +1825,13 @@ pub const CLAUDE_EVENTS: [EventSpec; 7] = [
     },
 ];
 
-pub const CODEX_EVENTS: [EventSpec; 6] = [
+/// The Codex events harness answers.
+///
+/// Six are the kernel's own (session brief, prompt, before and after a tool, stop, session end).
+/// The seventh, `PostModelRequest`, is where Codex reports what a model request spent
+/// (`economics::meter`): it is the only place harness can read a Codex session's usage, and the hook
+/// returns at once when the session names no round.
+pub const CODEX_EVENTS: [EventSpec; 7] = [
     EventSpec {
         native: "SessionStart",
         event: "session-start",
@@ -1859,6 +1865,12 @@ pub const CODEX_EVENTS: [EventSpec; 6] = [
     EventSpec {
         native: "SessionEnd",
         event: "session-end",
+        matcher: None,
+        timeout_s: 10,
+    },
+    EventSpec {
+        native: "PostModelRequest",
+        event: "post-model",
         matcher: None,
         timeout_s: 10,
     },
@@ -3206,6 +3218,26 @@ pub fn wiring(_item: &ToolDef, states: &[ActionState]) -> BTreeMap<String, Strin
     out
 }
 
+/// The directories the agent tools load this user's skills from; `wired`, those of the tools harness is wired to.
+pub fn skill_directories(wired: bool) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for item in TOOLS.iter().filter(|item| item.scopes.contains(&"user")) {
+        let actions = actions(item.name, "user", None);
+        let there = |action: &Action| action.state().is_ok_and(|state| matches!(state.as_str(), "ok" | "outdated"));
+        if wired && !actions.iter().any(there) && !(item.name == "claude" && claude_plugin_installed()) {
+            continue;
+        }
+        for action in &actions {
+            if let Action::Skill(skill) = action {
+                if !found.contains(&skill.directory) {
+                    found.push(skill.directory.clone());
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Bring what an earlier version wrote for this user up to this one's, and return what could not be.
 /// Only what is there and out of date: a tool that is not wired is not wired by an update.
 pub fn refresh(say: &mut dyn FnMut(&str)) -> Vec<String> {
@@ -4041,7 +4073,13 @@ mod tests {
         let code = world.integrate(&["claude", "codex"]);
         assert_eq!(code, 0, "{:?}", world.out);
         assert_eq!(our_commands(&world.settings).len(), 7);
-        assert_eq!(our_commands(&world.codex_hooks).len(), 6);
+        // Six kernel hooks and `PostModelRequest`, where Codex reports what a model request spent.
+        assert_eq!(our_commands(&world.codex_hooks).len(), 7);
+        let codex = util::read_json(&world.codex_hooks).unwrap().unwrap();
+        assert!(
+            codex["hooks"]["PostModelRequest"].is_array(),
+            "the metering hook is wired: {codex}"
+        );
         assert!(world
             .out
             .iter()

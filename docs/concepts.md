@@ -36,6 +36,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
 | `playbooks/*.md` | The engineer's own playbooks, one page each |
+| `exchange.json`, `exchange/` | The repository shared with other machines, what is passed on through it and taken in; and its checkout |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
 | `leases.json` | What tasks started and have not yet given back |
 | `journal/` | An append-only log of what happened |
@@ -190,6 +191,12 @@ that declares no level is verified as before.
 - **The levels are a baseline; one task can leave it while it runs.** When you say "just the quick checks" or "test this
   one thoroughly", the agent records it: `harness task depth light|full|deep --from M-n`, and `auto` goes back. An agent may
   ask for more on its own. Less takes your message, and even then a high-risk file keeps its checks.
+- **Ask for a test level where unit tests prove too little.** Give a `[[dod.item]]` a `level` (`unit`, `integration`, `api`,
+  `e2e`) and `[risk.high]` the lowest one, `level = "integration"`. A new query in a high-risk path that only unit tests
+  cover then stays open, and the `risk` item names the missing level. A pass counts on the tree it was made on. The label
+  is a claim: harness does not see whether the test uses a real database. Changing the label of an accepted check asks you.
+  `harness init` drafts the levels it finds in the names of your scripts, as comments; `harness bootstrap --environments`
+  prints the same drafts for a repository that is set up already.
 - Only the human waives the high-risk checks: `harness dod waive risk --why "<why>"` in their own terminal, or by an
   agent that names their message (`M-…`) in `--why`. The waiver is on the record, and ends when the change
   touches another high-risk file.
@@ -266,7 +273,8 @@ this rule.
 (→ [authorization](authorization.md#priority-conflicts-when-a-gate-blocks-a-higher-class))
 
 **Layer** (`--layer`, `harness task edit --layer`) is the lowest ownership layer that can own the fix:
-`task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9). Its P-code is accepted and
+`task` (P5), `module` (P6), `system` (P7), `cross_org` (P8), `platform` (P9),
+`company` (P10). Its P-code is accepted and
 stored as the name; empty means not stated. An agent can raise a stated layer; lowering it takes the human's
 message (`--from M-n`). It is shown in `harness task show`, the session brief and the
 handoff; `harness task escalate --layer <above> --why "<the root cause>"` records a root cause above the
@@ -313,12 +321,21 @@ harness task export <id> --out payment-retry.task.json
 harness task import payment-retry.task.json            # here; --to <engineer> for another engineer on this machine
 ```
 
-The bundle carries the task record, handoff, asks and the evidence records the task references
-(each file bound by SHA-256); it does not carry leases, auth grants, the focus pointer, other
-tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy. Import
-validates everything before writing, re-points `root` at the local checkout (`--root PATH` when
-the bundle's root is not on this machine), and refuses to overwrite an existing task id or
-evidence with different content.
+The bundle carries the task record, handoff, asks and the evidence records the task
+references — and the ones only its handoff names, so an id the next agent reads in the prose
+is one they can open. An id named in the handoff that this engineer's store cannot produce is
+listed as not carried, with the reason, at the export and again at the import: it is never
+dropped in silence. Each file is bound by SHA-256. The bundle does not carry leases, auth grants,
+the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity
+and policy. Raw logs are
+not carried unless `--with-logs` is given: each record still carries its command, exit code,
+commit and the log's SHA-256 and size, and an import marks a record without its log omitted, not
+verified. Before writing, the export lists the files it will carry with their sizes and refuses
+on common sensitive content, naming where it is and never the value; a person may allow each
+finding by id (→ [what the check finds and does not](cli.md#recipes)). Import validates everything
+before writing, re-points `root` at the local checkout (`--root PATH` when the bundle's root is
+not on this machine), and refuses to overwrite an existing task id or evidence with different
+content.
 
 **Dynamic granularity:** one parent task can spawn unlimited **forks** (`harness task fork`) for
 side threads while it is open; each fork closes with its own DoD and **writebacks** into the parent's
@@ -448,7 +465,9 @@ The Definition of Done and the closing record refer to evidence by id, so "it pa
 chained outside the record. If the log, the metadata or an artifact differs later, `harness evidence show` names
 the file and exits 2, `harness dod check` and `harness done` run the check again, and an attestation or a final
 message that cites the run is refused. A record made before harness kept digests is shown as not verified; it
-is not taken for a changed one. An artifact that could not be kept is listed with the reason. To show later that
+is not taken for a changed one. A record that arrived in a bundle exported without logs is shown as omitted
+(`omitted`): its command, exit code, commit and log digest are here, its raw output is not, and it is not
+treated as verified. An artifact that could not be kept is listed with the reason. To show later that
 nothing was rewritten, quote the `seal:` line of `harness evidence show` somewhere this machine cannot edit
 (→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
 
@@ -480,13 +499,25 @@ harness handoff            # print it
 harness handoff --check    # is it portable?
 ```
 
-Two rules make it work across sessions, models, agent tools and machines:
+Three rules make it work across sessions, models, agent tools and machines:
 
 1. **It lives with the task record in the engineer home and travels as a bundle.** `harness task
 export` / `harness task import` move the task, its handoff and the evidence it cites to another
 machine or engineer; nothing is committed to a repository (`harness sync` says so).
 2. **References are workspace-relative.** `harness handoff --check` — and the `handoff` item of the
-   Definition of Done — reject absolute paths, home directories and links that do not resolve.
+   Definition of Done — reject absolute paths, home directories, any link target that starts with `/` and any
+   link that resolves outside the workspace, through `../` or a symlink. A route in plain text, such as
+   `/api/orders`, is not a file and passes; the roots listed for plain-text paths are `/Users`, `/home`,
+   `/root`, `/private`, `/var/folders`, `/tmp`, `/opt`, `/mnt`, `/Volumes`, `/data`, `/srv`, `/etc`, `/usr`,
+   `/workspace` and network shares.
+3. **It describes the code in front of the next reader.** A checkpoint records a digest of the
+   content the note was written on — the digest only, no file names. When the work is **put
+   down**, `harness done`, `harness task pause` and `harness task block` refuse while the content
+   has moved on since that note. Git names a tree by its content, so committing exactly what the
+   note described is not a change, and a note no digest was recorded for is not called stale.
+   While the agent is still working this is a remark at a stop and never a refusal, and an export
+   says it and still writes the bundle — a task is often exported because the agent that knew it is
+   gone.
 
 A session that was compacted or resumed is told to trust the handoff over what it remembers.
 
@@ -636,6 +667,39 @@ When the front session runs inside Orca, Orca makes the worktree and shows the l
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.
 
+## What happened, and why
+
+Start with the order of things, on one clock:
+
+```sh
+harness timeline --since 2027-01-10T09:00:00Z --until 2027-01-10T11:00:00Z \
+  --import deploy=deploys.csv --zone deploy=+08:00 --import logs=app.log --match 'logs=ERROR|timeout'
+```
+
+It merges commits, recorded runs and events with files you exported: one line per event, text, CSV or JSON, each with an
+ISO 8601 time. Each row says where it comes from. Three things are said rather than guessed:
+
+- **`no data`**: nobody recorded this stretch. It never means that nothing happened.
+- **A time without a zone**: the file is refused until `--zone <track>=<offset>` states it.
+- **`~`**: the clocks cannot tell which came first. Give the known difference with `--skew logs=5s`.
+
+Then write down what may have caused it. That one thing came before another proves nothing:
+
+```sh
+harness hypothesis add "retry=3 floods the bank" --predicts "errors only with retry=3"
+harness hypothesis refute H1 --by "app.log:3, the first error is older than the deploy"
+harness hypothesis confirm H2 --with E-… --without E-…
+```
+
+Confirming takes two runs of this task, one with the cause and one without it, whose outcomes differ. They must also differ
+in something on record: the command, the commit, or `harness prove --on <what>=<value>`. A check that passes once and
+fails once with nothing changed is unstable, which is the symptom and not the cause.
+
+A root cause then cites a confirmed hypothesis (`H2`), or says `Unknown:`. `harness report lint` checks a report and the
+item `cause` checks `## Root cause` in the handoff. harness checks that the cited hypothesis was confirmed. Whether the
+two runs test the right thing is for whoever reviews it.
+→ [an incident of this repository, replayed](../examples/incident/README.md)
+
 ## Memory and lessons
 
 **Memory** belongs to the engineer. Each Markdown file holds a fact, such as a personal preference or a
@@ -711,9 +775,55 @@ shared` counts how often it was opened, because a page nobody reads changes noth
 the copy up to date, and nothing of the receiver's is replaced. A page is at most 12,000 characters, and cannot take
 the name of one that ships.
 
-All three reach engineers on the same machine who do not work for another organization. Other machines are not
-covered: team knowledge goes into the [organization's repository](data-organization.md), and a check goes with
-the project. harness does not look for private details in the text, so read it before you say yes.
+None of them goes to an engineer who works for another organization. Knowledge that belongs to the team goes into the
+[organization's repository](data-organization.md), and a check goes with the project. harness does not look for private
+details in the text, so read it before you say yes.
+
+#### On another machine
+
+Engineers on different machines share a git repository, a private one for this alone. Each joins it once:
+
+```sh
+harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
+harness memory share staging-reset --to @bob --from M-13    # @ is an engineer on another machine; @all is everybody there
+harness exchange sync                                       # hand over and take in; bob's machine does the same
+harness exchange list                                       # who is there, and when each last synced
+harness exchange leave
+```
+
+- **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
+  `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
+- **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
+- **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
+  after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
+- **Whoever can push to the repository can put text in front of your agents.** Joining it is the human's to say. What
+  comes in is kept as somebody else's and never replaces what is yours. harness does not check who pushed a directory.
+- **What you remove or rewrite stays that way**: a sync does not put it back.
+
+**A skill** of your agent tools (`~/.claude/skills/<name>` and the like) goes this way too, and only this way: engineers of
+one user on one machine share their tools' skills already.
+
+```sh
+harness skill share pdf --to @bob --task T-20261224-forms --from M-12   # then `harness exchange sync`
+harness skill list                               # on bob's machine: what waits for a yes
+harness skill show ada/pdf@1a2b3c4d5e6f7081      # every file of it
+harness skill accept ada/pdf@1a2b3c4d5e6f7081 --from M-7
+harness skill shared                             # who installed it; `harness skill withdraw pdf` takes it back
+```
+
+- **A sync installs none.** A skill acts: a tool loads it by itself, it can bring programs, and it can ask to use tools
+  without a question. So the human over there says yes, to exactly the content they saw. A change waits for a new yes.
+- **Before each yes harness says what it holds**: the files, which of them are programs, what else its `SKILL.md` sets, such
+  as `allowed-tools`. It does not judge whether that is safe. Read it.
+- **It is installed for the tools harness is wired to**, under another name where that one is taken. One that is rewritten
+  there is theirs: no update or withdrawal touches it. A withdrawal removes only the files harness wrote.
+- **Text only**, at most 50 files and 200,000 bytes, without links. Hidden files (`.env`) and `__pycache__` are left out.
+  Files with secrets under other names are not found out. `harness skill shared` does not know whether a skill is used.
+- A project's skills go with its repository, and a plugin's with the plugin.
+
+A lesson or memory of one project shows up where the project has the same id. This was tested with two homes on one
+Linux machine and a repository on its disk, not yet between real machines or through a hosting service.
 
 ## Leases and reclamation
 
@@ -790,7 +900,13 @@ conclusion, shaped for who will read it:
 
 `harness report lint <file>` checks a draft: the conclusion comes first and is short, the whole fits its
 budget, and the few things the reader must not miss are marked — a few, not everything. With the stop hook
-installed, a long final message that buries its conclusion is sent back once.
+installed, a long final message that buries its conclusion is sent back.
+
+Name the usual reader once, with `audience` under `[report]` in `engineer.toml`, and both checks use that reader's
+length and look for what they need: a lead's report says what is to be decided, or that nothing is. A refusal names the
+reader. One task for somebody else: `harness task edit --for quality`. One message: `For: quality` as its first line.
+Several readers get several files from `harness report --for lead,quality`; checked together, their numbers and open
+items have to agree.
 
 ## The journal
 

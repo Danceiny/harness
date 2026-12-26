@@ -260,12 +260,35 @@ const OPTIONS: &str = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"; // options, each with a 
 #[derive(Clone)]
 struct Pattern {
     text: String,
+    /// Compared as it is written, with nothing to compile: a catalogue may bring hundreds.
+    literal: Option<Literal>,
     compiled: OnceLock<std::result::Result<FancyRegex, String>>,
     /// [`openings`], read once: a long line asks for them thousands of times.
     openings: OnceLock<Option<Vec<String>>>,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Literal {
+    /// This and nothing else.
+    Exact,
+    /// This, with or without more arguments.
+    Command,
+}
+
 impl Pattern {
+    fn literal(text: String, kind: Literal) -> Self {
+        let openings = OnceLock::new();
+        let program = text.split_whitespace().next().unwrap_or_default().to_string();
+        let _ = openings.set((!program.is_empty()).then(|| vec![program]));
+        Self { text, literal: Some(kind), compiled: OnceLock::new(), openings }
+    }
+
+    fn is(&self, kind: Literal, text: &str) -> bool {
+        text.strip_prefix(self.text.as_str()).is_some_and(|rest| {
+            rest.is_empty() || (kind == Literal::Command && rest.starts_with(char::is_whitespace))
+        })
+    }
+
     fn get(&self) -> Option<&FancyRegex> {
         self.compiled
             .get_or_init(|| compile(&self.text))
@@ -276,6 +299,9 @@ impl Pattern {
     /// [`trips`], and one that cannot be compiled trips too. A text that begins like nothing the
     /// pattern matches is answered without compiling it.
     fn trips(&self, text: &str) -> bool {
+        if let Some(kind) = self.literal {
+            return self.is(kind, text);
+        }
         if self.compiled.get().is_none() {
             if let Some(openings) = self.openings.get_or_init(|| openings(&self.text)) {
                 if !openings.iter().any(|opening| text.starts_with(opening)) {
@@ -288,6 +314,9 @@ impl Pattern {
 
     /// [`exempts`], and one that cannot be compiled exempts nothing.
     fn exempts(&self, text: &str) -> bool {
+        if let Some(kind) = self.literal {
+            return self.is(kind, text);
+        }
         self.get().is_some_and(|regex| exempts(regex, text))
     }
 }
@@ -379,6 +408,7 @@ fn pattern(
     };
     let pattern = Pattern {
         text: text.to_string(),
+        literal: None,
         compiled: OnceLock::new(),
         openings: OnceLock::new(),
     };
@@ -526,6 +556,8 @@ impl<'a> Match<'a> {
 
 /// The source of the rules that ship with harness.
 const BUILT_IN: &str = "built-in";
+/// The source of the rules a declared operation makes.
+const OPERATION: &str = "operation";
 
 /// Reject an impossible built-in match before running the backtracking VM. A
 /// concatenation needs all its literal parts, an alternative needs any branch.
@@ -596,6 +628,12 @@ impl Rule {
             optional_text(name).unwrap_or_else(|| default.to_string())
         };
         let lazy = source == BUILT_IN;
+        // The tripwires of an operation (`catalogue`) hold commands and names, not expressions.
+        let literal = field("literal").is_some_and(truthy);
+        let read = |name: &str, kind: Literal| match optional_text(name) {
+            Some(text) if literal => Ok(Some(Pattern::literal(text, kind))),
+            text => pattern(text.as_deref(), lazy),
+        };
         let mut targets = Vec::new();
         for item in listed(field("target")) {
             targets.push(pattern(Some(&item), lazy)?);
@@ -626,11 +664,11 @@ impl Rule {
             scenario: string("scenario", "").trim().to_string(),
             decision: string("decision", ASK).trim().to_lowercase(),
             filter: OnceLock::new(),
-            command: pattern(optional_text("command").as_deref(), lazy)?,
-            unless: pattern(optional_text("unless").as_deref(), lazy)?,
+            command: read("command", Literal::Command)?,
+            unless: read("unless", Literal::Exact)?,
             targets: targets.into_iter().flatten().collect(),
             detect: string("detect", "").trim().to_string(),
-            tool: pattern(optional_text("tool").as_deref(), lazy)?,
+            tool: read("tool", Literal::Exact)?,
             target_input: listed(field("target_input")),
             path: listed(field("path")),
             scope,
@@ -1261,6 +1299,9 @@ fn build_policy(project: Option<&Project>) -> Policy {
             );
         }
     }
+    let mut wrong = Vec::new();
+    let operations = crate::catalogue::rules(project.filter(|project| project.initialized()), &mut wrong);
+    policy.problems.extend(wrong);
     let builtin_rules_raw = builtin.get("rule").and_then(Value::as_array).cloned();
     add_rules(
         &mut policy,
@@ -1283,6 +1324,7 @@ fn build_policy(project: Option<&Project>) -> Policy {
         red
     });
     add_rules(&mut policy, Some(&crate::secrets::rules(&credentials)), "policy.toml", &mut user_rules, false);
+    add_rules(&mut policy, Some(&operations), OPERATION, &mut project_rules, true);
     // Asked about in this order: the human's own rules, the built-ins, then the project's.
     let mut rules = user_rules;
     rules.extend(builtin_rules);
@@ -1396,6 +1438,8 @@ pub fn classify<'a>(
         .rules
         .iter()
         .filter(|rule| rule.decision != ALLOW)
+        // Run by its name, an operation has asked for what it declares already.
+        .filter(|rule| rule.source != OPERATION || !crate::catalogue::is_call(tool))
         .collect();
     let mut found: Vec<Match> = Vec::new();
 
@@ -1491,14 +1535,19 @@ pub const SHARED_CHANGE: &str = "shared-change";
 pub const NEEDS_PLAN: &str = "needs-plan";
 pub const ORDINARY: &str = "scenario";
 
+// `org-tools.json` is the organization's operations file as last read: a copy the gate trusts when
+// the original cannot be read.
 // `phones.json` is the desktop app's: a phone listed there may pass on the human's answers.
-const AUTHORITY_FILES: [&str; 6] = [
+// `exchange.json` says which repository this engineer passes knowledge on through, and what the human let out.
+const AUTHORITY_FILES: [&str; 8] = [
     "auth.json",
     "policy.toml",
     "engineer.toml",
     "secret-leases.json",
     "audit-switch.json",
+    "org-tools.json",
     "phones.json",
+    "exchange.json",
 ];
 const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
@@ -1631,7 +1680,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|phones\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|org-tools\.json|phones\.json|exchange\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -1730,9 +1779,16 @@ fn authority() -> Authority {
         .map(|name| shell::realpath(&machine::engineer_home(&name).to_string_lossy()))
         .filter(|path| *path != home)
         .collect();
-    let spellings = [written, machine_written, home.clone(), machine_home]
+    let mut spellings = [written, machine_written, home.clone(), machine_home]
         .map(|path| path.to_string())
         .to_vec();
+    // The organization's operations say what must be asked about: the checkout in use is not an agent's to edit.
+    if let Some(path) = crate::catalogue::organization_file() {
+        let written = abspath(&path.to_string_lossy());
+        let real = shell::realpath(&written);
+        spellings.extend([written, real.clone()]);
+        files.insert(real);
+    }
     Authority {
         files,
         directories,
@@ -1806,6 +1862,13 @@ fn held_reason(hit: &str, held: &Authority) -> String {
     if hit == &held.home || hit.starts_with(&format!("{}/", held.home)) {
         return format!(
             "{} holds this engineer's authority and its record; only the human changes it.",
+            hit
+        );
+    }
+    if held.files.contains(hit) && basename(hit) != machine::ROSTER {
+        return format!(
+            "{} holds the organization's operations and what they need approval for; it changes in its own repository, \
+             and only the human changes the copy in use.",
             hit
         );
     }
@@ -4019,6 +4082,9 @@ pub(crate) fn decide_checked(
                     let request = &mut state["requests"][request_id.as_str()];
                     request["decided"] = Value::String(util::iso(util::now()));
                     request["via"] = Value::String(via.clone());
+                    request["by"] = Value::String(vouched_for(&via));
+                    // Who answered, not only through what (#234): read from the channel alone, and
+                    // written as unverified where the channel names nobody.
                     request["once"] = Value::Bool(once);
                     if !note.is_empty() {
                         request["note"] = Value::String(util::one_line(&note, 300));
@@ -5035,6 +5101,25 @@ pub fn human_channel() -> String {
         return String::new();
     }
     channel
+}
+
+/// What a record says for a person no registered channel names (#234).
+pub const UNVERIFIED: &str = "unverified";
+
+/// The identity a channel vouches for, as [`human_channel`] spells the channel.
+///
+/// A terminal on this machine speaks for the engineer whose home it is — their own `engineer.toml`
+/// names them. A chat bridge and an agent tool's own prompt carry no name of their own, so they are
+/// recorded as [`UNVERIFIED`]: harness writes down what it can confirm and does not guess the rest.
+pub fn vouched_for(channel: &str) -> String {
+    if channel == "tty" {
+        let engineer = config::load_engineer().map(|config| config.engineer).unwrap_or_default();
+        let who = if engineer.name.is_empty() { engineer.id } else { engineer.name };
+        if !who.is_empty() {
+            return who;
+        }
+    }
+    UNVERIFIED.to_string()
 }
 
 // Lines a human types in the chat to answer a request, e.g. ``approve R-20261217-ab12cd once``.
@@ -8069,6 +8154,26 @@ mod tests {
         outcome.grant.clone()
     }
 
+    /// An answered request says who answered it, not only through what channel (#234). The name
+    /// comes from the channel alone: this machine's terminal is this engineer, and a chat bridge or
+    /// an agent tool's own prompt carries no name, so the record says so rather than guess.
+    #[test]
+    fn an_answered_request_records_who_answered_it_or_says_it_is_unverified() {
+        for (via, expected) in [("tty", "Ada Lovelace"), ("chat", UNVERIFIED), ("native", UNVERIFIED)] {
+            let home = Home::new("auth-by-");
+            let (_dir, work) = work_dir("auth-by-");
+            write_engineer_toml(&home, "[engineer]\nid = \"ada\"\nname = \"Ada Lovelace\"\n");
+            let ident = gate_cmd(&work, "mail -s hi boss@example.com", "t1").request["id"]
+                .as_str()
+                .expect("a request was filed")
+                .to_string();
+            decide(&ident, true, via, true, "", false, "").expect("the human answers");
+            let request = get_request(&ident).expect("the request reads");
+            assert_eq!(request.get("by").and_then(Value::as_str), Some(expected), "answered over {via}");
+            assert_eq!(request.get("via").and_then(Value::as_str), Some(via), "how, as before");
+        }
+    }
+
     #[test]
     fn the_human_can_grant_exactly_what_a_request_asked_for() {
         let _home = ship_home("auth-like-");
@@ -9078,7 +9183,10 @@ mod tests {
             .and_then(Value::as_array)
             .expect("agents");
         assert!(
-            agents.iter().all(Value::is_object),
+            !agents.iter().any(|entry| !entry
+                .get("pid")
+                .and_then(Value::as_u64)
+                .is_some_and(|noted| lineage::alive(noted as u32))),
             "the junk entry went out with the prune"
         );
         assert!(

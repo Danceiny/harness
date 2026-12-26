@@ -9,8 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's branch is one group, so a new push to it cancels the run of the push before:
+  # nobody needs the older answer. Every commit on main gets a group of its own instead, because it
+  # is the only commit that will ever be measured at that tree — grouped by branch, the next merge
+  # would cancel its run, and on a day of many merges no commit on main is measured at all.
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   verify:
@@ -18,7 +22,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's
+      # own changelog to see what that release carried, and refuses to answer from a shallow clone
+      # rather than compare the file with itself.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: Check the Orca release tree and concurrent installs
         run: |
           sh tests/orca-release-tree.sh
@@ -32,6 +40,62 @@ jobs:
       - name: Check cross-worktree admission and identical frontend output
         run: |
           python3 scripts/resource-bench.py target/debug/harness --agents 4 --rounds 2 --packages 2
+
+  # The read MCP server (integrations/chatgpt/server.py) against a pinned MCP Python SDK, in a
+  # throwaway HOME, HARNESS_HOME and project: it is not a gate and no job ran its test before #273.
+  mcp:
+    name: mcp server (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MCP_VERSION: "1.30.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the harness binary
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo build --locked --quiet
+        working-directory: rust
+      - name: Supported mcp version range and its message
+        run: python3 integrations/chatgpt/test_mcp_version.py
+      - name: The MCP server test with mcp==${{ env.MCP_VERSION }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/mcp-venv"
+          "$RUNNER_TEMP/mcp-venv/bin/python" -m pip install --disable-pip-version-check -r integrations/chatgpt/requirements-test.txt
+          "$RUNNER_TEMP/mcp-venv/bin/python" -c 'import importlib.metadata as m; v=m.version("mcp"); print("mcp", v); assert v == "'"$MCP_VERSION"'", v'
+          export HOME="$RUNNER_TEMP/mcp-home" HARNESS_HOME="$RUNNER_TEMP/mcp-home/.harness"
+          mkdir -p "$HOME" "$HARNESS_HOME"
+          HARNESS_TEST_BINARY="$PWD/target/debug/harness" "$RUNNER_TEMP/mcp-venv/bin/python" integrations/chatgpt/test_mcp.py
+
+  # The Codex plugin install check (integrations/chatgpt/test_install.py) with a pinned Codex CLI:
+  # it installs the built ZIP in a disposable local marketplace and asks the app server which tools
+  # it discovers. No account or model is used; HOME, CODEX_HOME and HARNESS_HOME are throwaway.
+  codex-plugin:
+    name: codex plugin install (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CODEX_VERSION: "0.177.4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the pinned Codex CLI
+        run: |
+          npm install --prefix "$RUNNER_TEMP/codex" --no-audit --no-fund --ignore-scripts "@openai/codex@${CODEX_VERSION}"
+          "$RUNNER_TEMP/codex/node_modules/.bin/codex" --version
+      - name: Discover all four tools from an installed ZIP
+        run: |
+          export HOME="$RUNNER_TEMP/codex-home" CODEX_HOME="$RUNNER_TEMP/codex-home/.codex" HARNESS_HOME="$RUNNER_TEMP/codex-home/.harness"
+          mkdir -p "$HOME" "$CODEX_HOME" "$HARNESS_HOME"
+          PATH="$RUNNER_TEMP/codex/node_modules/.bin:$PATH" python3 integrations/chatgpt/test_install.py
 
   # The installer, run for real: a release made here and verified, a tampered one refused, the
   # engineer created, the agent tools wired, the uninstall — and the binary built from source.
@@ -63,7 +127,11 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
     timeout-minutes: 45
     steps:
+      # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's
+      # own changelog to see what that release carried, and refuses to answer from a shallow clone
+      # rather than compare the file with itself.
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - name: make verify
         run: make verify
       - name: Codex host adapter against the built CLI

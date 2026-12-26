@@ -253,9 +253,9 @@ line between what 0.2 enforces today and what is still under research or constru
   work orders to a fast tier and keeps outputs as claims to check, not proof. `harness drive` holds
   headless agents on a task when a tool has no stop hook. Human messages are logged and triaged; an
   agent cannot pause or cancel a task on its own.
-- **Multi-repo, subtasks & P5–P9 ownership.** A task can span multiple repositories, fork
+- **Multi-repo, subtasks & P5–P10 ownership.** A task can span multiple repositories, fork
   [subtasks](docs/task-lineage.md) that write findings back to the parent, record its ownership layer
-  (`--layer` P5–P9, [docs/org-layers.md](docs/org-layers.md)), and enforce multi-owner directory gates.
+  (`--layer` P5–P10, [docs/org-layers.md](docs/org-layers.md)), and enforce multi-owner directory gates.
   Multiple engineers on one machine share a read-only team board (`harness board --team`), send peer
   asks (`harness ask send --channel engineer`), inspect peer evidence by ID, and transfer open tasks
   (`harness task transfer`). Task records live only in the engineer home (never committed);
@@ -374,7 +374,7 @@ and test records: [docs/integrations.md](docs/integrations.md), or run `harness 
   tested; craft lives in on-demand playbooks, and `harness retro --hygiene` audits maintenance tax
   and process theater so the harness never becomes bureaucracy.
 - **Honest boundaries & high bar.** Integration levels, waivers, and skips are printed, not hidden;
-  conclusions are linted against hedging, and high-layer work (`P7`–`P9` / `2-2`–`3-2`) can enforce
+  conclusions are linted against hedging, and high-layer work (`P7`–`P10` / `2-2`–`4-1`) can enforce
   independent counterexample review (`harness interrogate`).
 
 Implementation rationale: [docs/architecture.md](docs/architecture.md) ·

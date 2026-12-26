@@ -177,19 +177,23 @@ place. A directory with no CLI binary is still listed as present.
 
 ## Codex CLI — `documented`
 
-**Installs** (user scope): six hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
+**Installs** (user scope): seven hooks in `~/.codex/hooks.json`, the contract in `~/.codex/AGENTS.md`, the
 skill at `~/.codex/skills/harness`.
 
-Two things to know:
+Three things to know:
 
 - Codex reviews hooks before it runs them: open Codex, run `/hooks`, and trust the harness entries — again
   after each `harness integrate codex`, because trust is tied to the file's content.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
   answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
+- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It is there for
+  round metering ([economics](economics.md#metering-an-agent-session-into-a-round)) and returns at once when
+  the session names no round; it refuses nothing — Codex treats a model-request hook's output as diagnostic.
 
-**Verified:** the hook dialect with the Codex event shapes, in the test suite. **Not verified:** a live Codex
-session end to end. Treat it as built to the published contract until you have seen it work on your machine;
-`harness doctor` tells you whether the hooks file is in place and current.
+**Verified:** the hook dialect with the Codex event shapes, in the test suite, the `PostModelRequest`
+payload among them. **Not verified:** a live Codex session end to end. Treat it as built to the published
+contract until you have seen it work on your machine; `harness doctor` tells you whether the hooks file is
+in place and current.
 
 ## ZCode — `documented`
 
@@ -259,6 +263,36 @@ that tool's own documentation — it differs per tool and version, and harness d
 ZCode can load Claude-format plugins, which may bring the hooks with it — that route is `experimental`:
 nobody has verified it end to end.
 
+## Local MCP servers (A4)
+
+Two local MCP servers ship in this repository. Neither is a gate: an agent calls a tool only when it
+chooses to, so a call that is not made refuses nothing.
+
+**Read server** — [integrations/chatgpt](../integrations/chatgpt/README.md) (`server.py`). It speaks
+newline-delimited JSON-RPC over stdio, uses only the Python standard library (Python 3.9+, macOS or
+Linux) and has no network service or telemetry. One selected checkout per OS user is written to
+`~/.config/harness-mcp/project`; the server calls the Harness CLI at
+`~/.local/share/harness/bin/harness` in that checkout.
+
+| Tool | Does | Does not |
+|---|---|---|
+| `harness_resume` | Read the focused task: id, title, goal, state, deadline, acceptance criteria | Change the focused task |
+| `harness_handoff` | Read the current task's handoff and checkpoints | Write a handoff |
+| `harness_evidence` | List up to ten recent evidence records for the current task | Run a check or add evidence |
+| `harness_checkpoint` | Append one user-requested note (1–2000 printable characters, one line) to the exact active task | Mark a task done, approve, or close |
+
+It exposes no approval, no task creation or closure, no shell and no arbitrary path; tool results
+are shared with the calling client and may contain private project text. The supported MCP Python
+SDK for its test is `>=1.21.1,<2` (CI pins `mcp==1.30.0`; another version is refused with a clear
+message), and `test_mcp.py` runs in the `mcp` CI job with a throwaway `HOME` and `HARNESS_HOME`.
+
+**Codex approval host** — [integrations/codex/host.mjs](../integrations/codex/host.mjs). One tool,
+`present_request`, shows a pending approval request from any worktree of one pinned repository as a
+form in Codex; the decision comes only from the human-controlled client, never from a tool argument
+(see [authorization](authorization.md#inline-mcp-form)). The Codex plugin install check
+(`test_install.py`) runs in CI with `@openai/codex@0.177.4`; verified versions and manual steps are
+in [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md).
+
 ## Remote outputs
 
 When an adopted host forwards PostToolUse, a successful write records the provider and stable HTTPS entry on the active task. Stop checks each entry in the visible reply, even on retry. Find the links later with `harness task show`. Without a task only the current turn is covered. Common completion phrases prompt a missing-link warning when there is no receipt. This fallback cannot identify an unknown object.
@@ -298,22 +332,30 @@ harness gives each of its todos a real finish line.
 harness loopx bind <goal-id>     # this project's tasks belong to that goal
 harness loopx push               # add the task in hand as a todo
 harness loopx show
+harness loopx status             # how LoopX sees the todo of the task in hand (read-only)
 ```
 
 While a project is bound (and `[loopx] mirror` is on, the default), every new task is added to the goal as a
 todo whose **completion validation command is the task's Definition of Done** — `harness dod check` for that
-task. LoopX cannot complete the todo until harness says the task is done, and a closed task keeps answering
-from its closing record however far the tree has moved on.
+task. While that command is in place, LoopX refuses to complete the todo until harness says the task is done, and
+a closed task keeps answering from its closing record however far the tree has moved on.
 
 The bridge is one-way by design: claiming and completing a todo use LoopX's own lease protocol, so those stay
 with LoopX. The binding belongs to the engineer, not the repository. A refusal or an error from LoopX never
 costs the task.
 
-**Verified** against LoopX 2.3.0 with a throwaway registry: bind, push, mirroring on task creation, priority
-mapping, and the validation command. The Rust bridge keeps a version matrix (`loopx::SUPPORTED`,
-currently `2.3.0`+) and an optional read-only `status_pull` (never claims or completes). Wave 5 may
-move the process wrapper out of the kernel crate; the bridge **contract** stays — this is not
-abandoning LoopX.
+**Limit: the agent holding the claim can replace the validation command.** LoopX lets it run
+`loopx todo update --validation-command true …` on the todo and then complete it, while `harness dod check` still
+fails for the task. So a todo that is `done` in LoopX does not prove the task is done. harness's own answer stays
+authoritative: ask `harness dod check`, not the todo. Seen on 2.3.0, 2.4.0 and 2.4.5.
+
+**Verified** on 2026-12-25 on Linux against the real LoopX 2.3.0, 2.4.0 and 2.4.5, each in a home of its own with
+one registered agent: bind, push, mirroring on task creation, priority and repository mapping, `harness loopx status`
+on an open and on a completed todo (LoopX's revision is the same before and after the read), and LoopX refusing
+`todo complete` while `harness dod check` fails and accepting it once it passes. `harness loopx version-ok` says yes
+to 2.3.x and 2.4.x (`loopx::SUPPORTED`); other 2.4 patch releases were not run. The automated tests use a stand-in
+for LoopX, and hold the bridge's arguments to commands and options copied from the real tool's help. Wave 5 may move
+the process wrapper out of the kernel crate; the bridge **contract** stays — this is not abandoning LoopX.
 
 ## OpenViking — `bridge`
 

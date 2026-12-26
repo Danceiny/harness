@@ -63,7 +63,7 @@ use crate::tripwires;
 use crate::util::{self, HarnessError, Result};
 
 /// The events `harness hook` serves; `auto` lets a tool send only its own payload.
-pub const EVENTS: [&str; 9] = [
+pub const EVENTS: [&str; 10] = [
     "session-start",
     "prompt",
     "pre-tool",
@@ -73,6 +73,7 @@ pub const EVENTS: [&str; 9] = [
     "stop",
     "pre-compact",
     "session-end",
+    "post-model",
 ];
 
 /// A refusal: the agent tool takes exit 2 as "do not run it", with stderr as the reason.
@@ -91,6 +92,7 @@ fn native_event(event_name: &str) -> &str {
         "stop" => "stop",
         "precompact" => "pre-compact",
         "sessionend" => "session-end",
+        "postmodelrequest" => "post-model",
         _ => "",
     }
 }
@@ -106,6 +108,7 @@ fn native_name(event: &str) -> &'static str {
         "post-tool-failure" => "PostToolUseFailure",
         "stop" => "Stop",
         "pre-compact" => "PreCompact",
+        "post-model" => "PostModelRequest",
         _ => "SessionEnd",
     }
 }
@@ -370,6 +373,12 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             Ok(())
         });
     }
+    // One model request that has already been made (Codex). Settling it is all this hook does: it
+    // fires on every request of every turn, so it starts no other work.
+    if run.event == "post-model" {
+        meter(&mut run);
+        return Some(finish(run));
+    }
     // A session bound to a round: the turn is reserved before the prompt reaches the model, and a
     // refused turn goes no further.
     if run.event == "prompt" {
@@ -423,23 +432,33 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     Some(finish(run))
 }
 
+/// The tools whose model calls harness can read, and so can meter: Claude Code from the transcript
+/// it names on every hook event, Codex from its `PostModelRequest` hook. Any other tool's turn is
+/// refused rather than spent unmetered.
+const METERED: [&str; 2] = ["claude", "codex"];
+
 /// Round metering (`economics::meter`), for a session whose environment names `HARNESS_ROUND`.
 /// Before a turn it reserves the turn and refuses the prompt when the round cannot hold it — a budget
-/// gate, so a round that cannot be read refuses too. After a turn it settles the calls Claude Code's
-/// transcript records; that side fails open (journaled), and keeps the turn hold while the stop gate
-/// holds the turn open.
+/// gate, so a round that cannot be read refuses too. Settling fails open (journaled), and keeps the
+/// turn hold while the stop gate holds the turn open. What is settled, and when, depends on the tool:
+/// Claude Code's transcript is read after the turn, a Codex model request as the request ends.
 fn meter(run: &mut Run) {
     use crate::economics::meter;
-    let Some(binding) = meter::binding_from_env(&run.session) else {
+    let Some(binding) = meter::binding_from_env(&run.agent, &run.session) else {
         return;
     };
-    let transcript = PathBuf::from(run.text("transcript_path"));
+    // Only Claude Code's transcript is a record of its calls. Codex names its rollout file here too,
+    // but its calls are settled from `PostModelRequest`, so there is nothing to read in it.
+    let transcript = match run.agent.as_str() {
+        "claude" => PathBuf::from(run.text("transcript_path")),
+        _ => PathBuf::new(),
+    };
     if run.event == "prompt" {
-        if run.agent != "claude" {
+        if !METERED.contains(&run.agent.as_str()) {
             run.refuse(&format!(
-                "harness: HARNESS_ROUND={} is set, but harness reads model usage only from Claude Code's \
-                 transcript; this {} session's calls would go unmetered. Unset HARNESS_ROUND, or run the \
-                 round under Claude Code.",
+                "harness: HARNESS_ROUND={} is set, but harness can read model usage only from Claude Code \
+                 and Codex; this {} session's calls would go unmetered. Unset HARNESS_ROUND, or run the \
+                 round under one of those.",
                 binding.round, run.agent
             ));
             return;
@@ -454,27 +473,48 @@ fn meter(run: &mut Run) {
         }
         return;
     }
-    if run.agent != "claude" {
+    if !METERED.contains(&run.agent.as_str()) {
+        return;
+    }
+    // One Codex model request, with the provider's own figures on the event.
+    if run.event == "post-model" {
+        let Some(call) = meter::read_codex_post_model(&run.payload) else {
+            return;
+        };
+        let pass = quiet("economics.meter", || meter::settle_call(&binding, &call, None));
+        if let Some(pass) = pass {
+            metered(run, &binding.round, &pass);
+        }
         return;
     }
     let release = run.code != BLOCK && run.zc.is_none();
-    if let Some(pass) = quiet("economics.meter", || {
-        meter::settle_transcript(&binding, &transcript, release, None)
-    }) {
-        if pass.settled > 0 || pass.over_cap {
-            journal::log(
-                "economics.meter",
-                run.project.as_ref(),
-                vec![
-                    ("round", Value::String(binding.round.clone())),
-                    ("settled", json!(pass.settled)),
-                    ("unknown", json!(pass.unknown)),
-                    ("duplicates", json!(pass.duplicates)),
-                    ("over_cap", Value::Bool(pass.over_cap)),
-                ],
-            );
-        }
+    // Codex settled each call as it was made; there is only the hold to give back.
+    let pass = quiet("economics.meter", || match run.agent.as_str() {
+        "codex" if release => meter::end_turn(&binding, None),
+        "codex" => Ok(meter::Pass::default()),
+        _ => meter::settle_transcript(&binding, &transcript, release, None),
+    });
+    if let Some(pass) = pass {
+        metered(run, &binding.round, &pass);
     }
+}
+
+/// Journal what one metering pass settled, when it settled anything.
+fn metered(run: &Run, round: &str, pass: &crate::economics::meter::Pass) {
+    if pass.settled == 0 && !pass.over_cap {
+        return;
+    }
+    journal::log(
+        "economics.meter",
+        run.project.as_ref(),
+        vec![
+            ("round", Value::String(round.to_string())),
+            ("settled", json!(pass.settled)),
+            ("unknown", json!(pass.unknown)),
+            ("duplicates", json!(pass.duplicates)),
+            ("over_cap", Value::Bool(pass.over_cap)),
+        ],
+    );
 }
 
 fn dispatch(run: &mut Run) -> Result<()> {
@@ -2231,6 +2271,12 @@ fn stop(run: &mut Run) -> Result<()> {
         let task = &task;
         // Nothing is executed at a stop; command items pass only from receipts for this tree.
         let root = PathBuf::from(&task.root);
+        // A note the work has moved past is a remark here, never a refusal: the agent is still
+        // working, and a note per edit is noise (A5). It is a refusal only where the work is put
+        // down — `harness done`, `task pause`, `task block` (#267).
+        for remark in crate::handoff::put_down_problems(&root, task) {
+            run.say(&format!("Note: {remark}"));
+        }
         let results = tasks::evaluate(&root, task, false)?;
         let open_items = tasks::gaps(&results);
         if !open_items.is_empty() {
@@ -2552,7 +2598,7 @@ fn stop(run: &mut Run) -> Result<()> {
     }
 
     if reasons.is_empty() {
-        let problems = report_problems(run, &cfg)?;
+        let (problems, whose) = report_problems(run, &cfg, task.as_ref())?;
         if !problems.is_empty() {
             // The shape is judged at every stop. A message that fails again is the same wall, and
             // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
@@ -2562,7 +2608,7 @@ fn stop(run: &mut Run) -> Result<()> {
             } else {
                 format!(
                     "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
-                     first, the key points in bold, the evidence after.",
+                     first, the key points in bold, the evidence after.{whose}",
                     problems
                         .iter()
                         .map(|problem| format!("- {}", problem))
@@ -2812,27 +2858,37 @@ fn stall(run: &Run, task: Option<&Task>, marks: &[String], what: &str) -> Result
     Ok(())
 }
 
-fn report_problems(run: &Run, cfg: &config::EngineerConfig) -> Result<Vec<String>> {
+/// What is wrong with the last message, and whose measure it was judged by when a reader is named.
+fn report_problems(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Result<(Vec<String>, String)> {
     let rules = &cfg.report;
     if !rules.enforce_on_stop {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     }
     let Some(message) = run
         .payload
         .get("last_assistant_message")
         .and_then(Value::as_str)
     else {
-        return Ok(Vec::new());
+        return Ok(Default::default());
     };
+    let addressed = crate::readers::addressed(message);
+    let named = addressed.map(|(reader, _)| (reader, "the message's first line"));
+    let message = addressed.map_or(message, |(_, rest)| rest);
+    if let Some((reader, from)) = named.or_else(|| crate::readers::of(task, rules)) {
+        if report::width(message) as i64 > crate::readers::judged_from(reader, rules) {
+            return Ok((crate::readers::lint(message, rules, reader)?, format!("\n{}", crate::readers::whose(reader, from))));
+        }
+        return Ok((report::identifier_problems(message), String::new()));
+    }
     let budget = if rules.lint_over_chars != 0 {
         rules.lint_over_chars
     } else {
         800
     };
     if report::width(message) as i64 <= budget {
-        return Ok(report::identifier_problems(message));
+        return Ok((report::identifier_problems(message), String::new()));
     }
-    report::lint(message, Some(rules), None)
+    Ok((report::lint(message, Some(rules), None)?, String::new()))
 }
 
 fn pre_compact(run: &mut Run) -> Result<()> {
@@ -5261,11 +5317,11 @@ mod tests {
     #[test]
     fn short_answers_require_named_apis() {
         let mut world = world();
-        let bad = world.hook("stop", json!({"last_assistant_message": "接口 1000373"}));
-        assert!(bad.stderr.contains("1000373"), "{}", bad.stderr);
+        let bad = world.hook("stop", json!({"last_assistant_message": "接口 7004218"}));
+        assert!(bad.stderr.contains("7004218"), "{}", bad.stderr);
         let good = world.hook(
             "stop",
-            json!({"last_assistant_message": "酒店报价接口（**`1000373`**）"}),
+            json!({"last_assistant_message": "房型报价接口（**`7004218`**）"}),
         );
         assert_eq!(good.code, 0);
     }

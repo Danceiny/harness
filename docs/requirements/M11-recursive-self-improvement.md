@@ -81,6 +81,7 @@ source candidate -> both binaries built -> hidden cases (today)
 | Source candidates and protected paths | [rsi.rs](../../rust/src/rsi.rs) | `validate_source`, `default_round`, `round_at_base` |
 | Independent re-check | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `reverify`, `screen_candidate`, `proposer_summary` |
 | What holds a verdict up | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `backing`, `Binding`, `accepted_report` |
+| Which store held it up | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `Store`, `measure_store`, `probe_write` |
 | The corpus | [golden.rs](../../rust/tests/golden.rs) | `replay_case`, `HARNESS_GOLDEN_ACCEPT` |
 
 ### What is left
@@ -133,6 +134,23 @@ measured twice, one run reused across repeats, a point outside the fold, a padde
 `rsi reverify` output still adopts end to end through the binary. Not replayed through
 `experiments/rsi-011/run.sh`, and not tried against a verifier the proposer genuinely cannot write to.
 
+On 2026-12-25 at `7a4cead` plus the store measurement, on Linux: `make verify` passed (1458 unit tests in 63 parts,
+0 failed; golden corpus and documentation included). `tests/installer.sh` and the macOS leg were not run, and no CI
+result is counted here. The gate above was shown to be satisfiable with no verification behind it at all — eight
+`harness prove` runs recorded as the verifier (`HARNESS_ENGINEER=owl`, which is all it takes on one machine) and a
+hand-written `accept` pass every row of it — so `rsi adopt` now **measures** the store it read, by trying to write
+it, and says which kind it found in its steps, in `--json` and in the journal.
+`--require-independent-store` refuses anything but a store this process could not write; `--store <engineer home>`
+takes one handed in by whoever runs the gate (a build's artifact, a read-only second home), which the report still
+never names. The default stays a bar: a writable store adopts and says it is one. Four stores were built for real
+and measured with privileges dropped to an unprivileged user
+([`experiments/rsi-011/store/`](../../experiments/rsi-011/store/README.md)): one writable (refused under the flag),
+a read-only second engineer home and a CI-shaped artifact unpacked read-only (both adopted), and the same artifact
+unpacked writable (refused). What it does not catch, also measured: a store the proposing side wrote and froze
+afterwards, together with the directory above it — `chmod` asks for ownership, not write access — which the gate
+adopts while printing that the store belongs to the user it runs as. As uid 0 no mode stops a write, so every store
+reads writable. Still not replayed through `experiments/rsi-011/run.sh`.
+
 Past results, each with its own limits:
 
 - [RSI-011](../../experiments/rsi-011/README.md), 2026-12-21: the re-check accepted one known fix and stopped three
@@ -148,7 +166,12 @@ The counterexamples in RSI-011 were built for the test. Real candidates may fail
 output changed, not that the change is good. No experiment so far shows that a kept check improved later work. The
 evidence behind a verdict is kept in the verifier's own home on the same machine, so it binds a verdict to work
 somebody did; it does not bind it to a party nobody can impersonate — whoever can write that home can record
-anything there.
+anything there. `--require-independent-store` raises that cost from *set one environment variable* to *write a
+directory somebody else owns*, and no further: a write probe answers for the paths it was given, for this process,
+at this moment. It cannot tell a store a build laid down from one the proposer laid down and froze, it says nothing
+about a second path to the same bytes (a bind mount, a symlink, a backup to restore from, a filesystem that reports
+permissions it does not enforce), and for the superuser it reports every store writable. Nothing here is a trust
+anchor; it is a bar whose height is now stated on the record.
 
 ## Open questions
 

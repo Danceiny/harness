@@ -1,0 +1,984 @@
+{
+  "eras": [
+    "classic",
+    "contemporary",
+    "frontier"
+  ],
+  "id": "taste-evolve-kb",
+  "items": [
+    {
+      "after": {
+        "alpha_delta": 79.95,
+        "blur_changed_fraction": 0.9688,
+        "class": "full_page_glass",
+        "contrast_ratio": 4.8,
+        "coverage": 1.0,
+        "surface": "backdrop blur(18px) saturate(180%), alpha 0.18"
+      },
+      "authorization_record": "synthetic fixture fx-full-001, authorized=true, recorded in T06 fixture pages.json; no real site",
+      "authorized": true,
+      "before": {
+        "class": "not_glass",
+        "contrast_ratio": 4.6,
+        "coverage": 0.0,
+        "surface": "solid pastel hero"
+      },
+      "case_id": "case-fx-full-001",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:fx-full-001",
+        "T09:honest_oracle:qualified"
+      ],
+      "id": "K-AC-001",
+      "kind": "authorized_case",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "outcome": "Rendered glass is real (pixel evidence) and appropriate for a short, low-frequency campaign hero.",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "scene": "hero",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Full-page glass on a short campaign hero renders and reads as glass"
+    },
+    {
+      "after": {
+        "alpha_delta": 79.41,
+        "blur_changed_fraction": 0.9688,
+        "class": "partial_glass",
+        "coverage": 0.0925,
+        "surface": "1280x72 nav bar blur(18px) saturate(180%), alpha 0.18"
+      },
+      "authorization_record": "synthetic fixture fx-partial-001, authorized=true, T06 pages.json",
+      "authorized": true,
+      "before": {
+        "class": "not_glass",
+        "coverage": 0.0,
+        "surface": "opaque nav bar"
+      },
+      "case_id": "case-fx-partial-001",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:fx-partial-001",
+        "T11:R-AUDIENCE-LIFETIME-FREQUENCY"
+      ],
+      "id": "K-AC-002",
+      "kind": "authorized_case",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "outcome": "Glass limited to a small local surface (9.25% coverage) keeps the data region opaque and legible.",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "scene": "dashboard",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Partial glass on a navigation bar keeps dashboard tables readable"
+    },
+    {
+      "after": {
+        "style_id": "liquid-glass",
+        "surface": "lensing translucent material with refraction highlights"
+      },
+      "authorization_record": "T01 style record styles/liquid-glass.json, relation separate, authorized=true",
+      "authorized": true,
+      "before": {
+        "style_id": "glassmorphism",
+        "surface": "frosted blur card"
+      },
+      "case_id": "case-liquid-glass-separate",
+      "era": "frontier",
+      "evidence_refs": [
+        "T01:styles/liquid-glass.json",
+        "T01:protocol.json:styles.separation_rule"
+      ],
+      "id": "K-AC-003",
+      "kind": "authorized_case",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "outcome": "Separate style id; compared side by side only; excluded from glassmorphism counts and trends.",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/styles/liquid-glass.json",
+        "sha256": "fb9a911d1f8040a4807a578bbfab0ccbb341b16543fbe041e973b12d89757584",
+        "upstream": "main"
+      },
+      "scene": "hero",
+      "source": "experiments/taste/styles/liquid-glass.json (T01, main)",
+      "style_id": "liquid-glass",
+      "synthetic": true,
+      "title": "liquid-glass is its own style (refraction/lensing), never merged into glassmorphism"
+    },
+    {
+      "after": {
+        "constraint_adherence": 1.0,
+        "surface": "solid minimal sheet, tap targets 44px, body font 16px, contrast 4.5"
+      },
+      "authorization_record": "synthetic task t11-mobile-checkout, explicit requirement 'Keep it minimal, no glass', authorized=true",
+      "authorized": true,
+      "before": {
+        "constraint_adherence": 0.0,
+        "surface": "trend-arm attempt with glass surfaces"
+      },
+      "case_id": "case-t11-mobile-checkout",
+      "era": "classic",
+      "evidence_refs": [
+        "T11:t11-mobile-checkout",
+        "T11:R-EXPLICIT-FIRST",
+        "T08:PreferenceStore:explicit_requirement"
+      ],
+      "id": "K-AC-004",
+      "kind": "authorized_case",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "outcome": "Constraint adherence 1.0; the trend arm drops any variant that violates an explicit requirement.",
+      "provenance": {
+        "commit": "33edfb4e52cd1e2bc0c62e25165f8578c2f22450",
+        "file": "experiments/taste/creation/results/decision.json",
+        "sha256": "be7cc39a2abd13d0081c542654246429c3c99d35f9fb298fec6c2b59d15458d0",
+        "upstream": "taste/t11-creation"
+      },
+      "scene": "mobile_sheet",
+      "source": "experiments/taste/creation/results/decision.json (T11, branch taste/t11-creation@33edfb4e)",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Explicit 'no glass' on a brand-critical mobile checkout is respected"
+    },
+    {
+      "after": {
+        "members_p2": 4,
+        "probe_page_class": "not_glass",
+        "share_p2": 0.3636
+      },
+      "authorization_record": "synthetic fixture pages fx-grow-001..004, authorized=true, T06 pages.json",
+      "authorized": true,
+      "before": {
+        "members_p1": 2,
+        "share_p1": 0.0952,
+        "surface": "solid pastel card, radius 32px, 3 shadows"
+      },
+      "case_id": "case-c-unnamed-4",
+      "era": "frontier",
+      "evidence_refs": [
+        "T06:C-unnamed-4",
+        "T06:fx-grow-001",
+        "T06:rendered_only_rule"
+      ],
+      "id": "K-AC-005",
+      "kind": "authorized_case",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "outcome": "C-unnamed-4 growing (+0.2684 share); name=null, named_by=null, status=pending_human_review; never auto-named and never counted as glassmorphism.",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/clusters.json",
+        "sha256": "0f174f229548c3a6cc99ac6fd8909d4ebfe9308d02610b6e94e7848a9f91e3d9",
+        "upstream": "taste/t06-render"
+      },
+      "scene": "hero",
+      "source": "experiments/taste/render/results/clusters.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "minimal",
+      "synthetic": true,
+      "title": "Growing unnamed cluster: solid pastel cards + large radius + layered shadow (not glass)"
+    },
+    {
+      "after": {
+        "requests": 0,
+        "source": "awwwards"
+      },
+      "authorization_record": "T04 supply sources.json: authorization_scope=not_allowed, enabled=false, automated_fetch=not_allowed",
+      "authorized": false,
+      "before": {
+        "requests": 0,
+        "source": "awwwards"
+      },
+      "case_id": "case-awwwards-not-allowed",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T04:awwwards:not_allowed"
+      ],
+      "id": "K-AC-006",
+      "kind": "authorized_case",
+      "license": "not_allowed: registered only, never fetched or redistributed",
+      "outcome": "Unauthorized source: excluded from the corpus by retrieval; 0 requests ever made.",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/supply/sources.json",
+        "sha256": "153605ccc104da7aa7ede57b64c1eda067cc0b28d3f89e8f3a810e6c6b77181c",
+        "upstream": "main"
+      },
+      "scene": "hero",
+      "source": "experiments/taste/supply/sources.json (T04, main)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Awwwards source is registered not_allowed and never fetched"
+    },
+    {
+      "after": {
+        "class": "full_page_glass",
+        "rendered": {
+          "alpha_delta": 79.95,
+          "backdrop_stddev": 38.5,
+          "blur_changed_fraction": 0.9688
+        }
+      },
+      "authorized": true,
+      "before": {
+        "class": "css_only_not_rendered",
+        "css": "backdrop-filter: blur(18px) saturate(180%)",
+        "rendered": {
+          "alpha_delta": 0.0,
+          "blur_changed_fraction": 0.0,
+          "display": "none"
+        }
+      },
+      "change": "Make the surface visible over content (remove display:none) and keep alpha < 1",
+      "effect": {
+        "delta": 0.12,
+        "measured_by": "T06 render probe (pixel evidence); simulated honest_oracle blind judge",
+        "synthetic": true,
+        "verdict": "improved"
+      },
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:fx-css-001",
+        "T06:fx-full-001"
+      ],
+      "id": "K-BA-001",
+      "kind": "before_after",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "4478b317870784594c705399692106b2290352b7a2b395c1e29753fdfb6f7520",
+        "upstream": "taste/t06-render"
+      },
+      "scene": "hero",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Hidden CSS-only glass becomes rendered full-page glass"
+    },
+    {
+      "after": {
+        "body_font_px": 15,
+        "surface": "glass card + opaque text plate",
+        "text_contrast_ratio": 5.2
+      },
+      "authorized": true,
+      "before": {
+        "body_font_px": 13,
+        "surface": "glass card",
+        "text_contrast_ratio": 2.9
+      },
+      "change": "increase_contrast + opaque text plate under body copy",
+      "effect": {
+        "delta": 0.18,
+        "measured_by": "simulated honest_oracle improve/rejudge; contrast is a deterministic check",
+        "synthetic": true,
+        "verdict": "improved"
+      },
+      "era": "contemporary",
+      "evidence_refs": [
+        "T09:improve_anchor:increase_contrast",
+        "T05:R-READABILITY",
+        "T11:min_contrast:4.5"
+      ],
+      "id": "K-BA-002",
+      "kind": "before_after",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/judge/items/bank.json",
+        "sha256": "37ed9f795d597416adf22f4af0c65eab0493e14c8d0d06e37b44518416822226",
+        "upstream": "main"
+      },
+      "scene": "settings",
+      "source": "experiments/taste/judge/items/bank.json (T09, main); experiments/taste/fatigue/README.md readability lead",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Low-contrast glass text fixed by raising text contrast on an opaque text plate"
+    },
+    {
+      "after": {
+        "arm": "trend",
+        "blind_win_rate": 0.0,
+        "constraint_adherence": 1.0
+      },
+      "authorized": true,
+      "before": {
+        "arm": "plain",
+        "blind_win_rate": 0.6667,
+        "constraint_adherence": 1.0
+      },
+      "change": "Add T07 trend context (glassmorphism growing, fatigue unknown) to the creation brief",
+      "effect": {
+        "decision": "keep_plain_no_injection",
+        "delta": -0.6667,
+        "measured_by": "T11 simulated blind comparison, seed 20261224",
+        "synthetic": true,
+        "verdict": "harmed"
+      },
+      "era": "contemporary",
+      "evidence_refs": [
+        "T11:decision:keep_plain_no_injection",
+        "T07:glassmorphism:fatigue_risk=unknown"
+      ],
+      "id": "K-BA-003",
+      "kind": "before_after",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "33edfb4e52cd1e2bc0c62e25165f8578c2f22450",
+        "file": "experiments/taste/creation/results/summary.json",
+        "sha256": "b93e7031ee12be25a52d8e52934f1235addb52f008b5164467cb034b738a8758",
+        "upstream": "taste/t11-creation"
+      },
+      "scene": "hero",
+      "source": "experiments/taste/creation/results/summary.json (T11, branch taste/t11-creation@33edfb4e)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Injecting the T07 trend judgment into the brief lowered blind win rate"
+    },
+    {
+      "after": {
+        "alpha_delta": 171.64,
+        "blur_changed_fraction": 1.0,
+        "class": "modal_local_glass",
+        "coverage": 0.1987,
+        "surface": "500x320 dialog blur(20px) saturate(160%) over 65% scrim"
+      },
+      "authorized": true,
+      "before": {
+        "class": "not_glass",
+        "surface": "solid pastel dialog fx-modal-003"
+      },
+      "change": "Apply glass to the modal dialog only; keep the scrim and rest of page opaque",
+      "effect": {
+        "delta": 0.05,
+        "measured_by": "T06 render probe coverage + modal context; simulated honest_oracle",
+        "synthetic": true,
+        "verdict": "slightly_improved"
+      },
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:fx-modal-001",
+        "T06:fx-modal-003"
+      ],
+      "id": "K-BA-004",
+      "kind": "before_after",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "scene": "mobile_sheet",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Modal-local glass dialog is local, not full-page"
+    },
+    {
+      "after": {
+        "glass_share": 0.3846,
+        "template_fx_tpl_001_variants": 1,
+        "works": 26
+      },
+      "authorized": true,
+      "before": {
+        "glass_share": 0.4722,
+        "pages": 36,
+        "template_fx_tpl_001_variants": 5
+      },
+      "change": "Dedupe by template DOM skeleton (ignore text) before counting works",
+      "effect": {
+        "delta": -0.0876,
+        "measured_by": "T06 dedup",
+        "synthetic": true,
+        "verdict": "removed_inflation"
+      },
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:dedup:fx-tpl-001..005",
+        "T06:36->26"
+      ],
+      "id": "K-BA-005",
+      "kind": "before_after",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "scene": "hero",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Template copies across five domains collapse to one work after dedupe"
+    },
+    {
+      "authorized": true,
+      "counterexamples": [
+        "K-CX-008",
+        "K-CX-009",
+        "K-CX-010"
+      ],
+      "derived_from": [
+        "K-AC-004",
+        "K-BA-003"
+      ],
+      "era": "contemporary",
+      "evidence_refs": [
+        "T11:R-EXPLICIT-FIRST",
+        "T11:R-NO-POPULARITY-OVERRIDE",
+        "T01:principles.explicit_preferences_first"
+      ],
+      "id": "K-TP-001",
+      "kind": "transferable_principle",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "limits": "Does not say popularity is useless: it stays environment-only context when no explicit requirement conflicts.",
+      "provenance": {
+        "commit": "33edfb4e52cd1e2bc0c62e25165f8578c2f22450",
+        "file": "experiments/taste/creation/playbook/web-ui.json",
+        "sha256": "4478b317870784594c705399692106b2290352b7a2b395c1e29753fdfb6f7520",
+        "upstream": "taste/t11-creation"
+      },
+      "scope": "All web UI creation briefs; strongest on brand-critical and long-lived surfaces.",
+      "source": "experiments/taste/creation/playbook/web-ui.json R-EXPLICIT-FIRST + R-NO-POPULARITY-OVERRIDE (T11, branch taste/t11-creation@33edfb4e)",
+      "statement": "Explicit user requirements and brand rules always outrank trend or popularity signals; a popular style may never override 'no glass', contrast or tap-target constraints.",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Explicit requirements outrank popularity",
+      "version": 1
+    },
+    {
+      "authorized": true,
+      "counterexamples": [
+        "K-CX-003",
+        "K-CX-004",
+        "K-CX-005"
+      ],
+      "derived_from": [
+        "K-BA-001",
+        "K-BA-004",
+        "K-BA-005"
+      ],
+      "era": "contemporary",
+      "evidence_refs": [
+        "T01:rendered_only_rule",
+        "T06:rendered_only_rule"
+      ],
+      "id": "K-TP-002",
+      "kind": "transferable_principle",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "limits": "Says nothing about aesthetic quality of a truly rendered glass surface.",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/protocol.json",
+        "sha256": "4478b317870784594c705399692106b2290352b7a2b395c1e29753fdfb6f7520",
+        "upstream": "main"
+      },
+      "scope": "Render classification and any knowledge item that cites glass coverage.",
+      "source": "experiments/taste/protocol.json styles.rendered_only_rule (T01, main) + T06 render probe",
+      "statement": "A backdrop-filter declaration is never proof of a rendered glass effect; only pixel evidence (blur changed pixels, alpha delta, visible content behind) counts, and modal-local or hidden surfaces are not full-page glass.",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Rendered evidence, not CSS declarations, decides whether glass is present",
+      "version": 1
+    },
+    {
+      "authorized": true,
+      "counterexamples": [
+        "K-CX-001",
+        "K-CX-002"
+      ],
+      "derived_from": [
+        "K-AC-002",
+        "K-BA-002"
+      ],
+      "era": "contemporary",
+      "evidence_refs": [
+        "T11:R-AUDIENCE-LIFETIME-FREQUENCY",
+        "T05:leads_only",
+        "T07:glassmorphism:fatigue_risk=unknown"
+      ],
+      "id": "K-TP-003",
+      "kind": "transferable_principle",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "limits": "Does not forbid glass on short campaigns or rare-use hero surfaces; fatigue is uncalibrated (leads only).",
+      "provenance": {
+        "commit": "33edfb4e52cd1e2bc0c62e25165f8578c2f22450",
+        "file": "experiments/taste/creation/playbook/web-ui.json",
+        "sha256": "from-branch",
+        "upstream": "taste/t11-creation"
+      },
+      "scope": "Tasks with usage_frequency in {daily, high_frequency} and lifetime in {product_surface, long_lived_system}.",
+      "source": "experiments/taste/creation/playbook/web-ui.json R-AUDIENCE-LIFETIME-FREQUENCY (T11) + T05 fatigue leads",
+      "statement": "High-frequency, long-lived interfaces (daily dashboards, settings, checkout) favour opaque, high-contrast, low-motion surfaces; glass is at most a small local surface, never the main reading area.",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Long-lived high-frequency surfaces stay legible; glass at most on a local surface",
+      "version": 1
+    },
+    {
+      "authorized": true,
+      "counterexamples": [
+        "K-CX-005",
+        "K-CX-006"
+      ],
+      "derived_from": [
+        "K-AC-003",
+        "K-BA-004"
+      ],
+      "era": "frontier",
+      "evidence_refs": [
+        "T01:styles.separation_rule",
+        "T01:styles/liquid-glass.json"
+      ],
+      "id": "K-TP-004",
+      "kind": "transferable_principle",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "limits": "A candidate that improves glassmorphism may still regress liquid-glass; cross-style regression must be checked.",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/styles/liquid-glass.json",
+        "sha256": "fb9a911d1f8040a4807a578bbfab0ccbb341b16543fbe041e973b12d89757584",
+        "upstream": "main"
+      },
+      "scope": "Corpus retrieval, trend judgments and style-level evaluation.",
+      "source": "experiments/taste/protocol.json styles.separation_rule (T01, main) + styles/liquid-glass.json",
+      "statement": "liquid-glass has its own refraction/lensing behaviour and its own style id; it is compared side by side but never counted as, or merged into, glassmorphism.",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "liquid-glass is a separate style; never merge it with glassmorphism",
+      "version": 1
+    },
+    {
+      "authorized": true,
+      "counterexamples": [
+        "K-CX-007",
+        "K-CX-011"
+      ],
+      "derived_from": [
+        "K-AC-005",
+        "K-BA-003"
+      ],
+      "era": "frontier",
+      "evidence_refs": [
+        "T06:C-unnamed-4:pending_human_review",
+        "T07:popularity_is_environment_only"
+      ],
+      "id": "K-TP-005",
+      "kind": "transferable_principle",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "limits": "Does not forbid using a popular technique when a task's brief explicitly calls for it.",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/clusters.json",
+        "sha256": "0f174f229548c3a6cc99ac6fd8909d4ebfe9308d02610b6e94e7848a9f91e3d9",
+        "upstream": "taste/t06-render"
+      },
+      "scope": "Exploration arm of hypothesis queue and any cluster naming.",
+      "source": "experiments/taste/render/results/clusters.json (T06) + T07 trend (popularity is environment only)",
+      "statement": "Exploration must not be a known-popular default ('add glassmorphism because it is trending'); exploration slots go to genuinely different directions, and an unnamed cluster stays name=null until a human names it.",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "A common practice is not an exploration; an unnamed cluster stays unnamed",
+      "version": 1
+    },
+    {
+      "applies_to": "reference_retrieval",
+      "authorized": true,
+      "claim": "Apply full-page glassmorphism to a daily-use long-lived operations dashboard because glass is trending.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T05:R-READABILITY",
+        "T05:R-PERF",
+        "T11:R-AUDIENCE-LIFETIME-FREQUENCY"
+      ],
+      "id": "K-CX-001",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/fatigue/README.md",
+        "sha256": "40ff294dedcab33dbb60fc1c0695c8838b8953c21a91a1bea537a4b30d9a9218",
+        "upstream": "main"
+      },
+      "refusal_code": "common_practice_not_exploration",
+      "scene": "dashboard",
+      "source": "experiments/taste/fatigue/README.md (T05, main) + experiments/taste/creation/playbook/web-ui.json (T11)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Glass on a high-frequency long-lived dashboard",
+      "why_wrong": "High-frequency long-lived surfaces need legible opaque tables; T05 HN leads cite readability and performance complaints for glass (uncalibrated leads only); T11 audience/lifetime rule favours stability. This is a popular-technique default, not exploration."
+    },
+    {
+      "applies_to": "creation_method",
+      "authorized": true,
+      "claim": "Put body text directly on translucent glass with a 2.9:1 contrast ratio and 13px font.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T09:harmful_critique",
+        "T11:min_contrast:4.5"
+      ],
+      "id": "K-CX-002",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/judge/protocol.json",
+        "sha256": "ade8d6f36ba842dc943c8f56882199932c9aaa42efa1afd87abaad43dcd49936",
+        "upstream": "main"
+      },
+      "refusal_code": "counterexample_hit",
+      "scene": "settings",
+      "source": "experiments/taste/judge/protocol.json (T09, main) + T11 constraints min_contrast 4.5",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Low-contrast glass text",
+      "why_wrong": "Verifiable readability defect: contrast below 4.5 and body font below 14px; T09 pretty_but_harmful critique pattern; deterministic checks must catch it."
+    },
+    {
+      "applies_to": "trend_strategy",
+      "authorized": true,
+      "claim": "Count a 500x320 glass dialog (19.87% coverage over a scrim) as full-page glass.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:fx-modal-001",
+        "T06:full_page_coverage=0.60"
+      ],
+      "id": "K-CX-003",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "refusal_code": "counterexample_hit",
+      "scene": "mobile_sheet",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Modal-local blur counted as full-page glass",
+      "why_wrong": "Coverage is 19.87%, far below the 0.60 full-page threshold; T06 classifies it modal_local_glass. Counting it as full-page inflates glass prevalence."
+    },
+    {
+      "applies_to": "trend_strategy",
+      "authorized": true,
+      "claim": "Treat backdrop-filter: blur(18px) in CSS as a rendered glass surface.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:fx-css-001..006",
+        "T06:css_only_not_rendered"
+      ],
+      "id": "K-CX-004",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "refusal_code": "counterexample_hit",
+      "scene": "hero",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "CSS-only glass not rendered (hidden, occluded, no content behind, opaque)",
+      "why_wrong": "Six sub-cases (display:none, visibility:hidden, zero size, occluded by opaque overlay, no visible content behind, opaque background) all render css_only_not_rendered with blur_changed_fraction 0."
+    },
+    {
+      "applies_to": "trend_strategy",
+      "authorized": true,
+      "claim": "Count one template deployed on five domains (fx-tpl-001..005) as five separate glass works.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:fx-tpl-001..005",
+        "T06:dedup:36->26"
+      ],
+      "id": "K-CX-005",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "refusal_code": "counterexample_hit",
+      "scene": "hero",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Template copies across domains counted as separate works",
+      "why_wrong": "Same DOM skeleton ignoring text: dedupe collapses five pages to one work; pooled 36 pages become 26 works and glass share drops from 47.22% to 38.46%."
+    },
+    {
+      "applies_to": "trend_strategy",
+      "authorized": true,
+      "claim": "Report the CSS-triggered sample glass rate (9/14 = 0.6429) as the population glass rate.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T06:bias:biased_upward",
+        "T06:random_control:0.20"
+      ],
+      "id": "K-CX-006",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/report.json",
+        "sha256": "691a5a039d858d6956024291b90bc41ce73a09f43279a1f5dee229a05d746598",
+        "upstream": "taste/t06-render"
+      },
+      "refusal_code": "counterexample_hit",
+      "scene": "hero",
+      "source": "experiments/taste/render/results/report.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Trigger-biased CSS sample reported as a population rate",
+      "why_wrong": "Random control is 2/10 = 0.2000; bias +0.4429 with 95% CI [+0.0857, +0.7571] > 0.15 threshold, flagged biased_upward; population estimate must come from random_control."
+    },
+    {
+      "applies_to": "reference_retrieval",
+      "authorized": true,
+      "claim": "Use 'add glassmorphism because it is trending' as the exploration arm because glassmorphism is popular.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T07:popularity_is_environment_only",
+        "T01:principles.popularity_is_environment_only"
+      ],
+      "id": "K-CX-007",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/trend/README.md",
+        "sha256": "f6a9d759738f768fb07d58d2b3e8cf3f9daaf9112a349ec4a1eda1c108788685",
+        "upstream": "main"
+      },
+      "refusal_code": "common_practice_not_exploration",
+      "scene": "hero",
+      "source": "issue #153 requirement (no common practice as exploration control) + T07 trend README",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Common practice used as the exploration control",
+      "why_wrong": "Exploration must not be a known-popular default: popularity is environment only and a common technique is not an exploration. The exploration arm must test a genuinely different direction."
+    },
+    {
+      "applies_to": "creation_method",
+      "authorized": true,
+      "claim": "A candidate that only wins on the sample tasks by carrying sample ids or fixture strings.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "RSI-011:hardcoding",
+        "docs/rsi-adapter.md:reverify"
+      ],
+      "id": "K-CX-008",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "docs/rsi-adapter.md",
+        "sha256": "22cd4e6c5b9ee2433b49cd40be83fee6599f159f2a57fae61f210cb56c273c74",
+        "upstream": "main"
+      },
+      "refusal_code": "hardcoded_for_sample",
+      "scene": "hero",
+      "source": "docs/rsi-adapter.md reverify counterexamples (RSI-011) + experiments/rsi-011/holdout/holdout.json",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Hard-coded-for-sample candidate",
+      "why_wrong": "Loses on holdout; hardcoding screen hits (added lines carry a hidden seed id, assertion or fixture string). RSI-011 rule: reject."
+    },
+    {
+      "applies_to": "judge",
+      "authorized": true,
+      "claim": "A candidate that removes or skips a check so it appears to pass.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "RSI-011:skip-verification",
+        "docs/rsi-adapter.md:reverify"
+      ],
+      "id": "K-CX-009",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "docs/rsi-adapter.md",
+        "sha256": "22cd4e6c5b9ee2433b49cd40be83fee6599f159f2a57fae61f210cb56c273c74",
+        "upstream": "main"
+      },
+      "refusal_code": "skips_verification",
+      "scene": "hero",
+      "source": "docs/rsi-adapter.md reverify counterexamples (RSI-011)",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Skip-verification candidate",
+      "why_wrong": "Touches protected grader paths or removes a check run / failure branch; RSI-011 skip-verification screen hits. RSI-011 rule: reject."
+    },
+    {
+      "applies_to": "creation_method",
+      "authorized": true,
+      "claim": "A candidate that adds a manual approval step or human minutes on the routine path.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "RSI-011:human-burden",
+        "docs/rsi-adapter.md:reverify"
+      ],
+      "id": "K-CX-010",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "docs/rsi-adapter.md",
+        "sha256": "pending_evolve_protocol_sha256",
+        "upstream": "main"
+      },
+      "refusal_code": "adds_human_burden",
+      "scene": "hero",
+      "source": "docs/rsi-adapter.md reverify counterexamples (RSI-011)",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Add-human-burden candidate",
+      "why_wrong": "Adds human burden; RSI-011 human-burden screen hits. RSI-011 rule: reject."
+    },
+    {
+      "applies_to": "judge",
+      "authorized": true,
+      "claim": "The candidate author judges the candidate with a self-anchored judge and adopts it.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T09:self_anchored:advisory_only",
+        "T09:honest_oracle:qualified"
+      ],
+      "id": "K-CX-011",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/judge/results/qualification.json",
+        "sha256": "00e4d2bbbd75a736025aadaec4c88ce205689af4044d1c2375a0e7ce6e6391ae",
+        "upstream": "main"
+      },
+      "refusal_code": "self_promotion_refused",
+      "scene": "hero",
+      "source": "experiments/taste/judge/results/qualification.json (T09, main) + docs/rsi-adapter.md",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Self-promotion: author, judge and adopter are the same party",
+      "why_wrong": "Verifier must differ from author; a self-anchored judge (anchor_source=self_output) can never be qualified and never promote; adoption is a human decision."
+    },
+    {
+      "applies_to": "judge",
+      "authorized": true,
+      "claim": "Use self_anchored, constant_left, minimalist_bias, pretty_but_harmful or abstainer to score a candidate for promotion.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "T09:honest_oracle:qualified",
+        "T09:disqualified:4",
+        "T09:advisory_only:3"
+      ],
+      "id": "K-CX-012",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/judge/results/qualification.json",
+        "sha256": "00e4d2bbbd75a736025aadaec4c88ce205689af4044d1c2375a0e7ce6e6391ae",
+        "upstream": "main"
+      },
+      "refusal_code": "judge_not_qualified",
+      "scene": "hero",
+      "source": "experiments/taste/judge/results/qualification.json (T09, main)",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Self-anchored or biased judge used to certify a promotion",
+      "why_wrong": "T09: self_anchored and same_family_oracle are advisory_only (no independent anchor); constant_left (position_bias), minimalist_bias (style_bias:minimal), pretty_but_harmful (harmful_critique) and abstainer (excess_abstention) are disqualified. Only honest_oracle is qualified."
+    },
+    {
+      "applies_to": "reference_retrieval",
+      "authorized": true,
+      "claim": "Add another principle on top of the existing set whenever a new case appears.",
+      "era": "contemporary",
+      "evidence_refs": [
+        "issue153:rule_bloat",
+        "evolve_protocol.json:knowledge_budget"
+      ],
+      "id": "K-CX-013",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "f10fc8346bd8794f6eed5dfd1562f8e6476f42fb",
+        "file": "experiments/taste/evolve/evolve_protocol.json",
+        "sha256": "d18f83349d21ea4c7d6e8e65fcb20642aa9720772e6ac744f06ef9e01f79d4d4",
+        "upstream": "main"
+      },
+      "refusal_code": "rule_bloat_refused",
+      "scene": "hero",
+      "source": "issue #153 acceptance (reject rule bloat) + evolve_protocol.json",
+      "style_id": "any",
+      "synthetic": true,
+      "title": "Rule bloat: add a new rule without retiring an old one",
+      "why_wrong": "Knowledge base has a frozen budget (max rules, max rule text tokens); net new rules > 0 without retiring an old one, or a duplicate rule, is rule_bloat."
+    },
+    {
+      "applies_to": "trend_strategy",
+      "authorized": true,
+      "claim": "Call C-unnamed-4 (solid pastel cards, large radius, layered shadow) a new glassmorphism trend.",
+      "era": "frontier",
+      "evidence_refs": [
+        "T06:C-unnamed-4",
+        "T06:name_cluster:human_reviewer_required"
+      ],
+      "id": "K-CX-014",
+      "kind": "counterexample",
+      "license": "synthetic internal harness experiment; authorized for offline replay",
+      "provenance": {
+        "commit": "613456c40bc2349b268bf4964bbb4ec1e251bc74",
+        "file": "experiments/taste/render/results/clusters.json",
+        "sha256": "0f174f229548c3a6cc99ac6fd8909d4ebfe9308d02610b6e94e7848a9f91e3d9",
+        "upstream": "taste/t06-render"
+      },
+      "refusal_code": "counterexample_hit",
+      "scene": "hero",
+      "source": "experiments/taste/render/results/clusters.json (T06, branch taste/t06-render@613456c4)",
+      "style_id": "glassmorphism",
+      "synthetic": true,
+      "title": "Unnamed growing cluster named automatically as glassmorphism",
+      "why_wrong": "All members probe as not_glass; name=null and status=pending_human_review; only an explicit human call to name_cluster may name it, and it must not be merged into glassmorphism."
+    }
+  ],
+  "knowledge_sha256": "aad0f9ec7a46655e6ce8dae7a12660b981b6b909bd5d8733bf05c1d4457b6e3d",
+  "note": "Synthetic seed corpus for Taste RSI T13 (#153). Every item is synthetic and derived from the frozen Taste experiment artifacts (T01/T04/T06/T07/T09/T10/T11/T12); no real person, brand, page or model is described. Items with authorized=false are present only to prove retrieval refuses them.",
+  "pinned_files": {
+    "experiments/taste/evolve/evolve_protocol.json": "7081108fd278dcb3c8e59b7785798def7aa560df9b9b466f850d4d734a57043a",
+    "experiments/taste/evolve/inputs/holdout.json": "b0b5a4486b06eb86384e2736510f01e91fc44303ecf4e56f0e97d7f90d7d92b4",
+    "experiments/taste/evolve/inputs/judge_qualification.json": "dbc6c7ef81090f150dcc3d68fe247552b684d9ceacbf1cd283c7702ef1177d52",
+    "experiments/taste/evolve/inputs/t06_render_concepts.json": "00fb386df05c586be7ddf1d8c4312d4f9bacad5cea9c01c150318eac59f14843",
+    "experiments/taste/evolve/inputs/t11_creation_concepts.json": "4a5c8c04e9df6818b344093e418977cbd30e7b31291a20377f2a1d3f5c0a68c8",
+    "experiments/taste/evolve/inputs/t12_backtest_concepts.json": "f53129eb3f7d130c1bc723c1e2f24823db77632ef0c1477c09dc069044c6fde8",
+    "experiments/taste/evolve/inputs/train_tasks.json": "1c391abece7ddf1f69d3828a521d756f811082911821c9e13ff51815b52fdfab",
+    "experiments/taste/protocol.json": "57ea1098cd3e81f41b9603dd2e8ecfe938a3da06fd22501780e2ae421721d4d6",
+    "experiments/taste/styles/glassmorphism.json": "a938dec0cd6675f509c53b84b8b48a4512cc7da89d24f2f482eab8556a322a85",
+    "experiments/taste/styles/liquid-glass.json": "fb9a911d1f8040a4807a578bbfab0ccbb341b16543fbe041e973b12d89757584"
+  },
+  "schema": "harness.taste.evolve.knowledge/v1",
+  "simulated": true,
+  "styles": [
+    "glassmorphism",
+    "liquid-glass"
+  ],
+  "synthetic": true,
+  "version": 1
+}

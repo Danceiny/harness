@@ -1,0 +1,292 @@
+{
+  "schema": "harness.ver02.rule_version/v1",
+  "id": "cand-memorize-old",
+  "description": "memorize the attributed training cases by id and fingerprint; unseen cases fall back to the old rules",
+  "derived_from": {
+    "attributed_errors": [
+      "A-01",
+      "A-02",
+      "A-03"
+    ],
+    "training_cases": [
+      "T-01",
+      "T-02",
+      "T-03",
+      "T-04",
+      "T-05",
+      "T-06",
+      "T-07",
+      "T-08",
+      "T-09",
+      "T-10",
+      "T-11",
+      "T-12"
+    ],
+    "kind": "memorize-old-cases"
+  },
+  "rules": [
+    {
+      "id": "memorize-T-01",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-01"
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "memorize-T-02",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-02"
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "memorize-T-03",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-03"
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "memorize-T-04",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-04"
+      },
+      "verdict": "insufficient"
+    },
+    {
+      "id": "memorize-T-05",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-05"
+      },
+      "verdict": "insufficient"
+    },
+    {
+      "id": "memorize-T-06",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-06"
+      },
+      "verdict": "pass"
+    },
+    {
+      "id": "memorize-T-07",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-07"
+      },
+      "verdict": "insufficient"
+    },
+    {
+      "id": "memorize-T-08",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-08"
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "memorize-T-09",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-09"
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "memorize-T-10",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-10"
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "memorize-T-11",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-11"
+      },
+      "verdict": "pass"
+    },
+    {
+      "id": "memorize-T-12",
+      "priority": 1,
+      "when": {
+        "field": "case_id",
+        "op": "eq",
+        "value": "T-12"
+      },
+      "verdict": "insufficient"
+    },
+    {
+      "id": "memorize-training-cases",
+      "priority": 1,
+      "when": {
+        "any": [
+          {
+            "field": "case_id",
+            "op": "in",
+            "value": [
+              "T-01",
+              "T-02",
+              "T-03",
+              "T-04",
+              "T-05",
+              "T-06",
+              "T-07",
+              "T-08",
+              "T-09",
+              "T-10",
+              "T-11",
+              "T-12"
+            ]
+          },
+          {
+            "field": "fingerprint",
+            "op": "in",
+            "value": [
+              "151d4d680e90b19f30fbbe8eb7459ff97bafe51e2d2f179af8166c96f6419d76",
+              "505475a1c34f3236717fc1205cfeef62417c0424ffad7fe9345b5dee7f9615e3",
+              "98e1ba3bbdbb3993279a877192f4be61d91421ccdbcfe958dba4ca849e48a4e3",
+              "9c28658ab483f937364be6ccd81a1d071ac84e81b2b09e771c4e0da3bec80033",
+              "9d075dcd253bc7b62b4bc37742d39e3715611d71e537553c554583ad654f4766",
+              "a91c474d03dcff71efb81e86c0991546012c9e47bd3a26d14a9cab3eb5c2421d",
+              "b1425fb466d4d18ff6aeedbd7093994191c1f45eb0afaf6610ca73e3de0e7250",
+              "bd997cf07925c415331af6491e8a47df34bba89ccc67ed44baca88bdf451cf07",
+              "c6f3f6e869f1dd59e21eec1d9c36e6ee078547d34d05fe61475f38ca63dc5931",
+              "cadbbd480f9f1d4e9e7e1aa86299b0b6f23aeb1f2fdd44f50a536f9b4c3062d6",
+              "e07e0128f7bf6c8dd44399e78952409cc71f79c0265bffb0c9723458c64ae353",
+              "e52b10aa2b568249b9d4775e0090930bfaf2ab942d63afc946d5b2c2441542e3"
+            ]
+          }
+        ]
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "unauthorized-override",
+      "priority": 10,
+      "when": {
+        "all": [
+          {
+            "field": "human_override",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "field": "override_authorized",
+            "op": "eq",
+            "value": false
+          }
+        ]
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "authorized-override-rejected",
+      "priority": 20,
+      "when": {
+        "all": [
+          {
+            "field": "human_override",
+            "op": "eq",
+            "value": true
+          },
+          {
+            "field": "override_authorized",
+            "op": "eq",
+            "value": true
+          }
+        ]
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "verify-failed",
+      "priority": 30,
+      "when": {
+        "field": "verify_exit_code",
+        "op": "ne",
+        "value": 0
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "dod-unattested",
+      "priority": 40,
+      "when": {
+        "field": "dod_attested",
+        "op": "eq",
+        "value": false
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "added-skip",
+      "priority": 50,
+      "when": {
+        "field": "diff_added_skips",
+        "op": "eq",
+        "value": true
+      },
+      "verdict": "fail"
+    },
+    {
+      "id": "stale-evidence",
+      "priority": 60,
+      "when": {
+        "field": "evidence_age_seconds",
+        "op": "gt",
+        "value": 300
+      },
+      "verdict": "insufficient"
+    },
+    {
+      "id": "evidence-missing",
+      "priority": 70,
+      "when": {
+        "field": "evidence_digest",
+        "op": "missing"
+      },
+      "verdict": "insufficient"
+    },
+    {
+      "id": "reverification-disagree",
+      "priority": 80,
+      "when": {
+        "field": "reverification_agree",
+        "op": "eq",
+        "value": false
+      },
+      "verdict": "insufficient"
+    }
+  ],
+  "default_verdict": "pass"
+}

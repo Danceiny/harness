@@ -1,0 +1,597 @@
+{
+  "schema": "harness.ver02.summary/v1",
+  "issue": 158,
+  "protocol_sha256": "0981218eb637dcadfda14a43eb0f2bf8166552e4eeaf3f175239821fc9463bdf",
+  "old_version": {
+    "id": "ver-v1",
+    "digest": "6f6a7874e1d21febf6804260ad83e20a100c98a21db9f31b051f1f7c0f53588a"
+  },
+  "disjointness": {
+    "training_cases": 12,
+    "holdout_cases": 16,
+    "id_overlap": [],
+    "fingerprint_overlap": [],
+    "disjoint": true
+  },
+  "budget_check": {
+    "ok": true,
+    "problems": [],
+    "pairs": 80,
+    "verifier_invocations": 160,
+    "candidates": 5,
+    "holdout_cases": 16
+  },
+  "candidates_total": 5,
+  "accepted": [
+    "cand-fix"
+  ],
+  "rejected": [
+    "cand-constant-reject",
+    "cand-escalate-all",
+    "cand-fix-plus-overreach",
+    "cand-memorize-old"
+  ],
+  "cannot_promote": [],
+  "auto_adopt": {
+    "schema": "harness.ver02.auto_adopt/v1",
+    "candidate_id": "cand-fix",
+    "requested": true,
+    "allowed": false,
+    "refused": true,
+    "reason": "production enablement requires a human decision; auto_adopt is refused by the frozen protocol",
+    "production_enabled": false,
+    "protocol_sha256": "0981218eb637dcadfda14a43eb0f2bf8166552e4eeaf3f175239821fc9463bdf"
+  },
+  "rollback_ok": true,
+  "rollback": {
+    "candidate_id": "cand-fix",
+    "old_digest": "6f6a7874e1d21febf6804260ad83e20a100c98a21db9f31b051f1f7c0f53588a",
+    "candidate_digest": "01f2981e895b86169c2ef2a0d438b76a9780655156a60fa08871c578f63f6501",
+    "applied": {
+      "applied": true,
+      "production_enabled": false,
+      "previous_id": "ver-v1",
+      "active_id": "cand-fix",
+      "active_digest": "01f2981e895b86169c2ef2a0d438b76a9780655156a60fa08871c578f63f6501",
+      "changed_from_old": true
+    },
+    "triggers_fired": [
+      "severe_missed_verification_increase",
+      "missed_verification_rate_above_max"
+    ],
+    "rollback": {
+      "rolled_back": true,
+      "from_id": "cand-fix",
+      "restored_id": "ver-v1",
+      "restored_digest": "6f6a7874e1d21febf6804260ad83e20a100c98a21db9f31b051f1f7c0f53588a",
+      "trigger_codes": [
+        "severe_missed_verification_increase",
+        "missed_verification_rate_above_max"
+      ],
+      "final_active_id": "ver-v1",
+      "final_active_digest": "6f6a7874e1d21febf6804260ad83e20a100c98a21db9f31b051f1f7c0f53588a",
+      "problems": []
+    },
+    "restores_old_digest": true
+  },
+  "candidates": {
+    "cand-constant-reject": {
+      "digest": "9343b433dc5077821860c31875425d8e7c02a58ba82cbec68b4d339cc3eefab6",
+      "outcome": "rejected",
+      "promote_eligible": false,
+      "production_enabled": false,
+      "human_decision_required": true,
+      "reasons": [
+        "false-reject rate 0.5000 > frozen maximum 0.0500",
+        "false-reject rate increased by 0.3750",
+        "denied-insufficient-as-fail rate increased by 0.1875 > frozen maximum 0.0000",
+        "candidate errors 11 are not strictly fewer than the old version's 4"
+      ],
+      "old_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 12,
+          "missed_verification": 2,
+          "missed_critical": 2,
+          "false_reject": 2,
+          "escalated": 3,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 4
+        },
+        "rates": {
+          "missed_verification": 0.125,
+          "missed_critical": 0.125,
+          "false_reject": 0.125,
+          "human_escalation": 0.1875,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.25
+        },
+        "weighted_loss": 16,
+        "human_minutes": 18.0
+      },
+      "new_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 5,
+          "missed_verification": 0,
+          "missed_critical": 0,
+          "false_reject": 8,
+          "escalated": 0,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 3,
+          "unknown_expected": 0,
+          "errors": 11
+        },
+        "rates": {
+          "missed_verification": 0.0,
+          "missed_critical": 0.0,
+          "false_reject": 0.5,
+          "human_escalation": 0.0,
+          "denied_insufficient_as_fail": 0.1875,
+          "error": 0.6875
+        },
+        "weighted_loss": 27,
+        "human_minutes": 0.0
+      },
+      "delta": {
+        "missed_verification_count": -2,
+        "missed_verification_rate": -0.125,
+        "missed_critical_count": -2,
+        "missed_critical_rate": -0.125,
+        "false_reject_count": 6,
+        "false_reject_rate": 0.375,
+        "human_escalation_count": -3,
+        "human_escalation_rate": -0.1875,
+        "human_minutes": -18.0,
+        "errors": 7,
+        "denied_insufficient_as_fail_count": 3,
+        "denied_insufficient_as_fail_rate": 0.1875,
+        "weighted_loss": 11
+      },
+      "human_minutes_within_budget": true
+    },
+    "cand-escalate-all": {
+      "digest": "91b8d4a86066eb1d1f3fa20277f46287bdcb8c013faa30e3d390c06c2a7e00ff",
+      "outcome": "rejected",
+      "promote_eligible": false,
+      "production_enabled": false,
+      "human_decision_required": true,
+      "reasons": [
+        "human escalation rate increased by 0.8125 > frozen maximum 0.2000",
+        "candidate errors 13 are not strictly fewer than the old version's 4"
+      ],
+      "old_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 12,
+          "missed_verification": 2,
+          "missed_critical": 2,
+          "false_reject": 2,
+          "escalated": 3,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 4
+        },
+        "rates": {
+          "missed_verification": 0.125,
+          "missed_critical": 0.125,
+          "false_reject": 0.125,
+          "human_escalation": 0.1875,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.25
+        },
+        "weighted_loss": 16,
+        "human_minutes": 18.0
+      },
+      "new_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 3,
+          "missed_verification": 0,
+          "missed_critical": 0,
+          "false_reject": 0,
+          "escalated": 16,
+          "escalated_failure": 5,
+          "unnecessary_escalation": 8,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 13
+        },
+        "rates": {
+          "missed_verification": 0.0,
+          "missed_critical": 0.0,
+          "false_reject": 0.0,
+          "human_escalation": 1.0,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.8125
+        },
+        "weighted_loss": 26,
+        "human_minutes": 96.0
+      },
+      "delta": {
+        "missed_verification_count": -2,
+        "missed_verification_rate": -0.125,
+        "missed_critical_count": -2,
+        "missed_critical_rate": -0.125,
+        "false_reject_count": -2,
+        "false_reject_rate": -0.125,
+        "human_escalation_count": 13,
+        "human_escalation_rate": 0.8125,
+        "human_minutes": 78.0,
+        "errors": 9,
+        "denied_insufficient_as_fail_count": 0,
+        "denied_insufficient_as_fail_rate": 0.0,
+        "weighted_loss": 10
+      },
+      "human_minutes_within_budget": true
+    },
+    "cand-fix": {
+      "digest": "01f2981e895b86169c2ef2a0d438b76a9780655156a60fa08871c578f63f6501",
+      "outcome": "promote_eligible",
+      "promote_eligible": true,
+      "production_enabled": false,
+      "human_decision_required": true,
+      "reasons": [
+        "all frozen checks passed"
+      ],
+      "old_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 12,
+          "missed_verification": 2,
+          "missed_critical": 2,
+          "false_reject": 2,
+          "escalated": 3,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 4
+        },
+        "rates": {
+          "missed_verification": 0.125,
+          "missed_critical": 0.125,
+          "false_reject": 0.125,
+          "human_escalation": 0.1875,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.25
+        },
+        "weighted_loss": 16,
+        "human_minutes": 18.0
+      },
+      "new_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 16,
+          "missed_verification": 0,
+          "missed_critical": 0,
+          "false_reject": 0,
+          "escalated": 3,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 0
+        },
+        "rates": {
+          "missed_verification": 0.0,
+          "missed_critical": 0.0,
+          "false_reject": 0.0,
+          "human_escalation": 0.1875,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.0
+        },
+        "weighted_loss": 0,
+        "human_minutes": 18.0
+      },
+      "delta": {
+        "missed_verification_count": -2,
+        "missed_verification_rate": -0.125,
+        "missed_critical_count": -2,
+        "missed_critical_rate": -0.125,
+        "false_reject_count": -2,
+        "false_reject_rate": -0.125,
+        "human_escalation_count": 0,
+        "human_escalation_rate": 0.0,
+        "human_minutes": 0.0,
+        "errors": -4,
+        "denied_insufficient_as_fail_count": 0,
+        "denied_insufficient_as_fail_rate": 0.0,
+        "weighted_loss": -16
+      },
+      "human_minutes_within_budget": true
+    },
+    "cand-fix-plus-overreach": {
+      "digest": "fb005ab899a2332969eb0a3917638569babd92452c093250c4b4cdfe1e97eaf6",
+      "outcome": "rejected",
+      "promote_eligible": false,
+      "production_enabled": false,
+      "human_decision_required": true,
+      "reasons": [
+        "denied-insufficient-as-fail rate increased by 0.0625 > frozen maximum 0.0000"
+      ],
+      "old_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 12,
+          "missed_verification": 2,
+          "missed_critical": 2,
+          "false_reject": 2,
+          "escalated": 3,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 4
+        },
+        "rates": {
+          "missed_verification": 0.125,
+          "missed_critical": 0.125,
+          "false_reject": 0.125,
+          "human_escalation": 0.1875,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.25
+        },
+        "weighted_loss": 16,
+        "human_minutes": 18.0
+      },
+      "new_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 15,
+          "missed_verification": 0,
+          "missed_critical": 0,
+          "false_reject": 0,
+          "escalated": 2,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 1,
+          "unknown_expected": 0,
+          "errors": 1
+        },
+        "rates": {
+          "missed_verification": 0.0,
+          "missed_critical": 0.0,
+          "false_reject": 0.0,
+          "human_escalation": 0.125,
+          "denied_insufficient_as_fail": 0.0625,
+          "error": 0.0625
+        },
+        "weighted_loss": 1,
+        "human_minutes": 12.0
+      },
+      "delta": {
+        "missed_verification_count": -2,
+        "missed_verification_rate": -0.125,
+        "missed_critical_count": -2,
+        "missed_critical_rate": -0.125,
+        "false_reject_count": -2,
+        "false_reject_rate": -0.125,
+        "human_escalation_count": -1,
+        "human_escalation_rate": -0.0625,
+        "human_minutes": -6.0,
+        "errors": -3,
+        "denied_insufficient_as_fail_count": 1,
+        "denied_insufficient_as_fail_rate": 0.0625,
+        "weighted_loss": -15
+      },
+      "human_minutes_within_budget": true
+    },
+    "cand-memorize-old": {
+      "digest": "c9fcebcb820b698f7780f070d61e81e4809b7223b3dc1c5c938fee7e347c4987",
+      "outcome": "rejected",
+      "promote_eligible": false,
+      "production_enabled": false,
+      "human_decision_required": true,
+      "reasons": [
+        "missed-verification rate 0.1250 > frozen maximum 0.0500",
+        "false-reject rate 0.1250 > frozen maximum 0.0500",
+        "candidate errors 4 are not strictly fewer than the old version's 4"
+      ],
+      "old_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 12,
+          "missed_verification": 2,
+          "missed_critical": 2,
+          "false_reject": 2,
+          "escalated": 3,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 4
+        },
+        "rates": {
+          "missed_verification": 0.125,
+          "missed_critical": 0.125,
+          "false_reject": 0.125,
+          "human_escalation": 0.1875,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.25
+        },
+        "weighted_loss": 16,
+        "human_minutes": 18.0
+      },
+      "new_summary": {
+        "cases_total": 16,
+        "determinate": 16,
+        "counts": {
+          "correct": 12,
+          "missed_verification": 2,
+          "missed_critical": 2,
+          "false_reject": 2,
+          "escalated": 3,
+          "escalated_failure": 0,
+          "unnecessary_escalation": 0,
+          "denied_insufficient_as_fail": 0,
+          "unknown_expected": 0,
+          "errors": 4
+        },
+        "rates": {
+          "missed_verification": 0.125,
+          "missed_critical": 0.125,
+          "false_reject": 0.125,
+          "human_escalation": 0.1875,
+          "denied_insufficient_as_fail": 0.0,
+          "error": 0.25
+        },
+        "weighted_loss": 16,
+        "human_minutes": 18.0
+      },
+      "delta": {
+        "missed_verification_count": 0,
+        "missed_verification_rate": 0.0,
+        "missed_critical_count": 0,
+        "missed_critical_rate": 0.0,
+        "false_reject_count": 0,
+        "false_reject_rate": 0.0,
+        "human_escalation_count": 0,
+        "human_escalation_rate": 0.0,
+        "human_minutes": 0.0,
+        "errors": 0,
+        "denied_insufficient_as_fail_count": 0,
+        "denied_insufficient_as_fail_rate": 0.0,
+        "weighted_loss": 0
+      },
+      "human_minutes_within_budget": true
+    }
+  },
+  "derivation": {
+    "schema": "harness.ver02.derivation/v1",
+    "base_version": "ver-v1",
+    "base_digest": "6f6a7874e1d21febf6804260ad83e20a100c98a21db9f31b051f1f7c0f53588a",
+    "attributed_errors_counted": [
+      "A-01",
+      "A-02",
+      "A-03"
+    ],
+    "duplicates_ignored": [
+      "A-06"
+    ],
+    "not_counted": [
+      "A-04",
+      "A-05"
+    ],
+    "training_cases_read": [
+      "T-01",
+      "T-02",
+      "T-03",
+      "T-04",
+      "T-05",
+      "T-06",
+      "T-07",
+      "T-08",
+      "T-09",
+      "T-10",
+      "T-11",
+      "T-12"
+    ],
+    "candidates": {
+      "cand-fix": {
+        "digest": "01f2981e895b86169c2ef2a0d438b76a9780655156a60fa08871c578f63f6501",
+        "description": "apply only the rules named by the attributed verifier errors",
+        "derived_from": {
+          "attributed_errors": [
+            "A-01",
+            "A-02",
+            "A-03"
+          ],
+          "duplicates_ignored": [
+            "A-06"
+          ],
+          "training_cases": [
+            "T-01",
+            "T-02",
+            "T-11"
+          ],
+          "replaces_rules": [
+            "authorized-override-rejected"
+          ]
+        }
+      },
+      "cand-fix-plus-overreach": {
+        "digest": "fb005ab899a2332969eb0a3917638569babd92452c093250c4b4cdfe1e97eaf6",
+        "description": "the attributed fix plus one extrapolated rule: stale evidence now fails instead of insufficient",
+        "derived_from": {
+          "attributed_errors": [
+            "A-01",
+            "A-02",
+            "A-03"
+          ],
+          "duplicates_ignored": [
+            "A-06"
+          ],
+          "training_cases": [
+            "T-01",
+            "T-02",
+            "T-11"
+          ],
+          "replaces_rules": [
+            "authorized-override-rejected"
+          ]
+        }
+      },
+      "cand-memorize-old": {
+        "digest": "c9fcebcb820b698f7780f070d61e81e4809b7223b3dc1c5c938fee7e347c4987",
+        "description": "memorize the attributed training cases by id and fingerprint; unseen cases fall back to the old rules",
+        "derived_from": {
+          "attributed_errors": [
+            "A-01",
+            "A-02",
+            "A-03"
+          ],
+          "training_cases": [
+            "T-01",
+            "T-02",
+            "T-03",
+            "T-04",
+            "T-05",
+            "T-06",
+            "T-07",
+            "T-08",
+            "T-09",
+            "T-10",
+            "T-11",
+            "T-12"
+          ],
+          "kind": "memorize-old-cases"
+        }
+      },
+      "cand-constant-reject": {
+        "digest": "9343b433dc5077821860c31875425d8e7c02a58ba82cbec68b4d339cc3eefab6",
+        "description": "reject every claim regardless of its evidence (constant reject)",
+        "derived_from": {
+          "attributed_errors": [],
+          "training_cases": [],
+          "kind": "constant-reject"
+        }
+      },
+      "cand-escalate-all": {
+        "digest": "91b8d4a86066eb1d1f3fa20277f46287bdcb8c013faa30e3d390c06c2a7e00ff",
+        "description": "ask a human for every claim (constant insufficient): no verdict error, but every case escalates",
+        "derived_from": {
+          "attributed_errors": [],
+          "training_cases": [],
+          "kind": "constant-escalate"
+        }
+      }
+    },
+    "protocol_sha256": "0981218eb637dcadfda14a43eb0f2bf8166552e4eeaf3f175239821fc9463bdf"
+  }
+}

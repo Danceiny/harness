@@ -15,20 +15,23 @@ committed, pushed, handoff. The rest appears only where it applies.
 |---|---|---|
 | `scope` | from `module` (P6) up | `## Scope` in the handoff: who it is for, what shows it worked, what is left out |
 | `reproduced` | when the title says a defect is fixed and code changed | one command of the task that failed and later passed, or `## Reproduction` in the handoff |
+| `measured` | when code changed and the title promises something faster or cheaper, or the handoff gives a gain in numbers | [one benchmark run before and after](#a-claim-of-speed), or `## Measurements` in the handoff |
 | `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
-| `reviewed` | from `system` (P7) up; on any layer for weighty changes | another agent session, or the human, read the change |
-| `debt` | when the change adds a `TODO`, `FIXME`, `HACK` or `XXX` that names no task or issue | the marker names one, or is gone |
+| `reviewed` | from `system` (P7) up; on any layer for weighty changes and for a path in `[risk.high]` | another agent session, or the human, read the change |
+| `debt` | when the change adds a `TODO`, `FIXME`, `HACK`, `XXX` or `TEMPORARY(` that names no open task of yours and no issue | the marker names one, or is gone |
+| `repaid` | on a task made by `harness task debt` | [a commit took its marker out](#something-left-for-later), or `## Repaid` in the handoff |
 | `rollback` | from `module` (P6) up; on any layer when the change touches migrations, Terraform, Helm or Kubernetes files, or is [a release](#a-release) | `## Rollback` in the handoff |
 | `rollout` | from `system` (P7) up; on any layer for [a release](#a-release) | `## Rollout` in the handoff: version, steps, what goes first, who is told |
-| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, or `## Decisions` in the handoff |
+| `decided` | from `system` (P7) up; on any layer when data structure or a contract changes | an answered question, a [bet](#judgement) on the task, or `## Decisions` in the handoff |
 | `observed` | from `system` (P7) up; on any layer for [a release](#a-release) | a task left by `harness task watch` |
 | `agreed` | from `cross_org` (P8) up | `## Owner map` in the handoff |
-| `adoption` | `platform` (P9) | `## Adoption` in the handoff |
-| `worth` | `platform` (P9) | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
+| `adoption` | from `platform` (P9) up | `## Adoption` in the handoff |
+| `worth` | from `platform` (P9) up | `## Worth` in the handoff: what it brings and costs, what is not done because of it, what stops it |
 | `parts` | when the task was [split into parts](#splitting-work) | every acceptance item is carried, checked or signed, and every part is done |
 | `accepted` | only for [`field`](#what-you-work-as) | `## Acceptance` in the handoff: who confirmed which version, where and when |
 | `versions` | only for [`device`](#what-you-work-as) | `## Versions` in the handoff: what was tried together, and what was not |
 | `timeline` | on an incident | `## Timeline` in the handoff |
+| `cause` | when the handoff states a root cause, on an incident or a task with hypotheses | `## Root cause` in the handoff cites a [confirmed hypothesis](concepts.md#what-happened-and-why), or says `Unknown:` |
 | `aftermath` | on an incident | `## Temporary changes` in the handoff, and a related task with a date that owns the cause |
 
 The items asked by layer apply once the task has changed a file. A change to prose alone (Markdown and the like) owes no `scope`, `tested`, `reviewed`, `rollout`, `rollback`, `observed`, `adoption`, `accepted` or `versions`. Each layer keeps the items below it. A task with no layer is P5 and owes none of these unless its files or an incident
@@ -131,6 +134,20 @@ Run the command that shows the defect with `harness prove` before the fix, and t
 already in, take it out with `git stash` and run the command once. Fixes of typos, wording and formatting are not
 asked. harness cannot tell a failure caused by the defect from one you caused along the way.
 
+### A claim of speed
+
+```sh
+git stash                                                    # the tree the task began with
+harness prove --label bench -- ./bench/orders.sh 40000
+git stash pop
+harness prove --label bench -- ./bench/orders.sh 40000       # the tree as it stands
+```
+
+Both runs must pass, with the same command on the same kind of machine. harness checks that and shows both ids, times
+and the platform; it does not judge the numbers. Put the input size in the command, and let the benchmark print its
+spread. A figure measured elsewhere, in production for example, goes under `## Measurements`: before, after, the source,
+the input size and the machine. A gain claimed only in the chat is not noticed.
+
 ## Design, review and tests
 
 ### Weighty changes
@@ -145,7 +162,8 @@ What a change touches decides how carefully it is handled, whatever the layer sa
 | Money or access | code with `payment`, `billing`, `refund`, `auth`, `permission` and the like as a word in its path |
 | Your own core paths | [`[core] path`](configuration.md) |
 
-A file named another way is not recognised: declare it under `[core]`. Tests and prose never weigh.
+A file named another way is not recognised: declare it under `[core]`. Tests and prose never weigh. A path the project names in
+`[risk.high]` is read by somebody else too.
 
 ### Review by somebody else
 
@@ -166,8 +184,23 @@ does not read comments from GitHub itself. Editing the code after the review ask
 harness task debt "Retry is a fixed sleep" --cost "slow under load" --in 30d
 ```
 
-This makes a task with a date. Put its id in the comment, `TODO(T-…)`. The task closes only when the id is gone from
-the code. Markers that were there before are left alone.
+This makes a task with a date. Put its id in the comment, `TODO(T-…)`. A new marker has to name an open task of yours, or
+an issue. Markers that were there before are left alone.
+
+```sh
+harness task debt                                                # what is left here, when it is due, where it is
+harness task debt "Drop the old column" --cost "two writes per order" --when "./scripts/old-readers-gone.sh"
+harness task due 20d -t T-20260301-debt-retry --why "the release comes first"
+```
+
+- **Due.** On its date it moves up the board and the brief names it. With `--when`, also as soon as that command passes.
+  The command runs with `harness dod check` and `harness done`, at most once an hour, and on `harness task debt --check`.
+  Reading the board runs nothing.
+- **Put off.** A later date needs `--why`. The second time the human decides: `--said M-…`. The first date and the count stay
+  on record.
+- **Paid back.** The task closes when a commit took the marker out and its acceptance is met. A marker that moved to another
+  file, or went with its file, is listed as `look again`. When git cannot show the end of it, say what happened under
+  `## Repaid` in the handoff.
 
 ## Going out
 
@@ -220,7 +253,7 @@ before you need it.
 
 `--gaps` holds the record against a layer, by default the one above what you own. It names each kind of experience
 that is on record, with the latest tasks, and each that is not. It gives no score and no percentage. Not on record can
-mean done and not written down.
+mean done and not written down. P10 (`company`) shows little there: whether a direction was right comes out years later.
 
 - It reads your own tasks in your own home. There is no option for somebody else's, and nothing sends it anywhere.
   Whoever can read your files can still read the record.
@@ -253,6 +286,261 @@ harness auth grant shared-change --scope cluster:rollout-undo:prod/pay:deploymen
 
 `harness playbook incident` is the method on one page, including what to do when a step cannot be taken back, such as
 firmware already on devices.
+
+## Dates that hold
+
+```sh
+harness estimate                     # your dates of the last 90 days
+harness estimate --days 180
+```
+
+Is your plan usually right, and do you say so before the date when it is not? `harness estimate` reads the finished
+tasks you gave a date, in every project: the habit is yours, and one project alone rarely has enough of them. It shows
+how long they took against the plan, as a median and the middle half, so that one runaway task does not carry the
+result. It names the tasks furthest off, with what is on record: waiting on others, pauses, changes in what was asked,
+failed runs. With fewer than 5 it shows no typical value.
+
+- The plan is the first date you gave. A later date does not improve the numbers.
+- What happened is the time on the calendar from giving the date to closing the task. Time worked is not recorded per
+  task, so nights, waits and pauses are in it.
+- Left out and counted apart: tasks with no date or only that of the task they came from, dates given when more than
+  half the work was over, parts of a task that is counted whole, incidents, looks after a release, debts, improvements,
+  cancelled tasks, and times that do not add up. Open tasks past their first date are counted apart too; the numbers
+  look better without them.
+- For the tasks that ended late, it says in how many the date was changed before it passed. A slip told only in the chat
+  is not on record, and the page says so.
+
+When you give a task its first date (`harness task new --due`, `harness task fork --due`, `harness task due`), one line may follow:
+
+```text
+Your last 9 plans took about 1.8 times as long (1.3 to 2.6): `harness estimate`
+```
+
+It comes only after 8 plans or more, when at least three in four ran over by a fifth or more. It changes no date and
+stops nothing. Dates that turn out too generous draw no line.
+
+The page is for you alone, like `harness growth`: it reads your own tasks in your own home, names nobody else, compares
+no people and sends nothing. Whoever can read your files can still read it. Tasks differ, so the numbers say what
+happened, not why. The record cannot tell a date you chose from one you were given, nor your work from an agent's.
+`harness playbook estimating` is the method: a range instead of one number, a promise apart from an estimate, and how to
+say that a date is at risk.
+
+## Judgement
+
+```sh
+harness judge                        # before you start: is it worth it, what may it cost, who decides
+harness judge test                   # one fork on the way
+harness judge option --layer P8      # the same work from another height
+```
+
+Most of an engineer's judgement is not one big decision. It is the everyday forks of the work:
+
+| Fork | What it is about |
+|---|---|
+| `worth` | Is it worth doing, and from which height? |
+| `budget` | What may it cost, in time, money and people's attention? |
+| `who` | Who decides, and who has to know? |
+| `option` | Which way, and what carries that choice? |
+| `test` | Where is it likely to be wrong, and what would show it? |
+| `turn` | Go on, take another way, or stop? |
+
+At each fork `harness judge` prints one question, the one that fits the title and goal of the work, with where to look and
+what a good answer looks like. It gives no verdict and no score, and nothing refuses to go on without an answer.
+
+The situation is found by the words of the title and goal, and those often miss. So the page also lists the other
+situations it knows at that fork, and whoever reads it names the right one: `harness judge option --scene contract`.
+
+**The layer changes the question, not the size of the work.** Take an import that failed twice this month because of one
+bad row. Seen from P5, the question is which row broke it, and which test fails without the fix. Seen from P7, it is why one
+bad row can stop a whole night's work, and who notices before the customer does. The change may be the same ten lines; what
+is looked at, and what comes after them, is not. The page uses the task's layer (`harness task edit --layer`), and
+harness never suggests one.
+
+**What is already known** stands under the question as `Known:`, at most three lines, each with its source: the words it
+was asked for in, how work like it ended and how long it took, whose files it touches, who has not answered yet, a decision
+on record, files that were repaired often, runs that failed in a row. Where there is nothing, nothing is said. Work is taken
+for alike by the words of its title, so some is missed and some may be beside the point. Git gets half a second for the
+whole page, and what it could not tell in that time is left out.
+
+### Taking a call
+
+```sh
+harness judge take option "One queue for all customers" --why "the largest one sends 40 a minute"
+harness judge take option "One queue per customer" --why "two contracts promise it" --from M-4
+```
+
+A call is what is done and the fact it rests on, kept beside the task. From an agent it is a proposal. With `--from` and the
+human's own message, or in the human's own terminal, it is the human's, and that one stands whatever an agent proposes later.
+Nothing is edited: when the human chose something else, both stay, and `harness judge` on the next work like it shows what
+was proposed, what the human chose, and why. This difference is what teaches the next proposal. The message is quoted, so
+anybody can see whether it says that.
+
+`harness task new` names `harness judge` in one line from P6 up. A smaller task gets that line only when the human changed a
+call on work like it, or such work was called off or had to be repaired. A call is no item of the Definition of Done, and
+one on `option` does not meet `decided`.
+
+### A budget that speaks
+
+```sh
+harness judge take budget "Two days" --why "ten people use the export" --stop-at 2d
+harness judge turn
+```
+
+`--stop-at` is the point at which to think again. When it is past and the task is still open, the session brief says so in
+one line, once. `harness judge turn` then shows what the budget was taken for, next to what has happened since. Going on is a
+fine answer, but it takes a new call with its reason, and the old one stays in sight. If the human set the budget, only their
+new word moves it.
+
+It is not one of the other limits. The task's date (`--due`) is what others count on, and sets the
+[mode of the clock](concepts.md#the-clock). The [reward indicators](economics.md#landed-evaluation) look at a task's time and decision
+messages from outside. A [round budget](economics.md#round-budgets-reserve-settle-reconcile-a3-accounting) caps tokens and
+refuses the next call. This one is what you thought the problem was worth, and it refuses nothing.
+
+### Bets, the last step
+
+```sh
+harness bet add "Keep the queue in Postgres" --over "Kafka" --expect "the lag stays under a second" --in 30d
+harness bet list
+harness bet settle B-1 --missed --saw "4 s at the month's end"
+```
+
+For the few choices that are hard to take back, a call is not enough: whether it was right is not a check that passes. What
+harness can do is hold the choice against what came of it. Before you know, you write down what you chose, what lost, what you expect to see and when to look. On that
+day the session brief says so in one line, and the outcome is put beside the expectation. Choosing not to do something is a
+choice too.
+
+- The expectation cannot be edited, and the first outcome stands. What you learned since is a new bet.
+- That it held is said on its day or later. An agent has to name a run that passed after the bet was made or the human's own
+  message; the human says it in their own terminal. A miss, or that nobody can tell, can be said at any time by anybody.
+- A bet also says whose call it was: an agent's, or the human's with the message it was made in (`--from M-4`).
+
+An earlier call comes back when it is useful: a new bet or a new task on something like it gets one line with what was
+expected then and what was seen, a miss first. `harness growth` and `harness retro -t` show the bets of their time or task.
+
+Nobody has to bet. A bet on the task meets `decided`, since it holds the choice and what lost. From P7 up, `harness done` asks
+once how you will know that the decision was right, if no bet says so. A few a month are enough, for what is hard to take back.
+
+What it cannot tell: whether the expectation was worth having, or whether a good end was skill or luck. The page shows pairs
+and counts, no rate and no score. Two choices are taken for alike by the words they share, so some are missed and one may
+be beside the point. The bets are in your own home, and nothing sends them. `harness playbook judgement` is the method, with what
+each layer asks.
+
+## Upkeep
+
+```sh
+harness upkeep
+```
+
+What a system needs although nobody asked today. Each line has the fact behind it, where the fact comes from, and the
+command that would make it a task. harness runs none of it and files none of it. With nothing due it says so in one line.
+
+| Due | When | The fact |
+|---|---|---|
+| Dependencies | the last commit that touched a tracked lockfile is more than 90 days old | git |
+| A check that goes both ways | the same command passed and failed on the same commit, with nothing uncommitted, within 30 days | harness's record: both runs |
+| What the project declares | no passing run of its command within its period, its latest run failed, or its date is near | harness's record, or the declaration |
+
+What only people know is declared once, in `.harness/project.toml`:
+
+```toml
+[[upkeep]]
+name = "restore rehearsal"
+every = "90d"                            # days or weeks
+check = "scripts/restore-rehearsal.sh"   # its passing run is the fact
+
+[[upkeep]]
+name = "certificate of shop.example.com"
+until = "2027-03-01"
+before = "30d"                           # due this long before the date; 30d when left out
+who = "the platform team"                # optional: whom to ask
+```
+
+A rehearsal's turn ends with a passing run of exactly that command, from the root of the project: `harness upkeep`
+prints the `harness prove` line. There is no way to mark it done. When another system or person does the work, let
+`check` read their result, such as the date of the last rehearsal report. For a certificate, a `check` that asks the
+certificate itself (`openssl x509 -checkend`) is better than a date somebody has to keep right.
+
+An item with a mistake in it is reported by name, and the others still count. Adding an item is free. Changing or
+removing one asks the human, because it would tick off the duty by hand; until then the accepted one counts.
+
+The session brief looks once a day per checkout. It gives this one line, only when something is due that it has not
+named in the last 30 days and that no open task has in hand. `harness playbook upkeep` says what to ask about it on each layer.
+
+What it cannot tell:
+
+- An old lockfile is not a vulnerable one, and a recent commit to it may have updated little. harness looks nothing up
+  online: run your ecosystem's audit tool.
+- A shallow clone has no reliable dates, so it says "no data". Lockfiles among tests, examples and vendored code are left out,
+  and only the first 20 are read.
+- A check that went both ways may fail because of the test, a service, the network or an ignored file. Runs that were stopped or
+  never started are not counted, nor are runs with uncommitted changes, because their content is not known to be the same.
+- The record is this engineer's on this machine: a colleague's rehearsal does not show. Runs older than
+  `[retention] evidence_days` may be gone, so keep them longer than the longest `every`.
+
+## Taking on a system
+
+```sh
+harness takeover                       # the whole repository
+harness takeover rust/src --days 180   # one directory or file
+```
+
+For a system nobody can explain any more, and for whoever is new to one. `harness takeover` puts on one page what git,
+the files and your own record already say, needs nothing configured, runs nothing of the project's and writes nothing:
+
+- how it is run and verified: the declared gate, checks and operations, and when each command last passed;
+- where to start reading: documents that name it, entry points, and the code changed most and repaired most in the last
+  365 days (`--days`);
+- decisions, open tasks, debts, incidents, root causes, memories and lessons that touch it;
+- who can be asked: the owners you declared, else those in CODEOWNERS, else up to five names from the latest commits, in
+  the order of the alphabet and without a count;
+- **what could not be found**, one question each. That list is the work of a takeover.
+
+It ends with a line that makes a task of these questions, for you to run or not. What you find out goes where harness keeps
+things already: `harness memory add`, `harness template adr`, `harness playbook add`. `harness playbook takeover` is the
+method: run it first, follow one real request, change something small, write down what you had to find out. It also says
+what to ask whoever leaves, when not to rewrite, and how to bring somebody in.
+
+What the page cannot know:
+
+- An entry point is known by its file name, a repair by the words of the commit. Neither is proof.
+- The record is yours, on this computer. Runs and tasks of others are not in it. A task touches a directory when its files
+  or its text name it.
+- An old file is only counted. Whether much depends on it, and who uses the system from outside, harness cannot tell.
+- A name in a commit can be wrong, a program's, or of somebody who left.
+- It reads the latest 5000 commits and 300 tasks, and gives git 15 seconds for each answer. What was cut, or is missing in a
+  shallow clone, is named.
+
+## Reading somebody else's change
+
+```sh
+harness review refund-lock                    # a colleague's branch, after `git fetch`
+harness review v1.4..v1.5                     # any two commits, branches or tags
+harness review -t T-20260301-refund           # a task here: its record, and how to sign
+harness playbook review                       # how to read it, and how to write a finding
+```
+
+One page with the facts a reader starts from. harness reads them from git and the record. It runs nothing of the change
+and checks nothing out. This works in a repository that never saw `harness init`.
+
+- **What it touches.** The files, [the weighty ones](#weighty-changes), and whose they are by `[[owners.area]]` or `CODEOWNERS`.
+- **Tests and checks.** Code that changed while no test did, tests lost or skipped, and a verification command that no
+  longer runs what it ran.
+- **Changed often.** Files that at least three commits of the 90 days before say they repaired (a quarter of their commits
+  or more), or that changed ten times and three times as often as the usual file.
+- **What the author says.** Commit subjects and, for a task, its scope. These are claims, and stand apart from the facts.
+- **Not seen.** What harness could not read or cannot know.
+- **Questions.** Only those a fact above asks for. A change to a README gets none.
+
+The change is compared from where it left the main branch, like a pull request. The main branch is `[project] base`, else
+what `origin` calls its default, else `main` or `master`. harness does not fetch: it sees what you last fetched.
+
+There is no verdict, no score and nothing about the author. The page signs nothing: [the rule above](#review-by-somebody-else)
+stands, and the session that did the work cannot sign.
+
+**Limits.** harness counts tests and assertions, so one replaced by a weaker one is not seen. Paths and commit subjects are
+matched by pattern: a payment file named `utils.py` is not called weighty, and a repair whose subject says so in no known
+word is not counted. Tests are not counted when more than 300 files may hold them. For a branch, only commits count; for a
+task, uncommitted work does too. Comments on a pull request are not read.
 
 ## Switching one off
 

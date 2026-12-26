@@ -1,0 +1,51 @@
+{
+  "schema": "harness.rsi.adopt/v1",
+  "candidate": "cand_sample_v1",
+  "needs_owner": true,
+  "steps": [
+    "independent reverification: /tmp/rsi-004-store/artifact/cand/reverify/report.json by owl-vm (fold fold-a, 2 repeat(s), mean delta +2.00 >= min_gain 1.00, rollback restored the base tree) — evidence: E-20261225-0117b3, E-20261225-21f56f, E-20261225-4298e1, E-20261225-62f912, E-20261225-70738f, E-20261225-97f81d, E-20261225-c208b8, E-20261225-e5f728",
+    "evidence backing: 8 kept run(s) in /tmp/rsi-004-store/artifact/downloaded/owl, covering 2 holdout point(s) on both arms of 2 repeat(s); recomputed mean delta +2.00",
+    "evidence store: read-only (/tmp/rsi-004-store/artifact/downloaded/owl, found by given) — 5 directory(ies), from the records up to the one above the store, refused a write (/tmp/rsi-004-store/artifact/downloaded/owl/evidence/rsi-sample/2026-12-25: Permission denied (os error 13))",
+    "PR draft: run `harness rsi pr <dir>`; changed files: src/calc.rs",
+    "rollback demo: run `harness rsi rollback <dir>` (detached scratch worktree; main stays at 159e63cdefb1ed716bb9931803c5e44b0fded907)",
+    "rollback instruction: git revert --no-edit <candidate_sha>, or `harness rsi rollback <dir>` in a scratch worktree",
+    "owner-decision ask Q-20261225-e8e2fd filed for source:src/calc.rs (task T-rsi-sample-20261225-review-the-sample-candidate); harness did not write main and did not merge"
+  ],
+  "reverify": {
+    "report": "/tmp/rsi-004-store/artifact/cand/reverify/report.json",
+    "verifier": "owl-vm",
+    "author": "example",
+    "fold": "fold-a",
+    "repeats": 2,
+    "min_gain": 1.0,
+    "mean_delta": 2.0,
+    "rollback_restored": true,
+    "evidence": [
+      "E-20261225-0117b3",
+      "E-20261225-21f56f",
+      "E-20261225-4298e1",
+      "E-20261225-62f912",
+      "E-20261225-70738f",
+      "E-20261225-97f81d",
+      "E-20261225-c208b8",
+      "E-20261225-e5f728"
+    ]
+  },
+  "backing": {
+    "home": "/tmp/rsi-004-store/artifact/downloaded/owl",
+    "records": 8,
+    "points": 2,
+    "repeats": 2,
+    "mean_delta": 2.0,
+    "store": {
+      "kind": "read-only",
+      "found": "given",
+      "writable": false,
+      "opening": "",
+      "refused": "/tmp/rsi-004-store/artifact/downloaded/owl/evidence/rsi-sample/2026-12-25: Permission denied (os error 13)",
+      "probed": 5,
+      "owned_here": false
+    }
+  }
+}
+exit=2

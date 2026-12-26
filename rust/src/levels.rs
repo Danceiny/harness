@@ -1,8 +1,8 @@
-//! Skill kinds and career layers (P5–P9).
+//! Skill kinds and career layers (P5–P10).
 //!
 //! Knowledge is sorted by *what it protects* (craft / stack / domain / site), not by
 //! which git remote it was found in. Levels are which class of bug a channel no longer
-//! writes; the formal ladder tops out at **P9** (`platform`).
+//! writes; the formal ladder tops out at **P10** (`company`).
 
 use std::fmt;
 
@@ -97,7 +97,7 @@ impl Default for DomainScope {
     }
 }
 
-/// Normative career layer. Display labels (P5–P9) come from the project's ladder map.
+/// Normative career layer. Display labels (P5–P10) come from the project's ladder map.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Layer {
@@ -109,8 +109,10 @@ pub enum Layer {
     #[serde(rename = "system", alias = "cross_module", alias = "cross-module")]
     CrossModule,
     CrossOrg,
-    /// P9: product/platform direction — formal top of the ladder.
+    /// P9: product/platform direction.
     Platform,
+    /// P10: a company's direction in technology, over years. The top of the ladder.
+    Company,
 }
 
 impl Layer {
@@ -124,9 +126,10 @@ impl Layer {
             }
             "cross_org" | "cross-org" | "p8" | "3-1" | "3_1" => Ok(Self::CrossOrg),
             "platform" | "product" | "p9" | "3-2" | "3_2" => Ok(Self::Platform),
+            "company" | "p10" | "4-1" | "4_1" => Ok(Self::Company),
             other => bail!(
                 "unknown layer `{other}`: want entry, task, module, system \
-                 (cross_module), cross_org, or platform (P5–P9 / 1-2–3-2)"
+                 (cross_module), cross_org, platform, or company (P5–P10 / 1-2–4-1)"
             ),
         }
     }
@@ -139,6 +142,7 @@ impl Layer {
             Self::CrossModule => "system",
             Self::CrossOrg => "cross_org",
             Self::Platform => "platform",
+            Self::Company => "company",
         }
     }
 
@@ -151,6 +155,7 @@ impl Layer {
             Self::CrossModule => "P7",
             Self::CrossOrg => "P8",
             Self::Platform => "P9",
+            Self::Company => "P10",
         }
     }
 }
@@ -178,6 +183,7 @@ pub struct Ladder {
     pub cross_module: String,
     pub cross_org: String,
     pub platform: String,
+    pub company: String,
     pub aliases: LadderAliases,
 }
 
@@ -191,6 +197,7 @@ impl Default for Ladder {
             cross_module: "P7".to_string(),
             cross_org: "P8".to_string(),
             platform: "P9".to_string(),
+            company: "P10".to_string(),
             aliases: LadderAliases::default(),
         }
     }
@@ -204,6 +211,7 @@ pub struct LadderAliases {
     pub cross_module: String,
     pub cross_org: String,
     pub platform: String,
+    pub company: String,
 }
 
 impl Default for LadderAliases {
@@ -214,6 +222,7 @@ impl Default for LadderAliases {
             cross_module: "2-2".to_string(),
             cross_org: "3-1".to_string(),
             platform: "3-2".to_string(),
+            company: "4-1".to_string(),
         }
     }
 }
@@ -227,6 +236,7 @@ impl Ladder {
             Layer::CrossModule => self.cross_module.as_str(),
             Layer::CrossOrg => self.cross_org.as_str(),
             Layer::Platform => self.platform.as_str(),
+            Layer::Company => self.company.as_str(),
         }
     }
 
@@ -238,6 +248,7 @@ impl Ladder {
             Layer::CrossModule => self.aliases.cross_module.as_str(),
             Layer::CrossOrg => self.aliases.cross_org.as_str(),
             Layer::Platform => self.aliases.platform.as_str(),
+            Layer::Company => self.aliases.company.as_str(),
         };
         if value.is_empty() {
             None
@@ -362,7 +373,7 @@ pub fn refuse_craft_contamination(kind: SkillKind, destination_is_craft: bool) -
 /// Brief line for layer + ladder labels.
 pub fn brief_grade_line(layer: Layer, ladder: &Ladder) -> String {
     format!(
-        "Level: {} — {} [layer={}]; ladder tops at P9 (platform).",
+        "Level: {} — {} [layer={}]; ladder tops at P10 (company).",
         ladder.format_grade(layer),
         layer.default_label(),
         layer.as_str()
@@ -396,6 +407,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_ladder_written_before_p10_keeps_its_names_and_gains_the_new_one() {
+        let ladder: Ladder = toml::from_str("platform = \"L9\"\n[aliases]\nplatform = \"\"\n").unwrap();
+        assert_eq!(ladder.format_grade(Layer::Platform), "L9");
+        assert_eq!(ladder.format_grade(Layer::Company), "P10 (4-1)");
+    }
+
+    #[test]
     fn ladder_defaults_include_p9() {
         let ladder = Ladder::default();
         assert_eq!(ladder.label(Layer::Platform), "P9");
@@ -419,6 +437,11 @@ mod tests {
         assert_eq!(Layer::parse("2-2").unwrap(), Layer::CrossModule);
         assert_eq!(Layer::parse("3-1").unwrap(), Layer::CrossOrg);
         assert_eq!(Layer::parse("3-2").unwrap(), Layer::Platform);
+        assert_eq!(Layer::parse("4-1").unwrap(), Layer::Company);
+        for layer in crate::tasks::LAYERS {
+            let known = Layer::parse(layer).unwrap();
+            assert_eq!((known.as_str(), known.default_label()), (layer, crate::tasks::layer_code(layer)));
+        }
     }
 
     #[test]
@@ -428,6 +451,7 @@ mod tests {
         assert!(Layer::Module < Layer::CrossModule);
         assert!(Layer::CrossModule < Layer::CrossOrg);
         assert!(Layer::CrossOrg < Layer::Platform);
+        assert!(Layer::Platform < Layer::Company);
     }
 
     #[test]

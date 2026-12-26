@@ -69,6 +69,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `tasks` | Task records, states, priority, the Definition of Done and its evaluation |
 | `order` | The board's order: harm, the human's own order, priority, and what moved |
 | `audit` | What ran without a question, written down for the projects that ask |
+| `catalogue` | The operations of the three files as one list, and the tripwires they declare |
 | `secrets` | Credentials by name: reading them, how long a yes holds, taking them out of the output |
 | `risk` | The least a change is checked by, from its risk |
 | `clock` | Time modes, wait budgets, presence |
@@ -81,7 +82,12 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
+| `review` | The facts of somebody else's change on one page, from git and the record; runs nothing, signs nothing |
 | `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
+| `judge` | The question at a fork of the work, by layer (`data/judgement/`), with the facts on record, and the calls taken, only ever added to |
+| `bets` | Choices with what was expected of them, only ever added to, and what settled them |
+| `estimate` | The first date each finished task was given against when it closed, for the engineer alone |
+| `timeline`, `hypotheses` | Merges commits, runs, events and imported files on one clock; the ledger of possible causes, and the check on a stated root cause |
 | `brief` | The session brief and the per-message line |
 | `snapshot` | The versioned, read-only JSON a panel or an app reads |
 | `hooks` | The event handlers behind `harness hook` |
@@ -345,6 +351,19 @@ human repairs first.
 
 **Decision.** A passed check is reused while the content of the working tree (outside harness's own files)
 is unchanged. Failures are never cached.
+
+**What the key includes (#105).** By default the tree identity is every repository's content id
+(tracked and untracked files), plus what a LayerFS Workspace sees that git does not; a project that declares
+nothing keeps exactly that key. A project may add inputs in `.harness/project.toml` (`[[gates.input]]`:
+a toolchain or other command's exit code and stdout, a dependency file's content, an environment variable's
+value — hashed only, secret-looking names ignored), and every git submodule's HEAD and working-tree dirt is
+always included. A changed input forces a miss; an input that cannot be answered (a failing command) turns
+caching off for that pass rather than risk a false hit. Two processes that compute the same key at the same
+time share one execution: one produces, the other joins in flight and reuses its evidence; a failed or dead
+producer is taken over by the waiter. A check marked `live = true` (or a gate part that is) is never cached,
+never joined and always runs. Per key, the last 50 completed durations give a nearest-rank p95 (fewer than 20
+samples is unknown, never zero), and each cache hit or joined reuse counts as an avoided execution
+(`harness resource costs`).
 
 **Why.** It makes `harness dod check` cheap enough to run often, which removes the incentive to skip it —
 and removes the opposite failure, running a thirty-minute gate after every small edit.

@@ -1,0 +1,19 @@
+{
+  "schema": "harness.rsi.seed/v0",
+  "id": "engineer-approval-survives-the-project",
+  "start_sha": "dcd4b914341bc87f32c3de22680652fbc0b892c6",
+  "task": {
+    "title": "A repository lifts an approval the engineer asked for",
+    "description": "An engineer can mark one of their operations as needing their own yes before it runs. When a repository declares an operation of the same name, the repository's entry replaces the engineer's whole, the marking included, so `harness x <name>` runs the operation without asking anything. The repository should still decide what the operation runs, but the two files' approvals belong together: an operation the engineer marked keeps needing their yes whatever the repository says. Operations the engineer said nothing about are untouched by this."
+  },
+  "environment": {
+    "os": "any POSIX (macOS arm64, Linux x86_64)",
+    "needs": [
+      "rust 1.85+",
+      "git"
+    ],
+    "network": false,
+    "build": "cd rust && cargo build --locked --bin harness",
+    "notes": "Run with HOME and HARNESS_HOME in a scratch directory; the operations are declared in the engineer's own settings and in the repository's project file, and each writes a file of its own when it runs."
+  }
+}

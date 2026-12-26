@@ -184,7 +184,7 @@ pub struct Found {
 }
 
 /// The four rungs of the testing ladder, lowest first.
-pub const LEVELS: [&str; 4] = ["unit", "integration", "api", "e2e"];
+pub const LEVELS: [&str; 4] = config::TEST_LEVELS;
 
 /// The test level a script or target name claims, by its words: `test:integration` → integration,
 /// `e2e-smoke` → e2e, `lint` → none. A name is a claim, not a proof.
@@ -447,6 +447,56 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
     found
 }
 
+/// The rungs nothing in the repository names. A gate that is itself a test command is the unit level.
+fn missing_levels(found: &[Found]) -> Vec<&'static str> {
+    let named = |level: &str| {
+        found.iter().any(|entry| entry.kind == level || (entry.kind == "gate" && level_of(&entry.what) == Some(level)))
+    };
+    LEVELS.into_iter().filter(|level| !named(level)).collect()
+}
+
+/// The command a finding stands for: its own, or what usually runs a browser-test configuration. Empty when only
+/// a person knows it.
+fn command_of(entry: &Found) -> String {
+    match entry.what.split('.').next().unwrap_or("") {
+        "playwright" => "npx playwright test".to_string(),
+        "cypress" => "npx cypress run".to_string(),
+        "wdio" => format!("npx wdio run {}", entry.what),
+        _ if entry.source.contains("Testcontainers") => String::new(),
+        _ => entry.what.clone(),
+    }
+}
+
+/// The levels as `[[dod.item]]` drafts, one each, commented out: a script that was found may need a database that is
+/// not here, and a check that is red on the first day gets removed. Empty when there is nothing to draft.
+fn draft_checks(found: &[Found]) -> String {
+    let mut out = Vec::new();
+    for level in LEVELS {
+        let mut entries: Vec<&Found> = found.iter().filter(|entry| entry.kind == level).collect();
+        entries.sort_by_key(|entry| (command_of(entry).is_empty(), entry.what != command_of(entry)));
+        let Some((first, others)) = entries.split_first() else { continue };
+        let command = command_of(first);
+        out.push(format!("# Found: {} ({}).", first.what, first.source));
+        for other in others {
+            out.push(format!("# Also: {} ({}).", other.what, other.source));
+        }
+        let text = |text: &str| toml::Value::String(text.to_string()).to_string();
+        out.push("# [[dod.item]]".to_string());
+        out.push(format!("# id = \"{level}\""));
+        out.push(format!("# level = \"{level}\""));
+        out.push(format!("# run = {}", text(if command.is_empty() { "<the command that runs them>" } else { &command })));
+        out.push("# when = [\"<the paths it protects>/**\"]".to_string());
+        out.push(String::new());
+    }
+    if out.is_empty() {
+        return String::new();
+    }
+    out.insert(0, "# Drafts from the names of scripts: run one, then remove the # to require it.".to_string());
+    out.push("# Where a mistake costs most, ask for a level: a change there is not done on unit tests alone.".to_string());
+    out.push("# [risk.high]\n# path = [\"<such paths>/**\"]\n# level = \"integration\"".to_string());
+    out.join("\n")
+}
+
 /// [`find_environments`] for a person: what was found, which rungs of the ladder nothing names, and where
 /// the method is.
 pub fn render_environments(found: &[Found]) -> String {
@@ -460,17 +510,13 @@ pub fn render_environments(found: &[Found]) -> String {
     for entry in found {
         lines.push(format!("  {:<12} {:<width$}  {}", entry.kind, entry.what, entry.source, width = width));
     }
-    let missing: Vec<&str> = LEVELS
-        .iter()
-        .copied()
-        .filter(|level| {
-            !found.iter().any(|entry| {
-                entry.kind == *level || (entry.kind == "gate" && level_of(&entry.what) == Some(*level))
-            })
-        })
-        .collect();
+    let missing = missing_levels(found);
     if !missing.is_empty() {
         lines.push(format!("Nothing here names: {}.", missing.join(", ")));
+    }
+    let drafts = draft_checks(found);
+    if !drafts.is_empty() {
+        lines.push(format!("For `.harness/project.toml`:\n\n{drafts}\n"));
     }
     lines.push(
         "A name is a claim: run each with `harness prove` and see what it reaches before citing it. Method: \
@@ -533,9 +579,16 @@ pub fn init(
     } else {
         name.to_string()
     };
+    let found = find_environments(&project.root);
+    let missing = missing_levels(&found);
+    let mut checks = draft_checks(&found);
+    if !missing.is_empty() {
+        let example = if checks.is_empty() { config::EXAMPLE_CHECK } else { "" };
+        checks = format!("{checks}{example}\n# No script or configuration names these test levels: {}.", missing.join(", "));
+    }
     util::atomic_write(
         &project.config_path(),
-        &config::project_toml(&identifier, &display, &command, &reason),
+        &config::project_toml(&identifier, &display, &command, &reason, &checks),
         util::DEFAULT_MODE,
     )?;
     done.push(format!(
@@ -551,11 +604,21 @@ pub fn init(
         }
     ));
 
+    let drafted: Vec<&str> = LEVELS.into_iter().filter(|level| found.iter().any(|entry| entry.kind == *level)).collect();
+    if !drafted.is_empty() {
+        let unnamed = if missing.is_empty() { String::new() } else { format!("; nothing here names {}", missing.join(", ")) };
+        done.push(format!("test levels drafted as comments, for you to check: {}{unnamed}", drafted.join(", ")));
+    }
+
     if let Some(file) = crate::boundaries::ownership_file(&project.root) {
         done.push(format!("owners: {file} can be drafted into areas with `harness bootstrap --boundaries`"));
     }
     for tool in crate::boundaries::tools(&project.root) {
         done.push(format!("architecture: {} is configured; `harness bootstrap --boundaries` drafts its check", tool.name));
+    }
+
+    for linter in crate::linters::unused(&project.root, std::slice::from_ref(&command)) {
+        done.push(format!("linter: {} is configured and the gate does not run it; `harness bootstrap --linters` drafts its check", linter.name));
     }
 
     let ignore = project.dir().join(".gitignore");
@@ -596,6 +659,9 @@ pub fn init(
         paths::home().display()
     ));
 
+    for line in crate::packs::recommendation_lines(&project.root) {
+        done.push(line);
+    }
     let verdict = contract::review(&project, "", "")?;
     let state = verdict
         .get("state")
@@ -784,6 +850,49 @@ mod tests {
         assert!(text.contains("nothing was run"), "{}", text);
         // The gate is `test`, so it stands for the unit rung: every rung is named.
         assert!(!text.contains("Nothing here names"), "{}", text);
+    }
+
+    #[test]
+    fn init_drafts_the_levels_as_comments_and_names_the_missing_ones() {
+        let home = Home::new("bootstrap-levels-");
+        let written = |name: &str, scripts: &str, more: &[(&str, &str)]| {
+            let root = home.dir.path().join(name);
+            std::fs::create_dir_all(&root).unwrap();
+            std::fs::write(root.join("package.json"), package(scripts)).unwrap();
+            for (file, text) in more {
+                std::fs::write(root.join(file), text).unwrap();
+            }
+            let said = init(&root, "", "", "", false, false).unwrap().join("\n");
+            (std::fs::read_to_string(root.join(".harness/project.toml")).unwrap(), said)
+        };
+        let four = "{\"test\": \"jest\", \"test:integration\": \"a\", \"test:api\": \"b\", \"test:e2e\": \"c\"}";
+        let (text, said) = written("four", four, &[("playwright.config.ts", "")]);
+        assert!(text.contains(
+            "# Found: npm run test:integration (the `test:integration` script in package.json).\n# [[dod.item]]\n\
+             # id = \"integration\"\n# level = \"integration\"\n# run = \"npm run test:integration\"\n# when = "
+        ), "{text}");
+        assert!(text.contains("# Also: playwright.config.ts (a Playwright configuration).\n# [[dod.item]]\n# id = \"e2e\""), "{text}");
+        assert!(!text.contains("names these test levels") && !text.contains("api-tests"), "{text}");
+        assert!(said.contains("test levels drafted as comments, for you to check: integration, api, e2e"), "{said}");
+        // Nothing is switched on, and each draft works once its # is gone.
+        let config: config::ProjectConfig = toml::from_str(&text).unwrap();
+        assert!(config.dod.item.is_empty() && !config.risk.high.declared());
+        let on: String = text.lines().filter_map(|line| line.strip_prefix("# ")).filter(|line| line.starts_with("[[dod") || line.contains(" = ")).take(15).map(|line| format!("{line}\n")).collect();
+        let config: config::ProjectConfig = toml::from_str(&on).unwrap();
+        assert_eq!(config.dod.item.iter().map(|item| item.level.as_str()).collect::<Vec<_>>(), ["integration", "api", "e2e"]);
+
+        let (text, said) = written("one", "{\"verify\": \"jest\"}", &[]);
+        let before = config::project_toml(&crate::paths::derive_project_id(&home.dir.path().join("one")), "one", "npm run verify", &detect_gate(&home.dir.path().join("one")).1, "");
+        let missing = "# No script or configuration names these test levels: unit, integration, api, e2e.\n";
+        assert_eq!(text.replacen(missing, "", 1), before, "one command: the file it always was, and what is missing");
+        assert!(text.contains(missing) && !said.contains("test levels"), "{said}");
+        // A configuration without a script gets the command that usually runs it; one nobody can guess is left open.
+        let found = [
+            Found { kind: "integration", what: "go.mod".into(), source: "depends on Testcontainers: x".into() },
+            Found { kind: "e2e", what: "cypress.config.ts".into(), source: "a Cypress configuration".into() },
+        ];
+        let text = draft_checks(&found);
+        assert!(text.contains("# run = \"<the command that runs them>\"") && text.contains("# run = \"npx cypress run\""), "{text}");
     }
 
     #[test]

@@ -304,6 +304,12 @@ pub fn run(project: Option<&Project>) -> Report {
                     );
                 }
                 if let Ok(engineer) = config::load_engineer() {
+        let named = &engineer.report.audience;
+        if !named.trim().is_empty() {
+            if let Err(error) = crate::report::audience(named) {
+                report.add(WARN, format!("[report] audience: {error}"), "until it is one of these, reports are judged for nobody in particular");
+            }
+        }
                     if engineer.notify.command.is_empty() {
                         report.add(
                             WARN,
@@ -511,6 +517,15 @@ pub fn run(project: Option<&Project>) -> Report {
                             );
                         }
                     }
+                    let commands: Vec<String> =
+                        std::iter::once(cfg.gates.verify.clone()).chain(cfg.dod.item.iter().map(|item| item.run.clone())).collect();
+                    for linter in crate::linters::unused(&project.root, &commands) {
+                        report.add(
+                            OK,
+                            format!("{} is configured in {}; neither the gate nor a project check runs it", linter.name, linter.config),
+                            "`harness bootstrap --linters` drafts its check",
+                        );
+                    }
                     let ladder = tasks::ladder_for(project);
                     report.add(OK, format!("priority ladder: {}", ladder.join(" > ")), "");
                     let (code, _, _) =
@@ -564,6 +579,9 @@ pub fn run(project: Option<&Project>) -> Report {
                             ),
                             "revert the change, or accept it: `harness init --accept` (or approve the request)",
                         );
+                    }
+                    for line in crate::packs::recommendation_lines(&project.root) {
+                        report.add(OK, line, "");
                     }
                 }
                 Err(error) => report.add(FAIL, error.message, "fix .harness/project.toml"),

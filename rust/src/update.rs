@@ -7,6 +7,10 @@
 //! the old binary or the new one, never neither. The one before stays beside it for
 //! `harness self rollback`.
 //!
+//! A machine can wait for engineers who try a release first (`[update] after`): then it installs the newest
+//! release they all vouch for, and hears when they take that back. Their word names one of the published
+//! releases and nothing else, so whoever can write it cannot put another binary here.
+//!
 //! Only what `install.sh` downloaded is replaced. A checkout, a source build or a test binary has no
 //! receipt that says `source=release`, and is never touched.
 use std::fs;
@@ -20,14 +24,14 @@ use sha2::{Digest, Sha256};
 
 use crate::bail;
 use crate::util::{self, HarnessError, Result};
-use crate::{config, integrations, machine};
+use crate::{config, exchange, integrations, machine};
 
 const REPO: &str = "https://github.com/Danceiny/harness";
 const EVERY: Duration = Duration::from_secs(60 * 60);
 /// In the environment of the detached check, and of everything it starts: no check starts another.
 const INSIDE: &str = "HARNESS_UPDATING";
 
-type Version = (u64, u64, u64);
+pub(crate) type Version = (u64, u64, u64);
 
 /// What `install.sh` left beside the binary that is running.
 pub struct Install {
@@ -124,12 +128,12 @@ impl Install {
     }
 }
 
-fn show(version: Version) -> String {
+pub(crate) fn show(version: Version) -> String {
     format!("{}.{}.{}", version.0, version.1, version.2)
 }
 
 /// `0.2.8` or `v0.2.8` and nothing else: a prerelease or an odd tag is not a stable version.
-fn stable(text: &str) -> Option<Version> {
+pub(crate) fn stable(text: &str) -> Option<Version> {
     let mut parts = text.strip_prefix('v').unwrap_or(text).split('.');
     let mut next = || {
         let part = parts.next()?;
@@ -173,6 +177,44 @@ fn switched_off() -> Option<String> {
         }
     }
     None
+}
+
+/// Whose word a new release waits for, each with the home whose settings say so. One binary, so everybody's
+/// settings count.
+fn waits_for() -> Result<Vec<(PathBuf, Vec<String>)>> {
+    let mut waits = Vec::new();
+    for name in machine::names() {
+        let home = machine::engineer_home(&name);
+        let path = home.join("engineer.toml");
+        let Ok(text) = fs::read_to_string(&path) else { continue };
+        let table = config::parse_toml(&path, &text)?;
+        match table.get("update").and_then(|update| update.get("after")) {
+            None => {}
+            Some(Value::String(names)) => {
+                let ids = exchange::ids(names);
+                if !ids.is_empty() {
+                    waits.push((home, ids));
+                }
+            }
+            Some(_) => bail!("[update] after in {} is a text: \"@ada\", several with commas", path.display()),
+        }
+    }
+    Ok(waits)
+}
+
+/// The newest release all of them vouch for.
+fn vouched(waits: &[(PathBuf, Vec<String>)]) -> Result<Option<Version>> {
+    let mut words = Vec::new();
+    for (home, names) in waits {
+        words.extend(exchange::vouched(home, names)?.iter().map(|word| word.as_deref().and_then(stable)));
+    }
+    // One without a word is less than any release.
+    Ok(words.into_iter().min().flatten())
+}
+
+fn at_names(waits: &[(PathBuf, Vec<String>)]) -> String {
+    let names: std::collections::BTreeSet<String> = waits.iter().flat_map(|(_, names)| names).map(|name| format!("@{name}")).collect();
+    names.into_iter().collect::<Vec<_>>().join(", ")
 }
 
 // --- in the foreground: start the check, and nothing else --------------------------------------
@@ -439,8 +481,29 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
         .ok()
         .filter(|repo| !repo.is_empty())
         .unwrap_or_else(|| REPO.to_string());
-    let found = latest(&repo)?;
+    let newest = latest(&repo)?;
     let current = install.version()?;
+    let waits = waits_for()?;
+    let mut found = newest;
+    if !waits.is_empty() {
+        let word = vouched(&waits)?;
+        let state = install.state();
+        // Put on because they vouched for it, and they no longer do.
+        let doubted = state["vouched"] == json!(show(current)) && word < Some(current);
+        if doubted != (state["doubted"] == json!(true)) {
+            install.remember(vec![("doubted", json!(doubted)), ("notice", json!(doubted))])?;
+        }
+        found = word.map_or(current, |word| word.min(newest));
+        if found <= current {
+            say(&if doubted {
+                doubt(&waits, current)
+            } else {
+                let word = word.map_or("nothing yet".to_string(), show);
+                format!("harness {} stays: this machine waits for the word of {}, given for {word}. The latest release is {}.", show(current), at_names(&waits), show(newest))
+            });
+            return Ok(());
+        }
+    }
     if found <= current {
         say(&format!("harness {} is the latest release.", show(current)));
         return Ok(());
@@ -465,6 +528,10 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
         return Ok(());
     }
     install_release(install, &repo, current, found)?;
+    install.remember(vec![
+        ("vouched", if waits.is_empty() { Value::Null } else { json!(show(found)) }),
+        ("doubted", json!(false)),
+    ])?;
     say(&format!(
         "harness {} → {} (checksum verified).",
         show(current),
@@ -495,6 +562,10 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
     Ok(())
 }
 
+fn doubt(waits: &[(PathBuf, Vec<String>)], version: Version) -> String {
+    format!("{} took back the word for harness {}, which this machine has: `harness self rollback` goes back.", at_names(waits), show(version))
+}
+
 /// `harness self rollback`: the binary from before the last update, and that update not put on again.
 pub fn rollback(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     let _guard = util::locked(&install.dir.join("update"), util::LOCK_TIMEOUT)?;
@@ -509,6 +580,7 @@ pub fn rollback(install: &Install, say: &mut dyn FnMut(&str)) -> Result<()> {
     install.remember(vec![
         ("skip", json!(show(current))),
         ("notice", json!(false)),
+        ("doubted", json!(false)),
     ])?;
     say(&format!(
         "Back on harness {}. {} is not installed again by itself; the release after it is. \
@@ -547,6 +619,15 @@ pub fn take_notice() -> Option<String> {
         return None;
     }
     install.remember(vec![("notice", json!(false))]).ok()?;
+    if state["doubted"] == json!(true) {
+        let version = stable(crate::VERSION)?;
+        let waits = waits_for().unwrap_or_default();
+        return Some(if chinese() {
+            format!("{} 不再认可 harness {}，这台机器正在用它。`harness self rollback` 可以退回。", at_names(&waits), show(version))
+        } else {
+            doubt(&waits, version)
+        });
+    }
     if let Some(available) = state["available"].as_str() {
         return Some(if chinese() {
             format!(
@@ -813,6 +894,18 @@ pub fn health() -> Option<(bool, String, String)> {
             ),
             "run the installer again as the user who installed it".to_string(),
         ));
+    }
+    let waits = match waits_for() {
+        Ok(waits) => waits,
+        Err(error) => return Some((false, error.message, String::new())),
+    };
+    if state["doubted"] == json!(true) {
+        let version = stable(crate::VERSION).unwrap_or_default();
+        return Some((false, doubt(&waits, version), "`harness self rollback`, or wait for their next word".to_string()));
+    }
+    if !waits.is_empty() {
+        let last = state["checked_at"].as_str().unwrap_or("never");
+        return Some((true, format!("installs a release once it has the word of {}; last checked {last}", at_names(&waits)), String::new()));
     }
     Some((
         true,

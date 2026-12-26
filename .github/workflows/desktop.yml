@@ -12,8 +12,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
-  cancel-in-progress: true
+  # A pull request's branch is one group, so a new push to it cancels the run of the push before:
+  # nobody needs the older answer. Every commit on main gets a group of its own instead, because it
+  # is the only commit that will ever be measured at that tree — grouped by branch, the next merge
+  # would cancel its run, and on a day of many merges no commit on main is measured at all.
+  group: desktop-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

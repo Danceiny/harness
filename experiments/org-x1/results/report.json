@@ -42,7 +42,7 @@
       "transferable": true
     },
     "counts": {
-      "excluded": 51,
+      "excluded": 53,
       "excluded_by_class": {
         "approval-record": 1,
         "authorizations": 5,
@@ -50,9 +50,9 @@
         "customer-data": 2,
         "not-approved": 1,
         "old-pass-verdicts": 11,
-        "outside-assets": 3,
+        "outside-assets": 4,
         "raw-logs": 11,
-        "runtime": 15
+        "runtime": 16
       },
       "included": 4
     },
@@ -184,6 +184,11 @@
         "reason": "not an org-pack acceptance asset (documentation, runtime store or machine state); never exported"
       },
       {
+        "class": "outside-assets",
+        "path": "engineers/mira/projects.json",
+        "reason": "not an org-pack acceptance asset (documentation, runtime store or machine state); never exported"
+      },
+      {
         "class": "raw-logs",
         "path": "engineers/mira/evidence/starling-notes/2026-12-25/E-20261225-000001/meta.json",
         "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
@@ -270,6 +275,11 @@
       },
       {
         "class": "runtime",
+        "path": "engineers/mira/projects.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
         "path": "engineers/mira/projects/starling-notes/checkouts/<checkout>/dod-cache.json.lock",
         "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
       },
@@ -321,9 +331,9 @@
       "customer-data": 2,
       "not-approved": 1,
       "old-pass-verdicts": 11,
-      "outside-assets": 3,
+      "outside-assets": 4,
       "raw-logs": 11,
-      "runtime": 15
+      "runtime": 16
     },
     "id": "starling-release-second-review",
     "included": [

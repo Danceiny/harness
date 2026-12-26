@@ -127,10 +127,11 @@
 的七个录制用例（所有 `pause` 和 `block` 用例）、`golden_hooks_v1` 的八个（Stop 钩子那句提示），以及 `lanes`、`att_01`、`att_02`、
 `org03`、`rsi012`。每一个都是同一件事：夹具在「## Next steps」下没有写行就暂停或阻塞任务——而所有夹具都这样，因为没有命令会写它。
 
-2026-12-26 在 Linux 上，带着 `--next`：在这次改动与 `b067fcf` 合并后的那棵树上，`make verify` 全绿——**1741 个单元测试全过、
+2026-12-26 在 Linux 上，带着 `--next`：在与 `9ae4353` 合并后的那棵树上，`make verify` 全绿——**1741 个单元测试全过、
 88 个部分全过、0 个失败**，其中包括 `golden` 和 `docs` 两个部分。算数的是合并后的那棵树：两个各自通过的分支，并没有测过把它们合在
-一起的那棵树；main 一路在动，这次改动也就对着 main 重新过了三次门禁（`6d28817`、`c220a55`、`b067fcf`），最后一次是在下面那个
-`heading_at` 修复之后——它影响的函数不止 `--next` 自己，还有另外四个。八个单元测试盯住这个选项
+一起的那棵树；main 一路在动，于是对着 main 重新过了四次门禁（`6d28817`、`c220a55`、`b067fcf`、`9ae4353`），后两次是在下面那个
+`heading_at` 修复之后——它影响的函数不止 `--next` 自己，还有另外四个。选项本身已随
+[#401](https://github.com/Danceiny/harness/pull/401) 合入，用的是 `c220a55` 那次的数字，其中还带着下面这个修复要去掉的毛病。八个单元测试盯住这个选项
 （`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`、
 `next_goes_above_what_somebody_already_wrote_there`、`next_is_one_line_however_it_was_typed`、
 `next_brings_back_a_deleted_section`、`next_keeps_the_line_endings_of_a_file_saved_with_crlf`、

@@ -173,7 +173,9 @@ or, for what is not a red line, the native prompt. The last word is the target, 
 
 - **In the chat**, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
-  approval, and you are told so. A chat answers only the requests of the project it is typed in. Sessions
+  approval, and you are told so. Context your chat client adds on one side of the answer, in whole blocks such as
+  `<environment_context>…</environment_context>`, does not count as part of your message, and nothing inside it is
+  an answer. If something else stood beside the answer you are shown it, so that you can tell whether you wrote it. A chat answers only the requests of the project it is typed in. Sessions
   nobody is typing into — a headless run, a worker another agent started — never count as you. Switch chat
   approval off with `[auth] chat_approval = false`.
 - **At a terminal**, the command must be run by you. harness refuses it with exit code 4 when the shell

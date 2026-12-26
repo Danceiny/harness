@@ -6457,4 +6457,254 @@ mod tests {
         assert_eq!(exit_of(&result), EXIT_OK, "{said}");
         assert_eq!(tasks::load(&id).unwrap().state, "blocked", "{said}");
     }
+
+    // --- H7: a shell-written dependency line of a core path holds `dod check` and `done` ---
+
+    /// A repository with `[core]` naming `src/**/*.go` and `client\.New\(` a dependency, one
+    /// committed core file, and a task taken in hand there.
+    fn core_repo(home: &mut Home) -> (PathBuf, String) {
+        setup_engineer(home, false);
+        let root = repo(
+            home,
+            "repo",
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n\
+             [core]\npath = [\"src/**/*.go\"]\ndependency = [\"client\\\\.New\\\\(\"]\n",
+        );
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\treturn 1\n}\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let task = new_task(&root, &[("dod", word("The price comes from the supplier"))], "Add a supplier call");
+        (root, task)
+    }
+
+    #[test]
+    fn a_shell_written_core_dependency_line_holds_dod_check_and_done() {
+        let mut home = Home::new("work-core-deps-");
+        scrub(&mut home);
+        let (root, task) = core_repo(&mut home);
+        // A shell wrote the line: no edit tool saw it.
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\td := client.New(cfg)\n\treturn d.price()\n}\n",
+        )
+        .unwrap();
+        commit(&root);
+        // The Definition of Done carries a `core-deps` item and it fails.
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        let out = out_of(&cell);
+        assert!(out.contains("FAIL  core-deps"), "{out}");
+        assert!(out.contains("src/order.go:4 adds `d := client.New(cfg)`"), "{out}");
+        // `harness done` refuses and closes nothing.
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&args(
+                "done",
+                &[("summary", word("The supplier call is in place"))],
+                &[],
+            ))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(out_of(&cell).contains("core-deps"), "{}", out_of(&cell));
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        // The human's message triaged as a decision for the task, naming the file: the item goes.
+        let project = Project::new(&root);
+        let message = inbox::add(&project, "go ahead, add the supplier call", "", "")
+            .unwrap()
+            .expect("a human message");
+        inbox::triage(
+            &project,
+            &message.id,
+            "decision",
+            &task,
+            "Ada said the call in order.go may go in",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2, "other items still open: {}", out_of(&cell));
+        assert!(
+            !out_of(&cell).contains("core-deps"),
+            "the core-deps item is gone once covered: {}",
+            out_of(&cell)
+        );
+    }
+
+    #[test]
+    fn three_approved_core_dependency_lines_do_not_let_a_fourth_close() {
+        let mut home = Home::new("work-core-three-");
+        scrub(&mut home);
+        let (root, task) = core_repo(&mut home);
+        let project = Project::new(&root);
+        let scope_of = |line: &str| {
+            let path = root.join("src/order.go");
+            let rule = crate::core::Rule::in_force(&contract::in_force(&project));
+            let input = serde_json::json!({
+                "file_path": path.to_string_lossy(),
+                "old_string": "\treturn 1",
+                "new_string": format!("\t{line}\n\treturn 1")
+            });
+            crate::core::edit(
+                &rule,
+                "src/order.go",
+                "Edit",
+                &path.to_string_lossy(),
+                Some(&input),
+                &root,
+            )
+            .remove(0)
+            .scope()
+        };
+        // Three different lines, each approved once and spent: three approvals, three scopes.
+        for line in ["a := client.New(ctx)", "b := client.New(cfg)", "c := client.New(opts)"] {
+            let scope = scope_of(line);
+            let (request, _) = auth::file_request(
+                Some(&project),
+                "owner-decision",
+                &scope,
+                &format!("src/order.go:4 adds `{line}`"),
+                "",
+                "",
+                "declared",
+                &task,
+                "",
+                "",
+                "",
+                "",
+            )
+            .unwrap();
+            auth::decide(
+                &request["id"].as_str().unwrap(),
+                true,
+                "terminal",
+                false,
+                "",
+                false,
+                "",
+            )
+            .unwrap();
+        }
+        // A fourth line, written by a shell: still uncovered.
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\td := client.New(other)\n\treturn 1\n}\n",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(out_of(&cell).contains("FAIL  core-deps"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("d := client.New(other)"),
+            "the fourth line is named: {}",
+            out_of(&cell)
+        );
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+    }
+
+    #[test]
+    fn a_repository_without_core_sees_no_core_deps_item() {
+        let mut home = Home::new("work-core-none-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = repo(
+            &home,
+            "repo",
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n",
+        );
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/order.go"), "package order\n").unwrap();
+        std::fs::write(root.join("app.txt"), "hello\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let _task = new_task(&root, &[("dod", word("x"))], "Ordinary work");
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nd := client.New(cfg)\n",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2, "other items are open: {}", out_of(&cell));
+        assert!(
+            !out_of(&cell).contains("core-deps"),
+            "no [core] declared: no core-deps item: {}",
+            out_of(&cell)
+        );
+    }
+
+    #[test]
+    fn an_old_project_wide_core_grant_does_not_cover_a_line_and_a_manual_wide_one_does() {
+        let mut home = Home::new("work-core-legacy-");
+        scrub(&mut home);
+        let (root, _task) = core_repo(&mut home);
+        std::fs::write(
+            root.join("src/order.go"),
+            "package order\n\nfunc price() float64 {\n\td := client.New(cfg)\n\treturn d.price()\n}\n",
+        )
+        .unwrap();
+        // A grant made by counting before core-path scopes named a line, kept on record.
+        util::update_json(
+            &paths::auth_state(),
+            serde_json::json!({"requests": {}, "streaks": {}, "grants": [], "agents": []}),
+            util::PRIVATE_MODE,
+            |state| {
+                state["grants"].as_array_mut().unwrap().push(serde_json::json!({
+                    "id": "G-legacy-core",
+                    "scenario": "owner-decision",
+                    "scope": "core-path@demo",
+                    "project": auth::project_key(Some(&Project::new(&root))),
+                    "origin": "tripwire",
+                    "created": "2026-12-18T10:00:00Z",
+                    "source": "auto",
+                    "after": 3,
+                    "what": "src/order.go:4 adds `d := client.New(cfg)`",
+                    "note": "after 3 approvals in a row",
+                    "expires": "",
+                    "uses": 0,
+                    "last_used": ""
+                }));
+                Ok(())
+            },
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2);
+        assert!(
+            out_of(&cell).contains("FAIL  core-deps"),
+            "the old grant is not honoured: {}",
+            out_of(&cell)
+        );
+        // The human writes a wide grant by hand: every line is covered.
+        auth::add_grant(
+            "owner-decision",
+            "core-path",
+            &auth::project_key(Some(&Project::new(&root))),
+            "written by the human",
+            "",
+            "",
+        )
+        .unwrap();
+        let (result, cell) = run_in(&root, || {
+            cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
+        });
+        assert_eq!(exit_of(&result), 2, "other items are open: {}", out_of(&cell));
+        assert!(
+            !out_of(&cell).contains("core-deps"),
+            "a manual wide grant covers the line: {}",
+            out_of(&cell)
+        );
+    }
 }

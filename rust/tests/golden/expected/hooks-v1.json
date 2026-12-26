@@ -404,7 +404,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row make it standing for any email to boss@example.com.\"}}\n",
           "err": ""
         }
       ],
@@ -473,7 +473,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row make it standing for any email to boss@example.com.\"}}\n",
           "err": ""
         },
         {
@@ -485,7 +485,7 @@
         {
           "step": 5,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row make it standing for any email to boss@example.com.\"}}\n",
           "err": ""
         },
         {
@@ -497,13 +497,13 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row of exactly this make it standing.\"}}\n",
+          "out": "{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"ask\", \"permissionDecisionReason\": \"harness: this cannot be undone \\u2014 A message reaches a real person \\u2014 Sending email to a real address. (scenario external-message, scope email:boss@example.com). Allowing it counts as an approval; three in a row make it standing for any email to boss@example.com.\"}}\n",
           "err": ""
         },
         {
           "step": 8,
           "exit": 0,
-          "out": "[harness] That approval was the third in a row: external-message / email:boss@example.com is now a standing grant (<ID:G>).\n",
+          "out": "[harness] That approval was the third in a row: external-message / email:boss@example.com is now a standing grant (<ID:G>). It covers any email to boss@example.com.\n",
           "err": ""
         },
         {
@@ -575,7 +575,7 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>: you may now do it (once) \u2014 run the same thing again. It is now a standing grant (<ID:G>): exactly this no longer asks.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>: you may now do it (once) \u2014 run the same thing again. It is now a standing grant (<ID:G>): it covers any email to boss@example.com.\n",
           "err": ""
         }
       ],

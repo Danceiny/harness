@@ -1165,7 +1165,7 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
 }
 
 /// Why a line that looks like the human's decision is not taken as one, or None.
-fn chat_refusal(run: &Run, alone: bool) -> Option<String> {
+fn chat_refusal(run: &Run, text: &str, alone: bool) -> Option<String> {
     let setting = config::load_engineer()
         .map(|config| config.auth.chat_approval)
         .unwrap_or(true);
@@ -1193,12 +1193,14 @@ fn chat_refusal(run: &Run, alone: bool) -> Option<String> {
             .to_string());
     }
     if !alone {
-        return Some(
+        return Some(format!(
             "A line in that message looks like an authorization answer, but an answer \
-                     counts only as a message of its own. Nothing changed: ask the human to send \
-                     `approve <request id>` (or `deny ...`) alone."
-                .to_string(),
-        );
+             counts only as a message of its own. Nothing changed. Beside it stood: \"{}\". Show the \
+             human that. If they wrote it, ask them to send `approve <request id>` (or `deny ...`) \
+             alone. If they did not, their chat client adds it and sending it again fails the same \
+             way: they answer with `harness auth approve <request id>` (or `deny`) in their own terminal.",
+            auth::beside_the_answer(text)
+        ));
     }
     None
 }
@@ -1208,7 +1210,7 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
     if decisions.is_empty() {
         return false;
     }
-    match chat_refusal(run, alone) {
+    match chat_refusal(run, text, alone) {
         Some(refusal) => {
             notes.push(refusal);
             false
@@ -4253,8 +4255,33 @@ mod tests {
             "{}",
             said.stdout
         );
+        assert!(
+            said.stdout.contains("\"and after that also rename the service\"")
+                && said.stdout.contains("in their own terminal"),
+            "what stood beside it, and the way that works whoever wrote it: {}",
+            said.stdout
+        );
         let project = Project::new(world.repo());
         assert_eq!(inbox::untriaged(&project, None).len(), 1);
+    }
+
+    /// #404: the human typed the answer and nothing else; their chat client added its context.
+    #[test]
+    fn an_approval_counts_when_only_the_client_added_to_it() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        let context = "<environment_context>\n<cwd>/work</cwd>\n</environment_context>";
+        world.hook("prompt", json!({"prompt": format!("{context}\n\napprove {request} main")}));
+        let stored = auth::get_request(&request).unwrap();
+        assert_eq!(stored.get("state").and_then(Value::as_str), Some("approved"));
+        let project = Project::new(world.repo());
+        assert_eq!(inbox::untriaged(&project, None).len(), 0);
     }
 
     #[test]

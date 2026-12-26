@@ -4,14 +4,15 @@
 
 | | |
 |---|---|
-| 状态 | **部分** |
+| 状态 | **已建成** |
 | 版本 | 0.3 |
 | 跟踪 | [#266](https://github.com/Danceiny/harness/issues/266) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `8a81b3e`，2026-12-26 |
 
-**仓库声明核心路径后，用编辑工具增删依赖要等人同意，但还有两条路能绕过去。** 一是用 shell 写进去的行，停止时只拦一次，
-之后只计数，`harness done` 也不问就能关闭任务。二是批准过三个不同的依赖行，就会得到一条覆盖整个项目的授权，以后的依赖编辑都不再问。
-这两个缺口都已复现，所以标为部分。2026-12-24 之前，设计纲要写的是已建成。
+**仓库声明核心路径后，增删依赖行的编辑要等人同意，而且每一行都有人同意之前，任务不能关闭。** 同意细到文件和行：
+累计得到的长期授权写明这一行（`core-path:<文件>#<摘要>`），三个不同行的同意不会累加，旧版本靠计数得到的项目级授权保留记录但不生效。
+编辑时和停止时认可同样的批准、授权和人的已归类消息。只要还有未覆盖的行，完成标准里就有 `core-deps` 项，
+每次停止和 `harness done` 都会拦住；没有声明 `[core]` 的仓库不会多出这一项。
 
 ## 需求与范围
 
@@ -26,21 +27,18 @@ Agent 没有询问，就在最关键的路径上加了两次供应商调用，�
 
 - `.harness/project.toml` 的 `[core]` 用 glob 列出路径，用正则描述依赖，逐行匹配。没有声明的仓库什么都不问。
   正则无法编译时，所有改动的行都算依赖。
-- **编辑时。** 对 `Write`、`Edit` 和 `MultiEdit`，比较改动前后的依赖行。新增或删除一行，就生成一条 `owner-decision` 请求。只是移动位置的不算。
-- **停止时。** 用同样的方法比较任务开始以来的全部改动，不管是什么工具写的。既没有批准、也没有人的已归类消息覆盖的行，会被点名并拒绝停止，
-  但只拒绝一次，之后只在日志里记 `core.unapproved`。
+- **编辑时。** 对 `Write`、`Edit` 和 `MultiEdit`，比较改动前后的依赖行。新增或删除一行，就以 `core-path:<文件>#<摘要>`
+  为范围生成一条 `owner-decision` 请求。只是移动位置的不算。如果这次编辑已被覆盖——这一行的批准、长期授权，或人的已归类消息——
+  就直接执行，并消耗所用的批准。
+- **停止时和 `harness done`。** 用同样的方法比较任务开始以来的全部改动，不管是什么工具写的。既没有批准、也没有长期授权或人的已归类消息覆盖的行，
+  会被点名。完成标准只在有未覆盖的行时增加 `core-deps` 项，所以每次停止和 `harness done` 都拦住，人只需要答复一行。
+- **授权范围。** `core-path:<文件>#<摘要>` 写明文件和由行的增删方向与文本算出的摘要。三个不同行的批准生成三条单行授权，
+  累计授权永远不覆盖整个项目。旧版本留下的项目级授权（`core-path@<项目>`）保留记录、不生效，`harness doctor` 会点名。
+  需要宽授权时仍可由人亲手写：`harness auth grant owner-decision --scope core-path`（所有核心路径）或
+  `--scope core-path:<文件>`（一个文件）。
+- **说了什么。** `harness auth approve`、聊天里的确认语、通知、`harness auth list` 和 `harness auth grants` 都写明覆盖什么：
+  核心路径授权写这一行，消息写收件人（`any email to …`），共享改动写目标（`every pull request merged into …`）。
 - 从 `[core]` 里删掉路径或正则算放松契约，人同意之前旧规则继续生效。
-
-### 目标方案
-
-| 现在的缺口 | 方案 |
-|---|---|
-| 只拦一次，之后计数 | 增加一个通用的完成标准项，只在有未覆盖的行时出现，做法与 `checks` 相同。这样每次停止和 `harness done` 都会拦住，人只需要答复一行 |
-| 一条授权覆盖整个项目 | 范围写明文件和该行的摘要，对三个不同的行点同意不再累加。已有的、累计得到的项目级授权保留但不生效 |
-| 编辑和停止对授权的看法不一致 | 停止时认可的与编辑时相同：批准、授权，或人的消息 |
-
-范围写成 `core-path:<文件>#<摘要>` 之后，需要宽授权时仍可由人亲手写：`harness auth grant owner-decision --scope core-path`。
-现在这条授权匹配不到任何编辑，因为范围写的是 `core-path@<项目>`，而手写的标签只覆盖后面接 `:` 或 `#` 的范围。
 
 ### 决定与备选
 
@@ -50,13 +48,16 @@ Agent 没有询问，就在最关键的路径上加了两次供应商调用，�
 | 问的是行，不是文件 | 核心文件的每次编辑都问 | 连续十六次审批正是基准案例里的另一种失败 |
 | 沿用 `owner-decision` | 新增一个场景 | 一本账、一个收件箱。设计纲要也说它和其他授权场景一样 |
 | 通过完成标准把关 | 停止时一直拒绝 | 停止闸门有防死循环的停滞规则，关闭任务的闸门没有，也不需要 |
+| 范围细到文件和行摘要 | 整个项目一条授权 | 三个不同行的同意是三个决定，不是一条策略 |
 
 ### 失效情形
 
 - **正则没覆盖到这种调用**，例如通过辅助函数打开客户端。这时不会询问，正则由团队维护。
 - **改了一行，而不是新增。** 算删除一行、新增一行，所以会询问。
-- **授权记录读不了。** 编辑会被拒绝，直到人修好。
+- **授权记录读不了。** 编辑会被拒绝，`core-deps` 项失败，直到人修好。
 - **批准超过 30 天**，已从授权记录中清除，周期长的任务可能会再被问一次。
+- **手写的授权有多宽就覆盖多宽。** `--scope core-path` 覆盖项目里所有行，这是人自己写的。
+- **封网期只在编辑时暂停长期授权。** 停止检查仍然认，封网前开始的工作可以收尾；因此封网期内由 shell 写入的行，可能凭以前的授权通过。
 
 ## 实现
 
@@ -64,19 +65,18 @@ Agent 没有询问，就在最关键的路径上加了两次供应商调用，�
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
-| 规则、编辑和任务改动的判断 | [core.rs](../../rust/src/core.rs) | `Rule`、`edit_decision`、`unapproved`、`covered`、`problems` |
+| 规则、编辑和任务改动的判断 | [core.rs](../../rust/src/core.rs) | `Rule`、`Change`、`scope`、`edit_decision`、`unapproved`、`covered`、`problems`、`detail` |
+| 完成标准项 | [core.rs](../../rust/src/core.rs)、[tasks.rs](../../rust/src/tasks.rs) | `ITEM`、`TEXT`、`unapproved` |
 | 声明 | [config.rs](../../rust/src/config.rs) | `CoreConfig` |
 | 放松要询问 | [contract.rs](../../rust/src/contract.rs) | `weakenings`、`in_force`、`strictest` |
-| 编辑 hook，以及停止时只拦一次 | [hooks.rs](../../rust/src/hooks.rs) | `core_path_edit`、`core_blocks`、`core.unapproved` |
+| 编辑 hook 和停止 | [hooks.rs](../../rust/src/hooks.rs) | `core_path_edit`、`weighed` |
+| 授权范围、覆盖与措辞 | [auth.rs](../../rust/src/auth.rs) | `names_core_line`、`legacy_core_grant`、`reach`、`scope_reach`、`spend_request` |
+| 确认语与列表 | [commands/gates.rs](../../rust/src/commands/gates.rs) | `announce`、`cmd_auth_approve`、`cmd_auth_grants`、`cmd_auth_list` |
 | 按条件出现的验收项的先例 | [loosened.rs](../../rust/src/loosened.rs) | `ITEM`、`found` |
 
 ### 剩余工作
 
-都归在 [#266](https://github.com/Danceiny/harness/issues/266)。
-
-1. 完成标准项。完成标准：有未覆盖的行时 `harness done` 拒绝关闭；没有 `[core]` 的仓库不会多出任何项。
-2. 范围细到文件和行，编辑与停止的覆盖规则一致。完成标准：批准过三个不同的行后，第四个仍会询问。
-3. 确认语写明授权覆盖什么。第 1 项完成之前，[配置文档](../configuration.zh-CN.md)不该写「任务无法关闭」。
+[#266](https://github.com/Danceiny/harness/issues/266) 的六条验收项都已落地。不属于验收项的待决问题见下。
 
 ## 评测
 
@@ -92,26 +92,25 @@ Agent 没有询问，就在最关键的路径上加了两次供应商调用，�
 
 | 用例 | 预期 |
 |---|---|
-| 用编辑工具往核心文件里加 `client.New(ctx)` | 询问并指出该行。现已成立 |
+| 用编辑工具往核心文件里加 `client.New(ctx)` | 询问并指出该行，范围是 `core-path:src/order.go#…`。现已成立 |
 | 在同一文件里把 `return 1` 改成 `return 2` | 执行。现已成立 |
-| 用 `sed -i` 加上这次调用，然后停止 | 拒绝停止，指出文件和行。现已成立，但只拦一次 |
-| 接着提交并执行 `harness done` | 拒绝关闭。现在能关闭 |
-| 批准过三个不同的行，再加第四个 | 第四个仍询问。现在直接执行 |
+| 用 `sed -i` 加上这次调用，然后停止 | 拒绝停止，指出文件和行。现已成立 |
+| 接着提交并执行 `harness done` | 被 `core-deps` 项拒绝。现已成立 |
+| 批准过三个不同的行，再加第四个 | 第四个仍询问。现已成立 |
+| #266 之前的项目级授权 | 保留记录但不生效，该行仍询问。现已成立 |
+| `harness auth grant owner-decision --scope core-path` | 覆盖所有行，确认语写明这一点。现已成立 |
+| `[[freeze]]` 窗口内，编辑命中已有长期授权 | 重新询问并写明原因和结束时间；停止检查仍认这项授权。现已成立 |
 | 从项目文件里删掉 `[core]` | 旧规则继续生效，并生成一条请求。现已成立 |
-| 没有 `[core]` 的仓库 | 不询问。现已成立 |
+| 没有 `[core]` 的仓库 | 不询问，也不增加 `core-deps` 项。现已成立 |
 
 ### 已经跑过什么
 
-2026-12-24 在 Linux 上，基于 `0491cb0`：`core::tests`（10 个）、`contract::tests`（30 个）和三个 hook 测试通过，其中包括
-`an_edit_that_adds_a_dependency_to_a_core_path_waits_for_the_human` 和
-`what_a_shell_wrote_into_a_core_path_holds_the_stop_until_the_human_says_yes`。后者断言的正是「只拒绝一次」。
-
-用构建好的二进制在临时仓库里实测：
-
-- 用 `sed -i` 加了一次调用。第一次停止指出了 `src/order.go:4`，第二次不再提。提交之后，`harness dod check` 显示全部通过，
-  `harness done` 以 0 退出，而记录里没有任何批准。
-- 三次编辑各加一个不同的调用，都批准了。确认语是「exactly this no longer asks」，授权范围却是 `core-path@repo`，
-  第四个不同的调用经编辑 hook 直接放行。下一次停止仍然拦下这一行，说明编辑和停止的判断不一致。
+2026-12-26 在 macOS 上，以 `8a81b3e` 的 `main` 加本次改动为准：机器锁下的整道闸门 `make verify` 通过——单测（1673 个，其中
+`core::tests` 15 个、`auth::tests` 116 个、`hooks::tests` 102 个、`commands::gates::command_tests` 50 个、
+`commands::work::tests` 78 个、`tasks::tests` 135 个）、golden 语料（`golden_auth`、`golden_hooks_v1`），
+以及按二进制命令行核对的文档。新测试覆盖：shell 写入的行让 `harness dod check` 和 `harness done` 都不通过；
+三个已批准的行不累加成项目级授权；旧的 `core-path@<项目>` 授权保留但不生效；手写宽授权覆盖所有行；编辑与停止认可同样的批准、
+授权和已归类消息；没有 `[core]` 的仓库不增加该项；确认语和列表写明目标。
 
 ### 说明不了什么
 

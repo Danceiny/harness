@@ -310,7 +310,7 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
   --name "Ada" --role "backend engineer" --agents claude,codex
 ```
 
-With Rust 1.85+, you can build from source instead:
+The commands above need no Rust. With Rust 1.85+ installed, you can build from source instead:
 
 ```sh
 git clone https://github.com/Danceiny/harness.git && ./harness/install.sh

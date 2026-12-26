@@ -145,8 +145,10 @@ tests with 14 of 82 parts red: seven recorded cases of `golden_tasks_v1` (every 
 was the same thing: a fixture that pauses or blocks a task without a line under "## Next steps", which is what every
 fixture does, because no command writes one.
 
-On 2026-12-26, on Linux, with `--next` in: `make verify` on `6d28817` plus this change was green — **1728 of 1728
-unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. Eight unit tests hold the option
+On 2026-12-26, on Linux, with `--next` in: `make verify` was green on the tree that merges this change with
+`c220a55` — **1729 of 1729 unit tests, 88 of 88 parts, 0 failed**, the `golden` and `docs` parts among them. It was
+green on the branch alone first (1728 of 1728 on `6d28817` plus this change), but the merged tree is the one that
+counts: two branches that each pass alone have not tested the tree that merges them. Eight unit tests hold the option
 (`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`,
 `next_goes_above_what_somebody_already_wrote_there`, `next_is_one_line_however_it_was_typed`,
 `next_brings_back_a_deleted_section`, `next_keeps_the_line_endings_of_a_file_saved_with_crlf`,

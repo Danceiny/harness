@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
 - **Projects live in the engineer home: a project registry, a current project, and commands that work
   outside a repository (Refs #327).** The engineer and the board are machine-level and span repositories; a
   project is a place the engineer works, not a precondition. `harness init` now registers the repository in
@@ -22,6 +23,11 @@ All notable changes to this project are recorded here. The format follows
   user-scope tools and skips the project-only `dsh` with a reason instead of failing the whole command;
   explicit `--scope project|local` without a project keeps the original error. Hooks are unchanged and stay
   silent outside an adopted repository. Docs: concepts, integrations, cli, configuration (EN + zh-CN).
+
+- **What you correct in a proposal is no longer lost.** When you say "no, do it this way", `harness inbox triage` names the
+  proposal that was waiting for your word and prints the command that keeps your answer. What you changed at one fork on two
+  or more tasks comes back there on any work, not only under a like title. `harness growth` shows you all of them, and from
+  the third asks whether there is a rule in them to pass on (→ [basics](docs/fundamentals.md#taking-a-call)).
 
 - **`harness gc --auto` run by hand says what it still keeps (#388).** A worktree it could not give back rests for an hour,
   and in that hour the command printed nothing, which read as nothing to do. Now it names the thing, the reason and when it
@@ -221,6 +227,11 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Experiments: export and import a versioned organization acceptance pack (Refs #159).** `experiments/org-x1/` packages approved reusable acceptance assets (acceptance contract, rule, check and regression cases) into a versioned Org Pack bundle that records its id, version, source org, conditions, maintainer and revocation method, with a sha256 digest over the manifest and every item. Raw logs, customer data, credentials, grants/authorizations and old pass verdicts are excluded by default, each listed with a class and a reason; an unapproved asset or one changed after approval never travels, and sensitive content in the payload refuses the export without echoing the value. Import into an empty workspace replays the regression cases through the real binary (`harness prove`); tampered bundles and version conflicts (same version with another digest, a downgrade) are refused without touching the installed tree, a second import is a no-op with the same state digest, and a newer version upgrades in place. An offline experiment only: no product Rust behaviour changed (→ [ORG-X1](experiments/org-x1/README.md)).
+- **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
+- **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex
+  CLI against a scripted model, without an account, and CI repeats it. **If you use Codex:** nothing is enforced until you
+  trust the hooks with `/hooks`; `harness doctor` now warns when you have not (→ [integrations](docs/integrations.md)).
 - **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
   right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
   outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
@@ -255,6 +266,17 @@ All notable changes to this project are recorded here. The format follows
   share of flash is given only when 90% is known. `harness retro` has it in one line and names a task whose edits all stayed
   on the flagship. The time of `harness drive` passes now counts in its total. Nothing is routed automatically
   (→ [token efficiency](docs/requirements/A3-token-efficiency.md)).
+
+- **The time mode sets limits, not advice (#195).** One table holds background lanes, the wait for a human and the time for
+  further checks; `[time.<mode>]` changes it for a project. A wait that runs out is told once, and `harness auth wait` returns to an
+  agent then: undoable route or blocked task, never a yes. A `[[dod.item]]` with `further = true` may be left out for time and is
+  listed as `NOT RUN`; everything else runs, even overdue. The human hears when the checks owed need more time than is left
+  (→ [the clock](docs/concepts.md#the-clock)).
+
+### Fixed
+
+- **Codex now gets the session brief.** Codex takes hook output that begins with `[` for JSON and drops it without a word,
+  and every brief and message line of harness begins with `[harness]`. It never reached the model (#196).
 
 ## [0.2.10] - 2026-12-25
 

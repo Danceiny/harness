@@ -69,6 +69,7 @@ economics reserve	--call --candidate --cost --json --mainline --model --no-write
 economics round	--cost --effective --id --json --list --pricing --tokens --uncapped
 economics score	--json --layer --task -t
 economics settle	--actual-cost --attempt --cache-read --cache-write --call --candidate --event --event-id --input --json --mainline --model --note --output --reservation --round --run --session --usage-unknown
+economics usage	--days --json --pricing --task -t
 economics void	--json --reason --round --target
 engineer	
 engineer add	--as --bio --focus --force --id --language --name --role
@@ -209,6 +210,9 @@ skill share	--from --task --to -t
 skill shared	
 skill show	
 skill withdraw	
+summary	
+summary export	--dry-run --json --out
+summary merge	--dry-run --json --out --stale-after
 sync	--no-push --task -t
 takeover	--days
 task	

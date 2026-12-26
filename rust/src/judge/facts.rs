@@ -24,6 +24,9 @@ const MOST: usize = 3;
 const PATIENCE: Duration = Duration::from_millis(500);
 /// Files whose history is read.
 const FILES: usize = 20;
+/// How far back a habit goes, and on how many tasks it shows itself.
+const LATELY: chrono::TimeDelta = chrono::TimeDelta::days(180);
+const HABIT: usize = 2;
 /// Work called off sooner than this was opened by mistake, more often than it was thought over.
 const LIVED: chrono::TimeDelta = chrono::TimeDelta::hours(1);
 
@@ -341,6 +344,19 @@ impl<'a> Known<'a> {
             let (proposed, chosen) = calls::changed(&taken, fork)?;
             let at = if fork.is_empty() { format!(" ({})", chosen.fork) } else { String::new() };
             Some(format!("on work like it{at} an agent proposed {}, and the human chose {}, because {} [{}]", quoted(&proposed.what, 100), quoted(&chosen.what, 100), one_line(&chosen.why, 120), other.id))
+        })
+    }
+
+    /// What the human changed at this fork: on work like this, else on several tasks of any kind. The words of a
+    /// title miss often; that the same fork was changed again and again does not depend on them.
+    pub fn before(&self, fork: &str) -> Option<String> {
+        self.chosen(fork).or_else(|| {
+            let found: Vec<calls::Change> = calls::changes(self.others(), util::now() - LATELY).into_iter().filter(|one| one.chosen.fork == fork).collect();
+            let last = found.first().filter(|_| found.len() >= HABIT)?;
+            Some(format!(
+                "the human changed this call on {} other tasks, the last time from {} to {}, because {} [{}]",
+                found.len(), quoted(&last.proposed.what, 100), quoted(&last.chosen.what, 100), one_line(&last.chosen.why, 120), last.task
+            ))
         })
     }
 

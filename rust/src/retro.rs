@@ -390,6 +390,14 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
         }
     }
 
+    if let Some(project) = project {
+        let used = crate::usage::report(project, days, "", None)?;
+        if used.known > 0 {
+            lines.extend(crate::usage::share_line(&used).map(|line| format!("Tokens: {line} (`harness economics usage`)")));
+            suggestions.extend(used.notes);
+        }
+    }
+
     let triaged = of("inbox.triage");
     if !triaged.is_empty() {
         let mut kinds = Counter::default();

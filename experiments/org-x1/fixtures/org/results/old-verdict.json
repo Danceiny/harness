@@ -1,0 +1,9 @@
+{
+  "schema": "harness.orgx1.old-verdict/v1",
+  "note": "an old pass verdict from the source organization; not proof for any receiver",
+  "pack": "release-second-review",
+  "version": "1.0.0",
+  "verdict": "pass",
+  "at": "2026-12-20T08:00:00Z",
+  "by": "maren"
+}

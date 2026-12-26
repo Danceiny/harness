@@ -608,16 +608,7 @@ pub fn cmd_auth_request(args: &Args) -> Result<i32> {
         return Ok(auth::EXIT_ALLOW);
     }
     if !args.opt("wait").is_empty() {
-        let duration = util::parse_duration(args.opt("wait"))?;
-        let request = auth::wait(
-            &text_of(&request, "id"),
-            duration
-                .max(util::time_delta(0)?)
-                .to_std()
-                .unwrap_or_default(),
-            2.0,
-        )?;
-        return Ok(report_wait(&request));
+        return wait_for(&text_of(&request, "id"), args.opt("wait"));
     }
     approval_help(&request);
     Ok(auth::EXIT_ASK)
@@ -687,25 +678,40 @@ pub fn cmd_auth_audit(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_auth_wait(args: &Args) -> Result<i32> {
-    let timeout = if args.opt("timeout").is_empty() {
-        "15m".to_string()
-    } else {
-        args.opt("timeout").to_string()
-    };
-    let duration = util::parse_duration(&timeout)?;
-    let request = auth::wait(
-        &args.first(""),
-        duration
-            .max(util::time_delta(0)?)
-            .to_std()
-            .unwrap_or_default(),
-        2.0,
-    )?;
-    Ok(report_wait(&request))
+    wait_for(&args.first(""), args.opt("timeout"))
+}
+
+/// Wait for the answer to a request: as long as asked for, and an agent no longer than its time mode allows
+/// from when the request was filed.
+fn wait_for(id: &str, asked: &str) -> Result<i32> {
+    let project = maybe_project();
+    let left = crate::waits::left(project.as_ref(), &auth::get_request(id)?)?;
+    let zero = util::time_delta(0)?;
+    let asked = if asked.is_empty() { left } else { util::parse_duration(asked)?.max(zero) };
+    let capped = asked > left && !auth::agent_origin().is_empty();
+    let span = if capped { left } else { asked };
+    let request = auth::wait(id, span.to_std().unwrap_or_default(), 2.0)?;
+    let code = report_wait(&request);
+    if capped && text_of(&request, "state") == auth::PENDING {
+        say(&format!("The time to wait is over. {}", crate::waits::way_out(id)));
+    }
+    Ok(code)
 }
 
 fn announce(outcome: &Outcome) {
     let request = &outcome.request;
+    let emergency = text_of(request, "emergency");
+    if !emergency.is_empty() {
+        let freeze = request
+            .get("freeze")
+            .and_then(|marker| marker.get("sentence"))
+            .and_then(Value::as_str)
+            .unwrap_or("change freeze");
+        say(&format!(
+            "Emergency exception during {}: recorded with reason \"{}\". It is single-use and does not count towards a standing grant.",
+            freeze, emergency
+        ));
+    }
     if outcome.grant.is_object() {
         let grant = &outcome.grant;
         say(&format!(
@@ -861,6 +867,9 @@ pub fn cmd_auth_withdraw(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&request, "what"), 100),
         args.first("")
     ));
+    if !text_of(&request, "overtime").is_empty() && request.get("told") == Some(&json!(false)) {
+        say("No notification channel is set up: tell the human in your reply that nobody answered, and what you did instead.");
+    }
     say("Record the route you took in the handoff: `harness checkpoint -m \"...\"`.");
     Ok(EXIT_OK)
 }
@@ -879,7 +888,7 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
             }
         ));
     }
-    let policy = auth::load_policy(None, false);
+    let policy = auth::load_policy(maybe_project().as_ref(), false);
     for grant in &listed {
         let reach = match text_of(grant, "source").as_str() {
             _ if !policy.honours(grant) => "not honoured: a red line asks every time",
@@ -887,6 +896,16 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
             "manual" => "everything under this scope",
             "auto" | "human" => "exactly this",
             _ => "exactly this",
+        };
+        let suspended = crate::freeze::active(
+            &policy.freezes,
+            util::now(),
+            &text_of(grant, "scenario"),
+            &text_of(grant, "scope"),
+        );
+        let reach = match suspended {
+            Some(window) => format!("suspended by {}", window.sentence()),
+            None => reach.to_string(),
         };
         let note = text_of(grant, "note");
         let expires = text_of(grant, "expires");
@@ -1241,6 +1260,24 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
             entry.rule, entry.target, entry.reason
         ));
     }
+    for window in &policy.freezes {
+        let now = util::now();
+        let state = if window.active_at(now) {
+            "in force"
+        } else if now >= window.until {
+            "over"
+        } else {
+            "scheduled"
+        };
+        say(&format!(
+            "Change freeze {} ({}): {} .. {} — {}",
+            state,
+            window.mode,
+            util::iso(window.from),
+            util::iso(window.until),
+            window.reason
+        ));
+    }
     for problem in &policy.problems {
         say(&format!("problem: {}", problem));
     }
@@ -1330,11 +1367,12 @@ pub fn cmd_auth_check(args: &Args) -> Result<i32> {
 
 // --- verification and evidence ------------------------------------------------------------------
 
-const MARKS: [(&str, &str); 4] = [
+const MARKS: [(&str, &str); 5] = [
     ("pass", "PASS"),
     ("fail", "FAIL"),
     ("skip", "SKIP"),
     ("waived", "WAIVE"),
+    (tasks::NOT_RUN, "NOT RUN"),
 ];
 
 fn mark_of(status: &str) -> &'static str {
@@ -2833,6 +2871,27 @@ pub fn cmd_economics(args: &Args) -> Result<i32> {
     })
 }
 
+pub fn cmd_economics_usage(args: &Args) -> Result<i32> {
+    let project = maybe_project().ok_or_else(|| HarnessError::new("not inside a project: usage is read by project"))?;
+    let days = args.number("days").unwrap_or(30.0) as i64;
+    let only = if args.opt("task").is_empty() { String::new() } else { task_ref(args)?.id };
+    let prices = match args.opt("pricing") {
+        "" => None,
+        file => {
+            let text = std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{file}: {error}")))?;
+            Some(economics::ledger::parse_pricing(&text, file)?)
+        }
+    };
+    let report = crate::usage::report(&project, days, &only, prices.as_ref())?;
+    if args.flag("json") {
+        let value = serde_json::to_value(&report).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+    } else {
+        crate::usage::render(&report).iter().for_each(|line| say(line));
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_economics_diff(args: &Args) -> Result<i32> {
     let before_path = args.opt("before");
     let after_path = args.opt("after");
@@ -3860,6 +3919,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
+        "economics usage" => cmd_economics_usage,
         "economics round" => cmd_economics_round,
         "economics reserve" => cmd_economics_reserve,
         "economics settle" => cmd_economics_settle,

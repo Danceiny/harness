@@ -59,6 +59,25 @@ harness evidence show E-…                               # reads a peer's recor
 
 **Worker 记录。** 工程师主目录在 `engineer.toml` 旁边可以放 `worker.json`（`harness.worker/v1`）：worker id、所属组织与负责人、预算所在账本的轮次，以及执行历史——每一步由哪个 Agent 工具和版本运行、带证据 id 和权限摘要——和交付物历史（在一个交付键下做内容寻址）。它就是同一份工作在执行的工具变化时继续的方式（→ [worker 记录](worker-record.zh-CN.md)）。
 
+### 跨机器的团队进展汇总
+
+`harness board --team` 只读本机的工程师。团队分布在多台机器时，每位工程师导出一份只读汇总
+（`harness.team.summary/v1`）：未完成事项及其截止时间与阻塞、待决定事项和证据编号。默认只预览、不写任何文件，
+直到 `--out FILE` 指定文件；`--dry-run` 即使给了 `--out` 也只预览。
+
+```sh
+harness summary export                                  # 预览，不写文件
+harness summary export --out alice-summary.json         # 写出本工程师的汇总
+harness summary merge alice-summary.json bob-summary.json   # 合并全团队的未完成事项
+harness summary merge --stale-after 2h --out team.json alice-summary.json bob-summary.json
+```
+
+`harness summary merge` 写出一份按延期风险和待决策排序的文件；每一项都带来源的 `generated_at`，较早于
+`--stale-after`（默认 `24h`）的来源标为 `stale: true`、`latest: false`，排在最新来源之后；同一工程师较新的汇总
+会取代其旧汇总。永远不会离开机器的内容：按人统计的拦截、纠正和消息数量（一旦用于排名，成员就有动机绕开
+harness）、消息原文、命令、日志和绝对路径。常见敏感值（手机号、身份证号、密钥）会被替换为 `[redacted]`。
+只有文件：不引入常驻服务、数据库或管理后台。
+
 ## 会话简报
 
 会话开始（或恢复、或压缩）时给出简报：你是谁、时间、手上的任务，以及简报里会改变你下一步动作的内容。
@@ -266,6 +285,13 @@ harness evidence show E-20260301-9d8892
 | `standard` | ≤ 24 小时 | 先规划；委派执行；完整验证；最多等 2 小时 |
 | `deep` | 更长 | 先设计再写代码；记录决定；顺手偿还技术债；最多等 8 小时 |
 | `overdue` | 已过期 | 先说出来，与人重新规划，削减范围 |
+
+每个模式带三个上限，`harness clock` 会打印：后台通道数、等你答复的时长、必过检查之外的检查用时。[项目文件](configuration.zh-CN.md#projecttoml)里的
+`[time.<mode>]` 可以修改。
+
+- **等待到时不等于同意。** 下一次 hook 提醒 Agent 一次：走可撤销的方案并撤回请求，或者把任务标为受阻。你两小时没说话时，它不再等。
+- **只有项目说可省的检查才能省。** 给 `[[dod.item]]` 写上 `further = true`。其余的总要跑，超期也一样。没跑的写明 `NOT RUN`，收尾时也会列出。
+- **时间不够会早说。** 必过检查平时的用时超过剩余时间时，你会收到通知。
 
 模式在会话简报里，当前时间随人的每条消息一起带上——Agent 自己没有时钟，而「你上次说话是 6 小时前」会改变下一步该怎么走。`harness clock` 打印模式及其含义；`harness task due` 修改截止时间。
 
@@ -529,7 +555,7 @@ harness gc                                  # everything expired or orphaned, pl
 - 容器：`docker run -d` 打印了 ID，并且这行命令里没有别的东西可能打印它。Compose、Podman 和远程引擎启动的，会说明没有登记；
 - 工作树：本会话用 `git worktree add` 新建的。
 
-**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
+**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
 
 把进程和会话联系起来的是环境变量，目前只有 Claude Code 会把它传给自己运行的命令。在其他工具里什么也找不到，仍要用 `harness lease add`。macOS 会隐藏系统自带程序的环境变量。以上都是在 Linux 上用替身代替 Agent 工具运行的，还没有在真实会话里跑过。
 

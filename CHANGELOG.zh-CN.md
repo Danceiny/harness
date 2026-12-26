@@ -5,7 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
 - **项目放进工程师主目录：项目注册表、当前项目，以及离开仓库也能用的命令（Refs #327）。** 工程师和任务板是机器级的、跨仓库的；项目是工程师工作的地方，而不是前提。`harness init` 现在会把仓库登记进 `~/.harness/engineers/<name>/projects.json`（`harness.projects/v1`：id、名称、绝对根路径、最近见到，mode 600，锁内写入）。新增 `harness project list|add|remove|use|current`（`project list --json` 会带出 `projects/` 下未登记的仅有状态目录；`remove` 保留状态）以及写在子命令之前的全局 `--project <id>`。解析顺序：`HARNESS_PROJECT`/`-C` > `--project <id>` > 工作目录所在仓库 > 当前项目（根路径仍在时）> 无。只读命令（`evidence list [--all]`、`evidence show`、`lane list [--all]`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`）在 `$HOME` 下按当前项目工作，没有项目时会说明；作用于代码树的命令（`verify`、`prove`、`delegate`、`lane start`、`x`、……）仍需要项目，并指向 `harness project use <id>` / `--project <id>`。`harness integrate` 在仓库外现在照常接入 user 作用域工具，跳过仅 project 作用域的 `dsh` 并说明原因，不再让整条命令失败；显式 `--scope project|local` 且无项目时保留原错误。hook 不变，在未 adopt 的仓库外仍保持沉默。文档：concepts、integrations、cli、configuration（中英双语）。
+
+- **你纠正过的建议不会再丢。** 你说「不对，应该这样」，`harness inbox triage` 会点出正在等你答复的那条建议，并给出记下答复的命令。同一个岔口你在两个以上的任务里改过，以后任何工作走到那里都会带出来，不再只靠标题相近。`harness growth` 把它们全列给你看，到第三次会问里面是不是有一条可以传下去的规矩（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
 
 - **手动运行 `harness gc --auto`，会说出还留着什么（#388）。** 没能归还的工作树要歇一小时，这期间再运行，以前什么也不打印，看上去像没事可做。现在会写明留着什么、为什么、何时再试。hook 会丢掉这些输出，所以会话里不会多出任何提示（→ [概念](docs/concepts.zh-CN.md)）。
 
@@ -153,6 +156,9 @@
 
 ### Added
 
+- **实验：导出版本化的组织验收包并导入空白工作区（Refs #159）。** `experiments/org-x1/` 把已批准复用的验收资产（验收契约、规则、检查和回归案例）打成一个版本化 Org Pack 包，记录 id、版本、来源组织、适用条件、维护者和撤销方式，并对清单与每个条目计算 SHA-256 摘要。默认排除原始日志、客户数据、凭据、授权记录和旧通过结论，每份被排除的文件都带类别与理由；未批准或批准后被改动的资产不会导出，载荷中有敏感内容时导出直接拒绝且不回显原值。导入空白工作区后用真实二进制（`harness prove`）重放回归案例；被篡改的包与版本冲突（同版本不同摘要、降级）一律拒绝且不改动已安装树，重复导入是同一状态摘要的 no-op，新版本原地升级。仅离线实验，不改产品 Rust 行为（→ [ORG-X1](experiments/org-x1/README.md)）。
+- **跨机器的只读团队进展汇总，默认不含个人排名（Refs #237，SCN-06）。** `harness summary export` 预览（默认不写文件）或导出本工程师的未完成事项、截止时间、阻塞、待决定事项和证据编号（`harness.team.summary/v1`）；`harness summary merge <文件...>` 写出一份按延期风险和待决策排序的文件，标出每份来源的 `generated_at`，较早于 `--stale-after`（默认 `24h`）的来源标为不是最新。不含按人统计的拦截、纠正和消息数量，也不含消息原文；常见敏感值会被脱敏；只有文件，不引入常驻服务或数据库（→ [跨机器的团队进展汇总](docs/concepts.zh-CN.md#跨机器的团队进展汇总)）。
+- **Codex 升为 `enforced`：已在真实客户端里看到闸门触发（#196）。** `scripts/codex-gates.py` 用脚本扮演的模型运行真实的 Codex CLI，不需要账号，CI 也会重复这项检查。**如果你用 Codex：** 用 `/hooks` 信任这些 hooks 之前，什么都拦不住；没有信任时 `harness doctor` 现在会提醒（→ [集成](docs/integrations.zh-CN.md)）。
 - **拿当初的预期和后来的结果对照。** `harness bet add` 写下一个选择、放弃了什么、选对了会看到什么、哪天回来看，写下后不能改。到了那天，简报用一行提醒；`harness bet settle` 把结果放到预期旁边，说「成立」需要一次运行或人的话。新写一条或新建相近的任务时，会带出以前的结果。不打分，也不强制。`harness playbook judgement` 从「该不该做」问起（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **日常工作的每个岔口都有一个问题，按你的层级来问。** `harness judge` 在开工前问值不值得做、最多花多少、谁来定；途中问选哪条路、怎么测、要不要继续。每个问题下面列出已有的几条事实，并写明出处。`harness judge take` 把回答记在任务旁边：Agent 的是建议，人的为准；两者不同时，下次做相近的工作会带出来。给预算加上 `--stop-at`，过了这个点会话简报会提醒一次，该重新想一想了。标题没对上场景时，用 `--scene` 自己选。不打分，没有回答也不会拦着你（→ [基本功](docs/fundamentals.zh-CN.md#判断力)）。
 - **层级到 P10 了，`company`（`4-1`）：** 一家公司多年的技术方向。P9 要做到的，P10 也要；`harness growth --gaps` 会拿 P9 的记录与它对照；`cio` 岗位现在负责到这一层。没有这一层的旧记录和 `[org.ladder]` 配置照常可用（→ [层级](docs/org-layers.zh-CN.md)）。
@@ -166,6 +172,15 @@
 - **按任务和层级查看用量（Refs #193）。** `harness economics usage` 列出 Token、成本、时间和返工次数，Claude Code 和 Codex 的主会话与子 Agent
   都算在内。工具没报告的写未知；已知的达到 90% 才给 flash 占比。`harness retro` 用一行写出占比，并点名编辑全留在旗舰上的任务。
   `harness drive` 各轮的耗时现在计入总时长。不做自动路由（→ [Token 效率](docs/requirements/A3-token-efficiency.zh-CN.md)）。
+
+- **时间模式给出的是上限，不再只是建议（#195）。** 后台通道数、等人时长和额外检查用时都在一张表里，项目用 `[time.<mode>]` 修改。
+  等待到时提醒一次，`harness auth wait` 也在那时返回给 Agent：走可撤销的方案，或把任务标为受阻，绝不当作同意。写了 `further = true` 的
+  `[[dod.item]]` 可以因时间不够而不跑，并写明 `NOT RUN`；其余的总要跑，超期也一样。必过检查需要的时间超过剩余时间时，人会收到通知
+  （→ [时钟](docs/concepts.zh-CN.md#时钟)）。
+
+### Fixed
+
+- **Codex 现在能收到会话简报了。** Codex 把以 `[` 开头的 hook 输出当作 JSON，读不懂就丢掉，也不提示；而 harness 的简报和消息提示都以 `[harness]` 开头，以前从没送到模型那里（#196）。
 
 ## [0.2.10] - 2026-12-25
 

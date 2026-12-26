@@ -39,6 +39,38 @@ All notable changes to this project are recorded here. The format follows
   budgets harness itself uses: on a 3 s budget, 0 of 400 `git` calls were cut off either way. The probe, the runner and
   every raw row are in `experiments/406-run-timed/`.
 
+- **A session's notice about its own background command is no longer filed as a message from the human (#405).**
+  `harness done` could not close a task from a background command, because running it created the condition that
+  blocked it: the Definition of Done ran `make verify`, which outran the agent tool's foreground limit and was moved to
+  the background; the tool then announced its completion, the inbox filed that announcement as `M-n`, and the `inbox`
+  acceptance item refuses to pass while any message is untriaged — so the **next** `harness done` was refused, and
+  produced `M-n+1` in the act of being refused. The issue went round that loop four times. What made it a loop and not
+  a missing case was a premise stated in `strip_system_reminders`'s own doc comment: *"Subagent reports and
+  background-task notifications arrive wrapped solely in those tags, and become empty here."* The function matched only
+  `<system-reminder>…</system-reminder>` and was a faithful implementation of that sentence; the sentence had stopped
+  being true of the wire format. A finished background command arrives as **two sibling blocks** — the preamble inside
+  a `<system-reminder>`, the `<task-notification>` *next to* it, not inside it — so the notification outlived the strip
+  and `add` filed it, the preamble already gone. A notification *nested* in a reminder was always stripped correctly,
+  which is why the obvious patch was the wrong one and why the issue proposed none. The premise is now restated to what
+  the data does: each injected block is removed wherever it sits, alone, nested, or beside a human's words.
+  The blocking half (`tasks.rs`) is **unchanged and was not the defect**: refusing to close while a human message is
+  untriaged is the rule the project wants, and it was correctly enforcing it over a record that should never have
+  existed. Filtering notification-shaped text at that one reader would have left the wrong record in `inbox.jsonl` for
+  every other reader of it — the session brief's waiting line, the stop gate, `harness inbox list` — which is the shape
+  this repository has been bitten by twice: a writer and a reader agreeing on a substring, and the agreement read as
+  corroboration. The writer was fixed instead, so every reader is right for the same reason.
+  The matcher was widened deliberately and narrowly, with the cases it must **not** reach held by a test that passes
+  against the old narrow matcher too: a tag named in prose with no angle bracket, an opening tag never closed, a longer
+  tag that merely starts the same way (`<task-notifications-policy>`), another tool's blocks that are the human's own
+  material (`<pasted_content>`, an unwrapped `<agent-message>`), and an opening tag closed by the *other* injected
+  tag's closing tag. That last one is why each tag is matched against its own closing tag by its own pattern rather
+  than by one alternation over all of them: an alternation would have matched `<system-reminder>…</task-notification>`
+  and swallowed whatever a human wrote in between — a stripper that eats more being a different defect in the same
+  place. Three tests were red against the unfixed stripper and two are invariants green on both sides.
+  The escape the issue described — triage, checkpoint and `done` as one foreground command — is no longer needed, which
+  matters because it only ever worked while the gate fitted the 600-second foreground ceiling and `make verify` has
+  been taking 360–411 seconds: the defect got worse exactly as the test suite grew, and would have become
+  "no way to close a task from a session at all" one slow test later.
 - **A lesson no longer loses its rule in silence, and two lessons can no longer collapse into a false repeat (#408).**
   `harness lesson add` asks for "what went wrong and the rule that prevents it" and kept the text to 400 characters,
   cutting the **end** — which, in the order its own help names, is the rule. Nothing was said: the command's output on a

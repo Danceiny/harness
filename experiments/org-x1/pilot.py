@@ -231,7 +231,7 @@ def build_org_home(w):
     lesson_id = re.search(r"L-\d+", lesson.stdout + lesson.stderr)
     lesson_id = lesson_id.group(0) if lesson_id else ""
 
-    w.run(["dod", "attest", "D1", "-t", tid, "--evidence", "%s second-seat review by tomas" % e_green], expect=0)
+    w.run(["dod", "attest", "D1", "-t", tid, "--evidence", "%s second-seat review by tomas" % e_green, "--quote", "reviewed releases/1.5.0.md"], expect=0)
     w.run(["checkpoint", "-m", "1.5.0 published with second-seat review"])
     w.run(["dod", "check", "--json", "-t", tid])
     done = w.run(["done", "-t", tid, "--summary", "release 1.5.0 published with second-seat review"])

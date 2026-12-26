@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **聊天里单独发出的答复，不再因为客户端附加了上下文而失效（#404）。** 之前 `approve R-…` 会因为客户端附加的内容被拒，而提示只叫你再单独发一次，结果还是一样失败。
+  现在答复某一侧的完整上下文块（`<environment_context>…</environment_context>`）会被分开看待；写在块里或夹在两个块之间的仍不算答复。
+  答复没有生效时，会显示它旁边多出来的是什么，并给出不论是谁写的都能成功的办法（→ [授权](docs/authorization.zh-CN.md)）。
 - **你对建议的答复会教给下一次，不靠谁记得敲命令。** 在真实会话里，Agent 会提问、给建议、等你答复，但从不运行 `harness judge take`，你说的话也就没有留下。现在 `harness task block --ask` 里的建议会记在那条提问旁边，答复之后，下次做相近的工作时两者一起带出来：当时建议什么，以及你的原话。`harness growth` 和 `harness retro -t` 也会列出（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
 - **轮次重新计入子 Agent 的用量（#193）。** Claude Code 把子 Agent 的调用写进会话转录旁边的单独文件，而轮次计量只读转录本身，
   所以账本和上限都漏了这些调用。现在两处都读，每次调用只算一次。`harness economics usage` 的报告原本就包含它们

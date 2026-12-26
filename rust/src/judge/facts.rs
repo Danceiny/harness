@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use super::calls;
+use super::{answers, calls};
 use crate::asks;
 use crate::bets::{self, alike};
 use crate::config::{ProjectConfig, TEST_LEVELS};
@@ -360,9 +360,18 @@ impl<'a> Known<'a> {
         })
     }
 
-    /// What there is to learn before the first step: what the human changed on work like this, else that it failed.
+    /// What was recommended on work like this when the human was asked, and what they said to it.
+    pub fn answered(&self) -> Option<String> {
+        let near: Vec<&Task> = self.like().into_iter().take(10).collect();
+        let every = answers::of(&near);
+        let one = near.iter().find_map(|task| every.iter().rfind(|one| one.task == task.id))?;
+        Some(format!("on work like it an agent recommended {}, and the answer was {} [{}, {}]", quoted(&one.recommended, 100), quoted(&one.said, 200), one.source(), one.task))
+    }
+
+    /// What there is to learn before the first step: what the human changed or answered on work like this, else that
+    /// it failed.
     pub fn lesson(&self) -> Option<String> {
-        self.chosen("").or_else(|| {
+        self.chosen("").or_else(|| self.answered()).or_else(|| {
             let earlier = self.earlier();
             let one = earlier.first()?;
             Some(format!("work like it, {}, {} [{}]", quoted(&one.task.title, 80), one.failed.as_ref()?, one.task.id))

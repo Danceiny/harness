@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- **你对建议的答复会教给下一次，不靠谁记得敲命令。** 在真实会话里，Agent 会提问、给建议、等你答复，但从不运行 `harness judge take`，你说的话也就没有留下。现在 `harness task block --ask` 里的建议会记在那条提问旁边，答复之后，下次做相近的工作时两者一起带出来：当时建议什么，以及你的原话。`harness growth` 和 `harness retro -t` 也会列出（→ [基本功](docs/fundamentals.zh-CN.md#记下判断)）。
+
 - **Orca 用户重新能收到新版本。** 发布标签里带了安卓应用的 `gradle-wrapper.jar`，Orca 的插件目录不收二进制文件，因此拒绝了
   0.2.9 和 0.2.10，而且只写在它自己的状态文件里。现在发布标签不再包含安卓应用，它和实验数据一样只留在 main；
   CI 在每个 pull request 上运行的 `scripts/orca-release-tree.sh` 也会拒绝 PNG、JPEG 图片以外的二进制文件。

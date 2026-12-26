@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
+  recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the
+  recommendation of `harness task block --ask` is kept beside the ask, and once it is answered the two come back on work
+  like it: what was recommended, and your own words. `harness growth` and `harness retro -t` list them
+  (→ [basics](docs/fundamentals.md#taking-a-call)).
+
 - **New releases reach Orca users again.** Orca's catalog refused 0.2.9 and 0.2.10 because the release tag carried the
   Android app's `gradle-wrapper.jar`, a binary file, and said so only in its own status file. The release tag now
   leaves the Android app on main with the experiment fixtures, and `scripts/orca-release-tree.sh`, which CI runs on

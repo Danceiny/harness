@@ -7,6 +7,7 @@
 //!
 //! One file per layer holds the cases (`data/judgement/p5.toml` … `p10.toml`), so that each can be read, and
 //! written, by somebody who thinks from there.
+pub mod answers;
 pub mod calls;
 mod facts;
 
@@ -157,6 +158,10 @@ pub fn page(task: Option<&Task>, asked: &str, layer: &str, scene: &str) -> Resul
         None => format!("# Seen from {}", layer_code(&height)),
     }];
     lines.push("Answer each in a line, with the fact it rests on, and say what you would do. The human changes what they see otherwise.".to_string());
+    // No fork is named in an answer; which way to go is what is mostly asked.
+    if asked.is_empty() || asked == "option" {
+        lines.extend(known.answered().map(|line| format!("- Before: {line}")));
+    }
     for name in forks {
         let Some(case) = named(name).or_else(|| pick(&height, name, &about(task))) else { continue };
         lines.push(format!("\n## {}\n{}", fork(name)?, case.ask));

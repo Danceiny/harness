@@ -59,6 +59,9 @@ pub struct Ask {
     /// work goes on meanwhile. Empty for anything the task has to wait for.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub default: String,
+    /// What the agent recommended when the task was put down to wait for this answer (`task block --recommend`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub recommend: String,
     pub created: String,
     pub status: String,
     pub sent: Option<Sent>,
@@ -118,6 +121,7 @@ impl Default for Ask {
             why: String::new(),
             by: None,
             default: String::new(),
+            recommend: String::new(),
             created: String::new(),
             status: DRAFT.to_string(),
             sent: None,
@@ -912,6 +916,14 @@ pub fn reschedule(task_id: &str, ask_id: &str, by: &str, note: &str) -> Result<A
 /// The answer came.
 pub fn answer(task_id: &str, ask_id: &str, what: &str) -> Result<Ask> {
     answer_from(task_id, ask_id, what, "")
+}
+
+/// Keep beside an ask what was recommended to whoever answers it.
+pub fn recommended(task_id: &str, ask_id: &str, what: &str) -> Result<()> {
+    edit(task_id, |asks| {
+        find_mut(asks, ask_id)?.recommend = one_line(what, 300);
+        Ok(())
+    })
 }
 
 /// The answer came, in the human's message `from`.

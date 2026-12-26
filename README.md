@@ -1,27 +1,34 @@
 # harness
 
-- **Vision:** Turn ideas into self-improving businesses.
-- **Promise:** Give me an idea. I'll help you build it, find customers, sell it, and improve it.
-- **Mechanism:** Invest tokens. Accumulate capabilities. Compound returns.
+[简体中文](README.zh-CN.md)
 
-[简体中文](README.zh-CN.md) · [The first act](#the-first-act) · [Why](#the-bottleneck-is-no-longer-building) · [Architecture](#the-company-loop) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Works with](#works-with) · [Docs](docs/README.md)
+**Your coding agent says it is done. Is it?**
 
-**Would you ship this fix?** One tap works. A retry charges twice. Change sessions and see whether the next engineer can find the failed check, reuse it and explain what still blocks release.
+harness does not let the agent stop until the check passes, holds what cannot be undone until you decide, and keeps the proof. Enforced in Claude Code and Codex; [other agents](#works-with) get less.
 
-[Inspect the demo](orca/handoff.sh) · [Try it in Orca](orca/README.md) · From this checkout, run `sh orca/handoff.sh --try`. The scripted replay uses real CLI evidence in a temporary checkout. If the CLI is missing it downloads a verified demo release. No model or payment account needed.
+![The agent says paying works. harness refuses to let it stop: two taps charge twice. The agent fixes it and the check passes. Then it wants to drop a production table; harness holds the command, the human denies it on a phone, and the task closes.](docs/assets/demo.gif)
 
-Install `harness` today (0.2) and you get the first working seat of that system: a named engineer
-that runs alongside your coding agent, holds tasks to a machine-checked Definition of Done, gates
-irreversible actions behind human approval, records commit-bound evidence, and leaves a portable
-handoff when a session ends.
+*The agent is scripted. harness's answers are real, shortened to fit ([how it was made](scripts/demo/record.py)). The phone app is a preview.*
 
-One static Rust binary on macOS and Linux. Plain files on disk. No daemon, no database, no
-separate account.
+- **"Done" is checked, not claimed.** You say what done means; a command proves it. While it fails, the agent is sent back to work.
+- **What cannot be undone waits for you.** A force-push to main or a dropped production table is held until you approve or deny. Everyday edits and tests run without asking.
+- **The next session knows where to start.** What is open, what was tried and what proved it are kept in plain files, not in a chat.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
+```
+
+One static binary for macOS and Linux. No daemon, no database, no account. [What the installer does, and other ways](#install).
+
+**Look before you install.** From a checkout, `sh orca/handoff.sh --try` replays a payment bug with the real CLI in a temporary folder; without an installed CLI it downloads a verified demo release. No model and no account needed.
+
+**Prefer a window?** A [desktop app](docs/desktop.md) and an [Android app](docs/android.md) show what waits for you and what is really done. Both are previews, built from source. In Orca, use the [sidebar](orca/README.md).
+
+[The first act](#the-first-act) · [Where this is going](#where-this-is-going) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Works with](#works-with) · [Docs](docs/README.md)
 
 ## The first act
 
-The promise starts when one idea becomes work a human can accept. Today that work is a coding
-task. You give the goal and the boundaries you will not give away. The seat turns the rest into a
+Today the work is a coding task. You give the goal and the boundaries you will not give away. harness turns the rest into a
 contract, evidence bound to a commit, and a handoff the next session can open.
 
 A customer taps Pay twice. You say one sentence:
@@ -83,6 +90,15 @@ cd your-repository
 harness init                      # detects your verify command (make verify, npm test, cargo test, ...)
 git add .harness && git commit -m "adopt harness"
 ```
+
+## Where this is going
+
+- **Vision:** Turn ideas into self-improving businesses.
+- **Promise:** Give me an idea. I'll help you build it, find customers, sell it, and improve it.
+- **Mechanism:** Invest tokens. Accumulate capabilities. Compound returns.
+
+What you install today (0.2) is the first working seat of that system: a named engineer that runs alongside your coding
+agent. [What runs today and what does not](#what-runs-today-vs-what-we-are-building) is kept apart.
 
 ## The bottleneck is no longer building
 

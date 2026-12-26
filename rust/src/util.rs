@@ -1420,23 +1420,24 @@ mod tests {
     #[test]
     fn a_hung_child_is_not_waited_for_past_the_deadline() {
         // The poll slept a flat 5 ms and read the deadline only on waking, so no budget under 5 ms could
-        // be honoured at all: a 1 ms budget cost at least one whole sleep. The quickest of twenty runs is
-        // the statistic, because a loaded machine can delay any single one of them — but none of them can
-        // beat that 5 ms floor, so this does not depend on the machine being quiet.
-        let budget = Duration::from_millis(1);
-        let quickest = (0..20)
-            .map(|_| {
+        // be honoured at all: a 1 ms budget cost at least one whole sleep. Starting and ending a child
+        // costs milliseconds of its own on a busy machine, 6 on a macOS runner; a budget of nothing pays
+        // that and never sleeps, so what a 1 ms budget costs above it is the wait alone. The quickest of
+        // twenty runs is the statistic, because a loaded machine can delay any single one of them, and
+        // the two budgets take turns, so that both see the same machine.
+        let mut quickest = [Duration::MAX; 2];
+        for _ in 0..20 {
+            for (budget, quickest) in [Duration::ZERO, Duration::from_millis(1)].into_iter().zip(&mut quickest) {
                 let start = Instant::now();
                 let (code, _, err) = capture(&strings(&["sleep", "10"]), Path::new("."), budget, &[]);
                 assert_eq!(code, 127, "{}", err);
-                start.elapsed()
-            })
-            .min()
-            .expect("twenty runs");
+                *quickest = start.elapsed().min(*quickest);
+            }
+        }
+        let [child, waited] = quickest;
         assert!(
-            quickest < Duration::from_millis(5),
-            "the quickest of twenty 1 ms budgets took {:?}",
-            quickest
+            waited.saturating_sub(child) < Duration::from_millis(5),
+            "a 1 ms budget took {waited:?}, and a child alone {child:?}"
         );
     }
 

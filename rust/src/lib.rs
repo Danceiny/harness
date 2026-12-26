@@ -105,6 +105,7 @@ pub mod secrets;
 pub mod sensitive;
 pub mod shell;
 pub mod snapshot;
+pub mod summary;
 pub mod task_recall;
 pub mod tasks;
 pub mod testbed;

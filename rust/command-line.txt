@@ -204,6 +204,9 @@ skill share	--from --task --to -t
 skill shared	
 skill show	
 skill withdraw	
+summary	
+summary export	--dry-run --json --out
+summary merge	--dry-run --json --out --stale-after
 sync	--no-push --task -t
 takeover	--days
 task	

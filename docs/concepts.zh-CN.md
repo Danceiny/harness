@@ -59,6 +59,25 @@ harness evidence show E-…                               # reads a peer's recor
 
 **Worker 记录。** 工程师主目录在 `engineer.toml` 旁边可以放 `worker.json`（`harness.worker/v1`）：worker id、所属组织与负责人、预算所在账本的轮次，以及执行历史——每一步由哪个 Agent 工具和版本运行、带证据 id 和权限摘要——和交付物历史（在一个交付键下做内容寻址）。它就是同一份工作在执行的工具变化时继续的方式（→ [worker 记录](worker-record.zh-CN.md)）。
 
+### 跨机器的团队进展汇总
+
+`harness board --team` 只读本机的工程师。团队分布在多台机器时，每位工程师导出一份只读汇总
+（`harness.team.summary/v1`）：未完成事项及其截止时间与阻塞、待决定事项和证据编号。默认只预览、不写任何文件，
+直到 `--out FILE` 指定文件；`--dry-run` 即使给了 `--out` 也只预览。
+
+```sh
+harness summary export                                  # 预览，不写文件
+harness summary export --out alice-summary.json         # 写出本工程师的汇总
+harness summary merge alice-summary.json bob-summary.json   # 合并全团队的未完成事项
+harness summary merge --stale-after 2h --out team.json alice-summary.json bob-summary.json
+```
+
+`harness summary merge` 写出一份按延期风险和待决策排序的文件；每一项都带来源的 `generated_at`，较早于
+`--stale-after`（默认 `24h`）的来源标为 `stale: true`、`latest: false`，排在最新来源之后；同一工程师较新的汇总
+会取代其旧汇总。永远不会离开机器的内容：按人统计的拦截、纠正和消息数量（一旦用于排名，成员就有动机绕开
+harness）、消息原文、命令、日志和绝对路径。常见敏感值（手机号、身份证号、密钥）会被替换为 `[redacted]`。
+只有文件：不引入常驻服务、数据库或管理后台。
+
 ## 会话简报
 
 会话开始（或恢复、或压缩）时给出简报：你是谁、时间、手上的任务，以及简报里会改变你下一步动作的内容。

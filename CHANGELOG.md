@@ -205,6 +205,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
 - **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex
   CLI against a scripted model, without an account, and CI repeats it. **If you use Codex:** nothing is enforced until you
   trust the hooks with `/hooks`; `harness doctor` now warns when you have not (→ [integrations](docs/integrations.md)).

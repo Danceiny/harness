@@ -56,6 +56,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 |---|---|
 | `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout (→ [the session brief](concepts.md#the-session-brief)) |
 | `harness board` | Every open task and why it matters: harm under way, then the human's stated order, then severity and priority; `--team` adds every engineer on this machine, read-only; `--json` is one [snapshot for another program](#json-for-another-program) |
+| `harness summary export` | Preview (default, writes nothing) or export this engineer's read-only team progress summary (`harness.team.summary/v1`) for other machines: open items, deadlines, blockers, pending decisions and evidence ids (`--out FILE`, `--json`; `--dry-run` previews even with `--out`) → [team progress summaries](concepts.md#team-progress-summaries-across-machines) |
+| `harness summary merge` | Merge summary files from several machines into one file ordered by overdue risk and waiting-on-decision, marking each source's `generated_at` and marking sources older than `--stale-after` (default `24h`) as not latest (`--out FILE`, `--json`) → [team progress summaries](concepts.md#team-progress-summaries-across-machines) |
 | `harness incident` | Open an incident with a fact and ask the human to declare it; with no argument, what is in force and which steps are prepared → [engineering basics](fundamentals.md#during-an-incident) |
 | `harness task debt` | Leave something for later as a task with a date and a cost; it closes when a commit took its marker out of the code. Without a text: what is left here → [engineering basics](fundamentals.md#something-left-for-later) |
 | `harness task improve` | Leave what will be done differently as a task with a date → [engineering basics](fundamentals.md#looking-back) |
@@ -430,6 +432,7 @@ A panel or an app reads harness through these, never through the files:
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
 | `harness handoff --json` | `harness.handoff/v1`: the text as last written, not brought up to date first |
+| `harness summary export --json` · `harness summary merge --json` | `harness.team.summary/v1`, `kind` `engineer` or `merge` |
 
 They run no check and write nothing, in the repository or in the engineer home. `harness dod check` is not
 one of them: even with `--no-run` it journals, and it files the follow-up of an expired waiver. New fields may

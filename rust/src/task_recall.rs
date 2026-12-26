@@ -491,6 +491,32 @@ fn corpus_matches(query: &str, cap: usize) -> Result<Vec<(String, f64, String)>>
     Ok(scored)
 }
 
+/// Read one of a child's pipes to its end, as far as it reads. What a pipe held that was not text is
+/// dropped, which is what the two `read_to_string` calls here did before they moved onto threads.
+fn read_pipe<R: std::io::Read>(pipe: Option<R>) -> String {
+    let mut text = String::new();
+    if let Some(mut pipe) = pipe {
+        let _ = std::io::Read::read_to_string(&mut pipe, &mut text);
+    }
+    text
+}
+
+/// Run one bridge command under `timeout_seconds`, hand it `body` on stdin, and read its answer.
+///
+/// Everything that can block waits beside the poll rather than ahead of it, because whichever blocking
+/// call runs on this thread decides how long the call takes, whatever the budget says:
+///
+/// * The input went to `util::feed` here, on this thread, before the loop below. A bridge that never
+///   read its stdin filled the pipe buffer, `write_all` blocked, and the first look at the clock came
+///   only when that write returned — when the child chose to end. A 1 s budget cost 30 s and returned
+///   `Ok`, with no timeout reported (#450). It is handed to a feeder thread instead.
+/// * `stdout` and `stderr` were read only after `try_wait` said the child had exited. A bridge that
+///   wrote more than a pipeful (64 KiB) blocked in its own write and so never exited, which spent the
+///   whole budget and then killed it for a timeout it had not caused. Both are drained on threads.
+///
+/// The threads are joined where what they read is wanted and left alone on the way out of a timeout: a
+/// grandchild can hold a pipe open after the child is killed, and waiting there is the cost #406
+/// measured out of `util::run_timed`.
 fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<Value> {
     let input = serde_json::to_string(body).map_err(|error| HarnessError::new(error.to_string()))?;
     let started = Instant::now();
@@ -507,19 +533,21 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
         .spawn()
         .map_err(|error| HarnessError::new(error.to_string()))?;
     if let Some(mut stdin) = child.stdin.take() {
-        let _ = util::feed(&mut stdin, input.as_bytes());
+        let payload = input.into_bytes();
+        // `stdin` is dropped as this thread ends, which is the EOF the bridge reads until.
+        std::thread::spawn(move || {
+            let _ = util::feed(&mut stdin, &payload);
+        });
     }
+    let out = child.stdout.take();
+    let err = child.stderr.take();
+    let out = std::thread::spawn(move || read_pipe(out));
+    let err = std::thread::spawn(move || read_pipe(err));
     let limit = Duration::from_secs(timeout_seconds);
     loop {
         if let Ok(Some(status)) = child.try_wait() {
-            let mut stdout = String::new();
-            if let Some(mut pipe) = child.stdout.take() {
-                let _ = std::io::Read::read_to_string(&mut pipe, &mut stdout);
-            }
-            let mut stderr = String::new();
-            if let Some(mut pipe) = child.stderr.take() {
-                let _ = std::io::Read::read_to_string(&mut pipe, &mut stderr);
-            }
+            let stdout = out.join().unwrap_or_default();
+            let stderr = err.join().unwrap_or_default();
             if !status.success() {
                 bail!(
                     "task recall bridge exited {}: {}",
@@ -568,6 +596,66 @@ mod tests {
         let hits = corpus_matches("payment retry shipped", 3).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].0, "T-demo-20260301-payment-retry");
+    }
+
+    /// A deadline taken before a blocking write is advice and not a limit (#450). A child that never
+    /// reads its stdin fills the pipe buffer, the parent's `write_all` blocks there, and no code looks
+    /// at the clock until that write returns — which is when the child ends, whenever the child likes.
+    /// The payload is larger than any pipe buffer Linux hands out (64 KiB by default, 1 MiB at most),
+    /// so the write cannot finish into the buffer alone; `sleep` never reads a byte of it.
+    #[test]
+    fn a_child_that_never_reads_stdin_is_cut_off_at_the_budget() {
+        let body = json!({"op": "suggest", "pad": "x".repeat(2 * 1024 * 1024)});
+        let start = Instant::now();
+        let outcome = run_json_bridge("sleep 10", &body, 1);
+        let took = start.elapsed();
+        let why = outcome
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| "returned Ok".to_string());
+        assert!(
+            why.contains("timed out after 1s"),
+            "a 1 s budget against a child that never reads stdin: {why}"
+        );
+        assert!(
+            took < Duration::from_secs(5),
+            "a 1 s budget cost {took:?}: the write sat outside the window the deadline covers"
+        );
+    }
+
+    /// The control leg for the test above, and the reason it is a finding rather than a guess: the same
+    /// budget, the same payload, the same hung child — and the deadline is honoured, because this child
+    /// reads what it is handed. Without this leg, a timeout firing for any other reason (a broken clock,
+    /// a child that could not start) would read as the budget working.
+    #[test]
+    fn a_child_that_reads_stdin_is_cut_off_at_the_budget() {
+        let body = json!({"op": "suggest", "pad": "x".repeat(2 * 1024 * 1024)});
+        let start = Instant::now();
+        let outcome = run_json_bridge("cat >/dev/null; sleep 10", &body, 1);
+        let took = start.elapsed();
+        let why = outcome
+            .err()
+            .map(|error| error.to_string())
+            .unwrap_or_else(|| "returned Ok".to_string());
+        assert!(
+            why.contains("timed out after 1s"),
+            "a 1 s budget against a child that reads stdin and then hangs: {why}"
+        );
+        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}");
+    }
+
+    /// The same defect in the other direction: `stdout` and `stderr` were read only once `try_wait` said
+    /// the child had exited, so a bridge whose answer was larger than a pipeful (64 KiB) blocked in its
+    /// own write, never exited, and was killed for a timeout its own answer had caused. The budget here
+    /// is generous: a bridge that cannot be read is cut off at 2 s, and one that can is read at once.
+    #[test]
+    fn a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it() {
+        let command = r#"printf '{"tasks":[],"pad":"'; yes x | head -c 200000 | tr -d '\n'; printf '"}'"#;
+        let value = run_json_bridge(command, &json!({"op": "suggest"}), 2)
+            .unwrap_or_else(|error| panic!("a 195 KiB answer: {error}"));
+        assert_eq!(value.get("tasks"), Some(&json!([])));
+        let pad = value.get("pad").and_then(Value::as_str).unwrap_or("");
+        assert!(pad.len() > 64 * 1024, "the answer was {} bytes of padding", pad.len());
     }
 
     #[test]

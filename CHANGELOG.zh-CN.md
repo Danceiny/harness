@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 - **项目放进工程师主目录：项目注册表、当前项目，以及离开仓库也能用的命令（Refs #327）。** 工程师和任务板是机器级的、跨仓库的；项目是工程师工作的地方，而不是前提。`harness init` 现在会把仓库登记进 `~/.harness/engineers/<name>/projects.json`（`harness.projects/v1`：id、名称、绝对根路径、最近见到，mode 600，锁内写入）。新增 `harness project list|add|remove|use|current`（`project list --json` 会带出 `projects/` 下未登记的仅有状态目录；`remove` 保留状态）以及写在子命令之前的全局 `--project <id>`。解析顺序：`HARNESS_PROJECT`/`-C` > `--project <id>` > 工作目录所在仓库 > 当前项目（根路径仍在时）> 无。只读命令（`evidence list [--all]`、`evidence show`、`lane list [--all]`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`）在 `$HOME` 下按当前项目工作，没有项目时会说明；作用于代码树的命令（`verify`、`prove`、`delegate`、`lane start`、`x`、……）仍需要项目，并指向 `harness project use <id>` / `--project <id>`。`harness integrate` 在仓库外现在照常接入 user 作用域工具，跳过仅 project 作用域的 `dsh` 并说明原因，不再让整条命令失败；显式 `--scope project|local` 且无项目时保留原错误。hook 不变，在未 adopt 的仓库外仍保持沉默。文档：concepts、integrations、cli、configuration（中英双语）。
+- **不读 harness 写给它的那些字节的 bridge 或 mirror 命令，不再活过自己的超时（#450）。** 两个预算都是先取下、再被阻塞着越过：请求是在看时钟的那个线程上写给子进程的，
+  而且在读时钟的循环之前，于是一个不读自己 stdin 的命令会把管道缓冲写满，这个写操作就一直等到子进程自己想结束为止。拿一个 `sleep 10` 的子进程在 1 秒预算下实测：
+  `[task_recall]` 要 10 秒，而且返回 `Ok`、不报超时，现在 1 秒就结束它。`[mirror]` 的两处等待都在截止期之前——那个写，外加把子进程 stderr 读到头，
+  而那个「头」只有子进程退出才会到来——所以一个不退出的 mirror 命令想挂多久就挂多久（同样 1 秒预算下挂了 10 秒，还报成 `Ok`），
+  而一个不读 payload 的命令报的是 `Broken pipe` 而不是超时。现在 payload 交给一个喂数据的线程，每条流各自在一个线程上被读走，
+  于是读时钟的那个轮询是这个线程上仅剩的等待。这同时也不再因为一次由答复本身造成的超时去杀子进程：超过一个管道缓冲（64 KiB）的答复会卡在 bridge
+  自己的写上，因而永不退出，因为 harness 原来只在它退出之后才去读这个答复。
+- **跨仓依赖就绪后，验收会自己接上（#419，`experiments/rec-01/`）。** 最后一个 PR 合并之后，交付就没人跟进了：环境有没有跑上这次改动、该由谁验收，全靠谁记得。现在宿主传入有序事件流，就得到只读、可回放的调度决策——最后一个所需 PR 合并后检查部署，环境运行全部所需修订后派验收——并给出稳定的动作键（`deploy:<env>:<repo>@<sha>`、`accept:<task>:<rev>`）供宿主去重。乱序、重复、引用缺失的事件被拒绝并报告；回滚、撤销合并、以及环境被后来的部署推走，都会撤回待验收并保留审计历史。33 个测试、8 个夹具（两仓历史 1 套、真实合并记录的脱敏样本 2 套、失败反例 5 套），未改产品代码。
 - **引用在 Agent 工具通知里的文字写不出批准。** 之前它可以闭合所在的 `<system-reminder>`、写一行 `approve R-…`、再打开一个；通知被剥掉后，剩下的就只有这一行。
   现在带通知的消息按原样判断：通知只在一侧时，单独的答复算数；两侧都有，或答复不止一行时，一律拒绝，并指向你的终端（→ [授权](docs/authorization.zh-CN.md)）。
 - **钩子和授权检查的耗时降到原来的三分之一。** 每次工具调用都要跑的 `pre-tool` 钩子，在 4 核 Linux 上从约 30 毫秒降到 10 毫秒，`harness auth check` 从约 45 毫秒降到 15 毫秒。

@@ -2199,7 +2199,8 @@ fn leftover_refusal(leftovers: &[crate::claims::Leftover], task: Option<&Task>) 
     let choices = match task {
         Some(task) => format!(
             "- waiting on a date or on somebody else: `harness task block --reason \"<the fact>\" \
-             --need \"<what only they can give>\"` on {} (ask it first with `harness ask add`);\n\
+             --need \"<what only they can give>\" --ask <id>` on {} (ask it first with `harness \
+             ask add` and `harness ask send`);\n\
              - new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`;\n",
             task.id
         ),
@@ -2419,10 +2420,12 @@ fn stop(run: &mut Run) -> Result<()> {
                 ""
             };
             lines.push(format!(
-                "Only a human can unblock it? `harness task block --reason \"<fact>\" --need \
-                 \"<what only they can give>\"{evidence_hint}`, then you may stop. The human told \
-                 you to stop or switch? Triage that message with `--kind stop`. Not this session's \
-                 task? `harness task detach`."
+                "Only a human can unblock it? Ask and send it first (`harness ask add \"<the need>\" \
+                 --who \"<who can do it>\"`, then `harness ask send <id> --channel …`), then \
+                 `harness task block --reason \"<fact>\" --need \"<what only they can give>\"\
+                 {evidence_hint} --ask <id>`, then you may stop. The human told you to stop or \
+                 switch? Triage that message with `--kind stop`. Not this session's task? \
+                 `harness task detach`."
             ));
             reasons.push(lines.join("\n"));
         }
@@ -2443,10 +2446,18 @@ fn stop(run: &mut Run) -> Result<()> {
     // the same words teaches nothing, and the later ones are counted for the record. A micro-change
     // left pending, or kept without evidence, is named here too (poteto decisions ledger).
     if let Some(task) = task.as_ref() {
-        let unsent = crate::asks::gate_problems(task, None);
+        let moment = util::now();
+        let unsent = crate::asks::gate_problems(task, Some(moment));
         if !unsent.is_empty() {
             marks.push(format!("asks:{}", util::digest(&unsent.join("\n"), 8)));
             reasons.extend(unsent);
+            // Each date is reminded once, and only on a stop that is actually refused: a turn
+            // ZCode already ends is not where a reminder counts as given (A10).
+            if !(run.zcode && state.stop.refused >= 3) {
+                quiet("asks-overdue", || {
+                    crate::asks::record_overdue_reminders(&task.id, Some(moment))
+                });
+            }
         }
         if let Some(gap) = tasks::block_evidence_gate_problem(task) {
             marks.push(format!("block-evidence:{}", util::digest(&gap, 8)));
@@ -4605,6 +4616,16 @@ mod tests {
         )
         .unwrap();
         crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "Waiting for the next release train",
+            "the release train",
+            "",
+            &[],
+            "",
+            &ask.id,
+        )
+        .unwrap();
         let outcome = world.hook("stop", message);
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     }
@@ -4757,7 +4778,176 @@ mod tests {
         .unwrap();
         crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
         let outcome = world.hook("stop", json!({}));
+        assert_eq!(
+            outcome.code, 2,
+            "a sent ask the block does not name releases nothing: {}",
+            outcome.stderr
+        );
+        assert!(
+            outcome.stderr.contains("--ask"),
+            "the refusal says to name the ask: {}",
+            outcome.stderr
+        );
+        tasks::block_with_ask(
+            &mut task,
+            "The vendor console needs a login",
+            "the vendor login",
+            "",
+            &[],
+            "",
+            &ask.id,
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_blocked_task_is_released_only_by_the_ask_it_names() {
+        let mut world = world();
+        world.make_task("Rotate key", "", &["Key rotated"], &[]);
+        let mut task = tasks::focused_in(&world.repo()).unwrap();
+        tasks::block(
+            &mut task,
+            "The lane routes to the wrong region",
+            "a route for the test lane",
+        )
+        .unwrap();
+        // An unrelated ask, sent, releases nothing.
+        let chair = crate::asks::add(&task.id, "A chair for the review", "facilities", "", "", None).unwrap();
+        crate::asks::send(&task.id, &chair.id, "human", "", "").unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("but nobody has been asked"),
+            "{}",
+            outcome.stderr
+        );
+        // The ask about the route, sent and named on the block, releases it.
+        let route = crate::asks::add(
+            &task.id,
+            "A route for the test lane",
+            "infra",
+            "Key rotated",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &route.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "The lane routes to the wrong region",
+            "a route for the test lane",
+            "",
+            &[],
+            "",
+            &route.id,
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn an_overdue_ask_refuses_the_stop_once_and_a_new_date_silences_it_until_then() {
+        let mut world = world();
+        world.make_task("Rotate key", "", &["Key rotated"], &[]);
+        let mut task = tasks::focused_in(&world.repo()).unwrap();
+        let ask = crate::asks::add(
+            &task.id,
+            "A route for the test lane",
+            "infra",
+            "Key rotated",
+            "",
+            Some("2h"),
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "The lane routes to the wrong region",
+            "a route for the test lane",
+            "",
+            &[],
+            "",
+            &ask.id,
+        )
+        .unwrap();
+        // Before the date: the stop is let through.
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+        // Past the date: refused once, with the acts named and the date it was needed by.
+        world.advance("2026-12-18T13:00:00Z");
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        for expected in [
+            "was needed by 2026-12-18T12:00:00Z",
+            "harness ask followup",
+            "harness ask reschedule",
+            "harness ask withdraw",
+        ] {
+            assert!(
+                outcome.stderr.contains(expected),
+                "{expected} missing from\n{}",
+                outcome.stderr
+            );
+        }
+        assert!(
+            outcome.stderr.contains(&ask.id),
+            "the ask is named: {}",
+            outcome.stderr
+        );
+        // The same date is reminded only once: the next stop passes.
+        let again = world.hook("stop", json!({}));
+        assert_eq!(again.code, 0, "{}", again.stderr);
+        let recorded = crate::asks::load(&task.id).unwrap().remove(0);
+        assert_eq!(recorded.reminded_by, "2026-12-18T12:00:00Z");
+        assert!(!recorded.reminded_at.is_empty());
+        // A new date: silent until it passes, then one reminder for the new date.
+        crate::asks::reschedule(&task.id, &ask.id, "2d", "they promised Monday").unwrap();
+        let silent = world.hook("stop", json!({}));
+        assert_eq!(silent.code, 0, "{}", silent.stderr);
+        world.advance("2026-12-20T11:00:00Z");
+        let silent = world.hook("stop", json!({}));
+        assert_eq!(silent.code, 0, "{}", silent.stderr);
+        world.advance("2026-12-20T14:00:00Z");
+        let new_date = world.hook("stop", json!({}));
+        assert_eq!(new_date.code, 2, "{}", new_date.stderr);
+        assert!(
+            new_date.stderr.contains("was needed by 2026-12-20T13:00:00Z"),
+            "{}",
+            new_date.stderr
+        );
+        let again = world.hook("stop", json!({}));
+        assert_eq!(again.code, 0, "{}", again.stderr);
+        // Answered: the wait is over, the block's named ask is no longer waiting, so the gate
+        // says to take the task up; unblocked, nothing is left.
+        crate::asks::answer(&task.id, &ask.id, "route added").unwrap();
+        let after_answer = world.hook("stop", json!({}));
+        assert_eq!(after_answer.code, 2, "{}", after_answer.stderr);
+        assert!(
+            after_answer.stderr.contains("which was answered"),
+            "{}",
+            after_answer.stderr
+        );
+        assert!(
+            after_answer.stderr.contains("harness task unblock"),
+            "{}",
+            after_answer.stderr
+        );
+        let mut task = tasks::load(&task.id).unwrap();
+        tasks::set_state(&mut task, "active", "route arrived", None).unwrap();
+        assert!(crate::asks::gate_problems(&task, None).is_empty());
+        // Nothing is left about the ask: the DoD is what remains, not the wait.
+        let outcome = world.hook("stop", json!({}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        for absent in ["was needed by", "harness ask followup", "blocked on"] {
+            assert!(
+                !outcome.stderr.contains(absent),
+                "{absent} must be gone once answered and unblocked: {}",
+                outcome.stderr
+            );
+        }
     }
 
     #[test]
@@ -4767,10 +4957,24 @@ mod tests {
         // A task blocked as hygiene (or before severity existed), then raised to exposure: the
         // blocker predates the evidence rule, so the stop gate is what names the gap.
         let mut task = tasks::focused_in(&world.repo()).unwrap();
-        tasks::block(
+        let ask = crate::asks::add(
+            &task.id,
+            "the release owner's approval of the prod key",
+            "the release owner",
+            "Key rotated",
+            "",
+            None,
+        )
+        .unwrap();
+        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
             &mut task,
             "The secret-scan gate refuses plaintext",
             "the release owner's approval of the prod key",
+            "",
+            &[],
+            "",
+            &ask.id,
         )
         .unwrap();
         tasks::amend(
@@ -4782,17 +4986,7 @@ mod tests {
             ],
         )
         .unwrap();
-        let ask = crate::asks::add(
-            &task.id,
-            "the release owner's approval of the prod key",
-            "the release owner",
-            "Key rotated",
-            "",
-            None,
-        )
-        .unwrap();
-        crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
-        // Asked, but the blocker above hygiene shows no tried path and no why-human.
+        // Asked and named on the block, but the blocker above hygiene shows no tried path and no why-human.
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         for expected in [
@@ -4833,15 +5027,6 @@ mod tests {
             ],
         )
         .unwrap();
-        tasks::block_with_evidence(
-            &mut again,
-            "The secret-scan gate refuses plaintext",
-            "the release owner's approval of the prod key",
-            "",
-            &["checked the encrypted secrets store".to_string()],
-            "only the release owner can approve the prod key",
-        )
-        .unwrap();
         let ask = crate::asks::add(
             &again.id,
             "the release owner's approval of the prod key",
@@ -4852,6 +5037,16 @@ mod tests {
         )
         .unwrap();
         crate::asks::send(&again.id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut again,
+            "The secret-scan gate refuses plaintext",
+            "the release owner's approval of the prod key",
+            "",
+            &["checked the encrypted secrets store".to_string()],
+            "only the release owner can approve the prod key",
+            &ask.id,
+        )
+        .unwrap();
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
 
@@ -4864,7 +5059,6 @@ mod tests {
             &[("severity", Value::String("hygiene".to_string()))],
         )
         .unwrap();
-        tasks::block(&mut plain, "The vendor console needs a login", "the vendor login").unwrap();
         let ask = crate::asks::add(
             &plain_id,
             "the vendor login",
@@ -4875,6 +5069,16 @@ mod tests {
         )
         .unwrap();
         crate::asks::send(&plain_id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut plain,
+            "The vendor console needs a login",
+            "the vendor login",
+            "",
+            &[],
+            "",
+            &ask.id,
+        )
+        .unwrap();
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     }
@@ -4914,7 +5118,7 @@ mod tests {
         let outcome = plain.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
-            outcome.stderr.contains("Only a human can unblock it? `harness task block --reason \"<fact>\" --need \"<what only they can give>\"`, then you may stop."),
+            outcome.stderr.contains("Only a human can unblock it? Ask and send it first (`harness ask add \"<the need>\" --who \"<who can do it>\"`, then `harness ask send <id> --channel …`), then `harness task block --reason \"<fact>\" --need \"<what only they can give>\" --ask <id>`, then you may stop."),
             "{}",
             outcome.stderr
         );
@@ -5329,12 +5533,6 @@ mod tests {
         let first = world.make_task("Rotate key", "", &["Key rotated"], &[]);
         world.make_task_queued("Update the changelog", &["x"]);
         let mut task = tasks::load(&first).unwrap();
-        tasks::block(
-            &mut task,
-            "The vendor console needs a login",
-            "the vendor login",
-        )
-        .unwrap();
         // A block asks somebody first; asked, the agent is free to take what waits in the queue.
         let ask = crate::asks::add(
             &task.id,
@@ -5346,6 +5544,16 @@ mod tests {
         )
         .unwrap();
         crate::asks::send(&task.id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "The vendor console needs a login",
+            "the vendor login",
+            "",
+            &[],
+            "",
+            &ask.id,
+        )
+        .unwrap();
         let nudged = world.hook("stop", json!({}));
         assert_eq!(nudged.code, 2);
         assert!(

@@ -794,6 +794,10 @@ impl Default for Item {
 pub struct Blocked {
     pub reason: String,
     pub need: String,
+    /// The sent ask that carries this block to whoever can resolve it; omitted when empty so
+    /// older records stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ask: String,
     /// Recommended option or default action when escalating candidly; omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub recommend: String,
@@ -815,6 +819,7 @@ impl Default for Blocked {
         Self {
             reason: String::new(),
             need: String::new(),
+            ask: String::new(),
             recommend: String::new(),
             tried: Vec::new(),
             why_human: String::new(),
@@ -2010,6 +2015,9 @@ pub fn validate_block_evidence(
 /// task: empty when neither is recorded, so records written before them stay byte-identical.
 pub fn blocked_evidence_text(blocked: &Blocked) -> String {
     let mut parts = Vec::new();
+    if !blocked.ask.is_empty() {
+        parts.push(format!("ask: {}", blocked.ask));
+    }
     if !blocked.tried.is_empty() {
         parts.push(format!("tried: {}", blocked.tried.join("; ")));
     }
@@ -2052,7 +2060,7 @@ pub fn block_evidence_gate_problem(task: &Task) -> Option<String> {
     Some(format!(
         "blocked as `{class}` on “{need}” without {names}: a blocker above {lowest} must say what \
          was already tried inside your authority and why only a human can move it — run `harness \
-         task block --reason \"<fact>\" --need \"{need}\" {flags}`"
+         task block --reason \"<fact>\" --need \"{need}\" {flags} --ask <id>`"
     ))
 }
 
@@ -3964,6 +3972,21 @@ pub fn block_with_evidence(
     tried: &[String],
     why_human: &str,
 ) -> Result<()> {
+    block_with_ask(task, reason, need, recommend, tried, why_human, "")
+}
+
+/// [`block_with_evidence`] plus the sent ask that carries the block (`ask`, an ask id of this
+/// task). When non-empty the ask must exist on the task and have been sent: a draft, an answered
+/// or a withdrawn ask does not carry a block.
+pub fn block_with_ask(
+    task: &mut Task,
+    reason: &str,
+    need: &str,
+    recommend: &str,
+    tried: &[String],
+    why_human: &str,
+    ask: &str,
+) -> Result<()> {
     if reason.trim().is_empty() || need.trim().is_empty() {
         bail!("blocking needs --reason (the fact) and --need (what only the human can provide)");
     }
@@ -3981,9 +4004,14 @@ pub fn block_with_evidence(
         .collect::<Result<Vec<String>>>()?;
     let why_human = util::one_line(why_human, 300);
     validate_block_evidence(&ladder_of(task), &task.severity, &tried, &why_human)?;
+    let ask = ask.trim();
+    if !ask.is_empty() {
+        crate::asks::require_for_block(&task.id, ask)?;
+    }
     let blocked = Blocked {
         reason: util::one_line(reason, 300),
         need: util::one_line(need, 300),
+        ask: ask.to_string(),
         recommend: util::one_line(recommend, 300),
         tried,
         why_human,
@@ -4005,6 +4033,9 @@ pub fn block_with_evidence(
         ("why", Value::String(blocked.reason.clone())),
         ("need", Value::String(blocked.need.clone())),
     ];
+    if !blocked.ask.is_empty() {
+        fields.push(("ask", Value::String(blocked.ask.clone())));
+    }
     if !blocked.recommend.is_empty() {
         fields.push(("recommend", Value::String(blocked.recommend.clone())));
     }
@@ -5955,7 +5986,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     "fail",
                     &format!(
                         "{} — only the human can repair it: `harness task block --reason \"the record of approvals \
-                         cannot be read\" --need \"repair or reset it\"`",
+                         cannot be read\" --need \"repair or reset it\" --ask <id>`",
                         util::one_line(&error.message, 200)
                     ),
                     "",
@@ -5979,7 +6010,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                             &format!(
                                 "waiting for the human: {} — took a route that does not need it? `harness auth withdraw <id> \
                                  --why \"<what you did instead>\"`; cannot finish without it? `harness task block --reason \
-                                 \"<fact>\" --need \"approve <id>\"`",
+                                 \"<fact>\" --need \"approve <id>\" --ask <id>`",
                                 pending
                                     .iter()
                                     .take(8)

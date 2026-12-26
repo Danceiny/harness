@@ -92,9 +92,9 @@ harness economics diff --before before.json --after after.json
 | `dod_ok` | `evaluate(..., run=false)` 没有失败项 |
 | `clock_ok` | 任务没有超过截止时间，**且**其可达墙钟时间 ≤ 任务规划总时长对应的预算（blitz 1h、sprint 4h、standard 24h；deep/open 无上限） |
 | `attention_ok` | 该任务上 `kind=decision` 的收件箱消息 ≤ **5** |
-| `asks_hygiene_ok` | `asks::gate_problems` 为空（没有过期草稿；被阻塞的任务有已发出的请示） |
+| `asks_hygiene_ok` | `asks::gate_problems` 为空（没有过期草稿；被阻塞的任务指明了已发出的请示；没有过期未处理的请示） |
 
-**层级记分板（`--layer`）。** 任务是行；责任层（P5–P10，`task.layer`）是上面奖励一节称为 `R_layer` 的评估单位。`harness economics score --layer system` 读取本机所有工程师在该层的每个任务——只读，不运行任何命令——并以整层为单位持有同样的四个指标：每个任务都 `done` 且没有失败的关闭项时 `dod_ok` 通过；每个任务都既在截止时间之内、又在其总时长的预算之内时 `clock_ok` 通过；每个任务都在其决策预算内时 `attention_ok` 通过；没有任务有陈旧草稿或无人被问及的阻塞时 `asks_hygiene_ok` 通过。还没有任务的层不通过。会话税与维护税在这里也未计量。
+**层级记分板（`--layer`）。** 任务是行；责任层（P5–P10，`task.layer`）是上面奖励一节称为 `R_layer` 的评估单位。`harness economics score --layer system` 读取本机所有工程师在该层的每个任务——只读，不运行任何命令——并以整层为单位持有同样的四个指标：每个任务都 `done` 且没有失败的关闭项时 `dod_ok` 通过；每个任务都既在截止时间之内、又在其总时长的预算之内时 `clock_ok` 通过；每个任务都在其决策预算内时 `attention_ok` 通过；没有任务有陈旧草稿、没指明已发请示的阻塞或过期未处理的请示时 `asks_hygiene_ok` 通过。还没有任务的层不通过。会话税与维护税在这里也未计量。
 
 可达墙钟时间（协作不重复计算）：
 

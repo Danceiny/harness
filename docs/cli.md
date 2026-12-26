@@ -73,7 +73,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task focus` | Take a task in hand in the current checkout (one task in hand per checkout: a sibling worktree keeps its own). Putting an active one down for it is the human's call: `--from M-n` names the message in which they said so |
 | `harness task detach` | Detach the current session (`HARNESS_SESSION` or `--session`) from a task without changing global task state |
 | `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
-| `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default. A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
+| `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default and `--ask <id>` the sent ask that carries the block (a draft, unknown, answered or withdrawn ask is refused). A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
 | `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
 | `harness task due` | Set or remove the deadline. Putting off what was left for later needs `--why` |
@@ -100,11 +100,13 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness inbox triage` | Say what a message is: task, change, question, decision, feedback, stop, other. `--kind task` needs `--task <id>` (or `harness task new --from M-n`); without one it exits 1 and the message stays open. New feedback requires `--scope personal`, `--scope task` or `--scope project`. Use repeatable `--rule` for [shared rules](concepts.md#shared-rules) |
 | `harness ask add` | Record what somebody else has to do, as a draft; `--default` makes it a question they decide, with what is done until they answer |
 | `harness ask list` | The task's asks, oldest first (`--json`) |
-| `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine (refused, exit 4, when that engineer's worker is in another organization) |
+| `harness ask send` | Send a draft ask — `--channel notify\|human\|other`, or `--channel engineer --to <engineer>` for another engineer on this machine (refused, exit 4, when that engineer's worker is in another organization). With no id, send every draft of the task |
 | `harness ask answer` | Record what was done or said in answer; `--from M-n` names the message that carries it |
 | `harness ask reply` | Answer a peer ask in this engineer's mailbox; the reply goes back to the asker. Another organization's peer mail is not listed or shown, and a reply to it is refused (exit 4) |
 | `harness ask board` | Every ask that is sent and not yet answered, by task |
 | `harness ask withdraw` | The ask is no longer needed: say why |
+| `harness ask followup` | Follow up on a sent ask: who was contacted and what they said (`--note`); `--by <when>` moves the date agreed |
+| `harness ask reschedule` | Agree a new date for a sent ask (`--by <when>`); the old date stops reminding, the new one reminds once when it passes |
 | `harness intake` | Draft a task from goal, done criteria and evidence; `--commit` creates it |
 | `harness decision show` | Dawn show-work for a task's micro-change ledger |
 | `harness decision record` | Record one micro-change (action / verdict / evidence) |

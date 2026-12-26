@@ -986,6 +986,11 @@ fn specs() -> &'static Vec<CmdSpec> {
                 )
                 .with_long("why-human")
                 .with_value_name("WHY"),
+                opt(
+                    "ask",
+                    "the sent ask that carries this block to whoever can resolve it",
+                )
+                .with_value_name("ID"),
                 task_opt(),
             ],
             vec![],
@@ -2699,6 +2704,30 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![required("why", "the route taken, in a sentence"), task_opt()],
             vec![text("id", "")],
         );
+        entry(
+            &mut all,
+            "ask followup",
+            "Follow up on a sent ask: who was contacted and what they said; --by moves the date agreed.",
+            false,
+            vec![
+                opt("note", "who you contacted and what they said").with_value_name("TEXT"),
+                opt("by", "the new date agreed, e.g. 2d, tomorrow").with_value_name("WHEN"),
+                task_opt(),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
+            "ask reschedule",
+            "Agree a new date for a sent ask; the old date stops reminding.",
+            false,
+            vec![
+                required("by", "the new date, e.g. 2d, tomorrow, an ISO time").with_value_name("WHEN"),
+                opt("note", "how the new date was agreed").with_value_name("TEXT"),
+                task_opt(),
+            ],
+            vec![text("id", "")],
+        );
 
         // --- 0.3: a fix made by hand becomes a tool change ---
         entry(&mut all, "tool", "The task's tool notes and manifests.", true, vec![], vec![]);
@@ -3642,7 +3671,7 @@ Work
   summary      team progress summaries: export · merge
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
-  ask          what the task needs from someone else: add · send · answer · list · board
+  ask          what the task needs from someone else: add · send · followup · reschedule · answer · list · board
   judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
   bet          what was chosen and expected, and what came of it: add · settle · list
   intake       draft a task from goal · done · evidence

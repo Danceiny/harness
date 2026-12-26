@@ -260,6 +260,8 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     if auth::red(request) {
         action["level"] = json!(auth::RED);
         action["target"] = json!(auth::target_of(request));
+    }
+    if auth::red(request) || !auth::remote_of(request).is_empty() {
         action["plan"] = json!(auth::plan_lines(request));
     }
     let binding = util::digest(&action.to_string(), 64);
@@ -499,12 +501,16 @@ fn field_is_true(value: &Value, key: &str) -> bool {
 }
 
 fn plan_help(request: &Value) {
-    say(&format!(
-        "On a red line, and the human has not been asked yet: {}",
-        request_line(request)
-    ));
-    say("  first say what it affects and how it is undone:");
-    say(&format!("  {}", crate::hooks::plan_command(&text_of(request, "id"))));
+    if auth::remote_of(request).is_empty() {
+        say(&format!(
+            "On a red line, and the human has not been asked yet: {}",
+            request_line(request)
+        ));
+        say("  first say what it affects and how it is undone:");
+    } else {
+        say(&format!("{} {}", request_line(request), crate::hooks::plan_first(request)));
+    }
+    say(&format!("  {}", crate::hooks::plan_command(request)));
 }
 
 pub(crate) fn approval_help(request: &Value) {
@@ -758,6 +764,10 @@ pub fn cmd_auth_plan(args: &Args) -> Result<i32> {
         };
         crate::evidence::load_anywhere(project, &evidence)?;
     }
+    let rehearsal = match args.opt("rehearsal").trim() {
+        "" => None,
+        run => Some(crate::far::rehearsal(project.as_ref(), &auth::get_request(&args.first(""))?, run)?),
+    };
     let request = auth::plan(
         project.as_ref(),
         &args.first(""),
@@ -765,6 +775,8 @@ pub fn cmd_auth_plan(args: &Args) -> Result<i32> {
         args.opt("rollback"),
         args.opt("no_rollback"),
         &evidence,
+        rehearsal,
+        args.opt("no_rehearsal"),
     )?;
     for line in auth::plan_lines(&request) {
         say(&line);
@@ -1517,6 +1529,9 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     )?;
     say("");
     say(&evidence::receipt(&meta));
+    if let Some(told) = meta.unknown.as_ref() {
+        say(told);
+    }
     say_not_kept(&meta);
     Ok(if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
@@ -2164,6 +2179,9 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
     )?;
     say("");
     say(&evidence::receipt(&meta));
+    if let Some(told) = meta.unknown.as_ref() {
+        say(told);
+    }
     Ok(if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
     } else {

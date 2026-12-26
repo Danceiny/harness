@@ -124,14 +124,29 @@ hook 按已记录的契约安装。这次改动没有重跑真实 ZCode 会话�
 
 dsh 是一个 Agent 运行时。`harness integrate dsh` 写入项目 `AGENTS.md` 块。dsh 还会读取共享 skills 根 `~/.agents/skills`，由 `harness integrate agents` 填充。
 
-2026-12-20 本机运行了 dsh `0.3.0-rc.4`：
+harness 不会把 hook 装进 dsh，模型不理会文字约定时也拦不住。你可以用 dsh 的 Claude hook 桥 `@deepseek-ai/dsh-hooks-claude-code`
+自己挂载这些 hook，这时闸门有效。桥的**版本要和 dsh 相同**：
 
-- 存在无头入口：`dsh --profile headless --json` 启动会话并写出换行分隔的事件。一次模型列表请求到达了 provider。回合本身因 `QUOTA`（余额不足）停止，所以没有真实工具调用运行。
-- `@deepseek-ai/dsh-skill-filesystem` 指定的 skill 根包括 `~/.agents/skills`。harness skill 已经在那里。`~/.dsh/skills` 不存在。
-- 官方 Claude hook 桥 `@deepseek-ai/dsh-hooks-claude-code` 已发布。`dsh plugin add` 在这里失败，因为 profile 插件管理器无法运行 pnpm。在隔离的 `DSH_HOME` 中手工挂载该桥能到达 `--dump-config`，但启动失败：`latest` `0.0.1-rc.5` 因与 dsh `0.3.0-rc.4` 不兼容被拒绝；桥的 `0.3.0-rc.4` 在已安装运行时上 import 失败（`HOOK_BLOCKED`，然后 `extractTextContent`）。
-- 桥的 README 把 Claude 的 `PreToolUse` deny 和 `Stop` block 映射到 dsh 的拦截点，并说明 `SessionStart` 上的纯 stdout 上下文未被消费。harness 把简报写成纯 stdout。该不匹配在真实会话中未验证。
+```yaml
+# overlay.yml, for `dsh --profile headless --patch overlay.yml`
+- insert:
+    - id: harness-hooks
+      name: '@deepseek-ai/dsh-hooks-claude-code'
+      config:
+        configPath: /path/to/hooks.json     # the hooks `harness integrate claude` writes, with `.*` as matcher
+```
 
-级别保持 `contract`。真实 dsh 会话尚未触发 harness 授权或停止闸门。设置 `[runners.dsh]` 后配 `harness drive`，例如 `command = ["dsh", "--profile", "headless", "{prompt}"]`。
+dsh 的 shell 工具名是 `bash`，给 Claude Code 用的匹配规则（`Bash|Write|…`）匹配不到它。
+
+2026-12-26 在 Linux 上，dsh 和桥都是 `0.3.0-rc.5`，一次无头会话触发了两道闸门（可用 [dsh-session.sh](../tests/dsh-session.sh) 重跑）：
+
+- 强制推送和通过 `ssh` 的重启都被拦下并生成请求，普通命令照常执行。任务没完成时停止被拒绝，前后共尝试四次，之后放行。
+- 模型是本机上按固定脚本回答的替身。真实模型怎样对待拒绝，没有看到。
+- dsh 会把拒绝停止的文字当成提示发回来。harness 原来把它当成新消息，重新开始计数，于是一直拒绝停止。这个问题已修复。
+- 桥不传递 `SessionStart` 和 `UserPromptSubmit` 的纯文本，所以简报和时钟到不了模型。`PostToolUseFailure`、`PreCompact` 和 `SessionEnd` 在那里不存在。
+
+级别保持 `contract`：`harness integrate` 没有接线，也没有用真实模型跑过会话。2026-12-20 的 `0.3.0-rc.4` 配哪个版本的桥都启动不了；
+dsh 和桥的版本变化后要再查。设置 `[runners.dsh]` 后配 `harness drive`，例如 `command = ["dsh", "--profile", "headless", "{prompt}"]`。
 
 ## 为 contract 级工具驱动
 

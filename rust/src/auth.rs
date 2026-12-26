@@ -521,6 +521,8 @@ pub struct Match<'a> {
     /// What it would do right now, and what was read about it: see [`Hit`].
     pub content: String,
     pub facts: Vec<String>,
+    /// The other machine it runs on, empty for this one: see [`crate::far`].
+    pub host: String,
 }
 
 impl<'a> Match<'a> {
@@ -534,6 +536,7 @@ impl<'a> Match<'a> {
             exact,
             content: String::new(),
             facts: Vec::new(),
+            host: String::new(),
         }
     }
 
@@ -770,6 +773,7 @@ impl Rule {
         let mut found = Match::new(self, target, identity, segment.full());
         found.content = content;
         found.facts = facts;
+        found.host = crate::far::host(segment);
         Some(found)
     }
 
@@ -2696,6 +2700,8 @@ pub struct Decision {
     pub unread: Vec<String>,
     /// Let through, though a file it runs holds a command that would have asked.
     pub inside: Vec<Inside>,
+    /// The other machines it changes something on, joined by `, `.
+    pub remote: String,
     /// The change freeze window that covers this action right now, when one does.
     pub freeze: Option<crate::freeze::Window>,
 }
@@ -2717,6 +2723,7 @@ impl Default for Decision {
             facts: Vec::new(),
             unread: Vec::new(),
             inside: Vec::new(),
+            remote: String::new(),
             freeze: None,
         }
     }
@@ -3092,6 +3099,18 @@ pub fn inspect(
         &context,
         Some(&mut exempted),
     );
+    let mut hosts: Vec<String> = Vec::new();
+    for found in matches.iter().filter(|found| !found.host.is_empty()) {
+        if !hosts.contains(&found.host) {
+            hosts.push(found.host.clone());
+        }
+    }
+    if let Some(reason) = crate::far::held(segments, &hosts) {
+        let mut decision = Decision::new(DENY);
+        decision.reason = reason;
+        decision.rule = "result-unknown".to_string();
+        return decision;
+    }
     if matches.is_empty() {
         if !exempted.is_empty() {
             // say which of the human's exemptions let it through
@@ -3295,6 +3314,8 @@ pub fn inspect(
             }
         }
     }
+    asked.facts.extend(crate::far::again(segments));
+    asked.remote = hosts.join(", ");
     let shown: Vec<&Match> = uncovered.iter().map(|(found, _)| *found).collect();
     asked.what = describe(&shown, tool, command, path, tool_input);
     asked
@@ -3479,6 +3500,7 @@ pub fn gate(
         &decision.reason,
         &decision.mark,
         &decision.facts,
+        &decision.remote,
         true,
     )?;
     decision.request = request.clone();
@@ -3639,7 +3661,7 @@ pub fn file_request(
 ) -> Result<(Value, String)> {
     file_with(
         project, scenario, scope, what, command, rule, origin, task, session, tool_use_id, reason,
-        mark, &[], true,
+        mark, &[], &reached(command), true,
     )
 }
 
@@ -3658,8 +3680,13 @@ pub fn file_unspent(
     session: &str,
 ) -> Result<(Value, String)> {
     file_with(
-        project, scenario, scope, what, command, rule, origin, task, session, "", "", "", &[], false,
+        project, scenario, scope, what, command, rule, origin, task, session, "", "", "", &[], &reached(command), false,
     )
+}
+
+/// The other machines a command that was declared changes something on.
+fn reached(command: &str) -> String {
+    crate::far::changes(&read(command, "")).join(", ")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3677,6 +3704,7 @@ fn file_with(
     reason: &str,
     mark: &str,
     facts: &[String],
+    remote: &str,
     spend: bool,
 ) -> Result<(Value, String)> {
     let policy = load_policy(project, false);
@@ -3818,7 +3846,7 @@ fn file_with(
                             break;
                         }
                         if matches!(state_name, PENDING | NEEDS_PLAN) {
-                            let waits = waits_as(level, &request);
+                            let waits = waits_as(level, text_field(&request, "remote"), request.get("plan").is_some());
                             // Taken off the line meanwhile: now it is a question for the human.
                             newly_asked = state_name == NEEDS_PLAN && waits == PENDING;
                             if let Some(stored) = state
@@ -3884,7 +3912,7 @@ fn file_with(
                             ("reason", Value::String(reason.clone())),
                             ("level", Value::String(level.into())),
                             ("origin", Value::String(origin.clone())),
-                            ("state", Value::String(waits_as(level, &Value::Null).into())),
+                            ("state", Value::String(waits_as(level, remote, false).into())),
                             ("created", Value::String(util::iso(util::now()))),
                             ("decided", Value::String(String::new())),
                             ("via", Value::String(String::new())),
@@ -3893,6 +3921,9 @@ fn file_with(
                             ("tool_use_id", Value::String(tool_use_id.clone())),
                             ("notified", Value::Bool(false)),
                         ]);
+                        if !remote.is_empty() {
+                            fields.push(("remote", Value::String(remote.to_string())));
+                        }
                         if !facts.is_empty() {
                             fields.push(("facts", Value::from(facts.to_vec())));
                         }
@@ -3988,9 +4019,9 @@ fn file_with(
     Ok((fresh, status))
 }
 
-/// How an unanswered request waits: a red line first needs its plan.
-fn waits_as(level: &str, request: &Value) -> &'static str {
-    if level == RED && request.get("plan").is_none() {
+/// How an unanswered request waits: a red line, and a change on another machine, first need a plan.
+fn waits_as(level: &str, remote: &str, planned: bool) -> &'static str {
+    if (level == RED || !remote.is_empty()) && !planned {
         NEEDS_PLAN
     } else {
         PENDING
@@ -4013,7 +4044,8 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
     let (kind, detail) = if detail.is_empty() {
         ("Approval needed", String::new())
     } else {
-        ("Red line", format!("\n\n{}", detail.join("\n")))
+        let kind = if red(request) { "Red line" } else { "Change on another machine" };
+        (kind, format!("\n\n{}", detail.join("\n")))
     };
     let notified = notify::send(
         "approval",
@@ -4089,8 +4121,21 @@ pub fn plan_lines(request: &Value) -> Vec<String> {
         "Read by harness:".to_string(),
         format!("  Target: {}", target_of(request)),
     ];
+    if !remote_of(request).is_empty() {
+        lines.push(format!("  Host: {}", remote_of(request)));
+    }
     for fact in request.get("facts").and_then(Value::as_array).into_iter().flatten() {
         lines.push(format!("  {}", fact.as_str().unwrap_or_default()));
+    }
+    if let Some(rehearsal) = plan.get("rehearsal") {
+        lines.push(format!(
+            "  Rehearsal: `{}` exit {} at {} ({})",
+            text_field(rehearsal, "command"),
+            rehearsal["exit"],
+            text_field(rehearsal, "at"),
+            text_field(rehearsal, "run")
+        ));
+        lines.extend(text_field(rehearsal, "output").lines().map(|line| format!("    | {line}")));
     }
     lines.push("Said by the agent, not checked:".to_string());
     lines.push(format!("  Impact: {}", said("impact")));
@@ -4099,13 +4144,23 @@ pub fn plan_lines(request: &Value) -> Vec<String> {
     } else {
         format!("  CANNOT BE ROLLED BACK: {}", said("no_rollback"))
     });
+    if !said("no_rehearsal").is_empty() {
+        lines.push(format!("  NOT REHEARSED: {}", said("no_rehearsal")));
+    }
     if !said("evidence").is_empty() {
         lines.push(format!("  Evidence: {}", said("evidence")));
     }
     lines
 }
 
-/// The asker says what a red line affects and how it is undone; only then is the human asked.
+/// The other machines a request changes something on, joined by `, `; empty for this one.
+pub fn remote_of(request: &Value) -> &str {
+    text_field(request, "remote")
+}
+
+/// The asker says what a red line affects and how it is undone; only then is the human asked. A change on another
+/// machine also says how it was rehearsed (`rehearsal`: see [`crate::far::rehearsal`]) or why it was not.
+#[allow(clippy::too_many_arguments)]
 pub fn plan(
     project: Option<&Project>,
     request_id: &str,
@@ -4113,6 +4168,8 @@ pub fn plan(
     rollback: &str,
     no_rollback: &str,
     evidence: &str,
+    rehearsal: Option<Value>,
+    no_rehearsal: &str,
 ) -> Result<Value> {
     let impact = util::one_line(impact, 500);
     let rollback = util::one_line(rollback, 500);
@@ -4128,6 +4185,13 @@ pub fn plan(
     }
     if too_short(&format!("{rollback}{no_rollback}")) {
         bail!("say how it is undone in a sentence the human can act on");
+    }
+    let no_rehearsal = util::one_line(no_rehearsal, 500);
+    if rehearsal.is_some() && !no_rehearsal.is_empty() {
+        bail!("give --rehearsal or --no-rehearsal, not both");
+    }
+    if !no_rehearsal.is_empty() && too_short(&no_rehearsal) {
+        bail!("say why it cannot be rehearsed in a sentence the human can act on");
     }
     let mut planned = Value::Null;
     util::update_json(
@@ -4153,6 +4217,14 @@ pub fn plan(
             if state_of(request) != NEEDS_PLAN {
                 bail!("request {} is already {}", request_id, state_of(request));
             }
+            if !remote_of(request).is_empty() && rehearsal.is_none() && no_rehearsal.is_empty() {
+                bail!(
+                    "this changes {}: rehearse it there and name the run (`harness prove -- ssh {} '<a dry run, or a look \
+                     at what it would change>'`, then --rehearsal <run>), or say why it cannot be: --no-rehearsal \"<why>\"",
+                    remote_of(request),
+                    remote_of(request).split(',').next().unwrap_or_default()
+                );
+            }
             request["plan"] = util::object(vec![
                 ("impact", Value::String(impact.clone())),
                 ("rollback", Value::String(rollback.clone())),
@@ -4160,6 +4232,12 @@ pub fn plan(
                 ("evidence", Value::String(evidence.to_string())),
                 ("at", Value::String(util::iso(util::now()))),
             ]);
+            if let Some(rehearsal) = &rehearsal {
+                request["plan"]["rehearsal"] = rehearsal.clone();
+            }
+            if !no_rehearsal.is_empty() {
+                request["plan"]["no_rehearsal"] = Value::String(no_rehearsal.clone());
+            }
             request["state"] = Value::String(PENDING.into());
             request["asked"] = Value::String(util::iso(util::now()));
             planned = request.clone();
@@ -4270,10 +4348,12 @@ pub(crate) fn decide_checked(
                 // Whoever runs it at their own keyboard needs nobody to explain it to them.
                 let own_hands = via == "tty" && displayed.is_some();
                 if state_name == NEEDS_PLAN && approve && !own_hands {
+                    let line = if red(&state["requests"][request_id.as_str()]) { "is on a red line and" } else { "changes another machine and" };
                     bail!(
-                        "request {} is on a red line and has no plan yet: the agent first says what it \
+                        "request {} {} has no plan yet: the agent first says what it \
                          affects and how it is undone, then you are asked",
-                        request_id
+                        request_id,
+                        line
                     );
                 }
                 if state_name != PENDING && state_name != NEEDS_PLAN {
@@ -5616,7 +5696,7 @@ pub(crate) fn plan_if_needed(request_id: &str) -> Value {
     if state_of(&request) != NEEDS_PLAN {
         return request;
     }
-    plan(None, request_id, "Everyone who pulls it", "Push the previous commit back", "", "")
+    plan(None, request_id, "Everyone who pulls it", "Push the previous commit back", "", "", None, "")
         .expect("the plan is filed")
 }
 
@@ -7971,12 +8051,12 @@ mod tests {
             ("the team loses two commits", "push it back", "cannot"),
             ("the team loses two commits", "-", ""),
         ] {
-            assert!(plan(None, &ident, impact, rollback, never, "").is_err());
+            assert!(plan(None, &ident, impact, rollback, never, "", None, "").is_err());
         }
-        let planned = plan(None, &ident, "the team loses two commits", "push the old commit back", "", "").unwrap();
+        let planned = plan(None, &ident, "the team loses two commits", "push the old commit back", "", "", None, "").unwrap();
         assert_eq!(state_of(&planned), PENDING);
         assert_eq!(state_of(&gate_cmd(&work, FORCE, "b").request), PENDING, "asked once, planned once");
-        let error = plan(None, &ident, "nothing at all happens", "push the old commit back", "", "").unwrap_err();
+        let error = plan(None, &ident, "nothing at all happens", "push the old commit back", "", "", None, "").unwrap_err();
         assert!(error.message.contains("already in front of the human"), "{}", error.message);
         assert!(decide(&ident, false, "chat", false, "", false, "").is_ok(), "a no needs no target");
     }

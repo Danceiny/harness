@@ -1428,13 +1428,15 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "auth plan",
-            "Say what a red line affects and how it is undone; only then is the human asked.",
+            "Say what a red line, or a change on another machine, affects and how it is undone; only then is the human asked.",
             false,
             vec![
                 required("impact", "who and what changes, and how much"),
                 opt("rollback", "the steps that undo it"),
                 opt("no_rollback", "why it cannot be undone, when it cannot"),
                 opt("evidence", "a recorded check that supports this"),
+                opt("rehearsal", "the recorded run that rehearsed it on that machine; a change on another machine needs it"),
+                opt("no_rehearsal", "why it cannot be rehearsed, when it cannot"),
             ],
             vec![text("id", "")],
         );

@@ -1205,10 +1205,16 @@ fn chat_refusal(run: &Run, text: &str, alone: bool) -> Option<String> {
     None
 }
 
-fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool {
-    let (decisions, alone) = auth::chat_decisions(text);
+/// `raw` is the prompt as it came; `text` is it without the notices the agent tool put in.
+fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
+    let (mut decisions, mut alone) = auth::chat_decisions(text);
     if decisions.is_empty() {
         return false;
+    }
+    if !alone {
+        if let Some(answer) = auth::answer_beside_context(raw) {
+            (decisions, alone) = (vec![answer], true);
+        }
     }
     match chat_refusal(run, text, alone) {
         Some(refusal) => {
@@ -1289,7 +1295,7 @@ fn prompt(run: &mut Run) -> Result<()> {
         // honor standalone chat approval/denial answers in case pre-tool asked here.
         if !own && !text.is_empty() {
             let mut notes = Vec::new();
-            apply_chat_decisions(run, &text, &mut notes);
+            apply_chat_decisions(run, &raw_text, &text, &mut notes);
             for note in notes {
                 run.say(&format!("{} {}", MARK, note));
             }
@@ -1310,7 +1316,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
-        let applied = apply_chat_decisions(run, &text, &mut notes);
+        let applied = apply_chat_decisions(run, &raw_text, &text, &mut notes);
         if !applied && crate::correction::challenged(&text) {
             notes.push(crate::correction::ADVICE.to_string());
         }

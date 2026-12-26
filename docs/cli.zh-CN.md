@@ -151,6 +151,8 @@ harness [-C <dir>] <command> [<args>]
 
 用 `harness dod add "<item>" --signer "<谁>"`（或 `harness task new … --dod "<item>" --signer "<谁>"`）建的验收项由那个人关闭：在 Agent 会话里，`harness dod attest`、`harness dod waive` 和 `harness dod rm` 对它都会拒绝并说明该找谁，因此没有他们，`harness done` 关不掉任务。项目的 `[[dod.item]]` 也可以写 `signer = "<谁>"`（带不带 `run` 都行），它的签收记录保存在任务上，由人在自己的终端或已登记渠道运行 `harness dod attest <项 id> --evidence "…"`。他们从自己的终端或已登记的聊天桥签收，记录保留被当作他们的身份、渠道、时间、所看内容的版本（项的文字以及评审文件的快照摘要）和提交；内容变化或签收之后的提交都会让它失效。这能证明和不能证明什么，见[授权](authorization.zh-CN.md#它拦不住什么)。
 
+用 `harness prove --jobs 2 --check 'make lint' --check 'make test'` 一起跑独立检查。只组合能在同一工作目录互不干扰的 shell 命令。默认串行，最多八路。每项单独计时（`--timeout` 以分钟计），各有证据编号和日志，可用 `harness evidence show <id> --log` 阅读。某项失败后其余项照跑。回执按命令顺序列出，退出码取这个顺序里的首个非零值。需要实时输出、`--artifact` 或 `--on-read` 时用单命令形式。
+
 `harness prove --on-read hw='cat /sys/…/revision' --on env=staging -- <command>` 记录提交之外这次运行测的是什么：命令读出的值（`--on-read`，连同命令一起保留），或你声明的值（`--on`，记为声明）。用 `harness dod add "<断言>" --on hw=B` 建的检查项，只有记录了 `hw=B` 的通过运行才能证明它。
 
 当命令与项目验证命令完全一致时，`harness prove` 遵守项目超时限制，也可以指定更短的时间。在同一工作区上验证通过且内容未变时，`harness verify` 和 `harness done` 会复用该证据。请直接运行验证命令。包含其他操作的包装脚本只保留自身的执行记录。

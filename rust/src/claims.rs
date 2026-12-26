@@ -323,51 +323,63 @@ fn silent_passed(passed: &[Evidence]) -> String {
 /// can be in that run's own output (#435). Returns the text to keep, with the words.
 pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
     let mut passed: Vec<Evidence> = Vec::new();
-    let mut failed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
+    // The cited runs that are not counted, each with why, kept whole: only `passed` is read for the
+    // quote, so a run set aside here is what answers a quote found nowhere else.
+    let mut set_aside: Vec<(Evidence, String)> = Vec::new();
     for id in found(&rules().evidence, text) {
         let Some((_, meta)) = find(task, &id) else {
             crate::bail!("{id}: no run recorded for this task's repositories produced it");
         };
-        if meta.timed_out || meta.exit_code != 0 {
-            weak.push(format!("{id} did not pass: {}", how_it_ended(&meta)));
-            failed.push(meta);
+        let why = if meta.timed_out || meta.exit_code != 0 {
+            format!("did not pass: {}", how_it_ended(&meta))
         } else if crate::seal::omitted(&meta) {
-            weak.push(format!("{id} arrived without its raw output (omitted, not verified)"));
+            "arrived without its raw output (omitted, not verified)".to_string()
         } else if util::parse_iso(&meta.started)? < util::parse_iso(&task.created)? {
-            weak.push(format!("{id} ran before this task existed"));
+            "ran before this task existed".to_string()
         } else if proves_nothing(&meta.command) {
-            weak.push(format!("{id} is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60)));
+            format!("is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60))
         } else {
             passed.push(meta);
-        }
+            continue;
+        };
+        weak.push(format!("{id} {why}"));
+        set_aside.push((meta, why));
     }
     let quote = squeezed(quote);
     let holds = |message: &Message| !quote.is_empty() && squeezed(&message.text).contains(&quote);
     let mut said = human_messages(text, task, project)?;
     if !quote.is_empty() && !said.iter().any(holds) && !passed.iter().any(|run| shows(run, &quote)) {
-        // Nothing that can show this item has the words. When a cited run failed, that is the cause:
-        // a run that failed is never searched for a passing run's words, so they can be in its own
-        // output and still not be found. Say so, with what the reader needs to go and look (#435).
-        if let Some((run, where_)) = failed
+        // The words can be in a run that was set aside, and then the run is why nothing read them:
+        // say which side of that run has them, and why the run does not count. The quote is not what
+        // is wrong (#435, #449).
+        if let Some((run, why, side)) = set_aside
             .iter()
-            .find_map(|run| where_shows(run, &quote).map(|where_| (run, where_)))
+            .find_map(|(run, why)| where_shows(run, &quote).map(|side| (run, why, side)))
         {
             crate::bail!(
-                "\u{201c}{quote}\u{201d} is in the {where_} of {id}, and that run did not pass: {ended}. The run failing is what is wrong here, not the quote — a run that failed supports nothing, whatever it printed.{silent} Make it pass and run it again, or quote the words as they stand in the command or output of a run that passed",
+                "\u{201c}{quote}\u{201d} is in the {side} of {id}, and that run {why}, so what it printed is not \
+                 read as evidence. The run is what is wrong here, not the quote \u{2014} a run that was set aside \
+                 supports nothing, whatever it printed.{silent} Cite a run that passed \
+                 (`harness prove -- <command>`), or the human's message that confirms it (M-\u{2026})",
                 id = run.id,
-                ended = how_it_ended(run),
                 silent = silent_passed(&passed),
             );
         }
-        if !failed.is_empty() {
-            let why = failed
+        // No run that was set aside has them either. The runs are still named first: a red run is the
+        // cause a reader can act on, and the quote may well be there once it passes.
+        if !set_aside.is_empty() {
+            let why = set_aside
                 .iter()
-                .map(|run| format!("{} did not pass: {}", run.id, how_it_ended(run)))
+                .map(|(run, why)| format!("{} {why}", run.id))
                 .collect::<Vec<String>>()
                 .join("; ");
             crate::bail!(
-                "{why}. A run that failed supports nothing, whatever it printed; and \u{201c}{quote}\u{201d} is nowhere in what is cited here — not in a run that passed, not in the human's messages, not in a failed run's command or output. Make it pass and run it again, or quote the words as they stand in the message, the command or its output"
+                "{why}. A run that was set aside supports nothing, whatever it printed; and \
+                 \u{201c}{quote}\u{201d} matches none of what is cited here \u{2014} not a run that passed, not the \
+                 human's messages, not the command or output of a run that was set aside. Cite a run that passed \
+                 (`harness prove -- <command>`), or quote the words as they stand in the message, the command or \
+                 its output"
             );
         }
         crate::bail!("\u{201c}{quote}\u{201d} is in none of what is cited: quote the words as they stand in the message, the command or its output");
@@ -1233,6 +1245,35 @@ mod tests {
         assert!(rests(&green.id, "5 of 5 cases").is_ok());
         let missing = rests(&green.id, "words in nothing").unwrap_err();
         assert!(missing.contains("is in none of what is cited"), "{missing}");
+    }
+
+    /// A quote the words of which sit in a run that was set aside is refused for the run, not for the
+    /// words: the condition that fires and the condition the message describes are the same one.
+    #[test]
+    fn a_quote_in_a_run_that_was_set_aside_is_refused_for_that_run() {
+        let world = world("attestation-set-aside-");
+        let rests = |text: &str, quote: &str| {
+            attestation(text, quote, "the limit holds", &world.task, &world.project)
+                .map_err(|error| error.message)
+        };
+
+        // A run recorded red on purpose, the words of its own output quoted as they stand.
+        let red = prove(&world, "sh -c 'echo partial_discount_is_red; exit 1'");
+        assert!(shows(&red, "partial_discount_is_red"), "the words are in the run that was cited");
+        let refused = rests(&format!("ran it, {}", red.id), "partial_discount_is_red").unwrap_err();
+        assert!(refused.contains(&red.id), "{refused}");
+        assert!(refused.contains("did not pass"), "{refused}");
+        assert!(!refused.contains("none of what is cited"), "{refused}");
+
+        // The same for a run whose exit code says nothing: the reason given is that reason.
+        let idle = prove(&world, "echo marker_from_an_idle_run");
+        let other = rests(&format!("ran it, {}", idle.id), "marker_from_an_idle_run").unwrap_err();
+        assert!(other.contains("passes whatever the work is"), "{other}");
+        assert!(!other.contains("none of what is cited"), "{other}");
+
+        // Words that are in nothing cited are still answered for the words.
+        let nowhere = rests(&format!("ran it, {}", red.id), "marker_that_was_never_printed").unwrap_err();
+        assert!(nowhere.contains("none of what is cited"), "{nowhere}");
     }
 
     #[test]

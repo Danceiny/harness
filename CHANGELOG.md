@@ -17,13 +17,85 @@ All notable changes to this project are recorded here. The format follows
   failed run still supports nothing, and one named beside a passing run that shows the words is accepted as before.
   With no quote at all, the same id, command and exit code now appear where a refusal lists what is wrong with the
   evidence (→ [signing off](docs/fundamentals.md#signing-off)).
+- **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
+  from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
+  each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
+  0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
+- **If you wrote patterns of your own, in a policy or under `[core]`: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
+  `ship NOW` and no longer does, so the rule catches less; one turned off inside a group is on again after it, and an `unless` like that exempts more. This comes with the newer `fancy-regex`. `harness doctor` and
+  `harness auth policy` name such a rule, and for a `[core]` dependency pattern every changed line counts until it is mended; put the flag at
+  the start, as in `(?i)^(ship) now`. A backreference to a group that has not matched yet, or under `(?i)`, may also match differently.
+  No rule harness ships is affected.
+- **One command of harness was built in MoonBit, and harness stays in Rust (#81).** `report lint` in MoonBit gives the same bytes as
+  the Rust one in 12,695 comparisons and less than half the time, and a hook could gain some 2 ms of 10 by estimate. That does not pay for writing
+  173k lines again, with a regular expression engine for the rules users write (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not)).
+- **The RSI verifier rebuilds the second arm only when the compiler can see a change (#439).** `make verify`'s longest
+  part was `rsi012`, 378 s of 1773 s of part work, and 82–87 % of each of its two pilots was `cargo build` inside
+  `harness rsi reverify`: both arms share one target directory, and `build_arm` touched every exported file so cargo
+  could never reuse the other arm's binary, so the `harness` crate was compiled **eight times** per gate run for
+  candidates whose whole diff is five `.py` and `.json` files under `experiments/rsi-012/shared/`. The fold those
+  builds exist to serve costs 1.93 s. The arm built second is still touched, and is then given back the modification
+  time of every file whose bytes match the arm already built, so cargo rebuilds it exactly when an input it recorded
+  changed. The decision stays cargo's, which is the whole of the correctness argument: a file left alone — bytes
+  differing, present in one tree only, or never read — is newer than the first arm's binary and can only force a
+  rebuild, so reuse never rests on a hand-kept list of what the compiler reads. Such a list would already be wrong:
+  `rust/src` reaches `../../CHANGELOG.md`, `../../install.sh` and `../../data/` through `include_str!`, written with
+  interior `..` segments that a prefix test does not catch. Two tests in `rust/tests/rsi_reverify.rs` whose candidates
+  change `rust/src/main.rs` are the half of the pair that fails if the reuse is ever wrong — aligning the times without
+  touching first reports one sha256 for both arms and flips `accept` to `reject` — and a new test whose candidate
+  changes only `README.md` is the half that fails if the reuse stops happening. `rsi012` 245 s → 144 s and the round-2
+  pilot 260.4 s → 141.4 s, each measured alone on an idle four-core machine, every verdict unchanged. The direction the
+  issue put first — splitting the part so its two pilots run side by side — was measured and is a dead end: they
+  already thread (245 s against 499 s under `--test-threads=1`), so the split moves the floor by at most 4.5 % and in
+  practice by nothing. `CARGO_INCREMENTAL=1` was measured and is worse (288 s against 260 s)
+  (→ [the testing ladder](rust/data/playbooks/testing.md)).
+- **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
+  approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
+  loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last
+  one. Driven end to end, which the issue had not been: a 559-character plan was stored cut at `verify t…`, dropping the
+  clause that said the undo was complete, and `harness auth plan` reported a plain success. The `…` the cap leaves says
+  that something ended, not that harness dropped 59 characters of procedure. The cut is now measured on the text the
+  command was given, before the cap shadows it, and named wherever the plan is read: to the asker, who can shorten it,
+  and to the human, in the approval notification and `harness auth show`. The cap itself is unchanged and no plan is
+  refused — as in #408, the limit may be deliberate and the silence still be the defect
+  (→ [authorization](docs/authorization.md#red-lines)).
+
+- **Run independent proofs in parallel.** Repeat `--check` with `harness prove --jobs 2` for concurrent shell commands with separate evidence and ordered receipts. The default is serial.
+
+- **Returning to blocked work.** Both session briefs and `harness brief --resume` show how long the current block has lasted and remind the engineer to check the requested input before unblocking and rerunning the affected check.
+- **A command fed on its stdin says how long its budget really was when it was cut off (#442).**
+  `integrations::run_with_stdin` formatted its timeout with `timeout.as_secs()`, the expression #434 took out of
+  `util::run_timed` for the same reason: every sub-second budget read as "timed out after 0 seconds", describing the
+  tightest deadline there is as no deadline at all. It now says `300ms`, `1.5s`, `20s`, and keeps the `timed out after `
+  opening, which `upkeep::lockfiles` reads to tell a git call that ran out of time from one that failed. Its one caller
+  passes a whole 20 s, so the wrong wording was not reachable from outside the module — the copy of the defect was what
+  was live, not its effect. Counting every polling loop under `rust/src/` rather than the nine the issue listed found
+  **eleven**: `testbed::provider::exchange` is a tenth production loop, and a bounded wait in a `commands::gates` test a
+  non-instance, both below the top-level sweep. Two of the eleven are deliberate exceptions and now say so where they
+  live: `evidence::pump_loop` watches a descriptor with `poll(2)`, redacts into the log as it reads, and ends the whole
+  process group on the deadline; `rsi_compare::wait_with_timeout` sends output to files, so it has no pipe to drain and
+  nothing a surviving grandchild can hold open, and it too kills the group. The remaining copies are not carelessness:
+  `util::capture_raw` forces `stdin(Stdio::null())` and `run_timed` is private, so a caller that must write to a child's
+  stdin has no shared way to run it under a deadline, and six of the eleven need exactly that.
+- **A refusal over a quote from a run that did not pass now says the run is why (#435).** Only a run that passed is read
+  for the words `--quote` names, and a run that did not pass is never one of those, so `harness dod attest` answered a
+  quote taken from such a run's own sealed output with "is in none of what is cited" — it sent you looking for a
+  mistyped quote when the quote was right and the run was the problem. The refusal now names the run and what set it
+  aside (it did not pass, its output was omitted, it ran before the task, its exit code proves nothing), and says the
+  words are in it. A quote that really is nowhere is answered as before. Whether a run recorded red can carry a quote
+  at all is unchanged and still open.
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.
+- **`install.sh --source` finds a Rust toolchain that is not on `PATH` (#416).** It looked on `PATH` and in `~/.cargo/bin` only,
+  so a machine with Rust from Homebrew's rustup, in `CARGO_HOME`, or only under `~/.rustup/toolchains` was told to install Rust.
+  It now looks in those places too, and passes over a cargo that is older than 1.85 or does not run. With no usable one, the
+  message says what was found and both ways on: `--release`, which needs no Rust, or installing or repairing Rust.
 - **An answer typed alone in the chat counts when the chat client adds its context to it (#404).** `approve R-…` was refused
   because of text the client had added, and the only advice was to send it alone again, which failed the same way.
-  Whole context blocks on one side of the answer (`<environment_context>…</environment_context>`) are now set apart;
-  an answer inside a block or between two is still not taken. When an answer does not count, you are shown what stood
+  It now counts when it is the whole first or last line and the rest is whole context blocks
+  (`<environment_context>…</environment_context>`); a file quoted in a block cannot write one. A very long message no
+  longer hangs the prompt hook. When an answer does not count, you are shown what stood
   beside it and the way that works whoever wrote it (→ [authorization](docs/authorization.md#answering)).
 - **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
   recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the

@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness review` no longer counts the upstream work a branch merged in as the task's own change (#443).** The change was read from
+  the commit the task began at whenever that reached further back than the branch point, so every commit a branch took in from the default
+  branch to stay current — which is what the gate asks for each time main moves — sat inside the task's diff. In a reproduction where main
+  gained two files while the task changed one, `harness review -t` reported **3 files** and quoted the other commits' subjects under
+  "What the author says"; it now reports 1. The branch point holds while it still has distance from `HEAD` to show the change over, and
+  the commit the task began at is kept for the default branch, where the branch point sits on `HEAD` and shows nothing. The same base
+  scopes the `reviewed` acceptance item, `harness report`'s diffstat and how risk reads a change, so all of them stop counting other
+  people's files. A benchmark recorded at the task's starting commit no longer serves as the "before" run once the branch has merged the
+  default branch: `harness verify` asks for a fresh one rather than compare across somebody else's work.
 - **A bridge or mirror command that does not read what harness writes it no longer outlasts its timeout (#450).** Both budgets were
   taken and then blocked past: the request was written to the child on the thread that watches the clock, ahead of the loop that reads it, so a
   command that never read its stdin filled the pipe buffer and the write waited for the child to end whenever it liked. Measured against a child

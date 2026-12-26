@@ -38,8 +38,8 @@ comments ([M15](M15-comment-sicko.md)).
   that touches data, a contract, production, money, access or `[core]`, and by one under `[risk.high]`. These are this
   page's "medium risk or more". Only another session or the human signs, and an edit opens it again.
 - **Numbers.** The item `measured` is owed when code changed and the title promises something faster or cheaper, or the
-  handoff gives the gain as a number. It wants two passing runs named as a benchmark: one on the commit the task began
-  at, one on the tree as it stands, same command and platform. Or `## Measurements` in the handoff.
+  handoff gives the gain as a number. It wants two passing runs named as a benchmark: one on the commit the change is
+  read from, one on the tree as it stands, same command and platform. Or `## Measurements` in the handoff.
 - `[gates] interrogate_layers` requires an adversarial report for high layers. The author may write it.
 - `[dod] disable = ["measured"]` or `["reviewed"]` switches one off. The human is asked.
 

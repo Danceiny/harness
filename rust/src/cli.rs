@@ -628,6 +628,39 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![],
         );
+        entry(
+            &mut all,
+            "summary",
+            "Read-only team progress summaries across machines: export this engineer's, merge the team's.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "summary export",
+            "Preview or export this engineer's open work, blockers, pending decisions and evidence ids as a read-only team summary (harness.team.summary/v1).",
+            false,
+            vec![
+                opt("out", "write the summary to FILE (default: preview only, nothing written)").with_value_name("FILE"),
+                flag("json", "print the summary JSON to stdout instead of the text preview"),
+                flag("dry_run", "preview only: write nothing even when --out is given").with_long("dry-run"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "summary merge",
+            "Merge engineer summaries into one file ordered by overdue risk and waiting-on-decision, marking each source's generated_at and marking stale ones not latest.",
+            false,
+            vec![
+                opt("out", "write the merged summary to FILE (default: print the preview)").with_value_name("FILE"),
+                opt("stale_after", "treat a source older than this as not latest (e.g. 2h, 1d); default 24h").with_long("stale-after").with_value_name("WHEN").with_default("24h"),
+                flag("json", "print the merged summary JSON to stdout instead of the text preview"),
+                flag("dry_run", "preview only: write nothing even when --out is given").with_long("dry-run"),
+            ],
+            vec![words_required("files", "summary files written by `harness summary export`")],
+        );
 
         // --- tasks ---
         entry(
@@ -1334,10 +1367,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth wait",
             "Block until a request is answered.",
             false,
-            vec![ArgSpec {
-                default: Some("15m"),
-                ..opt("timeout", "")
-            }],
+            vec![opt("timeout", "how long; left out, what the time mode still allows. An agent waits no longer than that").with_value_name("DURATION")],
             vec![text("id", "")],
         );
         entry(
@@ -2054,6 +2084,19 @@ fn specs() -> &'static Vec<CmdSpec> {
                 }
                 .with_value_name("LAYER"),
                 flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics usage",
+            "Tokens, cost and time by task and tier, main sessions included; what no tool reported is unknown.",
+            false,
+            vec![
+                int("days", "30", "how far back"),
+                task_opt(),
+                opt("pricing", "a price list as `economics round` takes: an estimate where the tool gave no cost").with_value_name("FILE"),
+                flag("json", "print the report as JSON"),
             ],
             vec![],
         );
@@ -3585,6 +3628,7 @@ Work
   done         close the task once everything passes
   incident     something is broken for users now: open it, see which prepared steps may run
   board        every open task, by priority
+  summary      team progress summaries: export · merge
   clock        how much time is left, and what that changes
   inbox        the human's messages: list · show · triage
   ask          what the task needs from someone else: add · send · answer · list · board

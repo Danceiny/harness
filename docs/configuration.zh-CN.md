@@ -259,6 +259,12 @@ level = "integration"        # and a passing `[[dod.item]]` at this test level o
 [lanes]
 limit = 2                    # background lanes at once: lowers what the time mode or the engineer allows
 
+# What a time mode allows here; a number left out keeps the built-in one. More lanes or less time for checks asks the human.
+[time.sprint]                # overdue, blitz, sprint, standard, deep, open
+lanes = 2                    # background lanes at once
+wait = "10m"                 # for the human's answer, before taking a route that can be undone
+checks = "30m"               # for the checks marked `further`; never more than 30% of the time left
+
 # What a yes to a credential is good for, before the human says otherwise. The default is what stands here.
 [secrets]
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
@@ -270,6 +276,16 @@ on = true
 days = 30
 megabytes = 5
 
+# 封网窗口：期间长期授权不生效，命中的操作重新询问或直接禁止，提示写明原因和结束时间。
+# 删除或放松已接受的窗口会向人提问。
+[[freeze]]
+from = "2026-12-24T00:00:00+08:00"    # 带时区偏移或 Z 的 ISO 8601；或本地时间配合 `timezone = "+08:00"`
+until = "2026-12-26T00:00:00+08:00"   # 结束时刻不含在内
+reason = "年末发布封网"
+mode = "ask"                           # ask（默认）或 deny
+scenarios = ["shared-change"]          # 可选；不写 = 所有场景
+targets = ["pull-request-merge:*"]     # 可选，按范围匹配的 glob；不写 = 所有目标
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -277,6 +293,7 @@ text = "Backend API tests pass"
 run = "make test-api"
 level = "api"                     # optional: which test level it is
 when = ["api/**", "server/**"]    # only for changes that touch these paths
+further = false                   # true: may be left out, and is said to be, when the time for further checks is spent
 
 # An architecture rule: a check that proves itself. It runs on `bad`, which has to fail, and on `good`, then on `path`.
 [[dod.item]]
@@ -518,7 +535,7 @@ compensate = "shared-change"
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或 `[[upkeep]]` 项、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[[freeze]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域、`[[upkeep]]` 项或封网窗口、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 
@@ -549,10 +566,11 @@ compensate = "shared-change"
 | `blocked` | 任务没有你就走不动，并说明确切需要什么 |
 | `stalled` | Agent 在任务上停止取得进展 |
 | `grant` | 创建了长期授权 |
+| `late` | 任务必过的检查平时用时超过剩余时间：缩小范围，或推迟截止时间 |
 | `parked` | Agent 根据对你某条消息的解读，暂停、取消或搁置了任务——引用原文，并给出重新拿起任务的命令 |
-| `done` | 任务已关闭：结果、验证时的提交、证据、任何豁免 |
+| `done` | 任务已关闭：结果、验证时的提交、证据、任何豁免或未做的检查 |
 
-`urgent` 在等待你的事项上为 true：批准、停滞，以及时间紧张的任务的阻塞。在环境中它是字符串 `true` 或 `false`。
+`urgent` 在等待你的事项上为 true：批准、停滞、验证时间不够，以及时间紧张的任务的阻塞。在环境中它是字符串 `true` 或 `false`。
 
 对大多数渠道来说一行就够：
 

@@ -46,7 +46,7 @@
 - **同一个动作，结论相同。** 经连接器执行时，用现有检测器检查输入里的分支、集群上下文和 SQL，结论与命令行一致（#250）。
 - **按领域提供规则包**（托管平台、国内云、客户现场、硬件），沿用现有规则格式，是可读的 TOML。
   由 `harness init` 或 `harness doctor` 推荐，由人启用（#233）。
-- **封网期**：声明带时区的时间段，期间长期授权不生效（#238）。
+- **封网期**：声明带时区的时间段，期间长期授权不生效（#238）。已建成：`.harness/project.toml` 里的 `[[freeze]]`，字段有 `from`、`until`、`timezone`、`reason`、`mode = "ask" | "deny"`、`scenarios`、`targets`。
 
 ### 决定与备选
 
@@ -77,14 +77,16 @@
 | 检测器 | [tripwires.rs](../../rust/src/tripwires.rs) | `DETECTOR_NAMES`、`git_force_push`、`sql_destructive`、`secret_upload` |
 | 判断环境 | [environments.rs](../../rust/src/environments.rs) | `is_production`、`cluster_change`、`cluster_access`、`production_script` |
 | 策略、红线、闸门 | [auth.rs](../../rust/src/auth.rs) | `load_policy`、`hold_the_red_lines`、`read_reclassified`、`gate`、`failsafe` |
+| 封网期 | [freeze.rs](../../rust/src/freeze.rs) | `Window`、`windows`、`active` |
 | Agent 不能碰的东西 | [auth.rs](../../rust/src/auth.rs) | `tamper_reason`、`AUTHORITY_FILES` |
 
 ### 剩余工作
 
 1. 检查连接器的输入（#250）。完成标准：下面三种调用都会询问；推自己的分支、开发集群和只读查询不询问。
 2. 规则包，先做托管平台（#233）。完成标准：每条规则都有应询问和应放行的样例，并对照该工具的官方文档核对过，注明版本。
-3. 封网期（#238）。完成标准：用固定时钟测过开始、结束和跨时区边界。
-4. 在 Codex 和 ZCode 的真实会话里看到闸门触发（#196）。
+3. 在 Codex 和 ZCode 的真实会话里看到闸门触发（#196）。
+
+封网期（#238）已完成：`.harness/project.toml` 里的 `[[freeze]]` 窗口在 `from`（含）到 `until`（不含）之间暂停长期授权，按 `ask` 重新询问或按 `deny` 禁止，并写明原因和结束时间；窗口结束后授权自动恢复。用固定时钟测过开始、结束和跨时区边界。
 
 ## 评测
 
@@ -118,6 +120,10 @@
 
 过去的结果：[#222](https://github.com/Danceiny/harness/pull/222) 加入了 54 条必须询问和 78 条不得询问的命令。
 132 条里有 58 条是规则写完之后才写的，用来检查没有针对性调过的写法。
+
+封网期（#238）方面，2026-12-26 在 macOS 上：`freeze::tests`（6 个）、`auth::tests` 中的封网测试（5 个）、
+`contract::tests`（3 个）和 `tests/freeze.rs`（3 个，真实二进制）通过。固定时钟测试覆盖 `+08:00` 下的开始和结束那一秒、
+`-05:00` 下的同一时刻、带理由且只生效一次的紧急放行、`deny`，以及删除窗口按削弱契约向人提问。
 
 ### 说明不了什么
 

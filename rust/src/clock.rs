@@ -75,48 +75,93 @@ pub fn guidance(mode: Mode) -> &'static [&'static str] {
         ],
         Mode::Sprint => &[
             "A few hours. Plan in five minutes, write the plan in the handoff, then execute.",
-            "Two or three parallel lanes at most; integrate early.",
+            "Work side by side only where it pays, and integrate early.",
             "Verify each lane with its own tests, then the project gate once at the end.",
-            "Wait for a human at most ~15 minutes, with other work in hand; then take the reversible branch.",
+            "Wait for a human only with other work in hand; at the limit take the reversible branch.",
             "Delegate mechanical work to the flash tier; keep design and review on the flagship.",
         ],
         Mode::Standard => &[
             "Within a day. Write the plan and the acceptance in the handoff before coding.",
             "Delegate execution to the flash tier, review with the flagship; parallel lanes where files do not overlap.",
             "Walk the whole test pyramid: unit, integration, API, end to end.",
-            "Batch questions to the human; wait up to ~2 hours with other work in hand.",
+            "Batch questions to the human; keep other work in hand while they wait.",
             "Fix what you find on the way: defects, dead code, stale tests.",
         ],
         Mode::Deep => &[
             "More than a day. Design first: alternatives, trade-offs, a decision record.",
             "Build the checks and tools that repay themselves over the task; pay down the debt you touch.",
             "Work in checkpoints; keep the handoff current — expect another model or machine to continue.",
-            "Authorizations can wait up to a working day; batch them and keep other lanes moving.",
+            "Batch authorizations and keep other lanes moving while they wait.",
             "Spend flagship time on architecture and review; everything else goes to the flash tier.",
         ],
         Mode::Open => &["No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`)."],
     }
 }
 
-/// How many tasks may be worked on side by side in the background ([`crate::lanes`]).
-pub fn lanes(mode: Mode) -> usize {
-    match mode {
-        Mode::Overdue | Mode::Blitz | Mode::Sprint | Mode::Standard => 3,
-        Mode::Deep => 4,
-        Mode::Open => 2,
+/// What a mode allows. The one table every part reads that needs a limit; a project changes its numbers in
+/// `[time.<mode>]` ([`limits_in`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Tasks worked on side by side in the background ([`crate::lanes`]).
+    pub lanes: usize,
+    /// How long to wait for a human before taking the branch that can be undone.
+    pub wait: TimeDelta,
+    /// Time for checks beyond the least the change owes: `further = true` on a `[[dod.item]]`.
+    pub checks: TimeDelta,
+}
+
+pub fn limits(mode: Mode) -> Limits {
+    let (lanes, wait, checks) = match mode {
+        Mode::Overdue => (3, 0, 0),
+        Mode::Blitz => (3, 0, 15),
+        Mode::Sprint => (3, 15, 45),
+        Mode::Standard => (3, 2 * 60, 3 * 60),
+        Mode::Deep => (4, 8 * 60, 8 * 60),
+        Mode::Open => (2, 2 * 60, 3 * 60),
+    };
+    Limits { lanes, wait: TimeDelta::minutes(wait), checks: TimeDelta::minutes(checks) }
+}
+
+/// The limits of `mode` with the project's own numbers, as the human accepted them.
+pub fn limits_in(project: Option<&Project>, mode: Mode) -> Limits {
+    project.map_or_else(|| limits(mode), |project| crate::contract::limits(project, mode))
+}
+
+/// The share of the time left that checks beyond the least may take, in percent.
+pub const CHECKS_SHARE: i32 = 30;
+
+/// How long checks beyond the least may run in all, `spent` of it included: the limit of the mode, or
+/// [`CHECKS_SHARE`] of the time that was left before they began, whichever is lower.
+pub fn checks_cap(limits: &Limits, remaining: Option<TimeDelta>, spent: TimeDelta) -> TimeDelta {
+    match remaining {
+        None => limits.checks,
+        Some(left) => limits.checks.min((left.max(TimeDelta::zero()) + spent) * CHECKS_SHARE / 100),
     }
 }
 
-/// How long to wait for a human answer before taking the branch that can be undone.
-pub fn wait_budget(mode: Mode) -> TimeDelta {
-    match mode {
-        Mode::Overdue => TimeDelta::zero(),
-        Mode::Blitz => TimeDelta::zero(),
-        Mode::Sprint => TimeDelta::minutes(15),
-        Mode::Standard => TimeDelta::hours(2),
-        Mode::Deep => TimeDelta::hours(8),
-        Mode::Open => TimeDelta::hours(2),
+/// The longest span of time that falls in `mode`; deep and open have none.
+pub fn span(mode: Mode) -> Option<TimeDelta> {
+    let mode = if mode == Mode::Overdue { Mode::Blitz } else { mode };
+    BOUNDS.iter().find(|(known, _)| *known == mode).map(|(_, seconds)| TimeDelta::seconds(*seconds))
+}
+
+pub fn shown(time: TimeDelta) -> String {
+    if time == TimeDelta::zero() {
+        "0m".to_string()
+    } else {
+        util::human_delta(time)
     }
+}
+
+/// The limits in one sentence, for the agent.
+pub fn limits_line(limits: &Limits, remaining: Option<TimeDelta>) -> String {
+    let cap = checks_cap(limits, remaining, TimeDelta::zero());
+    format!(
+        "Limits: {} lanes side by side, {} of waiting for a human, {} for checks beyond the least.",
+        limits.lanes,
+        shown(limits.wait),
+        shown(cap)
+    )
 }
 
 /// The three times of a task record, exactly as the files carry them.
@@ -310,17 +355,13 @@ pub fn render(
             ));
         }
     }
-    let budget = wait_budget(state.mode);
-    let shown = if budget == TimeDelta::zero() {
-        "0m".to_string()
-    } else {
-        util::human_delta(budget)
-    };
+    let limits = limits_in(project, state.mode);
     lines.push(format!(
         "Mode: {} — wait for a human at most {} before taking the branch that can be undone",
         state.mode.as_str(),
-        shown
+        shown(limits.wait)
     ));
+    lines.push(limits_line(&limits, state.remaining));
     if with_guidance {
         lines.extend(
             guidance(state.mode)
@@ -452,7 +493,7 @@ mod tests {
     fn every_mode_has_guidance_and_a_wait_budget() {
         for mode in MODES {
             assert!(!guidance(mode).is_empty(), "{}", mode);
-            assert!(wait_budget(mode) >= TimeDelta::zero(), "{}", mode);
+            assert!(limits(mode).wait >= TimeDelta::zero(), "{}", mode);
         }
     }
 
@@ -596,12 +637,12 @@ mod tests {
 
     #[test]
     fn wait_budgets_shrink_as_the_deadline_nears() {
-        assert_eq!(wait_budget(Mode::Overdue), TimeDelta::zero());
-        assert_eq!(wait_budget(Mode::Blitz), TimeDelta::zero());
-        assert_eq!(wait_budget(Mode::Sprint), TimeDelta::minutes(15));
-        assert_eq!(wait_budget(Mode::Standard), hours(2));
-        assert_eq!(wait_budget(Mode::Deep), hours(8));
-        assert_eq!(wait_budget(Mode::Open), wait_budget(Mode::Standard));
+        assert_eq!(limits(Mode::Overdue).wait, TimeDelta::zero());
+        assert_eq!(limits(Mode::Blitz).wait, TimeDelta::zero());
+        assert_eq!(limits(Mode::Sprint).wait, TimeDelta::minutes(15));
+        assert_eq!(limits(Mode::Standard).wait, hours(2));
+        assert_eq!(limits(Mode::Deep).wait, hours(8));
+        assert_eq!(limits(Mode::Open).wait, limits(Mode::Standard).wait);
     }
 
     #[test]

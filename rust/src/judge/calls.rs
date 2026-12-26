@@ -89,6 +89,50 @@ pub fn changed<'a>(calls: &'a [Call], fork: &str) -> Option<(&'a Call, &'a Call)
     })
 }
 
+/// A call the human changed: the task, what an agent had proposed, what the human chose.
+pub struct Change {
+    pub task: String,
+    pub proposed: Call,
+    pub chosen: Call,
+}
+
+/// The calls the human changed on these tasks since then, the last first: one for each fork of a task.
+pub fn changes(among: &[Task], since: Moment) -> Vec<Change> {
+    let mut found = Vec::new();
+    for task in among {
+        let calls = of(&task.id);
+        for (fork, _) in super::FORKS {
+            if let Some((proposed, chosen)) = changed(&calls, fork).filter(|(_, chosen)| util::parse_iso(&chosen.at).is_ok_and(|at| at >= since)) {
+                found.push(Change { task: task.id.clone(), proposed: proposed.clone(), chosen: chosen.clone() });
+            }
+        }
+    }
+    found.sort_by(|a, b| b.chosen.at.cmp(&a.chosen.at));
+    found
+}
+
+/// Said when a message of the human is triaged while a proposal on its task waits for a word from them. That word may
+/// be this message, and only whoever read it can tell.
+pub fn heard(task: &Task, message: &crate::inbox::Message) -> Option<String> {
+    if message.source == "manual" || !OPEN_STATES.contains(&task.state.as_str()) {
+        return None;
+    }
+    let calls = of(&task.id);
+    let at = util::parse_iso(&message.at).ok()?;
+    let waiting = |call: &&Call| !call.is_human() && util::parse_iso(&call.at).is_ok_and(|then| then <= at);
+    let open: Vec<&Call> = super::FORKS.iter().filter_map(|(fork, _)| standing(&calls, fork)).filter(waiting).collect();
+    let fork = match open.as_slice() {
+        [] => return None,
+        [one] => one.fork.as_str(),
+        _ => "<fork>",
+    };
+    let named: Vec<String> = open.iter().map(|call| format!("{} \u{201c}{}\u{201d}", call.fork, util::one_line(&call.what, 80))).collect();
+    Some(format!(
+        "Proposed before this was said: {}. If {} says otherwise, or agrees, keep it for the next work: `harness judge take {fork} \"<what they chose>\" --why \"<their reason>\" --from {} -t {}`",
+        named.join(" · "), message.id, message.id, task.id
+    ))
+}
+
 pub struct New<'a> {
     pub fork: &'a str,
     pub what: &'a str,

@@ -546,6 +546,99 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+// --- team progress summaries (#237) ----------------------------------------------------------
+
+/// Write `value` as JSON to `out` when given and not a dry run; otherwise preview it. `--json`
+/// selects JSON on stdout, the text preview is the default. Nothing is written without `--out`.
+fn summary_output(out: &str, json: bool, dry_run: bool, value: &Value, preview: &str, wrote: &str) -> Result<i32> {
+    let mut out = out.trim().to_string();
+    let mut json = json;
+    if out == "-" {
+        out = String::new();
+        json = true;
+    }
+    let encoded = auth::python_json(value, false, false, Some(2));
+    if !out.is_empty() && !dry_run {
+        let path = paths::expand_user(&out);
+        util::atomic_write(&path, &util::json_text(value)?, util::DEFAULT_MODE)?;
+        if json {
+            eprintln!("harness: wrote {}", path.display());
+            say(&encoded);
+        } else {
+            say(&format!("Wrote {}", path.display()));
+            say(wrote);
+        }
+        return Ok(EXIT_OK);
+    }
+    if json {
+        say(&encoded);
+    } else {
+        say(preview);
+    }
+    if !out.is_empty() && dry_run {
+        let path = paths::expand_user(&out);
+        if json {
+            eprintln!("harness: dry run: would write {} (nothing written)", path.display());
+        } else {
+            say(&format!("Dry run: would write {} (nothing written)", path.display()));
+        }
+    }
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_summary_export(args: &Args) -> Result<i32> {
+    let moment = util::now();
+    let value = crate::summary::export(Some(moment))?;
+    let preview = crate::summary::render_export(&value, moment);
+    let items = value.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    let waiting: usize = value
+        .get("items")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|item| item.get("pending_decisions").and_then(Value::as_array).map_or(0, Vec::len))
+        .sum::<usize>()
+        + value.get("pending_decisions").and_then(Value::as_array).map_or(0, Vec::len);
+    let crew = value.get("engineer").cloned().unwrap_or(Value::Null);
+    let name = crew.get("name").and_then(Value::as_str).unwrap_or("");
+    let id = crew.get("id").and_then(Value::as_str).unwrap_or("");
+    let wrote = format!(
+        "  {name} ({id}): {items} open item(s), {waiting} waiting on a decision; generated {}. No per-person counts, no message bodies.",
+        value.get("generated_at").and_then(Value::as_str).unwrap_or("")
+    );
+    summary_output(args.opt("out"), args.flag("json"), args.flag("dry_run"), &value, &preview, &wrote)
+}
+
+pub fn cmd_summary_merge(args: &Args) -> Result<i32> {
+    let files = args.list("files");
+    if files.is_empty() {
+        bail!("name at least one summary file to merge: `harness summary merge <file>...`");
+    }
+    let raw = args.opt("stale_after");
+    let stale_after = if raw.trim().is_empty() {
+        util::parse_duration(crate::summary::DEFAULT_STALE_AFTER)?
+    } else {
+        util::parse_duration(raw)?
+    };
+    let moment = util::now();
+    let value = crate::summary::merge(&files, Some(moment), stale_after)?;
+    let preview = crate::summary::render_merge(&value, moment);
+    let sources = value.get("sources").and_then(Value::as_array).map_or(0, Vec::len);
+    let stale = value
+        .get("sources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|source| source.get("stale").and_then(Value::as_bool) == Some(true))
+        .count();
+    let items = value.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    let wrote = format!(
+        "  merged {sources} source(s) ({stale} stale, not latest), {items} open item(s); generated {}.",
+        value.get("generated_at").and_then(Value::as_str).unwrap_or("")
+    );
+    summary_output(args.opt("out"), args.flag("json"), args.flag("dry_run"), &value, &preview, &wrote)
+}
+
 // --- tasks -----------------------------------------------------------------------------------
 
 /// The task a command is about: `--task` (a name the parser fills from a positional too, where the
@@ -1910,11 +2003,12 @@ pub fn cmd_task_order(args: &Args) -> Result<i32> {
 
 // --- Definition of Done ------------------------------------------------------------------------
 
-const MARKS: [(&str, &str); 4] = [
+const MARKS: [(&str, &str); 5] = [
     ("pass", "PASS "),
     ("fail", "FAIL "),
     ("skip", "SKIP "),
     ("waived", "WAIVE"),
+    (tasks::NOT_RUN, "NOT RUN"),
 ];
 
 fn mark(status: &str) -> &'static str {
@@ -2514,6 +2608,8 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             ));
         } else if result.status == "skip" {
             say(&format!("  skipped: {} — {}", result.id, result.detail));
+        } else if result.status == tasks::NOT_RUN {
+            say(&format!("  NOT RUN: {} {} — {}", result.id, result.text, result.detail));
         }
     }
     for assumed in crate::requirements::assumptions(&task) {
@@ -2574,6 +2670,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             }
         ),
     ];
+    let left_out: Vec<String> =
+        results.iter().filter(|result| result.status == tasks::NOT_RUN).map(|result| format!("{} {}", result.id, result.text)).collect();
+    if !left_out.is_empty() {
+        body.push(format!("Not run, no time was left: {}", left_out.join("; ")));
+    }
     if !waived.is_empty() {
         body.push(format!("Waived: {}", waived.join("; ")));
     }
@@ -2876,6 +2977,14 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
             }
         ));
     }
+    // A word of the human may be the answer to what an agent proposed; nobody else notices.
+    if matches!(kind.as_str(), "decision" | "change" | "feedback") {
+        let task = if linked.is_empty() { tasks::focused_in(&root) } else { tasks::load(&linked).ok() };
+        let heard = ids.iter().rev().filter_map(|ident| inbox::get(&project, ident).ok()).find_map(|message| crate::judge::calls::heard(task.as_ref()?, &message));
+        if let Some(line) = heard {
+            say(&line);
+        }
+    }
     if kind == "stop" {
         if let Some(focus) = tasks::focused_in(&tasks::cwd_root()) {
             if focus.state == "active" {
@@ -2951,6 +3060,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "brief" => cmd_brief,
         "clock" => cmd_clock,
         "board" => cmd_board,
+        "summary export" => cmd_summary_export,
+        "summary merge" => cmd_summary_merge,
         "task new" => cmd_task_new,
         "task fork" => cmd_task_fork,
         "task-recall bridge" => cmd_task_recall_bridge,

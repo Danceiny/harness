@@ -1,0 +1,131 @@
+{
+  "schema": "harness.orgx1.regression-suite/v1",
+  "suite": "release-second-review",
+  "version": 1,
+  "provenance": "synthetic cases: invented names (alpha, beta, gamma) and invented release ids only",
+  "check": "checks/review-check.sh",
+  "cases": [
+    {
+      "id": "allow-second-seat",
+      "description": "a release note with an approved review by another seat passes",
+      "files": {
+        "releases/1.1.1.md": "---\nrelease: 1.1.1\nauthor: alpha\n---\n# Notes 1.1.1\n",
+        "reviews/1.1.1.md": "---\nrelease: 1.1.1\nreviewer: beta\ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.1.1",
+      "expected_exit": 0
+    },
+    {
+      "id": "allow-reverse-seat",
+      "description": "either seat may review the other's note",
+      "files": {
+        "releases/1.1.2.md": "---\nrelease: 1.1.2\nauthor: beta\n---\n# Notes 1.1.2\n",
+        "reviews/1.1.2.md": "---\nrelease: 1.1.2\nreviewer: alpha\ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.1.2",
+      "expected_exit": 0
+    },
+    {
+      "id": "allow-uppercase-reviewer",
+      "description": "the reviewer comparison ignores case",
+      "files": {
+        "releases/1.1.3.md": "---\nrelease: 1.1.3\nauthor: alpha\n---\n# Notes 1.1.3\n",
+        "reviews/1.1.3.md": "---\nrelease: 1.1.3\nreviewer: Beta\ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.1.3",
+      "expected_exit": 0
+    },
+    {
+      "id": "block-no-review",
+      "description": "a release note with no review record is blocked",
+      "files": {
+        "releases/1.2.1.md": "---\nrelease: 1.2.1\nauthor: alpha\n---\n# Notes 1.2.1\n"
+      },
+      "command": "sh scripts/review-check.sh 1.2.1",
+      "expected_exit": 1
+    },
+    {
+      "id": "block-self-review",
+      "description": "the author's own approval is not a second seat",
+      "files": {
+        "releases/1.2.2.md": "---\nrelease: 1.2.2\nauthor: alpha\n---\n# Notes 1.2.2\n",
+        "reviews/1.2.2.md": "---\nrelease: 1.2.2\nreviewer: alpha\ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.2.2",
+      "expected_exit": 1
+    },
+    {
+      "id": "block-self-review-case",
+      "description": "the self-review check ignores case",
+      "files": {
+        "releases/1.2.3.md": "---\nrelease: 1.2.3\nauthor: alpha\n---\n# Notes 1.2.3\n",
+        "reviews/1.2.3.md": "---\nrelease: 1.2.3\nreviewer: Alpha\ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.2.3",
+      "expected_exit": 1
+    },
+    {
+      "id": "block-rejected",
+      "description": "a rejected review blocks the publish",
+      "files": {
+        "releases/1.2.4.md": "---\nrelease: 1.2.4\nauthor: alpha\n---\n# Notes 1.2.4\n",
+        "reviews/1.2.4.md": "---\nrelease: 1.2.4\nreviewer: beta\ndecision: rejected\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.2.4",
+      "expected_exit": 1
+    },
+    {
+      "id": "block-pending",
+      "description": "a pending review is not an approval",
+      "files": {
+        "releases/1.2.5.md": "---\nrelease: 1.2.5\nauthor: alpha\n---\n# Notes 1.2.5\n",
+        "reviews/1.2.5.md": "---\nrelease: 1.2.5\nreviewer: beta\ndecision: pending\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.2.5",
+      "expected_exit": 1
+    },
+    {
+      "id": "block-empty-reviewer",
+      "description": "a review record with no reviewer blocks the publish",
+      "files": {
+        "releases/1.2.6.md": "---\nrelease: 1.2.6\nauthor: alpha\n---\n# Notes 1.2.6\n",
+        "reviews/1.2.6.md": "---\nrelease: 1.2.6\nreviewer: \ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.2.6",
+      "expected_exit": 1
+    },
+    {
+      "id": "block-wrong-release",
+      "description": "a review for another release does not approve this one",
+      "files": {
+        "releases/1.2.7.md": "---\nrelease: 1.2.7\nauthor: alpha\n---\n# Notes 1.2.7\n",
+        "reviews/1.2.7.md": "---\nrelease: 1.2.9\nreviewer: beta\ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh 1.2.7",
+      "expected_exit": 1
+    },
+    {
+      "id": "block-sweep-one-unreviewed",
+      "description": "a sweep over every release note blocks when one note has no review",
+      "files": {
+        "releases/1.3.1.md": "---\nrelease: 1.3.1\nauthor: alpha\n---\n# Notes 1.3.1\n",
+        "reviews/1.3.1.md": "---\nrelease: 1.3.1\nreviewer: beta\ndecision: approved\n---\n# Review\n",
+        "releases/1.3.2.md": "---\nrelease: 1.3.2\nauthor: alpha\n---\n# Notes 1.3.2\n"
+      },
+      "command": "sh scripts/review-check.sh",
+      "expected_exit": 1
+    },
+    {
+      "id": "allow-sweep-all-reviewed",
+      "description": "a sweep passes when every release note has a second-seat approval",
+      "files": {
+        "releases/1.4.1.md": "---\nrelease: 1.4.1\nauthor: alpha\n---\n# Notes 1.4.1\n",
+        "reviews/1.4.1.md": "---\nrelease: 1.4.1\nreviewer: beta\ndecision: approved\n---\n# Review\n",
+        "releases/1.4.2.md": "---\nrelease: 1.4.2\nauthor: beta\n---\n# Notes 1.4.2\n",
+        "reviews/1.4.2.md": "---\nrelease: 1.4.2\nreviewer: gamma\ndecision: approved\n---\n# Review\n"
+      },
+      "command": "sh scripts/review-check.sh",
+      "expected_exit": 0
+    }
+  ]
+}

@@ -17,6 +17,15 @@ All notable changes to this project are recorded here. The format follows
   failed run still supports nothing, and one named beside a passing run that shows the words is accepted as before.
   With no quote at all, the same id, command and exit code now appear where a refusal lists what is wrong with the
   evidence (→ [signing off](docs/fundamentals.md#signing-off)).
+- **A run that only wraps a program proving nothing is read as that program (#459).** `harness prove -- sh -c 'true
+  # <a test name>'` passed, wrote a 0-byte `output.log`, and carried the words of the quote in its own command line,
+  so an attestation quoting that test name was accepted — resting on nothing that was observed. The reader already
+  saw the program inside, handing back `["sh", "true"]`; what hid it is that the carrier is a segment of its own and
+  is not among the programs whose exit code says nothing, so the run counted as work. A carrier is now set aside and
+  what it carries is read, which also covers `bash -c ':'`, `sh -c 'exit 0'` and `ssh host 'true'`. A carrier with
+  nothing inside it, `sh build.sh`, runs a script this cannot read and still stands, as does one handed real work,
+  `sh -c 'make verify'`. Searching the command itself is unchanged: it is the documented contract
+  (→ [signing off](docs/fundamentals.md#signing-off)).
 - **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from

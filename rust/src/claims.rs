@@ -235,9 +235,21 @@ const MESSAGE_ID: &str = r"\bM-[1-9]\d*\b";
 /// Programs whose exit code says nothing about the work.
 const PROVES_NOTHING: [&str; 7] = [":", "true", "echo", "printf", "exit", "sleep", "pwd"];
 
+/// Programs that only carry another command line: what they prove is what they were given to run.
+const CARRIES_OTHERS: [&str; 4] = ["sh", "bash", "zsh", "ssh"];
+
 pub(crate) fn proves_nothing(command: &str) -> bool {
     let segments = crate::shell::parse(command, "", None);
-    !segments.is_empty() && segments.iter().all(|one| PROVES_NOTHING.contains(&one.name()))
+    // A shell handed a command line is read as that command line, and the reader keeps the shell
+    // itself as a segment beside what it found inside. Judging the shell would let `sh -c 'true'`
+    // pass for work, so the carrier is set aside and the commands it carries are read (#459). A
+    // carrier with nothing inside it, `sh build.sh`, carries a script this cannot read: it stands.
+    let inside: Vec<&str> = segments
+        .iter()
+        .map(|one| one.name())
+        .filter(|name| !CARRIES_OTHERS.contains(name))
+        .collect();
+    !inside.is_empty() && inside.iter().all(|one| PROVES_NOTHING.contains(one))
 }
 
 /// The human's own messages that `text` names, each said since the task began.
@@ -1308,6 +1320,54 @@ mod tests {
         assert!(rests(&world, &change, "").unwrap_err().contains("does not confirm"));
     }
 
+    /// #459: a run that only wrapped a program whose exit code says nothing was counted as work,
+    /// because the reader keeps the shell beside what it found inside and the shell is not on the
+    /// list. `harness prove -- sh -c 'true # <test name>'` passed, printed nothing, and carried the
+    /// words of the quote in its own command line — so an attestation rested on nothing observed.
+    #[test]
+    fn a_shell_that_runs_only_what_proves_nothing_proves_nothing_either() {
+        // What the reader hands back: the shell is a segment of its own, beside the command inside.
+        assert_eq!(
+            crate::shell::parse("sh -c 'true # a_cap_is_reported'", "", None)
+                .iter()
+                .map(|one| one.name())
+                .collect::<Vec<_>>(),
+            ["sh", "true"],
+            "the reader sees the program inside; the carrier is what hid it"
+        );
+
+        // A shell that carries only such programs proves nothing, however it is spelled.
+        for carried in [
+            "sh -c 'true # a_cap_is_reported'",
+            "sh -c 'true'",
+            "bash -c ':'",
+            "sh -c 'exit 0'",
+            "bash -lc 'true'",
+            "ssh host 'true'",
+        ] {
+            assert!(proves_nothing(carried), "{carried}");
+        }
+
+        // The other leg, which has to stay standing: a carrier is not itself a program that proves
+        // nothing. A script this cannot read, and a carrier handed real work, both still count.
+        for real in ["sh build.sh", "sh", "sh -c 'make verify'", "sh -c 'true && make verify'", "test -d ."] {
+            assert!(!proves_nothing(real), "{real}");
+        }
+
+        // End to end: the run passes, prints nothing, and the quote is in its own command line.
+        let world = world("attestation-carrier-");
+        let idle = prove(&world, "sh -c 'true # a_cap_is_reported'");
+        assert_eq!((idle.exit_code, idle.timed_out), (0, false), "it passed");
+        assert!(shows(&idle, "a_cap_is_reported"), "the words are in what was cited");
+        let refused = attestation(&idle.id, "a_cap_is_reported", "the cap is reported", &world.task, &world.project)
+            .unwrap_err()
+            .message;
+        assert!(refused.contains(&idle.id), "{refused}");
+        assert!(refused.contains("passes whatever the work is"), "{refused}");
+        assert!(refused.contains("is in the command of"), "{refused}");
+        assert!(!refused.contains("is in none of what is cited"), "{refused}");
+    }
+
     #[test]
     fn a_cited_run_must_exist_have_passed_and_still_stand() {
         let world = world("claims-run-");
@@ -1358,3 +1418,4 @@ mod tests {
         );
     }
 }
+

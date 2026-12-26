@@ -1,0 +1,24 @@
+{
+  "schema": "harness.rec02.rounds/v1",
+  "note": "合成流：两轮引用同一组证据（顺序不同）→ 触发「改变策略」，提示写明第 1、2 轮与缺口 id。",
+  "rounds": [
+    {
+      "gap": "gap-demo-same-evidence",
+      "round": 1,
+      "at": "2026-12-20T10:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      ]
+    },
+    {
+      "gap": "gap-demo-same-evidence",
+      "round": 2,
+      "at": "2026-12-20T11:00:00Z",
+      "evidence": [
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b",
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+      ]
+    }
+  ]
+}

@@ -108,6 +108,39 @@ A repository joins with `harness init`, which writes `.harness/project.toml` —
 
 Until a repository has this file, harness is silent there: no hook says or blocks anything.
 
+### Projects and the engineer home
+
+The engineer and the board are machine-level and span repositories: tasks, memory, evidence and the
+closure record live in the engineer home (`~/.harness`), never in a repository. A project is a place the
+engineer works, not a precondition for using harness. The engineer home keeps a small registry of the
+projects this engineer knows (`projects.json`, schema `harness.projects/v1`: id, name, absolute roots,
+last seen) and the current project (`current-project`). `harness init` registers a repository when it
+adopts it; `harness project add <path>` registers one by hand; `harness project list` shows the registry
+and any state directory under `projects/` that is not registered; `harness project use <id>` selects the
+current project and `harness project use --none` clears it; `harness project current` shows it. The state
+under `projects/<id>/` is never moved, renamed or deleted by these commands.
+
+Which project a command is about, in order:
+
+1. `HARNESS_PROJECT`, or a repository reached with `-C <dir>` / `--cwd <dir>` (these are explicit);
+2. `--project <id>`, a global option before the command (`harness --project harness evidence list`),
+   resolved through the registry;
+3. the repository the working directory is in — an adopted one wins over the current project, so
+   stepping into a repository gives you that repository's context;
+4. the current project (`harness project use <id>`), when the working directory is in no repository and
+   its recorded root is still on disk (a root that is gone is reported, not used);
+5. otherwise: none. Read commands (`evidence list`, `lane list`, `brief`, `board`, `task list`,
+   `memory list`, `record`, `retro`, `whoami`, `doctor`) say so and, where a listing is empty, print the
+   known projects and how to select one, exit 0. Commands that act on a code tree (`verify`, `prove`,
+   `delegate`, `drive`, `lane start`, `x`, …) fail with an error that points at `harness project use <id>`
+   and `--project <id>`.
+
+Hooks are not part of this: they still use the repository the working directory is in and stay silent
+outside an adopted repository, whatever current project is selected. And project-scope wiring
+(`harness integrate --scope project|local`) writes into a repository only for an explicit choice — the
+repository you are in, `-C`, `HARNESS_PROJECT` or `--project <id>` — never for the registry's current
+project alone.
+
 **Verify only what a change can break.** Name the parts of the gate and what each one reads:
 
 ```toml

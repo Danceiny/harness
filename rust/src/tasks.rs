@@ -1141,10 +1141,12 @@ pub fn elsewhere(current_root: &Path) -> Result<Vec<IndexEntry>> {
 
 // --- focus (one task in hand per checkout) ---------------------------------------------------------------
 
-/// The workspace root the calling process is in: the project found from the working directory,
-/// else the working directory itself.
+/// The workspace root the calling process is working in: the repository the working directory is
+/// in, `--project <id>`, or the engineer's current project (→ [`crate::projects`]); the working
+/// directory itself when there is none. Hooks never reach this outside an adopted repository: they
+/// pass their own root to [`crate::brief::task_in_hand_in`].
 pub fn cwd_root() -> PathBuf {
-    match paths::find_project(None) {
+    match crate::projects::resolution().project {
         Some(project) => project.root,
         None => util::realpath(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
     }

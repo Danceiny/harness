@@ -492,6 +492,11 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json
+  projects.json                   the project registry (schema harness.projects/v1, mode 600): one entry
+                                  per registered project — id, name, roots (absolute paths), last_seen;
+                                  written under a lock by `harness init` and `harness project add`
+  current-project                 the id of the current project, one line (mode 600); written by
+                                  `harness project use <id>`, removed by `harness project use --none`
   projects/<project>/             per-project engineer state (e.g. the LoopX binding)
   projects/<project>/checkouts/<checkout>/
                                   per-checkout DoD state (git-dir digest, like tasks/focus-<checkout>):

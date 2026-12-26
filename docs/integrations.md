@@ -51,6 +51,19 @@ repository's own exclude file (`git rev-parse --git-path info/exclude`, between 
 those lines out. Linked worktrees share that exclude file: the lines stay while another of them still has
 harness hooks in its `settings.local.json`. Outside git there is nothing to exclude.
 
+**Outside a repository.** The engineer and the board are machine-level and span repositories
+(→ [concepts](concepts.md#projects-and-the-engineer-home)). `harness integrate` run outside any
+repository — or from a directory it has not adopted — wires the user-scope tools as usual and
+**skips** the tools whose default scope is `project` (today `dsh`: its contract goes into one
+repository's `AGENTS.md`), with a line saying why: `dsh [contract] — skipped: needs a project: cd into
+the repository, or select one with \`harness project use <id>\``. The exit code stays 0 unless a tool that
+was wired failed. An explicit `--scope project` or `--scope local` with no project is still an error
+(`run \`harness init\` in this repository before a --scope project integration`). Project and local
+wiring write into a repository only for an explicit choice — the repository the working directory is
+in, `-C <dir>`, `HARNESS_PROJECT`, or `--project <id>` — never for the registry's current project alone.
+`harness doctor` keeps saying `dsh [contract]: wired in per repository` outside a project, as
+information, not as a warning.
+
 **One engineer per OS user** works with no setting: hooks name no engineer home, so a hook belongs to whoever
 `HARNESS_HOME` names in the environment the agent tool runs in, and `~/.harness` when it names none. A second
 engineer under the same OS user needs `HARNESS_HOME` set in the environment their agent tools are started

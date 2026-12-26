@@ -347,6 +347,12 @@ pub fn cmd_init(args: &Args) -> Result<i32> {
     )? {
         say(&line);
     }
+    // The project joins the engineer's registry in the engineer home (never in the repository): a
+    // later `harness project use`/`--project` can find its root again. Best effort and silent: the
+    // output of `init` says nothing about the registry, and a registry that cannot be written must
+    // not make adoption fail.
+    let project = Project::new(&root);
+    let _ = commands::project::register_root(&root, &project.id(), "");
     // The engineer takes the contract as written now; from here on, loosening it is the human's call.
     say("");
     say(
@@ -380,8 +386,13 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
 pub fn cmd_integrate(args: &Args) -> Result<i32> {
     let scope = args.opt("scope").to_string();
     // The same refusals the kernel makes, in the Python's order: scope first, then the gate.
+    // Project/local wiring writes into a repository, so it only runs when the working directory is
+    // in one (or `-C`/`HARNESS_PROJECT`/`--project` names one). The registry's current project alone
+    // does not make `integrate` write into that repository: project wiring is for the repository you
+    // are in. An explicit `--scope project|local` with no project keeps the original error.
     if matches!(scope.as_str(), "project" | "local")
-        && paths::find_project(None).is_some_and(|project| !project.initialized())
+        && !crate::projects::explicit_project()
+            .is_some_and(|project| project.initialized())
     {
         bail!(
             "run `harness init` in this repository before a --scope {} integration",
@@ -487,8 +498,14 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
     if args.flag("resume") && !args.opt("mode").is_empty() {
         bail!("choose either --resume or --mode");
     }
-    match commands::maybe_project() {
-        None => {
+    let resolved = crate::projects::resolution();
+    match resolved
+        .project
+        .as_ref()
+        .filter(|project| project.initialized())
+    {
+        None if resolved.project.is_some() && resolved.source != crate::projects::Source::Current => {
+            // The working directory is in a repository that has not adopted harness.
             say(&format!(
                 "{} You are {}.",
                 brief::MARK,
@@ -496,10 +513,40 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
             ));
             say("This directory has not adopted harness: `harness init` in the repository.");
         }
-        Some(project) if args.flag("resume") => say(&brief::resume(&project)),
+        None => {
+            // No adopted project in hand: say who you are and whether a project is current, and
+            // never fail because the shell is outside a repository.
+            say(&format!(
+                "{} You are {}.",
+                brief::MARK,
+                brief::identity_line()?
+            ));
+            let current = if resolved.current_id.is_empty() {
+                "none".to_string()
+            } else {
+                format!("`{}`", resolved.current_id)
+            };
+            let note = if resolved.note.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", resolved.note)
+            };
+            let known = crate::projects::known_ids();
+            if known.is_empty() {
+                say(&format!(
+                    "No project in hand (current project: {current}{note}). `harness init` in a repository, or `harness project add <path>`."
+                ));
+            } else {
+                say(&format!(
+                    "No project in hand (current project: {current}{note}). Known: {} — `harness project use <id>`.",
+                    known.join(", ")
+                ));
+            }
+        }
+        Some(project) if args.flag("resume") => say(&brief::resume(project)),
         Some(project) => {
             say(&brief::session_brief_mode(
-                &project,
+                project,
                 args.opt("source"),
                 args.opt("mode"),
             )?);

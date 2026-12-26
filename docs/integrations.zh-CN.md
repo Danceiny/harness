@@ -30,6 +30,8 @@ harness integrate --remove     # take it all back out
 
 **范围（Scopes）。** `--scope user`（默认）为这位工程师在本机接入工具，不向任何仓库写入。`--scope project` 写入一个仓库共享且提交的接线（`AGENTS.md` 块，以及未安装 harness 时保持静默的可移植 hook）。`--scope local` 只接入一个检出，写入 `.claude/settings.local.json`。除非 git 已经忽略或跟踪该文件，harness 会把它列进仓库自己的忽略文件（`git rev-parse --git-path info/exclude`，位于 `# harness:begin` 和 `# harness:end` 之间），免得检出在完成标准看来未提交；`--remove` 精确移除这些行。链接工作树共享那个忽略文件：只要另一个工作树的 `settings.local.json` 里还有 harness hook，这些行就保留。git 之外无需忽略。
 
+**在仓库之外。** 工程师和任务板是机器级的、跨仓库的（→ [概念](concepts.zh-CN.md#项目与工程师主目录)）。在仓库之外（或在一个尚未 adopt 的目录里）运行 `harness integrate` 时，user 作用域的工具照常接线，而默认作用域为 `project` 的工具（目前是 `dsh`：它的约定写入某个仓库的 `AGENTS.md`）会被**跳过**并说明原因：`dsh [contract] — skipped: needs a project: cd into the repository, or select one with \`harness project use <id>\``。除非有实际接线的工具失败，退出码仍为 0。显式给出 `--scope project` 或 `--scope local` 且没有项目时仍是错误（`run \`harness init\` in this repository before a --scope project integration`）。项目级和 local 接线只在显式选择时写入仓库——工作目录所在的仓库、`-C <dir>`、`HARNESS_PROJECT` 或 `--project <id>`——绝不会仅因注册表的当前项目就写入。在项目之外，`harness doctor` 仍然以提示而非警告的方式显示 `dsh [contract]: wired in per repository`。
+
 **每个操作系统用户一位工程师**无需任何设置即可工作：hook 不指定工程师主目录，因此 hook 属于启动 Agent 工具的环境中 `HARNESS_HOME` 指向的那位，未设置时属于 `~/.harness`。同一操作系统用户下的第二位工程师需要在启动其 Agent 工具的环境中设置 `HARNESS_HOME`；hook 从那里继承。当使用的主目录不是 `~/.harness` 时，`harness setup` 和 `harness integrate` 会说明这一点。
 
 **doctor 的视角。** 只有工具自己的部件存在时（Claude Code 和 Codex 是 hook；仅有共享 `AGENTS.md` 块什么也没接入），该工具才算在该范围接入。缺少部件的接线会被报告为不完整并点名缺什么；harness 无法读取的文件是单独的警告。

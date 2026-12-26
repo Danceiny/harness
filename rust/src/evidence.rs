@@ -961,9 +961,31 @@ pub fn index_rows(project_id: &str) -> Vec<Value> {
     util::read_jsonl(&paths::evidence_dir(project_id).join("index.jsonl"))
 }
 
+/// The project ids that have an evidence store under the engineer's home (read-only).
+pub fn store_dirs() -> Vec<String> {
+    let mut found: Vec<String> = fs::read_dir(store_of_home(&paths::home()))
+        .map(|entries| {
+            entries
+                .flatten()
+                .filter(|entry| entry.path().is_dir())
+                .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    found.sort();
+    found.dedup();
+    found
+}
+
 /// The index records of this project, filtered by task, limited to the last ``limit`` (0: all).
 pub fn entries(project: &Project, limit: usize, task_id: &str) -> Vec<Value> {
-    let mut records: Vec<Value> = util::read_jsonl(&store(project).join("index.jsonl"))
+    entries_by_id(&project.id(), limit, task_id)
+}
+
+/// [`entries`] for a project named by its id: a command that has only the engineer home (the
+/// registry's current project, `--project <id>`) can list its runs without a checkout.
+pub fn entries_by_id(project_id: &str, limit: usize, task_id: &str) -> Vec<Value> {
+    let mut records: Vec<Value> = util::read_jsonl(&paths::evidence_dir(project_id).join("index.jsonl"))
         .into_iter()
         .filter(|record| {
             task_id.is_empty() || record.get("task").and_then(Value::as_str) == Some(task_id)
@@ -1193,7 +1215,14 @@ pub struct Found {
 /// [`load`] for the engineer in hand: their own store first, then every other engineer's store on
 /// this machine for the same project, read-only.
 pub fn load_anywhere(project: &Project, evidence_id: &str) -> Result<Found> {
-    if let Some(directory) = locate(project, evidence_id) {
+    load_anywhere_by_id(&project.id(), evidence_id)
+}
+
+/// [`load_anywhere`] for a project named by its id (no checkout in hand: the registry's current
+/// project, `--project <id>`).
+pub fn load_anywhere_by_id(project_id: &str, evidence_id: &str) -> Result<Found> {
+    let own = paths::evidence_dir(project_id);
+    if let Some(directory) = locate_in(&own, evidence_id) {
         return Ok(Found {
             evidence: read_at(&directory)?,
             engineer: None,
@@ -1208,13 +1237,13 @@ pub fn load_anywhere(project: &Project, evidence_id: &str) -> Result<Found> {
         // only evidence of its own organization (a home without a worker record has no
         // organization and stays readable, as old Engineer data did).
         if let Some(reason) = crate::worker::cross_org_refusal(&home) {
-            let store = home.join("evidence").join(project.id());
+            let store = home.join("evidence").join(project_id);
             if locate_in(&store, evidence_id).is_some() {
                 return Err(HarnessError::refused(reason));
             }
             continue;
         }
-        let store = home.join("evidence").join(project.id());
+        let store = home.join("evidence").join(project_id);
         if let Some(directory) = locate_in(&store, evidence_id) {
             return Ok(Found {
                 evidence: read_at(&directory)?,
@@ -1224,8 +1253,59 @@ pub fn load_anywhere(project: &Project, evidence_id: &str) -> Result<Found> {
     }
     Err(HarnessError::new(format!(
         "no evidence {} for project {} (expired or from another engineer?)",
-        evidence_id,
-        project.id()
+        evidence_id, project_id
+    )))
+}
+
+/// [`load_anywhere_by_id`] for an evidence id with no project named: the current project first, then
+/// every project in this engineer's evidence store (and every other engineer's, read-only). An id
+/// is SHA-bound within its project; a run kept under another project is still found by id.
+pub fn load_somewhere(evidence_id: &str, prefer: &str) -> Result<Found> {
+    let mut stores: Vec<String> = Vec::new();
+    if !prefer.is_empty() {
+        stores.push(prefer.to_string());
+    }
+    if let Ok(entries) = fs::read_dir(store_of_home(&paths::home())) {
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter(|entry| entry.path().is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        for name in names {
+            if !stores.contains(&name) {
+                stores.push(name);
+            }
+        }
+    }
+    for project_id in &stores {
+        if locate_in(&paths::evidence_dir(project_id), evidence_id).is_some() {
+            return load_anywhere_by_id(project_id, evidence_id);
+        }
+    }
+    if !prefer.is_empty() {
+        return load_anywhere_by_id(prefer, evidence_id);
+    }
+    for name in crate::machine::names() {
+        let home = crate::machine::engineer_home(&name);
+        if util::realpath(&home) == util::realpath(&crate::paths::home()) {
+            continue;
+        }
+        let Some(directory) = locate_in_home(&home, evidence_id) else {
+            continue;
+        };
+        // Another organization's record is refused, not read (as [`load_anywhere_by_id`]).
+        if let Some(reason) = crate::worker::cross_org_refusal(&home) {
+            return Err(HarnessError::refused(reason));
+        }
+        return Ok(Found {
+            evidence: read_at(&directory)?,
+            engineer: Some(name),
+        });
+    }
+    Err(HarnessError::new(format!(
+        "no evidence {}: no project is selected and no project store holds it",
+        evidence_id
     )))
 }
 

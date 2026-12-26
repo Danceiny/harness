@@ -67,6 +67,7 @@ pub mod notify;
 pub mod order;
 pub mod paths;
 pub mod place_slots;
+pub mod projects;
 mod project_rules;
 mod correction;
 mod rule_intake;

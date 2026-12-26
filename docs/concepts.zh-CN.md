@@ -89,6 +89,20 @@ RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任
 
 在仓库拥有这个文件之前，harness 在那里保持沉默：没有 hook 会说什么或阻止什么。
 
+### 项目与工程师主目录
+
+工程师和任务板是机器级的、跨仓库的：任务、记忆、证据和收尾记录都存在工程师主目录（`~/.harness`）里，从不放在仓库里。项目是工程师工作的地方，不是使用 harness 的前提条件。工程师主目录里有一份小注册表，列出这位工程师知道的项目（`projects.json`，schema `harness.projects/v1`：id、名称、绝对根路径、最近一次见到）以及当前项目（`current-project`）。`harness init` 在采用仓库时把它登记进注册表；`harness project add <path>` 手动登记；`harness project list` 列出注册表以及 `projects/` 下未登记的（仅有状态的）目录；`harness project use <id>` 选择当前项目，`harness project use --none` 清除；`harness project current` 显示当前项目。这些命令从不移动、重命名或删除 `projects/<id>/` 下的状态。
+
+一条命令针对哪个项目，按以下顺序确定：
+
+1. `HARNESS_PROJECT`，或用 `-C <dir>` / `--cwd <dir>` 进入的仓库（这两者都是显式指定）；
+2. `--project <id>`，位于子命令之前的全局选项（`harness --project harness evidence list`），通过注册表解析；
+3. 工作目录所在的仓库——已 adopt 的仓库优先于当前项目，所以进入一个仓库就得到那个仓库的上下文；
+4. 当前项目（`harness project use <id>`），当工作目录不在任何仓库中且它记录的根路径仍在磁盘上时（根路径已消失会被报告出来，而不会被使用）；
+5. 否则：没有项目。只读命令（`evidence list`、`lane list`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`、`whoami`、`doctor`）会说明这一点，在列表为空时还会打印已知项目和选择方法，退出码 0。真正作用于代码树的命令（`verify`、`prove`、`delegate`、`drive`、`lane start`、`x`、……）仍会失败，错误信息指向 `harness project use <id>` 和 `--project <id>`。
+
+hook 不属于这一套：它仍然只看工作目录所在的仓库，在未 adopt 的仓库外保持沉默，无论当前项目选了哪个。项目级接线（`harness integrate --scope project|local`）只在显式选择时写入仓库——你所在的仓库、`-C`、`HARNESS_PROJECT` 或 `--project <id>`——绝不会仅因注册表的当前项目就写入。
+
 **只验证改动可能弄坏的部分。** 写明门禁有哪些部分，各自读取什么：
 
 ```toml

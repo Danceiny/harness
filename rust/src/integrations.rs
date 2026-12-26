@@ -3064,6 +3064,9 @@ pub struct PlanRow {
     pub item: ToolDef,
     pub scope: String,
     pub actions: Vec<Action>,
+    /// Set when the tool's own default scope needs a project and there is none: the tool is skipped
+    /// with this reason instead of failing the command (→ `harness integrate` outside a repository).
+    pub skipped: Option<String>,
 }
 
 pub fn plan(names: &[&str], scope: &str, project: Option<&Project>) -> Result<Vec<PlanRow>> {
@@ -3091,16 +3094,33 @@ pub fn plan(names: &[&str], scope: &str, project: Option<&Project>) -> Result<Ve
                 item,
                 scope: effective.to_string(),
                 actions: Vec::new(),
+                skipped: None,
             });
             continue;
         }
+        // A project-scoped default (dsh and any future project-only tool) with no project in hand
+        // is skipped, not fatal: the rest of the command still wires the user-scope tools. An
+        // explicit `--scope project|local` without a project stays an error, as it always was.
         if matches!(effective, "project" | "local") && project.is_none() {
+            if scope.is_empty() {
+                out.push(PlanRow {
+                    item,
+                    scope: effective.to_string(),
+                    actions: Vec::new(),
+                    skipped: Some(
+                        "needs a project: cd into the repository, or select one with `harness project use <id>`"
+                            .to_string(),
+                    ),
+                });
+                continue;
+            }
             bail!("--scope {effective} needs a project: cd into the repository first");
         }
         out.push(PlanRow {
             item,
             scope: effective.to_string(),
             actions: actions(item.name, effective, project),
+            skipped: None,
         });
     }
     Ok(out)
@@ -3310,7 +3330,9 @@ pub fn cmd_integrate(
     say: &mut dyn FnMut(&str),
     problem: &mut dyn FnMut(&str),
 ) -> Result<i32> {
-    let project = paths::find_project(None);
+    // Explicit context only (cwd repository, `-C`, `HARNESS_PROJECT`, `--project <id>`): the
+    // registry's current project does not make `integrate` write into a repository you are not in.
+    let project = crate::projects::explicit_project();
     if matches!(args.scope.as_str(), "project" | "local")
         && project
             .as_ref()
@@ -3362,6 +3384,13 @@ pub fn cmd_integrate(
     let mut problems = 0;
     for row in &plans {
         let item = row.item;
+        if let Some(reason) = &row.skipped {
+            say(&format!(
+                "{} [{}] — skipped: {}",
+                item.title, item.level, reason
+            ));
+            continue;
+        }
         say(&format!(
             "{} [{}]{}",
             item.title,

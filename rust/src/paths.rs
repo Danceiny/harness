@@ -55,6 +55,9 @@ pub struct Project {
     /// on with the defaults and say what is wrong ([`Project::problem`]) instead of failing. Set it before
     /// the first read of the configuration.
     pub lenient: bool,
+    /// The id the engineer home keys this project's state by, when it was reached through the project
+    /// registry (`--project <id>` or the current project). `None` reads it from the contract.
+    id_override: Option<String>,
     loaded: OnceCell<std::result::Result<Loaded, HarnessError>>,
 }
 
@@ -68,7 +71,18 @@ impl Project {
         Self {
             root: root.into(),
             lenient: false,
+            id_override: None,
             loaded: OnceCell::new(),
+        }
+    }
+
+    /// A project the registry named `id`: its engineer-home state is stored under that id, whatever
+    /// the contract says (the registry id of an initialized repository is the contract's id, which
+    /// `harness init` and `harness project add` keep equal).
+    pub fn named(root: impl Into<PathBuf>, id: impl Into<String>) -> Self {
+        Self {
+            id_override: Some(id.into()),
+            ..Self::new(root)
         }
     }
 
@@ -132,6 +146,11 @@ impl Project {
 
     /// ``owner-repo`` from the origin URL, else the directory name — or the name the contract remembers.
     pub fn id(&self) -> String {
+        if let Some(id) = &self.id_override {
+            if !id.is_empty() {
+                return id.clone();
+            }
+        }
         let mut configured = self
             .config()
             .map(|config| config.project.id.clone())

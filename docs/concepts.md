@@ -818,7 +818,8 @@ session left running, for the task in hand, and tells the agent after the comman
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
 inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. Paths, and leases with a `--cleanup`
+it; `harness lease list` says why, and it is tried again after an hour. Run `harness gc --auto` by hand
+before that and it names what it still keeps, why, and when it tries again. Paths, and leases with a `--cleanup`
 command, wait for `harness gc`. To keep something past the session, take it on yourself: `harness lease add
 process <pid> --ttl 3d`. `[resources] auto_reclaim = false` turns the giving back off.
 

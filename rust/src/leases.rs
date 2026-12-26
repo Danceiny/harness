@@ -593,8 +593,18 @@ fn never_signalled(pid: u32) -> Option<String> {
     if pid == std::process::id() || above.iter().any(|one| one.0 == pid) {
         return Some(format!("pid {pid} runs this command; left alone"));
     }
-    // More above than anyone reads: this one could be among them.
-    (stop == lineage::Stop::Depth).then(|| format!("cannot tell whether pid {pid} runs this command"))
+    // Only `Top` saw the whole tree. Either other stop leaves processes above unseen, and this one
+    // could be among them, so it is left alone — a lease kept is tried again, a wrong signal is not.
+    match stop {
+        lineage::Stop::Top => None,
+        lineage::Stop::Depth => Some(format!(
+            "cannot tell whether pid {pid} runs this command: more than {} processes above this one",
+            lineage::MAX_DEPTH
+        )),
+        lineage::Stop::Unread(unread) => Some(format!(
+            "cannot tell whether pid {pid} runs this command: process {unread} above this one would not answer"
+        )),
+    }
 }
 
 /// Still the process that was seen: neither gone nor another one with its number.
@@ -748,6 +758,21 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !path.exists() {
         return (true, "already gone".to_string());
+    }
+    // Work nobody has committed would be lost with it. `git worktree remove` refuses this too, but
+    // only by its own default, which `--force` turns off and a later git could change: the promise is
+    // harness's, so harness is the one to keep it. A status that cannot be read proves nothing, and
+    // nothing is given back on no proof.
+    let (looked, changes, _) = util::git(path, &["status", "--porcelain"]);
+    if looked != 0 {
+        return (false, "it cannot be shown to be free of uncommitted changes".to_string());
+    }
+    if !changes.trim().is_empty() {
+        let count = changes.lines().filter(|line| !line.trim().is_empty()).count();
+        return (
+            false,
+            format!("it has uncommitted changes ({count} {})", if count == 1 { "path" } else { "paths" }),
+        );
     }
     // A commit only this checkout knows would be lost with it, and git does not mind.
     let (detached, _, _) = util::git(path, &["symbolic-ref", "-q", "HEAD"]);
@@ -1485,6 +1510,57 @@ mod tests {
         assert!(add(Some(&project), "process", "99999999999999", "", "", "", "").is_err());
     }
 
+    /// The walk up stops at a process it cannot read — the parent has left, or `/proc` would not
+    /// answer for it. Everything above that gap was never seen, and this command's own ancestry may
+    /// be up there, so nothing above it may be signalled.
+    #[test]
+    fn a_process_above_a_gap_in_the_ancestry_is_never_signalled() {
+        let (_home, _repo, _project) = sandbox("leases-gap-");
+        let scratch = util::TempDir::new("leases-gap-").unwrap();
+        let root = scratch.path().join("proc");
+        let empty_bin = scratch.path().join("empty-bin");
+        std::fs::create_dir_all(&empty_bin).unwrap();
+        // SAFETY: asks for this process's parent.
+        let parent = unsafe { libc::getppid() } as u32;
+        let me = std::process::id();
+        // A `/proc` holding this process alone: the walk reads it, learns its parent's number, and
+        // cannot read that parent. An empty PATH keeps `ps` from answering in `/proc`'s place.
+        std::fs::create_dir_all(root.join(me.to_string())).unwrap();
+        std::fs::write(
+            root.join(me.to_string()).join("stat"),
+            format!(
+                "{} (harness) S {} {} 777 {}\n",
+                me,
+                parent,
+                vec!["0"; 17].join(" "),
+                vec!["0"; 30].join(" ")
+            ),
+        )
+        .unwrap();
+        let saved_path = std::env::var_os("PATH");
+        lineage::set_proc_root(Some(&root));
+        std::env::set_var("PATH", &empty_bin);
+        let stop = lineage::walk(None, lineage::describe).1;
+        let refused = never_signalled(parent);
+        // Put the machine back before asserting: a panic here would leave the stand-in `/proc` for
+        // every test that comes after.
+        lineage::set_proc_root(None);
+        match saved_path {
+            Some(path) => std::env::set_var("PATH", path),
+            None => std::env::remove_var("PATH"),
+        }
+        assert_eq!(
+            stop,
+            lineage::Stop::Unread(parent),
+            "the unread parent is what this test is about"
+        );
+        assert!(
+            refused.is_some(),
+            "pid {parent} runs this command and the walk never saw it: it must not be signalled"
+        );
+        assert!(running(parent), "and it is still running");
+    }
+
     #[test]
     fn stopping_a_process_stops_what_it_started() {
         let (_home, _repo, project) = sandbox("leases-family-");
@@ -1523,6 +1599,65 @@ mod tests {
         testutil::git(&tree, &["git", "branch", "held"]);
         assert!(release(&lease.id, None).unwrap().0);
         assert!(!tree.exists());
+    }
+
+    /// The pair is the point. "Kept while dirty" alone would also hold if harness stopped removing
+    /// worktrees at all, and "removed when clean" alone would hold if it always forced: only both
+    /// together say that the uncommitted work is what stops it. Each shape git itself would refuse is
+    /// here, so `--force` creeping into the removal turns this red.
+    #[test]
+    fn a_worktree_with_uncommitted_changes_is_kept_and_a_clean_one_is_given_back() {
+        let (home, repo, project) = sandbox("leases-dirty-");
+        let commit = |at: &Path, message: &str| {
+            testutil::git(
+                at,
+                &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", message],
+            );
+        };
+        for (what, dirty) in [
+            ("modified", &["f.txt"] as &[&str]),
+            ("untracked", &["extra.txt"]),
+            ("staged", &["f.txt"]),
+        ] {
+            let tree = home.dir.path().join(what);
+            let shown = tree.to_str().unwrap();
+            testutil::git(&repo, &["git", "worktree", "add", "-q", "-b", what, shown]);
+            std::fs::write(tree.join("f.txt"), "committed\n").unwrap();
+            testutil::git(&tree, &["git", "add", "f.txt"]);
+            commit(&tree, "a file to modify");
+            match what {
+                "modified" => std::fs::write(tree.join("f.txt"), "changed\n").unwrap(),
+                "untracked" => std::fs::write(tree.join("extra.txt"), "new\n").unwrap(),
+                _ => {
+                    std::fs::write(tree.join("f.txt"), "changed\n").unwrap();
+                    testutil::git(&tree, &["git", "add", "f.txt"]);
+                }
+            }
+            let lease = add(Some(&project), "worktree", shown, "", "", "", "").unwrap();
+            let (ok, message, freed) = release(&lease.id, None).unwrap();
+            assert!(!ok, "{what}: {message}");
+            assert!(tree.is_dir(), "{what}: the worktree is gone");
+            assert_eq!(freed, 0, "{what}: nothing was freed, so nothing may be counted");
+            assert!(message.contains("uncommitted changes"), "{what}: {message}");
+            // The work itself, not just the directory: this is what the promise is about.
+            for name in dirty {
+                assert!(tree.join(name).exists(), "{what}: {name} is gone");
+            }
+            assert_eq!(
+                std::fs::read_to_string(tree.join("f.txt")).unwrap(),
+                if what == "untracked" { "committed\n" } else { "changed\n" },
+                "{what}: the file's contents changed"
+            );
+            assert_eq!(listed(&project), vec![lease.id.clone()], "{what}: the lease was not kept");
+            // Commit the very same change, and the same worktree goes. Nothing else differs, so the
+            // uncommitted work is the only thing that was holding it.
+            testutil::git(&tree, &["git", "add", "-A"]);
+            commit(&tree, "now committed");
+            let (ok, message, _) = release(&lease.id, None).unwrap();
+            assert!(ok, "{what}: {message}");
+            assert!(!tree.exists(), "{what}: the clean worktree was not given back");
+            assert!(listed(&project).is_empty(), "{what}: the lease outlived the worktree");
+        }
     }
 
     #[test]

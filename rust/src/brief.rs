@@ -98,32 +98,14 @@ pub fn identity_text(engineer: config::Identity) -> String {
     text
 }
 
-/// The first thing written under "Next steps" in the handoff, if anyone wrote one.
+/// The first thing written under "Next steps" in the handoff, if anyone wrote one. The handoff
+/// owns how that section is read ([`handoff::next_step_text`]), so the brief and the put-down
+/// check never disagree about what counts as a next step.
 pub fn next_step(task: &Task) -> String {
-    let text = match fs::read_to_string(handoff::path_for(task)) {
-        Ok(text) => text,
-        Err(_) => return String::new(),
-    };
-    let Some((_head, rest)) = text.split_once("## Next steps") else {
-        return String::new();
-    };
-    // The heading's own line is skipped, as the Python's `splitlines()[1:]` does.
-    for line in rest.lines().skip(1) {
-        let stripped = line.trim();
-        if stripped.starts_with("## ") {
-            break;
-        }
-        if stripped.is_empty() || (stripped.starts_with('_') && stripped.ends_with('_')) {
-            continue;
-        }
-        return util::one_line(
-            stripped.trim_start_matches([
-                '-', '*', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', ' ',
-            ]),
-            200,
-        );
+    match fs::read_to_string(handoff::path_for(task)) {
+        Ok(text) => handoff::next_step_text(&text),
+        Err(_) => String::new(),
     }
-    String::new()
 }
 
 /// A receipt is historical, never a verdict on the current tree. Do not print command arguments
@@ -652,6 +634,7 @@ fn render_default_brief(project: &Project, source: &str, task: Option<&Task>) ->
             capitalize(state.mode.as_str()),
             guidance[..guidance.len().min(3)].join(" ")
         ));
+        body.push(clock::limits_line(&clock::limits_in(Some(project), state.mode), state.remaining));
     } else {
         body.push(
             "No task in hand. A piece of work starts with \
@@ -1275,12 +1258,13 @@ pub fn prompt_line_for(
     let moment = util::now();
     let task = task.cloned();
     let mut parts = vec![format!("{} now {}", MARK, util::local_stamp(moment))];
-    let mut mode = clock::Mode::Open;
+    let (mut mode, mut remaining) = (clock::Mode::Open, None);
     if let Some(task) = task
         .as_ref()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
     {
-        mode = clock::status(Some(times_of(task)), Some(moment))?.mode;
+        let state = clock::status(Some(times_of(task)), Some(moment))?;
+        (mode, remaining) = (state.mode, state.remaining);
         parts.push(format!(
             "\"{}\" {} — {}",
             util::truncate(&task.title, 48),
@@ -1406,10 +1390,11 @@ pub fn prompt_line_for(
     if announce_mode && task.is_some() && mode != clock::Mode::Open {
         let guidance = clock::guidance(mode);
         lines.push(format!(
-            "{} {} mode: {}",
+            "{} {} mode: {} {}",
             MARK,
             capitalize(mode.as_str()),
-            guidance[..guidance.len().min(4)].join(" ")
+            guidance[..guidance.len().min(4)].join(" "),
+            clock::limits_line(&clock::limits_in(Some(project), mode), remaining)
         ));
     }
     Ok(lines.join("\n"))

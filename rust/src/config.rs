@@ -53,6 +53,7 @@ const ENGINEER_TABLES: &[&str] = &[
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks",
     "org", "packs", "owners", "priority", "delivery", "risk", "lanes", "secrets", "audit",
+    "time",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -813,6 +814,9 @@ pub struct ProjectItem {
     /// A live check: never cached, never remembered, never joined in flight — it always runs.
     #[serde(default)]
     pub live: bool,
+    /// Beyond the least a change owes: left out, and said so, when the time for further checks is spent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub further: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -830,6 +834,7 @@ impl Default for ProjectItem {
             env: Map::new(),
             provider: String::new(),
             live: false,
+            further: false,
             rest: Map::new(),
         }
     }
@@ -1209,6 +1214,9 @@ pub struct ProjectConfig {
     pub risk: RiskConfig,
     #[serde(default, skip_serializing_if = "LanesConfig::unset")]
     pub lanes: LanesConfig,
+    /// `[time.<mode>]`: this project's numbers for a time mode ([`crate::clock::limits`]).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub time: BTreeMap<String, TimeLimits>,
     #[serde(default, skip_serializing_if = "SecretsConfig::unset")]
     pub secrets: SecretsConfig,
     #[serde(default, skip_serializing_if = "AuditConfig::unset")]
@@ -1216,6 +1224,77 @@ pub struct ProjectConfig {
     /// `[[upkeep]]` as written: a wrong item is told by name there and spoils nothing else ([`crate::upkeep`]).
     #[serde(skip_serializing_if = "Value::is_null")]
     pub upkeep: Value,
+    /// `[[freeze]]`: change freeze windows, during which standing grants do not count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub freeze: Vec<FreezeWindow>,
+}
+
+/// One `[[freeze]]` window of a project: from `from` (inclusive) until `until` (exclusive), in an
+/// ISO 8601 instant or a wall clock read in `timezone` (`+08:00`, `UTC`, ...).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FreezeWindow {
+    pub from: String,
+    pub until: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub timezone: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub reason: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mode: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scenarios: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub targets: Vec<String>,
+}
+
+/// `[time.<mode>]`; what is left out keeps the built-in number.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct TimeLimits {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lanes: Option<usize>,
+    /// Durations: `15m`, `2h`; `0m` is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wait: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checks: Option<String>,
+}
+
+impl TimeLimits {
+    /// The built-in limits of a mode with these numbers in their place.
+    pub fn over(&self, base: crate::clock::Limits) -> Result<crate::clock::Limits> {
+        let time = |said: &Option<String>, or: chrono::TimeDelta| match said {
+            Some(text) if text.trim() == "0" => Ok(chrono::TimeDelta::zero()),
+            Some(text) => util::parse_duration(text).and_then(|time| {
+                if time < chrono::TimeDelta::zero() {
+                    bail!("`{text}` is less than nothing");
+                }
+                Ok(time)
+            }),
+            None => Ok(or),
+        };
+        if self.lanes == Some(0) {
+            bail!("`lanes = 0` lets nothing run: 1 is the least");
+        }
+        Ok(crate::clock::Limits {
+            lanes: self.lanes.unwrap_or(base.lanes),
+            wait: time(&self.wait, base.wait)?,
+            checks: time(&self.checks, base.checks)?,
+        })
+    }
+}
+
+fn check_time(path: &Path, table: &BTreeMap<String, TimeLimits>) -> Result<()> {
+    for (name, said) in table {
+        let Some(mode) = crate::clock::MODES.into_iter().find(|mode| mode.as_str() == name) else {
+            let known = crate::clock::MODES.map(|mode| mode.as_str()).join(", ");
+            bail!("{}: [time.{name}]: a time mode is one of {known}", path.display());
+        };
+        said.over(crate::clock::limits(mode))
+            .map_err(|error| HarnessError::new(format!("{}: [time.{name}]: {}", path.display(), error.message)))?;
+    }
+    Ok(())
 }
 
 /// `[audit]`: whether what runs without a question is written down, and how much of it is kept.
@@ -1301,10 +1380,12 @@ impl Default for ProjectConfig {
             owners: OwnersConfig::default(),
             priority: PriorityConfig::default(),
             risk: RiskConfig::default(),
+            time: BTreeMap::new(),
             lanes: LanesConfig::default(),
             secrets: SecretsConfig::default(),
             audit: AuditConfig::default(),
             upkeep: Value::Null,
+            freeze: Vec::new(),
         }
     }
 }
@@ -1552,6 +1633,7 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
     }
     config.state.dir = dir.trim_start_matches('/').to_string();
     crate::remote::validate(&config.delivery)?;
+    check_time(&path, &config.time)?;
     config.priority.ladder = neat_ladder(&path, &config.priority.ladder)?;
     Ok(config)
 }

@@ -276,6 +276,28 @@ A standing grant from an earlier version that covers a red line is kept and no l
 doctor` names it with the command that removes it. Your own scenarios and rules, and a repository's rules, can
 be red too: `level = "red"`. A repository can raise a question to a red line, never lower one.
 
+### Change freezes
+
+A release, a big sale or a customer outage is a bad time for an automatic yes. A project declares a **freeze window** in `.harness/project.toml`:
+
+```toml
+[[freeze]]
+from = "2026-12-24T00:00:00+08:00"     # ISO 8601 with an offset or Z, or a wall clock read in `timezone`
+until = "2026-12-26T00:00:00+08:00"    # the end is exclusive: the second it passes, grants work again
+reason = "Year-end release freeze"
+mode = "ask"                            # "ask" (default) asks again; "deny" refuses outright
+scenarios = ["shared-change"]           # optional: absent covers every scenario
+targets = ["pull-request-merge:*"]      # optional: globs over the scope; absent covers every target
+```
+
+- **From `from` (inclusive) until `until` (exclusive)** a matching question ignores its standing grant. The grant is kept, not erased: when the window ends it works again, with no new approvals to accumulate. `harness auth grants` marks a suspended grant `suspended by ...`.
+- **`mode = "ask"`** asks again, and the question names the reason and the end time: `Change freeze until 2026-12-25T16:00:00Z (2026-12-25 20:00 +04) — Year-end release freeze`. A one-click prompt is not enough; the human answers in words.
+- **An emergency exception** is a single yes given during the freeze: `harness auth approve R-… --note "hotfix for checkout"` (or `approve R-… --note "..."` in the chat). The reason is required, is recorded on the request and in the journal (`auth.approve` with `emergency: true`), and the yes is single-use: it never counts towards a standing grant, and `--always` is refused.
+- **`mode = "deny"`** refuses the action until the window ends, whatever the grant and whoever approves.
+- A window can only tighten. Removing, shortening or loosening one is a weakening of the [project contract](#the-project-contract): until you approve the change, the accepted windows stay in force.
+
+`harness auth policy` lists each window with whether it is scheduled, in force or over.
+
 ### Grants you write yourself
 
 When you already know what you will approve, say it once, as widely as you mean it:

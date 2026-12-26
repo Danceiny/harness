@@ -9,8 +9,8 @@
 | Tracked by | [#196](https://github.com/Danceiny/harness/issues/196), [#199](https://github.com/Danceiny/harness/issues/199) |
 | Read against | `0491cb0`, 2026-12-24 |
 
-**An agent that tries to stop with open work is told to go on, and by what.** This is enforced on Claude Code only.
-Codex and ZCode are wired from their published contracts and have not been run end to end here. Tools without hooks
+**An agent that tries to stop with open work is told to go on, and by what.** This is enforced on Claude Code and Codex.
+ZCode is wired from its published contract and has not been run end to end here. Tools without hooks
 need `harness drive`, which starts them again from outside. The push has a limit on purpose: an agent that makes no
 progress ends as stalled, in front of the human.
 
@@ -40,8 +40,8 @@ Levels, from [Integrations](../integrations.md):
 
 | Level | Tools | What holds the agent |
 |---|---|---|
-| `enforced` | Claude Code | The stop gate, exercised in a real client |
-| `documented` | Codex, ZCode | The same gate, tested with recorded event shapes, not in a live session |
+| `enforced` | Claude Code, Codex | The stop gate, exercised in a real client |
+| `documented` | ZCode | The same gate, tested with recorded event shapes, not in a live session |
 | `experimental` | Gemini CLI, OpenCode, GitHub Copilot and others | Published contracts or a borrowed adapter; nobody has verified it |
 | `contract` | Qoder, MiniMax Code, dsh | Text only; pair with `harness drive` |
 
@@ -86,7 +86,7 @@ What must stay true:
 
 ### What is left
 
-1. Live runs of Codex and ZCode, and one driven task each for Qoder and MiniMax Code. Done as
+1. A live run of ZCode, and one driven task each for Qoder and MiniMax Code. Done as
    [#196](https://github.com/Danceiny/harness/issues/196) says, with what did not fire written down.
 2. The number that matters, human nudges on a real task. Done when
    [#199](https://github.com/Danceiny/harness/issues/199) reports human minutes and interventions.

@@ -5,13 +5,13 @@
 | | |
 |---|---|
 | 状态 | **部分** |
-| 版本 | 0.1；保持最新的检查尚未排期 |
+| 版本 | 0.1；放下任务时的检查在 0.2.11，接手仍未测量 |
 | 跟踪 | [#128](https://github.com/Danceiny/harness/issues/128)、[#199](https://github.com/Danceiny/harness/issues/199)、[#267](https://github.com/Danceiny/harness/issues/267) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `0491cb0`，2026-12-24；放下任务时的检查于 2026-12-25 加入 |
 
 **每个任务在磁盘上都有一份交接，其中的事实总是最新，但 Agent 自己写的那部分没有人查。** 顶部区块由 harness 按任务记录重写。
-下面的内容，只要创建后写过一行，闸门就一直算通过，之后代码怎么变都不管。方案是让最后一次记录和它描述的内容对应起来。
-另一个 Agent 要多久才能接手，从来没有测过。
+现在写检查点会同时记下当时内容的摘要；放下工作时——`harness done`、`harness task pause`、`harness task block`——只要内容在那条记录
+之后变过，或要交给别人接手的任务没有写下一步，就会被拒绝。另一个 Agent 要多久才能接手，仍然没有测过。
 
 ## 需求与范围
 
@@ -31,14 +31,21 @@
 - 会话简报给出文件路径和“Next steps”下的第一行。恢复或压缩过的会话会被告知：以交接为准，不要相信自己的记忆。
   压缩前，会提醒 Claude Code 保留任务编号和交接路径。
 
-**缺口。** 在临时仓库里写一次检查点，然后修改文件并提交，`harness handoff --check` 仍然回答“current and portable”。
+**当时的缺口。** 在临时仓库里写一次检查点，然后修改文件并提交，`harness handoff --check` 仍然回答“current and portable”。
+现在拒绝通过的是放下任务的那几个命令，不是这个检查本身，见下面的「已有部分」。
 
 ### 目标方案
 
-1. 写检查点时，同时保存当时文件内容的摘要。只存摘要，不存文件名。
-2. 执行 `harness done`、导出任务包，以及任务暂停或阻塞时，只有内容此后没有变化，或只是把原内容提交了，这一项才通过。
-3. 没完成的任务必须写明下一步，至少一行，占位文字不算。
-4. 平时停止时，记录过期只提示，不拦截，因为 Agent 还在干活。
+1. 写检查点时，同时保存当时文件内容的摘要。只存摘要，不存文件名。**已建**（`handoff::content_digest`，摘要写在记录旁边的
+   `handoff-content.json`）。
+2. 执行 `harness done`、导出任务包，以及任务暂停或阻塞时，只有内容此后没有变化，或只是把原内容提交了，这一项才通过。**已建**
+   ——`done`、`task pause`、`task block` 会拒绝；导出只警告，任务包照样写出。
+3. 没完成的任务必须写明下一步，至少一行，占位文字不算。**未建**，而且不是缺读取的那一环：`handoff::next_step_text` 已经知道那个
+   小节写了什么，拒绝也试过。问题是没有任何命令会写那一行——`harness checkpoint -m` 追加到日志，不写进「## Next steps」——所以这个
+   拒绝是暂停无法满足的，除非手改 `HANDOFF.md`；仅此一项就让黄金语料里十五个录制用例变红。它得先有写这一行的办法
+   （给 `harness checkpoint` 加一个写这一行的选项，或者由检查点消息写入该小节）：那是命令行的改动，连同帮助、文档和录制。
+4. 平时停止时，记录过期只提示，不拦截，因为 Agent 还在干活。**已建**——Stop 钩子用 `Note:` 说一句，完成标准里的 `handoff` 项
+   保持原样，所以干活途中的 `harness verify` 不会被拦住。
 
 ### 决定与备选
 
@@ -62,6 +69,9 @@
 | 部分 | 文件 | 符号 |
 |---|---|---|
 | 托管区块、日志、检查 | [handoff.rs](../../rust/src/handoff.rs) | `render_meta`、`refresh`、`checkpoint`、`check`、`untouched` |
+| 内容摘要与放下任务时的检查 | [handoff.rs](../../rust/src/handoff.rs) | `content_digest`、`recorded_content`、`next_step_text`、`put_down_problems` |
+| 在哪里拒绝 | [work.rs](../../rust/src/commands/work.rs) | `cmd_done`、`cmd_task_pause`、`cmd_task_block` 里的 `handoff_put_down_refusal` |
+| 在哪里只是提示 | [bundle.rs](../../rust/src/bundle.rs)、[hooks.rs](../../rust/src/hooks.rs) | `prepare_export` 的警告、Stop 钩子的 `Note:` |
 | 验收项 | [tasks.rs](../../rust/src/tasks.rs) | `The handoff is current and portable` |
 | 下一个会话看到什么 | [brief.rs](../../rust/src/brief.rs) | `next_step`、`trust the handoff` |
 | 压缩后必须留下什么 | [hooks.rs](../../rust/src/hooks.rs) | `pre_compact` |
@@ -70,9 +80,8 @@
 
 ### 剩余工作
 
-1. 内容摘要和更严格的检查（[#267](https://github.com/Danceiny/harness/issues/267)）。完成标准：下面的过期用例会被拦下，只做提交的用例能通过。
-2. 由第二个执行端在隔离的地方接手，不继承旧的通过结论：[#128](https://github.com/Danceiny/harness/issues/128)，已列入计划，未启动。
-3. 接手时间至少测五次，报告中位数和最差值：[#199](https://github.com/Danceiny/harness/issues/199)。
+1. 由第二个执行端在隔离的地方接手，不继承旧的通过结论：[#128](https://github.com/Danceiny/harness/issues/128)，已列入计划，未启动。
+2. 接手时间至少测五次，报告中位数和最差值：[#199](https://github.com/Danceiny/harness/issues/199)。
 
 ## 评测
 
@@ -90,9 +99,9 @@
 | 用例 | 预期 |
 |---|---|
 | 新任务，什么都没记录 | 该项不通过；已建 |
-| 写一次检查点，之后改代码，再执行 `harness done` | 不通过，说明记录对应的是旧内容；未建 |
-| 写一次检查点，之后只把同样的内容提交 | 通过 |
-| 任务阻塞，“Next steps”下仍是占位文字 | 不通过；未建 |
+| 写一次检查点，之后改代码，再执行 `harness done` | 不通过，说明记录对应的是旧内容；已建 |
+| 写一次检查点，之后只把同样的内容提交 | 通过；已建 |
+| 任务阻塞，“Next steps”下仍是占位文字 | 不通过；**未建**——见目标第 3 条 |
 | 有人删掉了托管区块 | 在标题下重新出现；已建 |
 | 第二个 Agent 在全新的副本里打开任务 | 不用问人，就能说出目标、未完成项和下一步 |
 
@@ -101,14 +110,30 @@
 2026-12-24 在 Linux 上，基于 `0491cb0`：`handoff::` 选中的 25 个测试和 `golden_tasks_v1` 通过。上面的缺口是用真实二进制看到的。
 在同一套临时环境里，另一个工程师的主目录把任务导入到另一个路径下的克隆，交接检查在那里也通过了。
 
+2026-12-25 在 Linux 上，带着放下任务时的检查：`handoff::` 选中的 38 个测试通过，另有三个命令级测试盯住三个放下命令——
+`test_done_is_refused_while_the_handoff_describes_earlier_code`、`test_pausing_is_refused_while_the_handoff_describes_earlier_code`、
+`test_blocking_is_refused_while_the_handoff_describes_earlier_code`。三个都先在 `01eeaf0` 上跑过，全部失败：拿着写在两次提交之前
+代码上的记录，`harness done`、`task pause`、`task block` 照样通过。第四个
+`test_pausing_without_the_humans_word_still_says_so_first` 盯住顺序：暂停进行中的任务是人的决定，这个检查绝不抢在那个拒绝前面。
+
+目标第 3 条的下一步拒绝写过，又拿掉了。带着它时，`make verify` 是 1676 个单元测试全过、82 个部分里红了 14 个：`golden_tasks_v1`
+的七个录制用例（所有 `pause` 和 `block` 用例）、`golden_hooks_v1` 的八个（Stop 钩子那句提示），以及 `lanes`、`att_01`、`att_02`、
+`org03`、`rsi012`。每一个都是同一件事：夹具在「## Next steps」下没有写行就暂停或阻塞任务——而所有夹具都这样，因为没有命令会写它。
+
 之前有两个相关实验。[RSI-008](../../experiments/rsi-008/README.md)（2026-12-22）恢复无界面会话，四项必须知道的内容全部答对，
 且简报本身没有漏项，才算通过：默认简报 12 次通过 8 次，裁剪版 12 次通过 11 次。[ECO-02](../../experiments/eco-02/README.md) 里，
 用脚本回放了一次交接：一个执行者通过任务包，做完了另一个执行者开了头的任务。
 
 ### 说明不了什么
 
-RSI-008 恢复的是同一个会话，只用了一个模型和合成任务，测的是能否记起，不是陌生人接手。接手时间没有测过。内容摘要检查还只是设计。
+RSI-008 恢复的是同一个会话，只用了一个模型和合成任务，测的是能否记起，不是陌生人接手。接手时间没有测过。内容摘要检查看的是
+git 眼里的工作树：git 之外变了的文件，它看不见。
 
 ## 待决问题
 
-- 导出时发现记录过期，该拒绝还是警告？建议警告，因为有时正是了解情况的 Agent 已经不在了，人才要导出任务。
+- 导出时发现记录过期，该拒绝还是警告？**已定：警告**，因为有时正是了解情况的 Agent 已经不在了，人才要导出任务。
+- 没有人算过摘要的记录——这个字段出现之前的旧记录，或者工作区根本不是仓库——不算过期：没有可比的东西，而没有可比的东西不等于变过。
+  这是保守的读法，也意味着只要从不运行 `harness checkpoint`，这个检查就绕得过去。完成标准里的 `handoff` 项仍然要求创建后写过东西，
+  所以任务不可能一条记录都没有就关闭；但一条没有摘要的记录本身该不该拒绝，还没有定。
+- 下一步该怎么写，目标第 3 条才能变成拒绝？建议：给 `harness checkpoint` 加一个 `--next` 选项，写入「## Next steps」的第一行，
+  同时照旧追加日志行，一个命令同时满足放下检查的两半。

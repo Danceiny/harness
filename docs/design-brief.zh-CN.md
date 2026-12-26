@@ -58,7 +58,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 - **建议（advice）**——手册这样写；没有检查。
 - Issue 一列跟踪剩余工作，已建成的行也可能有。最后一列是计划版本，短横线表示没有排期。
 
-「已建成」还取决于所用的 Agent 工具。只有 Claude Code 的闸门在真实会话里验证过（`enforced`）。Codex 和 ZCode 按公开契约接入（`documented`），
+「已建成」还取决于所用的 Agent 工具。Claude Code 和 Codex 的闸门在真实客户端里验证过（`enforced`）。ZCode 按公开契约接入（`documented`），
 还没有真实会话证明闸门会触发。六个工具是 `experimental`，其余的只是被告知规则，或与 harness 并存。各级数量见 A4，每个工具跑过什么见
 [集成](integrations.zh-CN.md)。
 
@@ -67,7 +67,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | # | 需求 | 今天 | 如何变成机制 | Issue | 版本 |
 |---|---|---|---|---|---|
 | [M1](requirements/M1-priority.zh-CN.md) | 优先级：紧急 × 重要 | **部分**——任务记录为什么紧急、为什么重要，以及损害是否正在发生。看板先排正在发生的损害，再按人定的顺序，然后按严重等级；下一次提示说明什么变了。缺理由只会显示出来，不会拒绝 | 任务写明为什么紧急、为什么重要，损害是正在发生还是只是可能。正在发生的损害优先，其次是人定的顺序；下一次提示说明什么变了、为什么 | [#185](https://github.com/Danceiny/harness/issues/185) | 0.4 |
-| [M2](requirements/M2-verification-depth.zh-CN.md) | 效率与质量的平衡：不过度验证 | **部分**——`[risk.low]` 和 `[risk.high]` 规定最低检查，人一句话就能调整单个任务，`harness retro` 显示检查占用的时间比例。剩余时间还不限制额外检查，等级要项目自己声明 | 由改动路径、严重等级和层级得出风险等级及最低检查，时间再紧也不减。剩余时间只限制额外检查；`harness retro` 显示检查占用的时间比例 | [#185](https://github.com/Danceiny/harness/issues/185)、[#195](https://github.com/Danceiny/harness/issues/195)、[#105](https://github.com/Danceiny/harness/issues/105) | 0.4 |
+| [M2](requirements/M2-verification-depth.zh-CN.md) | 效率与质量的平衡：不过度验证 | **部分**——`[risk.low]` 和 `[risk.high]` 规定最低检查，人一句话就能调整单个任务，`harness retro` 显示检查占用的时间比例。剩余时间只限制项目标为可省的检查，等级要项目自己声明 | 由改动路径、严重等级和层级得出风险等级及最低检查，时间再紧也不减。剩余时间只限制额外检查；`harness retro` 显示检查占用的时间比例 | [#185](https://github.com/Danceiny/harness/issues/185)、[#195](https://github.com/Danceiny/harness/issues/195)、[#105](https://github.com/Danceiny/harness/issues/105) | 0.4 |
 | [M3](requirements/M3-no-tunnel-vision.zh-CN.md) | ……并且不钻牛角尖 | **建议**——优先级手册要求先看别的路线再深挖。停滞规则只结束没有任何改动的回合，在错误方向上一直改文件不会被发现 | 同一命令反复失败，或在一条分支上花掉一定比例的剩余时间，就要求写一行检查点：目标、进展、其他路线。先只提示，回放证明准确后再考虑拦截 | [#257](https://github.com/Danceiny/harness/issues/257) | 0.4 |
 | [M4](requirements/M4-business-architecture.zh-CN.md) | 业务架构（康威） | **部分**——声明 `[[owners.area]]` 后，跨两个负责人的改动，交接里没有写满的对照表就不能收尾。删除区域要问人。没有声明时 `harness doctor` 会提示，`harness bootstrap --boundaries` 从 CODEOWNERS 起草 | 用真实改动得出误报率，包括本仓库和多团队项目 | [#186](https://github.com/Danceiny/harness/issues/186)、[#258](https://github.com/Danceiny/harness/issues/258) | 0.4 |
 | [M5](requirements/M5-technical-architecture.zh-CN.md) | 技术架构：领域、仓库、服务、集群 | **部分**——任何命令都能设为某些路径的必过检查，且不能悄悄放宽。带样例的规则要先在坏样例上失败、在好样例上通过；已知架构工具的检查项会自动起草。路径审批管不到 shell 写入 | 停止时也检查受保护路径 | [#186](https://github.com/Danceiny/harness/issues/186) | 0.4 |
@@ -108,14 +108,14 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | # | 需求 | 今天 | 如何变成机制 | Issue | 版本 |
 |---|---|---|---|---|---|
 | [A1](requirements/A1-definition-of-done.zh-CN.md) | 完成标准：通用项加每任务项，创建时设定、可变更 | **已建成**——八个通用项，涉及时另有 `checks`、`owners`、`chain`、`escalation`，再加项目的项和任务自己的项；变更留痕。Agent 的证明必须指向通过的运行或人的消息 | 验收项可指定签收人，Agent 不能代签；独立验收先旁路试点 | [#234](https://github.com/Danceiny/harness/issues/234)、[#122](https://github.com/Danceiny/harness/issues/122) | — |
-| [A2](requirements/A2-hook-driven.zh-CN.md) | 由 hook 驱动，而不是靠人推 | **已建成**——停止闸门，只在 Claude Code 上确认能拦住。Codex 和 ZCode 为 `documented`：接了同一道闸门，没有真实会话验证。没有 hook 的工具用 `harness drive` | 有真实运行记录才上调级别；测出每个任务要人催几次 | [#196](https://github.com/Danceiny/harness/issues/196)、[#199](https://github.com/Danceiny/harness/issues/199) | 0.1，0.3 加强 |
-| [A3](requirements/A3-token-efficiency.zh-CN.md) | Token 效率：旗舰思考，快层级执行 | **部分**——角色映射到层级，`harness delegate` 发出有边界的工单。`harness retro` 只统计委派次数，不含 Token、成本和主会话 | 按工具报告的数据为每次运行记录用量，含主会话，未知不写成零。先给提示，离线比较之后再决定自动路由 | [#193](https://github.com/Danceiny/harness/issues/193) | 0.3 |
-| [A4](requirements/A4-agent-agnostic.zh-CN.md) | 模型无关、Agent 无关、本地云端可互换 | **部分**——状态都是文件，任何 Agent 都能读。二十五项里一个 enforced、两个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。本地 MCP 服务器能读任务、写检查点，但不是闸门 | 用同一个可重跑的脚本，在各工具的真实会话里查三项闸门，有记录才升级。仅有约定的工具用 `harness drive` | [#196](https://github.com/Danceiny/harness/issues/196)、[#108](https://github.com/Danceiny/harness/issues/108)、[#128](https://github.com/Danceiny/harness/issues/128)、[#273](https://github.com/Danceiny/harness/issues/273) | 0.2、0.5 |
-| [A5](requirements/A5-task-handoff.zh-CN.md) | 每任务一份交接，持久且保持最新 | **部分**——每个任务一份 `HANDOFF.md`，事实部分由 harness 保持最新。Agent 只要写过一行，`handoff` 项就一直通过，之后代码变了也不管。接手时间没有测过 | 检查点保存内容摘要；完成、暂停、阻塞和导出时比对。未完成的任务必须写明下一步 | [#128](https://github.com/Danceiny/harness/issues/128)、[#199](https://github.com/Danceiny/harness/issues/199)、[#267](https://github.com/Danceiny/harness/issues/267) | 0.1；保持最新的检查尚未排期 |
-| [A6](requirements/A6-workspace-sync.zh-CN.md) | 关键工作区文本保持同步 | **已建成**——每个改动过的仓库都有 `committed` 和 `pushed` 项。任务记录只在工程师主目录，靠 `harness task export` / `harness task import` 迁移；导出先列出将带走的内容，发现常见敏感内容时拒绝，默认不带原始日志（`--with-logs` 才带） | 导出指明只在交接里提到的证据 | [#235](https://github.com/Danceiny/harness/issues/235)、[#268](https://github.com/Danceiny/harness/issues/268) | 0.1；任务包 0.2.1 |
+| [A2](requirements/A2-hook-driven.zh-CN.md) | 由 hook 驱动，而不是靠人推 | **已建成**——停止闸门，在 Claude Code 和 Codex 上确认能拦住。ZCode 为 `documented`：接了同一道闸门，没有真实会话验证。没有 hook 的工具用 `harness drive` | 有真实运行记录才上调级别；测出每个任务要人催几次 | [#196](https://github.com/Danceiny/harness/issues/196)、[#199](https://github.com/Danceiny/harness/issues/199) | 0.1，0.3 加强 |
+| [A3](requirements/A3-token-efficiency.zh-CN.md) | Token 效率：旗舰思考，快层级执行 | **部分**——角色映射到层级，`harness delegate` 发出有边界的工单。`harness economics usage` 按任务和层级给出 Token、成本和时间，含主会话，未知就写未知。`harness retro` 会点名编辑都留在旗舰上的任务。还没有用一批真实任务出过报告 | 先拿到真实数字。离线比较之后才做自动路由，并且能关闭 | [#193](https://github.com/Danceiny/harness/issues/193) | 0.3 |
+| [A4](requirements/A4-agent-agnostic.zh-CN.md) | 模型无关、Agent 无关、本地云端可互换 | **部分**——状态都是文件，任何 Agent 都能读。二十五项里两个 enforced、一个 documented、六个 experimental、十个仅有约定、三个 coexist、两个 bridge、一个 channel。本地 MCP 服务器能读任务、写检查点，但不是闸门 | 用同一个可重跑的脚本，在各工具的真实会话里查三项闸门，有记录才升级。仅有约定的工具用 `harness drive` | [#196](https://github.com/Danceiny/harness/issues/196)、[#108](https://github.com/Danceiny/harness/issues/108)、[#128](https://github.com/Danceiny/harness/issues/128)、[#273](https://github.com/Danceiny/harness/issues/273) | 0.2、0.5 |
+| [A5](requirements/A5-task-handoff.zh-CN.md) | 每任务一份交接，持久且保持最新 | **部分**——每个任务一份 `HANDOFF.md`，事实部分由 harness 保持最新。检查点保存写入时内容的摘要；内容此后变过，完成、暂停、阻塞都会拒绝。接手时间没有测过 | 写下一步的办法，好让未完成的任务能被要求写明下一步；由第二个 Agent 在隔离的地方接手，以及接手要多久 | [#128](https://github.com/Danceiny/harness/issues/128)、[#199](https://github.com/Danceiny/harness/issues/199)、[#267](https://github.com/Danceiny/harness/issues/267) | 0.1；保持最新的检查尚未排期 |
+| [A6](requirements/A6-workspace-sync.zh-CN.md) | 关键工作区文本保持同步 | **已建成**——每个改动过的仓库都有 `committed` 和 `pushed` 项。任务记录只在工程师主目录，靠 `harness task export` / `harness task import` 迁移；导出先列出将带走的内容，发现常见敏感内容时拒绝，默认不带原始日志（`--with-logs` 才带），并带上只在交接里提到的证据，带不了的会指明 | 本页没有剩余；把证据镜像到机器之外属于 H2 | [#235](https://github.com/Danceiny/harness/issues/235)、[#268](https://github.com/Danceiny/harness/issues/268) | 0.1；任务包 0.2.1 |
 | [A7](requirements/A7-portable-references.zh-CN.md) | 交接引用是工作区相对的 | **已建成**——`harness handoff --check` 和 `handoff` 项拒绝主目录路径、工作区根目录、失效链接、任何绝对路径的链接目标，以及经 `../` 或符号链接解析到工作区外的链接。正文的根目录名单现在包含 `/data`、`/srv`、`/etc`、`/usr`、`/workspace` 和网络共享，而 `/api/orders` 仍通过 | 只在交接里引用的证据 id 随交接导出（A6） | [#269](https://github.com/Danceiny/harness/issues/269) | 0.1 |
 | [A8](requirements/A8-front-desk.zh-CN.md) | 前台：一次对话、多个任务、每条消息建模 | **部分**——每条消息都记录并归类。前台会话能把任务派到后台通道，每条通道一个工作树，超出上限的排队，是否完成由检查决定。还没有真实 Agent 跑过，重新拿起任务时也看不到相关消息 | 前台为每个独立任务开工作树和后台会话，超出上限的排队，按检查结果汇报。拿起任务时列出人对它说过的所有话 | [#194](https://github.com/Danceiny/harness/issues/194)、[#103](https://github.com/Danceiny/harness/issues/103) | 0.3 |
-| [A9](requirements/A9-time-sense.zh-CN.md) | 强烈的时间感 | **部分**——每次提示都带时间、剩余时间和模式。等人时长按模式有具体数字，但超时后什么也不发生；并行度和验证深度是建议 | 一张表按模式规定并行数、等待时长和额外检查用时。等待超时就走可撤销的方案并告知人，绝不当作批准；等待时长随人在不在而变 | [#195](https://github.com/Danceiny/harness/issues/195)、[#271](https://github.com/Danceiny/harness/issues/271) | 0.3 |
+| [A9](requirements/A9-time-sense.zh-CN.md) | 强烈的时间感 | **部分**——时间模式规定后台通道数、等人时长和额外检查用时，项目可以改数字。等待到时提醒一次，绝不当作同意。因时间没跑的检查会写明未做，必过的检查总要跑。还没有在真实工作里测过 | 用真实任务得出数字：等待过久的有多少，超期后人才知道的有多少 | [#195](https://github.com/Danceiny/harness/issues/195)、[#271](https://github.com/Danceiny/harness/issues/271) | 0.3 |
 | [A10](requirements/A10-ask-first.zh-CN.md) | 别人的事第一时间请示，而不是等到最后 | **已建成**——请示有记录，写明做什么、找谁、何时要。阻塞却没发出过请示、草稿超过 30 分钟没发，都会拦下。但任何一条已发请示都算数，过期的只计数 | 阻塞要指明对应的请示；请示过期后要跟进、改期、换路线或撤回 | [#155](https://github.com/Danceiny/harness/issues/155)、[#156](https://github.com/Danceiny/harness/issues/156)、[#270](https://github.com/Danceiny/harness/issues/270) | 0.3 |
 | [A11](requirements/A11-claims-cite-evidence.zh-CN.md) | 完成断言引用其证据 | **已建成**——最后一条消息里的结果陈述要引用运行或提交。运行必须通过、未被改过、与当前文件一致。退回一次，之后计数；不检查引用与断言是否相关 | 若试点证明有效，把断言和观察绑定到同一对象 | [#125](https://github.com/Danceiny/harness/issues/125) | 0.3 |
 
@@ -144,7 +144,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 | 版本 | 落地什么 |
 |---|---|
 | **0.2 — Rust 内核** | 产品是 Rust 二进制（没有 Python oracle，没有切换闸门）；模型修正（一台机器承载多个工程师，一个工程师在任何仓库工作）；请示、断言、harness 生成的工具和演化循环（A10、A11、M14、M11）；ZCode 按已记录契约接入 hook；本纲要作为诚实记录。**已发布**：2026-12-19 发布 0.2.0，2026-12-23 发布 0.2.7 |
-| **0.3 — 补丁成真** | `main` 上已完成：每次停止检查金字塔（X1），由目标、完成和证据生成任务（`harness intake`），小改动的决定账本（`harness decision`），证据链式摘要（H2），按读者评判报告（X2），在 Claude Code 里由 hook 回收环境（H3）。未完成：带硬数字的时间感（A9），Token 与成本记账（A3），并行通道（A8），核心路径未经同意不能收尾（H7），从失败中学习（M14） |
+| **0.3 — 补丁成真** | `main` 上已完成：每次停止检查金字塔（X1），由目标、完成和证据生成任务（`harness intake`），小改动的决定账本（`harness decision`），证据链式摘要（H2），按读者评判报告（X2），在 Claude Code 里由 hook 回收环境（H3），各时间模式的上限（A9）。未完成：Token 与成本记账（A3），并行通道（A8），核心路径未经同意不能收尾（H7），从失败中学习（M14） |
 | **0.4 — 方法变成机制** | `main` 上已完成：归属对照表闸门（M4），能自证的架构规则（M5），调用链检查（M6），时间线与经证实的根因（M7），高风险改动要做到的测试级别（M8），有风险的改动由别人读过、性能结论要有数据（M9），债务台账（M10），引用失败运行的只读质询（`harness interrogate`），教训升级前先在坏代码上失败（`harness correct`）。未完成：带理由的优先级（M1），按风险决定深度（M2），深挖前的检查点（M3），安全的注释清理（M15），结果有意义的形式化检查（M16） |
 | **0.5 — 组织** | [元 harness](meta-harness.zh-CN.md)：组织 pack 按固定版本同步、检查和创建（[#272](https://github.com/Danceiny/harness/issues/272)）；H1 操作目录；H2 镜像到本机之外；复验候选时回放 golden 语料（M11）；M13 带依赖的分解；逐个工具实测闸门（A4）。本地 MCP 服务器已在 `main` 上 |
 
@@ -207,4 +207,4 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 - **无法检查的品味。** 可读性和优雅是被评审的，不是被测量的。harness 让评审发生，并保留仓库自己的工具能检查的内容；它不能让代码变好。
 - **隔离。** 绊线约束出于好意的 Agent；它们不是沙箱。它们看不到的东西——运行时拼出来的命令、按名字运行的脚本——列在[授权](authorization.zh-CN.md#它拦不住什么)。
 - **Windows。** 目前仅 POSIX。没有单独建 issue，[#231](https://github.com/Danceiny/harness/issues/231) 要求先确认有真实的客户需求。
-- **Codex、ZCode 的真实会话和真实 OpenViking 服务器。** 这些集成按公开契约实现，并用替身测试。真实运行由 [#196](https://github.com/Danceiny/harness/issues/196) 和 [#260](https://github.com/Danceiny/harness/issues/260) 跟踪。
+- **ZCode 的真实会话和真实 OpenViking 服务器。** 这些集成按公开契约实现，并用替身测试。真实运行由 [#196](https://github.com/Danceiny/harness/issues/196) 和 [#260](https://github.com/Danceiny/harness/issues/260) 跟踪。

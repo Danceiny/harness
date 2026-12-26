@@ -1367,10 +1367,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "auth wait",
             "Block until a request is answered.",
             false,
-            vec![ArgSpec {
-                default: Some("15m"),
-                ..opt("timeout", "")
-            }],
+            vec![opt("timeout", "how long; left out, what the time mode still allows. An agent waits no longer than that").with_value_name("DURATION")],
             vec![text("id", "")],
         );
         entry(
@@ -2073,6 +2070,19 @@ fn specs() -> &'static Vec<CmdSpec> {
                 }
                 .with_value_name("LAYER"),
                 flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "economics usage",
+            "Tokens, cost and time by task and tier, main sessions included; what no tool reported is unknown.",
+            false,
+            vec![
+                int("days", "30", "how far back"),
+                task_opt(),
+                opt("pricing", "a price list as `economics round` takes: an estimate where the tool gave no cost").with_value_name("FILE"),
+                flag("json", "print the report as JSON"),
             ],
             vec![],
         );

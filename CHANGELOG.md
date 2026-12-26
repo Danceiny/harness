@@ -7,7 +7,79 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness gc --auto` run by hand says what it still keeps (#388).** A worktree it could not give back rests for an hour,
+  and in that hour the command printed nothing, which read as nothing to do. Now it names the thing, the reason and when it
+  tries again. The hooks discard this output, so no session hears more than before
+  (→ [concepts](docs/concepts.md)).
 
+- **The testing playbook says that a gate on each branch is not a gate on the merged tree.** Two branches that each pass alone have not tested the tree that merges them, and the case that prompted it is the one nobody checks: both edited one file, git merged it with no conflict, and neither branch's own gate ever held both changes, so a loss there would have reached main green behind honest passing gates.
+
+- **The lanes test says which of its two failures it took, and stops waiting out a patience that is not its own.**
+  `two_tasks_are_worked_on_apart_and_each_result_is_told_once` went red on main's only ARM verification
+  (`verify and installer (macOS)` on `059cdd9`, job 160310218599) with **an empty panic message**: one
+  `assert!(!said.contains("KEPT") && Instant::now() < end, "{said}")` held two unrelated causes under a text that
+  described only the first, and the cause that fired was the second. Reproduced on Linux with the same signature —
+  a process parked with its working directory in the lane worktree, 5 of 5 runs red after 66 s with a blank
+  message — and then read off the lease the failure leaves behind: a hook's own `gc --auto` found the worktree
+  occupied a second into the run, printed `KEPT`, wrote `kept: process N works there` on the lease and put the
+  lease off for an hour (`reclaim::RETRY`), after which every one of the 550+ `gc --auto` calls the loop made
+  printed nothing and reclaimed nothing. **The 60 s budget was never the cause and a larger one could not have
+  helped**: nothing under an hour was going to reclaim that lease. The loop now reads the put-off from
+  `harness lease list` instead of waiting it out, and — since `--auto`'s patience is not a fault, while what the
+  product promises is that the worktree of a closed task goes — asks for it with `harness gc --all` and holds it
+  to giving it back. Each of the three ways out names itself and carries the reason the gc gave. 10 of 10 green
+  with the occupier present, in 10 s rather than 66. Same family as the upkeep budget above (Refs #371).
+- **A handoff that describes earlier code no longer survives putting the work down (#267).** `harness checkpoint`
+  now records a digest of the content the note was written on — the digest alone, no file names, beside the record in
+  `handoff-content.json`. `harness done`, `harness task pause` and `harness task block` refuse (exit 2, nothing
+  changed) while the content has moved on since that note. Git names a tree by its content, so committing exactly what
+  the note described is **not** a change and still passes, and a note no digest was recorded for is not called stale.
+  Nothing changes while the agent is still working — the Stop hook says it once as a `Note:` and the `handoff` item of
+  the Definition of Done is untouched, so a mid-work `harness verify` is not held up — and `harness task export` says
+  it and still writes the bundle, because a task is often exported precisely because the agent that knew it is gone.
+  Pausing an active task is still the human's call first: that refusal is not spoken over. Shown both ways: against
+  `01eeaf0` the same three put-down commands all go through with a note written on code two commits old. **Not in
+  this change:** A5's other half, that an open task must state a next step. The reader is there
+  (`handoff::next_step_text`, which the session brief now shares) and the refusal was written, but nothing writes that
+  line — `harness checkpoint -m` appends to the log, not to "## Next steps" — so it refused a pause nothing could
+  satisfy, and turned fifteen recorded cases of the golden corpus red for that reason alone. It needs
+  a `--next` option on `harness checkpoint`, or the like, first (→ [concepts](docs/concepts.md#handoff),
+  [A5](docs/requirements/A5-task-handoff.md)).
+- **A task bundle carries the evidence its handoff names, or says which it could not (#268).** The export read only
+  the task record, so an evidence id written in the handoff's prose and nowhere in the record travelled as an id with
+  nothing behind it: the receiver read it and could not open it, and no line of either command said so. The export now
+  reads the handoff too and carries those records — `meta.json`, and the raw log with `--with-logs` — and an id this
+  engineer's store cannot produce is listed in the bundle as not carried, with the reason, said once at the export and
+  again at the import. An id the **record** names and the store lacks still refuses the export, because the record is
+  the sender's own claim; one only the handoff names does not, because that is usually why a task is being exported.
+  Bundles written before the new field still import, and the import reads their handoff itself, so their receiver is
+  told too. Shown both ways: against `01eeaf0` the bundle holds only the record's own id (→
+  [concepts](docs/concepts.md#handoff), [A6](docs/requirements/A6-workspace-sync.md)).
+- **`harness handoff --check` already refused every absolute link target and every link that leaves the workspace
+  (#269): verified, not changed.** The check was read against the code and run with the real binary in a scratch
+  workspace: `/data/shared/x.txt`, `/etc/hosts`, `/srv/x`, `/usr/bin/python3`, `/workspace/app` and `//server/share`
+  are reported in prose, a link target beginning with `/` is refused whatever the root, a link to an existing
+  `../outside.md` is refused as resolving outside the workspace, and the routes `/api/orders` and `/v1/users` pass.
+  It shipped in 0.2.10 and its five tests still pass unchanged; the issue was open, the behaviour was not missing.
+- **A process whose ancestry could not be read is no longer signalled.** `leases::never_signalled` refuses
+  pid 1 and every process above this one, and refused as well when the walk up stopped `MAX_DEPTH` processes
+  deep with no end in sight — but not when it stopped at a process it could not read at all, which is what an
+  ancestor that exits mid-walk, or a `/proc` that will not answer, looks like. Everything above such a gap was
+  never seen, so the process asked about may be this command's own ancestor; harness took the unseen tree for
+  empty and allowed the signal. It now keeps the lease instead and says which process would not answer, the
+  treatment `auth.rs` already gives both incomplete walks. A kept lease is tried again in an hour; a wrong
+  signal cannot be taken back. Found by comparing issue #182's acceptance criteria against what #253 delivered
+  (Refs #182).
+- **A worktree with uncommitted changes is kept because harness says so, not because git happens to.**
+  `harness gc` promised to leave such a worktree alone, and it did — but only because `release_worktree`
+  shells out to `git worktree remove` without `--force`, so the promise rested on another tool's default,
+  which `--force` switches off and a later git could change. Harness now reads `git status --porcelain`
+  itself and keeps the lease, saying how many paths are uncommitted; a status it cannot read also keeps it,
+  since nothing is given back on no proof. The guard sits beside the one for a commit no branch or tag
+  holds, which was already harness's own. Covered by a test that pairs the refusal with the release of the
+  very same worktree once the change is committed — neither half alone would catch `--force` creeping back
+  in — and by the golden case `leases/release-worktree-dirty`, the first of the 17 `leases/*` cases to
+  exercise this (Refs #182).
 - **A check that costs nothing is now something the RSI-015 policy can name.** Both gates in front of a pilot
   required a strictly positive token count, so a round whose next useful action was free — replaying a frozen
   corpus, recomputing a shipped report — had no legal shape: `budget_check` refused it as `pilot_invalid`, and
@@ -133,6 +205,10 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
+- **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
+- **Codex is `enforced`: its gates were seen firing in the real client (#196).** `scripts/codex-gates.py` runs the real Codex
+  CLI against a scripted model, without an account, and CI repeats it. **If you use Codex:** nothing is enforced until you
+  trust the hooks with `/hooks`; `harness doctor` now warns when you have not (→ [integrations](docs/integrations.md)).
 - **What you expected, held against what came.** `harness bet add` writes down a choice, what lost, what will be seen if it is
   right and when to look. It cannot be edited. On the day the brief says so in one line, and `harness bet settle` puts the
   outcome beside it: that it held takes a run or the human's word. A new bet or task on something like it brings an earlier
@@ -161,6 +237,23 @@ All notable changes to this project are recorded here. The format follows
   reader. `harness report --for lead,quality` starts several versions from one record, and linting them together compares
   their numbers, their open items and the runs they cite. No reader named: the stop check is what it was
   (→ [concepts](docs/concepts.md#reports)).
+
+- **What the work used, by task and by tier (Refs #193).** `harness economics usage` gives tokens, cost, time and redone
+  runs, main sessions and subagents included, for Claude Code and Codex. What a tool did not report is unknown, and the
+  share of flash is given only when 90% is known. `harness retro` has it in one line and names a task whose edits all stayed
+  on the flagship. The time of `harness drive` passes now counts in its total. Nothing is routed automatically
+  (→ [token efficiency](docs/requirements/A3-token-efficiency.md)).
+
+- **The time mode sets limits, not advice (#195).** One table holds background lanes, the wait for a human and the time for
+  further checks; `[time.<mode>]` changes it for a project. A wait that runs out is told once, and `harness auth wait` returns to an
+  agent then: undoable route or blocked task, never a yes. A `[[dod.item]]` with `further = true` may be left out for time and is
+  listed as `NOT RUN`; everything else runs, even overdue. The human hears when the checks owed need more time than is left
+  (→ [the clock](docs/concepts.md#the-clock)).
+
+### Fixed
+
+- **Codex now gets the session brief.** Codex takes hook output that begins with `[` for JSON and drops it without a word,
+  and every brief and message line of harness begins with `[harness]`. It never reached the model (#196).
 
 ## [0.2.10] - 2026-12-25
 
@@ -313,7 +406,7 @@ All notable changes to this project are recorded here. The format follows
 
 ### Added
 
-- **Read-only team progress summaries across machines, without per-person rankings (Refs #237, SCN-06).** `harness summary export` previews (default, writes nothing) or exports this engineer's open items, deadlines, blockers, pending decisions and evidence ids as `harness.team.summary/v1`; `harness summary merge <files...>` writes one file ordered by overdue risk and waiting-on-decision, marks each source's `generated_at`, and marks sources older than `--stale-after` (default `24h`) not latest. No per-person counts of interceptions, corrections or messages and no message bodies; common sensitive values are redacted; files only, no service or database (→ [team progress summaries](docs/concepts.md#team-progress-summaries-across-machines)).
+- **Change freezes suspend standing grants with a reason and an end time (Refs #238).** A project declares `[[freeze]]` windows in `.harness/project.toml` (`from`, `until`, optional `timezone`, `reason`, `mode = "ask" | "deny"`, `scenarios`, `targets`). Inside a window a matching standing grant is kept but not honoured, and works again the moment the window ends without re-earning it. `ask` asks again naming the reason and end time; an emergency exception is approved with `--note "<why>"`, is single-use and never becomes standing. `deny` refuses outright. Removing or loosening an accepted window is a contract weakening and asks the human (→ [Authorization](docs/authorization.md#change-freezes), [Configuration](docs/configuration.md)).
 - **A requirement page for verifiable environments in OTA and IM (Refs #316).** H8 lists what makes those two kinds of product hard to verify (a supplier oracle, live data, an irreversible order, ten services in a lane, multi-party devices, old clients, external push, scale) and answers each with a dimension of the environment, a bridged system and a proof that the run reached its target. It proposes providers as executables speaking a versioned JSON protocol, isolation per task and optimistic validation instead of locks (developers on other machines never see a local lock), and the fingerprint sealed on the record. Only the page; nothing of the target is built (→ [H8](docs/requirements/H8-verifiable-environments.md)).
 - **Seven more replay seeds, and a holdout problem of its own (Refs #16 #21).** `rsi/` holds 11 seeds in 10 problem
   groups: ten candidate fixes from this repository's own merged history were screened and seven became seeds

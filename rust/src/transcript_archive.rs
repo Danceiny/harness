@@ -127,6 +127,14 @@ pub(crate) fn resolve_kept(kept: &mut String) {
         *kept = alt.to_string_lossy().into_owned()
     }
 }
+/// The text of a transcript: the tool's own file, or a kept copy, packed or not.
+pub(crate) fn read_kept(path: &Path) -> Result<String> {
+    let mut kept = path.to_string_lossy().into_owned();
+    resolve_kept(&mut kept);
+    let path = Path::new(&kept);
+    let data = if kept.ends_with(".gz") { read(path, true)? } else { fs::read(path)? };
+    Ok(String::from_utf8_lossy(&data).into_owned())
+}
 fn redirect(id: &str, raw: &Path, from: &Path, to: &Path) -> Result<()> {
     let root = paths::home().join("sessions");
     let dir = root.join(id);

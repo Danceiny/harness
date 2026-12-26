@@ -288,9 +288,13 @@ harness task export <id> --out payment-retry.task.json
 harness task import payment-retry.task.json            # here; --to <engineer> for another engineer on this machine
 ```
 
-The bundle carries the task record, handoff, asks and the evidence records the task references
-(each file bound by SHA-256); it does not carry leases, auth grants, the focus pointer, other
-tasks, memory, inbox, the journal, artifacts, or the engineer's identity and policy. Raw logs are
+The bundle carries the task record, handoff, asks and the evidence records the task
+references — and the ones only its handoff names, so an id the next agent reads in the prose
+is one they can open. An id named in the handoff that this engineer's store cannot produce is
+listed as not carried, with the reason, at the export and again at the import: it is never
+dropped in silence. Each file is bound by SHA-256. The bundle does not carry leases, auth grants,
+the focus pointer, other tasks, memory, inbox, the journal, artifacts, or the engineer's identity
+and policy. Raw logs are
 not carried unless `--with-logs` is given: each record still carries its command, exit code,
 commit and the log's SHA-256 and size, and an import marks a record without its log omitted, not
 verified. Before writing, the export lists the files it will carry with their sizes and refuses
@@ -462,7 +466,7 @@ harness handoff            # print it
 harness handoff --check    # is it portable?
 ```
 
-Two rules make it work across sessions, models, agent tools and machines:
+Three rules make it work across sessions, models, agent tools and machines:
 
 1. **It lives with the task record in the engineer home and travels as a bundle.** `harness task
 export` / `harness task import` move the task, its handoff and the evidence it cites to another
@@ -473,6 +477,14 @@ machine or engineer; nothing is committed to a repository (`harness sync` says s
    `/api/orders`, is not a file and passes; the roots listed for plain-text paths are `/Users`, `/home`,
    `/root`, `/private`, `/var/folders`, `/tmp`, `/opt`, `/mnt`, `/Volumes`, `/data`, `/srv`, `/etc`, `/usr`,
    `/workspace` and network shares.
+3. **It describes the code in front of the next reader.** A checkpoint records a digest of the
+   content the note was written on — the digest only, no file names. When the work is **put
+   down**, `harness done`, `harness task pause` and `harness task block` refuse while the content
+   has moved on since that note. Git names a tree by its content, so committing exactly what the
+   note described is not a change, and a note no digest was recorded for is not called stale.
+   While the agent is still working this is a remark at a stop and never a refusal, and an export
+   says it and still writes the bundle — a task is often exported because the agent that knew it is
+   gone.
 
 A session that was compacted or resumed is told to trust the handoff over what it remembers.
 
@@ -806,7 +818,8 @@ session left running, for the task in hand, and tells the agent after the comman
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
 inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. Paths, and leases with a `--cleanup`
+it; `harness lease list` says why, and it is tried again after an hour. Run `harness gc --auto` by hand
+before that and it names what it still keeps, why, and when it tries again. Paths, and leases with a `--cleanup`
 command, wait for `harness gc`. To keep something past the session, take it on yourself: `harness lease add
 process <pid> --ttl 3d`. `[resources] auto_reclaim = false` turns the giving back off.
 

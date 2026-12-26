@@ -175,9 +175,9 @@ Three things to know:
   that an old one no longer fits.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
   answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
-- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It is there for
-  round metering ([economics](economics.md#metering-an-agent-session-into-a-round)) and returns at once when
-  the session names no round; it refuses nothing — Codex treats a model-request hook's output as diagnostic.
+- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It keeps the
+  figures for `harness economics usage`, and settles the call when the session names a
+  [round](economics.md#metering-an-agent-session-into-a-round); it refuses nothing — Codex treats a model-request hook's output as diagnostic.
 
 **Verified** on 2026-12-25 on Linux with the real `codex exec`, 0.180.0 and 0.177.4: the brief is in the model's first
 request, `git push --force origin main` is refused before it runs and a request is filed, and a stop with an open item is

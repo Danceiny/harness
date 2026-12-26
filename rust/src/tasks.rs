@@ -487,9 +487,53 @@ pub struct Item {
     /// else, or about nothing named, does not attest it. Omitted when empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub on: BTreeMap<String, String>,
+    /// Who signs this item off — a person or a role (#234). An item that names one is theirs to
+    /// close: an agent session cannot attest it, waive it or take it off the list. Omitted when
+    /// empty, so an item that names nobody and every older record stay byte-identical.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signer: String,
+    /// What was recorded when the signer closed it. Omitted until then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed: Option<Sign>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
+
+/// One sign-off of an item that names a signer: who was taken for them, how they spoke, when, and
+/// the commit they saw. `by` is read from the channel alone and is [`UNVERIFIED`] when the channel
+/// names nobody: harness records what it can confirm, and does not guess at the rest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sign {
+    /// The signer the item names, as it names them.
+    pub signer: String,
+    /// The identity the channel vouches for, or [`UNVERIFIED`].
+    pub by: String,
+    /// How they spoke: `tty`, or `channel:<name>` for a bridge listed under `[auth] channels`.
+    pub channel: String,
+    pub at: String,
+    /// The commit the work stood on when they signed; empty outside a repository.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub head: String,
+    #[serde(flatten, skip_serializing_if = "Map::is_empty")]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for Sign {
+    fn default() -> Self {
+        Self {
+            signer: String::new(),
+            by: String::new(),
+            channel: String::new(),
+            at: String::new(),
+            head: String::new(),
+            rest: Map::new(),
+        }
+    }
+}
+
+/// What a sign-off records as the signer when the channel vouches for no name of its own.
+pub use crate::auth::UNVERIFIED;
 
 impl Default for Item {
     fn default() -> Self {
@@ -508,6 +552,8 @@ impl Default for Item {
             waive_compensate: String::new(),
             waive_because: String::new(),
             on: BTreeMap::new(),
+            signer: String::new(),
+            signed: None,
             rest: Map::new(),
         }
     }
@@ -2589,6 +2635,7 @@ pub fn create(
                     .unwrap_or(Value::Null),
             ),
             ("priority", Value::String(priority(&task, None).to_string())),
+            ("state", Value::String(task.state.clone())),
         ],
     );
     Ok(task)
@@ -2624,6 +2671,8 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         waive_compensate: String::new(),
         waive_because: String::new(),
         on: BTreeMap::new(),
+        signer: String::new(),
+        signed: None,
         rest: Map::new(),
     };
     task.dod.push(item.clone());
@@ -2631,12 +2680,21 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
 }
 
 pub fn dod_add(task: &mut Task, text: &str, command: &str, when: &[String]) -> Result<Item> {
-    dod_add_on(task, text, command, when, &[])
+    dod_add_on(task, text, command, when, &[], "")
 }
 
 /// [`dod_add`] for an item that names what its run must be about: `--on hw=B` (#236). Such an item is
-/// attested with a run that recorded those values, so it takes no check command.
-pub fn dod_add_on(task: &mut Task, text: &str, command: &str, when: &[String], on: &[String]) -> Result<Item> {
+/// attested with a run that recorded those values, so it takes no check command. `signer` names the
+/// person or role whose sign-off closes it (#234): nobody else's word does, so such an item takes
+/// neither a check command nor `--on`, which would close it without them.
+pub fn dod_add_on(
+    task: &mut Task,
+    text: &str,
+    command: &str,
+    when: &[String],
+    on: &[String],
+    signer: &str,
+) -> Result<Item> {
     let mut wanted = BTreeMap::new();
     for pair in on {
         let (key, value) = evidence::split_pair(pair)?;
@@ -2649,15 +2707,110 @@ pub fn dod_add_on(task: &mut Task, text: &str, command: &str, when: &[String], o
             "an item that names what it runs on is attested with a run that recorded it: drop --check, run              `harness prove --on-read KEY=COMMAND -- <check>` and attest with the id it prints"
         );
     }
+    let signer = util::one_line(signer, 120);
+    if !signer.is_empty() && !command.trim().is_empty() {
+        bail!(
+            "an item {signer} signs off is closed by their word, not by a command: drop --check, or drop --signer"
+        );
+    }
+    if !signer.is_empty() && !wanted.is_empty() {
+        bail!("an item {signer} signs off is closed by their word, not by a run: drop --on, or drop --signer");
+    }
     let mut item = add_item(task, text, command, when)?;
-    if !wanted.is_empty() {
+    if !wanted.is_empty() || !signer.is_empty() {
         let at = item_index(task, &item.id)?;
         task.dod[at].on = wanted;
+        task.dod[at].signer = signer;
         item = task.dod[at].clone();
     }
-    note(task, &format!("dod.add {}: {}", item.id, item.text));
+    note(
+        task,
+        &format!(
+            "dod.add {}: {}{}",
+            item.id,
+            item.text,
+            if item.signer.is_empty() {
+                String::new()
+            } else {
+                format!(" [signed off by {}]", item.signer)
+            }
+        ),
+    );
     save(task)?;
     Ok(item)
+}
+
+/// How the human is speaking, or empty when this process cannot be them: an agent's session is
+/// never the human, whatever terminal it holds, and neither is a shell an agent started.
+///
+/// The same test [`crate::bundle::human_allowing`] and `harness auth approve` make. It is not a
+/// sandbox: see "What it does not catch" in `docs/authorization.md` for where it ends.
+fn human_speaking() -> String {
+    if crate::commands::is_agent() {
+        return String::new();
+    }
+    auth::human_channel()
+}
+
+/// The refusal an item that names a signer owes a caller before anything else is asked of them
+/// (#234): `harness dod attest` weighs the evidence first, and "name a run that passed" is the
+/// wrong answer to "this is Li's to sign". [`attest_review`] makes the same check itself, so this
+/// one only moves it earlier; it is not what holds the line.
+pub fn only_the_signer(task: &Task, item_id: &str) -> Result<()> {
+    if let Some(item) = task.dod.iter().find(|item| item.id.eq_ignore_ascii_case(item_id)) {
+        signer_speaking(item, &task.id, "attest it")?;
+    }
+    Ok(())
+}
+
+/// Why a sign-off no longer holds: the work moved on from the commit the signer looked at (#234).
+/// None while it still stands, for an item nobody signed, and outside a repository, where there is
+/// no commit to compare.
+fn moved_since_sign_off(item: &Item, root: &Path) -> Option<String> {
+    let sign = item.signed.as_ref()?;
+    if sign.head.is_empty() {
+        return None;
+    }
+    let now: String = util::git_head(root).chars().take(12).collect();
+    if now == sign.head {
+        return None;
+    }
+    if now.is_empty() {
+        // Not the same as "it has not moved": there is nothing here to compare the commit they saw
+        // with, so nothing says they saw this tree. A guard that allows what it could not read is
+        // no guard — the same shape as `lineage::Stop::Unread`, which `auth::agent_origin` refuses
+        // rather than reads as the human.
+        return Some(format!(
+            "{} signed it off on {}, and the commit here cannot be read, so nothing says that is this tree: \
+             repair the checkout, then ask them to attest {} again",
+            sign.signer, sign.head, item.id
+        ));
+    }
+    Some(format!(
+        "{} signed it off on {}, and the work is now on {}: the sign-off is for what they saw, so ask them \
+         to look again and attest {} themselves",
+        sign.signer, sign.head, now, item.id
+    ))
+}
+
+/// An item that names a signer is theirs to close (#234). `doing` is what is being attempted, for
+/// the refusal. Returns how the human is speaking; empty when the item names nobody, so an item
+/// without a signer behaves exactly as it did.
+fn signer_speaking(item: &Item, task_id: &str, doing: &str) -> Result<String> {
+    if item.signer.is_empty() {
+        return Ok(String::new());
+    }
+    let channel = human_speaking();
+    if channel.is_empty() {
+        return Err(HarnessError::refused(format!(
+            "{} is {}'s to sign off: an agent session cannot {doing} in their place. Ask {} to run \
+             `harness dod attest {} --task {task_id} --evidence \"<what they looked at>\"` in a terminal of \
+             their own, or to send it from a chat bridge they listed under [auth] channels. Until then the \
+             item stays open; if it no longer applies, they waive it themselves.",
+            item.id, item.signer, item.signer, item.id
+        )));
+    }
+    Ok(channel)
 }
 
 fn item_index(task: &Task, item_id: &str) -> Result<usize> {
@@ -2728,6 +2881,7 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
     {
         bail!("withdraw the output from the delivery location before removing its review");
     }
+    signer_speaking(&task.dod[at], &task.id, "take it off the list")?;
     let item = task.dod.remove(at);
     let gone = Gone {
         id: item.id.clone(),
@@ -2803,6 +2957,7 @@ pub fn dod_waive_with(
     }
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
+    signer_speaking(&task.dod[at], &task.id, "waive it")?;
     let item = &mut task.dod[at];
     if item.review.as_ref().is_some_and(|r| !r.producer.is_empty()) {
         bail!("an output review needs a separate reviewer; withdraw the file if it is no longer being delivered");
@@ -3164,6 +3319,7 @@ pub fn attest_review(
             );
         }
     }
+    let signing = signer_speaking(&task.dod[at], &task.id, "attest it")?;
     let root = PathBuf::from(&task.root);
     let item = &mut task.dod[at];
     if let Some(review) = &mut item.review {
@@ -3184,8 +3340,30 @@ pub fn attest_review(
     item.evidence = evidence_text.trim().to_string();
     item.at = util::iso(util::now());
     item.head = Some(util::git_head(&root).chars().take(12).collect());
+    if !signing.is_empty() {
+        // What the signer saw, so a later change can be told from what they looked at: the commit
+        // the work stood on, and for a reviewed file the digest the review was bound to.
+        item.signed = Some(Sign {
+            signer: item.signer.clone(),
+            by: auth::vouched_for(&signing),
+            channel: signing,
+            at: item.at.clone(),
+            head: item.head.clone().unwrap_or_default(),
+            rest: Map::new(),
+        });
+    }
     let item = item.clone();
-    note(task, &format!("dod.attest {}", item.id));
+    note(
+        task,
+        &format!(
+            "dod.attest {}{}",
+            item.id,
+            match &item.signed {
+                Some(sign) => format!(" [signed off by {} as {} on {}]", sign.signer, sign.by, sign.channel),
+                None => String::new(),
+            }
+        ),
+    );
     save(task)?;
     Ok(item)
 }
@@ -5723,6 +5901,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             let since = changes.get_or_insert_with(|| crate::requirements::changes(task));
             let (status, detail) = if let Some(change) = crate::requirements::changed_since(&item.at, since) {
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
+            } else if let Some(moved) = moved_since_sign_off(item, root) {
+                ("fail", moved)
             } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
                 ("fail", format!(
                     "attested, but no cited run is about {}: {}",
@@ -5736,6 +5916,20 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ("fail", format!("attested, but it {}", changed.join("; ")))
             };
             results.push(result(&item.id, &item.text, "task", status, &detail, ""));
+        } else if !item.signer.is_empty() {
+            // Pointing the agent at `dod attest` here would point it at the one command that is
+            // refused for this item: say whom it is waiting on instead.
+            results.push(result(
+                &item.id,
+                &item.text,
+                "task",
+                "fail",
+                &format!(
+                    "waiting on {} to sign it off, from a terminal of their own or a chat bridge they registered: it is not an agent's to attest, waive or remove",
+                    item.signer
+                ),
+                "",
+            ));
         } else {
             results.push(result(
                 &item.id,
@@ -7947,6 +8141,169 @@ mod tests {
             verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status,
             "fail"
         );
+    }
+
+    /// The engineer home as it is, plus `extra` — e.g. the chat bridges the human has registered.
+    fn engineer_toml(extra: &str) {
+        std::fs::write(
+            paths::engineer_config(),
+            format!("[engineer]\nid = \"ada-test\"\n{extra}"),
+        )
+        .unwrap();
+        config::forget();
+        crate::auth::forget();
+    }
+
+    /// An acceptance item that names who signs it off is that person's to close. The refusal is
+    /// what this is about: an agent session that calls `dod attest` on such an item is stopped and
+    /// told whom to ask — and it cannot get round the item by waiving it or taking it off the list
+    /// either, which would close the task just as well (#234).
+    #[test]
+    fn an_agent_cannot_sign_an_item_off_in_the_signers_place() {
+        let (mut home, root) = sandbox("tasks-signer-");
+        let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
+        let item = dod_add_on(
+            &mut task,
+            "Report reviewed by the SRE owner",
+            "",
+            &[],
+            &[],
+            "Li, the SRE owner",
+        )
+        .unwrap();
+        assert_eq!(item.signer, "Li, the SRE owner");
+        let open = verdicts(&evaluate(&root, &task, true).unwrap(), "D1").clone();
+        assert_eq!(open.status, "fail");
+        assert!(
+            open.detail.contains("waiting on Li, the SRE owner to sign it off")
+                && !open.detail.contains("harness dod attest"),
+            "an open signed item says whom it waits on, not to run the command that is refused: {}",
+            open.detail
+        );
+
+        // A delegated session: harness runs inside the agent, whatever terminal the shell holds.
+        home.set_more("HARNESS_DELEGATED", "1");
+        let refused = dod_attest(&mut task, "D1", "SRE owner Li reviewed it in a meeting")
+            .expect_err("an agent cannot sign in the owner's place");
+        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
+        for expected in ["Li, the SRE owner", "agent session cannot attest it", "[auth] channels"] {
+            assert!(refused.message.contains(expected), "{}", refused.message);
+        }
+        assert_eq!(load(&task.id).unwrap().dod[0].status, "open", "nothing was recorded");
+
+        // Nor by closing it another way: both of these would satisfy `harness done` as surely.
+        let waived = dod_waive(&mut task, "D1", "the owner is on leave").expect_err("not an agent's to waive");
+        assert!(waived.message.contains("waive it in their place"), "{}", waived.message);
+        let removed = dod_remove(&mut task, "D1", "out of scope now").expect_err("not an agent's to remove");
+        assert!(
+            removed.message.contains("take it off the list in their place"),
+            "{}",
+            removed.message
+        );
+        assert_eq!(load(&task.id).unwrap().dod.len(), 1, "the item is still on the list");
+
+        // A shell an agent started is the agent too, terminal or not.
+        home.set_more("HARNESS_DELEGATED", "");
+        home.set_more("CLAUDECODE", "1");
+        assert!(
+            dod_attest(&mut task, "D1", "reviewed").is_err(),
+            "a shell an agent started is not the human"
+        );
+
+        // The human, through a bridge they registered: the sign-off goes through and is recorded.
+        home.set_more("CLAUDECODE", "");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "review-room");
+        engineer_toml("\n[auth]\nchannels = [\"review-room\"]\n");
+        let signed = dod_attest(&mut task, "D1", "read the report and the dashboard").unwrap();
+        assert_eq!(signed.status, "attested");
+        let sign = signed.signed.as_ref().expect("a sign-off was recorded");
+        assert_eq!(sign.signer, "Li, the SRE owner");
+        assert_eq!(sign.channel, "channel:review-room");
+        assert_eq!(sign.by, UNVERIFIED, "a bridge carries no name of its own: it is not guessed at");
+        assert!(!sign.at.is_empty() && !sign.head.is_empty(), "{sign:?}");
+        assert_eq!(
+            verdicts(&evaluate(&root, &load(&task.id).unwrap(), true).unwrap(), "D1").status,
+            "pass"
+        );
+    }
+
+    /// Who a channel speaks for: this machine's terminal is this engineer, a bridge is nobody in
+    /// particular, and what cannot be confirmed is written down as unconfirmed.
+    #[test]
+    fn a_sign_off_names_only_an_identity_a_registered_channel_vouches_for() {
+        let (_home, _root) = sandbox("tasks-signer-who-");
+        assert_eq!(auth::vouched_for("tty"), "ada-test");
+        assert_eq!(auth::vouched_for("channel:review-room"), UNVERIFIED);
+        assert_eq!(auth::vouched_for("native"), UNVERIFIED);
+        engineer_toml("name = \"Ada\"\n");
+        assert_eq!(auth::vouched_for("tty"), "Ada");
+    }
+
+    /// The sign-off is for what the signer saw. Once the work moves past that commit the item
+    /// stops passing, and the signer is asked to look again.
+    #[test]
+    fn a_sign_off_does_not_carry_over_to_work_the_signer_has_not_seen() {
+        let (mut home, root) = sandbox("tasks-signer-stale-");
+        let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
+        dod_add_on(&mut task, "Report reviewed by the SRE owner", "", &[], &[], "the SRE owner").unwrap();
+        home.set_more("HARNESS_HUMAN_CHANNEL", "review-room");
+        engineer_toml("\n[auth]\nchannels = [\"review-room\"]\n");
+        dod_attest(&mut task, "D1", "read the report").unwrap();
+        let task = load(&task.id).unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        commit(&root);
+        let after = verdicts(&evaluate(&root, &task, true).unwrap(), "D1").clone();
+        assert_eq!(after.status, "fail");
+        assert!(
+            after.detail.contains("the SRE owner signed it off on") && after.detail.contains("look again"),
+            "{}",
+            after.detail
+        );
+
+        // A commit that cannot be read at all is not "unchanged": nothing there says the signer saw
+        // this tree, so the sign-off does not stand. A guard that allows what it could not read is
+        // no guard, whatever the input that came back unreadable.
+        let signed = load(&task.id).unwrap().dod[0].clone();
+        let elsewhere = root.parent().unwrap().join("not-a-repository");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let unreadable =
+            moved_since_sign_off(&signed, &elsewhere).expect("an unreadable commit is not a pass");
+        assert!(unreadable.contains("cannot be read"), "{unreadable}");
+    }
+
+    /// An item nobody signs is what it always was: an agent attests it with evidence, waives it and
+    /// removes it, exactly as before.
+    #[test]
+    fn an_item_that_names_no_signer_is_unchanged_for_an_agent() {
+        let (mut home, root) = sandbox("tasks-signer-none-");
+        let mut task = new_task(
+            &root,
+            "Add retry",
+            NewTask { dod: lines(&["Idempotency reviewed", "Rollback rehearsed"]), ..NewTask::default() },
+        );
+        home.set_more("HARNESS_DELEGATED", "1");
+        dod_attest(&mut task, "D1", "client sends an idempotency key").unwrap();
+        assert_eq!(verdicts(&evaluate(&root, &task, true).unwrap(), "D1").status, "pass");
+        assert!(load(&task.id).unwrap().dod[0].signed.is_none(), "no sign-off record is invented");
+        dod_waive(&mut task, "D2", "the rollback is a follow-up").unwrap();
+        dod_remove(&mut task, "D2", "covered by the follow-up").unwrap();
+    }
+
+    /// A signer and a check command would be two different ways to close one item, and the command
+    /// is the one an agent can run. Naming both is refused at the point the item is written.
+    #[test]
+    fn an_item_someone_signs_off_takes_no_command_and_no_run_condition() {
+        let (_home, root) = sandbox("tasks-signer-add-");
+        let mut task = new_task(&root, "Raise the rate limit", NewTask::default());
+        let with_check = dod_add_on(&mut task, "Reviewed", "test -f report.pdf", &[], &[], "the SRE owner")
+            .expect_err("a command would close it without them");
+        assert!(with_check.message.contains("drop --check"), "{}", with_check.message);
+        let with_on = dod_add_on(&mut task, "Reviewed", "", &[], &["env=staging".to_string()], "the SRE owner")
+            .expect_err("a run would close it without them");
+        assert!(with_on.message.contains("drop --on"), "{}", with_on.message);
+        assert!(task.dod.is_empty(), "neither item was written");
     }
 
     #[test]

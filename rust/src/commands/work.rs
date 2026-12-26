@@ -1245,6 +1245,9 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
             imported.evidence_omitted.join(", ")
         ));
     }
+    for missing in &imported.evidence_not_carried {
+        say(&format!("  {}", missing.line()));
+    }
     say(&format!("  handoff: {}", imported.handoff.display()));
     if imported.task.state == "done" || imported.task.state == "cancelled" {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
@@ -1582,6 +1585,25 @@ pub fn cmd_task_detach(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// What the handoff still owes before the work is put down (A5). Printed and refused: putting a
+/// task down is the moment the next reader inherits it, and a note about earlier code is what
+/// makes a takeover start with questions.
+fn handoff_put_down_refusal(task: &Task, what: &str) -> Option<i32> {
+    let problems = handoff::put_down_problems(Path::new(&task.root), task);
+    if problems.is_empty() {
+        return None;
+    }
+    say(&format!(
+        "{} {}: the handoff does not describe the work as it stands.",
+        what,
+        task.named()
+    ));
+    for problem in &problems {
+        say(&format!("- {problem}"));
+    }
+    Some(EXIT_NOT_DONE)
+}
+
 pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = task_for(args)?;
@@ -1590,6 +1612,9 @@ pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     }
     let why = args.opt("why").to_string();
     let word = release(&project, &task, args, "Pausing a task", true)?;
+    if let Some(code) = handoff_put_down_refusal(&task, "Not paused") {
+        return Ok(code);
+    }
     tasks::set_state(
         &mut task,
         "paused",
@@ -1621,6 +1646,9 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
             "this project requires a recommendation when escalating (`[gates].require_block_recommendation`): \
              add --recommend \"<your recommended option or default>\""
         );
+    }
+    if let Some(code) = handoff_put_down_refusal(&task, "Not blocked") {
+        return Ok(code);
     }
     tasks::block_with_evidence(&mut task, &reason, &need, &recommend, &tried, &why_human)?;
     let mode = clock::status(times_of(&task), None)?.mode;
@@ -1993,7 +2021,15 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
             item.id,
             item.status,
             item.text,
-            if item.check.is_empty() {
+            if !item.signer.is_empty() {
+                match &item.signed {
+                    Some(sign) => format!(
+                        " — signed off by {} ({} on {}, at {})",
+                        sign.signer, sign.by, sign.channel, sign.at
+                    ),
+                    None => format!(" — {} signs it off", item.signer),
+                }
+            } else if item.check.is_empty() {
                 " — attested by hand".to_string()
             } else {
                 format!(" — check: `{}`", item.check)
@@ -2019,12 +2055,18 @@ pub fn cmd_dod_add(args: &Args) -> Result<i32> {
         args.opt("check"),
         &args.list("when"),
         &args.list("on"),
+        args.opt("signer"),
     )?;
     say(&format!(
         "{} {}{}",
         item.id,
         item.text,
-        if !item.on.is_empty() {
+        if !item.signer.is_empty() {
+            format!(
+                " — {} signs it off: only they can attest it, from their own terminal or a chat bridge they listed under [auth] channels",
+                item.signer
+            )
+        } else if !item.on.is_empty() {
             format!(
                 " — on {}: attest it with a passing run that recorded those values, `harness dod attest {} --evidence E-…`",
                 tasks::wanted_text(&item.on),
@@ -2218,6 +2260,9 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
         say("Recorded: what verifies this work was looked at, as it stands now.");
         return Ok(EXIT_OK);
     }
+    // An item somebody signs off is theirs, and that is the answer the caller needs: asked for
+    // evidence first, an agent is told to cite a run when what it has to do is ask a person.
+    tasks::only_the_signer(&task, &id)?;
     // The human's word is evidence. So is a file another session read under a review digest: a
     // review of one's own work is one's own word again. Anything else an agent writes has to point
     // at something that can be checked.
@@ -2420,6 +2465,10 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             open_items.len()
         ));
         return Ok(EXIT_NOT_DONE);
+    }
+    if let Some(code) = handoff_put_down_refusal(&task, "Not done") {
+        say("Nothing was closed.");
+        return Ok(code);
     }
     let notes = std::fs::read_to_string(handoff::path_for(&task)).unwrap_or_default();
     let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
@@ -3172,14 +3221,6 @@ mod tests {
             setup_engineer(home, false);
         }
         let task = new_task(root, &[("dod", word("Retries proven"))], title);
-        let (result, _cell) = run_in(root, || {
-            cmd_checkpoint(&args(
-                "checkpoint",
-                &[("message", word("three attempts with jitter"))],
-                &[],
-            ))
-        });
-        assert_ok(&result);
         let shown = proof(root);
         let (result, _cell) = run_in(root, || {
             cmd_dod_attest(&args(
@@ -3192,6 +3233,16 @@ mod tests {
         std::fs::write(root.join("retry.py"), "x = 1\n").unwrap();
         commit(root);
         push_to(root);
+        // The note comes after the last change, as it must since #267: `harness done` refuses to
+        // close a task whose handoff was last written on other content than the work stands on.
+        let (result, _cell) = run_in(root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
         task
     }
 
@@ -4672,6 +4723,69 @@ mod tests {
         assert_ok(&read());
     }
 
+    /// On the command line, an item that names a signer must say whom to ask — before it says
+    /// anything about evidence. Asked for a run first, an agent goes looking for one to cite when
+    /// what it has to do is ask a person (#234).
+    #[test]
+    fn test_an_item_with_a_signer_tells_the_agent_whom_to_ask_not_what_to_cite() {
+        let mut home = Home::new("work-dod-signer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[], "Raise the rate limit");
+        let (added, cell) = run_in(&root, || {
+            cmd_dod_add(&args(
+                "dod add",
+                &[("signer", word("Li, the SRE owner"))],
+                &["Report reviewed by the SRE owner"],
+            ))
+        });
+        assert_ok(&added);
+        assert!(out_of(&cell).contains("Li, the SRE owner signs it off"), "{}", out_of(&cell));
+
+        home.set_more("HARNESS_DELEGATED", "1");
+        let refused = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("SRE owner Li reviewed it in a meeting"))],
+                &["D1"],
+            ))
+        })
+        .0
+        .expect_err("an agent cannot sign in the owner's place");
+        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
+        assert!(
+            refused.message.contains("Li, the SRE owner") && refused.message.contains("Ask Li, the SRE owner to run"),
+            "it says whom to ask, not what to cite: {}",
+            refused.message
+        );
+        assert!(
+            !refused.message.contains("harness prove"),
+            "citing a run is not the answer here: {}",
+            refused.message
+        );
+        assert_eq!(tasks::load(&task).unwrap().dod[0].status, "open");
+
+        // The human, on the channel they registered, signs it: the item closes and says who did.
+        home.set_more("HARNESS_DELEGATED", "");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let (signed, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("read the report and the dashboard"))],
+                &["D1"],
+            ))
+        });
+        assert_ok(&signed);
+        let item = tasks::load(&task).unwrap().dod[0].clone();
+        assert_eq!(item.status, "attested");
+        let sign = item.signed.as_ref().expect("a sign-off was recorded");
+        assert_eq!((sign.signer.as_str(), sign.channel.as_str()), ("Li, the SRE owner", "channel:test"));
+        assert_eq!(sign.by, tasks::UNVERIFIED, "a bridge carries no name of its own");
+        let (_listed, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
+        assert!(out_of(&cell).contains("signed off by Li, the SRE owner"), "{}", out_of(&cell));
+    }
+
     #[test]
     fn test_an_item_without_a_command_needs_an_attestation_with_evidence() {
         let mut home = Home::new("work-dod-attest-");
@@ -5013,14 +5127,6 @@ mod tests {
             ],
             "Add retry",
         );
-        let (result, _cell) = run_in(&root, || {
-            cmd_checkpoint(&args(
-                "checkpoint",
-                &[("message", word("three attempts with jitter"))],
-                &[],
-            ))
-        });
-        assert_ok(&result);
         let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
@@ -5033,14 +5139,23 @@ mod tests {
         std::fs::write(root.join("retry.txt"), "x = 1\n").unwrap();
         commit(&root);
         push_to(&root);
+        // The note comes after the last change (#267).
         let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("three attempts with jitter"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || {
             cmd_done(&args(
                 "done",
                 &[("summary", word("Payment client retries three times"))],
                 &[],
             ))
         });
-        assert_ok(&result);
+        assert_eq!(exit_of(&result), EXIT_OK, "{}", out_of(&cell));
         let record = tasks::load(&task).unwrap();
         let head = record.result.as_ref().unwrap().head.clone();
         let closures = journal::tail(50, &["closure"], "");
@@ -6047,5 +6162,188 @@ mod tests {
             &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()}).to_string(),
         );
         assert_eq!(reattached_stop.code, 2, "{}", reattached_stop.stderr);
+    }
+
+    /// A5 (#267): putting the work down checks that the note describes the code in front of the
+    /// next reader. Before this landed, one checkpoint satisfied the handoff item for good: the
+    /// close below passed with a note written on code two commits old.
+    #[test]
+    fn test_done_is_refused_while_the_handoff_describes_earlier_code() {
+        let mut home = Home::new("work-handoff-content-done-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry with jitter added"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        // The work moves on after the note was written, and the change is committed and pushed:
+        // every other item of the Definition of Done is satisfied.
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        commit(&root);
+        push_to(&root);
+        let shown = proof(&root);
+        let (result, _cell) = run_in(&root, || {
+            cmd_dod_attest(&args("dod attest", &[("evidence", shown)], &["D1"]))
+        });
+        assert_ok(&result);
+        let close = |summary: &str| {
+            args("done", &[("summary", word(summary))], &[])
+        };
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&close("Retries survive a flaky gateway"))
+        });
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(
+            said.contains("other content than the work stands on now"),
+            "{said}"
+        );
+        assert_eq!(
+            tasks::load(&id).unwrap().state,
+            "active",
+            "nothing was closed: {said}"
+        );
+        // A note on the code as it now stands closes it.
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry helper committed and pushed"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || {
+            cmd_done(&close("Retries survive a flaky gateway"))
+        });
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_OK, "{said}");
+        assert_eq!(tasks::load(&id).unwrap().state, "done", "{said}");
+    }
+
+    /// A5 (#267): pausing a task whose note describes earlier code is refused — but the human's
+    /// word is still asked for first, so that refusal is not swallowed by this one.
+    #[test]
+    fn test_pausing_is_refused_while_the_handoff_describes_earlier_code() {
+        let mut home = Home::new("work-handoff-content-pause-");
+        scrub(&mut home);
+        setup_engineer(&mut home, true);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry with jitter added"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let pause = || {
+            args(
+                "task pause",
+                &[("why", word("waiting on the gateway owner"))],
+                &[],
+            )
+        };
+        let (result, cell) = run_in(&root, || cmd_task_pause(&pause()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(
+            said.contains("other content than the work stands on now"),
+            "{said}"
+        );
+        assert_eq!(tasks::load(&id).unwrap().state, "active", "{said}");
+        // A note on the code as it now stands lets it pause.
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("retry helper written"))], &[]))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || cmd_task_pause(&pause()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_OK, "{said}");
+        assert_eq!(tasks::load(&id).unwrap().state, "paused", "{said}");
+    }
+
+    /// A5 (#267): the handoff check never speaks over the refusal that comes first. Pausing an
+    /// active task is the human's call; an agent session is told that, with exit 1, whatever the
+    /// handoff says.
+    #[test]
+    fn test_pausing_without_the_humans_word_still_says_so_first() {
+        let mut home = Home::new("work-handoff-pause-order-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("retry added"))], &[]))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let (result, _cell) = run_in(&root, || {
+            cmd_task_pause(&args("task pause", &[("why", word("switching"))], &[]))
+        });
+        let error = result.unwrap_err();
+        assert!(
+            error.message.contains("Pausing a task is the human's call"),
+            "{}",
+            error.message
+        );
+        assert_eq!(tasks::load(&id).unwrap().state, "active");
+    }
+
+    /// A5 (#267): blocking is putting the work down too — the human who is asked for something
+    /// reads the handoff, so it must describe the code as it stands.
+    #[test]
+    fn test_blocking_is_refused_while_the_handoff_describes_earlier_code() {
+        let mut home = Home::new("work-handoff-content-block-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Add retry");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry with jitter added"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
+        let block = || {
+            args(
+                "task block",
+                &[
+                    ("reason", word("the gateway owner sets the retry budget")),
+                    ("need", word("the budget, or permission to pick one")),
+                ],
+                &[],
+            )
+        };
+        let (result, cell) = run_in(&root, || cmd_task_block(&block()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(
+            said.contains("other content than the work stands on now"),
+            "{said}"
+        );
+        assert_eq!(tasks::load(&id).unwrap().state, "active", "{said}");
+        let (result, _cell) = run_in(&root, || {
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry helper written, budget unknown"))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let (result, cell) = run_in(&root, || cmd_task_block(&block()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_OK, "{said}");
+        assert_eq!(tasks::load(&id).unwrap().state, "blocked", "{said}");
     }
 }

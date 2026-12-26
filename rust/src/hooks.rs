@@ -377,6 +377,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     // One model request that has already been made (Codex). Settling it is all this hook does: it
     // fires on every request of every turn, so it starts no other work.
     if run.event == "post-model" {
+        quiet("usage", || keep_usage(&run));
         meter(&mut run);
         return Some(finish(run));
     }
@@ -873,6 +874,15 @@ struct SessionState {
     /// When the turn under way began; empty once it was let end.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     turn: String,
+    /// The task in hand when it began.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    turn_task: String,
+    /// The delegated or driven run this session is, by the name its parent gave it ([`crate::usage`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    run: String,
+    /// The transcripts of its subagents, kept beside its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    kept_subagents: Vec<String>,
     stop: StopState,
     mode: String,
     agent: String,
@@ -1044,6 +1054,7 @@ fn session_start(run: &mut Run) -> Result<()> {
             state.model = run.text("model");
             state.source = run.text("source");
             state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+            state.run = std::env::var(crate::usage::RUN).unwrap_or_default();
             state.delegated = true;
             save_session(run, &mut state)?;
             journal::log(
@@ -1074,6 +1085,7 @@ fn session_start(run: &mut Run) -> Result<()> {
     state.model = run.text("model");
     state.source = run.text("source");
     state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
+    state.run = std::env::var(crate::usage::RUN).unwrap_or_default();
     state.delegated = false;
     save_session(run, &mut state)?;
     journal::log(
@@ -1212,7 +1224,7 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                     approve,
                     "chat",
                     answer.mode == "once",
-                    "",
+                    &answer.note,
                     answer.mode == "always",
                     &here,
                     &answer.named,
@@ -1239,6 +1251,17 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                                     " It is now a standing grant ({}): exactly this no \
                                      longer asks.",
                                     grant_id
+                                );
+                            }
+                            if let Some(emergency) = outcome
+                                .request
+                                .get("emergency")
+                                .and_then(Value::as_str)
+                            {
+                                note += &format!(
+                                    " It is an emergency exception during a change freeze, \
+                                     recorded with your reason ({}) and good for this one action only.",
+                                    emergency
                                 );
                             }
                             notes.push(note);
@@ -1342,6 +1365,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     }
     let spoke = util::iso(util::now());
     state.turn = spoke.clone();
+    state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
     state.stop = StopState {
         prompted: spoke,
         ..StopState::default()
@@ -1583,8 +1607,11 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     // One click in the tool's own prompt is too little for a red line: that is answered in words.
-    let native =
-        preview.action == auth::ASK && preview.level != auth::RED && native_prompt_ok(run);
+    // Nor is one enough during a change freeze: the exception has to say why.
+    let native = preview.action == auth::ASK
+        && preview.level != auth::RED
+        && preview.freeze.is_none()
+        && native_prompt_ok(run);
     let decision = auth::gate(
         run.project.as_ref(),
         &tool,
@@ -2280,6 +2307,12 @@ fn stop(run: &mut Run) -> Result<()> {
         let task = &task;
         // Nothing is executed at a stop; command items pass only from receipts for this tree.
         let root = PathBuf::from(&task.root);
+        // A note the work has moved past is a remark here, never a refusal: the agent is still
+        // working, and a note per edit is noise (A5). It is a refusal only where the work is put
+        // down — `harness done`, `task pause`, `task block` (#267).
+        for remark in crate::handoff::put_down_problems(&root, task) {
+            run.say(&format!("Note: {remark}"));
+        }
         let results = tasks::evaluate(&root, task, false)?;
         let open_items = tasks::gaps(&results);
         if !open_items.is_empty() {
@@ -2770,6 +2803,15 @@ fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
     )
 }
 
+/// Keep what one model request used, where the tool reports it to a hook and in no file harness reads.
+fn keep_usage(run: &Run) -> Result<()> {
+    let project = project_at(&run.cwd);
+    match crate::economics::meter::read_codex_post_model(&run.payload) {
+        Some(call) if project.initialized() && !run.session.is_empty() => crate::usage::keep_call(&project, &run.session, &call),
+        _ => Ok(()),
+    }
+}
+
 /// Put on record how long a turn took, once it is over: what [`crate::retro`] measures the time
 /// spent on verification against.
 fn turn_over(run: &Run) -> Result<()> {
@@ -2778,12 +2820,17 @@ fn turn_over(run: &Run) -> Result<()> {
     }
     let mut state = load_session(run);
     let prompted = std::mem::take(&mut state.turn);
+    let task = std::mem::take(&mut state.turn_task);
     if prompted.is_empty() {
         return Ok(());
     }
     save_session(run, &mut state)?;
     let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
-    journal::log("turn", run.project.as_ref(), vec![("duration_s", Value::from(took))]);
+    journal::log("turn", run.project.as_ref(), vec![
+        ("duration_s", Value::from(took)),
+        ("session", Value::from(session_name(&run.session))),
+        ("task", Value::from(task)),
+    ]);
     Ok(())
 }
 
@@ -2987,6 +3034,14 @@ fn session_end(run: &mut Run) -> Result<()> {
         )? {
             Ok(path) => kept = path,
             Err(why) => not_kept = why,
+        }
+        state.kept_subagents.clear();
+        for file in crate::usage::subagent_files(Path::new(&transcript)) {
+            let agent = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = format!("{}-{agent}", session_name(if run.session.is_empty() { "session" } else { &run.session }));
+            if let Ok(path) = evidence::keep_file(run.project.as_ref().expect("the project is found"), &file, &name)? {
+                state.kept_subagents.push(path);
+            }
         }
     }
     state.ended = util::iso(util::now());

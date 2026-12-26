@@ -118,6 +118,10 @@ pub struct Observed {
     pub usage: Option<Usage>,
     /// Why the usage is unknown, or anything else worth keeping with the call, in the tool's words.
     pub note: String,
+    /// When the call was made, as the record stamps it; empty when it does not.
+    pub at: String,
+    /// The tools the answer called, by name.
+    pub tools: Vec<String>,
 }
 
 impl Observed {
@@ -208,8 +212,11 @@ pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
                 cache_write: u.get("cache_creation_input_tokens").and_then(number).unwrap_or(0),
             })
         });
+        let tools = message["content"].as_array().into_iter().flatten().filter(|block| block["type"] == "tool_use");
+        let tools: Vec<String> = tools.filter_map(|block| block["name"].as_str()).map(str::to_string).collect();
         match calls.get_mut(&id) {
             Some(call) => {
+                call.tools.extend(tools);
                 if call.model.is_empty() {
                     call.model = model;
                 }
@@ -239,6 +246,8 @@ pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
                         subagent,
                         usage,
                         note,
+                        at: value["timestamp"].as_str().unwrap_or_default().to_string(),
+                        tools,
                     },
                 );
             }
@@ -311,6 +320,7 @@ pub fn read_codex_post_model(payload: &Value) -> Option<Observed> {
         },
         usage,
         note: notes.join("; "),
+        ..Observed::default()
     })
 }
 

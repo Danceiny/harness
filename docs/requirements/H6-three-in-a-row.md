@@ -78,13 +78,16 @@ What must stay true:
 | Listing and ending | [auth.rs](../../rust/src/auth.rs) | `grants`, `revoke`, `add_grant` |
 | Width per rule, threshold | [policy.default.toml](../../rust/data/policy.default.toml) | `standing = "target"`, `auto_after = 3` |
 | The confirmation in the chat | [hooks.rs](../../rust/src/hooks.rs) | `It is now a standing grant` |
+| Suspending grants during a freeze | [freeze.rs](../../rust/src/freeze.rs) | `Window`, `active` |
 
 ### What is left
 
 1. The confirmation, the prompt and `harness auth grants` name the target covered instead of "exactly this"
    ([#266](https://github.com/Danceiny/harness/issues/266), with the core-path grant). Done when the text for a merge says "every merge into this repository".
-2. Suspending grants during a freeze (#238). Done when a grant is ignored inside the window and works again after it,
-   without counting anew.
+
+Suspending grants during a freeze (#238) is done: inside a `[[freeze]]` window a matching standing grant is kept and
+not honoured, and works again when the window ends without counting anew. An emergency approval during a freeze
+needs a reason and is single-use; it never becomes a standing grant.
 
 ## Evaluation
 
@@ -107,6 +110,7 @@ What must stay true:
 | `npm publish` approved three times | The fourth asks. Holds today |
 | `always` on a red line | Refused, the question stays open. Holds today |
 | Three yeses to merges | The confirmation names the repository. It says "exactly this" today |
+| A standing grant during a `[[freeze]]` window | Asks again with the reason and end time; works again at `until` with no new approvals. Holds today |
 
 ### What was run
 
@@ -116,6 +120,11 @@ On 2026-12-24, at `0491cb0` on Linux: `auth::tests` (107) passed, among them
 `no_standing_grant_can_be_written_for_a_red_line`. With the built binary, `gh pr merge` 1, 2 and 3 were each refused,
 approved in the chat hook and run. Number 4 ran without a question. The confirmation read "exactly this no longer asks",
 and `harness auth grants` listed the scope `pull-request-merge:this-repository`.
+
+On 2026-12-26 on macOS: `a_change_freeze_suspends_a_standing_grant_until_its_end`,
+`during_a_freeze_an_emergency_approval_needs_a_reason_and_is_single_use`, `a_deny_freeze_refuses_with_reason_and_end_time_until_it_ends`,
+`a_freeze_only_holds_for_the_scenarios_and_targets_it_names` and `a_freeze_window_is_read_from_a_cross_timezone_clock`
+passed, with `tests/freeze.rs` (3) through the real binary.
 
 ### What this cannot show
 

@@ -1034,6 +1034,15 @@ def _pilot_may_reserve(ctx, step, requested_tokens, call_id):
     """A pilot reserves only inside its remaining absolute caps; returns the cost cap or None.
 
     A reserve that would exceed a cap is never made: the scheduling ends as `pilot_cap`.
+
+    A pilot whose two caps are both zero is a registered check that spends nothing (issue #365,
+    `experiments/rsi-015/policy.py`): no step of the plan runs under it, so the first step it
+    reaches stops as `zero_spend_pilot` with nothing reserved and its registered question is
+    answered offline. The arithmetic below already refused such a pilot -- no reserve fits inside a
+    cap of 0 -- but it filed the refusal as `cap_would_be_exceeded`, which reads as a pilot that
+    ran out of room rather than one that never asked for any. Only the name is new here; the
+    branch was also unreachable for a zero-cap pilot until #365, because the policy refused to
+    select one at all.
     """
     if not (ctx.policy_on and ctx.pilot):
         return None
@@ -1045,13 +1054,23 @@ def _pilot_may_reserve(ctx, step, requested_tokens, call_id):
     max_cost = int(ctx.pilot.get("max_cost_micro") or 0)
     remaining_tokens = max_tokens - int(spent.get("tokens") or 0)
     remaining_cost = max_cost - int(spent.get("cost_micro") or 0)
-    if int(requested_tokens) > remaining_tokens or remaining_cost <= 0:
+    stop_reason, reason, detail = "", "", ""
+    if max_tokens == 0 and max_cost == 0:
+        stop_reason = "zero_spend_pilot"
+        reason = "zero-spend pilot reserves nothing"
+        detail = ("zero-spend pilot: both caps are 0, so %s reserves nothing and no step of the "
+                  "plan runs; answer the registered question offline, and the round starts only "
+                  "once that answer and the owner's authorization allow it" % step)
+    elif int(requested_tokens) > remaining_tokens or remaining_cost <= 0:
+        stop_reason = "cap_would_be_exceeded"
+        reason = "pilot cap would be exceeded"
         detail = "%s reserve of %s tokens exceeds the remaining pilot cap %s tokens / %s micro-USD" % (
             step, requested_tokens, remaining_tokens, remaining_cost)
+    if stop_reason:
         ctx.state["pilot_stop"] = {
             "candidate_id": ctx.round_def["candidate"]["id"],
             "stopped": True,
-            "stop_reason": "cap_would_be_exceeded",
+            "stop_reason": stop_reason,
             "cap": {"max_tokens": max_tokens, "max_cost_micro": max_cost},
             "spent": spent,
             "step": step,
@@ -1060,8 +1079,8 @@ def _pilot_may_reserve(ctx, step, requested_tokens, call_id):
         }
         ctx.save()
         ctx.trigger("pilot_stopped", candidate_id=ctx.state["pilot_stop"]["candidate_id"],
-                    stop_reason="cap_would_be_exceeded", spent=spent, cap=ctx.state["pilot_stop"]["cap"])
-        raise ScheduleEnd("pilot_cap", "pilot cap would be exceeded", detail=detail,
+                    stop_reason=stop_reason, spent=spent, cap=ctx.state["pilot_stop"]["cap"])
+        raise ScheduleEnd("pilot_cap", reason, detail=detail,
                           extra={"pilot_stop": ctx.state["pilot_stop"]})
     return remaining_cost
 
@@ -2274,12 +2293,16 @@ def drive(ctx):
         except ScheduleEnd as end:
             if end.outcome == "pilot_cap":
                 # A pilot that cannot reserve another step inside its absolute caps has stopped:
-                # it is a terminal pilot outcome, not a retryable pause.
+                # it is a terminal pilot outcome, not a retryable pause. A zero-spend pilot stops
+                # the same way and reserves the same nothing, under its own name
+                # (`zero_spend_pilot`, issue #365), so the reason is read back from the record
+                # rather than restated here.
                 stop_record = ctx.state.get("pilot_stop") or {}
                 progress = ctx.state.get("pilot_progress") or {}
+                stopped_because = stop_record.get("stop_reason") or "cap_would_be_exceeded"
                 state["result"] = {
                     "outcome": "pilot",
-                    "decision": "cap_would_be_exceeded",
+                    "decision": stopped_because,
                     "candidate_id": ctx.round_def["candidate"]["id"],
                     "pilot": ctx.pilot,
                     "pilot_stop": stop_record,
@@ -2295,7 +2318,7 @@ def drive(ctx):
                     "at": now_iso(),
                     "status": "pilot_stopped",
                     "outcome": "pilot_cap",
-                    "stop_reason": "cap_would_be_exceeded",
+                    "stop_reason": stopped_because,
                     "detail": end.detail,
                     "spent": stop_record.get("spent"),
                     "cap": stop_record.get("cap"),
@@ -2312,7 +2335,7 @@ def drive(ctx):
                 state["updated_at"] = now_iso()
                 state["result"]["task_close"] = close_pilot_task(ctx, stop_record)
                 ctx.save()
-                print(f"pilot stopped: cap_would_be_exceeded at step {step}: {end.detail}")
+                print(f"pilot stopped: {stopped_because} at step {step}: {end.detail}")
                 return 0
             finalize_schedule_end(ctx, end, step)
             print(f"{SCHEDULE_END_TEXT.get(end.outcome, 'scheduling ended')}: {end.outcome}")

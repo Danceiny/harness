@@ -1235,6 +1235,63 @@ class LoopPolicyTest(unittest.TestCase):
         self.assertNotIn("compare", self.store()["calls"]["econ-r1"])
         self.assertEqual(state["cost"]["tokens"], 14000)
 
+    def test_a_zero_spend_pilot_runs_no_step_of_the_plan_and_reserves_nothing(self):
+        """Issue #365 end to end: the policy admits a free pilot and the loop runs no paid step.
+
+        The policy returning `zero_spend_pilot` only makes the shape legal to *declare*. This is
+        the shape being satisfied: the real loop selects the candidate, reaches the first step, and
+        stops without reserving. Before #365 this round never got that far -- the policy refused
+        the pilot, so the whole scheduling ended as `scheduled_missing_evidence`, a free check
+        filed as missing evidence. `_pilot_may_reserve`'s arithmetic would have refused it too (no
+        reserve fits inside a cap of 0), but under the cap's name rather than its own.
+
+        Each assertion, and what would make it fail:
+
+        * the loop exits 0 and the round is `pilot_stopped` -- fails if a free pilot errors or
+          leaves the round resumable, i.e. if the shape is declarable but not runnable;
+        * `econ-r1` holds no call at all -- fails if any reserve or dispatch was made. This is the
+          assertion the issue's accounting argument rests on, and its subject is the ledger the
+          stub keeps, not the loop's own summary of itself;
+        * the recorded cost is 0 tokens and 0 micro-USD -- fails if the round reports a spend;
+        * the stop reason is `zero_spend_pilot` -- fails if the stop is still filed under the cap
+          name, which is the one thing here that is new rather than renamed.
+        """
+        pilot = {"question": "Does recomputing the frozen report answer it?",
+                 "max_tokens": 0, "max_cost_micro": 0,
+                 "stop_if": "the recomputation shows the parameters cannot produce the outcome"}
+        q, m = self.make_candidate_queue(
+            {"candidate_id": "cand_pilot", "queue_id": "Q-1", "decision": "pilot", "pilot": pilot})
+        self.configure_stub(queue_timing=q)
+        timing = self.write_timing(q)
+        mp = self.write_json("map.json", m)
+        config = self.write_rounds([self.round_entry("r1", hypothesis="h1")])
+        code, out, err = self.run_loop(config, "r1", "--timing-policy", "on", "--timing", str(timing),
+                                       "--timing-map", str(mp), "--now", NOW)
+        self.assertEqual(code, 0, out + err)
+        state = self.state("r1")
+        self.assertEqual(state["status"], "pilot_stopped")
+        self.assertIsNone(state["resume_from"])
+        # The policy did select it: the stop is the pilot's own, not a refusal to schedule.
+        self.assertEqual(state["selected_candidate"]["via"], "pilot")
+        self.assertEqual(state["selected_candidate"]["pilot"]["max_tokens"], 0)
+        # Nothing was reserved or dispatched: the ledger the stub keeps holds no call for a round
+        # that a paid pilot would have charged twice (`r1:candidate`, `r1:compare`).
+        self.assertEqual(self.store()["calls"].get("econ-r1", {}), {})
+        self.assertEqual(self.reserves("r1"), [])
+        self.assertEqual((state["cost"]["tokens"], state["cost"]["cost_micro"]), (0, 0))
+        # And it is filed under its own name, with the plan step it stopped before.
+        stop = state["result"]["pilot_stop"]
+        self.assertEqual(stop["stop_reason"], "zero_spend_pilot")
+        self.assertEqual(state["result"]["decision"], "zero_spend_pilot")
+        self.assertEqual(state["scheduling"]["stop_reason"], "zero_spend_pilot")
+        self.assertEqual(stop["step"], "candidate")
+        self.assertEqual(stop["reservation"]["status"], "not_reserved")
+        self.assertIn("answer the registered question offline", stop["reservation"]["detail"])
+        self.assertIn("zero_spend_pilot", out)
+        # The question and stop condition it registered are still the pilot's, and its task closed.
+        self.assertEqual(state["result"]["pilot"]["question"], pilot["question"])
+        self.assertEqual(state["result"]["task_close"]["done_exit"], 0)
+
     # --- three-scheduling demo on isolated data ---------------------------------------------------
 
     def test_three_scheduling_demo_a_deferred_b_starts_then_no_redo_then_a_once(self):
@@ -1546,11 +1603,17 @@ class RealCaseTest(unittest.TestCase):
                 # A delivery date alone does not reach 等, even in the shape most favourable to it.
                 self.assertEqual(result["wait_probe"]["decision"], "owner_review", name)
                 self.assertEqual(result["wait_probe"]["reason"], "unknown costs or conflicting units", name)
-                # The same gap in both: the deciding check costs nothing and cannot be expressed.
+                # The deciding check still costs nothing, and the policy now has a shape for it
+                # (issue #365): measured against the real ledger, not asserted. The owner's
+                # authorization is what is still missing, and that is evidence, not a policy gap.
                 limits = result["policy_limits"]
                 self.assertEqual(limits["pilot_as_the_binary_reports_it"]["max_tokens"], 0, name)
-                self.assertEqual(limits["against_a_capped_round_of_the_same_shape"]["reason"],
-                                 "pilot_invalid", name)
+                self.assertEqual(limits["pilot_as_the_binary_reports_it"]["max_cost_micro"], 0, name)
+                for against in ("against_a_capped_round_of_the_same_shape",
+                                "against_the_real_uncapped_round"):
+                    self.assertTrue(limits[against]["ok"], name + ": " + against)
+                    self.assertEqual(limits[against]["reason"], "zero_spend_pilot", name)
+                self.assertIn("issue #365", limits["finding"], name)
                 # The shipped decision is the one a fresh run produces.
                 shipped = ROOT / "results" / "cases" / name / "decision.json"
                 if shipped.is_file():
@@ -1666,30 +1729,142 @@ class RealCaseTest(unittest.TestCase):
             set(load(self.LOOP_CASE / "protocol.json")["commitment"]) - {
                 "delivery_at", "delivery_stated_as", "delivery_provenance"})
 
-    def test_a_pilot_that_spends_nothing_cannot_be_expressed_in_the_policy(self):
-        """The gap the real case found: the deciding check costs 0 and the policy cannot run it.
+    def test_a_pilot_that_spends_nothing_is_a_legal_shape_and_reserves_nothing(self):
+        """Issue #365, the gap both real cases found: the deciding check costs 0.
 
-        `pilot` is the table's "先试", and here the check that settles the case is an offline
-        recomputation: 0 tokens, 0 micro-USD. The mapping schema wants `plan.reserve_tokens >= 1`
-        and `budget_check` wants `pilot.max_tokens >= 1`, so the cheapest decision-changing action
-        in the table is refused rather than taken. Reported, not worked around.
+        `pilot` is the table's "先试", and in both cases the check that would settle it is an
+        offline recomputation: 0 tokens, 0 micro-USD. `budget_check` used to require a positive
+        `pilot.max_tokens`, so the cheapest decision-changing action in the table was refused as
+        `pilot_invalid`. It is now a registered shape: both caps at 0 means the check spends
+        nothing, and `budget_check` says so instead of refusing.
+
+        Each assertion below, and what would make it fail:
+
+        * the free pilot is allowed -- fails if `budget_check` refuses a pilot whose two caps are
+          both 0, which is the refusal this issue is about;
+        * it is allowed with the plan's real reserve unchanged -- fails if a free pilot forces the
+          plan to claim the round costs nothing, which would be the second dishonest accounting
+          the issue names (reserving against work that will not spend, or under-declaring it);
+        * nothing is reserved -- fails if the detail stops saying so, which is the promise that
+          makes a zero cap enforceable rather than implicit;
+        * a half-zero cap is refused -- fails if `0 tokens / 500 micro-USD` is accepted, which
+          would let a caller read a spending allowance out of a free check;
+        * `plan.reserve_tokens: 0` is still an incomplete mapping -- fails if the plan gate was
+          loosened along with the pilot gate. It was not, and it never blocked these cases: both
+          declare a real reserve for the round the free check precedes (13,000,000 and 14,000,000
+          tokens), so `pilot.max_tokens >= 1` was the only gate that fired. The issue names both.
         """
         free = {"question": "recompute the frozen report", "max_tokens": 0, "max_cost_micro": 0,
                 "stop_if": "the parameters cannot produce the outcome"}
-        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=free)
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 13_000_000, pilot=free)
+        self.assertTrue(ok, detail)
+        self.assertEqual(why, "zero_spend_pilot")
+        self.assertIn("nothing is reserved or dispatched", detail)
+        # The plan's own reserve is reported, not demanded to be zero and not committed.
+        self.assertIn("13000000 tokens stays uncommitted", detail)
+        # It is allowed on the real uncapped round too: every gate below the pilot check is a gate
+        # on spending, and a free check spends nothing. That is the shape both cases actually have.
+        ok_uncapped, why_uncapped, _ = policy.budget_check(
+            reconcile_doc(capped=False), "sonnet", 13_000_000, pilot=free)
+        self.assertTrue(ok_uncapped)
+        self.assertEqual(why_uncapped, "zero_spend_pilot")
+        # Zero means the same on both axes: neither half-zero shape is a pilot.
+        for half in (dict(free, max_cost_micro=500), dict(free, max_tokens=40000)):
+            ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=half)
+            self.assertFalse(ok, half)
+            self.assertEqual(why, "pilot_invalid", half)
+            self.assertIn("caps both axes at zero", detail)
+        # `max_tokens: false` is a malformed cap, not a free check: `False == 0` in Python.
+        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1,
+                                              pilot=dict(free, max_tokens=False))
         self.assertFalse(ok)
         self.assertEqual(why, "pilot_invalid")
-        self.assertIn("positive integer max_tokens", detail)
-        # Even one token is not free: the built-in table prices it above a zero cost ceiling.
-        priced = dict(free, max_tokens=1)
-        ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", 1, pilot=priced)
-        self.assertFalse(ok)
-        self.assertEqual(why, "budget_insufficient")
-        self.assertIn("exceeds the pilot cap 0 micro-USD", detail)
-        # A mapping cannot declare the free pilot either: the schema requires a positive cap.
+        self.assertIn("non-negative integer max_tokens", detail)
+        # The plan gate is untouched: a plan that reserves nothing is still an incomplete mapping.
         mapping = load(self.CASE / "mapping.json")
+        self.assertGreaterEqual(mapping["candidates"][0]["plan"]["reserve_tokens"], 1)
         mapping["candidates"][0]["plan"]["reserve_tokens"] = 0
         self.assertTrue(any("reserve_tokens" in gap for gap in policy.validate_mapping(mapping)))
+
+    def test_the_records_that_called_this_a_policy_gap_say_it_was_closed(self):
+        """Three records assert a gap that no longer exists; each must carry a dated amendment.
+
+        `rust/tests/docs.rs` resolves links and heading anchors between the repository's own
+        documents, but it cannot see an issue, and it skips any `https://` target -- so a pointer
+        to issue #365 placed in a record is checked by nothing. What makes a forward pointer
+        checked is a test asserting the pointer is there, not the pointer. This is that test.
+
+        It fails if any of the three records drops its dated amendment, its pointer from the frozen
+        passage to that amendment, or the correction that `plan.reserve_tokens >= 1` was never the
+        gate here. Its subject is the shipped prose of these three files, read from disk; it says
+        nothing about whether the prose is true, which is what the tests above are for.
+        """
+        records = {
+            self.CASE / "README.md":
+                "## 2026-12-25 补记 · 策略缺口已补：0 成本检查现在有合法形状（issue #365）",
+            self.LOOP_CASE / "README.md":
+                "## 2026-12-25 补记（六）· 策略缺口已补：0 成本检查现在有合法形状（issue #365）",
+            ROOT / "README.md":
+                "## 2026-12-25 补记 · 0 成本检查现在有合法形状（issue #365）",
+        }
+        for path, heading in records.items():
+            text = path.read_text(encoding="utf-8")
+            where = str(path.relative_to(REPO))
+
+            def present(needle, why):
+                # assertIn would print the whole README on failure; the path and the needle say it.
+                self.assertTrue(needle in text, "%s: %s -- %r is missing" % (where, why, needle))
+
+            # The amendment itself: dated, headed, and naming the issue that settled it.
+            present(heading, "the dated amendment heading")
+            present("https://github.com/Danceiny/harness/issues/365", "a link to the issue")
+            # The new reason the policy returns, so the record names what replaced the refusal.
+            present("zero_spend_pilot", "the reason that replaced pilot_invalid")
+            # The frozen passage still says 策略缺口 and now points at the amendment from there:
+            # the claim is dated, not edited away.
+            gap_at = text.index("策略缺口")
+            self.assertIn("已补", text[gap_at:gap_at + 400],
+                          "%s: the frozen 策略缺口 passage does not point at the amendment" % where)
+            # And the correction: only one of the two requirements the records named ever fired.
+            present("plan.reserve_tokens >= 1", "the correction about which gate actually fired")
+
+    def test_the_shipped_schema_declares_the_same_zero_cost_pilot_the_code_accepts(self):
+        """`schema.json` is documentation of the rule `policy.py` enforces; they must agree.
+
+        Nothing validates a mapping against the file (the repository keeps to the standard library
+        and `validate_mapping` is hand-written), so the two can drift silently. This reads the
+        shipped schema and fails if it still says a pilot cap must be positive while the code
+        accepts 0, or if it stops requiring both caps to be zero together.
+        """
+        pilot = load(ROOT / "schema.json")["properties"]["candidates"]["items"]["properties"]["pilot"]
+        self.assertEqual(pilot["properties"]["max_tokens"]["minimum"], 0)
+        self.assertEqual(pilot["properties"]["max_cost_micro"]["minimum"], 0)
+        shapes = {json.dumps(branch["properties"], sort_keys=True) for branch in pilot["oneOf"]}
+        self.assertEqual(shapes, {
+            json.dumps({"max_cost_micro": {"const": 0}, "max_tokens": {"const": 0}}, sort_keys=True),
+            json.dumps({"max_cost_micro": {"minimum": 1}, "max_tokens": {"minimum": 1}}, sort_keys=True),
+        })
+        # The plan's reserve stays positive, and the schema says why.
+        plan = load(ROOT / "schema.json")["properties"]["candidates"]["items"]["properties"]["plan"]
+        self.assertEqual(plan["properties"]["reserve_tokens"]["minimum"], 1)
+
+    def test_the_real_cases_own_zero_cost_pilot_is_now_accepted_on_a_capped_round(self):
+        """The shape the real binary already emits, read from the cases, not planted here.
+
+        `evolve queue --timing` accepts `max_tokens: 0` and reports the case as `pilot`
+        (`rust/src/evolve/timing.rs` validates only the question and the stop condition), so the
+        binary and the policy disagreed about the same object. This takes each case's pilot out of
+        its own `timing.json` and checks the policy now agrees. It fails if a case stops declaring
+        a free pilot, or if the policy refuses the one the product hands it.
+        """
+        for directory in self.cases():
+            case = load(directory / "timing.json")["cases"][0]
+            pilot = case["pilot"]
+            self.assertEqual((pilot["max_tokens"], pilot["max_cost_micro"]), (0, 0), directory.name)
+            reserve = load(directory / "mapping.json")["candidates"][0]["plan"]["reserve_tokens"]
+            ok, why, detail = policy.budget_check(reconcile_doc(), "sonnet", reserve, pilot=pilot)
+            self.assertTrue(ok, directory.name + ": " + detail)
+            self.assertEqual(why, "zero_spend_pilot", directory.name)
 
 
 def main():

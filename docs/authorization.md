@@ -276,6 +276,28 @@ A standing grant from an earlier version that covers a red line is kept and no l
 doctor` names it with the command that removes it. Your own scenarios and rules, and a repository's rules, can
 be red too: `level = "red"`. A repository can raise a question to a red line, never lower one.
 
+### Change freezes
+
+A release, a big sale or a customer outage is a bad time for an automatic yes. A project declares a **freeze window** in `.harness/project.toml`:
+
+```toml
+[[freeze]]
+from = "2026-12-24T00:00:00+08:00"     # ISO 8601 with an offset or Z, or a wall clock read in `timezone`
+until = "2026-12-26T00:00:00+08:00"    # the end is exclusive: the second it passes, grants work again
+reason = "Year-end release freeze"
+mode = "ask"                            # "ask" (default) asks again; "deny" refuses outright
+scenarios = ["shared-change"]           # optional: absent covers every scenario
+targets = ["pull-request-merge:*"]      # optional: globs over the scope; absent covers every target
+```
+
+- **From `from` (inclusive) until `until` (exclusive)** a matching question ignores its standing grant. The grant is kept, not erased: when the window ends it works again, with no new approvals to accumulate. `harness auth grants` marks a suspended grant `suspended by ...`.
+- **`mode = "ask"`** asks again, and the question names the reason and the end time: `Change freeze until 2026-12-25T16:00:00Z (2026-12-25 20:00 +04) — Year-end release freeze`. A one-click prompt is not enough; the human answers in words.
+- **An emergency exception** is a single yes given during the freeze: `harness auth approve R-… --note "hotfix for checkout"` (or `approve R-… --note "..."` in the chat). The reason is required, is recorded on the request and in the journal (`auth.approve` with `emergency: true`), and the yes is single-use: it never counts towards a standing grant, and `--always` is refused.
+- **`mode = "deny"`** refuses the action until the window ends, whatever the grant and whoever approves.
+- A window can only tighten. Removing, shortening or loosening one is a weakening of the [project contract](#the-project-contract): until you approve the change, the accepted windows stay in force.
+
+`harness auth policy` lists each window with whether it is scheduled, in force or over.
+
 ### Grants you write yourself
 
 When you already know what you will approve, say it once, as widely as you mean it:
@@ -557,6 +579,14 @@ The authority is the human's, and the agent's session cannot reach it:
 - A task leaves the agent's hands only on your word: pausing or cancelling it, or putting it down for
   another, needs you at a terminal or the message in which you said so (`--from <message id>`). You are told
   what was read as your word.
+- An acceptance item that names who signs it off (`harness dod add "<item>" --signer "<who>"`) is theirs:
+  `harness dod attest`, `harness dod waive` and `harness dod rm` on it all refuse in an agent session, and
+  the refusal names whom to ask. The item stays open, so `harness done` does not close the task without
+  them. They sign it in their own terminal or from a chat bridge they registered, and the record keeps who
+  was taken for them, through what channel, when, and the commit they saw — read from the channel alone, and
+  written as `unverified` where the channel carries no name. A commit after the sign-off ends it: the item
+  fails again, naming the commit they saw and the one the work is now on. An answered authorization request
+  records the approver the same way, beside the channel it came through (`by` next to `via`).
 
 ## When harness itself is broken
 
@@ -589,6 +619,15 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Files only the agent's honesty protects.** Task records in the engineer home can be edited by hand; a
   settings file can be changed by a shell command the gate does not recognise as one. The journal and the
   evidence store show it afterwards.
+- **Who a sign-off is really from.** Under one system user on this machine, a named signer buys you one
+  thing: nothing closes that item through harness's own commands from an agent session, so an agent that
+  wants it closed has to say so instead of doing it quietly. It does not buy you proof that the person
+  signed. A process running as you can write the task record, add its own name to `[auth] channels` in
+  `engineer.toml`, or set `HARNESS_HUMAN_CHANNEL` to one already listed, and nothing in harness can tell
+  that apart from you. Even a sign-off harness accepts names a channel, not a person: `tty` speaks for the
+  engineer this home belongs to, and a chat bridge for nobody in particular, which is why such a record says
+  `unverified` instead of the signer's name. For a sign-off that holds against the machine's own user,
+  separate the accounts, or keep the evidence somewhere harness does not write.
 - **Recognising an agent's shell is best effort.** It rests on environment markers and process ancestry. An
   IDE whose integrated terminal is a child of the process that runs the hooks is treated as the agent: use
   another terminal, or approve in the chat.

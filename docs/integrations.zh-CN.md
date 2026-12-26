@@ -98,7 +98,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 - **信任 hooks 之前，什么都拦不住。** Codex 运行 hook 前要先由你审查，没有信任的一个都不运行，也不提示。打开 Codex，运行 `/hooks`，信任 harness 条目；`harness integrate codex` 改动过它们之后要重做。没有信任记录时 `harness doctor` 会提醒，但它看不出旧的信任已经失效。
 - Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复，红线还要写上目标名。
-- 第七个 hook 是 `PostModelRequest`，Codex 在那里上报一次模型请求花了多少。它是为轮次计量准备的（[economics](economics.zh-CN.md#把-agent-会话计入轮次)），会话没有指明轮次时立刻返回；它不拒绝任何事情——Codex 把模型请求 hook 的输出当作诊断信息。
+- 第七个 hook 是 `PostModelRequest`，Codex 在那里上报一次模型请求花了多少。它把数字留给 `harness economics usage`；会话指明了[轮次](economics.zh-CN.md#把-agent-会话计入轮次)时再结算这次调用；它不拒绝任何事情——Codex 把模型请求 hook 的输出当作诊断信息。
 
 **已验证：** 2026-12-25 在 Linux 上，用真实的 `codex exec` 0.180.0 和 0.177.4：会话简报出现在模型收到的第一个请求里；`git push --force origin main` 在执行前被拒绝，并提交了申请；有未完成项时停止被拒绝，会话继续。模型由脚本扮演，所以没有考察真实模型被拒绝后会怎么做。Codex 更新后可以重跑，不需要账号，也不碰你的 `~/.codex`：
 

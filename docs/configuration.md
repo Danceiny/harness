@@ -267,6 +267,16 @@ on = true
 days = 30
 megabytes = 5
 
+# Change freeze windows: during them standing grants do not count and a matching action asks again
+# or is refused, with the reason and the end time. Removing or loosening an accepted window asks.
+[[freeze]]
+from = "2026-12-24T00:00:00+08:00"    # ISO 8601 with an offset or Z; or a wall clock with `timezone = "+08:00"`
+until = "2026-12-26T00:00:00+08:00"   # exclusive
+reason = "Year-end release freeze"
+mode = "ask"                           # ask (default) or deny
+scenarios = ["shared-change"]          # optional; absent = every scenario
+targets = ["pull-request-merge:*"]     # optional globs over the scope; absent = every target
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -568,9 +578,9 @@ this machine. `--docker` names the program, and `--snapshot <file>` reads and wr
 ### The contract is accepted, not just read
 
 This file says what "done" means here, and an agent can edit it. So each engineer remembers the terms it
-accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, every `[[upkeep]]`, and
+accepted for a checkout — `[gates] verify`, `[dod] disable`, every `[[dod.item]]` (its samples too) and `[[auth.rule]]`, every `[[owners.area]]`, every `[[upkeep]]`, every `[[freeze]]`, and
 the `scenario` of every `[tools.<name>]` — and treats a change that **loosens** them (another `verify` command, a
-check, tripwire, owner area or `[[upkeep]]` item removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
+check, tripwire, owner area, `[[upkeep]]` item or freeze window removed or changed, an operation's approval dropped, a generic item switched off) as a question for the human. Until it is approved the accepted terms stay in force
 and the task cannot close; a change that only tightens applies at once. You accept a file as it stands with
 `harness init --accept`. → [Authorization](authorization.md#the-project-contract)
 

@@ -706,6 +706,18 @@ pub fn cmd_auth_wait(args: &Args) -> Result<i32> {
 
 fn announce(outcome: &Outcome) {
     let request = &outcome.request;
+    let emergency = text_of(request, "emergency");
+    if !emergency.is_empty() {
+        let freeze = request
+            .get("freeze")
+            .and_then(|marker| marker.get("sentence"))
+            .and_then(Value::as_str)
+            .unwrap_or("change freeze");
+        say(&format!(
+            "Emergency exception during {}: recorded with reason \"{}\". It is single-use and does not count towards a standing grant.",
+            freeze, emergency
+        ));
+    }
     if outcome.grant.is_object() {
         let grant = &outcome.grant;
         say(&format!(
@@ -879,7 +891,7 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
             }
         ));
     }
-    let policy = auth::load_policy(None, false);
+    let policy = auth::load_policy(maybe_project().as_ref(), false);
     for grant in &listed {
         let reach = match text_of(grant, "source").as_str() {
             _ if !policy.honours(grant) => "not honoured: a red line asks every time",
@@ -887,6 +899,16 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
             "manual" => "everything under this scope",
             "auto" | "human" => "exactly this",
             _ => "exactly this",
+        };
+        let suspended = crate::freeze::active(
+            &policy.freezes,
+            util::now(),
+            &text_of(grant, "scenario"),
+            &text_of(grant, "scope"),
+        );
+        let reach = match suspended {
+            Some(window) => format!("suspended by {}", window.sentence()),
+            None => reach.to_string(),
         };
         let note = text_of(grant, "note");
         let expires = text_of(grant, "expires");
@@ -1239,6 +1261,24 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
         say(&format!(
             "Off the red line: {} on {} — {}",
             entry.rule, entry.target, entry.reason
+        ));
+    }
+    for window in &policy.freezes {
+        let now = util::now();
+        let state = if window.active_at(now) {
+            "in force"
+        } else if now >= window.until {
+            "over"
+        } else {
+            "scheduled"
+        };
+        say(&format!(
+            "Change freeze {} ({}): {} .. {} — {}",
+            state,
+            window.mode,
+            util::iso(window.from),
+            util::iso(window.until),
+            window.reason
         ));
     }
     for problem in &policy.problems {
@@ -2740,6 +2780,27 @@ pub fn cmd_economics(args: &Args) -> Result<i32> {
     })
 }
 
+pub fn cmd_economics_usage(args: &Args) -> Result<i32> {
+    let project = maybe_project().ok_or_else(|| HarnessError::new("not inside a project: usage is read by project"))?;
+    let days = args.number("days").unwrap_or(30.0) as i64;
+    let only = if args.opt("task").is_empty() { String::new() } else { task_ref(args)?.id };
+    let prices = match args.opt("pricing") {
+        "" => None,
+        file => {
+            let text = std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{file}: {error}")))?;
+            Some(economics::ledger::parse_pricing(&text, file)?)
+        }
+    };
+    let report = crate::usage::report(&project, days, &only, prices.as_ref())?;
+    if args.flag("json") {
+        let value = serde_json::to_value(&report).map_err(|error| HarnessError::new(error.to_string()))?;
+        say(&auth::python_json(&value, false, false, Some(2)));
+    } else {
+        crate::usage::render(&report).iter().for_each(|line| say(line));
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_economics_diff(args: &Args) -> Result<i32> {
     let before_path = args.opt("before");
     let after_path = args.opt("after");
@@ -3767,6 +3828,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "record" => cmd_record,
         "economics score" => cmd_economics,
         "economics diff" => cmd_economics_diff,
+        "economics usage" => cmd_economics_usage,
         "economics round" => cmd_economics_round,
         "economics reserve" => cmd_economics_reserve,
         "economics settle" => cmd_economics_settle,

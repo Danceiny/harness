@@ -264,6 +264,16 @@ on = true
 days = 30
 megabytes = 5
 
+# 封网窗口：期间长期授权不生效，命中的操作重新询问或直接禁止，提示写明原因和结束时间。
+# 删除或放松已接受的窗口会向人提问。
+[[freeze]]
+from = "2026-12-24T00:00:00+08:00"    # 带时区偏移或 Z 的 ISO 8601；或本地时间配合 `timezone = "+08:00"`
+until = "2026-12-26T00:00:00+08:00"   # 结束时刻不含在内
+reason = "年末发布封网"
+mode = "ask"                           # ask（默认）或 deny
+scenarios = ["shared-change"]          # 可选；不写 = 所有场景
+targets = ["pull-request-merge:*"]     # 可选，按范围匹配的 glob；不写 = 所有目标
+
 # Extra Definition-of-Done items for every task in this repository.
 [[dod.item]]
 id = "api-tests"
@@ -512,7 +522,7 @@ compensate = "shared-change"
 
 ### 契约是接受，不只是阅读
 
-这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域或 `[[upkeep]]` 项、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
+这个文件说明这里「完成」的含义，而 Agent 可以编辑它。所以每位工程师记住它为一个检出接受的条款——`[gates] verify`、`[dod] disable`、每个 `[[dod.item]]`（包括样例）和 `[[auth.rule]]`、每个 `[[owners.area]]`、每个 `[[upkeep]]`、每个 `[[freeze]]`、每个 `[tools.<name>]` 的 `scenario`——并把**放松**它们的改动（换一个 `verify` 命令、移除或更改检查、绊线、归属区域、`[[upkeep]]` 项或封网窗口、去掉操作的审批、关闭通用项）当作向人的提问。在获得批准之前，已接受的条款继续生效，任务不能关闭；只收紧的改动立即生效。用 `harness init --accept` 按现状接受文件。→ [授权](authorization.zh-CN.md#项目契约)
 
 ## policy.toml
 

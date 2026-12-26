@@ -55,7 +55,7 @@
 | `credentials` | `credentials/prod-credentials.json`、`credentials/api-token.txt` | 凭据、密钥和 token 绝不离开来源组织 |
 | `authorizations` | `authorizations/grants.json`、`engineers/mira/auth.json`、`policy.toml`、`worker.json` | 授权/审批记录是来源组织的权限事实，接收组织自己决定自己的授权 |
 | `old-pass-verdicts` | `results/old-verdict.json`、`verdicts/release-1.5.0-pass.json`、`projects/**/dod-last.json`、`contracts/*.json`、`tasks/**` | 旧通过结论不是给接收方的证明；接收方自己重放回归案例 |
-| `runtime` | 锁文件、`pressure.json`、`machine.toml` | 机器运行时状态，不导出 |
+| `runtime` | 锁文件、`machine.toml`（以及导出前被剪除的 `pressure.json`/`reclaim.lock`，见下） | 机器运行时状态，不导出 |
 | `not-approved` | `org-pack/rules/release-brevity-draft.md` | 未在批准记录里标记为可复用；默认不导出 |
 | `approval-record` | `org-pack/approval.json` | 批准记录是生成清单的输入，不是导出条目 |
 | `outside-assets` | `docs/private-notes.md`、`engineers/mira/lessons.jsonl` 等 | 不是 org-pack 验收资产（文档、运行时存储），不导出 |
@@ -71,6 +71,7 @@
   `#235` 合入 main 前它不是产品能力；它找不到名字、地址、邮箱、银行卡、非中国大陆证件、无固定形状的口令。
 - **只按路径与批准记录分类**：排除靠文件名/目录匹配（`pack.py` 的 `EXCLUSION_CLASSES`），放错目录的非资产文件会落到
   `outside-assets` 而不是它真正的类；不做内容语义分类。载荷扫描是兜底：命中即拒绝导出。
+- **平台无关**：二进制只在磁盘或负载超过阈值时写 `engineers/<name>/pressure.json`（+ `.lock`）与 `reclaim.lock`，不同机器上会出现或消失；`pilot.py` 在导出前剪除这些条件性运行时文件（`prune_conditional_runtime`），因此同一份 `results/` 在 Linux 与 macOS CI 上一致。
 - **合成数据，非真实组织**：`starling-press`、维护者、客户、token 都是虚构样例；记录运行里的"旧通过结论"由合成
   `results/`、`verdicts/` 文件与二进制写出的 `dod-last.json`/`contracts/` 共同构成，合成任务因项目规则未提交而没有
   关单（`done_exit=2`），这正好留下二进制真实写出的旧判定缓存供排除。
@@ -93,7 +94,7 @@ cargo test --manifest-path rust/Cargo.toml --test org_x1
 `replay.sh` 末行可断言：
 
 ```text
-orgx1-replay-ok tests=35/35 exported=4 excluded=51 imported_ok=true idempotent=true tamper_refused=true
+orgx1-replay-ok tests=37/37 exported=4 excluded=51 imported_ok=true idempotent=true tamper_refused=true
 ```
 
 单步命令（离线）：
@@ -114,7 +115,7 @@ python3 experiments/org-x1/pack.py state --workspace <空白工作区>
 | `fixture_org.py` | 无二进制也能用的合成 org home 与 pack 源素材 |
 | `fixtures/pack/` | 已批准复用的 4 个资产 + 1 个未批准草稿 |
 | `fixtures/org/` | 默认排除的非资产样例：客户、凭据、授权、旧通过结论、原始日志、私有文档 |
-| `tests/test_org_x1.py` | 35 个自动测试 |
+| `tests/test_org_x1.py` | 37 个自动测试 |
 | `replay.sh` | 一条复跑命令，末行可断言；`ORGX1_OUT=<dir>` 时与已提交的 `results/` 比对 |
 | `results/report.json`、`report.md` | 记录运行（已脱敏：无机器路径、无随机 id） |
 | `../../rust/tests/org_x1.rs` | 接入 `make verify` 的 Rust 集成测试（记录运行断言 + 复跑 Python 套件 + 复跑 `replay.sh`） |

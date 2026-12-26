@@ -18,7 +18,7 @@
 //!   version with another digest, an older version) are refused and leave the installed tree
 //!   unchanged; a newer version upgrades in place and replays its 13 cases; none of the excluded
 //!   content appears anywhere in the written bundle;
-//! * the Python suite (`tests/test_org_x1.py`, 35 tests) and the offline replay (`replay.sh`,
+//! * the Python suite (`tests/test_org_x1.py`, 37 tests) and the offline replay (`replay.sh`,
 //!   last line assertable) run end to end with the binary built by cargo
 //!   (`CARGO_BIN_EXE_harness`).
 
@@ -313,7 +313,7 @@ fn the_orgx1_python_tests_and_replay_hold() {
     let total = total.trim_end_matches(" passed");
     assert_eq!(passed, total, "not every ORG-X1 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
-    assert!(passed >= 35, "expected at least 35 ORG-X1 tests, got {passed}:\n{stdout}");
+    assert!(passed >= 37, "expected at least 37 ORG-X1 tests, got {passed}:\n{stdout}");
     for name in [
         "test_export_includes_only_the_four_approved_assets",
         "test_default_exclusions_cover_raw_logs_customer_data_credentials_authorizations_old_verdicts",
@@ -328,6 +328,7 @@ fn the_orgx1_python_tests_and_replay_hold() {
         "test_older_version_refuses_to_downgrade",
         "test_newer_version_upgrades_in_place_and_replays_its_cases",
         "test_recorded_report_holds_every_invariant",
+        "test_conditional_runtime_files_are_pruned_and_not_exported",
         "test_listed_kinds_are_found_and_the_value_is_not_kept",
     ] {
         assert!(stdout.contains(name), "missing ORG-X1 test {name} in:\n{stdout}");
@@ -366,7 +367,7 @@ fn the_orgx1_replay_runs_end_to_end() {
         last.starts_with("orgx1-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=35/35"), "unexpected test count: {last}");
+    assert!(last.contains("tests=37/37"), "unexpected test count: {last}");
     assert!(last.contains("exported=4 "), "unexpected exported count: {last}");
     let recorded = json(&root.join("experiments/org-x1/results/report.json"));
     let excluded = recorded["export"]["counts"]["excluded"].as_u64().expect("recorded excluded count");

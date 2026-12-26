@@ -28,6 +28,7 @@ sys.path.insert(0, str(ROOT))
 
 import fixture_org  # noqa: E402
 import pack as orgpack  # noqa: E402
+import pilot as orgpilot  # noqa: E402
 import sensitive  # noqa: E402
 
 BINARY = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harness")
@@ -551,6 +552,48 @@ class RecordedReportTest(unittest.TestCase):
         for rel in approval["not_approved"]:
             self.assertTrue((pack_dir / rel).is_file(), rel)
             self.assertNotIn(rel, approval["approved"])
+
+
+class PlatformIndependenceTest(unittest.TestCase):
+    """The exported manifest must not depend on the machine that ran the pilot: pressure and reclaim
+    files the binary writes only under high disk/load are pruned before the export."""
+
+    def test_conditional_runtime_files_are_pruned_and_not_exported(self):
+        tmp = Path(tempfile.mkdtemp(prefix="orgx1-platform-"))
+        try:
+            home, _ = fixture_org.make_org_home(tmp / "org-home")
+            eng = home / "engineers" / "mira"
+            (eng / "pressure.json").write_text('{"disk": true, "cpu": true}\n', encoding="utf-8")
+            (eng / "pressure.json.lock").write_text("", encoding="utf-8")
+            (eng / "reclaim.lock").write_text("", encoding="utf-8")
+            before = orgpack.export_bundle(home, tmp / "with-pressure.json")
+            paths = {row["path"]: row["class"] for row in before["manifest"]["excluded"]}
+            self.assertEqual(paths.get("engineers/mira/pressure.json"), "runtime")
+            self.assertEqual(paths.get("engineers/mira/pressure.json.lock"), "runtime")
+            self.assertEqual(paths.get("engineers/mira/reclaim.lock"), "runtime")
+            removed = orgpilot.prune_conditional_runtime(home)
+            self.assertEqual(
+                sorted(removed),
+                ["engineers/mira/pressure.json", "engineers/mira/pressure.json.lock", "engineers/mira/reclaim.lock"],
+            )
+            after = orgpack.export_bundle(home, tmp / "without-pressure.json")
+            self.assertNotIn("engineers/mira/pressure.json", {row["path"] for row in after["manifest"]["excluded"]})
+            self.assertEqual(after["manifest"]["counts"]["excluded"], before["manifest"]["counts"]["excluded"] - 3)
+            self.assertEqual(after["digest"], before["digest"], "pruning machine runtime state must not change the bundle")
+            self.assertEqual(sorted(after["items"]), sorted(before["items"]))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_prune_leaves_other_files_alone(self):
+        tmp = Path(tempfile.mkdtemp(prefix="orgx1-platform-"))
+        try:
+            home, _ = fixture_org.make_org_home(tmp / "org-home")
+            (home / "pressure.json").write_text("{}", encoding="utf-8")  # not under an engineer home
+            removed = orgpilot.prune_conditional_runtime(home)
+            self.assertTrue((home / "pressure.json").is_file(), "only engineer-home pressure files are pruned")
+            self.assertNotIn("pressure.json", removed)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 class CliTest(unittest.TestCase):

@@ -284,6 +284,29 @@ def safe_call(fn, *args, **kwargs):
         return None, {"error": str(exc), "findings": exc.findings}
 
 
+# Runtime files the binary writes only when this machine's disk or load crosses a threshold
+# (reclaim.rs notes readings before some commands run). They are machine state, and whether they
+# exist differs between a developer laptop and a busy CI runner, so they are not part of the
+# synthetic org home the export is measured on: they are removed before the export.
+CONDITIONAL_RUNTIME = ("pressure.json", "pressure.json.lock", "reclaim.lock")
+
+
+def prune_conditional_runtime(machine):
+    """Remove the pressure/reclaim files the binary writes when this machine is under load, so
+    the exported manifest is the same on every machine. Returns the removed paths (relative)."""
+    machine = pathlib.Path(machine)
+    removed = []
+    for engineer in sorted((machine / "engineers").glob("*")):
+        if not engineer.is_dir():
+            continue
+        for name in CONDITIONAL_RUNTIME:
+            path = engineer / name
+            if path.is_file():
+                removed.append(path.relative_to(machine).as_posix())
+                path.unlink()
+    return removed
+
+
 def run_pilot(bin_path, out_dir, keep=False):
     root = pathlib.Path(tempfile.mkdtemp(prefix="orgx1-pilot-"))
     w = World(root, bin_path)
@@ -291,6 +314,9 @@ def run_pilot(bin_path, out_dir, keep=False):
     try:
         pack_dir = setup_org(w)
         results["org"] = build_org_home(w)
+        # a busy CI runner makes the binary write pressure/reclaim state into the scratch home;
+        # drop it before the export so the manifest does not depend on the machine running the pilot
+        prune_conditional_runtime(w.machine)
 
         # --- export ---------------------------------------------------------------------------
         w.phase = "export"

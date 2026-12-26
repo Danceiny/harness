@@ -373,6 +373,12 @@ fn hooks_stay_silent_outside_an_adopted_repository_even_with_a_current_project()
     let world = World::new("hooks");
     let _repo = world.repo("repo-hooks", "alpha");
     world.ok(&world.here(), &["project", "use", "alpha"]);
+    // The current project is really in effect: without this the test below passes just as well
+    // when `project use` sets nothing, and "even with a current project" would go untested.
+    assert!(
+        world.ok(&world.here(), &["project", "current"]).contains("alpha"),
+        "the current project must be set, or the hooks below prove nothing"
+    );
     // A session-start in a plain directory: the one unadopted notice, never the project's tasks.
     let mut child = Command::new(HARNESS)
         .args(["hook", "session-start", "--agent", "codex"])

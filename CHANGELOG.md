@@ -7,7 +7,109 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The testing playbook says that a gate on each branch is not a gate on the merged tree.** Two branches that each pass alone have not tested the tree that merges them, and the case that prompted it is the one nobody checks: both edited one file, git merged it with no conflict, and neither branch's own gate ever held both changes, so a loss there would have reached main green behind honest passing gates.
 
+- **The lanes test says which of its two failures it took, and stops waiting out a patience that is not its own.**
+  `two_tasks_are_worked_on_apart_and_each_result_is_told_once` went red on main's only ARM verification
+  (`verify and installer (macOS)` on `059cdd9`, job 160310218599) with **an empty panic message**: one
+  `assert!(!said.contains("KEPT") && Instant::now() < end, "{said}")` held two unrelated causes under a text that
+  described only the first, and the cause that fired was the second. Reproduced on Linux with the same signature —
+  a process parked with its working directory in the lane worktree, 5 of 5 runs red after 66 s with a blank
+  message — and then read off the lease the failure leaves behind: a hook's own `gc --auto` found the worktree
+  occupied a second into the run, printed `KEPT`, wrote `kept: process N works there` on the lease and put the
+  lease off for an hour (`reclaim::RETRY`), after which every one of the 550+ `gc --auto` calls the loop made
+  printed nothing and reclaimed nothing. **The 60 s budget was never the cause and a larger one could not have
+  helped**: nothing under an hour was going to reclaim that lease. The loop now reads the put-off from
+  `harness lease list` instead of waiting it out, and — since `--auto`'s patience is not a fault, while what the
+  product promises is that the worktree of a closed task goes — asks for it with `harness gc --all` and holds it
+  to giving it back. Each of the three ways out names itself and carries the reason the gc gave. 10 of 10 green
+  with the occupier present, in 10 s rather than 66. Same family as the upkeep budget above (Refs #371).
+- **A handoff that describes earlier code no longer survives putting the work down (#267).** `harness checkpoint`
+  now records a digest of the content the note was written on — the digest alone, no file names, beside the record in
+  `handoff-content.json`. `harness done`, `harness task pause` and `harness task block` refuse (exit 2, nothing
+  changed) while the content has moved on since that note. Git names a tree by its content, so committing exactly what
+  the note described is **not** a change and still passes, and a note no digest was recorded for is not called stale.
+  Nothing changes while the agent is still working — the Stop hook says it once as a `Note:` and the `handoff` item of
+  the Definition of Done is untouched, so a mid-work `harness verify` is not held up — and `harness task export` says
+  it and still writes the bundle, because a task is often exported precisely because the agent that knew it is gone.
+  Pausing an active task is still the human's call first: that refusal is not spoken over. Shown both ways: against
+  `01eeaf0` the same three put-down commands all go through with a note written on code two commits old. **Not in
+  this change:** A5's other half, that an open task must state a next step. The reader is there
+  (`handoff::next_step_text`, which the session brief now shares) and the refusal was written, but nothing writes that
+  line — `harness checkpoint -m` appends to the log, not to "## Next steps" — so it refused a pause nothing could
+  satisfy, and turned fifteen recorded cases of the golden corpus red for that reason alone. It needs
+  a `--next` option on `harness checkpoint`, or the like, first (→ [concepts](docs/concepts.md#handoff),
+  [A5](docs/requirements/A5-task-handoff.md)).
+- **A task bundle carries the evidence its handoff names, or says which it could not (#268).** The export read only
+  the task record, so an evidence id written in the handoff's prose and nowhere in the record travelled as an id with
+  nothing behind it: the receiver read it and could not open it, and no line of either command said so. The export now
+  reads the handoff too and carries those records — `meta.json`, and the raw log with `--with-logs` — and an id this
+  engineer's store cannot produce is listed in the bundle as not carried, with the reason, said once at the export and
+  again at the import. An id the **record** names and the store lacks still refuses the export, because the record is
+  the sender's own claim; one only the handoff names does not, because that is usually why a task is being exported.
+  Bundles written before the new field still import, and the import reads their handoff itself, so their receiver is
+  told too. Shown both ways: against `01eeaf0` the bundle holds only the record's own id (→
+  [concepts](docs/concepts.md#handoff), [A6](docs/requirements/A6-workspace-sync.md)).
+- **`harness handoff --check` already refused every absolute link target and every link that leaves the workspace
+  (#269): verified, not changed.** The check was read against the code and run with the real binary in a scratch
+  workspace: `/data/shared/x.txt`, `/etc/hosts`, `/srv/x`, `/usr/bin/python3`, `/workspace/app` and `//server/share`
+  are reported in prose, a link target beginning with `/` is refused whatever the root, a link to an existing
+  `../outside.md` is refused as resolving outside the workspace, and the routes `/api/orders` and `/v1/users` pass.
+  It shipped in 0.2.10 and its five tests still pass unchanged; the issue was open, the behaviour was not missing.
+- **A process whose ancestry could not be read is no longer signalled.** `leases::never_signalled` refuses
+  pid 1 and every process above this one, and refused as well when the walk up stopped `MAX_DEPTH` processes
+  deep with no end in sight — but not when it stopped at a process it could not read at all, which is what an
+  ancestor that exits mid-walk, or a `/proc` that will not answer, looks like. Everything above such a gap was
+  never seen, so the process asked about may be this command's own ancestor; harness took the unseen tree for
+  empty and allowed the signal. It now keeps the lease instead and says which process would not answer, the
+  treatment `auth.rs` already gives both incomplete walks. A kept lease is tried again in an hour; a wrong
+  signal cannot be taken back. Found by comparing issue #182's acceptance criteria against what #253 delivered
+  (Refs #182).
+- **A worktree with uncommitted changes is kept because harness says so, not because git happens to.**
+  `harness gc` promised to leave such a worktree alone, and it did — but only because `release_worktree`
+  shells out to `git worktree remove` without `--force`, so the promise rested on another tool's default,
+  which `--force` switches off and a later git could change. Harness now reads `git status --porcelain`
+  itself and keeps the lease, saying how many paths are uncommitted; a status it cannot read also keeps it,
+  since nothing is given back on no proof. The guard sits beside the one for a commit no branch or tag
+  holds, which was already harness's own. Covered by a test that pairs the refusal with the release of the
+  very same worktree once the change is committed — neither half alone would catch `--force` creeping back
+  in — and by the golden case `leases/release-worktree-dirty`, the first of the 17 `leases/*` cases to
+  exercise this (Refs #182).
+- **A check that costs nothing is now something the RSI-015 policy can name.** Both gates in front of a pilot
+  required a strictly positive token count, so a round whose next useful action was free — replaying a frozen
+  corpus, recomputing a shipped report — had no legal shape: `budget_check` refused it as `pilot_invalid`, and
+  the scheduling then filed the whole decision under `missing_evidence`, which is a free verification recorded
+  as unverified. Two live decisions hit it and both reported it rather than working around it
+  (`experiments/rsi-015/cases/rsi-002-round-2/`, `.../rsi-005-three-rounds/`). Both pilot caps at `0` is now the
+  registered shape for a check that spends nothing: `zero_spend_pilot`, nothing reserved, no step of the plan run
+  under it, and the ledger not read at all, because every gate below that point is a gate on spending. Zero means
+  the same on both axes, so `0` tokens with `500` micro-USD is refused — nobody reads a spending allowance out of
+  a free check. `plan.reserve_tokens >= 1` is unchanged, and the issue was wrong that it blocked these cases:
+  both declare a real reserve (13,000,000 and 14,000,000 tokens) for the round the free check precedes, so
+  `pilot.max_tokens >= 1` was the only gate that ever fired. `experiments/rsi-005/loop.py` already reserved
+  nothing under a zero cap — nothing fits inside 0 — but filed it as `cap_would_be_exceeded`, which reads as a
+  pilot that ran out of room rather than one that never asked for any; it now stops as `zero_spend_pilot`. The
+  three records that called this a gap in the policy carry dated amendments, and a test asserts those amendments
+  are there, because a pointer that lives in an issue is checked by nothing (Closes #365).
+- **An acceptance item can name who signs it off, and an agent cannot sign in their place.**
+  `harness dod add "<item>" --signer "<who>"` records the person or role whose word closes it. In an agent
+  session `harness dod attest` on such an item is refused with exit 4, naming whom to ask — and so are the two
+  ways round it that close the item just as surely, `harness dod waive` and `harness dod rm`, so `harness done`
+  cannot close the task without them. It is the same test the product already makes for `harness auth approve`
+  and for a sensitive bundle export (`is_agent` plus a registered channel), narrowed to one item rather than a
+  new mechanism. The refusal comes before the evidence check, and an open signed item reads "waiting on
+  <who> to sign it off": asked for a run first, an agent goes looking for one to cite when what it has to do
+  is ask a person. The sign-off keeps who was taken for the signer, the channel, the time and the commit they
+  saw; a commit after it re-opens the item, naming both commits, and a commit that cannot be read at all is
+  refused rather than read as "unchanged" — the shape `lineage::Stop::Unread` has in `auth::agent_origin`,
+  where an ancestry that could not be read is likewise not taken for the human. Identity is read from the channel alone — a
+  terminal speaks for this home's engineer, a chat bridge for nobody — and is written as `unverified` rather
+  than guessed; an answered authorization request now records the approver the same way (`by` beside `via`).
+  An item that names nobody behaves exactly as before, and older records stay byte-identical. What this does
+  and does not prove under one system user is written down in
+  [Authorization](docs/authorization.md#what-it-does-not-catch): it makes an agent say so instead of doing it
+  quietly, and it is not proof that the person signed. Each check was deleted in turn and the test went red for
+  each (Refs #234).
 - **The brief's upkeep look gets 3s, and a look that ran out of time is no longer the day's look.**
   `an_old_lockfile_is_named_with_its_commit_and_the_ones_nobody_keeps_are_not` fell silent because
   `upkeep::brief_line` ran its look on a 300ms budget covering three git invocations, and under contention

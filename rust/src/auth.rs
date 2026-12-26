@@ -4197,6 +4197,9 @@ pub(crate) fn decide_checked(
                     let request = &mut state["requests"][request_id.as_str()];
                     request["decided"] = Value::String(util::iso(util::now()));
                     request["via"] = Value::String(via.clone());
+                    request["by"] = Value::String(vouched_for(&via));
+                    // Who answered, not only through what (#234): read from the channel alone, and
+                    // written as unverified where the channel names nobody.
                     request["once"] = Value::Bool(once || (approve && frozen.is_some()));
                     if !note.is_empty() {
                         request["note"] = Value::String(util::one_line(&note, 300));
@@ -5229,6 +5232,25 @@ pub fn human_channel() -> String {
         return String::new();
     }
     channel
+}
+
+/// What a record says for a person no registered channel names (#234).
+pub const UNVERIFIED: &str = "unverified";
+
+/// The identity a channel vouches for, as [`human_channel`] spells the channel.
+///
+/// A terminal on this machine speaks for the engineer whose home it is — their own `engineer.toml`
+/// names them. A chat bridge and an agent tool's own prompt carry no name of their own, so they are
+/// recorded as [`UNVERIFIED`]: harness writes down what it can confirm and does not guess the rest.
+pub fn vouched_for(channel: &str) -> String {
+    if channel == "tty" {
+        let engineer = config::load_engineer().map(|config| config.engineer).unwrap_or_default();
+        let who = if engineer.name.is_empty() { engineer.id } else { engineer.name };
+        if !who.is_empty() {
+            return who;
+        }
+    }
+    UNVERIFIED.to_string()
 }
 
 // Lines a human types in the chat to answer a request, e.g. ``approve R-20261217-ab12cd once``.
@@ -8267,6 +8289,26 @@ mod tests {
 
     fn grant_or_none(outcome: &Outcome) -> Value {
         outcome.grant.clone()
+    }
+
+    /// An answered request says who answered it, not only through what channel (#234). The name
+    /// comes from the channel alone: this machine's terminal is this engineer, and a chat bridge or
+    /// an agent tool's own prompt carries no name, so the record says so rather than guess.
+    #[test]
+    fn an_answered_request_records_who_answered_it_or_says_it_is_unverified() {
+        for (via, expected) in [("tty", "Ada Lovelace"), ("chat", UNVERIFIED), ("native", UNVERIFIED)] {
+            let home = Home::new("auth-by-");
+            let (_dir, work) = work_dir("auth-by-");
+            write_engineer_toml(&home, "[engineer]\nid = \"ada\"\nname = \"Ada Lovelace\"\n");
+            let ident = gate_cmd(&work, "mail -s hi boss@example.com", "t1").request["id"]
+                .as_str()
+                .expect("a request was filed")
+                .to_string();
+            decide(&ident, true, via, true, "", false, "").expect("the human answers");
+            let request = get_request(&ident).expect("the request reads");
+            assert_eq!(request.get("by").and_then(Value::as_str), Some(expected), "answered over {via}");
+            assert_eq!(request.get("via").and_then(Value::as_str), Some(via), "how, as before");
+        }
     }
 
     #[test]

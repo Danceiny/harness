@@ -318,6 +318,12 @@ def item_statuses(data):
 
 
 def done(w, engineer, cwd, task, summary, expect=None):
+    # A note on the code as it stands, first: since #267 `harness done` refuses to close a task
+    # whose handoff was last written on other content, and every arm of this replay commits after
+    # its last checkpoint. This is the cost A5 names ("one more checkpoint is needed at `done`"),
+    # paid here so the replay still measures the review gate and not the handoff.
+    w.run(engineer, ["checkpoint", "-t", task, "-m", "closing: %s" % summary],
+          cwd=cwd, verb="checkpoint", expect=0)
     return w.run(engineer, ["done", "-t", task, "--summary", summary], cwd=cwd, verb="done", expect=expect)
 
 

@@ -42,7 +42,7 @@ Pick the lowest test level that can fail for the right reason, then add the smal
 - Happy path only → add the main failure path.
 - End-to-end tests for every branch → push branches down to unit tests; keep one end-to-end per critical flow.
 - A unit test offered as proof of a query or serialization change → an integration or API test.
-- "Green" from an earlier run or another SHA → re-run with `harness verify` or `harness prove` on the final tree.
+- "Green" from an earlier run or another SHA → re-run with `harness verify` or `harness prove` on the final tree. Two branches that pass alone have not tested the tree that merges them, above all where both edit a file git merged with no conflict.
 - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.
 - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.
 - Tests sharing a fixed temp path, port or database → isolate per test.

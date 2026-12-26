@@ -126,10 +126,17 @@ jobs:
   macos:
     name: verify and installer (macOS)
     if: ${{ !github.event.repository.private }}
+    # On main, one run at a time and only the newest commit waits behind it. Apple Silicon runners are
+    # few: with a run for every commit, 24 of 60 never got one, and each was cancelled after three
+    # hours, which showed as a red main. Linux still measures every commit.
+    concurrency:
+      group: macos-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     # Exercise both macOS architectures. Keep PRs runnable when the ARM pool
     # is saturated, and verify the merged commit on Apple Silicon.
     runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-latest' }}
-    timeout-minutes: 45
+    # An Intel runner needs 32 to 44 minutes; at a limit of 45, 12 of 60 runs were cut off with no answer.
+    timeout-minutes: 60
     steps:
       # The whole history, not a single commit: rust/tests/changelog.rs reads the release commit's
       # own changelog to see what that release carried, and refuses to answer from a shallow clone

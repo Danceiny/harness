@@ -754,6 +754,24 @@ fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
     (ok, message)
 }
 
+/// How many paths git ignores in `path`, as git itself counts them.
+///
+/// These do not hold a worktree back — that is the decision `release_worktree` documents — but they
+/// go with it, so the release says how many rather than removing them in silence. `--ignored` alone
+/// is the cheap form: it names an ignored directory once (`!! target/`) instead of walking into it,
+/// so a tree with a large `target/` costs one entry to report, not thousands. That makes the figure
+/// git's count of entries, not a count of files, which is the same unit the kept-for-uncommitted
+/// message already uses. Only `!!` lines are ignored content; the caller has already shown the rest
+/// of the status is empty, and anything git cannot tell us is reported as nothing rather than as a
+/// reason to keep the worktree, because the promise does not rest on it.
+fn ignored_entries(path: &Path) -> usize {
+    let (code, out, _) = util::git(path, &["status", "--porcelain", "--ignored"]);
+    if code != 0 {
+        return 0;
+    }
+    out.lines().filter(|line| line.starts_with("!!")).count()
+}
+
 fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !path.exists() {
@@ -763,6 +781,16 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     // only by its own default, which `--force` turns off and a later git could change: the promise is
     // harness's, so harness is the one to keep it. A status that cannot be read proves nothing, and
     // nothing is given back on no proof.
+    //
+    // The promise covers what git tracks and what it does not yet track; it does not cover what the
+    // repository told git to ignore. Plain porcelain is the line on purpose, not by oversight:
+    // `--ignored` would hold back every checkout that ever built, since `target/`, `node_modules/`
+    // and `.venv/` are ignored content and `gc` would then free nothing on the repositories harness
+    // is written for. Shape cannot separate them — a stale `target/` and a hand-written `.env` are
+    // both only "an ignored path is here" — so harness follows the repository's own `.gitignore`
+    // rather than guess which of your ignored files you meant to keep, and says what went instead
+    // of guessing. Ignored content that matters is kept by committing it or by holding the worktree
+    // under a lease of its own. See `ignored_entries` below and `docs/concepts.md`.
     let (looked, changes, _) = util::git(path, &["status", "--porcelain"]);
     if looked != 0 {
         return (false, "it cannot be shown to be free of uncommitted changes".to_string());
@@ -783,6 +811,8 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
             return (false, "it is on a commit no branch or tag holds".to_string());
         }
     }
+    // Read before the removal, because afterwards there is nothing left to ask.
+    let ignored = ignored_entries(path);
     *freed = util::dir_size(path);
     let root = if lease.root.is_empty() {
         PathBuf::from(&lease.reference)
@@ -797,7 +827,15 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     );
     let ok = code == 0;
     let message = if ok {
-        format!("worktree removed ({})", util::human_size(*freed))
+        format!(
+            "worktree removed ({}{})",
+            util::human_size(*freed),
+            match ignored {
+                0 => String::new(),
+                1 => ", with 1 path git ignores".to_string(),
+                n => format!(", with {n} paths git ignores"),
+            }
+        )
     } else {
         format!("git kept it: {}", util::one_line(&err, 160))
     };
@@ -1656,6 +1694,59 @@ mod tests {
             let (ok, message, _) = release(&lease.id, None).unwrap();
             assert!(ok, "{what}: {message}");
             assert!(!tree.exists(), "{what}: the clean worktree was not given back");
+            assert!(listed(&project).is_empty(), "{what}: the lease outlived the worktree");
+        }
+    }
+
+    /// The deliberate edge of the promise above, pinned so a later reader cannot take it for an
+    /// oversight and "fix" it: a worktree whose only dirt is content the repository told git to
+    /// ignore is given back, and the release says how much ignored content went with it.
+    ///
+    /// The pair is the point again. The ignored file and the untracked file are written into two
+    /// worktrees of the same repository, by the same code, differing only in whether `.gitignore`
+    /// names them — so this stays honest if the rule is ever read from somewhere other than
+    /// `.gitignore`, and turns red if `--ignored` creeps into the guard and makes `gc` useless on
+    /// every checkout that has built. The ignored directory is here as well as the ignored file,
+    /// because `target/`-shaped dirt is the common case and a plain `.env` is the one that stings.
+    #[test]
+    fn a_worktree_dirtied_only_by_ignored_content_is_given_back_and_says_so() {
+        let (home, repo, project) = sandbox("leases-ignored-");
+        std::fs::write(repo.join(".gitignore"), "build/\nlocal.env\n").unwrap();
+        testutil::git(&repo, &["git", "add", ".gitignore"]);
+        testutil::git(
+            &repo,
+            &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "ignore rules"],
+        );
+        for (what, kept) in [("build-dir", true), ("ignored-file", true), ("untracked-file", false)] {
+            let tree = home.dir.path().join(what);
+            let shown = tree.to_str().unwrap();
+            testutil::git(&repo, &["git", "worktree", "add", "-q", "-b", what, shown]);
+            match what {
+                "build-dir" => {
+                    std::fs::create_dir(tree.join("build")).unwrap();
+                    std::fs::write(tree.join("build").join("out.o"), "derived\n").unwrap();
+                }
+                // Same write, same place, same contents as the untracked one below: only the
+                // `.gitignore` rule tells them apart.
+                "ignored-file" => std::fs::write(tree.join("local.env"), "SECRET=1\n").unwrap(),
+                _ => std::fs::write(tree.join("other.env"), "SECRET=1\n").unwrap(),
+            }
+            let lease = add(Some(&project), "worktree", shown, "", "", "", "").unwrap();
+            let (ok, message, freed) = release(&lease.id, None).unwrap();
+            if !kept {
+                assert!(!ok, "{what}: untracked work must still hold the worktree — {message}");
+                assert!(tree.is_dir(), "{what}: the worktree is gone");
+                assert!(message.contains("uncommitted changes"), "{what}: {message}");
+                continue;
+            }
+            assert!(ok, "{what}: ignored content is not meant to hold a worktree — {message}");
+            assert!(!tree.exists(), "{what}: the worktree was kept");
+            assert!(freed > 0, "{what}: what was removed must be counted");
+            // Removed, but not in silence: the figure is what makes the choice visible.
+            assert!(
+                message.contains("worktree removed") && message.contains("1 path git ignores"),
+                "{what}: the release did not say what ignored content went — {message}"
+            );
             assert!(listed(&project).is_empty(), "{what}: the lease outlived the worktree");
         }
     }

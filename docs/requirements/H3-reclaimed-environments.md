@@ -32,7 +32,9 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   What a hook registered does not hold it.
 - `harness gc` gives back what expired, what belongs to a closed task and what is already gone. A path is
   deleted only inside the workspace, the harness home or a temporary directory. A worktree goes through
-  `git worktree remove`, which keeps one with uncommitted changes.
+  `git worktree remove`, which keeps one with uncommitted changes. Content `.gitignore` names does not hold a
+  worktree back and goes with it; the release says how many such paths went. Keeping on ignored content would
+  free nothing on a checkout that has built, and its shape does not tell a build directory from a `.env`.
 - Hooks register and reclaim without anybody asking, as the table shows. The work runs in the background as
   `harness gc --auto`; `[resources] auto_reclaim = false` turns it off.
 
@@ -106,6 +108,7 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | The agent is killed | The next hook of any session gives the server back. Holds, with a stand-in |
 | Negative: a pid was reused by another program | Left alone, the record is dropped. Holds today |
 | Negative: a worktree with uncommitted changes | Kept, with the reason. Holds today |
+| A worktree dirtied only by ignored content | Given back, the release naming how many ignored paths went. Measured, holds today |
 | Negative: a lease on process 1, run as root | Refused, no signal. Holds |
 | A process of a sibling session | Not registered, not touched |
 | A disk passes the limit twice in an hour | One warning |

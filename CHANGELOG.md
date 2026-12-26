@@ -19,6 +19,17 @@ All notable changes to this project are recorded here. The format follows
   fixture of the golden corpus that pauses or blocks (→ [concepts](docs/concepts.md#handoff),
   [A5](docs/requirements/A5-task-handoff.md)).
 
+- **A worktree dirtied only by content git ignores is given back, and the release says so (#182).** The promise harness
+  makes in its own voice — a worktree with uncommitted work is kept — never covered what `.gitignore` names, and nothing
+  said so. Measured, not read off the code: a real worktree whose only dirt was a `target/` was removed, and so was one
+  whose only dirt was an ignored `secrets.env`, while an untracked file of the same name and contents held its worktree
+  back. That line stays where it is **deliberately**. Holding a worktree for ignored content would free nothing on any
+  checkout that has ever built — `target/`, `node_modules/`, `.venv/` — and no signal, `--porcelain --ignored` included,
+  tells a stale build directory from a hand-written `.env`: both are only "an ignored path is here". So harness follows
+  your own `.gitignore` rather than guess which of your ignored files you meant, and stops removing them in silence:
+  `worktree removed (2.0 KB, with 1 path git ignores)`. A test pins both sides, so a later reader cannot take the edge
+  for an oversight (→ [concepts](docs/concepts.md), [H3](docs/requirements/H3-reclaimed-environments.md)).
+
 - **What you correct in a proposal is no longer lost.** When you say "no, do it this way", `harness inbox triage` names the
   proposal that was waiting for your word and prints the command that keeps your answer. What you changed at one fork on two
   or more tasks comes back there on any work, not only under a like title. `harness growth` shows you all of them, and from

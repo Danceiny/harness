@@ -98,7 +98,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 - Codex 在运行 hook 前会审查它们：打开 Codex，运行 `/hooks`，信任 harness 条目——每次 `harness integrate codex` 后都要重做，因为信任绑定文件内容。
 - Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复，红线还要写上目标名。
-- 第七个 hook 是 `PostModelRequest`，Codex 在那里上报一次模型请求花了多少。它是为轮次计量准备的（[economics](economics.zh-CN.md#把-agent-会话计入轮次)），会话没有指明轮次时立刻返回；它不拒绝任何事情——Codex 把模型请求 hook 的输出当作诊断信息。
+- 第七个 hook 是 `PostModelRequest`，Codex 在那里上报一次模型请求花了多少。它把数字留给 `harness economics usage`；会话指明了[轮次](economics.zh-CN.md#把-agent-会话计入轮次)时再结算这次调用；它不拒绝任何事情——Codex 把模型请求 hook 的输出当作诊断信息。
 
 **已验证：** 带 Codex 事件形态的 hook 方言，在测试套件中，`PostModelRequest` 载荷也在内。**未验证：** 真实 Codex 会话的端到端。在你亲眼看到它在你的机器上工作之前，把它当作按公开契约实现；`harness doctor` 告诉你 hooks 文件是否就位且最新。
 

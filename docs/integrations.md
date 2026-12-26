@@ -173,9 +173,9 @@ Three things to know:
   after each `harness integrate codex`, because trust is tied to the file's content.
 - Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
   answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
-- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It is there for
-  round metering ([economics](economics.md#metering-an-agent-session-into-a-round)) and returns at once when
-  the session names no round; it refuses nothing — Codex treats a model-request hook's output as diagnostic.
+- The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It keeps the
+  figures for `harness economics usage`, and settles the call when the session names a
+  [round](economics.md#metering-an-agent-session-into-a-round); it refuses nothing — Codex treats a model-request hook's output as diagnostic.
 
 **Verified:** the hook dialect with the Codex event shapes, in the test suite, the `PostModelRequest`
 payload among them. **Not verified:** a live Codex session end to end. Treat it as built to the published

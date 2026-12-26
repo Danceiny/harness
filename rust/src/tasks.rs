@@ -2635,6 +2635,7 @@ pub fn create(
                     .unwrap_or(Value::Null),
             ),
             ("priority", Value::String(priority(&task, None).to_string())),
+            ("state", Value::String(task.state.clone())),
         ],
     );
     Ok(task)

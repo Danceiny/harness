@@ -462,7 +462,7 @@ pub fn score(task: &Task, moment: Option<Moment>) -> Result<Score> {
             withdrawn,
             waiting_seconds: waiting.num_seconds(),
         },
-        session_tax: "not metered (A3)".to_string(),
+        session_tax: format!("`harness economics usage -t {}`", task.id),
         maintenance_tax: "not metered (ratchet)".to_string(),
         dod_open,
         ask_problems,
@@ -1109,7 +1109,7 @@ mod tests {
         assert!(scored.indicators.attention_ok);
         assert!(scored.indicators.asks_hygiene_ok);
         assert_eq!(scored.human_attention.decision_budget, DECISION_BUDGET);
-        assert_eq!(scored.session_tax, "not metered (A3)");
+        assert_eq!(scored.session_tax, format!("`harness economics usage -t {}`", world.task.id));
         assert_eq!(scored.maintenance_tax, "not metered (ratchet)");
         assert!(scored.brief_line().contains("Economics: R "));
         assert!(scored.brief_line().contains("harness economics score"));

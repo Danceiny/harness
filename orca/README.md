@@ -49,7 +49,7 @@ Use a single tag matching the Cargo package version, both plugin manifests and `
 
 Run `make verify` on the full reviewed source, then `orca plugin types .`, `npx -p typescript@5.9.3 tsc -p orca`, `orca plugin check .`, `sh orca/test.sh`, `sh tests/orca-install.sh` and `sh tests/orca-release-tree.sh`. The Orca test runner is isolated from the Claude Code test suite.
 
-Orca counts the entire tagged tree, including directories. Prepare a child commit of the reviewed main commit for the release tag. Only the experiment fixtures stay behind on main. Build the full CLI and both plugins from this same tag. In a clean checkout of the reviewed commit run the following before tagging.
+Orca counts the entire tagged tree, including directories. Prepare a child commit of the reviewed main commit for the release tag. Only the experiment fixtures and the Android app stay behind on main: Orca refuses a release with binary files other than pictures, and the app carries Gradle's wrapper jar. Build the full CLI and both plugins from this same tag. In a clean checkout of the reviewed commit run the following before tagging.
 
 ```sh
 set -eu
@@ -64,6 +64,8 @@ printf 'Tag this release commit %s\n' "$release"
 ```
 
 Then start the `Release` workflow on main with the reviewed commit's full id (`gh workflow run release.yml --ref main -f commit=<id>`, or Actions → Release → Run workflow). It builds every platform, and only when all are there makes this same child commit, tags it and publishes the release. Without an id it only tries the build. Pushing the tag by hand still works.
+
+Within about an hour of the release, look up `danceiny/harness` in [Orca's status file](https://github.com/stablyai/orca-community-plugins/blob/main/status.json). `listed` with the new version means users can get it. `rejected` gives the reason, and Orca tells nobody else.
 
 After the tag and release assets exist, run `cd orca && node smoke.mjs && node smoke.mjs --source` with Node 24+ and rustup. These tests use temporary homes.
 

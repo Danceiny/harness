@@ -8,6 +8,7 @@
 
 ### Added
 
+- **证据有了写明上限，也能脱敏后复制到本机之外（#181）。** 点名的产物超过 64 MB 或单次运行超过 256 MB 时，不再保留，而是连同原因记入 `artifacts_not_kept`；`meta.json` 读不出来或已封存记录的目录不见了的记录，`harness evidence show` 报告为被改过，`harness dod check` 和 `harness done` 拒绝。在 `engineer.toml` 设 `[mirror] target`（`dir:/路径` 或一条 shell 命令），每条写完的记录会脱敏后复制出去：私钥、常见 API 令牌和中国大陆手机号、身份证号会被替换，`MIRROR.json` 把发出的文件与 SHA-256 绑定并带上原始封印。发送失败不影响本地记录，只进入队列，用 `harness evidence mirror --flush` 重试；`harness evidence mirror --verify` 核对恢复后的本地副本。脱敏只覆盖这些形状，不覆盖任意个人数据（→ [概念](docs/concepts.zh-CN.md#证据)）。
 - **OTA 与 IM 验证环境的需求页（Refs #316）。** H8 列出这两类产品难以验证的原因（预言机在供应商、数据是活的、真实订单不可逆、泳道里的十个服务、多方多端、旧客户端、外部推送、规模），并给每一条写明由环境的哪个维度回答、桥接哪个系统、怎么证明运行打到了目标。方案提出：提供方是说带版本 JSON 协议的可执行文件；先按任务隔离、再乐观校验，不加锁（其他机器上的开发者看不见本机锁）；指纹封印进记录。只有这一页，目标方案还没有实现（→ [H8](docs/requirements/H8-verifiable-environments.zh-CN.md)）。
 - **新增 7 个回放种子，并留出一个独立问题（Refs #16 #21）。** `rsi/` 现有 11 个种子、10 个问题分组：从本仓库自身的合并历史中筛选
   10 个候选修复，7 个成为种子（探索：`integrate-symlink-tracked`、`doctor-broken-cli-not-wired`、`brief-closing-line-room`、

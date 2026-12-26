@@ -165,6 +165,12 @@ dry_run = false
 [retention]
 evidence_days = 90           # 90 is the floor: a smaller number is raised to it
 
+# Optional: copy each finished evidence record off this machine (#181). Off while target is empty.
+# `dir:/path` writes a local directory; anything else is a shell command that gets the payload on stdin.
+[mirror]
+target = ""                  # e.g. "dir:/mnt/backup/harness-evidence" or a copy command
+on_write = true              # mirror each record as it is sealed
+
 # --- what sessions leave behind ----------------------------------------------------------------
 [resources]
 auto_reclaim = true          # give back processes, containers and worktrees once their session or time is over
@@ -489,6 +495,8 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   memory/<name>.md
   lessons.jsonl
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
+  evidence/<project>/seals.jsonl  the digest chain over every record
+  mirror-queue/pending.jsonl      records a failed mirror will retry
   evidence/<project>/<day>/sessions/<session>.jsonl
   inbox/<project>.jsonl
   journal/<month>.jsonl

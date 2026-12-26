@@ -67,6 +67,7 @@ pub mod lineage;
 pub mod machine;
 pub mod mem0;
 pub mod memory;
+pub mod mirror;
 pub mod notify;
 pub mod order;
 pub mod paths;

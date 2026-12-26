@@ -416,9 +416,17 @@ The Definition of Done and the closing record refer to evidence by id, so "it pa
 chained outside the record. If the log, the metadata or an artifact differs later, `harness evidence show` names
 the file and exits 2, `harness dod check` and `harness done` run the check again, and an attestation or a final
 message that cites the run is refused. A record made before harness kept digests is shown as not verified; it
-is not taken for a changed one. An artifact that could not be kept is listed with the reason. To show later that
-nothing was rewritten, quote the `seal:` line of `harness evidence show` somewhere this machine cannot edit
-(→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
+is not taken for a changed one. An artifact that could not be kept — missing, failed to copy, or over the 64 MB
+file / 256 MB run limit — is listed with the reason. A record whose `meta.json` cannot be read, or whose sealed
+directory is gone, is altered, not unknown. To show later that nothing was rewritten, quote the `seal:` line of
+`harness evidence show` somewhere this machine cannot edit (→ [what the chain cannot see](architecture.md#evidence-is-sealed-in-a-chain)).
+
+**A copy off the machine, redacted.** With `[mirror] target` in `engineer.toml`, each finished record is copied
+out: a local directory (`dir:/path`) or a shell command that gets the payload on stdin. Every file is redacted
+first (private keys, common API tokens, mainland China phone and resident-ID numbers) and a `MIRROR.json` binds
+the sent files to their SHA-256 and records the original seal and what was redacted. A failed send never fails the
+local record; it waits in the queue for `harness evidence mirror --flush`. `harness evidence mirror --verify`
+checks a restored local copy against its manifest. Redaction covers those shapes only, not arbitrary personal data.
 
 ## The clock
 

@@ -1544,6 +1544,20 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![flag("log", "print the full output"), flag("json", "")],
             vec![text("id", "")],
         );
+        entry(
+            &mut all,
+            "evidence mirror",
+            "Copy a record (or queued records) off this machine, redacted; verify a local mirror copy.",
+            false,
+            vec![
+                opt("to", "where to mirror: a local directory (dir:/path or a path) or a shell command; default: [mirror] target")
+                    .with_value_name("TARGET"),
+                flag("flush", "retry every queued record"),
+                flag("verify", "check every record under a local mirror directory against its digests"),
+                flag("json", ""),
+            ],
+            vec![text_opt("id", "the evidence id to mirror; with none, only --flush and --verify act")],
+        );
 
         entry(
             &mut all,

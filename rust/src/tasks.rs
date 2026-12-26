@@ -3911,8 +3911,9 @@ impl<'a> Evaluation<'a> {
         };
         let id = id.to_string();
         let why = self.altered.entry(id.clone()).or_insert_with(|| {
-            // A run retention removed, or one recorded under another project, is not a changed one.
-            evidence::load(project, &id).ok().and_then(|meta| crate::seal::altered(&meta))
+            // A run retention removed, or one recorded under another project, is not a changed one;
+            // one whose `meta.json` cannot be read but whose chain line holds digests is.
+            evidence::altered_here(project, &id)
         });
         if let Some(why) = why {
             self.dropped.insert(

@@ -31,6 +31,10 @@ pub const TAIL_LINES_PASS: usize = 6;
 const TAIL_WINDOW_BYTES: u64 = 64 * 1024;
 /// Above this a `keep_file` fallback copy is refused; a hard link is what usually happens.
 pub(crate) const KEEP_COPY_LIMIT: u64 = 64 * 1024 * 1024;
+/// Named artifacts: one file (or tree) over this is listed in `artifacts_not_kept`, never dropped.
+pub const ARTIFACT_FILE_LIMIT: u64 = 64 * 1024 * 1024;
+/// Named artifacts: all kept artifacts of one run together over this are listed in `artifacts_not_kept`.
+pub const ARTIFACT_RUN_LIMIT: u64 = 256 * 1024 * 1024;
 
 thread_local! {
     static ECHO: std::cell::RefCell<Option<Box<dyn FnMut(&[u8])>>> =
@@ -468,8 +472,9 @@ pub fn run_recorded_on(
         path: None,
         tail: None,
     };
+    let mut kept_bytes = 0u64;
     for artifact in artifacts {
-        match keep_artifact(project, &directory, artifact) {
+        match keep_artifact(project, &directory, artifact, &mut kept_bytes) {
             Ok(saved) => meta.artifacts.push(saved),
             Err(why) => meta.artifacts_not_kept.push(NotKept {
                 path: artifact.to_string(),
@@ -483,6 +488,8 @@ pub fn run_recorded_on(
         util::PRIVATE_MODE,
     )?;
     crate::seal::add(&store(project), &meta.id, &meta.started, &directory)?;
+    // Off unless configured; a failed mirror is queued and never fails the recorded run.
+    crate::mirror::after_record(project, &directory);
     util::append_jsonl(
         &store(project).join("index.jsonl"),
         &util::object(vec![
@@ -802,6 +809,7 @@ fn keep_artifact(
     project: &Project,
     directory: &Path,
     artifact: &str,
+    kept_bytes: &mut u64,
 ) -> std::result::Result<String, String> {
     let source = Path::new(artifact);
     let source = if source.is_absolute() {
@@ -811,6 +819,22 @@ fn keep_artifact(
     };
     if !source.exists() {
         return Err("no such file or directory".to_string());
+    }
+    let size = util::dir_size(&source);
+    if size > ARTIFACT_FILE_LIMIT {
+        return Err(format!(
+            "over the artifact size limit: {} is more than {}",
+            util::human_size(size),
+            util::human_size(ARTIFACT_FILE_LIMIT)
+        ));
+    }
+    if *kept_bytes + size > ARTIFACT_RUN_LIMIT {
+        return Err(format!(
+            "over the per-run artifact limit: this run already keeps {}, and {} more is more than {}",
+            util::human_size(*kept_bytes),
+            util::human_size(size),
+            util::human_size(ARTIFACT_RUN_LIMIT)
+        ));
     }
     let target_dir = directory.join("artifacts");
     if let Err(error) = fs::create_dir(&target_dir) {
@@ -840,6 +864,7 @@ fn keep_artifact(
         };
         return Err(format!("the copy failed: {error}"));
     }
+    *kept_bytes += size;
     Ok(project.relative(&source))
 }
 
@@ -1179,6 +1204,51 @@ pub fn load_intact(project: &Project, evidence_id: &str) -> Result<Evidence> {
             "the record of {evidence_id} is not what was written when it ran ({why}): run the check again"
         ))),
     }
+}
+
+/// Why the record `evidence_id` in this project's store no longer counts: a changed file, an
+/// unreadable `meta.json`, or a sealed record whose directory is gone. `None` when the record is
+/// not here (another project or engineer) or is simply absent from a store that never sealed it.
+pub fn altered_here(project: &Project, evidence_id: &str) -> Option<String> {
+    let store = store(project);
+    if let Some(directory) = locate_in(&store, evidence_id) {
+        match read_at(&directory) {
+            Ok(meta) => return crate::seal::altered(&meta),
+            Err(error) => {
+                let mut wrong = vec![format!(
+                    "meta.json cannot be read ({})",
+                    util::one_line(&error.message, 200)
+                )];
+                if let crate::seal::Standing::Altered(more) = crate::seal::standing_at(&directory) {
+                    wrong.extend(more);
+                }
+                return Some(wrong.join("; "));
+            }
+        }
+    }
+    crate::seal::sealed_record(&store, evidence_id)
+}
+
+/// The directory of `evidence_id` wherever `load_anywhere` would look, without reading its
+/// `meta.json`: so a record whose metadata is unreadable can still be shown as altered.
+pub fn locate_anywhere(project: &Project, evidence_id: &str) -> Option<(PathBuf, Option<String>)> {
+    if let Some(directory) = locate(project, evidence_id) {
+        return Some((directory, None));
+    }
+    for name in crate::machine::names() {
+        let home = crate::machine::engineer_home(&name);
+        if util::realpath(&home) == util::realpath(&paths::home()) {
+            continue;
+        }
+        if crate::worker::cross_org_refusal(&home).is_some() {
+            continue;
+        }
+        let store = home.join("evidence").join(project.id());
+        if let Some(directory) = locate_in(&store, evidence_id) {
+            return Some((directory, Some(name)));
+        }
+    }
+    None
 }
 
 /// Where a run was found and, when it was not this engineer's, whose it is: an evidence id is
@@ -2050,5 +2120,38 @@ mod tests {
         let (_home, _repo, project, _old, _new) = retention_sandbox(None);
         assert_eq!(purge(&[]).unwrap(), 0);
         assert_eq!(entries(&project, 0, "").len(), 2);
+    }
+
+    #[test]
+    fn an_artifact_over_the_size_limit_is_listed_not_dropped() {
+        let (_home, repo, project) = sandbox("evidence-limit-");
+        let big = repo.join("huge.bin");
+        let file = std::fs::File::create(&big).unwrap();
+        file.set_len(ARTIFACT_FILE_LIMIT + 1).unwrap();
+        drop(file);
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell("true".into()),
+            "",
+            "",
+            None,
+            &["huge.bin", "missing.png"],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(meta.artifacts.is_empty());
+        let lost: Vec<(&str, &str)> = meta
+            .artifacts_not_kept
+            .iter()
+            .map(|one| (one.path.as_str(), one.why.as_str()))
+            .collect();
+        assert_eq!(lost.len(), 2);
+        assert_eq!(lost[0].0, "huge.bin");
+        assert!(lost[0].1.contains("over the artifact size limit"), "{}", lost[0].1);
+        assert_eq!(lost[1], ("missing.png", "no such file or directory"));
+        let loaded = load(&project, &meta.id).unwrap();
+        assert_eq!(loaded.artifacts_not_kept, meta.artifacts_not_kept);
+        assert!(!Path::new(meta.path.as_deref().unwrap()).join("artifacts/huge.bin").exists());
     }
 }

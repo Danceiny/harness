@@ -126,6 +126,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
 | `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
+| `harness evidence mirror` | Copy a record off this machine, redacted: `--to <dir:/path\|command>` (default: `[mirror] target`); `--flush` retries queued records; `--verify` checks a local mirror copy against its `MIRROR.json` digests. A failed mirror never fails the local record; it is queued |
 | `harness tools` | The organization's operations, from `project.toml` and `engineer.toml` |
 | `harness x` | Run a registered operation: authorized, recorded |
 

@@ -12,7 +12,7 @@ All notable changes to this project are recorded here. The format follows
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
   0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
 - **If you wrote patterns of your own, in a policy or under `[core]`: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
-  `ship NOW` and no longer does, so the rule catches less. This comes with the newer `fancy-regex`. `harness doctor` and
+  `ship NOW` and no longer does, so the rule catches less; one turned off inside a group is on again after it, and an `unless` like that exempts more. This comes with the newer `fancy-regex`. `harness doctor` and
   `harness auth policy` name such a rule, and for a `[core]` dependency pattern every changed line counts until it is mended; put the flag at
   the start, as in `(?i)^(ship) now`. A backreference to a group that has not matched yet, or under `(?i)`, may also match differently.
   No rule harness ships is affected.

@@ -398,30 +398,26 @@ fn alternatives(pattern: &str) -> Option<Vec<&str>> {
 }
 
 /// Whether a pattern sets a flag inside a group and goes on after it with something the flag bears on, as
-/// `^(ship(?i)) now` does. The flag ends with its group. Until `fancy-regex` 0.20 it held for the rest of the pattern,
-/// so a pattern written then may catch less now. A group that is only `(?:…)` or `(?i:…)` ended it then too.
+/// `^(ship(?i)) now` does. The flag ends with its group. Until `fancy-regex` 0.20 it held on after it, so a pattern
+/// written then may match differently now. Both readings are kept side by side, and the first place where they part on
+/// a flag that matters there is the answer. Only `(?:…)` and `(?i:…)` ended a flag in the old one.
 pub(crate) fn flag_ends_early(pattern: &str) -> bool {
-    // Each open group: whether a flag used to leave it, how much of `left` is older than it, and the flags set in it.
-    let mut open: Vec<(bool, usize, String)> = Vec::new();
-    let mut left = String::new(); // the flags that used to hold from here on
-    let mut set_for_all = String::new(); // the flags set outside every group, which still hold
+    fn set(flags: &mut String, on: &str, off: &str) {
+        flags.push_str(on);
+        flags.retain(|flag| !off.contains(flag));
+    }
+    let (mut old, mut new) = (String::new(), String::new());
+    // What each open group gives back at its end: the old reading's flags, where it did, and the new one's.
+    let mut open: Vec<(Option<String>, String)> = Vec::new();
     let mut class = false;
     let mut rest = pattern;
     while let Some(c) = rest.chars().next() {
         rest = &rest[c.len_utf8()..];
-        let within = class;
-        let bears = |flag: char| match flag {
-            'i' => c.is_alphabetic(),
-            's' => c == '.' && !within,
-            'm' => matches!(c, '^' | '$') && !within,
-            'x' => (c.is_whitespace() || c == '#') && !within,
-            'u' | ' ' => false,
-            _ => true,
-        };
+        let part = |flag: char| old.contains(flag) != new.contains(flag);
         match c {
             '\\' => {
                 // `\x73` is a letter as much as `s` is; `\b`, `\s` and `\.` do not know case.
-                if rest.starts_with(['x', 'u']) && left.contains('i') && !set_for_all.contains('i') {
+                if rest.starts_with(['x', 'u']) && part('i') {
                     return true;
                 }
                 rest = rest.char_indices().nth(1).map_or("", |(next, _)| &rest[next..]);
@@ -429,7 +425,7 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
             }
             '(' if !class => {
                 let Some(inner) = rest.strip_prefix('?') else {
-                    open.push((true, left.len(), String::new()));
+                    open.push((None, new.clone()));
                     continue;
                 };
                 let after = inner.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-' || c == ' ');
@@ -437,20 +433,15 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
                 let (on, off) = flags.split_once('-').unwrap_or((flags, ""));
                 if inner.starts_with('#') {
                     rest = inner.split_once(')').map_or("", |(_, rest)| rest);
-                } else if let Some(after) = after.strip_prefix(')') {
-                    if let Some((_, _, set)) = open.last_mut() {
-                        set.push_str(on);
-                        set.retain(|flag| !off.contains(flag));
-                    } else {
-                        set_for_all.push_str(on);
-                        set_for_all.retain(|flag| !off.contains(flag));
+                } else if after.starts_with([')', ':']) {
+                    if after.starts_with(':') {
+                        open.push((Some(old.clone()), new.clone()));
                     }
-                    rest = after;
-                } else if let Some(after) = after.strip_prefix(':') {
-                    open.push((false, left.len(), String::new()));
-                    rest = after;
+                    set(&mut old, on, off);
+                    set(&mut new, on, off);
+                    rest = &after[1..];
                 } else {
-                    open.push((true, left.len(), String::new()));
+                    open.push((None, new.clone()));
                     // `(?P<name>`, `(?=`, `(?<!`, `(?>`: the name is not text the pattern matches.
                     let name = inner.trim_start_matches(['P', '<']);
                     let named = name.starts_with(|c: char| c.is_alphabetic() || c == '_') && inner.contains('<');
@@ -459,10 +450,9 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
                 continue;
             }
             ')' if !class => {
-                match open.pop() {
-                    Some((true, _, set)) => left.push_str(&set),
-                    Some((false, older, _)) => left.truncate(older),
-                    None => {}
+                if let Some((before, now)) = open.pop() {
+                    old = before.unwrap_or(old);
+                    new = now;
                 }
                 continue;
             }
@@ -472,10 +462,19 @@ pub(crate) fn flag_ends_early(pattern: &str) -> bool {
                 rest = rest.strip_prefix(']').unwrap_or(rest);
                 continue;
             }
-            ']' => class = false,
+            ']' if class => {
+                class = false;
+                continue;
+            }
             _ => {}
         }
-        if left.chars().any(|flag| !set_for_all.contains(flag) && bears(flag)) {
+        let matters = match c {
+            '.' => !class && part('s'),
+            '^' | '$' => !class && part('m'),
+            '#' => !class && part('x'),
+            _ => c.is_alphabetic() && part('i') || c.is_whitespace() && !class && part('x'),
+        };
+        if matters {
             return true;
         }
     }
@@ -1146,7 +1145,7 @@ fn add_rules(
             if source != BUILT_IN && pattern.literal.is_none() && flag_ends_early(&format!("(?s){}", pattern.text)) {
                 policy.problems.push(format!(
                     "{source} rule {}: a flag set inside a group ends with the group, so the rest of `{}` is read without \
-                     it, and may match less than it did; put the flag at the start of the pattern",
+                     it, and may match differently than it did; put the flag at the start of the pattern",
                     repr(raw.get("id").unwrap_or(&Value::Null)),
                     pattern.text
                 ));
@@ -6059,6 +6058,9 @@ mod tests {
             r"(ship(?i))\x73",
             "(?i)a(?-i)(ship(?i)) now",
             "(?i-s)a(?-i)(ship(?i)) now",
+            // Lost inside a group that turned it off, and turned off no longer: the second matches more than it did.
+            r"(?i)^shipit (?-i:(now(?i)) prod)\b",
+            r"(?i)\s(--(?-i)dry)-run\b",
             r"(ship(?i))[\x73]",
         ] {
             assert!(flag_ends_early(early), "{early}");
@@ -6088,6 +6090,7 @@ mod tests {
             "(a(?x)b)c",
             "((?u)a)b",
             "((?-i)a)b",
+            "(?i)(?-i:(now)) prod",
             "((?i)a(?-i)b)c",
         ] {
             assert!(!flag_ends_early(fine), "{fine}");

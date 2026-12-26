@@ -155,11 +155,23 @@
 现在的规则是：去掉行末空白后等于标题，就算这个标题；兜底写回小节时也会留下文件在日志前保留的那个空行。
 `a_heading_with_a_trailing_blank_is_still_that_heading` 和 `the_invented_section_keeps_the_blank_line_before_the_log`
 盯住这两点，并且在改之前的匹配上都是红的。`replace_section_placeholder` 里同样的
-`start + heading.len()` 算术仍会吃掉行末空白，因为它是从 `text[..body_start]` 重建的。它唯一的调用方是 `seed_inquiry_context`，
-后者先调 `refresh_at`，而 `refresh_at` 只在文件不存在时按模板写：文件在就保留，只替换其中的元信息块。所以要撞见这个空白，
-得有一份已经躺在磁盘上、而且 id 恰好被新子任务重复的 `HANDOFF.md`，普通路径上的手工改动到不了——很窄，也没有测试，
-所以只点名、不盲改。`insert_after_heading_block` 共用这段算术，却没有这个毛病：它原样拷贝 `text[..end]`，`end` 落在下一个
-`\n## ` 上，行末空白就在它保留的前缀里面。
+`start + heading.len()` 算术曾会吃掉行末空白，因为它是从 `text[..body_start]` 重建的；现在它会跨过标题行自己带的那些空白，
+和 `put_next_step` 一样，由 `filling_a_section_keeps_the_heading_line_as_it_was_written` 盯住。`insert_after_heading_block`
+共用这段算术，却没有这个毛病：它原样拷贝 `text[..end]`，`end` 落在下一个 `\n## ` 上，行末空白就在它保留的前缀里面。
+
+**而且现在每一个读取方找标题的方式都一样了**，目标第 3 条正要站在这上面：小节摘录、日志行、责任人表格都走 `heading_at`，
+`harness checkpoint` 判断一份交接**有没有**日志标题，也按同一条规则，而不再看这几个字有没有出现在文件里的某处。那个摘录读取方
+正是好几条完成定义用来判断「小节写了没有」的依据（`debt`、`fundamentals`、`lifecycle`、`growth` 都在测
+`section_excerpt(...).is_some()`），于是一个目标或验收条件里自己写着某个小节名字的任务，可以靠托管区块对它自己的引用，
+满足它自己提出的那一条——目标里写着 ``write `## Scope` in the handoff``，就被当成写了一个根本没人写过的 Scope 小节，
+而且读取方会把区块自己的文字当成那个小节的正文报出来。
+`a_section_a_task_only_names_does_not_count_as_written`、`an_excerpt_comes_from_the_section_not_from_a_mention_in_the_managed_block`、
+`the_log_is_read_from_its_own_heading_not_from_a_mention_of_it`、
+`the_owner_map_is_read_from_its_own_heading_not_from_a_mention_of_it` 和
+`a_checkpoint_writes_a_log_heading_the_block_only_mentions` 盯住这些，而且每一个都先在改之前的读取方上跑红过。2026-12-26 在 Linux 上，
+这些读取方的改动与 `924e395` 合并后的那棵树全绿——**1749 个单元测试全过、88 个部分全过、0 个失败**，比上面那次多六个测试，
+部分数一样是 88。**它没有测到什么**：没有黄金语料的用例记录它，因为这个区别只在一个「自己的话里写着某个小节名字」的任务上才
+显现，而语料里没有这样的任务；而且门禁只在 Linux 上跑。
 **这次门禁没有测到什么**：目标第 3 条的拒绝不在这棵树里——下面那个 82 个部分里红 14 个的数字，仍然是打开它要付的唯一一次测量，
 而且取自 2026-12-25，不是这棵树。
 

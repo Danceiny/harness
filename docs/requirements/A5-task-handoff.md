@@ -181,13 +181,27 @@ held two headings) and after it (the step visible, one heading, its trailing bla
 its line is the heading once trailing blanks are taken off, and the fallback leaves the blank line the file keeps
 before the log. `a_heading_with_a_trailing_blank_is_still_that_heading` and
 `the_invented_section_keeps_the_blank_line_before_the_log` hold them, and both fail against the matcher as it was.
-The same `start + heading.len()` arithmetic still drops a trailing blank in `replace_section_placeholder`, which
-rebuilds from `text[..body_start]`. Its one caller is `seed_inquiry_context`, which calls `refresh_at` first, and
-`refresh_at` writes the template only when the file is not there: an existing one is kept and only its meta block is
-replaced. So meeting a blank needs a `HANDOFF.md` already on disk whose task id a new child repeats, not a hand-edit
-on the ordinary path — narrow, and untested, so it is named rather than changed blind. `insert_after_heading_block`
-shares the arithmetic but not the defect: it copies `text[..end]`, with `end` at the next `\n## `, so a trailing blank
-stays inside the prefix it preserves. **What this gate did not exercise**: target 3's
+The same `start + heading.len()` arithmetic dropped a trailing blank in `replace_section_placeholder`, which rebuilt
+from `text[..body_start]`; it now steps past the blanks the heading line carries, as `put_next_step` does, and
+`filling_a_section_keeps_the_heading_line_as_it_was_written` holds it. `insert_after_heading_block` shares the
+arithmetic but not the defect: it copies `text[..end]`, with `end` at the next `\n## `, so a trailing blank stays
+inside the prefix it preserves.
+
+**And every reader finds its heading the same way now**, which is what target 3 will stand on: the section excerpt, the
+log lines and the owner map each go through `heading_at`, and `harness checkpoint` decides whether a handoff *has* a
+log heading by that rule rather than by those words appearing anywhere in the file. The excerpt reader is how several
+Definition-of-Done items ask whether a section was written (`debt`, `fundamentals`, `lifecycle`, `growth` all test
+`section_excerpt(...).is_some()`), so a task whose own goal or acceptance named a section satisfied the item it had
+asked for out of the managed block's quotation of itself — a goal reading ``write `## Scope` in the handoff`` counted
+as a Scope section nobody had written, and the reader returned the block's own text as that section's prose.
+`a_section_a_task_only_names_does_not_count_as_written`, `an_excerpt_comes_from_the_section_not_from_a_mention_in_the_managed_block`,
+`the_log_is_read_from_its_own_heading_not_from_a_mention_of_it`,
+`the_owner_map_is_read_from_its_own_heading_not_from_a_mention_of_it` and
+`a_checkpoint_writes_a_log_heading_the_block_only_mentions` hold these, and each fails against the readers as they
+were. On 2026-12-26, on Linux, that tree — the readers' change merged with `924e395` — was green at
+**1749 of 1749 unit tests, 88 of 88 parts, 0 failed**, six more tests than the run above and the same 88 parts.
+**What it does not reach**: no golden case records it, because the difference shows only for a task whose own words
+name a section, and nothing in the corpus does; and the gate runs on Linux alone. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
 

@@ -10,6 +10,11 @@ All notable changes to this project are recorded here. The format follows
 - **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
   request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
   the contract with nobody asked. It now goes on only when the request is approved or granted.
+- **An answer typed alone in the chat counts when the chat client adds its context to it (#404).** `approve R-…` was refused
+  because of text the client had added, and the only advice was to send it alone again, which failed the same way.
+  Whole context blocks on one side of the answer (`<environment_context>…</environment_context>`) are now set apart;
+  an answer inside a block or between two is still not taken. When an answer does not count, you are shown what stood
+  beside it and the way that works whoever wrote it (→ [authorization](docs/authorization.md#answering)).
 - **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
   recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the
   recommendation of `harness task block --ask` is kept beside the ask, and once it is answered the two come back on work

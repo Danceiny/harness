@@ -286,10 +286,14 @@ harness evidence show E-20260301-9d8892
 `HANDOFF.md` 位于任务记录旁边。顶部区块由 harness 从任务重写（状态、截止时间、完成标准及通过情况）；下面的内容属于正在做事的人：当前状态、决定及理由、下一步、引用、带日期的日志。
 
 ```sh
-harness checkpoint -m "Backoff implemented; idempotency key still missing for refunds; next: test_refund_retry"
+harness checkpoint -m "Backoff implemented; idempotency key still missing for refunds" \
+  --next "test_refund_retry"
 harness handoff            # print it
 harness handoff --check    # is it portable?
 ```
+
+`--next`写的是回答「我现在做什么」的那一行。它放在「## Next steps」的**最前面**，原有内容按顺序留在下面；带日期的日志照旧追加
+——一条命令，下一个人需要的两半都写了。会话简报会把这第一行显示为 `Next:`，所以你写在那里的，就是下一次会话看到的。
 
 三条规则让它跨会话、模型、Agent 工具和机器工作：
 

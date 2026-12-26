@@ -39,7 +39,7 @@ bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
 chain	--from
 channel	
-checkpoint	--message --sync --task -m -t
+checkpoint	--message --next --sync --task -m -t
 clock	--task -t
 comments	
 comments apply	

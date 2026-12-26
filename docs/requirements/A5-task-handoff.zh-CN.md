@@ -5,13 +5,14 @@
 | | |
 |---|---|
 | 状态 | **部分** |
-| 版本 | 0.1；放下任务时的检查在 0.2.11，接手仍未测量 |
+| 版本 | 0.1；放下任务时的检查在 0.2.11，`harness checkpoint --next` 尚未发布，接手仍未测量 |
 | 跟踪 | [#128](https://github.com/Danceiny/harness/issues/128)、[#199](https://github.com/Danceiny/harness/issues/199)、[#267](https://github.com/Danceiny/harness/issues/267) |
-| 核对基准 | `0491cb0`，2026-12-24；放下任务时的检查于 2026-12-25 加入 |
+| 核对基准 | `0491cb0`，2026-12-24；放下任务时的检查于 2026-12-25 加入；`--next` 于 2026-12-26 加入 |
 
 **每个任务在磁盘上都有一份交接，其中的事实总是最新，但 Agent 自己写的那部分没有人查。** 顶部区块由 harness 按任务记录重写。
 现在写检查点会同时记下当时内容的摘要；放下工作时——`harness done`、`harness task pause`、`harness task block`——只要内容在那条记录
-之后变过，或要交给别人接手的任务没有写下一步，就会被拒绝。另一个 Agent 要多久才能接手，仍然没有测过。
+之后变过，就会被拒绝。接手的人要读的「下一步」，现在由写记录的那条命令一起写（`harness checkpoint --next "<line>"`）；没写下一步就
+拒绝放下任务，仍然没有打开。另一个 Agent 要多久才能接手，仍然没有测过。
 
 ## 需求与范围
 
@@ -40,10 +41,11 @@
    `handoff-content.json`）。
 2. 执行 `harness done`、导出任务包，以及任务暂停或阻塞时，只有内容此后没有变化，或只是把原内容提交了，这一项才通过。**已建**
    ——`done`、`task pause`、`task block` 会拒绝；导出只警告，任务包照样写出。
-3. 没完成的任务必须写明下一步，至少一行，占位文字不算。**未建**，而且不是缺读取的那一环：`handoff::next_step_text` 已经知道那个
-   小节写了什么，拒绝也试过。问题是没有任何命令会写那一行——`harness checkpoint -m` 追加到日志，不写进「## Next steps」——所以这个
-   拒绝是暂停无法满足的，除非手改 `HANDOFF.md`；仅此一项就让黄金语料里十五个录制用例变红。它得先有写这一行的办法
-   （给 `harness checkpoint` 加一个写这一行的选项，或者由检查点消息写入该小节）：那是命令行的改动，连同帮助、文档和录制。
+3. 没完成的任务必须写明下一步，至少一行，占位文字不算。**未建；但它等的那一环已经有了。** 缺的从来不是读取那一环
+   （`handoff::next_step_text` 早就知道那个小节写了什么，拒绝也试过），缺的是写入。现在 `harness checkpoint --next "<line>"`
+   会写那一行，放在「## Next steps」最前面、原有内容之上，并照旧追加日志行——于是一条命令就满足放下任务要求的两半，这个拒绝也不再是
+   「只能手改 `HANDOFF.md` 才能满足的暂停」。仍然没做的是打开这个拒绝：黄金语料里每一个夹具暂停或阻塞时都没有那一行，所以那既是代码
+   的改动，也是夹具的改动，没有放进建这个选项的这次改动里。
 4. 平时停止时，记录过期只提示，不拦截，因为 Agent 还在干活。**已建**——Stop 钩子用 `Note:` 说一句，完成标准里的 `handoff` 项
    保持原样，所以干活途中的 `harness verify` 不会被拦住。
 
@@ -70,6 +72,7 @@
 |---|---|---|
 | 托管区块、日志、检查 | [handoff.rs](../../rust/src/handoff.rs) | `render_meta`、`refresh`、`checkpoint`、`check`、`untouched` |
 | 内容摘要与放下任务时的检查 | [handoff.rs](../../rust/src/handoff.rs) | `content_digest`、`recorded_content`、`next_step_text`、`put_down_problems` |
+| 写入下一步 | [handoff.rs](../../rust/src/handoff.rs)、[work.rs](../../rust/src/commands/work.rs) | `put_next_step`、`checkpoint_with_next`、`cmd_checkpoint` 里的 `--next` |
 | 在哪里拒绝 | [work.rs](../../rust/src/commands/work.rs) | `cmd_done`、`cmd_task_pause`、`cmd_task_block` 里的 `handoff_put_down_refusal` |
 | 在哪里只是提示 | [bundle.rs](../../rust/src/bundle.rs)、[hooks.rs](../../rust/src/hooks.rs) | `prepare_export` 的警告、Stop 钩子的 `Note:` |
 | 验收项 | [tasks.rs](../../rust/src/tasks.rs) | `The handoff is current and portable` |
@@ -80,6 +83,8 @@
 
 ### 剩余工作
 
+0. 目标第 3 条的拒绝本身：要交给别人接手的任务没写下一步就放下，现在仍然放行。写那一行的命令已经有了；要打开这个拒绝，就得把那一行
+   写进黄金语料里每一个会暂停或阻塞的夹具。
 1. 由第二个执行端在隔离的地方接手，不继承旧的通过结论：[#128](https://github.com/Danceiny/harness/issues/128)，已列入计划，未启动。
 2. 接手时间至少测五次，报告中位数和最差值：[#199](https://github.com/Danceiny/harness/issues/199)。
 
@@ -102,6 +107,8 @@
 | 写一次检查点，之后改代码，再执行 `harness done` | 不通过，说明记录对应的是旧内容；已建 |
 | 写一次检查点，之后只把同样的内容提交 | 通过；已建 |
 | 任务阻塞，“Next steps”下仍是占位文字 | 不通过；**未建**——见目标第 3 条 |
+| 在全新的交接上执行 `harness checkpoint --next "<line>"` | 这一行出现在「Next steps」最前面，日志行照旧追加，简报显示 `Next: <line>`；已建 |
+| 在手写的清单上再执行一次 `--next` | 新的一行排在最前，清单一行不丢；已建 |
 | 有人删掉了托管区块 | 在标题下重新出现；已建 |
 | 第二个 Agent 在全新的副本里打开任务 | 不用问人，就能说出目标、未完成项和下一步 |
 
@@ -120,6 +127,19 @@
 的七个录制用例（所有 `pause` 和 `block` 用例）、`golden_hooks_v1` 的八个（Stop 钩子那句提示），以及 `lanes`、`att_01`、`att_02`、
 `org03`、`rsi012`。每一个都是同一件事：夹具在「## Next steps」下没有写行就暂停或阻塞任务——而所有夹具都这样，因为没有命令会写它。
 
+2026-12-26 在 Linux 上，带着 `--next`：在 `6d28817` 加上这次改动的树上，`make verify` 全绿——**1728 个单元测试全过、88 个部分
+全过、0 个失败**，其中包括 `golden` 和 `docs` 两个部分。八个单元测试盯住这个选项
+（`handoff::tests::next_writes_the_first_line_of_the_section_and_logs_as_before`、
+`next_goes_above_what_somebody_already_wrote_there`、`next_is_one_line_however_it_was_typed`、
+`next_brings_back_a_deleted_section`、`next_keeps_the_line_endings_of_a_file_saved_with_crlf`、
+`a_checkpoint_without_next_leaves_the_section_alone`、
+`commands::work::tests::test_checkpoint_next_writes_the_first_line_of_the_next_steps_section`、
+`test_checkpoint_next_without_a_line_is_refused`），另有两个录制用例盯住二进制打印和写出的内容
+（`tasks-v1/checkpoint-next`、`tasks-v1/checkpoint-next-empty`，各自快照了 `HANDOFF.md`）。用真实二进制在临时主目录里跑过：
+`harness brief` 把写下的那一行显示为 `Next:`，`harness handoff --check` 通过，`harness done` 能关闭一个用 `--next` 写过记录的任务。
+**这次门禁没有测到什么**：目标第 3 条的拒绝不在这棵树里——下面那个 82 个部分里红 14 个的数字，仍然是打开它要付的唯一一次测量，
+而且取自 2026-12-25，不是这棵树。
+
 之前有两个相关实验。[RSI-008](../../experiments/rsi-008/README.md)（2026-12-22）恢复无界面会话，四项必须知道的内容全部答对，
 且简报本身没有漏项，才算通过：默认简报 12 次通过 8 次，裁剪版 12 次通过 11 次。[ECO-02](../../experiments/eco-02/README.md) 里，
 用脚本回放了一次交接：一个执行者通过任务包，做完了另一个执行者开了头的任务。
@@ -135,5 +155,8 @@ git 眼里的工作树：git 之外变了的文件，它看不见。
 - 没有人算过摘要的记录——这个字段出现之前的旧记录，或者工作区根本不是仓库——不算过期：没有可比的东西，而没有可比的东西不等于变过。
   这是保守的读法，也意味着只要从不运行 `harness checkpoint`，这个检查就绕得过去。完成标准里的 `handoff` 项仍然要求创建后写过东西，
   所以任务不可能一条记录都没有就关闭；但一条没有摘要的记录本身该不该拒绝，还没有定。
-- 下一步该怎么写，目标第 3 条才能变成拒绝？建议：给 `harness checkpoint` 加一个 `--next` 选项，写入「## Next steps」的第一行，
-  同时照旧追加日志行，一个命令同时满足放下检查的两半。
+- 下一步该怎么写，目标第 3 条才能变成拒绝？**已定并已建**：`harness checkpoint` 的 `--next` 写入「## Next steps」的第一行，
+  同时照旧追加日志行，一个命令同时满足放下检查的两半。需求没有定的两个细节，按本仓一贯的立场——人写的东西要留着——定为：标题下
+  已经有行时**不**覆盖，新的一行放在它上面，因为这个小节是有序的，第一行就是下一步；模板自己那行斜体则去掉，因为它是模板的，不是
+  写的人的。`--next ""` 是拒绝而不是忽略：写一行空的，正好绕开一个本来就是为了逼人写出它才存在的检查。
+- 不带 `-m`，单写一个下一步够不够？没有定，也用不上：按需求的建议，`--next` 是写记录那条命令上的一个选项，所以日志行总归会写。

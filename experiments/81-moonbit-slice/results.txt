@@ -83,6 +83,18 @@ all 39 as written | rust 39 of 39 compiled, 2 match, 13789 us | moonbit 0 of 39 
 all 39 as written | rust 39 of 39 compiled, 2 match, 17755 us | moonbit 0 of 39 compiled, 0 match, 101 us
 all 39 as written | rust 39 of 39 compiled, 2 match, 18187 us | moonbit 0 of 39 compiled, 0 match, 93 us
 
+== the five patterns a `pre-tool` hook compiles for `ls -la` (policy.py --hook; `patterns`)
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2022 us | moonbit 0 of 5 compiled, 0 match, 20 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 1796 us | moonbit 0 of 5 compiled, 0 match, 15 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 1849 us | moonbit 0 of 5 compiled, 0 match, 20 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2334 us | moonbit 0 of 5 compiled, 0 match, 20 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2183 us | moonbit 0 of 5 compiled, 0 match, 13 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2366 us | moonbit 0 of 5 compiled, 0 match, 17 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2644 us | moonbit 0 of 5 compiled, 0 match, 14 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2214 us | moonbit 0 of 5 compiled, 0 match, 16 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2189 us | moonbit 0 of 5 compiled, 0 match, 15 us
+the 5 a hook compiles, as written | rust 5 of 5 compiled, 0 match, 2527 us | moonbit 0 of 5 compiled, 0 match, 13 us
+
 == where a `pre-tool` hook of the Rust binary with both fixes spends its own instructions (callgrind, inclusive, 30.0 million)
 64.4% auth::compile    8.9% regex::Regex::new    3.6% fancy_regex::Regex::new
 

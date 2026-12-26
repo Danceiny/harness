@@ -1,8 +1,10 @@
 """The patterns of the default policy, one a line: python3 -I policy.py [--common] [--posix] [--moonbit]
+                                                                 python3 -I policy.py --hook
 
 `--common` leaves out the ones that look ahead or set a flag, which MoonBit's engine does not take. `--posix`
 spells `\\w`, `\\s`, `\\d` and `\\S` the only way it does. That is a translation for ASCII: it is not equivalent for the
 rest of Unicode, and it is cheaper for the Rust engine too. `--moonbit` prints both together as moon/policy.mbt.
+`--hook` prints only the five that a `pre-tool` hook compiles for `ls -la`, as a profile showed.
 """
 import re, sys, tomllib
 from pathlib import Path
@@ -40,8 +42,14 @@ def strings(value, key=""):
     elif isinstance(value, str) and key in ("command", "target", "unless"): yield value
 
 
+policy = tomllib.loads((repo / "rust/data/policy.default.toml").read_text())
+if "--hook" in sys.argv:
+    for rule in policy["rule"]:
+        if rule["id"].endswith(("block-device", "publish.registry")): print(rule["command"].replace("{options}", options))
+        if "tool" in rule: print(rule["tool"])
+    sys.exit()
 kept = []
-for pattern in strings(tomllib.loads((repo / "rust/data/policy.default.toml").read_text())):
+for pattern in strings(policy):
     if "\n" in pattern: continue
     if ("--common" in sys.argv or "--moonbit" in sys.argv) and re.search(r"\(\?[^:]", pattern): continue
     pattern = pattern.replace("{options}", options)

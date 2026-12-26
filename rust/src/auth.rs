@@ -397,45 +397,75 @@ fn alternatives(pattern: &str) -> Option<Vec<&str>> {
     Some(found)
 }
 
-/// Whether a pattern sets a flag inside a group and goes on after it, as `^(ship(?i)) now` does. The flag ends with
-/// its group. Until `fancy-regex` 0.20 it held for the rest of the pattern, so a rule written then may catch less now.
-fn flag_ends_early(pattern: &str) -> bool {
+/// Whether a pattern sets a flag inside a group and goes on after it with something the flag bears on, as
+/// `^(ship(?i)) now` does. The flag ends with its group. Until `fancy-regex` 0.20 it held for the rest of the pattern,
+/// so a pattern written then may catch less now. A group that is only `(?:…)` or `(?i:…)` ended it then too.
+pub(crate) fn flag_ends_early(pattern: &str) -> bool {
+    // Each open group: whether a flag used to leave it, how much of `left` is older than it, and the flags set in it.
+    let mut open: Vec<(bool, usize, String)> = Vec::new();
+    let mut left = String::new(); // the flags that used to hold from here on
     let mut class = false;
-    let mut groups: Vec<bool> = Vec::new(); // for each open group, whether a flag was set in it
-    let mut ended = false; // a group that had set one is closed
-    let mut chars = pattern.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        if ended && c != ')' {
-            return true;
-        }
+    let mut rest = pattern;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let within = class;
+        let bears = |flag: char| match flag {
+            'i' => c.is_alphabetic(),
+            's' => c == '.' && !within,
+            'm' => matches!(c, '^' | '$') && !within,
+            '-' => false,
+            _ => true,
+        };
         match c {
             '\\' => {
-                chars.next();
+                rest = rest.char_indices().nth(1).map_or("", |(next, _)| &rest[next..]);
+                continue;
+            }
+            '(' if !class => {
+                let Some(inner) = rest.strip_prefix('?') else {
+                    open.push((true, left.len(), String::new()));
+                    continue;
+                };
+                let after = inner.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-' || c == ' ');
+                let flags = &inner[..inner.len() - after.len()];
+                if inner.starts_with('#') {
+                    rest = inner.split_once(')').map_or("", |(_, rest)| rest);
+                } else if let Some(after) = after.strip_prefix(')') {
+                    if let Some((_, _, set)) = open.last_mut() {
+                        set.push_str(flags);
+                    }
+                    rest = after;
+                } else if let Some(after) = after.strip_prefix(':') {
+                    open.push((false, left.len(), String::new()));
+                    rest = after;
+                } else {
+                    open.push((true, left.len(), String::new()));
+                    // `(?P<name>`, `(?=`, `(?<!`, `(?>`: the name is not text the pattern matches.
+                    let name = inner.trim_start_matches(['P', '<']);
+                    let named = name.starts_with(|c: char| c.is_alphabetic() || c == '_') && inner.contains('<');
+                    rest = name.split_once('>').filter(|_| named).map_or(name, |(_, rest)| rest);
+                }
+                continue;
+            }
+            ')' if !class => {
+                match open.pop() {
+                    Some((true, _, set)) => left.push_str(&set),
+                    Some((false, older, _)) => left.truncate(older),
+                    None => {}
+                }
+                continue;
             }
             '[' if !class => {
                 class = true;
-                chars.next_if(|(_, c)| *c == '^');
-                chars.next_if(|(_, c)| *c == ']');
+                rest = rest.strip_prefix('^').unwrap_or(rest);
+                rest = rest.strip_prefix(']').unwrap_or(rest);
+                continue;
             }
             ']' => class = false,
-            _ if class => {}
-            '(' => {
-                let flags = pattern[at + 1..].strip_prefix('?').map(|rest| {
-                    rest.trim_start_matches(|c: char| c.is_ascii_alphabetic() || c == '-')
-                });
-                match (flags, groups.last_mut()) {
-                    (Some(rest), Some(set)) if rest.starts_with(')') => {
-                        *set = true;
-                        chars.by_ref().find(|(_, c)| *c == ')');
-                    }
-                    (Some(rest), None) if rest.starts_with(')') => {
-                        chars.by_ref().find(|(_, c)| *c == ')');
-                    }
-                    _ => groups.push(false),
-                }
-            }
-            ')' => ended |= groups.pop().unwrap_or(false),
             _ => {}
+        }
+        if left.chars().any(bears) {
+            return true;
         }
     }
     false
@@ -1105,7 +1135,7 @@ fn add_rules(
             if source != BUILT_IN && pattern.literal.is_none() && flag_ends_early(&pattern.text) {
                 policy.problems.push(format!(
                     "{source} rule {}: a flag set inside a group ends with the group, so the rest of `{}` is read without \
-                     it; put the flag at the start of the pattern, or in a group around what it is for",
+                     it, and may match less than it did; put the flag at the start of the pattern",
                     repr(raw.get("id").unwrap_or(&Value::Null)),
                     pattern.text
                 ));
@@ -6004,10 +6034,39 @@ mod tests {
 
     #[test]
     fn a_flag_that_ends_before_the_pattern_does_is_noticed() {
-        for early in [r"^(shipit(?i)) now\b", "((a(?i)b))c", "(?:a|(?i)b)c", "((?i)a)|b", "((?s-i)a)+"] {
+        for early in [
+            r"^(shipit(?i)) now\b",
+            "((a(?i)b))c",
+            "((?i)a)|b",
+            "((?s)a)+.",
+            "((?m)a)$",
+            "(?P<n>a(?i)) b",
+            "(?=(?i)a)a",
+            "(?x)(ship(?i )) now",
+            "(?#[)(ship(?i)) now",
+            "(a(?i))[b]",
+        ] {
             assert!(flag_ends_early(early), "{early}");
         }
-        for fine in [r"^(?i)shipit now\b", "(?i:ship) now", "(?:(?i)ship now)", "((a(?i)b))", r"(\(?i)a", "([(?i)]a)b", "(?!a)b", "(?P<n>a)b"] {
+        for fine in [
+            r"^(?i)shipit now\b",
+            "(?i:ship) now",
+            "((a(?i)b))",
+            r"(\(?i)a",
+            "([(?i)]a)b",
+            "(?!a)b",
+            "(?P<n>a)b",
+            // `(?:…)` and `(?i:…)` always ended a flag with themselves.
+            "(?:ship(?i)) now",
+            "(?:a|(?i)b)c",
+            "^(?:(?i)deploy)$",
+            "(?:(ship(?i))) now",
+            // Nothing the flag bears on comes after.
+            r"(ship(?i)now)$",
+            r"(ship(?i)now)\b",
+            "(ship(?i)now)+",
+            "((?s)a) b",
+        ] {
             assert!(!flag_ends_early(fine), "{fine}");
         }
         for raw in builtin_policy()["rule"].as_array().expect("rules") {

@@ -825,7 +825,7 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
     let out = std::thread::spawn(move || drain(stdout));
     let err = std::thread::spawn(move || drain(stderr));
     let deadline = Instant::now() + timeout;
-    let mut step = FIRST_LOOK;
+    let mut step = FIRST_LOOK; // not a flat POLL_STEP: see there
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,

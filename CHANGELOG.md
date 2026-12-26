@@ -11,11 +11,13 @@ All notable changes to this project are recorded here. The format follows
   from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
   each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
   0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
-- **If you wrote policy rules of your own: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
+- **If you wrote patterns of your own, in a policy or under `[core]`: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
   `ship NOW` and no longer does, so the rule catches less. This comes with the newer `fancy-regex`. `harness doctor` and
-  `harness auth policy` name such a rule; put the flag at the start, as in `(?i)^(ship) now`. No rule harness ships is affected.
+  `harness auth policy` name such a rule, and for a `[core]` dependency pattern every changed line counts until it is mended; put the flag at
+  the start, as in `(?i)^(ship) now`. A backreference to a group that has not matched yet, or under `(?i)`, may also match differently.
+  No rule harness ships is affected.
 - **One command of harness was built in MoonBit, and harness stays in Rust (#81).** `report lint` in MoonBit gives the same bytes as
-  the Rust one in 12,695 comparisons and less than half the time, and hooks could gain some 5 ms each by estimate. That does not pay for writing
+  the Rust one in 12,695 comparisons and less than half the time, and a hook could gain some 2 ms of 10 by estimate. That does not pay for writing
   173k lines again, with a regular expression engine for the rules users write (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not)).
 - **The RSI verifier rebuilds the second arm only when the compiler can see a change (#439).** `make verify`'s longest
   part was `rsi012`, 378 s of 1773 s of part work, and 82–87 % of each of its two pilots was `cargo build` inside

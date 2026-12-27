@@ -334,6 +334,17 @@ agents most often get it wrong.
 **Cost.** A stop hook can be re-entered forever by an agent that makes no progress; hence the stall rule,
 which ends in a notification instead of a loop.
 
+When an agent hands the work back, the stop hook asks what is still unresolved, whose action is needed
+and what the agent has tried. It checks English and Chinese phrases in the final reply even if there is
+no success claim, no task, or a blocked task. The turn remembers the kind of gap, without copying the
+reply. Quoted examples and code blocks are skipped. A fresh prompt resets the check.
+
+For an approval wait, cite the pending request ID. The hook checks the checkout and task (or the session
+for a taskless request). For a capability gap, link the sent ask, name the actual run ID in `--tried`
+and explain `--why-human`. A failed probe can show a barrier. Only a passing check can support a result.
+Existing acceptance and approval rules still apply. Phrase matching cannot establish whether a command
+is appropriate. The hook never approves, spends a grant or runs that command.
+
 ### Fail open
 
 **Decision.** A hook that crashes, receives malformed input or meets an unknown event exits 0 and logs —

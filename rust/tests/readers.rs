@@ -167,3 +167,16 @@ fn a_reader_nobody_knows_judges_nothing_and_the_doctor_says_so() {
     assert_eq!(place.stop("s", &report(700, "")), "");
     has(&place.any(&["doctor"]).1, &["[report] audience: unknown audience 'cto'"]);
 }
+
+#[test]
+fn stop_challenges_the_handoff_and_remembers_it_across_binary_invocations() {
+    let place = Place::new("handoff");
+    let first = place.stop("work", "出于安全考虑，建议由你手动执行。");
+    has(&first, &["问题解决了吗", "真的需要授权吗"]);
+    let second = place.stop("work", "先这样。");
+    has(&second, &["问题解决了吗"]);
+    assert_eq!(place.stop("example", "示例：请你手动执行。"), "");
+    assert_eq!(place.stop("other", "No longer waiting for approval."), "");
+    let wait = place.stop("wait", "Waiting for your approval.");
+    has(&wait, &["No matching pending request", "R-id"]);
+}

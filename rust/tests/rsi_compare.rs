@@ -3,7 +3,7 @@
 //! Unit tests cover the pure parts: plan validation, the noise and stability rules (`待复验`
 //! for anything unstable, failures and timeouts in the denominator, same-arm = no-difference,
 //! within-noise metrics never claimed as an improvement), stream parsing, and the report shape.
-//! One end-to-end test runs the real command with a scripted agent CLI (`runner.kind = "custom"`)
+//! End-to-end tests run the real command with a scripted agent CLI (`runner.kind = "custom"`)
 //! against a scratch fixture, so no model call and no real home is involved.
 
 use std::fs;
@@ -821,9 +821,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":5,"sessi
 exit 0
 "#;
 
-#[test]
-fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() {
-    let dir = scratch("e2e");
+// These success cases run Stop, git, the project gate and task closure in a debug
+// build. Give them the same headroom as the evaluator on a busy host (#495).
+// A separate, intentionally stalled agent below tests the runner's deadline.
+const SCRIPTED_TIMEOUT_S: u64 = 120;
+
+fn run_aa(dir: &Path, agent: &str, timeout_s: u64, runs: usize, expected_exit: i32) -> Report {
     let home = dir.join("home");
     let harness_home = dir.join("harness-home");
     fs::create_dir_all(&home).unwrap();
@@ -854,7 +857,7 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
         fs::set_permissions(&arm, perms).unwrap();
     }
     let cli = dir.join("scripted-agent");
-    script(&cli, SCRIPTED_CLI);
+    script(&cli, agent);
     let plan_path = dir.join("plan.json");
     let plan = json!({
         "schema": PLAN_SCHEMA,
@@ -871,9 +874,9 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
             ],
             "prompt": "do the task"
         },
-        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": 30,
+        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": timeout_s,
                    "args": ["--prompt", "{prompt}"]},
-        "runs": 2,
+        "runs": runs,
         "arms": [{"label": "base", "binary": "harness-under-test"}],
         "comparisons": [{"id": "aa", "kind": "aa", "baseline": "base", "candidate": "base"}]
     });
@@ -891,7 +894,7 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
             out.to_str().unwrap(),
             "--json",
         ])
-        .current_dir(&dir)
+        .current_dir(dir)
         .env_clear()
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
         .env("HOME", &home)
@@ -906,12 +909,36 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert_eq!(
         output.status.code(),
-        Some(0),
+        Some(expected_exit),
         "stderr: {stderr}\nstdout: {stdout}"
     );
     let report_path = out.join("report.json");
     assert!(report_path.is_file(), "report.json is written: {stdout}");
-    let report: Report = serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
+    serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_stalled_agent_times_out_and_stays_in_the_report() {
+    let dir = scratch("timeout");
+    let report = run_aa(&dir, "#!/bin/sh\nexec sleep 60\n", 1, 1, 2);
+    assert!(!report.ok());
+    assert_eq!(report.runs.len(), 1);
+    let run = &report.runs[0];
+    assert!(run.timed_out);
+    assert_eq!(run.agent_exit, None);
+    assert!(!run.completed());
+    assert!(!run.tokens_known);
+    let arm = &report.arms[0];
+    assert_eq!((arm.attempts, arm.timed_out, arm.completed), (1, 1, 0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() {
+    let dir = scratch("e2e");
+    let report = run_aa(&dir, SCRIPTED_CLI, SCRIPTED_TIMEOUT_S, 2, 0);
+    let out = dir.join("out");
+    let harness_home = dir.join("harness-home");
     assert_eq!(report.schema, REPORT_SCHEMA);
     assert_eq!(report.runs.len(), 2);
     assert!(
@@ -920,6 +947,7 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
         report.noise.note
     );
     for run in &report.runs {
+        assert!(run.completed(), "{}: {}", run.run_id, run.error);
         assert_eq!(run.start_sha.len(), 40, "a git start commit is recorded");
         assert!(run.error.is_empty(), "{}: {}", run.run_id, run.error);
         assert_eq!(run.binary_sha256.len(), 64);
@@ -1054,7 +1082,7 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
             "checks": ["add sums two arguments :: python3 -B -c 'from calc import add; assert add(2,3)==5'"],
             "prompt": "do the task"
         },
-        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": 30,
+        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": SCRIPTED_TIMEOUT_S,
                    "args": ["--prompt", "{prompt}"]},
         "runs": 2,
         "evaluate_with": "eval",
@@ -1095,6 +1123,8 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
     assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
     let report: Report =
         serde_json::from_str(&fs::read_to_string(out.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report.runs.len(), 2);
+    assert!(report.runs.iter().all(RunRecord::completed));
     // `--only aa` kept only the eval arm, which ran itself twice: same hash -> evaluator == arm.
     // A different pair is needed to see the reopen: run a second plan with both arms and a
     // baseline->arm comparison.
@@ -1135,6 +1165,7 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
     assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
     let report2: Report =
         serde_json::from_str(&fs::read_to_string(out2.join("report.json")).unwrap()).unwrap();
+    assert!(report2.runs.iter().all(RunRecord::completed));
     let arm_run = report2
         .runs
         .iter()
@@ -1167,7 +1198,6 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
         arm_run.items
     );
     assert!(arm_run.error.is_empty(), "{}", arm_run.error);
-    let _ = report;
     let _ = fs::remove_dir_all(&dir);
 }
 

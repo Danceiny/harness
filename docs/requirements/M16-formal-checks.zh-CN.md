@@ -115,9 +115,11 @@ when = ["src/queue/**"]
 - `harness intake "Fix the trace view"` 不给形式化建议；`harness intake "Fix the race condition"` 给。
 - `formal` 的 11 个单元测试和 `rust/tests/formal.rs` 的 7 个端到端测试（用假 `tlc`）全部通过。
 
+2026-12-27，`formal` CI 作业在 GitHub Actions 上运行（run 52186710062）：下载并校验了 tla2tools.jar v1.7.4，`harness formal check authorization-request` 以 0 退出（`authorization_request.tla` 成立，`authorization_request_broken.tla` 以 12 退出），新建的 `formal init retry-queue` / `formal check retry-queue` 也以 0 退出。
+
 ### 说明不了什么
 
-下载 TLC 并对仓库里的模型运行它的 CI 作业本次没有执行；它是为 GitHub 的 Ubuntu 运行器写的。本仓库之外也还没有任务用过模型。
+本仓库之外还没有任务用过模型，而且模型都很小（授权申请 8 个不同状态，生成的骨架 3 个）。
 
 ## 待决问题
 

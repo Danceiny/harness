@@ -145,10 +145,14 @@ On 2026-12-27 on macOS (arm64, Java 8), with the built binary and TLC 2.19 from 
 - `harness intake "Fix the trace view"` gave no formal suggestion; `harness intake "Fix the race condition"` did.
 - The unit tests of `formal` (11) and the end-to-end tests in `rust/tests/formal.rs` (7, with a fake `tlc`) passed.
 
+On 2026-12-27 the `formal` CI job ran on GitHub Actions (run 52186710062): it downloaded and checksum-verified
+tla2tools.jar v1.7.4, then `harness formal check authorization-request` exited 0 (`authorization_request.tla` held,
+`authorization_request_broken.tla` exit 12) and a fresh `formal init retry-queue` / `formal check retry-queue` exited 0.
+
 ### What this cannot show
 
-The CI job that downloads TLC and runs it on the committed model was not executed in this session; it is written to
-run on GitHub's Ubuntu runner. No task outside this repository has used a model yet.
+No task outside this repository has used a model yet, and the models are small (8 distinct states for the authorization
+request, 3 for the generated skeleton).
 
 ## Open questions
 

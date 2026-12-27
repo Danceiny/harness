@@ -89,7 +89,6 @@ rust/src/interrogate.rs
 rust/src/journal.rs
 rust/src/judge/answers.rs
 rust/src/judge/calls.rs
-rust/src/judge/facts.rs
 rust/src/judge/mod.rs
 rust/src/lanes.rs
 rust/src/layerfs.rs

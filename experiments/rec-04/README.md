@@ -3,7 +3,7 @@
 **结论：宿主声明「谁挡住了任务、缺什么材料、什么时候到期、到期找谁」，本实验只读地算出该向谁索要什么、什么时候该复查、什么时候可以重新排队，并给出稳定的动作键供宿主去重。**
 所缺材料按「阻塞方 + 材料名」只请示一次，所有等它的任务共用这一次请示；到期之前不催办，每一次催办都被压下并记进 `suppressed`；
 到期之后只复查一次、升级到升级路径的第一步；阻塞方交齐全部材料才重新排队；乱序、重复、引用缺失、读不懂的事件被拒绝并报告，不改变任何决定。
-12 个夹具（3 个合成、9 个失败反例）与 57 个测试全部通过；对引擎做的 25 处故意破坏全部被测试拦下。
+12 个夹具（3 个合成、9 个失败反例）与 59 个测试全部通过；对引擎做的 25 处故意破坏全部被测试拦下。
 
 本实验是父路线图 [#418](https://github.com/Danceiny/harness/issues/418) 第一阶段的一部分：离线、可回放、只读的调度决策。
 它**不派发任何东西**：不发请示、不发通知、不建任务、不写证据、不调用 `harness`、不改 Rust 产品代码、不读墙上时钟、不触碰真实 `~/.harness`。
@@ -86,7 +86,8 @@
 5. **阻塞由宿主声明**。本实验只扣住它被告知的阻塞：宿主没发阻塞事件，实验就不知道任务被挡住，也不会扣住它——所以「漏发阻塞事件」是唯一会导致任务被无声放行的宿主失误。
 6. **升级路径到期时只走第一步**。一次到期只升级一次；路径里其余层级记在动作里，本阶段不会走到（要走到下一层需要第二个期限，属于第二阶段）。
 7. **一个任务同时只有一个阻塞**。内容相同的重复声明是无操作；任务仍被阻塞时，内容不同的声明会被拒（`conflict`），
-   要换阻塞方或改期限，得等材料到齐、任务重新排队之后再发。
+   要换阻塞方或改期限，得等材料到齐、任务重新排队之后再发。内容相同**包括材料顺序**：`needs` 换个顺序重述会被当成另一条阻塞
+   （与 REC-01 的 `requires` 一致），宿主重投时不要重排。
 8. **动作由宿主执行和去重**。本实验不知道请示有没有被回答、排队有没有被执行：`requeue` 一直 `pending`，直到任务再次被阻塞被撤回。
 9. **宿主侧的对应命令不在本实验里**。宿主若用 harness 自己的阻塞与请示，大致是 `harness ask add --task … --who … --why …` 与
    `harness task block --task … --reason … --need …`；这条对应关系没有被本实验执行过，实验也不依赖它。
@@ -121,12 +122,12 @@
 
 ```sh
 cd experiments/rec-04
-python3 -B tests/test_rec04.py          # 57 个测试，逐个打印 ok - <名字>
+python3 -B tests/test_rec04.py          # 59 个测试，逐个打印 ok - <名字>
 python3 -B replay.py                    # 12 个夹具对着各自写好的期望；与 results/replay.json 不一致即失败
 sh replay.sh                            # 两者一起，最后一行 rec04-replay-ok … 可断言
 python3 -B blocks.py replay fixtures/counter-reblock.json --text   # 人读的一页
 python3 -B tests/mutants.py             # 25 处故意破坏，逐一被测试拦下（检查的是测试，不属于 make verify）
-cd ../.. && cargo test --test rec_04    # 接入 make verify
+cd ../../rust && cargo test -p harness --test rec_04    # 接入 make verify
 ```
 
 记录证据用 `harness prove --label rec04 -- sh experiments/rec-04/replay.sh`（在临时 `HARNESS_HOME` 下）。
@@ -148,7 +149,7 @@ cd ../.. && cargo test --test rec_04    # 接入 make verify
 | [`protocol.json`](protocol.json) | 规则、动作键公式、拒绝原因、每条夹具运行前写定的结论；测试把它钉在代码上 |
 | [`replay.py`](replay.py) | 夹具回放：逐字段核对 `expect`，与 `results/replay.json` 比对 |
 | [`replay.sh`](replay.sh) | 测试 + 夹具，最后一行可断言 |
-| [`tests/test_rec04.py`](tests/test_rec04.py) | 57 个测试 |
+| [`tests/test_rec04.py`](tests/test_rec04.py) | 59 个测试 |
 | [`tests/mutants.py`](tests/mutants.py) | 25 处故意破坏，验证测试会咬人 |
 | [`fixtures/`](fixtures/) | 12 个夹具：3 个合成、9 个失败反例 |
 | [`results/replay.json`](results/replay.json) | 12 个夹具的完整报告（可与下次运行逐字节比对） |

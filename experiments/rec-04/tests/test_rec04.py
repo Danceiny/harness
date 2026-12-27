@@ -267,6 +267,15 @@ class TheDeadline(unittest.TestCase):
         ])
         self.assertEqual(keys(report, "recheck"), [])
 
+    def test_a_block_that_is_already_overdue_owes_its_recheck_at_once(self):
+        report = blocks.decide([
+            block(1, 60, "b", "T-pay", "team-dba", ["db-dump"], at("09:30")),
+        ])
+        self.assertEqual(keys(report), ["ask:team-dba:db-dump", "recheck:T-pay"])
+        recheck = action(report, "recheck:T-pay")
+        self.assertEqual((recheck["trigger"], recheck["emitted_by"]), ("event", "b"))
+        self.assertTrue(task(report, "T-pay")["overdue"])
+
 
 class TheEscalationPath(unittest.TestCase):
     def test_a_block_without_an_escalation_path_holds_the_task_and_is_a_defect(self):
@@ -370,6 +379,15 @@ class OrderAndRepeats(unittest.TestCase):
         self.assertEqual(keys(report), ["ask:team-dba:db-dump", "requeue:T-pay"])
         self.assertEqual(report["revoked"], [])
         self.assertEqual(report["counts"]["rejected"], 0)
+
+    def test_a_block_restated_with_its_materials_in_another_order_is_another_block(self):
+        report = blocks.decide([
+            block(1, 0, "b", "T-pay", "vendor-kyc", ["kyc-report", "creds"], at("12:00")),
+            block(2, 5, "b2", "T-pay", "vendor-kyc", ["creds", "kyc-report"], at("12:00")),
+        ])
+        self.assertEqual(rejected(report), [(2, "b2", "conflict")])
+        self.assertEqual(task(report, "T-pay")["needs"], ["kyc-report", "creds"])
+        self.assertEqual(keys(report), ["ask:vendor-kyc:creds", "ask:vendor-kyc:kyc-report"])
 
     def test_a_redelivered_event_is_refused_and_changes_nothing(self):
         first = block(1, 0, "b", "T-pay", "team-dba", ["db-dump"], at("12:00"))

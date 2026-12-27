@@ -91,8 +91,8 @@ fn the_rec04_decision_tests_hold() {
     assert_eq!(passed, total, "not every REC-04 test passed: {summary}");
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
-        passed >= 57,
-        "expected at least 57 REC-04 tests (the ask, the deadline, the release, the escalation \
+        passed >= 59,
+        "expected at least 59 REC-04 tests (the ask, the deadline, the release, the escalation \
          path, order and repeats, the attempt numbers, the clock, read-only, the fixtures), got \
          {passed}:\n{stdout}"
     );
@@ -104,6 +104,7 @@ fn the_rec04_decision_tests_hold() {
         "test_material_that_arrived_before_the_block_queues_the_task_at_once",
         "test_nothing_is_sent_before_the_deadline_and_every_nudge_is_withheld",
         "test_a_deadline_that_passed_owes_exactly_one_recheck",
+        "test_a_block_that_is_already_overdue_owes_its_recheck_at_once",
         "test_a_second_nudge_after_the_deadline_sends_no_second_recheck",
         "test_the_recheck_goes_to_the_first_step_of_the_escalation_path",
         "test_a_block_without_an_escalation_path_holds_the_task_and_is_a_defect",
@@ -114,6 +115,7 @@ fn the_rec04_decision_tests_hold() {
         "test_the_second_recheck_of_a_task_carries_the_attempt_in_its_key",
         "test_the_second_requeue_of_a_task_carries_the_attempt_in_its_key",
         "test_a_block_restated_under_another_id_asks_nothing_twice",
+        "test_a_block_restated_with_its_materials_in_another_order_is_another_block",
         "test_a_redelivered_event_is_refused_and_changes_nothing",
         "test_a_backwards_sequence_number_is_refused_and_changes_nothing",
         "test_a_backwards_timestamp_is_refused_even_when_the_number_advances",
@@ -189,7 +191,7 @@ fn the_rec04_replay_reaches_its_last_line_and_writes_nothing() {
     }
     for expected in [
         "fixtures=12/12",
-        "tests=57/57",
+        "tests=59/59",
         "events=53",
         "accepted=42",
         "rejected=11",

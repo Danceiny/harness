@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A cross-task block is connected to the ask that carries it and to the recheck its deadline owes (Refs #422).**
+  `experiments/rec-04/` decides, offline, read-only and on a fixed clock, what a block owes: the host declares who blocks a task,
+  which material it lacks, the deadline and the escalation path, and the report asks the blocking party once per material — one ask
+  shared by every task that waits for it — withholds every nudge before the deadline and records it, owes exactly one recheck after
+  it to the first step of the path, and queues the task again only when every material has arrived from that party. Material of the
+  same name from another party unblocks nothing; a task blocked again before it ran loses its pending requeue, and the second
+  recheck of a task carries `#2` so a host that deduplicates on the key does not drop it. A block that names no escalation path is
+  not refused — refusing it would leave the task looking unblocked — it holds the task, is named as a defect, and still owes its
+  recheck. An event out of order, repeated, malformed or naming a block the stream never carried is refused and changes nothing;
+  a missing sequence number can only delay a release, never cause one. 12 fixtures (3 synthetic, 9 counterexamples) and 57 tests,
+  with 25 deliberately broken implementations each caught by them; no product code changed (→ [REC-04](experiments/rec-04/README.md)).
 
 ## [0.2.13] - 2026-12-27
 

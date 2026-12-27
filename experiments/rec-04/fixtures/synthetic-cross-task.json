@@ -1,0 +1,49 @@
+{
+  "name": "synthetic-cross-task",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "Two tasks blocked by the same task on the same material: one ask carries both, the earlier deadline owes one recheck, a second nudge after the deadline sends no second recheck, and one delivery queues both tasks. Nothing here is real."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-05-04T09:00:00Z", "id": "b-pay", "kind": "block", "origin": "synthetic",
+     "task": "T-pay", "blocker": "T-refund", "needs": ["refund-spec"], "due": "2026-05-04T11:00:00Z",
+     "escalation": ["lead"]},
+    {"seq": 2, "at": "2026-05-04T09:05:00Z", "id": "b-ledger", "kind": "block", "origin": "synthetic",
+     "task": "T-ledger", "blocker": "T-refund", "needs": ["refund-spec"], "due": "2026-05-04T13:00:00Z",
+     "escalation": ["owner"]},
+    {"seq": 3, "at": "2026-05-04T10:00:00Z", "id": "n-pay-early", "kind": "nudge", "origin": "synthetic",
+     "task": "T-pay"},
+    {"seq": 4, "at": "2026-05-04T11:30:00Z", "id": "n-pay-due", "kind": "nudge", "origin": "synthetic",
+     "task": "T-pay"},
+    {"seq": 5, "at": "2026-05-04T11:35:00Z", "id": "n-pay-again", "kind": "nudge", "origin": "synthetic",
+     "task": "T-pay"},
+    {"seq": 6, "at": "2026-05-04T12:00:00Z", "id": "m-spec", "kind": "material", "origin": "synthetic",
+     "blocker": "T-refund", "material": "refund-spec"}
+  ],
+  "expect": {
+    "counts": {"events": 6, "accepted": 6, "rejected": 0},
+    "actions": [
+      {"key": "ask:T-refund:refund-spec", "kind": "ask", "status": "satisfied",
+       "tasks": ["T-ledger", "T-pay"]},
+      {"key": "recheck:T-pay", "kind": "recheck", "status": "satisfied", "to": "lead",
+       "escalation": ["lead"], "trigger": "event", "needs": ["refund-spec"]},
+      {"key": "requeue:T-ledger", "kind": "requeue", "status": "pending"},
+      {"key": "requeue:T-pay", "kind": "requeue", "status": "pending"}
+    ],
+    "open": ["requeue:T-ledger", "requeue:T-pay"],
+    "rejected": [],
+    "suppressed": [
+      {"task": "T-pay", "reason": "not-due", "in": 3600, "by": "n-pay-early"},
+      {"task": "T-pay", "reason": "already-rechecked", "key": "recheck:T-pay", "by": "n-pay-again"}
+    ],
+    "revoked": [],
+    "defects": [],
+    "materials": [
+      {"blocker": "T-refund", "material": "refund-spec", "needed_by": ["T-ledger", "T-pay"]}
+    ],
+    "tasks": {
+      "T-pay": {"state": "queued", "waiting_for": [], "recheck": null, "requeue": "requeue:T-pay"},
+      "T-ledger": {"state": "queued", "waiting_for": [], "recheck": null, "requeue": "requeue:T-ledger"}
+    }
+  }
+}

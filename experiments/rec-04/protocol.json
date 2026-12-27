@@ -1,0 +1,63 @@
+{
+  "schema": "harness.rec04.protocol/v1",
+  "implementation": "rec04-blocks/v1",
+  "issue": 422,
+  "parent": 418,
+  "note": "The rules are the issue's. The verdicts below were written by hand from them, and every fixture carries the same verdict as its own `expect`. Every sample is SYNTHETIC: no real task, party, material, deadline or person appears anywhere in experiments/rec-04.",
+  "block": {
+    "task": "the task that cannot proceed",
+    "blocker": "who owes the material: another task, a team, a vendor",
+    "needs": "the material the task lacks; a non-empty list of names, no repeat",
+    "due": "the deadline, RFC3339 with a timezone",
+    "escalation": "the escalation path: an ordered list of names. An empty or absent path is a defect, not a malformed event: the block still holds the task."
+  },
+  "events": {
+    "block": ["task", "blocker", "needs", "due", "escalation?"],
+    "material": ["blocker", "material"],
+    "nudge": ["task"]
+  },
+  "action_key": {
+    "ask": "ask:<blocker>:<material>",
+    "recheck": "recheck:<task>",
+    "requeue": "requeue:<task>",
+    "attempt": "the base the first time, `<base>#<n>` from the second time on",
+    "note": "The key is a function of what the action is about, never of the event that triggered it, so a host can deduplicate on it. The replay recomputes it; a fact restated under another id emits nothing."
+  },
+  "sequence": {
+    "order": "seq strictly increases and `at` never goes backwards; a repeat, a step backwards or a reused id refuses that one event and changes nothing",
+    "gaps": "a missing sequence number is reported in `gaps` and is not an error: a lost event can only delay a release, never cause one",
+    "rejected_seq": "the sequence number of a refused event still counts as seen, so the gap report does not depend on whether an event was applied"
+  },
+  "rules": {
+    "ask_once": "Every material a block still lacks is asked for once from the blocking party, however many tasks wait for it; the ask names them all.",
+    "no_nag_before_due": "Before the deadline nothing else is sent. A nudge is withheld, and recorded in `suppressed` with the time left.",
+    "one_recheck_per_block": "Once the deadline has passed, one recheck goes out to the first step of the escalation path. A later nudge sends no second one.",
+    "release_only_when_all_material_arrived": "A task is queued again only when every material its block names has arrived from the blocking party. Material from another party, or another material, is recorded and unblocks nothing.",
+    "reblock_revokes_requeue": "A task that is blocked again before it ran loses its pending requeue; the second recheck of the same task carries #2.",
+    "defect_no_escalation_path": "A block with no escalation path holds the task, is named in `defects` from the moment it arrives, and still owes one recheck when it comes due — with nobody to escalate to."
+  },
+  "rejections": [
+    "malformed",
+    "duplicate-seq",
+    "duplicate-id",
+    "seq-regression",
+    "time-regression",
+    "missing-reference",
+    "conflict"
+  ],
+  "statuses": ["open", "pending", "satisfied", "revoked"],
+  "expected_before_running": {
+    "synthetic-one-block": "one ask, one withheld nudge, one requeue when the material arrives",
+    "synthetic-cross-task": "one ask for two tasks, one recheck for the earlier deadline, no second recheck, two requeues",
+    "synthetic-partial-material": "two asks, no requeue after the first material, one requeue after the second",
+    "counter-nudge-not-due": "three nudges before the deadline, no reminder at all",
+    "counter-no-release-before-material": "three materials that are not the one asked for, no requeue, the task still held",
+    "counter-no-escalation-path": "held, one defect, one recheck with nobody to escalate to, one requeue",
+    "counter-due-recheck": "no event after the deadline, and the fixed clock still owes one recheck",
+    "counter-duplicate": "nothing asked twice, nothing queued twice, three refusals",
+    "counter-malformed": "five events the fold cannot read, five refusals, the one sound block decided as it would be alone",
+    "counter-out-of-order": "two refusals, no change to any decision, a later block on arrived material queues at once",
+    "counter-missing-event": "one gap, one refusal, the task still held, one recheck when the deadline passes",
+    "counter-reblock": "the pending requeue is revoked, the second recheck carries #2"
+  }
+}

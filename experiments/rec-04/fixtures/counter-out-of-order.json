@@ -1,0 +1,45 @@
+{
+  "name": "counter-out-of-order",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "A counterexample: two events arrive out of order. The one with the lower sequence number is refused although its timestamp is fine, and the one with the earlier timestamp is refused although its number advances. Neither changes a decision. A block that names material which already arrived is queued at once. Nothing here is real."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-05-04T09:00:00Z", "id": "b-pay", "kind": "block", "origin": "synthetic",
+     "task": "T-pay", "blocker": "team-dba", "needs": ["db-dump"], "due": "2026-05-04T12:00:00Z",
+     "escalation": ["owner"]},
+    {"seq": 3, "at": "2026-05-04T09:20:00Z", "id": "m-dump", "kind": "material", "origin": "synthetic",
+     "blocker": "team-dba", "material": "db-dump"},
+    {"seq": 2, "at": "2026-05-04T09:10:00Z", "id": "n-pay", "kind": "nudge", "origin": "synthetic",
+     "task": "T-pay"},
+    {"seq": 4, "at": "2026-05-04T09:05:00Z", "id": "m-other", "kind": "material", "origin": "synthetic",
+     "blocker": "other-team", "material": "db-dump"},
+    {"seq": 5, "at": "2026-05-04T09:30:00Z", "id": "b-ledger", "kind": "block", "origin": "synthetic",
+     "task": "T-ledger", "blocker": "team-dba", "needs": ["db-dump"], "due": "2026-05-04T12:00:00Z",
+     "escalation": ["owner"]}
+  ],
+  "expect": {
+    "counts": {"events": 5, "accepted": 3, "rejected": 2},
+    "gaps": [],
+    "actions": [
+      {"key": "ask:team-dba:db-dump", "kind": "ask", "status": "satisfied", "tasks": ["T-pay"]},
+      {"key": "requeue:T-pay", "kind": "requeue", "status": "pending"},
+      {"key": "requeue:T-ledger", "kind": "requeue", "status": "pending"}
+    ],
+    "open": ["requeue:T-pay", "requeue:T-ledger"],
+    "rejected": [
+      {"seq": 2, "id": "n-pay", "kind": "nudge", "reason": "seq-regression"},
+      {"seq": 4, "id": "m-other", "kind": "material", "reason": "time-regression"}
+    ],
+    "suppressed": [],
+    "revoked": [],
+    "defects": [],
+    "materials": [
+      {"blocker": "team-dba", "material": "db-dump", "needed_by": ["T-pay"]}
+    ],
+    "tasks": {
+      "T-pay": {"state": "queued", "requeue": "requeue:T-pay"},
+      "T-ledger": {"state": "queued", "requeue": "requeue:T-ledger", "ask": []}
+    }
+  }
+}

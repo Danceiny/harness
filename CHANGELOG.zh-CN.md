@@ -20,6 +20,8 @@
   mirror 命令只要提前结束，就会用 SIGPIPE 杀掉启动它的 `harness done` 等命令。写入时只在自己的线程里挡住这个信号，这在 Linux 上够用；
   macOS 把信号发给整个进程，别的线程就会收到。现在在 macOS 上这根管道不再发出它。那次改动之后，每个 PR 的 macOS 检查都是红的。
 - **两种检查谎报自己覆盖了什么的方式，写下来了。** 名字里声明了条件却从不回读它的测试，能失败，但不是按它名字声称的那条路径；而一个为零的计数，可能只是那次搜索根本没看见。前者进了测试阶梯的检查项，后者进了「在哪里能验证一个说法」的反模式（→ [testing](rust/data/playbooks/testing.md)、[verifiable environment](rust/data/playbooks/verifiable-environment.md)）。
+- **单项检查回退时只读一次输入。** 输入探针失败时，`harness verify --part` 沿用输入未知的判断，执行整条门禁，不重复探测，也不缓存结果。
+
 - **项目放进工程师主目录：项目注册表、当前项目，以及离开仓库也能用的命令（Refs #327）。** 工程师和任务板是机器级的、跨仓库的；项目是工程师工作的地方，而不是前提。`harness init` 现在会把仓库登记进 `~/.harness/engineers/<name>/projects.json`（`harness.projects/v1`：id、名称、绝对根路径、最近见到，mode 600，锁内写入）。新增 `harness project list|add|remove|use|current`（`project list --json` 会带出 `projects/` 下未登记的仅有状态目录；`remove` 保留状态）以及写在子命令之前的全局 `--project <id>`。解析顺序：`HARNESS_PROJECT`/`-C` > `--project <id>` > 工作目录所在仓库 > 当前项目（根路径仍在时）> 无。只读命令（`evidence list [--all]`、`evidence show`、`lane list [--all]`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`）在 `$HOME` 下按当前项目工作，没有项目时会说明；作用于代码树的命令（`verify`、`prove`、`delegate`、`lane start`、`x`、……）仍需要项目，并指向 `harness project use <id>` / `--project <id>`。`harness integrate` 在仓库外现在照常接入 user 作用域工具，跳过仅 project 作用域的 `dsh` 并说明原因，不再让整条命令失败；显式 `--scope project|local` 且无项目时保留原错误。hook 不变，在未 adopt 的仓库外仍保持沉默。文档：concepts、integrations、cli、configuration（中英双语）。
 - **引用被搁置的运行里的原话被拒时，会点名那次运行、原话在它哪一边、以及缘故（#435）。** `--quote` 的原话只在通过的运行
   里查找，于是 `harness dod attest` 对着被搁置的运行自己封存的输出里一字不差的原话，回的却是「在所引的任何东西里都找不到」——

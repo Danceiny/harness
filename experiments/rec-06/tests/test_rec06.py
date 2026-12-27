@@ -1325,8 +1325,7 @@ class ReadOnlyTests(unittest.TestCase):
         return found
 
     def test_the_judge_imports_nothing_that_starts_or_tells_time(self):
-        self.assertEqual(self._imports(DECIDE),
-                         {"__future__", "argparse", "hashlib", "json", "os", "re", "sys"})
+        self.assertEqual(self._imports(DECIDE), {"argparse", "hashlib", "json", "os", "re", "sys"})
         self.assertEqual(self._imports(REPLAY), {"argparse", "json", "sys", "pathlib", "decide"})
         self.assertIn("subprocess", self._imports(RECOMPUTE))
         self.assertEqual(self._imports(RECOMPUTE), {"argparse", "hashlib", "json", "os", "subprocess",

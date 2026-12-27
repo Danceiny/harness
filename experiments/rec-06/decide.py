@@ -23,8 +23,6 @@ CLI:
   python3 -B decide.py CASE.json [--now RFC3339] [--text]
   python3 -B decide.py --delivery D.json --facts F.json [--observations O.json] [--text]
 """
-from __future__ import annotations
-
 import argparse
 import hashlib
 import json

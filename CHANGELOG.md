@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 - **Two ways a check lies about what it covered, written down.** A test whose name states a condition it never reads back can fail, but not along the path it names; a count of zero can mean the search never looked. One is a check in the testing ladder, the other an anti-pattern where a claim is checked (→ [testing](rust/data/playbooks/testing.md), [verifiable environment](rust/data/playbooks/verifiable-environment.md)).
+- **Read inputs once when a focused check falls back.** If an input probe fails, `harness verify --part` runs the whole gate with that same unknown input, without repeating the probe or caching the result.
+
 - **Projects live in the engineer home: a project registry, a current project, and commands that work
   outside a repository (Refs #327).** The engineer and the board are machine-level and span repositories; a
   project is a place the engineer works, not a precondition. `harness init` now registers the repository in

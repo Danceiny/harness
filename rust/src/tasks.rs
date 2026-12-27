@@ -4562,7 +4562,11 @@ impl<'a> Evaluation<'a> {
     /// when the tree cannot be listed: the whole gate runs.
     fn part_keys(&self, root: &Path, gate: &str, parts: &[config::GatePart]) -> Option<Vec<String>> {
         // More than one repository has no one tree to read the parts from.
-        if parts.is_empty() || self.repos.len() != 1 || !self.repos[0].rel.is_empty() {
+        if self.inputs.unknown
+            || parts.is_empty()
+            || self.repos.len() != 1
+            || !self.repos[0].rel.is_empty()
+        {
             return None;
         }
         let files = util::git_tree_files(root, &self.content)?;
@@ -4576,9 +4580,6 @@ impl<'a> Evaluation<'a> {
                     text.push('\0');
                 }
             }
-        }
-        if self.inputs.unknown {
-            return None;
         }
         Some(
             parts
@@ -6866,7 +6867,18 @@ pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<I
     let stand_in = Task::default();
     let mut ev = Evaluation::new(root, task.unwrap_or(&stand_in), true)?;
     let Some(keys) = ev.part_keys(root, &gate, &parts) else {
-        let mut result = run_verify(root, task, true)?;
+        // Keep the original input snapshot. Starting a second evaluation would
+        // repeat the probes and might cache a pass after a transient failure.
+        if gate.is_empty() {
+            bail!("no verification command: set [gates] verify in .harness/project.toml");
+        }
+        ev.whole = true;
+        let minutes = project
+            .config()
+            .map(|config| config.gates.timeout_minutes as f64)
+            .unwrap_or(30.0);
+        let mut result = ev.verify(&project, "verify", &gate, minutes, None)?;
+        ev.finish(root)?;
         result.detail = format!("part inputs unknown, ran the whole gate: {}", result.detail);
         return Ok(result);
     };

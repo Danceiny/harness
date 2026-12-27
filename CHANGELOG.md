@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Global work is scheduled by actual damage and readiness (Refs #423).** `experiments/rec-05/` decides,
+  offline, read-only and on a fixed clock, which units of work to start now and in what order: identical requests
+  from several tasks are merged into one unit that costs one slot; damage is the harm observed on the tasks a unit
+  serves and on the tasks stuck behind it, never the priority label; ready units are ordered by damage, and every
+  unit that has waited `promote_after` is promoted ahead of anything that became ready later, so a unit with little
+  damage does not starve; at most `max_concurrent` run at once; and every unit carries its waiting age, its damage
+  sources and the reason it sits where it sits. A hole in the sequence withholds the to-do list. 63 tests, 17
+  fixtures (2 synthetic, 15 failing counterexamples: wrong merges, concurrency over the limit, starvation, labels
+  over damage, missing explanations, out-of-order and repeated events, dangling references, a gap, a deadlock, a
+  failed attempt, a slot never released) and 2 closed-loop scenarios; 36 deliberately broken implementations are
+  each caught. A decision only: nothing is started, no task or evidence is written, and no product Rust behaviour
+  changed (→ [REC-05](experiments/rec-05/README.md)).
 - **Experiments: acceptance conditions follow what a delivery contains, not what it calls itself (Refs #424).** `experiments/rec-06/` decides, offline, read-only and on a fixed clock, which conditions a delivery must meet to be accepted: research and review are accepted on recomputable artifacts (a report whose bytes are the output of a command that can be run again, with the expected exit code and output digest), a code change still goes through the full engineering gate the policy names, and a production recovery needs a verification that ran after it, on the same environment and on the restored revision. The content classes come from the artifacts and from the host's own facts, never from the declared type: a delivery that calls itself research and carries a code change is judged as a code change, one whose undeclared change only the host's `git diff` shows is judged as one too, a code change that delivers only a report is refused, and a missing or unknown type is refused by name. 25 samples (5 accepted, 19 refused, 1 not judged) pin 20 failing counterexamples, and 126 tests cover every branch, the screen of recompute commands (no shell strings, no inline code, no programs that prove nothing, no reading the artifact back), the gate and recovery evidence, the fixed clock, read-only, and a real git repository observed for the facts; `rust/tests/rec_06.rs` runs it in `make verify`. No product behaviour changed (→ [REC-06](experiments/rec-06/README.md)).
 
 - **A toolchain that fails twice is learned as a declaration, and the stop gate wants the two runs (Refs #262, M14).**

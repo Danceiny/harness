@@ -1,0 +1,39 @@
+{
+  "name": "counter-missing-event",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "starting a unit that waits for a fact, finishing one that never ran, withdrawing a request that was never made, starting a unit nobody asked for, finishing twice and withdrawing after the work was served are each refused"
+  },
+  "events": [
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}, "requires": ["merge:web#12"]},
+    {"seq": 2, "at": "2026-01-05T08:01:00Z", "id": "e2", "kind": "start", "origin": "synthetic", "key": "a:item=1"},
+    {"seq": 3, "at": "2026-01-05T08:02:00Z", "id": "e3", "kind": "done", "origin": "synthetic", "key": "a:item=1"},
+    {"seq": 4, "at": "2026-01-05T08:03:00Z", "id": "e4", "kind": "withdraw", "origin": "synthetic", "task": "T-2", "what": "a", "scope": {"item": "1"}},
+    {"seq": 5, "at": "2026-01-05T08:04:00Z", "id": "e5", "kind": "start", "origin": "synthetic", "key": "zzz:item=9"},
+    {"seq": 6, "at": "2026-01-05T08:05:00Z", "id": "e6", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}, "requires": ["merge:web#12"]},
+    {"seq": 7, "at": "2026-01-05T08:06:00Z", "id": "e7", "kind": "satisfied", "origin": "synthetic", "ref": "merge:web#12"},
+    {"seq": 8, "at": "2026-01-05T08:07:00Z", "id": "e8", "kind": "start", "origin": "synthetic", "key": "a:item=1"},
+    {"seq": 9, "at": "2026-01-05T08:08:00Z", "id": "e9", "kind": "done", "origin": "synthetic", "key": "a:item=1"},
+    {"seq": 10, "at": "2026-01-05T08:09:00Z", "id": "e10", "kind": "done", "origin": "synthetic", "key": "a:item=1"},
+    {"seq": 11, "at": "2026-01-05T08:10:00Z", "id": "e11", "kind": "withdraw", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}}
+  ],
+  "steps": [
+    {"after": 1, "expect": {"dispatch": [], "units": {"a:item=1": {"state": "blocked", "decision": "blocked", "waiting_for": [{"ref": "merge:web#12", "by": "fact", "unit": null}]}}}},
+    {"after": 7, "expect": {"dispatch": [{"key": "a:item=1", "rank": 1, "waiting": 0}], "units": {"a:item=1": {"state": "ready", "ready_since": "2026-01-05T08:06:00Z"}}}}
+  ],
+  "expect": {
+    "counts": {"events": 11, "accepted": 5, "rejected": 6, "units": 1, "ready": 0, "blocked": 0, "running": 0, "done": 1, "duplicates": 1, "dispatch": 0},
+    "dispatch": [],
+    "rejected": [
+      {"seq": 2, "id": "e2", "kind": "start", "reason": "conflict"},
+      {"seq": 3, "id": "e3", "kind": "done", "reason": "conflict"},
+      {"seq": 4, "id": "e4", "kind": "withdraw", "reason": "missing-reference"},
+      {"seq": 5, "id": "e5", "kind": "start", "reason": "missing-reference"},
+      {"seq": 10, "id": "e10", "kind": "done", "reason": "conflict"},
+      {"seq": 11, "id": "e11", "kind": "withdraw", "reason": "conflict"}
+    ],
+    "units": {
+      "a:item=1": {"state": "done", "decision": "done", "attempt": 1, "requires": ["merge:web#12"], "tasks": [], "result": "done"}
+    }
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "counter-merge-revision",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "three deployment checks that a coarse key (repository and revision without the environment, or environment and repository without the revision) would merge into one; they are three units"
+  },
+  "events": [
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "verify-deploy", "scope": {"env": "prod", "repo": "web", "sha": "r1"}},
+    {"seq": 2, "at": "2026-01-05T08:01:00Z", "id": "e2", "kind": "request", "origin": "synthetic", "task": "T-2", "what": "verify-deploy", "scope": {"env": "prod", "repo": "web", "sha": "r2"}},
+    {"seq": 3, "at": "2026-01-05T08:02:00Z", "id": "e3", "kind": "request", "origin": "synthetic", "task": "T-3", "what": "verify-deploy", "scope": {"env": "staging", "repo": "web", "sha": "r1"}},
+    {"seq": 4, "at": "2026-01-05T08:03:00Z", "id": "e4", "kind": "harm", "origin": "synthetic", "task": "T-1", "severity": 2}
+  ],
+  "expect": {
+    "counts": {"events": 4, "accepted": 4, "rejected": 0, "units": 3, "ready": 3, "merged": 0, "duplicates": 0, "dispatch": 3, "deferred": 0},
+    "dispatch": [
+      {"key": "verify-deploy:env=prod,repo=web,sha=r1", "rank": 1, "damage": 2, "waiting": 180},
+      {"key": "verify-deploy:env=prod,repo=web,sha=r2", "rank": 2, "damage": 0, "waiting": 120},
+      {"key": "verify-deploy:env=staging,repo=web,sha=r1", "rank": 3, "damage": 0, "waiting": 60}
+    ],
+    "merges": [],
+    "units": {
+      "verify-deploy:env=prod,repo=web,sha=r1": {"tasks": ["T-1"], "behind": {"key": "verify-deploy:env=prod,repo=web,sha=r2", "because": "more-damage"}},
+      "verify-deploy:env=prod,repo=web,sha=r2": {"tasks": ["T-2"], "ahead": {"key": "verify-deploy:env=prod,repo=web,sha=r1", "because": "more-damage"}, "behind": {"key": "verify-deploy:env=staging,repo=web,sha=r1", "because": "older"}},
+      "verify-deploy:env=staging,repo=web,sha=r1": {"tasks": ["T-3"], "ahead": {"key": "verify-deploy:env=prod,repo=web,sha=r2", "because": "older"}}
+    }
+  }
+}

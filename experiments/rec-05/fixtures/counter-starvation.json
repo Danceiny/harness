@@ -1,0 +1,75 @@
+{
+  "name": "counter-starvation",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "a unit with no damage waits while two harmed units are dispatched; an hour after it became ready it is promoted and takes the next slot ahead of the second harmed unit — a damage-only order would have kept it waiting"
+  },
+  "policy": {"max_concurrent": 1, "promote_after": 3600},
+  "events": [
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-low", "what": "tidy", "scope": {"item": "L"}, "priority": "P3"},
+    {"seq": 2, "at": "2026-01-05T08:10:00Z", "id": "e2", "kind": "request", "origin": "synthetic", "task": "T-high", "what": "fix", "scope": {"item": "H"}, "priority": "P0"},
+    {"seq": 3, "at": "2026-01-05T08:11:00Z", "id": "e3", "kind": "harm", "origin": "synthetic", "task": "T-high", "severity": 5},
+    {"seq": 4, "at": "2026-01-05T08:40:00Z", "id": "e4", "kind": "request", "origin": "synthetic", "task": "T-high2", "what": "fix", "scope": {"item": "H2"}},
+    {"seq": 5, "at": "2026-01-05T08:40:00Z", "id": "e5", "kind": "harm", "origin": "synthetic", "task": "T-high2", "severity": 5},
+    {"seq": 6, "at": "2026-01-05T09:00:00Z", "id": "e6", "kind": "start", "origin": "synthetic", "key": "fix:item=H"},
+    {"seq": 7, "at": "2026-01-05T09:30:00Z", "id": "e7", "kind": "done", "origin": "synthetic", "key": "fix:item=H"},
+    {"seq": 8, "at": "2026-01-05T09:31:00Z", "id": "e8", "kind": "start", "origin": "synthetic", "key": "tidy:item=L"}
+  ],
+  "steps": [
+    {
+      "after": 3,
+      "expect": {
+        "dispatch": [{"key": "fix:item=H", "rank": 1, "lane": "damage", "damage": 5, "waiting": 60}],
+        "deferred": ["tidy:item=L"],
+        "units": {"tidy:item=L": {"lane": "damage", "rank": 2, "waiting": 660, "ahead": {"key": "fix:item=H", "because": "more-damage"}, "behind": null}}
+      }
+    },
+    {
+      "after": 5,
+      "expect": {
+        "dispatch": [{"key": "fix:item=H", "rank": 1, "damage": 5}],
+        "deferred": ["fix:item=H2", "tidy:item=L"],
+        "units": {
+          "tidy:item=L": {"lane": "damage", "rank": 3, "waiting": 2400, "ahead": {"key": "fix:item=H2", "because": "more-damage"}},
+          "fix:item=H2": {"lane": "damage", "rank": 2, "ahead": {"key": "fix:item=H", "because": "older"}, "behind": {"key": "tidy:item=L", "because": "more-damage"}}
+        }
+      }
+    },
+    {
+      "after": 6,
+      "expect": {
+        "running": ["fix:item=H"],
+        "dispatch": [],
+        "deferred": ["tidy:item=L", "fix:item=H2"],
+        "units": {
+          "tidy:item=L": {"lane": "promoted", "rank": 1, "waiting": 3600, "decision": "defer", "behind": {"key": "fix:item=H2", "because": "a-promoted"}},
+          "fix:item=H2": {"lane": "damage", "rank": 2, "waiting": 1200, "decision": "defer", "ahead": {"key": "tidy:item=L", "because": "a-promoted"}}
+        }
+      }
+    },
+    {
+      "after": 7,
+      "expect": {
+        "running": [],
+        "dispatch": [{"key": "tidy:item=L", "rank": 1, "lane": "promoted", "damage": 0, "waiting": 5400}],
+        "deferred": ["fix:item=H2"],
+        "units": {
+          "tidy:item=L": {"decision": "dispatch", "behind": {"key": "fix:item=H2", "because": "a-promoted"}},
+          "fix:item=H2": {"decision": "defer", "rank": 2, "ahead": {"key": "tidy:item=L", "because": "a-promoted"}}
+        }
+      }
+    }
+  ],
+  "expect": {
+    "counts": {"events": 8, "accepted": 8, "rejected": 0, "units": 3, "ready": 1, "blocked": 0, "running": 1, "done": 1, "merged": 0, "dispatch": 0, "deferred": 1},
+    "dispatch": [],
+    "deferred": ["fix:item=H2"],
+    "running": ["tidy:item=L"],
+    "rejected": [],
+    "units": {
+      "fix:item=H": {"state": "done", "decision": "done"},
+      "tidy:item=L": {"state": "running", "decision": "running", "running_for": 0, "starts": [{"seq": 8, "at": "2026-01-05T09:31:00Z", "ready_since": "2026-01-05T08:00:00Z", "over_limit": false}]},
+      "fix:item=H2": {"state": "ready", "decision": "defer", "rank": 1, "lane": "damage", "waiting": 3060, "ahead": null, "behind": null}
+    }
+  }
+}

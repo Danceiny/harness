@@ -178,7 +178,7 @@ queue
 queue run	--label
 queue status	
 record	--json --period --project
-report	--for --task -t
+report	--for --pr --task -t
 resource	
 resource archive	--apply --restore
 resource costs	--json

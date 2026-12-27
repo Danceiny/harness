@@ -120,8 +120,9 @@ Once answered, the report says who decided what, when and in which message.
 
 - A message that says the item is untested or wrong is refused, even when the rest of it is a yes. If the "no" is about
   something else, add `--quote` with the words that confirm this item.
-- From P6 up, a passing run also needs `--quote`: words from its command or output, such as the name of the test. An
-  unrelated green run has none.
+- From P6 up — and of a task that names no layer, which is read as P6 here — a passing run also needs `--quote`: words
+  from its command or output, such as the name of the test. An unrelated green run has none. A task that says
+  `--layer task` (P5) is not asked.
 - A run that failed supports nothing, whatever it printed: citing one is refused with the run, its command and its exit
   code, not with the quote. Words taken from that run's own output are said to be there; the failure is what has to be
   fixed. A failed run named beside a passing one that shows the words is accepted, as before.

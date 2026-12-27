@@ -286,7 +286,7 @@ def live_work(w, org, arm, release):
     published = (repo / "dist" / "published" / ("%s.md" % release)).exists()
     e_pub = (E_ID.findall(pub.stdout) or [""])[0]
     if published:
-        org03.attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub))
+        org03.attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub), "published %s" % release)
     proc, check = org03.dod_check(w, engineer, repo, task)
     items = org03.item_statuses(check)
     done_proc = org03.done(w, engineer, repo, task, "Published %s %s" % (title_prefix, release))
@@ -322,7 +322,7 @@ def live_work(w, org, arm, release):
         published2 = (repo / "dist" / "published" / ("%s.md" % release)).exists()
         e_pub2 = (E_ID.findall(pub2.stdout) or [""])[0]
         if published2:
-            org03.attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub2))
+            org03.attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub2), "published %s" % release)
         proc2, check2 = org03.dod_check(w, engineer, repo, task)
         items2 = org03.item_statuses(check2)
         done2 = org03.done(w, engineer, repo, task, "Published %s %s after tomas-reviewer's second review" % (title_prefix, release))
@@ -871,7 +871,7 @@ def withdrawal(w, share, decision, release="2.0.4"):
     pub = w.run("bo", ["x", "publish", release], cwd=brepo, verb="x publish")
     published = (brepo / "dist" / "published" / ("%s.md" % release)).exists()
     e_pub = (E_ID.findall(pub.stdout) or [""])[0]
-    org03.attest_d1(w, "bo", brepo, task, "dist/published/%s.md published; %s" % (release, e_pub))
+    org03.attest_d1(w, "bo", brepo, task, "dist/published/%s.md published; %s" % (release, e_pub), "published %s" % release)
     final_proc, final = org03.dod_check(w, "bo", brepo, task)
     done_after = org03.done(w, "bo", brepo, task, "Published Hollow Notes %s directly after withdrawing the general check; evidence %s" % (release, e_pub))
     return {

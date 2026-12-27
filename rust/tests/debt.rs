@@ -179,7 +179,7 @@ fn it_is_paid_back_when_a_commit_took_the_marker_out() {
     has(&place.run(&["task", "debt"]), &["its marker left pay.py in ", "If it is paid back, close the task"]);
     let run = place.run(&["prove", "--label", "retry", "-t", &id, "--", "grep", "-q", "back_off", "pay.py"]);
     let run = run.split('(').find(|part| part.starts_with("E-")).unwrap().split(')').next().unwrap();
-    place.run(&["dod", "attest", "D1", "-t", &id, "--evidence", &format!("{run}: back_off replaced the sleep")]);
+    place.run(&["dod", "attest", "D1", "-t", &id, "--evidence", &format!("{run}: back_off replaced the sleep"), "--quote", "back_off"]);
     place.run(&["checkpoint", "-t", &id, "-m", "The retry backs off; nothing is left"]);
     place.run(&["done", "-t", &id, "--summary", "The retry backs off now"]);
     let record = std::fs::read_to_string(place.0.join("home").join("tasks").join(&id).join("task.json")).or_else(|_| {

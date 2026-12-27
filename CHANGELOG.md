@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A claim on a work item is a lease with a deadline, and `experiments/rec-07/` holds the protocol and the judge for it (Refs #427).** One canonical, versioned event stream per work item — the same records in issue comments, PR comments, shared files and local mirrors — read in the host's order by a pure function: valid until the claim's own timeout, then a bounded check, then claimable again by a higher generation; an open pull request has to be continued, and an old executor is refused every act with its old generation. 46 counterexamples and a replay of 84 real claim histories (desensitized) come with it, and `cargo test --test rec_07` runs them in `make verify`. No product command changed: the host that owns a write still has to check the generation itself.
 - **The test that a hung child is not waited for past its deadline reads the poll, not the clock (#478).** It
   asserted that a 1 ms budget cost under 5 ms more than a budget of nothing, which holds only while the machine is
   quiet: on one that is saturated, scheduling delay pushes even the quickest of twenty runs past 5 ms, and the gate

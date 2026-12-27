@@ -1,0 +1,112 @@
+{
+  "schema": "harness.rec07.annotations/v1",
+  "observation_time": "2026-12-26T16:00:00Z",
+  "what_this_is": "What a person read in the desensitized records, kept apart from the records. The judge never reads this file; the tests hold the adapter to it. `claims`, `reclaims`, `runs_named`, `branch_has_work` are in the order the comments were written.",
+  "read_by": "the worker that wrote this experiment, from experiments/rec-07/history/comments.jsonl and pulls.jsonl",
+  "host_checks": {
+    "meaning": "In host_checks mode these comments' sentences about a worker being gone are read as the host's own record (a look outside the comments, at the orchestrator), so they become checks with the host's authority. In comments_only mode the same sentences are plain comments. The mode is an annotation: the records do not say who looked.",
+    "comment_ids": [7906297364, 7906297902, 7906298626, 7910234722, 7982511054, 8059174904, 8059202092, 8059237133, 8059285895, 8059314204, 8059343065, 8059362409, 8059362966, 8059363578, 8059364183, 8059365526, 8090407225]
+  },
+  "items": {
+    "harness#18": {
+      "claims": 2, "reclaims": 1, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [55, 72],
+      "read": "03:49 的认领只有分支名。PR #55 在 07:31 开、08:16 合并。08:31 的评论说分支、PR、worker 均不存在，并重启一个带 dispatch 的 worker 执行同一认领。"
+    },
+    "harness#28": {
+      "claims": 2, "reclaims": 1, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [56, 58],
+      "read": "03:49 的认领只有分支名。PR #56、#58 在 07:34 到 08:20 之间开并合并。08:31 的评论说分支、PR、worker 均不存在，并重启一个带 dispatch 的 worker 执行同一认领。"
+    },
+    "harness#35": {
+      "claims": 2, "reclaims": 1, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [54, 79],
+      "read": "03:49 的认领只有分支名。PR #54 在 07:17 开，08:31 时还开着，09:00 合并。08:31 的评论说分支、PR、worker 均不存在，并重启一个带 dispatch 的 worker 执行同一认领。"
+    },
+    "harness#38": {
+      "claims": 2, "reclaims": 0, "runs_named": [true, false], "branch_has_work": [false, false], "pulls": [69],
+      "read": "13:40 的认领带 dispatch，分支 rsi/38-market-feedback；13:59 的认领只有分支 rsi/38-feedback-loop。PR #69 在后一个分支上。"
+    },
+    "harness#41": {
+      "claims": 2, "reclaims": 1, "runs_named": [true, false], "branch_has_work": [false, false], "pulls": [68],
+      "read": "08:31 的认领带 dispatch。11:15 重新认领，说 08:31 的认领 worker 已不存在、无分支、无 PR；新认领只有分支名。"
+    },
+    "harness#90": {
+      "claims": 2, "reclaims": 1, "runs_named": [true, false], "branch_has_work": [false, false], "pulls": [170, 207],
+      "read": "22:02 的认领带 dispatch。06:38 重新认领，说那个 dispatch 已不存在、无分支、无 PR；新认领只有分支名。PR #170 合并，PR #207 关闭未合并。"
+    },
+    "harness#106": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, false], "branch_has_work": [false, false], "pulls": [352],
+      "read": "08:17 和 08:29 各有一条认领，都只有同一个分支名。"
+    },
+    "harness#140": {
+      "claims": 1, "reclaims": 0, "runs_named": [false], "branch_has_work": [false], "pulls": [],
+      "read": "接手 #140 及其 13 个子任务；说 main 上没有 experiments/taste/、没有相关分支和 PR，子任务都没有认领评论。"
+    },
+    "harness#156": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [348],
+      "read": "08:17 的认领只有分支名；08:21 的认领带 dispatch，同一个分支。"
+    },
+    "harness#157": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [350],
+      "read": "08:17 的认领只有分支名；08:21 的认领带 dispatch，同一个分支。"
+    },
+    "harness#158": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [349],
+      "read": "08:17 的认领只有分支名；08:19 的认领带 dispatch，同一个分支。"
+    },
+    "harness#159": {
+      "claims": 2, "reclaims": 0, "runs_named": [true, false], "branch_has_work": [false, false], "pulls": [392],
+      "read": "08:15 的认领带 dispatch；08:17 的认领只有同一个分支名。"
+    },
+    "harness#160": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, false], "branch_has_work": [false, false], "pulls": [],
+      "read": "08:17 和 08:30 各有一条认领，都只有同一个分支名；第二条写 dispatch 待分配。"
+    },
+    "harness#181": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [397],
+      "read": "08:17 的认领只有分支名；10:22 的认领带 dispatch，同一个分支。"
+    },
+    "harness#233": {
+      "claims": 3, "reclaims": 2, "runs_named": [true, false, true], "branch_has_work": [false, false, false], "pulls": [351],
+      "read": "19:44 的认领带 dispatch。07:11 和 07:12 各有一条重新认领，都说原 dispatch 已不存在、分支从未推送；第一条没有新 dispatch，第二条有。"
+    },
+    "harness#234": {
+      "claims": 3, "reclaims": 2, "runs_named": [true, false, true], "branch_has_work": [false, false, false], "pulls": [414],
+      "read": "19:44 的认领带 dispatch。07:10 和 07:12 各有一条重新认领，都说原 dispatch 已不存在、分支从未推送；第一条没有新 dispatch，第二条有。"
+    },
+    "harness#235": {
+      "claims": 3, "reclaims": 2, "runs_named": [true, false, true], "branch_has_work": [false, true, true], "pulls": [354],
+      "read": "19:44 的认领带 dispatch。07:05 和 07:12 各有一条重新认领，都说原 dispatch 已不存在，但分支上已有实现、尚未开 PR；第一条没有新 dispatch，第二条有。"
+    },
+    "harness#266": {
+      "claims": 3, "reclaims": 2, "runs_named": [true, false, true], "branch_has_work": [false, false, false], "pulls": [390],
+      "read": "19:44 的认领带 dispatch。07:08 和 07:12 各有一条重新认领，都说原 dispatch 已不存在、分支从未推送；第一条没有新 dispatch，第二条有。"
+    },
+    "harness#267": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, false], "branch_has_work": [false, false], "pulls": [],
+      "read": "08:17 和 08:29 各有一条认领，都只有同一个分支名。"
+    },
+    "harness#269": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, true], "branch_has_work": [false, false], "pulls": [360],
+      "read": "08:17 的认领只有分支名；08:25 的认领带 dispatch，同一个分支。"
+    },
+    "harness#270": {
+      "claims": 2, "reclaims": 1, "runs_named": [true, true], "branch_has_work": [false, false], "pulls": [415],
+      "read": "19:44 的认领带 dispatch。07:03 重新认领，说原 dispatch 已不存在、分支从未推送；新认领带新的 dispatch。"
+    },
+    "harness#271": {
+      "claims": 3, "reclaims": 2, "runs_named": [true, false, true], "branch_has_work": [false, true, true], "pulls": [391],
+      "read": "19:44 的认领带 dispatch。07:06 和 07:12 各有一条重新认领，都说原 dispatch 已不存在，但分支上已有实现、尚未开 PR；第一条没有新 dispatch，第二条有。PR #391 关闭未合并。"
+    },
+    "harness#273": {
+      "claims": 2, "reclaims": 0, "runs_named": [false, false], "branch_has_work": [false, false], "pulls": [353],
+      "read": "08:17 的认领只有分支名；08:18 的认领既没有分支名也没有 dispatch。"
+    },
+    "harness#327": {
+      "claims": 1, "reclaims": 0, "runs_named": [false], "branch_has_work": [false], "pulls": [403],
+      "read": "06:59 的认领只有分支名。PR #403 在观察时刻仍然开着。"
+    },
+    "harness#427": {
+      "claims": 1, "reclaims": 0, "runs_named": [true], "branch_has_work": [false], "pulls": [],
+      "read": "15:50 的认领带 dispatch，是写这个实验的那个 worker 的认领。"
+    }
+  }
+}

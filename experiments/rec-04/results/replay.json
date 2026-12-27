@@ -1,0 +1,2833 @@
+{
+  "schema": "harness.rec04.replay/v1",
+  "implementation": "rec04-blocks/v1",
+  "fixtures": [
+    {
+      "name": "counter-due-recheck",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: the deadline passes and no event follows it, which is how a block goes unattended. The fixed clock of the report still owes exactly one recheck, dated by that clock and by no event, to the first step of the escalation path. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T11:00:00Z",
+        "counts": {
+          "events": 2,
+          "accepted": 2,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 2
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "open_for": 7200
+          },
+          {
+            "kind": "recheck",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "escalation": [
+              "owner",
+              "lead"
+            ],
+            "to": "owner",
+            "why": "T-pay is past its deadline 2026-05-04T10:00:00Z and still lacks db-dump",
+            "base": "recheck:T-pay",
+            "attempt": 1,
+            "key": "recheck:T-pay",
+            "status": "open",
+            "trigger": "clock",
+            "emitted_seq": null,
+            "emitted_at": "2026-05-04T11:00:00Z",
+            "emitted_by": null,
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "ask:team-dba:db-dump",
+          "recheck:T-pay"
+        ],
+        "rejected": [],
+        "suppressed": [
+          {
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "by": "n-pay-early",
+            "seq": 2,
+            "at": "2026-05-04T09:30:00Z",
+            "reason": "not-due",
+            "in": 1800
+          }
+        ],
+        "revoked": [],
+        "defects": [],
+        "materials": [],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "blocked",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "due_in": -3600,
+            "overdue": true,
+            "escalation": [
+              "owner",
+              "lead"
+            ],
+            "arrived": [],
+            "waiting_for": [
+              "db-dump"
+            ],
+            "ask": [
+              "ask:team-dba:db-dump"
+            ],
+            "recheck": "recheck:T-pay",
+            "requeue": null,
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T10:00:00Z",
+                "escalation": [
+                  "owner",
+                  "lead"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "n-pay-early",
+            "kind": "nudge",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "not-due",
+                "task": "T-pay",
+                "due": "2026-05-04T10:00:00Z",
+                "in": 1800
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-duplicate",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: the same events arrive again. A block restated under another id asks nothing twice; the same event redelivered is refused; a material delivered twice queues the task once; a block restated after the material changed nothing; a nudge for a task that is no longer blocked is refused; a reused id is refused. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T09:40:00Z",
+        "counts": {
+          "events": 8,
+          "accepted": 5,
+          "rejected": 3
+        },
+        "origins": {
+          "synthetic": 5
+        },
+        "gaps": [
+          {
+            "after": 2,
+            "before": 4
+          }
+        ],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 4,
+            "closed_at": "2026-05-04T09:30:00Z",
+            "closed_by": "m-dump"
+          },
+          {
+            "kind": "requeue",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "materials": [
+              "db-dump"
+            ],
+            "why": "every material team-dba owed T-pay has arrived",
+            "base": "requeue:T-pay",
+            "attempt": 1,
+            "key": "requeue:T-pay",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 4,
+            "emitted_at": "2026-05-04T09:30:00Z",
+            "emitted_by": "m-dump",
+            "open_for": 600
+          }
+        ],
+        "open": [
+          "requeue:T-pay"
+        ],
+        "rejected": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "reason": "duplicate-seq",
+            "detail": "seq 1 was already accepted as event b-pay (the same event again)"
+          },
+          {
+            "seq": 7,
+            "id": "n-pay",
+            "kind": "nudge",
+            "at": "2026-05-04T09:41:00Z",
+            "reason": "conflict",
+            "detail": "T-pay is not blocked: every material team-dba owed it has arrived"
+          },
+          {
+            "seq": 8,
+            "id": "m-dump",
+            "kind": "material",
+            "at": "2026-05-04T09:45:00Z",
+            "reason": "duplicate-id",
+            "detail": "id m-dump was already accepted at seq 4"
+          }
+        ],
+        "suppressed": [],
+        "revoked": [],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "event": "m-dump",
+            "seq": 4,
+            "at": "2026-05-04T09:30:00Z",
+            "needed_by": [
+              "T-pay"
+            ]
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "queued",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 8400,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [
+              "db-dump"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-pay",
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "b-pay-again",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "bound-again",
+                "task": "T-pay"
+              }
+            ]
+          },
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "duplicate-seq",
+            "detail": "seq 1 was already accepted as event b-pay (the same event again)"
+          },
+          {
+            "seq": 4,
+            "id": "m-dump",
+            "kind": "material",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "team-dba",
+                "material": "db-dump",
+                "needed_by": [
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:team-dba:db-dump"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-pay",
+                "kind": "requeue"
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "m-dump-again",
+            "kind": "material",
+            "at": "2026-05-04T09:31:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "already-arrived",
+                "blocker": "team-dba",
+                "material": "db-dump",
+                "of": "m-dump"
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "b-pay-third",
+            "kind": "block",
+            "at": "2026-05-04T09:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "bound-again",
+                "task": "T-pay"
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "n-pay",
+            "kind": "nudge",
+            "at": "2026-05-04T09:41:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "conflict",
+            "detail": "T-pay is not blocked: every material team-dba owed it has arrived"
+          },
+          {
+            "seq": 8,
+            "id": "m-dump",
+            "kind": "material",
+            "at": "2026-05-04T09:45:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "duplicate-id",
+            "detail": "id m-dump was already accepted at seq 4"
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-malformed",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: five events the fold cannot read — a block that lacks nothing, a material whose party is not a name, a nudge that names no task, a block with no deadline, an event of a kind this experiment does not know. Each is refused with its reason and its detail, and the one sound block is decided exactly as it would be alone. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T09:00:00Z",
+        "counts": {
+          "events": 6,
+          "accepted": 1,
+          "rejected": 5
+        },
+        "origins": {
+          "synthetic": 1
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "ask:team-dba:db-dump"
+        ],
+        "rejected": [
+          {
+            "seq": 2,
+            "id": "b-ledger",
+            "kind": "block",
+            "at": "2026-05-04T09:10:00Z",
+            "reason": "malformed",
+            "detail": "needs must be a non-empty list of names: []"
+          },
+          {
+            "seq": 3,
+            "id": "m-bad",
+            "kind": "material",
+            "at": "2026-05-04T09:20:00Z",
+            "reason": "malformed",
+            "detail": "blocker must be a name of letters, digits, dot, slash, dash or underscore: 'team dba'"
+          },
+          {
+            "seq": 4,
+            "id": "n-bad",
+            "kind": "nudge",
+            "at": "2026-05-04T09:30:00Z",
+            "reason": "malformed",
+            "detail": "task must be a name of letters, digits, dot, slash, dash or underscore: 'T pay'"
+          },
+          {
+            "seq": 5,
+            "id": "b-refund",
+            "kind": "block",
+            "at": "2026-05-04T09:40:00Z",
+            "reason": "malformed",
+            "detail": "due is not an RFC3339 timestamp with a timezone (2026-05-04T09:00:00Z): None"
+          },
+          {
+            "seq": 6,
+            "id": "x-deploy",
+            "kind": null,
+            "at": null,
+            "reason": "malformed",
+            "detail": "kind must be one of block, material, nudge: 'deploy'"
+          }
+        ],
+        "suppressed": [],
+        "revoked": [],
+        "defects": [],
+        "materials": [],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "blocked",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 10800,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [],
+            "waiting_for": [
+              "db-dump"
+            ],
+            "ask": [
+              "ask:team-dba:db-dump"
+            ],
+            "recheck": null,
+            "requeue": null,
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "b-ledger",
+            "kind": "block",
+            "at": "2026-05-04T09:10:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "malformed",
+            "detail": "needs must be a non-empty list of names: []"
+          },
+          {
+            "seq": 3,
+            "id": "m-bad",
+            "kind": "material",
+            "at": "2026-05-04T09:20:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "malformed",
+            "detail": "blocker must be a name of letters, digits, dot, slash, dash or underscore: 'team dba'"
+          },
+          {
+            "seq": 4,
+            "id": "n-bad",
+            "kind": "nudge",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "malformed",
+            "detail": "task must be a name of letters, digits, dot, slash, dash or underscore: 'T pay'"
+          },
+          {
+            "seq": 5,
+            "id": "b-refund",
+            "kind": "block",
+            "at": "2026-05-04T09:40:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "malformed",
+            "detail": "due is not an RFC3339 timestamp with a timezone (2026-05-04T09:00:00Z): None"
+          },
+          {
+            "seq": 6,
+            "id": "x-deploy",
+            "kind": null,
+            "at": null,
+            "origin": null,
+            "outcome": "rejected",
+            "reason": "malformed",
+            "detail": "kind must be one of block, material, nudge: 'deploy'"
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-missing-event",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: events are missing. One sequence number never arrives — it may have been the material, and the task is still held, which is the safe direction. A nudge for a task whose block never arrived is refused. Material from another party is recorded and unblocks nothing. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T10:00:00Z",
+        "counts": {
+          "events": 4,
+          "accepted": 3,
+          "rejected": 1
+        },
+        "origins": {
+          "synthetic": 3
+        },
+        "gaps": [
+          {
+            "after": 1,
+            "before": 3
+          }
+        ],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "open_for": 3600
+          },
+          {
+            "kind": "recheck",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "escalation": [
+              "owner"
+            ],
+            "to": "owner",
+            "why": "T-pay is past its deadline 2026-05-04T10:00:00Z and still lacks db-dump",
+            "base": "recheck:T-pay",
+            "attempt": 1,
+            "key": "recheck:T-pay",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 5,
+            "emitted_at": "2026-05-04T10:00:00Z",
+            "emitted_by": "m-other",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "ask:team-dba:db-dump",
+          "recheck:T-pay"
+        ],
+        "rejected": [
+          {
+            "seq": 4,
+            "id": "n-ledger",
+            "kind": "nudge",
+            "at": "2026-05-04T09:30:00Z",
+            "reason": "missing-reference",
+            "detail": "no block event for T-ledger is in the stream"
+          }
+        ],
+        "suppressed": [
+          {
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "by": "n-pay",
+            "seq": 3,
+            "at": "2026-05-04T09:20:00Z",
+            "reason": "not-due",
+            "in": 2400
+          }
+        ],
+        "revoked": [],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "other-team",
+            "material": "db-dump",
+            "event": "m-other",
+            "seq": 5,
+            "at": "2026-05-04T10:00:00Z",
+            "needed_by": []
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "blocked",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "due_in": 0,
+            "overdue": true,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [],
+            "waiting_for": [
+              "db-dump"
+            ],
+            "ask": [
+              "ask:team-dba:db-dump"
+            ],
+            "recheck": "recheck:T-pay",
+            "requeue": null,
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T10:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "n-pay",
+            "kind": "nudge",
+            "at": "2026-05-04T09:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "not-due",
+                "task": "T-pay",
+                "due": "2026-05-04T10:00:00Z",
+                "in": 2400
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "n-ledger",
+            "kind": "nudge",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "missing-reference",
+            "detail": "no block event for T-ledger is in the stream"
+          },
+          {
+            "seq": 5,
+            "id": "m-other",
+            "kind": "material",
+            "at": "2026-05-04T10:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "other-team",
+                "material": "db-dump",
+                "needed_by": []
+              },
+              {
+                "effect": "emitted",
+                "key": "recheck:T-pay",
+                "kind": "recheck"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-no-escalation-path",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: a block names no escalation path. It is not refused — refusing it would leave the task looking unblocked — so it holds the task, the report names the defect from the moment the block arrives, and when the deadline passes one recheck still goes out, with nobody to escalate to. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T10:30:00Z",
+        "counts": {
+          "events": 3,
+          "accepted": 3,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 3
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 3,
+            "closed_at": "2026-05-04T10:30:00Z",
+            "closed_by": "m-dump"
+          },
+          {
+            "kind": "recheck",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "escalation": [],
+            "to": null,
+            "why": "T-pay is past its deadline 2026-05-04T10:00:00Z and still lacks db-dump",
+            "defect": "no-escalation-path",
+            "base": "recheck:T-pay",
+            "attempt": 1,
+            "key": "recheck:T-pay",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 2,
+            "emitted_at": "2026-05-04T10:00:00Z",
+            "emitted_by": "n-pay",
+            "closed_seq": 3,
+            "closed_at": "2026-05-04T10:30:00Z",
+            "closed_by": "m-dump"
+          },
+          {
+            "kind": "requeue",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "materials": [
+              "db-dump"
+            ],
+            "why": "every material team-dba owed T-pay has arrived",
+            "base": "requeue:T-pay",
+            "attempt": 1,
+            "key": "requeue:T-pay",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 3,
+            "emitted_at": "2026-05-04T10:30:00Z",
+            "emitted_by": "m-dump",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "requeue:T-pay"
+        ],
+        "rejected": [],
+        "suppressed": [],
+        "revoked": [],
+        "defects": [
+          {
+            "task": "T-pay",
+            "what": "no-escalation-path",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "by": "b-pay",
+            "seq": 1,
+            "at": "2026-05-04T09:00:00Z",
+            "detail": "T-pay is held until the material arrives, but the block names nobody to escalate to when it comes due"
+          }
+        ],
+        "materials": [
+          {
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "event": "m-dump",
+            "seq": 3,
+            "at": "2026-05-04T10:30:00Z",
+            "needed_by": [
+              "T-pay"
+            ]
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "queued",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "due_in": -1800,
+            "overdue": false,
+            "escalation": [],
+            "arrived": [
+              "db-dump"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-pay",
+            "defect": "no-escalation-path"
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T10:00:00Z",
+                "escalation": []
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "n-pay",
+            "kind": "nudge",
+            "at": "2026-05-04T10:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "due",
+                "task": "T-pay"
+              },
+              {
+                "effect": "emitted",
+                "key": "recheck:T-pay",
+                "kind": "recheck"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "m-dump",
+            "kind": "material",
+            "at": "2026-05-04T10:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "team-dba",
+                "material": "db-dump",
+                "needed_by": [
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:team-dba:db-dump"
+              },
+              {
+                "effect": "satisfied",
+                "key": "recheck:T-pay"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-pay",
+                "kind": "requeue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-no-release-before-material",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: material arrives, but never the material the block asked for. The same name from another party, another file from the right party, an older file from the right party: each is recorded as a fact and none of them queues the task. The task stays held, and no requeue exists anywhere in the report. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T09:50:00Z",
+        "counts": {
+          "events": 4,
+          "accepted": 4,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 4
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "open_for": 3000
+          }
+        ],
+        "open": [
+          "ask:team-dba:db-dump"
+        ],
+        "rejected": [],
+        "suppressed": [],
+        "revoked": [],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "other-team",
+            "material": "db-dump",
+            "event": "m-wrong-party",
+            "seq": 2,
+            "at": "2026-05-04T09:30:00Z",
+            "needed_by": []
+          },
+          {
+            "blocker": "team-dba",
+            "material": "db-dump-backup",
+            "event": "m-other-file",
+            "seq": 3,
+            "at": "2026-05-04T09:40:00Z",
+            "needed_by": []
+          },
+          {
+            "blocker": "team-dba",
+            "material": "db-dump-old",
+            "event": "m-older-file",
+            "seq": 4,
+            "at": "2026-05-04T09:50:00Z",
+            "needed_by": []
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "blocked",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 7800,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [],
+            "waiting_for": [
+              "db-dump"
+            ],
+            "ask": [
+              "ask:team-dba:db-dump"
+            ],
+            "recheck": null,
+            "requeue": null,
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "m-wrong-party",
+            "kind": "material",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "other-team",
+                "material": "db-dump",
+                "needed_by": []
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "m-other-file",
+            "kind": "material",
+            "at": "2026-05-04T09:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "team-dba",
+                "material": "db-dump-backup",
+                "needed_by": []
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "m-older-file",
+            "kind": "material",
+            "at": "2026-05-04T09:50:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "team-dba",
+                "material": "db-dump-old",
+                "needed_by": []
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-nudge-not-due",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: three nudges arrive before the deadline, the last one a minute before it. None of them sends anything: the ask from the block is the only action, no recheck exists, and each withheld nudge is recorded with the time left. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T11:59:00Z",
+        "counts": {
+          "events": 4,
+          "accepted": 4,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 4
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "open_for": 10740
+          }
+        ],
+        "open": [
+          "ask:team-dba:db-dump"
+        ],
+        "rejected": [],
+        "suppressed": [
+          {
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "by": "n-1",
+            "seq": 2,
+            "at": "2026-05-04T09:10:00Z",
+            "reason": "not-due",
+            "in": 10200
+          },
+          {
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "by": "n-2",
+            "seq": 3,
+            "at": "2026-05-04T09:20:00Z",
+            "reason": "not-due",
+            "in": 9600
+          },
+          {
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "by": "n-3",
+            "seq": 4,
+            "at": "2026-05-04T11:59:00Z",
+            "reason": "not-due",
+            "in": 60
+          }
+        ],
+        "revoked": [],
+        "defects": [],
+        "materials": [],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "blocked",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 60,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [],
+            "waiting_for": [
+              "db-dump"
+            ],
+            "ask": [
+              "ask:team-dba:db-dump"
+            ],
+            "recheck": null,
+            "requeue": null,
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "n-1",
+            "kind": "nudge",
+            "at": "2026-05-04T09:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "not-due",
+                "task": "T-pay",
+                "due": "2026-05-04T12:00:00Z",
+                "in": 10200
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "n-2",
+            "kind": "nudge",
+            "at": "2026-05-04T09:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "not-due",
+                "task": "T-pay",
+                "due": "2026-05-04T12:00:00Z",
+                "in": 9600
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "n-3",
+            "kind": "nudge",
+            "at": "2026-05-04T11:59:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "not-due",
+                "task": "T-pay",
+                "due": "2026-05-04T12:00:00Z",
+                "in": 60
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-out-of-order",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: two events arrive out of order. The one with the lower sequence number is refused although its timestamp is fine, and the one with the earlier timestamp is refused although its number advances. Neither changes a decision. A block that names material which already arrived is queued at once. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T09:30:00Z",
+        "counts": {
+          "events": 5,
+          "accepted": 3,
+          "rejected": 2
+        },
+        "origins": {
+          "synthetic": 3
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 3,
+            "closed_at": "2026-05-04T09:20:00Z",
+            "closed_by": "m-dump"
+          },
+          {
+            "kind": "requeue",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "materials": [
+              "db-dump"
+            ],
+            "why": "every material team-dba owed T-pay has arrived",
+            "base": "requeue:T-pay",
+            "attempt": 1,
+            "key": "requeue:T-pay",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 3,
+            "emitted_at": "2026-05-04T09:20:00Z",
+            "emitted_by": "m-dump",
+            "open_for": 600
+          },
+          {
+            "kind": "requeue",
+            "task": "T-ledger",
+            "blocker": "team-dba",
+            "materials": [
+              "db-dump"
+            ],
+            "why": "every material team-dba owed T-ledger has arrived",
+            "base": "requeue:T-ledger",
+            "attempt": 1,
+            "key": "requeue:T-ledger",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 5,
+            "emitted_at": "2026-05-04T09:30:00Z",
+            "emitted_by": "b-ledger",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "requeue:T-pay",
+          "requeue:T-ledger"
+        ],
+        "rejected": [
+          {
+            "seq": 2,
+            "id": "n-pay",
+            "kind": "nudge",
+            "at": "2026-05-04T09:10:00Z",
+            "reason": "seq-regression",
+            "detail": "seq 2 is before the last accepted seq 3"
+          },
+          {
+            "seq": 4,
+            "id": "m-other",
+            "kind": "material",
+            "at": "2026-05-04T09:05:00Z",
+            "reason": "time-regression",
+            "detail": "at 2026-05-04T09:05:00Z is before the last accepted event at 2026-05-04T09:20:00Z"
+          }
+        ],
+        "suppressed": [],
+        "revoked": [],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "event": "m-dump",
+            "seq": 3,
+            "at": "2026-05-04T09:20:00Z",
+            "needed_by": [
+              "T-pay"
+            ]
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-ledger",
+            "state": "queued",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 9000,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [
+              "db-dump"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-ledger",
+            "defect": null
+          },
+          {
+            "task": "T-pay",
+            "state": "queued",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 9000,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [
+              "db-dump"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-pay",
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "m-dump",
+            "kind": "material",
+            "at": "2026-05-04T09:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "team-dba",
+                "material": "db-dump",
+                "needed_by": [
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:team-dba:db-dump"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-pay",
+                "kind": "requeue"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "n-pay",
+            "kind": "nudge",
+            "at": "2026-05-04T09:10:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "seq-regression",
+            "detail": "seq 2 is before the last accepted seq 3"
+          },
+          {
+            "seq": 4,
+            "id": "m-other",
+            "kind": "material",
+            "at": "2026-05-04T09:05:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "time-regression",
+            "detail": "at 2026-05-04T09:05:00Z is before the last accepted event at 2026-05-04T09:20:00Z"
+          },
+          {
+            "seq": 5,
+            "id": "b-ledger",
+            "kind": "block",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-ledger",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-ledger",
+                "kind": "requeue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-reblock",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A counterexample: a task is queued again and then blocked a second time, by another party, before it ran. The pending requeue is taken back — a task that is blocked must not be run — and the second recheck of the same task carries #2, so a host that deduplicates on the key does not drop it as already handled. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T10:00:00Z",
+        "counts": {
+          "events": 5,
+          "accepted": 5,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 5
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 3,
+            "closed_at": "2026-05-04T09:30:00Z",
+            "closed_by": "m-dump"
+          },
+          {
+            "kind": "recheck",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T09:20:00Z",
+            "escalation": [
+              "owner"
+            ],
+            "to": "owner",
+            "why": "T-pay is past its deadline 2026-05-04T09:20:00Z and still lacks db-dump",
+            "base": "recheck:T-pay",
+            "attempt": 1,
+            "key": "recheck:T-pay",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 2,
+            "emitted_at": "2026-05-04T09:20:00Z",
+            "emitted_by": "n-pay",
+            "closed_seq": 3,
+            "closed_at": "2026-05-04T09:30:00Z",
+            "closed_by": "m-dump"
+          },
+          {
+            "kind": "requeue",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "materials": [
+              "db-dump"
+            ],
+            "why": "every material team-dba owed T-pay has arrived",
+            "base": "requeue:T-pay",
+            "attempt": 1,
+            "key": "requeue:T-pay",
+            "status": "revoked",
+            "trigger": "event",
+            "emitted_seq": 3,
+            "emitted_at": "2026-05-04T09:30:00Z",
+            "emitted_by": "m-dump",
+            "closed_seq": 4,
+            "closed_at": "2026-05-04T09:40:00Z",
+            "closed_by": "b-pay-again",
+            "reason": "reblocked"
+          },
+          {
+            "kind": "ask",
+            "blocker": "vendor-kyc",
+            "material": "kyc-report",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "vendor-kyc owes kyc-report to T-pay",
+            "base": "ask:vendor-kyc:kyc-report",
+            "attempt": 1,
+            "key": "ask:vendor-kyc:kyc-report",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 4,
+            "emitted_at": "2026-05-04T09:40:00Z",
+            "emitted_by": "b-pay-again",
+            "open_for": 1200
+          },
+          {
+            "kind": "recheck",
+            "task": "T-pay",
+            "blocker": "vendor-kyc",
+            "needs": [
+              "kyc-report"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "escalation": [
+              "lead"
+            ],
+            "to": "lead",
+            "why": "T-pay is past its deadline 2026-05-04T10:00:00Z and still lacks kyc-report",
+            "base": "recheck:T-pay",
+            "attempt": 2,
+            "key": "recheck:T-pay#2",
+            "status": "open",
+            "trigger": "event",
+            "emitted_seq": 5,
+            "emitted_at": "2026-05-04T10:00:00Z",
+            "emitted_by": "n-pay-again",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "ask:vendor-kyc:kyc-report",
+          "recheck:T-pay#2"
+        ],
+        "rejected": [],
+        "suppressed": [],
+        "revoked": [
+          {
+            "key": "requeue:T-pay",
+            "task": "T-pay",
+            "reason": "reblocked",
+            "by": "b-pay-again",
+            "seq": 4,
+            "at": "2026-05-04T09:40:00Z"
+          }
+        ],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "event": "m-dump",
+            "seq": 3,
+            "at": "2026-05-04T09:30:00Z",
+            "needed_by": [
+              "T-pay"
+            ]
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "blocked",
+            "blocker": "vendor-kyc",
+            "needs": [
+              "kyc-report"
+            ],
+            "due": "2026-05-04T10:00:00Z",
+            "due_in": 0,
+            "overdue": true,
+            "escalation": [
+              "lead"
+            ],
+            "arrived": [],
+            "waiting_for": [
+              "kyc-report"
+            ],
+            "ask": [
+              "ask:vendor-kyc:kyc-report"
+            ],
+            "recheck": "recheck:T-pay#2",
+            "requeue": null,
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T09:20:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "n-pay",
+            "kind": "nudge",
+            "at": "2026-05-04T09:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "due",
+                "task": "T-pay"
+              },
+              {
+                "effect": "emitted",
+                "key": "recheck:T-pay",
+                "kind": "recheck"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "m-dump",
+            "kind": "material",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "team-dba",
+                "material": "db-dump",
+                "needed_by": [
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:team-dba:db-dump"
+              },
+              {
+                "effect": "satisfied",
+                "key": "recheck:T-pay"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-pay",
+                "kind": "requeue"
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "b-pay-again",
+            "kind": "block",
+            "at": "2026-05-04T09:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "vendor-kyc",
+                "needs": [
+                  "kyc-report"
+                ],
+                "due": "2026-05-04T10:00:00Z",
+                "escalation": [
+                  "lead"
+                ]
+              },
+              {
+                "effect": "revoked",
+                "key": "requeue:T-pay",
+                "reason": "reblocked"
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:vendor-kyc:kyc-report",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "n-pay-again",
+            "kind": "nudge",
+            "at": "2026-05-04T10:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "due",
+                "task": "T-pay"
+              },
+              {
+                "effect": "emitted",
+                "key": "recheck:T-pay#2",
+                "kind": "recheck"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "synthetic-cross-task",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "Two tasks blocked by the same task on the same material: one ask carries both, the earlier deadline owes one recheck, a second nudge after the deadline sends no second recheck, and one delivery queues both tasks. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T12:00:00Z",
+        "counts": {
+          "events": 6,
+          "accepted": 6,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 6
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "T-refund",
+            "material": "refund-spec",
+            "tasks": [
+              "T-ledger",
+              "T-pay"
+            ],
+            "why": "T-refund owes refund-spec to T-pay",
+            "base": "ask:T-refund:refund-spec",
+            "attempt": 1,
+            "key": "ask:T-refund:refund-spec",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 6,
+            "closed_at": "2026-05-04T12:00:00Z",
+            "closed_by": "m-spec"
+          },
+          {
+            "kind": "recheck",
+            "task": "T-pay",
+            "blocker": "T-refund",
+            "needs": [
+              "refund-spec"
+            ],
+            "due": "2026-05-04T11:00:00Z",
+            "escalation": [
+              "lead"
+            ],
+            "to": "lead",
+            "why": "T-pay is past its deadline 2026-05-04T11:00:00Z and still lacks refund-spec",
+            "base": "recheck:T-pay",
+            "attempt": 1,
+            "key": "recheck:T-pay",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 4,
+            "emitted_at": "2026-05-04T11:30:00Z",
+            "emitted_by": "n-pay-due",
+            "closed_seq": 6,
+            "closed_at": "2026-05-04T12:00:00Z",
+            "closed_by": "m-spec"
+          },
+          {
+            "kind": "requeue",
+            "task": "T-ledger",
+            "blocker": "T-refund",
+            "materials": [
+              "refund-spec"
+            ],
+            "why": "every material T-refund owed T-ledger has arrived",
+            "base": "requeue:T-ledger",
+            "attempt": 1,
+            "key": "requeue:T-ledger",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 6,
+            "emitted_at": "2026-05-04T12:00:00Z",
+            "emitted_by": "m-spec",
+            "open_for": 0
+          },
+          {
+            "kind": "requeue",
+            "task": "T-pay",
+            "blocker": "T-refund",
+            "materials": [
+              "refund-spec"
+            ],
+            "why": "every material T-refund owed T-pay has arrived",
+            "base": "requeue:T-pay",
+            "attempt": 1,
+            "key": "requeue:T-pay",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 6,
+            "emitted_at": "2026-05-04T12:00:00Z",
+            "emitted_by": "m-spec",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "requeue:T-ledger",
+          "requeue:T-pay"
+        ],
+        "rejected": [],
+        "suppressed": [
+          {
+            "task": "T-pay",
+            "blocker": "T-refund",
+            "needs": [
+              "refund-spec"
+            ],
+            "due": "2026-05-04T11:00:00Z",
+            "by": "n-pay-early",
+            "seq": 3,
+            "at": "2026-05-04T10:00:00Z",
+            "reason": "not-due",
+            "in": 3600
+          },
+          {
+            "task": "T-pay",
+            "blocker": "T-refund",
+            "needs": [
+              "refund-spec"
+            ],
+            "due": "2026-05-04T11:00:00Z",
+            "by": "n-pay-again",
+            "seq": 5,
+            "at": "2026-05-04T11:35:00Z",
+            "reason": "already-rechecked",
+            "key": "recheck:T-pay"
+          }
+        ],
+        "revoked": [],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "T-refund",
+            "material": "refund-spec",
+            "event": "m-spec",
+            "seq": 6,
+            "at": "2026-05-04T12:00:00Z",
+            "needed_by": [
+              "T-ledger",
+              "T-pay"
+            ]
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-ledger",
+            "state": "queued",
+            "blocker": "T-refund",
+            "needs": [
+              "refund-spec"
+            ],
+            "due": "2026-05-04T13:00:00Z",
+            "due_in": 3600,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [
+              "refund-spec"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-ledger",
+            "defect": null
+          },
+          {
+            "task": "T-pay",
+            "state": "queued",
+            "blocker": "T-refund",
+            "needs": [
+              "refund-spec"
+            ],
+            "due": "2026-05-04T11:00:00Z",
+            "due_in": -3600,
+            "overdue": false,
+            "escalation": [
+              "lead"
+            ],
+            "arrived": [
+              "refund-spec"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-pay",
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "T-refund",
+                "needs": [
+                  "refund-spec"
+                ],
+                "due": "2026-05-04T11:00:00Z",
+                "escalation": [
+                  "lead"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:T-refund:refund-spec",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "b-ledger",
+            "kind": "block",
+            "at": "2026-05-04T09:05:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-ledger",
+                "blocker": "T-refund",
+                "needs": [
+                  "refund-spec"
+                ],
+                "due": "2026-05-04T13:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "n-pay-early",
+            "kind": "nudge",
+            "at": "2026-05-04T10:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "not-due",
+                "task": "T-pay",
+                "due": "2026-05-04T11:00:00Z",
+                "in": 3600
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "n-pay-due",
+            "kind": "nudge",
+            "at": "2026-05-04T11:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "due",
+                "task": "T-pay"
+              },
+              {
+                "effect": "emitted",
+                "key": "recheck:T-pay",
+                "kind": "recheck"
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "n-pay-again",
+            "kind": "nudge",
+            "at": "2026-05-04T11:35:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "already-rechecked",
+                "task": "T-pay",
+                "key": "recheck:T-pay"
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "m-spec",
+            "kind": "material",
+            "at": "2026-05-04T12:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "T-refund",
+                "material": "refund-spec",
+                "needed_by": [
+                  "T-ledger",
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:T-refund:refund-spec"
+              },
+              {
+                "effect": "satisfied",
+                "key": "recheck:T-pay"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-ledger",
+                "kind": "requeue"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-pay",
+                "kind": "requeue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "synthetic-one-block",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "The normal chain of one block: the blocking party is asked once for the material, a nudge before the deadline is withheld, and the material queues the task again. No real task, party, material or person appears here."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T10:30:00Z",
+        "counts": {
+          "events": 3,
+          "accepted": 3,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 3
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "team-dba owes db-dump to T-pay",
+            "base": "ask:team-dba:db-dump",
+            "attempt": 1,
+            "key": "ask:team-dba:db-dump",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 3,
+            "closed_at": "2026-05-04T10:30:00Z",
+            "closed_by": "m-dump"
+          },
+          {
+            "kind": "requeue",
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "materials": [
+              "db-dump"
+            ],
+            "why": "every material team-dba owed T-pay has arrived",
+            "base": "requeue:T-pay",
+            "attempt": 1,
+            "key": "requeue:T-pay",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 3,
+            "emitted_at": "2026-05-04T10:30:00Z",
+            "emitted_by": "m-dump",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "requeue:T-pay"
+        ],
+        "rejected": [],
+        "suppressed": [
+          {
+            "task": "T-pay",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "by": "n-pay-early",
+            "seq": 2,
+            "at": "2026-05-04T09:30:00Z",
+            "reason": "not-due",
+            "in": 9000
+          }
+        ],
+        "revoked": [],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "team-dba",
+            "material": "db-dump",
+            "event": "m-dump",
+            "seq": 3,
+            "at": "2026-05-04T10:30:00Z",
+            "needed_by": [
+              "T-pay"
+            ]
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "queued",
+            "blocker": "team-dba",
+            "needs": [
+              "db-dump"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 5400,
+            "overdue": false,
+            "escalation": [
+              "owner",
+              "lead"
+            ],
+            "arrived": [
+              "db-dump"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-pay",
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "team-dba",
+                "needs": [
+                  "db-dump"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner",
+                  "lead"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:team-dba:db-dump",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "n-pay-early",
+            "kind": "nudge",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "suppressed",
+                "reason": "not-due",
+                "task": "T-pay",
+                "due": "2026-05-04T12:00:00Z",
+                "in": 9000
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "m-dump",
+            "kind": "material",
+            "at": "2026-05-04T10:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "team-dba",
+                "material": "db-dump",
+                "needed_by": [
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:team-dba:db-dump"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-pay",
+                "kind": "requeue"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "synthetic-partial-material",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "A block that lacks two materials: each is asked for once, the first delivery leaves the task held with no requeue, and only the second queues it. Nothing here is real."
+      },
+      "report": {
+        "schema": "harness.rec04.report/v1",
+        "implementation": "rec04-blocks/v1",
+        "as_of": "2026-05-04T10:00:00Z",
+        "counts": {
+          "events": 3,
+          "accepted": 3,
+          "rejected": 0
+        },
+        "origins": {
+          "synthetic": 3
+        },
+        "gaps": [],
+        "actions": [
+          {
+            "kind": "ask",
+            "blocker": "vendor-kyc",
+            "material": "creds",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "vendor-kyc owes creds to T-pay",
+            "base": "ask:vendor-kyc:creds",
+            "attempt": 1,
+            "key": "ask:vendor-kyc:creds",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 3,
+            "closed_at": "2026-05-04T10:00:00Z",
+            "closed_by": "m-creds"
+          },
+          {
+            "kind": "ask",
+            "blocker": "vendor-kyc",
+            "material": "kyc-report",
+            "tasks": [
+              "T-pay"
+            ],
+            "why": "vendor-kyc owes kyc-report to T-pay",
+            "base": "ask:vendor-kyc:kyc-report",
+            "attempt": 1,
+            "key": "ask:vendor-kyc:kyc-report",
+            "status": "satisfied",
+            "trigger": "event",
+            "emitted_seq": 1,
+            "emitted_at": "2026-05-04T09:00:00Z",
+            "emitted_by": "b-pay",
+            "closed_seq": 2,
+            "closed_at": "2026-05-04T09:30:00Z",
+            "closed_by": "m-kyc"
+          },
+          {
+            "kind": "requeue",
+            "task": "T-pay",
+            "blocker": "vendor-kyc",
+            "materials": [
+              "kyc-report",
+              "creds"
+            ],
+            "why": "every material vendor-kyc owed T-pay has arrived",
+            "base": "requeue:T-pay",
+            "attempt": 1,
+            "key": "requeue:T-pay",
+            "status": "pending",
+            "trigger": "event",
+            "emitted_seq": 3,
+            "emitted_at": "2026-05-04T10:00:00Z",
+            "emitted_by": "m-creds",
+            "open_for": 0
+          }
+        ],
+        "open": [
+          "requeue:T-pay"
+        ],
+        "rejected": [],
+        "suppressed": [],
+        "revoked": [],
+        "defects": [],
+        "materials": [
+          {
+            "blocker": "vendor-kyc",
+            "material": "kyc-report",
+            "event": "m-kyc",
+            "seq": 2,
+            "at": "2026-05-04T09:30:00Z",
+            "needed_by": [
+              "T-pay"
+            ]
+          },
+          {
+            "blocker": "vendor-kyc",
+            "material": "creds",
+            "event": "m-creds",
+            "seq": 3,
+            "at": "2026-05-04T10:00:00Z",
+            "needed_by": [
+              "T-pay"
+            ]
+          }
+        ],
+        "tasks": [
+          {
+            "task": "T-pay",
+            "state": "queued",
+            "blocker": "vendor-kyc",
+            "needs": [
+              "kyc-report",
+              "creds"
+            ],
+            "due": "2026-05-04T12:00:00Z",
+            "due_in": 7200,
+            "overdue": false,
+            "escalation": [
+              "owner"
+            ],
+            "arrived": [
+              "kyc-report",
+              "creds"
+            ],
+            "waiting_for": [],
+            "ask": [],
+            "recheck": null,
+            "requeue": "requeue:T-pay",
+            "defect": null
+          }
+        ],
+        "assumptions": [
+          "A material is the pair (blocker, material): the same name delivered by another party unblocks nothing.",
+          "A block is the host's word that the task cannot proceed; the fold matches names and never looks inside the material.",
+          "Material that arrived stays arrived: no event takes a delivered material back."
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "b-pay",
+            "kind": "block",
+            "at": "2026-05-04T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "blocked",
+                "task": "T-pay",
+                "blocker": "vendor-kyc",
+                "needs": [
+                  "kyc-report",
+                  "creds"
+                ],
+                "due": "2026-05-04T12:00:00Z",
+                "escalation": [
+                  "owner"
+                ]
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:vendor-kyc:creds",
+                "kind": "ask"
+              },
+              {
+                "effect": "emitted",
+                "key": "ask:vendor-kyc:kyc-report",
+                "kind": "ask"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "m-kyc",
+            "kind": "material",
+            "at": "2026-05-04T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "vendor-kyc",
+                "material": "kyc-report",
+                "needed_by": [
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:vendor-kyc:kyc-report"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "m-creds",
+            "kind": "material",
+            "at": "2026-05-04T10:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "arrived",
+                "blocker": "vendor-kyc",
+                "material": "creds",
+                "needed_by": [
+                  "T-pay"
+                ]
+              },
+              {
+                "effect": "satisfied",
+                "key": "ask:vendor-kyc:creds"
+              },
+              {
+                "effect": "emitted",
+                "key": "requeue:T-pay",
+                "kind": "requeue"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "fixtures": 12,
+    "events": 53,
+    "accepted": 42,
+    "rejected": 11,
+    "actions": 29,
+    "revoked": 1,
+    "open": 17,
+    "suppressed": 8,
+    "defects": 1
+  }
+}

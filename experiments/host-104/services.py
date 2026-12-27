@@ -34,6 +34,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from uuid import uuid4
 
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "fixtures"
@@ -629,7 +630,8 @@ class Services:
         profile.mkdir(parents=True, exist_ok=True)
         state_dir = Path(state_dir) if state_dir else self.sandbox.root / "state"
         state_dir.mkdir(parents=True, exist_ok=True)
-        state_file = state_dir / ("browser-%s-%s.json" % (task, env))
+        # Each launch waits for its own marker, even across sibling checkouts or restarts.
+        state_file = state_dir / f"browser-{uuid4().hex}.json"
         command = [
             sys.executable,
             str(BROWSER),

@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Wait for each test browser to start (#104).** Browser launches in different worktrees could
+  share a startup file and report success before the second profile existed. Each launch now
+  waits for its own process to write its state.
 - **Review contract changes in the current client (#486).** The registered Codex form shows
   the full changes from the requesting checkout. Codex and Claude Code also accept a standalone
   chat decision. A stale change cannot be approved. Stop distinguishes past waits from current

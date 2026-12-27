@@ -1,0 +1,46 @@
+{
+  "schema": "harness.rec06.case/v1",
+  "name": "recompute-mutating",
+  "counterexample": "CE-13",
+  "about": "研究的复算命令其实是 git apply：一个会改树的命令不是复算。",
+  "delivery": {
+    "schema": "harness.rec06.delivery/v1",
+    "task": "SYNTH-424-18",
+    "artifacts": [
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-18/tally.json",
+        "digest": "sha256:2222222222222222",
+        "recompute": {
+          "command": [
+            "git",
+            "apply",
+            "SYNTH-fix.patch"
+          ],
+          "exit_code": 0,
+          "output_digest": "sha256:2222222222222222"
+        }
+      }
+    ],
+    "type": "research"
+  },
+  "facts": {
+    "schema": "harness.rec06.facts/v1",
+    "base": "SYNTH-base-a1",
+    "head": "SYNTH-base-a1",
+    "changed_paths": []
+  },
+  "expect": {
+    "verdict": "refuse",
+    "effective_type": "research",
+    "classes": [
+      "report"
+    ],
+    "reasons": [
+      "recompute-program-not-allowed"
+    ],
+    "requirements": {
+      "recomputable-report": false
+    }
+  }
+}

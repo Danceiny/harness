@@ -1,0 +1,52 @@
+{
+  "schema": "harness.rec06.case/v1",
+  "name": "gate-failed",
+  "counterexample": "CE-09",
+  "about": "完整门禁跑了，但退出码是 1：门禁红了不能验收。",
+  "delivery": {
+    "schema": "harness.rec06.delivery/v1",
+    "task": "SYNTH-424-14",
+    "artifacts": [
+      {
+        "kind": "change",
+        "base": "SYNTH-base-a1",
+        "head": "SYNTH-head-b2",
+        "paths": [
+          "SYNTH-src/orders.rs"
+        ],
+        "diff_digest": "sha256:3f2a1d0c9b8a7e6f",
+        "gate": {
+          "command": [
+            "make",
+            "verify"
+          ],
+          "head": "SYNTH-head-b2",
+          "exit_code": 1,
+          "output_digest": "sha256:9a1c3f2b7d4e6a81"
+        }
+      }
+    ],
+    "type": "code_change"
+  },
+  "facts": {
+    "schema": "harness.rec06.facts/v1",
+    "base": "SYNTH-base-a1",
+    "head": "SYNTH-head-b2",
+    "changed_paths": [
+      "SYNTH-src/orders.rs"
+    ]
+  },
+  "expect": {
+    "verdict": "refuse",
+    "effective_type": "code_change",
+    "classes": [
+      "code"
+    ],
+    "reasons": [
+      "gate-failed"
+    ],
+    "requirements": {
+      "engineering-gate": false
+    }
+  }
+}

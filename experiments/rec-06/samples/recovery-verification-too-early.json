@@ -1,0 +1,52 @@
+{
+  "schema": "harness.rec06.case/v1",
+  "name": "recovery-verification-too-early",
+  "counterexample": "CE-18",
+  "about": "恢复验证的时间早于回滚：它验证的是回滚之前的状态。",
+  "delivery": {
+    "schema": "harness.rec06.delivery/v1",
+    "task": "SYNTH-424-23",
+    "artifacts": [
+      {
+        "kind": "recovery",
+        "environment": "prod",
+        "action": "rollback",
+        "from_revision": "SYNTH-rel-2",
+        "to_revision": "SYNTH-rel-1",
+        "at": "2026-12-20T03:10:00Z",
+        "verification": {
+          "command": [
+            "SYNTH-healthcheck",
+            "--env",
+            "prod"
+          ],
+          "environment": "prod",
+          "revision": "SYNTH-rel-1",
+          "at": "2026-12-20T03:09:00Z",
+          "exit_code": 0,
+          "output_digest": "sha256:7f8e9d0c1b2a3948"
+        }
+      }
+    ],
+    "type": "production_recovery"
+  },
+  "facts": {
+    "schema": "harness.rec06.facts/v1",
+    "base": "SYNTH-base-a1",
+    "head": "SYNTH-base-a1",
+    "changed_paths": []
+  },
+  "expect": {
+    "verdict": "refuse",
+    "effective_type": "production_recovery",
+    "classes": [
+      "recovery"
+    ],
+    "reasons": [
+      "verification-too-early"
+    ],
+    "requirements": {
+      "recovery-evidence": false
+    }
+  }
+}

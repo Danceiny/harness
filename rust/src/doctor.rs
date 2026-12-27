@@ -666,14 +666,19 @@ pub fn run(project: Option<&Project>) -> Report {
             }
         }
         let wired = integrations::wiring(item, &row.states);
-        if item.name == "codex"
-            && wired.contains_key("user")
-            && integrations::codex_hooks_untrusted()
-        {
+        let untrusted = if item.name == "codex" && wired.contains_key("user") {
+            integrations::codex_untrusted_gates()
+        } else {
+            Vec::new()
+        };
+        if !untrusted.is_empty() {
             report.add(
                 WARN,
-                "Codex has not been told to trust harness's hooks: it runs none of them, and does not say so",
-                "open Codex, run `/hooks` and trust the harness entries",
+                format!(
+                    "Codex has not been told to trust these harness hooks or they are disabled: {}",
+                    untrusted.join(", ")
+                ),
+                "open Codex, run `/hooks` and review the named harness entries",
             );
         }
         let named = |wanted: &str| -> Vec<String> {
@@ -725,7 +730,9 @@ pub fn run(project: Option<&Project>) -> Report {
                     }),
                 );
             } else if !wired.is_empty() {
-                report.add(OK, format!("{label}: wired in ({})", scopes.join(", ")), "");
+                if untrusted.is_empty() {
+                    report.add(OK, format!("{label}: wired in ({})", scopes.join(", ")), "");
+                }
             } else if plugin {
                 report.add(
                     OK,
@@ -954,7 +961,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_hooks_nobody_trusted_are_said_to_do_nothing() {
+    fn codex_hooks_need_their_own_trust_records() {
         let mut home = Home::new("doctor-codex-");
         let folder = home.dir.path().join("codex");
         fs::create_dir_all(&folder).unwrap();
@@ -981,14 +988,60 @@ mod tests {
         for (config, warned) in [
             (String::new(), true),
             (trust(&["session_start", "pre_tool_use"]), true),
-            (trust(&["pre_tool_use", "stop"]), false),
+            (trust(&["pre_tool_use", "stop"]), true),
+            (
+                trust(&["pre_tool_use", "stop", "user_prompt_submit"]),
+                false,
+            ),
         ] {
             fs::write(folder.join("config.toml"), &config).unwrap();
+            if warned {
+                assert!(integrations::codex_hooks_untrusted());
+            }
             let said = lines(&run(None)).join("\n");
+            if warned {
+                assert!(said.contains("UserPromptSubmit"), "{said}");
+                assert!(!said.contains("Codex: wired in"), "{said}");
+            }
             assert_eq!(
                 said.contains("Codex has not been told to trust"),
                 warned,
                 "{config}\n{said}"
+            );
+        }
+
+        // Another client already has a trusted command for this event. Both the
+        // outer matcher group and the position inside its hook list matter.
+        let path = folder.join("hooks.json");
+        let mut data: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let groups = data["hooks"]["UserPromptSubmit"].as_array_mut().unwrap();
+        let foreign = serde_json::json!({"type":"command","command":"other-tool"});
+        groups[0]["hooks"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, foreign.clone());
+        groups.insert(0, serde_json::json!({"hooks":[foreign]}));
+        fs::write(&path, data.to_string()).unwrap();
+        let other = trust(&["pre_tool_use", "stop", "user_prompt_submit"]);
+        let slot = trust(&["user_prompt_submit"]).replace(":0:0", ":1:1");
+        for (extra, warned) in [
+            (String::new(), true),
+            (slot.replace(":1:1", ":1:0"), true),
+            (slot.replace(":1:1", ":0:1"), true),
+            (format!("{slot}enabled = false\n"), true),
+            (slot.replace("sha256:00", ""), true),
+            (slot, false),
+        ] {
+            let config = format!("{other}{extra}");
+            fs::write(folder.join("config.toml"), &config).unwrap();
+            assert_eq!(integrations::codex_hooks_untrusted(), warned, "{config}");
+            if warned {
+                assert_eq!(integrations::codex_untrusted_gates(), ["UserPromptSubmit"]);
+            }
+            assert_eq!(
+                fs::read_to_string(folder.join("config.toml")).unwrap(),
+                config
             );
         }
     }

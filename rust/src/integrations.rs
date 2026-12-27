@@ -2143,33 +2143,60 @@ pub fn codex_home() -> PathBuf {
     }
 }
 
-/// Whether Codex has no record that somebody trusted harness's gates in its user hooks file. Codex runs an untrusted
-/// hook never and says nothing. A trust that an edit of the file made out of date is not seen here: the record is a
-/// digest only Codex makes.
+/// Whether an installed Codex gate lacks an enabled trust record.
 pub fn codex_hooks_untrusted() -> bool {
-    let text = fs::read_to_string(codex_home().join("config.toml")).unwrap_or_default();
-    let Ok(config) = toml::from_str::<toml::Table>(&text) else {
-        return false;
-    };
-    let hooks = codex_home().join("hooks.json");
+    !codex_untrusted_gates().is_empty()
+}
+
+/// Codex stores trust per file, event, matcher group and command position.
+/// The digest belongs to Codex. We can detect missing records, not stale hashes.
+pub(crate) fn codex_untrusted_gates() -> Vec<&'static str> {
+    let home = codex_home();
+    let hooks = home.join("hooks.json");
     let real = fs::canonicalize(&hooks).unwrap_or_else(|_| hooks.clone());
-    let trusted = |gate: &str| {
-        let ours = |key: &str| {
-            [&hooks, &real]
-                .iter()
-                .any(|path| key.starts_with(&format!("{}:{gate}:", path.display())))
-        };
-        config
-            .get("hooks")
-            .and_then(|hooks| hooks.get("state"))
-            .and_then(toml::Value::as_table)
-            .is_some_and(|state| {
-                state
-                    .iter()
-                    .any(|(key, value)| ours(key) && value.get("trusted_hash").is_some())
-            })
+    let text = fs::read_to_string(&hooks).unwrap_or_default();
+    let Ok(data) = serde_json::from_str::<Value>(&text) else {
+        // Wiring reports missing and unreadable hook files separately.
+        return Vec::new();
     };
-    !(trusted("pre_tool_use") && trusted("stop"))
+    let config = fs::read_to_string(home.join("config.toml")).unwrap_or_default();
+    let config = toml::from_str::<toml::Table>(&config).unwrap_or_default();
+    let state = config.get("hooks").and_then(|hooks| hooks.get("state"));
+    let trusted = |event: &str, group: usize, command: usize| {
+        [&hooks, &real].iter().any(|path| {
+            let key = format!("{}:{event}:{group}:{command}", path.display());
+            state
+                .and_then(|s| s.get(key.as_str()))
+                .is_some_and(|entry| {
+                    entry.get("enabled").and_then(toml::Value::as_bool) != Some(false)
+                        && entry
+                            .get("trusted_hash")
+                            .and_then(toml::Value::as_str)
+                            .is_some_and(|hash| !hash.trim().is_empty())
+                })
+        })
+    };
+    let mut missing = Vec::new();
+    for (name, event) in [
+        ("UserPromptSubmit", "user_prompt_submit"),
+        ("PreToolUse", "pre_tool_use"),
+        ("Stop", "stop"),
+    ] {
+        let Some(groups) = data["hooks"][name].as_array() else {
+            continue;
+        };
+        if groups.iter().enumerate().any(|(i, group)| {
+            group["hooks"].as_array().is_some_and(|commands| {
+                commands
+                    .iter()
+                    .enumerate()
+                    .any(|(j, command)| is_ours(command) && !trusted(event, i, j))
+            })
+        }) {
+            missing.push(name);
+        }
+    }
+    missing
 }
 
 fn zcode_home() -> PathBuf {

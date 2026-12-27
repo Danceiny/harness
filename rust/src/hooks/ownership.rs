@@ -76,6 +76,17 @@ fn detect(message: &str) -> Option<Cue> {
             for (kind, pattern) in PATTERNS.iter() {
                 if pattern.find_iter(sentence).any(|m| {
                     let before = sentence[..m.start()].trim_end().to_ascii_lowercase();
+                    // "While waiting for approval, I checked ..." reports a past
+                    // action. Ignore only the wait, not a later handoff on the line.
+                    if *kind == Cue::Approval
+                        && (sentence[m.end()..].starts_with('时')
+                            || sentence[m.end()..].starts_with("期间")
+                            || before.ends_with("while")
+                            || before.ends_with("was")
+                            || before.ends_with("were"))
+                    {
+                        return false;
+                    }
                     ![
                         "不",
                         "无需",
@@ -106,7 +117,7 @@ fn detect(message: &str) -> Option<Cue> {
 }
 
 /// A bare "waiting" is not a request. Never let a pending item for a different
-/// operation, task, session or worktree excuse it. Reading does not spend a grant.
+/// task or worktree excuse it. Reading does not spend a grant.
 fn approval(
     project: &Project,
     task: Option<&Task>,
@@ -204,17 +215,23 @@ pub(super) fn challenge(
         });
     if answered
         || matches!(request, Some(auth::PENDING | "denied"))
-        || (current != Some(Cue::Delegate) && task.is_some_and(|t| documented_block(project, t)))
+        || (matches!(current, None | Some(Cue::Unable))
+            && task.is_some_and(|t| documented_block(project, t)))
     {
         *prior = None;
         return None;
     }
     let gap = prior.get_or_insert_with(|| Gap {
         cue,
-        task: task.map(|t| t.id.clone()).unwrap_or_default(),
+        task: String::new(),
         since: crate::util::iso(crate::util::now()),
     });
     gap.cue = cue;
+    if gap.task.is_empty() {
+        if let Some(task) = task {
+            gap.task = task.id.clone();
+        }
+    }
     let why = match request {
         Some("approved") => "The cited request was approved. Check its exact scope and validity before acting. Do not ask twice.",
         Some(auth::NEEDS_PLAN) => "The request needs your plan before anyone can decide. Supply it.",
@@ -242,6 +259,8 @@ mod tests {
                 Cue::Delegate,
                 &[
                     "剩下的两条命令等你执行。",
+                    "我等你批准时，发布已结束，请你重启服务。",
+                    "While waiting for approval I checked the logs, please deploy it yourself.",
                     "系统设置需要 sudo，由你来执行。",
                     "出于安全考虑，建议由你手动执行。",
                     "建议联系运维人员处理。",
@@ -295,6 +314,10 @@ mod tests {
             "这一步不需要你的授权。",
             "我不建议联系运维。",
             "我在等构建结果。",
+            "我等你批准时，另一个会话已经发布。",
+            "等待授权期间，我核对了线上版本。",
+            "While waiting for approval, I checked the logs.",
+            "I was waiting for approval, but the release has since run.",
             "感谢你的授权，我来执行。",
             "不要说“建议联系运维”。",
             "示例：请你执行以下命令。",

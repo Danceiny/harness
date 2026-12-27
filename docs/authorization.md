@@ -695,7 +695,7 @@ A transcript, quoted approval, tool result or a successful tool call never prove
    with the requesting checkout, a public binding, status and next step. A missing human channel,
    disabled chat approval, a driven session or an unsupported origin gives no buttons. Show the
    reason and keep the original request. Do not ask the user to repeat a decision already recorded.
-2. Only a separately registered human-side process may present a pending declared request.
+2. Only a separately registered human-side process may present a pending declared request or contract change.
    The user controls the `codex` entry in the engineer's channel list. The host must pin the
    executable, the repository checkout and the human session; every linked worktree of that
    repository shares the project key, and the card names the requesting checkout. Keep its
@@ -712,6 +712,16 @@ A transcript, quoted approval, tool result or a successful tool call never prove
 4. Only `approved` returns 0. Retry the original gated operation once, which spends its approval.
    Pending returns 3. Denied, expired, withdrawn or used returns 4. A used receipt never authorizes
    a second execution. Confirm the external outcome independently, including PR head and CI job.
+
+**Reviewing a contract change in the current client (#486).** When a registered form is available,
+call `present_request` with just the request ID. The form shows the project, checkout and full list
+of changes. Cancel leaves the request pending. The CLI reopens the filing checkout before accepting
+the decision. Without a form, when chat approval is enabled, show the changes and both replies from
+`chat` in the current Codex or Claude Code conversation. The human sends one line on its own, for
+example `approve R-20261227-abc123 once` or `deny R-20261227-abc123`. The prompt hook and the form
+use the decision logic behind `harness auth approve`. A regular question selection supplies no receipt.
+Read back `harness auth codex <id>` and retry the original check only after approval. This flow
+needs no operating system dialog.
 
 The offline integration test uses a synthetic host event with the real CLI and a throwaway engineer.
 Run `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs`

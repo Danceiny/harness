@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {ElicitRequestSchema} from '@modelcontextprotocol/sdk/types.js';
-import {mkdtempSync, mkdirSync, appendFileSync, rmSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, appendFileSync, rmSync, readFileSync, writeFileSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -192,3 +192,97 @@ test('an accept that carries no choice is not a decision: a client may send one 
     assert.equal(receipt.once,true);
   } finally {await client.close()}
 });
+
+function contractFixture(t) {
+  const binary = resolve(process.env.HARNESS_TEST_BINARY);
+  const cwd = mkdtempSync(join(tmpdir(), 'harness-contract-'));
+  t.after(() => rmSync(cwd, {recursive:true, force:true}));
+  const env = {HOME:cwd, PATH:process.env.PATH, HARNESS_HOME:join(cwd, 'fixture')};
+  function run(args, status = 0, input) {
+    const out = spawnSync(binary, args, {cwd, env, input, encoding:'utf8'});
+    assert.equal(out.status, status, out.stderr + out.stdout);
+    return out.stdout;
+  }
+  assert.equal(spawnSync('git', ['init', '-q'], {cwd, env}).status, 0);
+  run(['setup', '--name', 'Fixture', '--role', 'tester']);
+  run(['init', '--id', 'fixture', '--verify', 'true']);
+  run(['task', 'new', 'test', '--due', '1d', '--dod', 'fixture']);
+  const check = () => run(['dod', 'check', '--no-run'], 2);
+  assert.doesNotMatch(check(), /FAIL +contract/);
+  appendFileSync(join(cwd, '.harness/project.toml'),
+    '\n[[gates.part]]\nid = "docs"\nrun = "make docs-check"\nreads = ["**"]\n');
+  const id = check().match(/R-\d{8}-[a-f0-9]{6}/)[0];
+  const read = status => JSON.parse(run(['auth', 'codex', id], status));
+  return {binary, cwd, env, id, check, read, run};
+}
+
+for (const decision of ['accept', 'decline']) {
+  test('contract form → CLI receipt after cancel and ' + decision, async t => {
+    const {binary, cwd, env, id, check, read} = contractFixture(t);
+    appendFileSync(join(env.HARNESS_HOME, 'engineers/default/engineer.toml'), '\n[auth]\nchannels = ["codex"]\n');
+    const client = new Client({name:'fixture',version:'1'}, {capabilities:{elicitation:{form:{}}}});
+    let clicks = 0;
+    client.setRequestHandler(ElicitRequestSchema, async ({params}) => {
+      assert.ok(params.message.includes(id) && params.message.includes(checkoutOf(cwd)));
+      assert.match(params.message, /make docs-check/);
+      assert.doesNotMatch(params.message, /"origin":/);
+      assert.deepEqual(params.requestedSchema.required, ['decision']);
+      if (++clicks === 1) return {action:'cancel'};
+      return decision === 'decline' ? {action:'decline'} :
+        {action:'accept',content:{decision:params.requestedSchema.properties.decision.enum[0]}};
+    });
+    await client.connect(new StdioClientTransport({command:process.execPath,
+      args:[fileURLToPath(new URL('./host.mjs',import.meta.url)), binary, cwd],
+      cwd, env:{...env, HARNESS_HUMAN_CHANNEL:'codex'}}));
+    try {
+      const present = async () => {
+        const result = await client.callTool({name:'present_request', arguments:{id}});
+        assert.ok(!result.isError, result.content[0].text);
+        return JSON.parse(result.content[0].text);
+      };
+      assert.equal((await present()).next, 'dismissed');
+      assert.equal(read(3).state, 'pending');
+      const receipt = await present();
+      assert.equal(receipt.via, 'channel:codex');
+      if (decision === 'accept') {
+        assert.equal(receipt.state, 'approved');
+        assert.equal(receipt.once, true);
+        assert.doesNotMatch(check(), /FAIL +contract/);
+        assert.equal(read(4).state, 'used');
+      } else {
+        assert.equal(receipt.state, 'denied');
+        assert.match(check(), /FAIL +contract/);
+        assert.equal(read(4).state, 'denied');
+      }
+      assert.equal(clicks, 2);
+    } finally { await client.close(); }
+  });
+}
+
+for (const agent of ['codex', 'claude']) {
+  test(agent + ' chat → one contract decision without a registered relay', t => {
+    const {cwd, id, check, read, run} = contractFixture(t);
+    const card = read(3);
+    assert.equal(card.unavailable, 'channel_not_registered');
+    assert.deepEqual(card.choices, []);
+    const prompt = text => run(['hook', 'prompt', '--agent', agent], 0,
+      JSON.stringify({session_id:'fixture', cwd, prompt:text}));
+    prompt('Example: ' + card.chat.approve);
+    prompt('<send_user_message_question_reply>' + card.chat.approve + '</send_user_message_question_reply>');
+    assert.equal(read(3).state, 'pending');
+    const file = join(cwd, '.harness/project.toml');
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, original.replace('make docs-check', 'different gate'));
+    assert.match(prompt(card.chat.approve), /Cannot confirm the current contract/);
+    writeFileSync(file, original);
+    assert.equal(read(3).state, 'pending');
+    prompt(card.chat.approve);
+    const receipt = read(0);
+    assert.equal(receipt.action.id, id);
+    assert.equal(receipt.via, 'chat');
+    assert.equal(receipt.once, true);
+    assert.doesNotMatch(check(), /FAIL +contract/);
+    prompt(card.chat.approve);
+    assert.equal(read(4).state, 'used');
+  });
+}

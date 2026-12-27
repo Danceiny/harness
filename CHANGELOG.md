@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The test that a hung child is not waited for past its deadline reads the poll, not the clock (#478).** It
+  asserted that a 1 ms budget cost under 5 ms more than a budget of nothing, which holds only while the machine is
+  quiet: on one that is saturated, scheduling delay pushes even the quickest of twenty runs past 5 ms, and the gate
+  goes red for a product that did not change. The poll now hands every sleep to the test, which reads what it was
+  asked for: never more than the step it is on, and never past the deadline.
 - **Review contract changes in the current client (#486).** The registered Codex form shows
   the full changes from the requesting checkout. Codex and Claude Code also accept a standalone
   chat decision. A stale change cannot be approved. Stop distinguishes past waits from current

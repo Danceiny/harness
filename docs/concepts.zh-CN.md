@@ -420,6 +420,8 @@ harness lane limit 1                    # fewer at once from now on
 
 前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
 
+**存活检测、确认退出后接管与告警。** 进程死掉或长时间不动的通道，要等下一次查看才显示为中断——你不在时没有任何告警。 [`experiments/rec-08/`](../experiments/rec-08/README.md) 给出反向的离线分类器与看门狗：只用真实信号——pid 存活、lane 记录的 standing 与更新时间、Claude Code 的 `result.is_error`、退出码与最近进展时刻——把一个执行实例判成正常完成、明确报错、进程死亡、长时间无进展或仍在运行。交付证明只来自通过的检查、已记录的交付或 lane 的 `done` standing，工具调用量不算证明。失联实例只告警一次；只有旧进程确认结束、退避已过、代次预算尚有余量，才把同一工作项交给下一代次，并带上上轮记录，任何时刻最多一个代次可写。退出未确认、进程仍存活、人工停止或预算耗尽都只升级、不抢占。纯 Rust 镜像在 `rust/src/liveness.rs`，由 `cargo test --test rec_08` 与 Python 模型对拍；没有改动任何产品命令。
+
 因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 
 ## 发生了什么，为什么

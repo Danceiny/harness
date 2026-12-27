@@ -72,6 +72,7 @@ mod position;
 mod linters;
 mod loosened;
 pub mod lineage;
+pub mod liveness;
 pub mod machine;
 pub mod mem0;
 pub mod memory;

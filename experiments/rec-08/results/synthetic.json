@@ -1,0 +1,1969 @@
+{
+  "failed": [],
+  "passed": 33,
+  "policy": {
+    "backoff_base": "30s",
+    "backoff_factor": 2,
+    "backoff_max": "10m",
+    "max_generations": 3,
+    "stall_after": "30m"
+  },
+  "scenarios": [
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 1,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "completed:rec08#demo:g1",
+          "kind": "completed",
+          "message": "executor rec08#demo generation 1: completed (delivery_proven) [exit_code=0, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "delivery_proven",
+          "schema": "harness.liveness.event/v1",
+          "state": "completed",
+          "title": "completed rec08#demo: generation 1 delivered",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "checks_passed_is_a_normal_completion",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "The process ended, its exit code is 0 and the checks on the final tree passed: delivered proves completion; the item closes and nothing is taken over."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:00:31Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: process_dead (ended_without_delivery) [exit_code=0, tool_calls=500, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "ended_without_delivery",
+          "schema": "harness.liveness.event/v1",
+          "state": "process_dead",
+          "title": "executor lost: rec08#demo generation 1 (process_dead)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:31Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T01:00:00Z",
+            "exit_code": 0,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "ended_without_delivery",
+            "result_is_error": null,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "process_dead",
+            "tool_calls": 500
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (process_dead); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "tool_calls_alone_are_not_delivery",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 2,
+      "suppressed": [],
+      "takeovers": 1,
+      "why": "500 tool calls and exit 0 without a passed check, a delivery record or a done lane is not completion: it is process_dead/ended_without_delivery, alerted, then handed over after the backoff."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: process_dead (ended_without_delivery) [exit_code=0, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "ended_without_delivery",
+          "schema": "harness.liveness.event/v1",
+          "state": "process_dead",
+          "title": "executor lost: rec08#demo generation 1 (process_dead)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "failed_checks_void_a_delivery_claim",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A worker that says it delivered while the checks failed has not delivered: checks_passed false voids delivered and a done lane standing both."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 1,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "completed:rec08#demo:g1",
+          "kind": "completed",
+          "message": "executor rec08#demo generation 1: completed (delivery_proven) [exit_code=0, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "delivery_proven",
+          "schema": "harness.liveness.event/v1",
+          "state": "completed",
+          "title": "completed rec08#demo: generation 1 delivered",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_done_lane_standing_proves_delivery",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A lane whose record stands done counts as delivery proof even without a separate delivered flag; the lane's word is a record, the worker's count is not."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: process_dead (ended_without_delivery) [exit_code=0, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "ended_without_delivery",
+          "schema": "harness.liveness.event/v1",
+          "state": "process_dead",
+          "title": "executor lost: rec08#demo generation 1 (process_dead)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_lane_not_done_is_not_delivery",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A lane standing 'not done', even with exit code 0, is a lost execution: it is alerted and taken over after its exit is confirmed."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (result_is_error) [exit_code=0, result_is_error=true, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "result_is_error",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "generation_state": "explicit_error",
+          "key": "escalation:rec08#demo:g1:delivered_with_error",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 1: explicit_error (result_is_error) — delivery is proven but an error signal is present; a human decides — worker failed calling api with [redacted]",
+          "reason": "delivered_with_error",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "escalation: rec08#demo generation 1 — delivered_with_error",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "claude_result_is_error_wins_over_delivery",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "Claude Code's result.is_error true is an explicit error even when a delivery claim and a passed check accompany it: alert first, escalate to a human, never start a second writer over disputed delivery."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:00:31Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (result_is_error) [exit_code=0, result_is_error=true, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "result_is_error",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:31Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T01:00:00Z",
+            "exit_code": 0,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "result_is_error",
+            "result_is_error": true,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (explicit_error); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "claude_result_is_error_with_zero_exit_is_explicit_error",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 2,
+      "suppressed": [],
+      "takeovers": 1,
+      "why": "result.is_error true with exit 0 is still an error: the exit status alone is not the whole truth about a Claude Code run."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=2, tool_calls=12, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_non_zero_exit_is_an_explicit_error",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A non-zero exit status is an explicit error: alerted, and taken over once the process is confirmed gone."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (error_reported) [silent=60.0s] - worker failed calling api with [redacted]",
+          "reason": "error_reported",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "generation_state": "explicit_error",
+          "key": "escalation:rec08#demo:g1:process_still_alive",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 1: explicit_error (error_reported) — the old process is still alive; a live pid is never preempted — worker failed calling api with [redacted]",
+          "reason": "process_still_alive",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "escalation: rec08#demo generation 1 — process_still_alive",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "an_error_report_is_an_explicit_error",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "An error record from another source is an explicit error even with no exit status; the process is still alive, so it is escalated, never preempted."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: process_dead (ended_without_delivery) [exit_code=0, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "ended_without_delivery",
+          "schema": "harness.liveness.event/v1",
+          "state": "process_dead",
+          "title": "executor lost: rec08#demo generation 1 (process_dead)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "exit_zero_without_delivery_is_lost_work",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "Exiting 0 proves nothing about delivery: no passed check, no delivery record and no done lane is process_dead/ended_without_delivery."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: process_dead (process_gone) [silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "process_gone",
+          "schema": "harness.liveness.event/v1",
+          "state": "process_dead",
+          "title": "executor lost: rec08#demo generation 1 (process_dead)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_signalled_process_without_exit_code_is_process_dead",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A process killed by a signal has no exit code but is confirmed gone: process_dead/process_gone, alerted and taken over after the backoff."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: process_dead (process_gone) [silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "process_gone",
+          "schema": "harness.liveness.event/v1",
+          "state": "process_dead",
+          "title": "executor lost: rec08#demo generation 1 (process_dead)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "an_interrupted_lane_is_process_dead",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "The lane record standing interrupted says its process is gone even when the host passed no pid check and no exit status: process_dead."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: no_progress (silent_past_stall) [silent=3000.0s] - worker failed calling api with [redacted]",
+          "reason": "silent_past_stall",
+          "schema": "harness.liveness.event/v1",
+          "state": "no_progress",
+          "title": "executor lost: rec08#demo generation 1 (no_progress)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "generation_state": "no_progress",
+          "key": "escalation:rec08#demo:g1:process_still_alive",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 1: no_progress (silent_past_stall) — the old process is still alive; a live pid is never preempted — worker failed calling api with [redacted]",
+          "reason": "process_still_alive",
+          "schema": "harness.liveness.event/v1",
+          "state": "no_progress",
+          "title": "escalation: rec08#demo generation 1 — process_still_alive",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "silence_past_the_stall_window_is_no_progress",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "The process is alive and nothing progressed for 50 minutes with a 30 minute stall threshold: no_progress, alerted; a live pid is never preempted, so the decision is an escalation."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [],
+      "name": "progress_within_the_stall_window_is_running",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "Progress 10 minutes ago with a 30 minute threshold is running: no alert, and the generation may write."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [],
+      "name": "lane_updated_is_the_reference_without_last_progress",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "When no progress timestamp exists the lane record's updated time measures silence: updated 10 minutes ago is running."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T00:31:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T00:31:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: no_progress (silent_past_stall) [silent=1860.0s] - worker failed calling api with [redacted]",
+          "reason": "silent_past_stall",
+          "schema": "harness.liveness.event/v1",
+          "state": "no_progress",
+          "title": "executor lost: rec08#demo generation 1 (no_progress)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:31:00Z",
+          "generation": 1,
+          "generation_state": "no_progress",
+          "key": "escalation:rec08#demo:g1:process_still_alive",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 1: no_progress (silent_past_stall) — the old process is still alive; a live pid is never preempted — worker failed calling api with [redacted]",
+          "reason": "process_still_alive",
+          "schema": "harness.liveness.event/v1",
+          "state": "no_progress",
+          "title": "escalation: rec08#demo generation 1 — process_still_alive",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "started_at_is_the_last_silence_reference",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "With neither progress nor a lane record, the start time is the reference: 31 silent minutes since start is no_progress."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T10:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [],
+      "name": "no_reference_time_stays_running",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A live process with no timestamp at all has no silence measured against it: running, not killed on a guess."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "generation_state": "explicit_error",
+          "key": "escalation:rec08#demo:g1:process_still_alive",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) — the old process is still alive; a live pid is never preempted — worker failed calling api with [redacted]",
+          "reason": "process_still_alive",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "escalation: rec08#demo generation 1 — process_still_alive",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_live_pid_overrides_a_confirmed_exit",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A host that reports pid_alive true alongside exit_confirmed true is believed about the live pid: never preempt; escalate process_still_alive."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:00:10Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:00:30Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, tool_calls=7, silent=120.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:30Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T01:00:00Z",
+            "exit_code": 1,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": "2026-12-01T00:58:00Z",
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 7
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (explicit_error); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_lost_executor_alerts_first_then_waits_backoff",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 3,
+      "suppressed": [],
+      "takeovers": 1,
+      "why": "A lost executor alerts first; the takeover is due only after backoff_base; the carried record names the previous generation; only the new generation writes."
+    },
+    {
+      "alerts": 2,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:01:59Z",
+          "index": 3,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:02:00Z",
+          "index": 4,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T00:00:00Z",
+            "exit_code": 1,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (explicit_error); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "generation": 2,
+          "key": "alert:rec08#demo:g2",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 2: explicit_error (non_zero_exit) [exit_code=1, silent=60.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 2 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:02:00Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T00:01:00Z",
+            "exit_code": 1,
+            "generation": 2,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-2",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 3,
+          "key": "takeover:rec08#demo:g3",
+          "kind": "takeover",
+          "message": "generation 3 of rec08#demo takes over from generation 2 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 2,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 2 ended (explicit_error); generation 3 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "backoff_grows_with_each_generation",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 5,
+      "suppressed": [],
+      "takeovers": 2,
+      "why": "Backoff is base * factor^(generation-1): 30s for generation 1, 60s for generation 2; the third generation waits its full 60s."
+    },
+    {
+      "alerts": 2,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:40Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T00:00:00Z",
+            "exit_code": 1,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (explicit_error); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:00:40Z",
+          "generation": 2,
+          "key": "alert:rec08#demo:g2",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 2: explicit_error (non_zero_exit) [exit_code=1, silent=40.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 2 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "the_second_failure_is_a_new_failure",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 3,
+      "suppressed": [],
+      "takeovers": 1,
+      "why": "A failure of generation 2 is a different execution instance: its own alert key, its own alert, its own takeover; generation 1's alert is not reused."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:05Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:10Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "the_same_failure_alerts_only_once",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 3,
+      "suppressed": [
+        {
+          "at": "2026-12-01T00:00:05Z",
+          "detail": "alert for rec08#demo:g1 was already emitted",
+          "generation": 1,
+          "reason": "duplicate_failure"
+        },
+        {
+          "at": "2026-12-01T00:00:10Z",
+          "detail": "alert for rec08#demo:g1 was already emitted",
+          "generation": 1,
+          "reason": "duplicate_failure"
+        }
+      ],
+      "takeovers": 0,
+      "why": "Three observations of the same lost generation produce one alert; the repeats are suppressed as duplicate_failure and do not move the pending due time."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:40Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T00:00:00Z",
+            "exit_code": 1,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (explicit_error); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_stale_signal_after_takeover_is_suppressed",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 3,
+      "suppressed": [
+        {
+          "at": "2026-12-01T00:00:40Z",
+          "detail": "active generation is 2",
+          "generation": 1,
+          "reason": "stale_generation"
+        }
+      ],
+      "takeovers": 1,
+      "why": "After generation 2 takes over, a signal for generation 1 alerts nothing and changes nothing: it is suppressed as stale_generation."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:10:00Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:11:00Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: no_progress (silent_past_stall) [silent=3000.0s] - worker failed calling api with [redacted]",
+          "reason": "silent_past_stall",
+          "schema": "harness.liveness.event/v1",
+          "state": "no_progress",
+          "title": "executor lost: rec08#demo generation 1 (no_progress)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "generation_state": "no_progress",
+          "key": "escalation:rec08#demo:g1:exit_unconfirmed",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 1: no_progress (silent_past_stall) — the old process is not confirmed ended; escalate only, never preempt — worker failed calling api with [redacted]",
+          "reason": "exit_unconfirmed",
+          "schema": "harness.liveness.event/v1",
+          "state": "no_progress",
+          "title": "escalation: rec08#demo generation 1 — exit_unconfirmed",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "unconfirmed_exit_escalates_and_never_preempts",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 3,
+      "suppressed": [
+        {
+          "at": "2026-12-01T01:11:00Z",
+          "detail": "alert for rec08#demo:g1 was already emitted",
+          "generation": 1,
+          "reason": "duplicate_failure"
+        },
+        {
+          "at": "2026-12-01T01:11:00Z",
+          "detail": "escalation escalation:rec08#demo:g1:exit_unconfirmed already emitted",
+          "generation": 1,
+          "reason": "duplicate_escalation"
+        }
+      ],
+      "takeovers": 0,
+      "why": "When no signal confirms the old process ended (no pid check, no exit status, no interrupted lane) the watchdog alerts and escalates exit_unconfirmed; it schedules no takeover and leaves the active generation as it was."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:01:00Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=3600.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "generation": 1,
+          "generation_state": "explicit_error",
+          "key": "escalation:rec08#demo:g1:human_stopped",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) — a human stopped this work; it is not taken over — worker failed calling api with [redacted]",
+          "reason": "human_stopped",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "escalation: rec08#demo generation 1 — human_stopped",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_human_stop_is_never_taken_over",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 2,
+      "suppressed": [
+        {
+          "at": "2026-12-01T01:01:00Z",
+          "detail": "alert for rec08#demo:g1 was already emitted",
+          "generation": 1,
+          "reason": "duplicate_failure"
+        },
+        {
+          "at": "2026-12-01T01:01:00Z",
+          "detail": "escalation escalation:rec08#demo:g1:human_stopped already emitted",
+          "generation": 1,
+          "reason": "duplicate_escalation"
+        }
+      ],
+      "takeovers": 0,
+      "why": "An explicit stop, or a lane standing stopped, alerts and escalates human_stopped even when the process is gone and the exit code is non-zero."
+    },
+    {
+      "alerts": 2,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:40Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:05:00Z",
+          "index": 3,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:00:30Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T00:00:00Z",
+            "exit_code": 1,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (explicit_error); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:00:40Z",
+          "generation": 2,
+          "key": "alert:rec08#demo:g2",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 2: explicit_error (non_zero_exit) [exit_code=1, silent=40.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 2 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T00:00:40Z",
+          "generation": 2,
+          "generation_state": "explicit_error",
+          "key": "escalation:rec08#demo:g2:budget_exhausted",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 2: explicit_error (non_zero_exit) — generation budget of 2 is spent; no further takeover — worker failed calling api with [redacted]",
+          "reason": "budget_exhausted",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "escalation: rec08#demo generation 2 — budget_exhausted",
+          "urgent": true,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "exhausted_budget_escalates_urgently",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 4,
+      "suppressed": [],
+      "takeovers": 1,
+      "why": "With max_generations 2, generation 1 is taken over once; when generation 2 is also lost the budget is spent: escalate budget_exhausted urgently and never spawn generation 3."
+    },
+    {
+      "alerts": 1,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:10Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:00:31Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "running_cancels_a_pending_takeover",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 3,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A generation that was reported lost and then reports fresh progress before the backoff ends cancels its pending takeover; no second writer appears."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:05:00Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 1,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "completed:rec08#demo:g1",
+          "kind": "completed",
+          "message": "executor rec08#demo generation 1: completed (delivery_proven) [exit_code=0, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "delivery_proven",
+          "schema": "harness.liveness.event/v1",
+          "state": "completed",
+          "title": "completed rec08#demo: generation 1 delivered",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "completion_closes_the_item_against_later_failures",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 2,
+      "suppressed": [
+        {
+          "at": "2026-12-01T00:05:00Z",
+          "detail": "the work item is closed",
+          "generation": 1,
+          "reason": "already_closed"
+        }
+      ],
+      "takeovers": 0,
+      "why": "Once delivery is proven and the item is closed, a later failure signal for the same or another generation is suppressed already_closed; nothing is taken over."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 1,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "completed:rec08#demo:g1",
+          "kind": "completed",
+          "message": "executor rec08#demo generation 1: completed (delivery_proven) [exit_code=0, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "delivery_proven",
+          "schema": "harness.liveness.event/v1",
+          "state": "completed",
+          "title": "completed rec08#demo: generation 1 delivered",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_second_completion_is_not_emitted_twice",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 2,
+      "suppressed": [
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "detail": "the work item is closed",
+          "generation": 1,
+          "reason": "already_closed"
+        }
+      ],
+      "takeovers": 0,
+      "why": "Reporting the same completion twice writes one completed event; the duplicate is suppressed because the item is already closed."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 1,
+      "escalations": 0,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "completed:rec08#demo:g1",
+          "kind": "completed",
+          "message": "executor rec08#demo generation 1: completed (delivery_proven) [exit_code=0, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "delivery_proven",
+          "schema": "harness.liveness.event/v1",
+          "state": "completed",
+          "title": "completed rec08#demo: generation 1 delivered",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "a_zero_tool_call_completion_is_still_completed",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 1,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "Delivery runs the other way from tool calls: a check that passed with zero tool calls is a completion."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:02:00Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [],
+      "name": "a_malformed_signal_is_refused",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 0,
+          "reason": "malformed_signal:generation_not_positive_integer"
+        },
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "generation": 1,
+          "reason": "malformed_signal:work_item_pid_like"
+        },
+        {
+          "at": "2026-12-01T00:02:00Z",
+          "generation": 1,
+          "reason": "malformed_signal:pid_alive_not_boolean"
+        }
+      ],
+      "steps": 3,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A signal with generation 0, a pid-shaped work item or a non-boolean flag is refused and changes nothing."
+    },
+    {
+      "alerts": 0,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 0,
+      "events": [],
+      "name": "another_work_item_and_a_future_generation_are_refused",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "reason": "another_work_item"
+        },
+        {
+          "at": "2026-12-01T00:01:00Z",
+          "generation": 2,
+          "reason": "future_generation"
+        }
+      ],
+      "steps": 2,
+      "suppressed": [],
+      "takeovers": 0,
+      "why": "A watchdog is about one work item and one active generation: a signal for another item or a generation that does not exist yet is refused."
+    },
+    {
+      "alerts": 4,
+      "checks": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "index": 0,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "index": 1,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T01:01:00Z",
+          "index": 2,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T03:00:00Z",
+          "index": 3,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T03:01:00Z",
+          "index": 4,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T03:02:00Z",
+          "index": 5,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T05:02:00Z",
+          "index": 6,
+          "ok": true,
+          "problems": []
+        },
+        {
+          "at": "2026-12-01T05:03:00Z",
+          "index": 7,
+          "ok": true,
+          "problems": []
+        }
+      ],
+      "completions": 0,
+      "escalations": 1,
+      "events": [
+        {
+          "at": "2026-12-01T00:00:00Z",
+          "generation": 1,
+          "key": "alert:rec08#demo:g1",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 1: explicit_error (non_zero_exit) [exit_code=1, silent=0.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 1 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:00:00Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T00:00:00Z",
+            "exit_code": 1,
+            "generation": 1,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-1",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 2,
+          "key": "takeover:rec08#demo:g2",
+          "kind": "takeover",
+          "message": "generation 2 of rec08#demo takes over from generation 1 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 1,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 1 ended (explicit_error); generation 2 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T01:01:00Z",
+          "generation": 2,
+          "key": "alert:rec08#demo:g2",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 2: explicit_error (non_zero_exit) [exit_code=1, silent=3660.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 2 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T03:01:00Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T01:01:00Z",
+            "exit_code": 1,
+            "generation": 2,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-2",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 3,
+          "key": "takeover:rec08#demo:g3",
+          "kind": "takeover",
+          "message": "generation 3 of rec08#demo takes over from generation 2 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 2,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 2 ended (explicit_error); generation 3 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T03:02:00Z",
+          "generation": 3,
+          "key": "alert:rec08#demo:g3",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 3: explicit_error (non_zero_exit) [exit_code=1, silent=10920.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 3 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T05:02:00Z",
+          "carried": {
+            "checks_passed": null,
+            "delivered": false,
+            "ended_at": "2026-12-01T03:02:00Z",
+            "exit_code": 1,
+            "generation": 3,
+            "lane_standing": "",
+            "lane_updated_at": null,
+            "last_progress_at": null,
+            "note": "worker failed calling api with [redacted]",
+            "reason": "non_zero_exit",
+            "result_is_error": null,
+            "run": "run-3",
+            "started_at": "2026-12-01T00:00:00Z",
+            "state": "explicit_error",
+            "tool_calls": 0
+          },
+          "generation": 4,
+          "key": "takeover:rec08#demo:g4",
+          "kind": "takeover",
+          "message": "generation 4 of rec08#demo takes over from generation 3 after confirmed exit; the previous round's record travels with it",
+          "previous_generation": 3,
+          "reason": "previous_generation_ended",
+          "schema": "harness.liveness.event/v1",
+          "state": "takeover",
+          "title": "takeover rec08#demo: generation 3 ended (explicit_error); generation 4 takes over",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T05:03:00Z",
+          "generation": 4,
+          "key": "alert:rec08#demo:g4",
+          "kind": "alert",
+          "message": "executor rec08#demo generation 4: explicit_error (non_zero_exit) [exit_code=1, silent=18180.0s] - worker failed calling api with [redacted]",
+          "reason": "non_zero_exit",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "executor lost: rec08#demo generation 4 (explicit_error)",
+          "urgent": false,
+          "work_item": "rec08#demo"
+        },
+        {
+          "at": "2026-12-01T05:03:00Z",
+          "generation": 4,
+          "generation_state": "explicit_error",
+          "key": "escalation:rec08#demo:g4:budget_exhausted",
+          "kind": "escalation",
+          "message": "executor rec08#demo generation 4: explicit_error (non_zero_exit) — generation budget of 4 is spent; no further takeover — worker failed calling api with [redacted]",
+          "reason": "budget_exhausted",
+          "schema": "harness.liveness.event/v1",
+          "state": "explicit_error",
+          "title": "escalation: rec08#demo generation 4 — budget_exhausted",
+          "urgent": true,
+          "work_item": "rec08#demo"
+        }
+      ],
+      "name": "backoff_is_capped_at_backoff_max",
+      "ok": true,
+      "parallel_writes": 0,
+      "refused": [],
+      "steps": 8,
+      "suppressed": [],
+      "takeovers": 3,
+      "why": "The backoff cannot grow past backoff_max: with base 1h, factor 2 and max 2h, generations 2 and 3 both wait 2h at most."
+    }
+  ],
+  "schema": "harness.rec08.synthetic/v1",
+  "total": 33
+}

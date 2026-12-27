@@ -1806,6 +1806,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "A conclusion-first report skeleton for an audience; `report lint` checks one.",
             false,
             vec![
+                flag("pr", "print or lint a pull request's Before / After measurements"),
                 opt("audience", "who reads it; several with commas").with_long("for").with_value_name("AUDIENCE"),
                 task_opt(),
             ],

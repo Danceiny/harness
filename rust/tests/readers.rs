@@ -180,3 +180,64 @@ fn stop_challenges_the_handoff_and_remembers_it_across_binary_invocations() {
     let wait = place.stop("wait", "Waiting for your approval.");
     has(&wait, &["No matching pending request", "R-id"]);
 }
+
+#[test]
+fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
+    let place = Place::new("pr-measurements");
+    let section = place.ok(&["report", "--pr"]);
+    let template = include_str!("../../.github/PULL_REQUEST_TEMPLATE.md");
+    assert!(template.contains(section.trim()), "{section}");
+    assert!(place
+        .ok(&["report", "--for", "programmer"])
+        .contains("harness report --pr"));
+
+    let lint = ["report", "lint", "--pr", "body.md"];
+    let body = "Summary\n\n## Before / After\n\n- Metric: median runtime\n- Unit: ms\n- Before: 40\n- After: 25\n- Reproduce: make bench, 100 requests, Linux, 5 runs\n- Evidence: commits abc123 and def456, benchmark output in this PR\n- Limits: warm cache only\n";
+    place.write("body.md", body);
+    assert!(place.ok(&lint).contains("Review comparability"));
+    place.write(
+        "body.md",
+        &body.replace("Before: 40", "Before: unavailable — first sample"),
+    );
+    place.ok(&lint);
+    place.write("body.md", &format!("{body}\n{body}"));
+    place.ok(&lint);
+
+    for invalid in [
+        section,
+        body.replace("Before: 40", "Before: unavailable — new case")
+            .replace("Summary", "25% faster"),
+        format!("<!--\n{body}\n-->"),
+        body.replace("Before: 40", "Before: unavailable — 20% faster"),
+        body.replace("Before: 40", "Before: unavailable — new case")
+            .replace("After: 25", "After: 25, latency down 10%"),
+        body.replace("Before: 40", "Before: unavailable — 首次采样")
+            .replace("After: 25", "After: 25，提升 20%"),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "E-123, E-456",
+        ),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "chat only",
+        ),
+        format!("```md\n{body}\n```"),
+        body.replace("- Unit: ms", ""),
+        body.replace("Before: 40", "Before: unavailable"),
+        body.replace("After: 25", "After: faster"),
+        body.replace("- Limits:", "## Unrelated\n- Limits:"),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "/tmp/run.log",
+        ),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "chat",
+        ),
+        format!("{body}- After: 30\n"),
+        format!("{body}\n## Before / After\n- Metric: memory\n"),
+    ] {
+        place.write("body.md", &invalid);
+        assert!(!place.any(&lint).0, "{invalid}");
+    }
+}

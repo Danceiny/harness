@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- `harness judge` starts its shared half-second Git budget at the first Git query. Reading other records before that query no longer costs the page its file and owner facts.
+
 - `harness doctor` now checks the exact Codex hook entries for chat approvals, tool checks and stopping (#486). Trusting a different command under the same event no longer hides a missing or disabled harness entry.
 
 - The scripted comparison tests allow time for the full verification gate on busy machines (#495). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.

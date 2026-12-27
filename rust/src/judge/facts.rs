@@ -36,7 +36,7 @@ pub struct Known<'a> {
     /// The layer the page is seen from.
     height: &'a str,
     project: Project,
-    until: Instant,
+    git_until: OnceCell<Instant>,
     files: OnceCell<Vec<String>>,
     others: OnceCell<Vec<Task>>,
     config: OnceCell<ProjectConfig>,
@@ -76,7 +76,7 @@ impl<'a> Known<'a> {
             task,
             height,
             project: Project::lenient(&root),
-            until: Instant::now() + PATIENCE,
+            git_until: OnceCell::new(),
             files: OnceCell::new(),
             others: OnceCell::new(),
             config: OnceCell::new(),
@@ -99,8 +99,16 @@ impl<'a> Known<'a> {
 
     // --- sources -------------------------------------------------------------------------------------------
 
+    // Reading assignments and open questions can itself take longer than the
+    // Git allowance. Start one deadline at the first query and share it across forks.
+    fn git_time_left(&self, now: Instant) -> Duration {
+        self.git_until
+            .get_or_init(|| now + PATIENCE)
+            .saturating_duration_since(now)
+    }
+
     fn git(&self, root: &Path, args: &[&str]) -> Option<String> {
-        let left = self.until.saturating_duration_since(Instant::now());
+        let left = self.git_time_left(Instant::now());
         if left.is_zero() {
             return None;
         }
@@ -950,12 +958,24 @@ mod tests {
     }
 
     #[test]
+    fn page_setup_does_not_spend_or_reset_the_git_budget() {
+        let world = World::new("facts-budget-");
+        let task = world.task("Round the total");
+        let known = Known::new(Some(&task), "task");
+        let first = Instant::now() + Duration::from_secs(1);
+        assert_eq!(known.git_time_left(first), PATIENCE);
+        assert_eq!(known.git_time_left(first + PATIENCE / 2), PATIENCE / 2);
+        assert_eq!(known.git_time_left(first + PATIENCE), Duration::ZERO);
+        assert_eq!(known.git_time_left(first + PATIENCE * 2), Duration::ZERO);
+    }
+
+    #[test]
     fn git_that_takes_too_long_is_not_waited_for() {
         let world = World::new("facts-slow-");
         let task = world.task("Round the total");
         world.write("db/migrations/1.sql");
-        let mut known = Known::new(Some(&task), "task");
-        known.until = Instant::now();
+        let known = Known::new(Some(&task), "task");
+        known.git_until.set(Instant::now()).unwrap();
         assert!(known.at("test").is_empty());
         assert_eq!(Known::new(Some(&task), "task").at("test").len(), 1);
     }

@@ -214,6 +214,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
 | `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
 | `harness report` | A conclusion-first report skeleton for an audience, or for several (`--for lead,quality`); `harness report lint` checks a draft for its reader, compares several, and that its root cause cites a confirmed hypothesis |
+| `harness report --pr` | Print the searchable `## Before / After` block for material PR measurements. `harness report lint --pr body.md` checks its fields. [What to keep](fundamentals.md#a-claim-of-speed) |
 
 ## Remember
 

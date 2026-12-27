@@ -73,6 +73,9 @@ clean and drifted.
 - Open an issue first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
+- Keep material measurements under `## Before / After` in the pull request body. Follow the
+  [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
+  Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
 - `make verify` must pass; CI runs it on Linux, and runs the installer's tests.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,

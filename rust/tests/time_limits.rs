@@ -427,10 +427,32 @@ fn development_parts_always_run_live_checks_and_fall_back_on_unknown_inputs() {
     }
     assert_eq!(std::fs::read_to_string(place.root.join("runs")).unwrap(), "integration\nintegration\n");
 
-    let unknown = format!("{TEST_PARTS}[[gates.input]]\nkind = \"command\"\nvalue = \"exit 5\"\n");
-    let place = Place::new("unknown-part", "echo whole >> ../runs", &unknown);
+    let unknown = format!(
+        "{TEST_PARTS}[[gates.input]]\nkind = \"command\"\nvalue = \"echo probe >> ../probes; exit 5\"\n"
+    );
+    let place = Place::new(
+        "unknown-part",
+        "echo whole >> ../runs && test ! -f ../red",
+        &unknown,
+    );
     for _ in 0..2 {
-        assert!(place.ok(&["verify", "--part", "unit"]).contains("ran the whole gate"));
+        assert!(place
+            .ok(&["verify", "--part", "unit"])
+            .contains("ran the whole gate"));
     }
-    assert_eq!(std::fs::read_to_string(place.root.join("runs")).unwrap(), "whole\nwhole\n");
+    assert_eq!(
+        std::fs::read_to_string(place.root.join("runs")).unwrap(),
+        "whole\nwhole\n"
+    );
+    std::fs::write(place.root.join("red"), "fail").unwrap();
+    let failed = place.run(&["verify", "--part", "unit"]);
+    assert!(!failed.status.success(), "{}", said(&failed));
+    assert_eq!(
+        std::fs::read_to_string(place.root.join("runs")).unwrap(),
+        "whole\nwhole\nwhole\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(place.root.join("probes")).unwrap(),
+        "probe\nprobe\nprobe\n"
+    );
 }

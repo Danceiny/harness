@@ -127,7 +127,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/tla/tlc"
           echo "TLA2TOOLS_JAR=$RUNNER_TEMP/tla/tla2tools.jar" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/tla" >> "$GITHUB_PATH"
-          TLA2TOOLS_JAR="$RUNNER_TEMP/tla/tla2tools.jar" "$RUNNER_TEMP/tla/tlc" -help >/dev/null
+          TLA2TOOLS_JAR="$RUNNER_TEMP/tla/tla2tools.jar" "$RUNNER_TEMP/tla/tlc" -help 2>&1 | grep -q "TLC"
       - name: Build the harness binary
         run: |
           export PATH="$HOME/.cargo/bin:$PATH"

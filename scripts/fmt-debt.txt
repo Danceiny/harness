@@ -64,7 +64,6 @@ rust/src/correct.rs
 rust/src/data.rs
 rust/src/debt.rs
 rust/src/decisions.rs
-rust/src/doctor.rs
 rust/src/economics.rs
 rust/src/economics/ledger.rs
 rust/src/economics/ledger/tests.rs
@@ -86,7 +85,6 @@ rust/src/hooks.rs
 rust/src/hypotheses.rs
 rust/src/inbox.rs
 rust/src/intake.rs
-rust/src/integrations.rs
 rust/src/interrogate.rs
 rust/src/journal.rs
 rust/src/judge/answers.rs

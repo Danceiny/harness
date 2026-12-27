@@ -2154,12 +2154,20 @@ pub fn codex_hooks_untrusted() -> bool {
     let hooks = codex_home().join("hooks.json");
     let real = fs::canonicalize(&hooks).unwrap_or_else(|_| hooks.clone());
     let trusted = |gate: &str| {
-        let ours = |key: &str| [&hooks, &real].iter().any(|path| key.starts_with(&format!("{}:{gate}:", path.display())));
+        let ours = |key: &str| {
+            [&hooks, &real]
+                .iter()
+                .any(|path| key.starts_with(&format!("{}:{gate}:", path.display())))
+        };
         config
             .get("hooks")
             .and_then(|hooks| hooks.get("state"))
             .and_then(toml::Value::as_table)
-            .is_some_and(|state| state.iter().any(|(key, value)| ours(key) && value.get("trusted_hash").is_some()))
+            .is_some_and(|state| {
+                state
+                    .iter()
+                    .any(|(key, value)| ours(key) && value.get("trusted_hash").is_some())
+            })
     };
     !(trusted("pre_tool_use") && trusted("stop"))
 }
@@ -2293,7 +2301,11 @@ pub fn actions(name: &str, scope: &str, project: Option<&Project>) -> Vec<Action
         }
         "grok" => vec![
             Action::Hooks(HooksFile::with_backups(
-                project.root.join(".grok").join("hooks").join("harness.json"),
+                project
+                    .root
+                    .join(".grok")
+                    .join("hooks")
+                    .join("harness.json"),
                 "grok",
                 scope,
                 &CLAUDE_EVENTS,
@@ -2303,10 +2315,7 @@ pub fn actions(name: &str, scope: &str, project: Option<&Project>) -> Vec<Action
         ],
         "codebuddy" => vec![
             Action::Hooks(HooksFile::with_backups(
-                project
-                    .root
-                    .join(".codebuddy")
-                    .join("settings.json"),
+                project.root.join(".codebuddy").join("settings.json"),
                 "codebuddy",
                 scope,
                 &CLAUDE_EVENTS,
@@ -3244,8 +3253,15 @@ pub fn skill_directories(wired: bool) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for item in TOOLS.iter().filter(|item| item.scopes.contains(&"user")) {
         let actions = actions(item.name, "user", None);
-        let there = |action: &Action| action.state().is_ok_and(|state| matches!(state.as_str(), "ok" | "outdated"));
-        if wired && !actions.iter().any(there) && !(item.name == "claude" && claude_plugin_installed()) {
+        let there = |action: &Action| {
+            action
+                .state()
+                .is_ok_and(|state| matches!(state.as_str(), "ok" | "outdated"))
+        };
+        if wired
+            && !actions.iter().any(there)
+            && !(item.name == "claude" && claude_plugin_installed())
+        {
             continue;
         }
         for action in &actions {
@@ -4292,7 +4308,11 @@ mod tests {
         let text = fs::read_to_string(&ours).unwrap();
         assert!(text.contains("--agent grok"), "{text}");
         assert!(text.contains("Stop"), "{text}");
-        assert_eq!(fs::read(&foreign).unwrap(), before, "foreign Grok hooks stay");
+        assert_eq!(
+            fs::read(&foreign).unwrap(),
+            before,
+            "foreign Grok hooks stay"
+        );
         assert_eq!(tool("grok").unwrap().level, "experimental");
     }
 
@@ -4359,10 +4379,15 @@ mod tests {
             fs::set_permissions(bin.join("agentseam"), fs::Permissions::from_mode(0o755)).unwrap();
         }
         world.home.set_more("PATH", bin.to_str().unwrap());
-        assert_eq!(borrowed_hook_adapters(), vec!["agentseam (preferred)".to_string()]);
+        assert_eq!(
+            borrowed_hook_adapters(),
+            vec!["agentseam (preferred)".to_string()]
+        );
         let lines = facts("opencode");
         assert!(
-            lines.iter().any(|line| line.contains("agentseam (preferred)")),
+            lines
+                .iter()
+                .any(|line| line.contains("agentseam (preferred)")),
             "{lines:?}"
         );
     }
@@ -5158,7 +5183,10 @@ mod tests {
             json!(hook_command("session-start", "zcode", "user"));
         fs::write(&world.zcode_config, serde_json::to_vec(&stale).unwrap()).unwrap();
         world.integrate(&["zcode"]);
-        assert_eq!(util::read_json(&world.zcode_config).unwrap().unwrap(), clean);
+        assert_eq!(
+            util::read_json(&world.zcode_config).unwrap().unwrap(),
+            clean
+        );
     }
 
     #[test]
@@ -5404,9 +5432,12 @@ mod tests {
             })
             .unwrap();
         assert!(
-            world.out.iter().any(|line| line.contains("would be left alone")
-                && line.contains("tracked file")
-                && line.contains("docs/ENTRY.md")),
+            world
+                .out
+                .iter()
+                .any(|line| line.contains("would be left alone")
+                    && line.contains("tracked file")
+                    && line.contains("docs/ENTRY.md")),
             "the dry run names the tracked file it will not rewrite: {:?}",
             world.out
         );
@@ -6095,10 +6126,17 @@ mod tests {
         let why = run_with_stdin(&sleeper, b"", Duration::from_millis(1500)).unwrap_err();
         assert_eq!(why, "timed out after 1.5s");
 
-        for budget in [Duration::from_millis(1), Duration::from_millis(300), Duration::from_secs(1)] {
+        for budget in [
+            Duration::from_millis(1),
+            Duration::from_millis(300),
+            Duration::from_secs(1),
+        ] {
             let why = run_with_stdin(&sleeper, b"", budget).unwrap_err();
             assert!(why.starts_with("timed out after "), "{budget:?}: {why}");
-            assert!(!why.contains("after 0 "), "{budget:?} was reported as no budget at all: {why}");
+            assert!(
+                !why.contains("after 0 "),
+                "{budget:?} was reported as no budget at all: {why}"
+            );
         }
     }
 }

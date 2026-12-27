@@ -304,12 +304,12 @@ pub fn run(project: Option<&Project>) -> Report {
                     );
                 }
                 if let Ok(engineer) = config::load_engineer() {
-        let named = &engineer.report.audience;
-        if !named.trim().is_empty() {
-            if let Err(error) = crate::report::audience(named) {
-                report.add(WARN, format!("[report] audience: {error}"), "until it is one of these, reports are judged for nobody in particular");
-            }
-        }
+                    let named = &engineer.report.audience;
+                    if !named.trim().is_empty() {
+                        if let Err(error) = crate::report::audience(named) {
+                            report.add(WARN, format!("[report] audience: {error}"), "until it is one of these, reports are judged for nobody in particular");
+                        }
+                    }
                     if engineer.notify.command.is_empty() {
                         report.add(
                             WARN,
@@ -373,10 +373,18 @@ pub fn run(project: Option<&Project>) -> Report {
             "remove its [[reclassify]] (`harness auth policy --edit`) to put it back",
         );
     }
-    for hit in scoped.map(auth::undeclared).unwrap_or_default().iter().take(8) {
+    for hit in scoped
+        .map(auth::undeclared)
+        .unwrap_or_default()
+        .iter()
+        .take(8)
+    {
         report.add(
             WARN,
-            format!("`{}` runs `{}` ({}) and does not ask", hit.entry, hit.command, hit.rule),
+            format!(
+                "`{}` runs `{}` ({}) and does not ask",
+                hit.entry, hit.command, hit.rule
+            ),
             "if it should, give it a rule: [[auth.rule]] in .harness/project.toml",
         );
     }
@@ -527,18 +535,28 @@ pub fn run(project: Option<&Project>) -> Report {
                         (count, _) => report.add(OK, format!("{count} owner area(s)"), ""),
                     }
                     for tool in crate::boundaries::tools(&project.root) {
-                        let program = tool.run.split_whitespace().find(|word| !matches!(*word, "npx" | "--no-install"));
-                        let used = cfg.dod.item.iter().any(|item| program.is_some_and(|program| item.run.contains(program)));
+                        let program = tool
+                            .run
+                            .split_whitespace()
+                            .find(|word| !matches!(*word, "npx" | "--no-install"));
+                        let used =
+                            cfg.dod.item.iter().any(|item| {
+                                program.is_some_and(|program| item.run.contains(program))
+                            });
                         if !used {
                             report.add(
                                 OK,
-                                format!("{} is configured in {}; no project check runs it", tool.name, tool.config),
+                                format!(
+                                    "{} is configured in {}; no project check runs it",
+                                    tool.name, tool.config
+                                ),
                                 "unless the gate does, `harness bootstrap --boundaries` drafts one",
                             );
                         }
                     }
-                    let commands: Vec<String> =
-                        std::iter::once(cfg.gates.verify.clone()).chain(cfg.dod.item.iter().map(|item| item.run.clone())).collect();
+                    let commands: Vec<String> = std::iter::once(cfg.gates.verify.clone())
+                        .chain(cfg.dod.item.iter().map(|item| item.run.clone()))
+                        .collect();
                     for linter in crate::linters::unused(&project.root, &commands) {
                         report.add(
                             OK,
@@ -648,7 +666,10 @@ pub fn run(project: Option<&Project>) -> Report {
             }
         }
         let wired = integrations::wiring(item, &row.states);
-        if item.name == "codex" && wired.contains_key("user") && integrations::codex_hooks_untrusted() {
+        if item.name == "codex"
+            && wired.contains_key("user")
+            && integrations::codex_hooks_untrusted()
+        {
             report.add(
                 WARN,
                 "Codex has not been told to trust harness's hooks: it runs none of them, and does not say so",
@@ -940,13 +961,21 @@ mod tests {
         home.set_more("HOME", folder.parent().unwrap().to_str().unwrap());
         home.set_more("CODEX_HOME", folder.to_str().unwrap());
         machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
-        let args = crate::integrations::IntegrateArgs { tools: vec!["codex".to_string()], ..Default::default() };
+        let args = crate::integrations::IntegrateArgs {
+            tools: vec!["codex".to_string()],
+            ..Default::default()
+        };
         crate::integrations::cmd_integrate(&args, &mut |_| {}, &mut |_| {}).unwrap();
         let trust = |gates: &[&str]| -> String {
             let hooks = folder.join("hooks.json");
             gates
                 .iter()
-                .map(|gate| format!("[hooks.state.\"{}:{gate}:0:0\"]\ntrusted_hash = \"sha256:00\"\n", hooks.display()))
+                .map(|gate| {
+                    format!(
+                        "[hooks.state.\"{}:{gate}:0:0\"]\ntrusted_hash = \"sha256:00\"\n",
+                        hooks.display()
+                    )
+                })
                 .collect()
         };
         for (config, warned) in [
@@ -956,7 +985,11 @@ mod tests {
         ] {
             fs::write(folder.join("config.toml"), &config).unwrap();
             let said = lines(&run(None)).join("\n");
-            assert_eq!(said.contains("Codex has not been told to trust"), warned, "{config}\n{said}");
+            assert_eq!(
+                said.contains("Codex has not been told to trust"),
+                warned,
+                "{config}\n{said}"
+            );
         }
     }
 
@@ -1008,16 +1041,29 @@ mod tests {
         machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
         let root = home.dir.path().join("repo");
         crate::testutil::repository(&root);
-        fs::write(root.join("Makefile"), "ship:\n\tnpm publish\npublish:\n\tnpm publish\ntest:\n\tjest\n").unwrap();
+        fs::write(
+            root.join("Makefile"),
+            "ship:\n\tnpm publish\npublish:\n\tnpm publish\ntest:\n\tjest\n",
+        )
+        .unwrap();
         crate::bootstrap::init(&root, "", "", "", false, false).unwrap();
         let said = |report: &Report| -> Vec<String> {
-            lines(report).into_iter().filter(|line| line.contains("does not ask")).collect()
+            lines(report)
+                .into_iter()
+                .filter(|line| line.contains("does not ask"))
+                .collect()
         };
         // `make publish` asks by its name, so there is nothing to say about it.
         let named = said(&run(Some(&Project::new(&root))));
         assert_eq!(named.len(), 1, "{named:?}");
-        assert!(named[0].contains("`make ship` runs `npm publish` (publish.registry)"), "{named:?}");
-        let mut config = fs::OpenOptions::new().append(true).open(root.join(".harness/project.toml")).unwrap();
+        assert!(
+            named[0].contains("`make ship` runs `npm publish` (publish.registry)"),
+            "{named:?}"
+        );
+        let mut config = fs::OpenOptions::new()
+            .append(true)
+            .open(root.join(".harness/project.toml"))
+            .unwrap();
         std::io::Write::write_all(
             &mut config,
             b"\n[[auth.rule]]\nid = \"ship\"\nscenario = \"publish\"\ncommand = '^make ship'\nscope = \"npm\"\n",

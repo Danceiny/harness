@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Stop checks why the agent is handing work back (#484).** A request for the user to run a command,
+  an unsupported wait for approval or an offer to continue later can now trigger a check even without
+  a success claim. The agent is asked to verify the result, check its authority and do what it can.
+  A retry that merely rephrases the answer still faces the same check, within the usual stop limits.
 - **A task that names no layer is asked for the words of its evidence, as `module` is (#433).** Creating a task without
   `--layer` was the most common way to create one, and also the one that asked for the least: an empty layer ranked as
   `task` (P5), the one rung whose attestations may cite a passing run without saying where in the run the item shows. An

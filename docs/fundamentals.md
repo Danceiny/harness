@@ -152,6 +152,14 @@ and the platform; it does not judge the numbers. Put the input size in the comma
 spread. A figure measured elsewhere, in production for example, goes under `## Measurements`: before, after, the source,
 the input size and the machine. A gain claimed only in the chat is not noticed.
 
+For a material measurement, put the result in the pull request body under `## Before / After`.
+Print the section with `harness report --pr` and check the filled draft with `harness report lint --pr body.md`.
+Use one metric and unit, actual values, both revisions or sources, the command, workload, environment,
+repetition count and limitations. Keep enough detail to repeat the observation if a temporary log or chat
+disappears. With no comparable baseline, write `Before: unavailable — reason`, report the observed value
+and make no gain claim. The lint checks the fields. Reviewers judge comparability and the numbers.
+Link the PR from the handoff and release notes.
+
 ## Design, review and tests
 
 ### Weighty changes

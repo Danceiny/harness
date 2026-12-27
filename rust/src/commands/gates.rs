@@ -2462,7 +2462,13 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
     if asked.len() > 1 && asked.len() != files.len() {
         bail!("--for names {} readers for {} file(s): name one for each file, in the same order", asked.len(), files.len());
     }
-    let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
+    let task = if args.flag("pr") {
+        None
+    } else if args.opt("task").is_empty() {
+        crate::tasks::focused()
+    } else {
+        Some(task_ref(args)?)
+    };
     let usual = crate::readers::of(task.as_ref(), cfg);
     let mut versions = Vec::new();
     let mut found = Vec::new();
@@ -2474,6 +2480,10 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
         } else {
             std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
         };
+        if args.flag("pr") {
+            found.extend(crate::report::lint_measurements(&text).into_iter().map(|problem| format!("{file}: {problem}")));
+            continue;
+        }
         let addressed = crate::readers::addressed(&text);
         let named = asked.get(at).or(asked.first()).copied().or(addressed.map(|(reader, _)| reader));
         let text = addressed.map_or(text.clone(), |(_, rest)| rest.to_string());
@@ -2505,6 +2515,10 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
         found.iter().for_each(|problem| say(&format!("- {problem}")));
         return Ok(EXIT_NOT_DONE);
     }
+    if args.flag("pr") {
+        say("Before / After fields present. Review comparability and figures separately.");
+        return Ok(EXIT_OK);
+    }
     say("A pyramid: conclusion first, key points marked, inside the budget.");
     if versions.len() > 1 {
         say("The versions agree on their numbers and on what is open, and every run they cite is on record. Whether they mean the same is for you to read.");
@@ -2526,6 +2540,15 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
              checks a draft (got {})",
             repr(&action)
         );
+    }
+    if args.flag("pr") {
+        if !args.opt("audience").is_empty() || !args.opt("task").is_empty() {
+            bail!("use --pr without --for or --task");
+        }
+        if action.is_empty() {
+            say(crate::report::PR_MEASUREMENTS);
+            return Ok(EXIT_OK);
+        }
     }
     let cfg = config::load_engineer()?.report;
     let asked = crate::readers::list(args.opt("audience"))?;

@@ -295,4 +295,6 @@ Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate`
 **0.2** —— 工程内核已有 900+ 项测试：单元测试、通过真实二进制回放的录制会话语料、以及将文档里的每条命令、参数和链接与二进制实际命令行对齐的文档测试。每次推送，CI 会在 Linux 上跑完整测试和真实安装脚本（发行版下载、源码构建、卸载）；测试在 macOS 和 Linux 上均通过。不支持 Windows。
 
 威胁模型见 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)（[English](SECURITY.md)）：`harness` 约束的是过于积极的 Agent，不是防恶意 Agent 的沙箱。欢迎贡献（[CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) · [English](CONTRIBUTING.md)），门禁是 `make verify`。
+
+重要实测用 `harness report --pr` 生成 [Before / After](docs/fundamentals.zh-CN.md#性能结论) 区块，填入拉取请求正文，并在交接和发布说明中链接该拉取请求。
 [更新记录](CHANGELOG.zh-CN.md)（[English](CHANGELOG.md)） · 许可证：[MIT](LICENSE)。

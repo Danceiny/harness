@@ -5,11 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-- **逐个确认测试浏览器已启动（#104）。** 同一任务在不同工作区启动浏览器时，可能误读其他进程的启动标记。
-  现在每次启动都等待自己的进程写入状态，再检查各自的浏览器配置。
+- **「挂死的子进程不会被等到超过期限」这条测试读的是轮询本身，不再读时钟（#478）。** 它原先断言 1 ms 预算比 0 预算多花
+  不到 5 ms，这只在机器空闲时成立：机器满载时，调度延迟会把二十次里最快的一次也推过 5 ms，产品没变，门禁却红了。
+  现在轮询把每一次睡眠都交给测试，测试直接读它要了什么：不超过当前的步长，也不越过期限。
 - **在当前客户端处理验收规则变更（#486）。** 已登记的 Codex 表单展示发起工作区的全部变更。
   没有表单时，可在 Codex 或 Claude Code 中单独回复批准或拒绝，CLI 会回读决定。
   变更失效时停止审批。Stop 会区分曾经等待和仍在等待，也会追问审批之外能继续的工作。
+- **将重要实测留在拉取请求中。** `harness report --pr` 打印 Before / After 区块，`harness report lint --pr body.md` 检查字段。
+
+- **逐个确认测试浏览器已启动（#104）。** 同一任务在不同工作区启动浏览器时，可能误读其他进程的启动标记。
+  现在每次启动都等待自己的进程写入状态，再检查各自的浏览器配置。
 - **Stop 会追问为什么把工作交还给人（#484）。** 即使没有声称成功，要求人手动执行、无依据地等审批、
   询问是否继续排查等收尾也会触发检查。模型要核实结果、权限和可行路径，继续做职责内的工作。
   只换措辞仍会被追问，沿用原有的停止次数上限。
@@ -22,6 +27,8 @@
   mirror 命令只要提前结束，就会用 SIGPIPE 杀掉启动它的 `harness done` 等命令。写入时只在自己的线程里挡住这个信号，这在 Linux 上够用；
   macOS 把信号发给整个进程，别的线程就会收到。现在在 macOS 上这根管道不再发出它。那次改动之后，每个 PR 的 macOS 检查都是红的。
 - **两种检查谎报自己覆盖了什么的方式，写下来了。** 名字里声明了条件却从不回读它的测试，能失败，但不是按它名字声称的那条路径；而一个为零的计数，可能只是那次搜索根本没看见。前者进了测试阶梯的检查项，后者进了「在哪里能验证一个说法」的反模式（→ [testing](rust/data/playbooks/testing.md)、[verifiable environment](rust/data/playbooks/verifiable-environment.md)）。
+- **单项检查回退时只读一次输入。** 输入探针失败时，`harness verify --part` 沿用输入未知的判断，执行整条门禁，不重复探测，也不缓存结果。
+
 - **项目放进工程师主目录：项目注册表、当前项目，以及离开仓库也能用的命令（Refs #327）。** 工程师和任务板是机器级的、跨仓库的；项目是工程师工作的地方，而不是前提。`harness init` 现在会把仓库登记进 `~/.harness/engineers/<name>/projects.json`（`harness.projects/v1`：id、名称、绝对根路径、最近见到，mode 600，锁内写入）。新增 `harness project list|add|remove|use|current`（`project list --json` 会带出 `projects/` 下未登记的仅有状态目录；`remove` 保留状态）以及写在子命令之前的全局 `--project <id>`。解析顺序：`HARNESS_PROJECT`/`-C` > `--project <id>` > 工作目录所在仓库 > 当前项目（根路径仍在时）> 无。只读命令（`evidence list [--all]`、`evidence show`、`lane list [--all]`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`）在 `$HOME` 下按当前项目工作，没有项目时会说明；作用于代码树的命令（`verify`、`prove`、`delegate`、`lane start`、`x`、……）仍需要项目，并指向 `harness project use <id>` / `--project <id>`。`harness integrate` 在仓库外现在照常接入 user 作用域工具，跳过仅 project 作用域的 `dsh` 并说明原因，不再让整条命令失败；显式 `--scope project|local` 且无项目时保留原错误。hook 不变，在未 adopt 的仓库外仍保持沉默。文档：concepts、integrations、cli、configuration（中英双语）。
 - **引用被搁置的运行里的原话被拒时，会点名那次运行、原话在它哪一边、以及缘故（#435）。** `--quote` 的原话只在通过的运行
   里查找，于是 `harness dod attest` 对着被搁置的运行自己封存的输出里一字不差的原话，回的却是「在所引的任何东西里都找不到」——

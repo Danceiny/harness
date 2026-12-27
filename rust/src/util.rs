@@ -805,6 +805,16 @@ fn next_step(step: Duration) -> Duration {
     (step * 3 / 2).min(POLL_STEP)
 }
 
+/// Run `command` to the end, capturing both streams, or give up on it after `timeout`: [`run_timed_napping`]
+/// with the sleep it takes between looks.
+fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
+    run_timed_napping(command, timeout, std::thread::sleep)
+}
+
+/// [`run_timed`] with the sleep between two looks handed to the caller. The loop naps in no other way, so a
+/// test that passes one which notes what it was given reads the poll itself: what a clock says a hung child
+/// cost is mostly what the machine was doing meanwhile, and on a saturated one it is all of that (#478).
+///
 /// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
 /// parent waits, so waiting for a hung child costs no more than the timeout. Starting it, killing it and
 /// reaping it are outside that cap: it is a cap on the wait, not on the whole call.
@@ -814,7 +824,11 @@ fn next_step(step: Duration) -> Duration {
 /// outlives the killed child made a 200 ms budget cost 5 s, and one that never ends never returned. That
 /// join was two thirds of the cost of a hung child on a busy machine; the threads are left to end on their
 /// own, which they do as soon as the dead child's ends of the pipes are closed (#406).
-fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
+fn run_timed_napping(
+    command: &mut Command,
+    timeout: Duration,
+    mut nap: impl FnMut(Duration),
+) -> std::result::Result<Captured, String> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -838,7 +852,7 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
                     let _ = child.wait();
                     return Err(timed_out(timeout));
                 }
-                std::thread::sleep(left.min(step));
+                nap(left.min(step));
                 step = next_step(step);
             }
             Err(error) => {
@@ -1444,25 +1458,33 @@ mod tests {
     #[test]
     fn a_hung_child_is_not_waited_for_past_the_deadline() {
         // The poll slept a flat 5 ms and read the deadline only on waking, so no budget under 5 ms could
-        // be honoured at all: a 1 ms budget cost at least one whole sleep. Starting and ending a child
-        // costs milliseconds of its own on a busy machine, 6 on a macOS runner; a budget of nothing pays
-        // that and never sleeps, so what a 1 ms budget costs above it is the wait alone. The quickest of
-        // twenty runs is the statistic, because a loaded machine can delay any single one of them, and
-        // the two budgets take turns, so that both see the same machine.
-        let mut quickest = [Duration::MAX; 2];
-        for _ in 0..20 {
-            for (budget, quickest) in [Duration::ZERO, Duration::from_millis(1)].into_iter().zip(&mut quickest) {
-                let start = Instant::now();
-                let (code, _, err) = capture(&strings(&["sleep", "10"]), Path::new("."), budget, &[]);
-                assert_eq!(code, 127, "{}", err);
-                *quickest = start.elapsed().min(*quickest);
-            }
+        // be honoured at all: a 1 ms budget cost at least one whole sleep. That is read from the naps the
+        // poll asks for and not from a clock. A clock cannot say it on a busy machine: starting and ending
+        // a child costs milliseconds of its own, 6 on a macOS runner, and one that is ten times
+        // oversubscribed can hold the thread off for longer than that between any two looks — so the
+        // quickest of twenty runs measured the machine and not the poll, and went red on a product that
+        // had not changed (#478). The poll naps in no other way than by handing the sleep to the closure
+        // below, so what that closure is given is every sleep the wait takes: never more than the step
+        // the poll is on, and never past the deadline. A budget of nothing is given none at all.
+        for budget in [Duration::ZERO, Duration::from_millis(1)] {
+            let mut naps: Vec<Duration> = Vec::new();
+            let mut command = Command::new("sleep");
+            command.args(["10"]).stdin(Stdio::null());
+            let outcome = run_timed_napping(&mut command, budget, |nap| {
+                naps.push(nap);
+                std::thread::sleep(nap);
+            });
+            assert_eq!(outcome.unwrap_err(), timed_out(budget));
+            assert!(
+                naps.iter().sum::<Duration>() <= budget,
+                "a {budget:?} budget slept {naps:?}, past its deadline"
+            );
+            let steps = std::iter::successors(Some(FIRST_LOOK), |step| Some(next_step(*step)));
+            assert!(
+                naps.iter().zip(steps).all(|(nap, step)| *nap <= step),
+                "a {budget:?} budget slept {naps:?}, more than the step it was on"
+            );
         }
-        let [child, waited] = quickest;
-        assert!(
-            waited.saturating_sub(child) < Duration::from_millis(5),
-            "a 1 ms budget took {waited:?}, and a child alone {child:?}"
-        );
     }
 
     #[test]

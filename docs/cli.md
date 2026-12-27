@@ -317,8 +317,8 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness rsi reverify` | Independent reverification of a source candidate on a verifier-side frozen holdout fold |
 | `harness comments scan` | List comments that only repeat the line below, in a file. `--changed`: only those the task in hand added, in every file |
 | `harness comments apply` | Delete whole-line restatements from a file |
-| `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |
-| `harness formal check` | Run `tlc` against a formal skeleton when present |
+| `harness formal init` | Write a TLA+ model (module name matching its file), a broken variant that must fail its property, the config and a README under `.harness/formal/<name>/` |
+| `harness formal check` | Run `tlc` on the model and its broken variant; refuse a config with no invariant or property, treat a parse error as failure, and pass only when the model holds and the variant violates a property |
 | `harness channel` | Deliver one notify event (JSON on stdin) to a chat; used by `[notify] command` |
 | `harness hook` | Entry point for agent-tool hooks (reads the tool's JSON event on stdin) |
 

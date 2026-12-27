@@ -31,7 +31,9 @@ printf '%s\n' '// Increment the counter' 'x += 1;' >"$SCRATCH/demo.rs"
 "$BIN" comments apply "$SCRATCH/demo.rs" | grep -q "removed 1"
 grep -qv Increment "$SCRATCH/demo.rs"
 "$BIN" formal init smoke-q
-test -f .harness/formal/smoke-q/spec.tla
+test -f .harness/formal/smoke-q/smoke_q.tla
+test -f .harness/formal/smoke-q/smoke_q_broken.tla
+test -f .harness/formal/smoke-q/smoke_q.cfg
 # RSI adapter: candidate + local evidence ids
 EV="$HARNESS_HOME/engineers/default/evidence"
 mkdir -p "$EV" "$SCRATCH/cand"

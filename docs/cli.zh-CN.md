@@ -311,8 +311,8 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness rsi reverify` | 在验证方一侧的冻结 holdout 折上独立复验源码候选 |
 | `harness comments scan` | 列出文件中只复述下一行代码的注释。`--changed`：只看手头任务在各文件里新增的 |
 | `harness comments apply` | 删除文件中整行的复述性注释 |
-| `harness formal init` | 在 `.harness/formal/<name>/` 下写 TLA+ 骨架 |
-| `harness formal check` | 存在时对形式化骨架运行 `tlc` |
+| `harness formal init` | 在 `.harness/formal/<name>/` 下写一个模块名与文件名一致的 TLA+ 模型、一个必须违反性质的改坏版本、配置和 README |
+| `harness formal check` | 对模型和改坏的版本运行 `tlc`；配置里没有不变式或性质时拒绝，解析错误算失败，只有模型成立且改坏的版本违反性质时才通过 |
 | `harness channel` | 把一个通知事件（stdin JSON）投递到聊天；供 `[notify] command` 使用 |
 | `harness hook` | Agent 工具 hook 的入口（从 stdin 读取工具的 JSON 事件） |
 

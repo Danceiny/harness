@@ -8,7 +8,7 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-- The scripted comparison tests allow time for the full verification gate on busy machines (#495). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.
+- **A formal check passes only when a broken variant violates a property, and any legal model name parses (#264).** `harness formal init <name>` now writes a model whose TLA+ module name matches its file name (hyphens become underscores; a leading digit or TLA+ keyword gets an `m_` prefix), a `<module>_broken.tla` variant that must fail its property, a `<module>.cfg` naming `INVARIANT Bound`, and a README. `harness formal check` refuses a config with no invariant or property before TLC runs, treats a parse error (exit 150/151 or a parse/semantic message) as a failure rather than a violation, and passes only when the model holds and the broken variant violates a property. The intake suggestion matches whole words, so "trace view" no longer triggers it while "race condition" does. The authorization request lifecycle is modelled in `.harness/formal/authorization-request/` and checked under a pinned TLC 2.19 in a separate CI job (`formal`). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.
 - **A cross-task block is connected to the ask that carries it and to the recheck its deadline owes (Refs #422).**
   `experiments/rec-04/` decides, offline, read-only and on a fixed clock, what a block owes: the host declares who blocks a task,
   which material it lacks, the deadline and the escalation path, and the report asks the blocking party once per material — one ask

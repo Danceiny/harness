@@ -142,16 +142,25 @@ pub fn cmd_formal_check(args: &Args) -> Result<i32> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let result = formal::check(&cwd, &args.first(""))?;
     say(&format!(
-        "formal {} via {}: exit {}",
-        result.name, result.checker, result.exit_code
+        "formal {} via {}: {}",
+        result.name, result.checker, result.reason
     ));
-    if !result.stdout.is_empty() {
-        print!("{}", result.stdout);
+    for run in [&result.main, &result.broken] {
+        say(&format!(
+            "  {} {}: exit {} ({})",
+            run.label,
+            run.file,
+            run.exit_code,
+            run.verdict.as_str()
+        ));
+        if !run.stdout.is_empty() {
+            print!("{}", run.stdout);
+        }
+        if !run.stderr.is_empty() {
+            eprint!("{}", run.stderr);
+        }
     }
-    if !result.stderr.is_empty() {
-        eprint!("{}", result.stderr);
-    }
-    Ok(result.exit_code)
+    Ok(if result.passed { EXIT_OK } else { EXIT_ERROR })
 }
 
 pub fn cmd_chain(args: &Args) -> Result<i32> {

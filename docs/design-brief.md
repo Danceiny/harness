@@ -55,11 +55,11 @@ the work.
 
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
-| 1. Engineering method | 16 | 0 | 15 | 1 | 0 | 0.4 |
+| 1. Engineering method | 16 | 1 | 14 | 1 | 0 | 0.4 |
 | 2. Harness and authorization | 8 | 4 | 4 | 0 | 0 | 0.3 |
 | 3. How to express | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **All** | **37** | **12** | **24** | **1** | **0** | |
+| **All** | **37** | **13** | **23** | **1** | **0** | |
 
 **Every row was read against the code again on 2026-12-24, at `0491cb0`, and H7 again on 2026-12-25 for #266.**
 Three rows went down: long memory (M12), core-path dependencies (H7) and the handoff (A5) are partial, because the
@@ -110,7 +110,7 @@ are `experimental`, and the rest are only told the rules or stay beside harness.
 | [M13](requirements/M13-long-tasks.md) | Long tasks | **partial** — one task crosses sessions and machines (handoff, export, `harness drive`, LoopX bridge). Forks have their own acceptance, but no order between them, and the parent can close while they are open | Forks name the parts they need, and only ready parts are offered. The parent waits for all of them and checks the whole again; each part is checked in its own worktree | [#261](https://github.com/Danceiny/harness/issues/261) | 0.5 |
 | [M14](requirements/M14-learned-toolchain.md) | How a repository builds, tests and deploys is learned once — and then harness generates and maintains the tools | **partial** — a manifest generates scripts and skills. The stop gate refuses until a hand fix is learned or noted, but any write to the tool's files also satisfies it. Failures nobody fixed are not learned | Recognize a missing or outdated toolchain in two recorded failures and propose a declaration, never an installation. Accept only answers that name the runs | [#262](https://github.com/Danceiny/harness/issues/262) | 0.3 |
 | [M15](requirements/M15-comment-sicko.md) | Comment Sicko: restating comments become types or lint | **partial** — `harness comments scan` compares whole comments with the line below, for a file or for what a task added; about one finding in eight is wrong. `harness comments apply` deletes them, and the author can run it | Judge against the whole block below; another session applies the deletion; a fact moves into a name, a type or a proven lint | [#190](https://github.com/Danceiny/harness/issues/190), [#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |
-| [M16](requirements/M16-formal-checks.md) | Formal checks for concurrency and state machines | **partial** — `harness formal check` runs TLC from PATH. The generated starting file parses only when named `spec`, and a model with no property passes | A starting model that parses, with a broken variant beside it. Green counts only if the variant violates its property. Attached through `[[dod.item]]` and `when` | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |
+| [M16](requirements/M16-formal-checks.md) | Formal checks for concurrency and state machines | **built** — `harness formal init` writes a model whose module name matches its file for any legal name, a broken variant that must fail its property, and a config; `harness formal check` refuses a config with no invariant or property, treats a parse error as failure, and passes only when the model holds and the broken variant violates a property. Suggestion matches whole words. A real state machine (authorization request) is in `.harness/formal/authorization-request/` and runs under TLC in CI | — | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |
 
 ## 2. Harness and authorization
 
@@ -189,7 +189,7 @@ also what makes "one command to install, works for years" true on a server that 
 |---|---|
 | **0.2 — The kernel in Rust** | The product is the Rust binary (no Python oracle, no cutover gate); the model corrected (a machine hosts engineers, an engineer works in any repository); asks, claims, the tools harness generates and the evolution loop (A10, A11, M14, M11); ZCode hooks wired from the recorded contract; this brief as the honest record. **Released**: 0.2.0 on 2026-12-19, 0.2.7 on 2026-12-23 |
 | **0.3 — The patches made real** | Done on `main`: the pyramid at every stop (X1), goal, done and evidence into a task (`harness intake`), the ledger of small decisions (`harness decision`), evidence sealed in a chain (H2), a report judged for its reader (X2), environments reclaimed by hooks in Claude Code (H3), limits per time mode (A9). Open: token and cost accounting (A3), parallel lanes (A8), core paths that hold a task open (H7), learning from failures (M14) |
-| **0.4 — Method as mechanism** | Done on `main`: the owner-map gate (M4), architecture rules that prove themselves (M5), the call-chain check (M6), the timeline and the confirmed root cause (M7), the test level a high-risk change owes (M8), another reader for risky changes and numbers behind a claim of speed (M9), the debt ledger (M10), read-only challenge with a failing run (`harness interrogate`), a promoted lesson that must fail on a bad tree first (`harness correct`). Open: priority with reasons (M1), depth by risk (M2), the checkpoint before digging (M3), safe comment clean-up (M15), a formal check that means something (M16) |
+| **0.4 — Method as mechanism** | Done on `main`: the owner-map gate (M4), architecture rules that prove themselves (M5), the call-chain check (M6), the timeline and the confirmed root cause (M7), the test level a high-risk change owes (M8), another reader for risky changes and numbers behind a claim of speed (M9), the debt ledger (M10), read-only challenge with a failing run (`harness interrogate`), a promoted lesson that must fail on a bad tree first (`harness correct`), a formal check that means something (M16: the starting model parses, a broken variant must violate a property, an empty model is refused). Open: priority with reasons (M1), depth by risk (M2), the checkpoint before digging (M3), safe comment clean-up (M15) |
 | **0.5 — The organization** | [Meta harness](meta-harness.md): org packs synced, checked and created at a pinned version ([#272](https://github.com/Danceiny/harness/issues/272)); H1 operations catalogue; H2 mirror off the machine; the golden corpus in the re-check of candidates (M11); M13 parts with dependencies; live gate checks per tool (A4). The local MCP server is already on `main` |
 
 ### Where the work is tracked
@@ -249,7 +249,7 @@ All four modules are on the command line.
 | Dispatch with only goal, done, and evidence | `harness intake` | Nothing known |
 | Each change is keep or discard; morning one-page review | `harness decision show` | Nothing known |
 | Delete comments that only restate code | `harness comments` | About one finding in eight is wrong, and the author can delete (M15) |
-| TLA+/TLC for concurrency, off by default | `harness formal` | The starting file rarely parses (M16) |
+| TLA+/TLC for concurrency, off by default | `harness formal` | Nothing known (M16) |
 | Cursor support | — | not doing |
 
 ## What is not covered

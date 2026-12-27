@@ -10,6 +10,7 @@ pub mod evolve;
 pub mod gates;
 pub mod loopx;
 pub mod memory;
+pub mod packs;
 pub mod poteto;
 pub mod project;
 pub mod route;
@@ -42,6 +43,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| evolve::dispatch(name, args))
         .or_else(|| route::dispatch(name, args))
         .or_else(|| memory::dispatch(name, args))
+        .or_else(|| packs::dispatch(name, args))
         .or_else(|| loopx::dispatch(name, args))
         .or_else(|| documents::dispatch(name, args))
         .or_else(|| poteto::dispatch(name, args))
@@ -228,13 +230,14 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 14] = [
+    let sources: [(&str, &str); 15] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
         ("gates.rs", include_str!("gates.rs")),
         ("loopx.rs", include_str!("loopx.rs")),
         ("memory.rs", include_str!("memory.rs")),
+        ("packs.rs", include_str!("packs.rs")),
         ("poteto.rs", include_str!("poteto.rs")),
         ("project.rs", include_str!("project.rs")),
         ("resource.rs", include_str!("resource.rs")),

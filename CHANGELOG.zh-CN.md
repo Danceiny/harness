@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+- **组织 pack 按固定版本同步、检查、创建，简报和 doctor 使用它（Refs #272）。**
+  `harness packs sync` 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录的
+  `packs/org/<project-id>/<rev>/`，去掉 `.git` 并把整棵树设为只读；再次同步或离线运行会复用已有副本并说明，
+  同步失败只影响这一条命令——`harness brief` 仍打印任务并加一行说明，`harness doctor` 报告固定版本未同步。
+  `harness packs list` 与 `show` 读取固定版本副本；`harness packs check` 检查 `manifest.toml` 与每个正文
+  （编号唯一、类型、范围、路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录），
+  并拒绝任何授权表、授权键或授权文件——组织 pack 只放内容，永远不能放宽授权。`harness packs new` 从随附模板
+  创建最小 pack，并通过同一套检查。`harness doctor` 报告固定版本副本是否已同步、manifest 是否有效、声明的 id
+  能否解析；简报把 `[domains].ids` 与 `[stacks].ids` 指定的 pack（custom domain 连同它 extends 的 shared
+  domain）作为可选行放在 `[brief] max_chars` 预算内加载。#28 的两份草案（`experiments/org-01/drafts/`）都通过检查、
+  能从本地 git 远程同步并在简报中加载（`rust/tests/org_packs_272.rs`，离线）。文档：data-organization、meta-harness、
+  org-layers、org、cli、configuration、methodology、enterprise-stack（中英文同步）；重新生成 `rust/command-line.txt`。
 - 脚本对照测试为繁忙机器上的整套验收留出时间（#495）。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
 - **跨任务阻塞接到了承载它的请示，以及到期该做的那次复查（Refs #422）。**
   `experiments/rec-04/` 离线、只读、固定时钟地判定一条阻塞欠着什么：宿主声明谁挡住了任务、缺什么材料、什么时候到期、到期找谁，

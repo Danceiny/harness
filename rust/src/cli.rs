@@ -1872,6 +1872,72 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text_opt("name", "")],
         );
+        entry(
+            &mut all,
+            "packs",
+            "Organization packs pinned at a rev: sync, list, show, check and new.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs sync",
+            "Fetch the pinned [packs] rev from its remote into the engineer home, read-only; offline uses the cached copy and says so.",
+            false,
+            vec![
+                flag("offline", "do not touch the network: use the cached copy at the pinned rev, or fail if there is none"),
+                opt("rev", "fetch this rev instead of the project's pin (also needs --remote, or uses the pinned remote)"),
+                opt("remote", "fetch from this remote instead of the project's pin"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs list",
+            "List the packs in the pinned org pack, and the ids this project declares.",
+            false,
+            vec![
+                flag("json", "one snapshot for another program"),
+                opt("dir", "an org pack directory to list (default: the project's synced pinned copy)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs show",
+            "Show one org pack, or the synced copy and its manifest when no name is given.",
+            false,
+            vec![
+                flag("json", "one snapshot for another program"),
+                opt("dir", "an org pack directory to read (default: the project's synced pinned copy)"),
+            ],
+            vec![text_opt("name", "a pack id from manifest.toml; empty prints the manifest")],
+        );
+        entry(
+            &mut all,
+            "packs check",
+            "Check manifest.toml and every body: unique ids, kind, scope and path match the content, no authority keys.",
+            false,
+            vec![flag("json", "one snapshot for another program")],
+            vec![text_opt("dir", "an org pack directory to check (default: the project's synced pinned copy)")],
+        );
+        entry(
+            &mut all,
+            "packs new",
+            "Create a minimal pack from the shipped templates, or add one to an existing org pack; it must pass the same check.",
+            false,
+            vec![
+                opt("kind", "craft, stack or domain (default: craft)").with_choices(&["craft", "stack", "domain"]),
+                opt("scope", "domain only: shared or custom (default: shared)").with_choices(&["shared", "custom"]),
+                append("extends", "ID", "a shared domain id a custom domain extends (repeatable)"),
+                opt("org", "org id for a new manifest.toml (default: the directory name)"),
+                opt("when", "front matter load_when (default: a sentence from the name)"),
+                opt("title", "title used in the body heading (default: the name)"),
+                opt("dir", "where to create or add the pack (default: .)"),
+            ],
+            vec![text("name", "the new pack id, lower-case with dashes")],
+        );
 
         // --- memory ---
         entry(
@@ -3770,6 +3836,7 @@ Think and delegate
   lane         work on tasks in the background, a worktree each
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
+  packs        org packs at a pinned rev: sync · list · show · check · new
   comments     Comment Sicko: scan · apply
   formal       TLA+/TLC skeleton: init · check
 

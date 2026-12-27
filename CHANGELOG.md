@@ -8,6 +8,20 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Organization packs at a pinned version: sync, check, create, and the brief and doctor use them (Refs #272).**
+  `harness packs sync` fetches `[packs] remote` at `[packs] rev` into the engineer home under
+  `packs/org/<project-id>/<rev>/`, drops `.git` and makes the tree read-only; a second sync or one run offline reuses
+  the cached copy and says so, and a failed sync fails only that command — `harness brief` still prints the task with
+  a one-line note and `harness doctor` reports the pin as not synced. `harness packs list` and `show` read the pinned
+  copy; `harness packs check` validates `manifest.toml` and every body (unique ids, kind, scope and path agree with the
+  content, front matter agrees, bindings 5–9 on custom domains, no orphans) and refuses any authority table, key or
+  file — an org pack is content only and can never loosen authorization. `harness packs new` creates a minimal pack
+  from the shipped templates that passes the same check. `harness doctor` reports whether the pinned copy is synced,
+  the manifest valid and the declared ids resolved; the brief loads the packs named by `[domains].ids` and
+  `[stacks].ids` (a custom domain with the shared domains it extends) as optional lines inside `[brief] max_chars`.
+  Both #28 drafts (`experiments/org-01/drafts/`) pass the check, sync from a local git remote and load in the brief
+  (`rust/tests/org_packs_272.rs`, offline). Docs: data-organization, meta-harness, org-layers, org, cli, configuration,
+  methodology, enterprise-stack (EN + zh-CN); `rust/command-line.txt` regenerated.
 - The scripted comparison tests allow time for the full verification gate on busy machines (#495). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.
 - **A cross-task block is connected to the ask that carries it and to the recheck its deadline owes (Refs #422).**
   `experiments/rec-04/` decides, offline, read-only and on a fixed clock, what a block owes: the host declares who blocks a task,

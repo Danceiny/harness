@@ -446,6 +446,11 @@ remote = ""                  # git remote of the org-packs repo
 rev = ""                     # tag or commit on the org-packs repo
 ```
 
+`harness packs sync` 按 `remote` 与 `rev` 把组织 pack 只读地取到工程师主目录
+（`packs/org/<project-id>/<rev>/`）；`harness doctor` 报告固定版本的副本是否已同步、
+`manifest.toml` 是否有效，`harness brief` 在字符预算内加载 `[domains].ids` 与 `[stacks].ids`
+指定的 pack。组织 pack 只放内容：声明规则、工具或授权的 manifest 会被拒绝。→ [数据组织](data-organization.zh-CN.md#组织-pack-命令)
+
 
 `when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对分支离开默认分支的位置——已提交或未提交——不同的所有内容；在默认分支上那个位置正落在 `HEAD` 上、什么也显不出来，则指相对任务开始时。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样；而一个为了跟上默认分支而合入它的分支，不会被算上它带进来的那些上游文件。没有 `when` 时，条目适用于每个任务。
 

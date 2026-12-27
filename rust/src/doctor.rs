@@ -603,6 +603,12 @@ pub fn run(project: Option<&Project>) -> Report {
                     for line in crate::packs::recommendation_lines(&project.root) {
                         report.add(OK, line, "");
                     }
+                    // The org pack pin: [packs] remote + rev, whether the pinned copy is synced
+                    // under the engineer home, and whether its manifest is valid. A project that
+                    // pins nothing gets no lines.
+                    for (level, text, fix) in crate::org_packs::doctor_lines(project) {
+                        report.add(level, text, fix);
+                    }
                 }
                 Err(error) => report.add(FAIL, error.message, "fix .harness/project.toml"),
             }

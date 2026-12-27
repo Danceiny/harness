@@ -18,6 +18,9 @@ All notable changes to this project are recorded here. The format follows
   ones and asks about independent work that can proceed while approval is pending.
 - **Keep measurements with a pull request.** `harness report --pr` prints a Before / After section and `harness report lint --pr body.md` checks the fields.
 
+- **Wait for each test browser to start (#104).** Browser launches in different worktrees could
+  share a startup file and report success before the second profile existed. Each launch now
+  waits for its own process to write its state.
 - **Stop checks why the agent is handing work back (#484).** A request for the user to run a command,
   an unsupported wait for approval or an offer to continue later can now trigger a check even without
   a success claim. The agent is asked to verify the result, check its authority and do what it can.

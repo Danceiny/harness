@@ -216,22 +216,6 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
-// The worktree whose checkout digest is `checkout`: the pinned root itself when it matches, else
-// a linked worktree of the same repository, found through git's worktree list from the root.
-fn checkout_root(project: &Project, checkout: &str) -> Option<PathBuf> {
-    if paths::checkout(&project.root) == checkout {
-        return Some(project.root.clone());
-    }
-    let (code, out, _) = util::git(&project.root, &["worktree", "list", "--porcelain"]);
-    if code != 0 {
-        return None;
-    }
-    out.lines()
-        .filter_map(|line| line.strip_prefix("worktree "))
-        .map(PathBuf::from)
-        .find(|root| root.is_dir() && paths::checkout(root) == checkout)
-}
-
 // A binding identifies the displayed action. It is public, never a credential.
 // A reply must arrive independently from the registered human-side host.
 fn codex_card(request: &Value, project: &Project) -> Result<Value> {
@@ -248,7 +232,7 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     // present it only when it is that checkout.
     let checkout = match request.get("checkout") {
         Some(Value::String(checkout)) if !checkout.is_empty() => {
-            if checkout_root(project, checkout).is_none() {
+            if paths::checkout_root(project, checkout).is_none() {
                 return Err(HarnessError::refused(
                     "Codex decision belongs to another checkout",
                 ));
@@ -281,6 +265,19 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     if auth::red(request) || !auth::remote_of(request).is_empty() {
         action["plan"] = json!(auth::plan_lines(request));
     }
+    let contract = request["origin"] == "contract";
+    if contract && matches!(request["state"].as_str(), Some("pending" | "approved" | "denied")) {
+        let root = paths::checkout_root(project, &checkout)
+            .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
+        // The recorded one-line summary may be truncated. Bind the full changes.
+        if let Some(changes) = crate::contract::decision_changes(&root, request) {
+            action["changes"] = json!(changes);
+        } else if request["state"] != "denied" {
+            return Err(HarnessError::refused(
+                "Contract changed or no longer pending. Check the requesting checkout again.",
+            ));
+        }
+    }
     let binding = util::digest(&action.to_string(), 64);
     let config = config::load_engineer()?;
     let pending = request["state"] == "pending";
@@ -288,7 +285,7 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
         None
     } else if !config.auth.chat_approval {
         Some("chat_disabled")
-    } else if request["origin"] != "declared" {
+    } else if request["origin"] != "declared" && !contract {
         Some("unsupported_origin")
     } else if crate::commands::is_agent() {
         Some("program_driven")
@@ -312,11 +309,24 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     } else {
         "no_trusted_host"
     };
-    Ok(json!({
+    let mut card = json!({
         "version":1,"action":action,"binding":binding,"state":request["state"],
         "via":request["via"],"decided":request["decided"],"once":request["once"],
         "next":next,"unavailable":unavailable,"choices":if next=="host_choice" {vec!["approve","deny"]} else {vec![]},
-    }))
+    });
+    // Only the user can submit one of these as a new chat message. A selection on
+    // a model-authored question never becomes a callback or a signed receipt.
+    if contract && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
+        && !auth::red(request)
+    {
+        let id = text_of(request, "id");
+        card["chat"] = json!({
+            "approve":format!("approve {id} once"),
+            "deny":format!("deny {id}"),
+            "instruction":"Show the change in the current client. The human sends one line alone. Read the receipt before retrying.",
+        });
+    }
+    Ok(card)
 }
 
 fn publication_prompt(action: &Value, head: &str) -> Result<String> {
@@ -397,7 +407,7 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
         // The dialog names the HEAD of the checkout that filed the request, never the pinned
         // root's: pushing another worktree's commit would not be the commit shown.
         let checkout = card["action"]["checkout"].as_str().unwrap_or_default();
-        let root = checkout_root(&here, checkout)
+        let root = paths::checkout_root(&here, checkout)
             .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
         if let Some((head, typed)) = desktop_publication(&card["action"], &root)? {
             auth::decide_checked(
@@ -544,7 +554,10 @@ pub(crate) fn approval_help(request: &Value) {
     }
     let id = text_of(request, "id");
     let answer = auth::answer_for(request);
-    if std::env::var_os("CODEX_THREAD_ID").is_some() {
+    if request["origin"] == "contract" {
+        say(&format!("  Use present_request in the current client if available. Otherwise read `harness auth codex {id}` for the chat reply. Verify the receipt before retrying."));
+        return;
+    } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
         say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
     say(&format!(
@@ -5498,6 +5511,53 @@ mod command_tests {
         a["what"] = json!("Push");
         a["scenario"] = json!("delete");
         assert!(publication_prompt(&a, &head).is_err());
+    }
+
+    #[test]
+    fn codex_contract_is_bound_to_the_filing_checkout_and_live_terms() {
+        let mut s = Sandbox::new("codex-contract-");
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"])).unwrap();
+        let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
+        let sibling = s.sibling_worktree("change");
+        let path = sibling.join(".harness/project.toml");
+        crate::contract::review(&Project::new(&sibling), "", "").unwrap();
+        let base = fs::read_to_string(&path).unwrap();
+        let changed = format!("{base}\n[[gates.part]]\nid = \"docs\"\nrun = \"make docs-check\"\nreads = [\"**\"]\n");
+        fs::write(&path, &changed).unwrap();
+        let verdict = crate::contract::review(&Project::new(&sibling), "", "").unwrap();
+        assert_eq!(verdict["state"], "pending", "{verdict}");
+        let id = verdict["request"].as_str().unwrap();
+        let out = s.run("auth codex", &[id], &host).ends_with("contract card", 3).says("host_choice");
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        let binding = card["binding"].as_str().unwrap();
+        assert_eq!(card["action"]["checkout"], paths::checkout(&sibling));
+        assert!(card["action"]["changes"].to_string().contains("make docs-check"));
+        assert!(card.get("chat").is_none());
+        let chat = s.run("auth codex", &[id], &[]).ends_with("in-chat fallback", 3);
+        let chat: Value = serde_json::from_str(&chat.out).unwrap();
+        assert_eq!(chat["chat"]["approve"], format!("approve {id} once"));
+        assert_eq!(chat["chat"]["deny"], format!("deny {id}"));
+        assert!(publication_prompt(&card["action"], &"a".repeat(40)).is_err());
+        let mut bad = auth::get_request(id).unwrap();
+        bad["command"] = json!("unrelated");
+        assert!(codex_card(&bad, &s.project()).is_err());
+        bad["origin"] = json!("hook");
+        assert_eq!(codex_card(&bad, &s.project()).unwrap()["unavailable"], "unsupported_origin");
+        let yes = [id, "approve", "--binding", binding];
+        assert_ne!(s.run("auth codex-reply", &yes, &[]).code, 0);
+        assert_ne!(s.run("auth codex-reply", &yes, &[host[0], ("HARNESS_DELEGATED", "1")]).code, 0);
+        fs::write(&path, changed.replace("make docs-check", "other gate")).unwrap();
+        assert_ne!(s.run("auth codex-reply", &yes, &host).code, 0);
+        assert_eq!(auth::get_request(id).unwrap()["state"], "pending");
+        fs::write(&path, changed).unwrap();
+        let receipt = s.run("auth codex-reply", &yes, &host).ends_with("contract answer", 0);
+        let receipt: Value = serde_json::from_str(&receipt.out).unwrap();
+        assert_eq!(receipt["binding"], binding);
+        assert_eq!(receipt["via"], "channel:codex");
+        assert_eq!(receipt["once"], true);
+        assert_eq!(crate::contract::review(&Project::new(&sibling), "", "").unwrap()["state"], "ok");
+        assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+        assert!(auth::grants(Some(&s.project())).unwrap().is_empty());
     }
 
     #[test]

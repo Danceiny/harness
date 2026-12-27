@@ -275,6 +275,22 @@ pub fn checkout(root: &Path) -> String {
         .clone()
 }
 
+/// The worktree whose checkout digest is `id`: the pinned root itself when it matches, else
+/// a linked worktree of the same repository, found through git's worktree list from the root.
+pub(crate) fn checkout_root(project: &Project, id: &str) -> Option<PathBuf> {
+    if checkout(&project.root) == id {
+        return Some(project.root.clone());
+    }
+    let (code, out, _) = util::git(&project.root, &["worktree", "list", "--porcelain"]);
+    if code != 0 {
+        return None;
+    }
+    out.lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .find(|root| root.is_dir() && checkout(root) == id)
+}
+
 /// Whether the checkout at `root` is its repository's main checkout (or a directory outside any
 /// repository): its git directory is the repository's common directory.
 pub fn is_main_checkout(root: &Path) -> bool {

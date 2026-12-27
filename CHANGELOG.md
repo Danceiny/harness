@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Review contract changes in the current client (#486).** The registered Codex form shows
+  the full changes from the requesting checkout. Codex and Claude Code also accept a standalone
+  chat decision. A stale change cannot be approved. Stop distinguishes past waits from current
+  ones and asks about independent work that can proceed while approval is pending.
 - **Stop checks why the agent is handing work back (#484).** A request for the user to run a command,
   an unsupported wait for approval or an offer to continue later can now trigger a check even without
   a success claim. The agent is asked to verify the result, check its authority and do what it can.

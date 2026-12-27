@@ -1023,6 +1023,29 @@ pub fn in_force(project: &Project) -> Terms {
     }
 }
 
+fn fingerprint(terms: &Terms) -> String {
+    util::digest(&crate::auth::python_json(terms, true, true, None), 12)
+}
+
+/// Reopen the requesting checkout for every presentation and reply. Project caches its
+/// configuration, and a sibling's file or an earlier read cannot speak for this one.
+pub(crate) fn decision_changes(root: &Path, request: &Value) -> Option<Vec<String>> {
+    let project = Project::new(root);
+    let mark = fingerprint(&current(&project)?);
+    if request["origin"] != "contract"
+        || request["project"] != crate::auth::project_key(Some(&project))
+        || request["scenario"] != SCENARIO
+        || request["rule"] != "contract"
+        || request["command"] != ""
+        || request["fingerprint"] != mark
+        || request["scope"] != format!("contract#{mark}")
+    {
+        return None;
+    }
+    let changes = dispute(&project);
+    (!changes.is_empty()).then_some(changes)
+}
+
 /// How the file weakens the contract this engineer accepted, in words; empty when it does not. Reads only.
 pub fn dispute(project: &Project) -> Vec<String> {
     let Some(now) = current(project) else {
@@ -1104,7 +1127,7 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         retire(project, "");
         return Ok(Value::Object(verdict));
     }
-    let mark = util::digest(&crate::auth::python_json(&now, true, true, None), 12);
+    let mark = fingerprint(&now);
     let scope = format!("contract#{}", mark);
     retire(project, &scope);
     let refused = crate::auth::find_for(Some(project), SCENARIO, &scope, &["denied"])?;
@@ -1247,8 +1270,10 @@ pub fn describe(verdict: &Value) -> String {
     if state == "pending" {
         return format!(
             "the file weakens the accepted contract ({}) and the human has not said yes: request {} — \
-             revert the change, or wait for `approve {}`",
-            changes, request, request
+             revert the change or present it in the current client. Use present_request if \
+             available. With chat approval enabled, the human can send `approve {request} once` or \
+             `deny {request}` alone. Read the receipt before retrying",
+            changes, request
         );
     }
     if state == "refused" {
@@ -1953,8 +1978,10 @@ mod tests {
         assert_eq!(
             said,
             "the file weakens the accepted contract (verification gate `a` -> `b`) and the human has \
-             not said yes: request R-20261218-abcdef — revert the change, or wait for `approve \
-             R-20261218-abcdef`"
+             not said yes: request R-20261218-abcdef — revert the change or present it in the current \
+             client. Use present_request if available. With chat approval enabled, the human can \
+             send `approve R-20261218-abcdef once` or `deny R-20261218-abcdef` alone. Read the receipt \
+             before retrying"
         );
         put(&mut verdict, "state", Value::String("refused".into()));
         assert!(describe(&Value::Object(verdict.clone())).starts_with(

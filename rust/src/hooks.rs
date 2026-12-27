@@ -1231,6 +1231,31 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
             let here = auth::project_key(run.project.as_ref());
             for answer in &decisions {
                 let (request_id, approve) = (&answer.id, answer.yes);
+                // A chat reply may arrive after another edit or from a sibling checkout.
+                // Reopen the filing checkout and bind the write to the request we just read.
+                let request = match auth::get_request(request_id) {
+                    Ok(request) => request,
+                    Err(exc) => {
+                        notes.push(format!("{} — nothing changed.", exc));
+                        continue;
+                    }
+                };
+                if approve && request["origin"] == "contract" && request["state"] == auth::PENDING {
+                    let changes = run.project.as_ref().and_then(|project| {
+                        let root = match request["checkout"].as_str() {
+                            Some(id) if !id.is_empty() => paths::checkout_root(project, id)?,
+                            _ if paths::is_main_checkout(&project.root) => project.root.clone(),
+                            _ => return None,
+                        };
+                        contract::decision_changes(&root, &request)
+                    });
+                    if changes.is_none() {
+                        notes.push(format!(
+                            "Cannot confirm the current contract for {request_id}. Check the requesting checkout again. Nothing changed."
+                        ));
+                        continue;
+                    }
+                }
                 let outcome = auth::decide_checked(
                     request_id,
                     approve,
@@ -1240,7 +1265,7 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                     answer.mode == "always",
                     &here,
                     &answer.named,
-                    None,
+                    Some(&request),
                 );
                 match outcome {
                     Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
@@ -4488,6 +4513,12 @@ mod tests {
         );
         assert_eq!(other.code, 2, "{}", other.stderr);
         let stop = json!({"last_assistant_message":waiting});
+        assert_eq!(world.hook("stop", stop.clone()).code, 0);
+        let other_work = world.hook(
+            "stop",
+            json!({"last_assistant_message":format!("{waiting} If you want, I can investigate.")}),
+        );
+        assert_eq!(other_work.code, 2, "a wait only covers the gated step");
         assert_eq!(world.hook("stop", stop.clone()).code, 0);
         auth::decide(id, true, "terminal", false, "", false, "").unwrap();
         let answered = world.hook("stop", stop);

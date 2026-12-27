@@ -1866,7 +1866,8 @@ pub const CODEX_EVENTS: [EventSpec; 7] = [
         native: "SessionEnd",
         event: "session-end",
         matcher: None,
-        timeout_s: 10,
+        // Codex warns and clamps larger SessionEnd timeouts to three seconds.
+        timeout_s: 3,
     },
     EventSpec {
         native: "PostModelRequest",
@@ -4112,6 +4113,24 @@ mod tests {
     }
 
     // --- merging -----------------------------------------------------------------------------
+
+    #[test]
+    fn rewiring_migrates_codex_session_end_to_the_host_limit() {
+        let mut world = World::new("integ-session-end");
+        assert_eq!(world.integrate(&["codex", "claude"]), 0);
+        let mut codex = util::read_json(&world.codex_hooks).unwrap().unwrap();
+        let timeout = &mut codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"];
+        assert_eq!(*timeout, 3);
+        *timeout = json!(10);
+        fs::write(&world.codex_hooks, dump_json(&codex, &Indent::Spaces(2))).unwrap();
+
+        assert_eq!(world.integrate(&["codex", "claude"]), 0);
+        let updated = util::read_json(&world.codex_hooks).unwrap().unwrap();
+        codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] = json!(3);
+        assert_eq!(updated, codex);
+        let claude = util::read_json(&world.settings).unwrap().unwrap();
+        assert_eq!(claude["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 10);
+    }
 
     #[test]
     fn wiring_merges_and_keeps_every_foreign_key_and_hook_in_place() {

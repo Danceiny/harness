@@ -199,7 +199,6 @@ rust/tests/rsi_010.rs
 rust/tests/rsi_014.rs
 rust/tests/rsi_015.rs
 rust/tests/rsi_016.rs
-rust/tests/rsi_compare.rs
 rust/tests/rsi_reverify.rs
 rust/tests/rsi_seeds.rs
 rust/tests/scn_02.rs

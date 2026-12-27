@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A command that ends without reading its input no longer ends harness with it on macOS (#450).** Since the bridge and mirror
+  payloads are written on a thread of their own, a task recall or mirror command that ended early killed `harness done`, or
+  whatever else had started it, by SIGPIPE. The write held the signal back on its own thread, which is enough on Linux;
+  macOS gives it to the process, and any other thread took it. The pipe raises none there now. The macOS check had been red on
+  every pull request since that change.
 - **Two ways a check lies about what it covered, written down.** A test whose name states a condition it never reads back can fail, but not along the path it names; a count of zero can mean the search never looked. One is a check in the testing ladder, the other an anti-pattern where a claim is checked (→ [testing](rust/data/playbooks/testing.md), [verifiable environment](rust/data/playbooks/verifiable-environment.md)).
 - **Read inputs once when a focused check falls back.** If an input probe fails, `harness verify --part` runs the whole gate with that same unknown input, without repeating the probe or caching the result.
 

@@ -856,7 +856,21 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
 }
 
 /// Write `bytes` to a child's stdin. A child that ended without reading it is an error here, not our
-/// end: `main` leaves SIGPIPE deadly for `harness … | head`, so it is held back on this thread alone.
+/// end: `main` leaves SIGPIPE deadly for `harness … | head`, so it is held back for this write alone.
+#[cfg(target_vendor = "apple")]
+pub fn feed(pipe: &mut std::process::ChildStdin, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // Here the signal goes to the process, and any thread that does not hold it back dies of it: the
+    // mask below is one thread's. So this pipe raises none.
+    // SAFETY: the descriptor is open for as long as `pipe` is borrowed.
+    if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETNOSIGPIPE, 1) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    pipe.write_all(bytes)
+}
+
+/// The same where the signal goes to the thread that wrote.
+#[cfg(not(target_vendor = "apple"))]
 pub fn feed(pipe: &mut std::process::ChildStdin, bytes: &[u8]) -> std::io::Result<()> {
     // SAFETY: the sets are initialised before use, and this thread's own mask is put back.
     unsafe {

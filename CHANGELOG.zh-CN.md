@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **不读输入就结束的命令，在 macOS 上不再把 harness 一起带走（#450）。** 自从 bridge 和 mirror 的内容改由单独的线程写出，任务召回或
+  mirror 命令只要提前结束，就会用 SIGPIPE 杀掉启动它的 `harness done` 等命令。写入时只在自己的线程里挡住这个信号，这在 Linux 上够用；
+  macOS 把信号发给整个进程，别的线程就会收到。现在在 macOS 上这根管道不再发出它。那次改动之后，每个 PR 的 macOS 检查都是红的。
 - **两种检查谎报自己覆盖了什么的方式，写下来了。** 名字里声明了条件却从不回读它的测试，能失败，但不是按它名字声称的那条路径；而一个为零的计数，可能只是那次搜索根本没看见。前者进了测试阶梯的检查项，后者进了「在哪里能验证一个说法」的反模式（→ [testing](rust/data/playbooks/testing.md)、[verifiable environment](rust/data/playbooks/verifiable-environment.md)）。
 - **单项检查回退时只读一次输入。** 输入探针失败时，`harness verify --part` 沿用输入未知的判断，执行整条门禁，不重复探测，也不缓存结果。
 

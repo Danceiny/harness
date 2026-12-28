@@ -7,6 +7,41 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A machine whose clock reads earlier than the records it already holds silently lost later work to earlier
+  work (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `peer.rs` used the clock here as the authority on which of two records is newer. Four places did it:
+  `apply` cut a peer's stamp down to the local clock (`item.stamp.at.min(now)`) and then compared *that* with
+  its own stored stamp, which is not cut down; `refresh` dated a change `now` whenever the record's own time
+  was not believable by that clock; and a removal was dated `now` too. On a machine whose clock reads earlier
+  than what it has already written — put right after running fast, back from a snapshot, or, in the unit tests,
+  pinned by another test's `HARNESS_NOW` — all three produce a time *before* the record being replaced. The
+  other side then rejects the newer record, the removal never lands, and the two machines stay apart for good:
+  no error, no message, `taken: 0`. Where the two times collapsed to the same value, the winner was decided by
+  `rev`, which is a digest of the content, so which edit survived depended on its text.
+  The fourth place is the one that falsified the comment the other three were written around. `refresh` took a
+  record's own `updated` unclamped the first time it saw it, so a file claiming the year 3000 sat in the index
+  at the year 3000 and beat every honest edit after it, for ever. That was already true on `main`, found by
+  looking for a counterexample to the fix rather than for more of the same bug.
+  Now the time a record says it was written is what decides, the clock here only bounds what is *kept* — on
+  first sight as well as from a peer, so a clock far ahead really does not sit in the index as a time nothing
+  later can beat — and no stamp is ever written at or before the one it replaces. Four tests cover the four
+  places; each fails if its own line is put back.
+  What the fix does **not** reach is written down rather than left implicit. `memory` records the second a record
+  was written in, not the millisecond, so two changes to one record inside the same second carry the same time and
+  the higher `rev` — a digest of the text — wins on both machines. They converge; which of the two they converge on
+  is arbitrary. `docs/concepts.md` promised "the later change of a record wins" without that qualification, in both
+  languages; it now says what the product actually keeps, and
+  `two_changes_inside_one_second_agree_but_not_on_who_was_later` asserts exactly that and no more. `records`/`apply` gained private `records_at`/`apply_at` taking the clock as an argument, so the
+  tests can say what this machine's clock reads without setting `HARNESS_NOW`, which is process-wide and would
+  pin the clock for every test running beside them.
+  **What this does not establish:** the gate was red on CI for `peer::tests::of_two_changes_the_later_one_stays`
+  (run 52376947456, job 162007295272, main `fc088526`). That test observing a pinned clock is measured — 148
+  sightings in 12 instrumented runs of its shard — and a clock an hour behind during `apply` reproduces that
+  run's output exactly, by hand. The two were never caught together in one unforced run: 155 runs of the test as
+  it stands (20 with its shard alone, 20 with four copies of the shard at once, 100 beside tests that pin the
+  clock, 15 under the full eight-shard gate load) produced no failure. So the CI failure is explained by
+  measurement at every step but the last one. `HARNESS_NOW` is pinned from 98 call sites in 26 files, so this is
+  a hazard for any test that reads the real clock, not for `peer` alone; that is not fixed here.
 - **The changelog line for `--cold-tests`, lost by a merge, is back (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `resource reclaim --cold-tests` is on the binary's command line (`rust/command-line.txt:215`) and shipped in
   0.2.16, which was dated at 20:01 UTC on 2026-12-28, long after the work landed. Its entry never got there:

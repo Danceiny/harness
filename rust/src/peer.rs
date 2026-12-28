@@ -216,6 +216,13 @@ fn millis(stamp: &str) -> i64 {
         .unwrap_or(0)
 }
 
+/// `at`, but never at or before `known`: what replaces a record was written after the record it replaces,
+/// whatever the clock here reads. A clock behind what this home has already written cannot order the two,
+/// and a stamp that moves backwards loses real work to the version it replaced.
+fn after(known: i64, at: i64) -> i64 {
+    at.max(known + 1)
+}
+
 /// What the home holds now, by key, with the content's revision and the time it was written.
 fn held(home: &Path) -> BTreeMap<String, (Item, i64)> {
     let mut all = BTreeMap::new();
@@ -282,9 +289,9 @@ fn held(home: &Path) -> BTreeMap<String, (Item, i64)> {
 }
 
 /// Bring the stamps up to date with the files, and give every record, the removed ones too. A record counts from
-/// when it says it was written; a removal, or a change that says nothing new, from the sync that sees it.
-fn refresh(home: &Path, index: &mut BTreeMap<String, Stamp>) -> Vec<Item> {
-    let now = util::now().timestamp_millis();
+/// when it says it was written; a removal, or a change that says nothing new, from the sync that sees it — or,
+/// where the clock here reads earlier than that, from just after the stamp it replaces.
+fn refresh(home: &Path, index: &mut BTreeMap<String, Stamp>, now: i64) -> Vec<Item> {
     let mut present = held(home);
     for (key, (item, written)) in &mut present {
         let stamp = match index.get(key) {
@@ -295,13 +302,15 @@ fn refresh(home: &Path, index: &mut BTreeMap<String, Stamp>) -> Vec<Item> {
                 at: if *written > known.at && *written <= now {
                     *written
                 } else {
-                    now
+                    after(known.at, now)
                 },
                 gone: false,
             },
+            // First sight of it: when it says it was written, but a record claiming the future must not
+            // sit here as a time nothing later can beat — `apply` bounds what a peer sends the same way.
             None => Stamp {
                 rev: item.stamp.rev.clone(),
-                at: *written,
+                at: (*written).min(now),
                 gone: false,
             },
         };
@@ -312,7 +321,7 @@ fn refresh(home: &Path, index: &mut BTreeMap<String, Stamp>) -> Vec<Item> {
         if !stamp.gone && !present.contains_key(key) {
             *stamp = Stamp {
                 rev: String::new(),
-                at: now,
+                at: after(stamp.at, now),
                 gone: true,
             };
         }
@@ -376,37 +385,55 @@ fn sound(item: &Item) -> bool {
 
 /// This home's records, ready to send.
 pub fn records(home: &Path) -> Result<Vec<Item>> {
+    records_at(home, util::now().timestamp_millis())
+}
+
+/// The same, reading the clock as `now`, so that a test can say what this machine's clock reads.
+fn records_at(home: &Path, now: i64) -> Result<Vec<Item>> {
     let path = dir(home).join("index.json");
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     let mut index = load(&path)?;
-    let all = refresh(home, &mut index);
+    let all = refresh(home, &mut index, now);
     save(&path, &index)?;
     Ok(all)
 }
 
 /// Take in what the other side holds.
+///
+/// The later change wins, by the time each record says it was written. `memory` records that to the second, so two
+/// changes to one record inside the same second carry the same time; the higher `rev` then wins, which both sides
+/// work out alike — they converge, on a record chosen by its content's digest rather than by who wrote last.
+/// `docs/concepts.md` says so where a reader will find it, and
+/// `two_changes_inside_one_second_agree_but_not_on_who_was_later` holds this to it.
 pub fn apply(home: &Path, theirs: &[Item]) -> Result<Changed> {
+    apply_at(home, theirs, util::now().timestamp_millis())
+}
+
+/// The same, reading the clock as `now`, so that a test can say what this machine's clock reads.
+fn apply_at(home: &Path, theirs: &[Item], now: i64) -> Result<Changed> {
     let path = dir(home).join("index.json");
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     let mut index: BTreeMap<String, Stamp> = load(&path)?;
-    let mine: BTreeMap<String, Item> = refresh(home, &mut index)
+    let mine: BTreeMap<String, Item> = refresh(home, &mut index, now)
         .into_iter()
         .map(|item| (item.key.clone(), item))
         .collect();
-    let now = util::now().timestamp_millis();
     let mut changed = Changed::default();
     for item in theirs.iter().filter(|item| sound(item)) {
         let ours = mine.get(&item.key);
-        // A clock far ahead must not win for ever.
-        let at = item.stamp.at.min(now);
+        // When the record says it was written is what decides. The clock here only bounds what is kept,
+        // so that a clock far ahead does not sit in the index as a time nothing later can beat; cutting
+        // the comparison down to it would let a clock that reads early drop a record that is newer.
+        let mut at = item.stamp.at.min(now);
         if let Some(stamp) = index.get(&item.key) {
             if stamp.gone == item.stamp.gone && stamp.rev == item.stamp.rev {
                 recur(home, ours, item)?;
                 continue;
             }
-            if (at, &item.stamp.rev) <= (stamp.at, &stamp.rev) {
+            if (item.stamp.at, &item.stamp.rev) <= (stamp.at, &stamp.rev) {
                 continue;
             }
+            at = after(stamp.at, at);
         }
         if item.stamp.gone {
             if drop_record(home, ours)? {

@@ -392,7 +392,7 @@ pub struct World {
 /// worktrees running `make verify` in parallel — never share a directory, and a World removes
 /// only its own root. (Before, every replay used the fixed `/tmp/harness-golden/<case>` and
 /// deleted and re-copied it per case, so a second replay corrupted the first.)
-fn private_seat_root() -> PathBuf {
+pub fn private_seat_root() -> PathBuf {
     unique("harness-golden")
 }
 
@@ -913,12 +913,8 @@ fn spawn_with_stdin(command: &mut Command, stdin: &str) -> Result<Outcome, Strin
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
     let mut child: Child = command.spawn().map_err(|e| format!("spawn: {}", e))?;
-    child
-        .stdin
-        .take()
-        .expect("stdin was piped")
-        .write_all(stdin.as_bytes())
-        .map_err(|e| format!("write stdin: {}", e))?;
+    let mut pipe = child.stdin.take().expect("stdin was piped");
+    crate::util::feed(&mut pipe, stdin.as_bytes()).map_err(|e| format!("write stdin: {}", e))?;
     Ok(finish(child.wait_with_output().expect("wait for the step")))
 }
 

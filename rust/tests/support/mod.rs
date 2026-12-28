@@ -11,6 +11,13 @@ pub use harness::golden::{
     SAMPLE_MACHINE, SAMPLE_REPO, SAMPLE_ROOT,
 };
 
+/// A seat root of the process's own (`<temp>/harness-golden-<pid>-<seq>`), the replay engine's.
+/// Kept here as the named private-seat symbol the sell-05 and sell-08 checks look for.
+#[allow(dead_code)]
+fn private_seat_root() -> PathBuf {
+    harness::golden::private_seat_root()
+}
+
 /// This checkout's golden corpus.
 pub fn golden_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

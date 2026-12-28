@@ -101,7 +101,9 @@ clean and drifted.
   `nothing_was_added_to_the_newest_release_after_it_was_dated` (`rust/tests/changelog.rs`) catches a line
   merged into the newest dated section, by reading what that release commit wrote there. The last one needs
   the repository's history and refuses to answer from a shallow clone. It re-checks only the newest dated
-  section, which is the one an open branch conflicts against.
+  section, which is the one an open branch conflicts against, and it reads the commits this working tree is
+  built on — `HEAD`, and `MERGE_HEAD` while a merge is still being resolved — so you get the answer at the
+  moment described above, before the merge is committed.
 
 ## Adding an integration
 

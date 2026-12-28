@@ -329,6 +329,21 @@ overwrite another's focus or verdicts.
 **Cost.** A writer waits up to the lock timeout when another process holds the same file. Readers stay
 lock-free because files are replaced atomically.
 
+### The exchange's checkout and its state file have a lock each
+
+**Decision.** Git works in `exchange/`, the checkout of the repository shared with other machines, under a lock of
+its own, one process at a time. `exchange.json` says what is passed on and what was taken in. Its lock is held only
+to read the file, change it and write it back, never while git runs. Whoever needs both takes the checkout's first.
+A second `harness exchange sync` says that it waits. After ten minutes it stops and names the lock.
+
+**Why.** One lock used to cover both through a whole sync: a dozen calls of git, some of which wait for the network.
+With four syncs at once and half a second added to every call, it was taken more than 99% of the time. Two or three
+of the four gave up after 15 seconds, and so did a `harness memory share` beside them. Now the state file's lock is
+taken 1.5% of the time, all four finish, and the share takes less than a second.
+
+**Cost.** The state can change while git runs, so a sync reads it again before it writes down what it took in and
+before every push. What is taken back after that last look still goes out, and the next sync removes it.
+
 ### A task is put down on the human's word
 
 **Decision.** Pausing, cancelling or switching away from the task in hand needs the human's terminal or the

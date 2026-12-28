@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The text loaded into every session no longer teaches the reader to send an evidence id in place of what the run printed (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `rust/data/skill/SKILL.md` said of `harness prove`: *“prints an evidence id: cite it instead of pasting logs.”*
+  An id names a record that lives on the machine that made it. Cited to someone who cannot read that machine — in
+  a pull request, an issue, a handoff — it is a serial number; on a machine given back when the session ends the
+  record is soon nowhere at all. Several sessions did exactly that today, in pull request bodies, and no reader can
+  resolve one of those ids. The line now reads *“cite it with the result line, not instead of it”*, which keeps what
+  it was for (do not paste whole logs) and drops what was wrong. A check holds it: the always-loaded text may not
+  say `instead of pasting`, `instead of the log` or `rather than pasting`. This is a rewording inside a budget with
+  48 characters to spare, not a new rule, and it makes no record reachable that was not reachable before.
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer

@@ -25,7 +25,13 @@ All notable changes to this project are recorded here. The format follows
   Now the time a record says it was written is what decides, the clock here only bounds what is *kept* — on
   first sight as well as from a peer, so a clock far ahead really does not sit in the index as a time nothing
   later can beat — and no stamp is ever written at or before the one it replaces. Four tests cover the four
-  places; each fails if its own line is put back. `records`/`apply` gained private `records_at`/`apply_at` taking the clock as an argument, so the
+  places; each fails if its own line is put back.
+  What the fix does **not** reach is written down rather than left implicit. `memory` records the second a record
+  was written in, not the millisecond, so two changes to one record inside the same second carry the same time and
+  the higher `rev` — a digest of the text — wins on both machines. They converge; which of the two they converge on
+  is arbitrary. `docs/concepts.md` promised "the later change of a record wins" without that qualification, in both
+  languages; it now says what the product actually keeps, and
+  `two_changes_inside_one_second_agree_but_not_on_who_was_later` asserts exactly that and no more. `records`/`apply` gained private `records_at`/`apply_at` taking the clock as an argument, so the
   tests can say what this machine's clock reads without setting `HARNESS_NOW`, which is process-wide and would
   pin the clock for every test running beside them.
   **What this does not establish:** the gate was red on CI for `peer::tests::of_two_changes_the_later_one_stays`

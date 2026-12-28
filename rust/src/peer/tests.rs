@@ -285,13 +285,24 @@ fn an_hour_behind(at: Moment) -> i64 {
     (at - chrono::Duration::hours(1)).timestamp_millis()
 }
 
+/// One exchange, `from` asking `to`, with the clock on both machines read as `at`. These tests say what every
+/// clock reads, because `HARNESS_NOW` is process-wide: a test beside them that pins it would otherwise decide
+/// what they measure — which is the very thing being fixed here.
+fn sync_at(from: &Machine, to: &Machine, at: Moment) {
+    let now = at.timestamp_millis();
+    let theirs = records_at(&from.0, now).unwrap();
+    apply_at(&to.0, &theirs, now).unwrap();
+    let back = records_at(&to.0, now).unwrap();
+    apply_at(&from.0, &back, now).unwrap();
+}
+
 #[test]
 fn a_clock_behind_the_records_here_still_takes_the_peers_later_change() {
     let (a, b) = (Machine::new("a6"), Machine::new("b6"));
     let at = util::now();
     a.remembered_at("tabs", "first", at - chrono::Duration::seconds(10));
     paired(&a, &b);
-    sync(&a, &b).unwrap();
+    sync_at(&a, &b, at - chrono::Duration::seconds(9));
 
     // Both wrote while their own clocks were right, b first and a after it.
     b.remembered_at("tabs", "from the desk", at - chrono::Duration::seconds(5));
@@ -300,7 +311,7 @@ fn a_clock_behind_the_records_here_still_takes_the_peers_later_change() {
         "from the laptop, later",
         at - chrono::Duration::seconds(3),
     );
-    let from_a = records(&a.0).unwrap();
+    let from_a = records_at(&a.0, at.timestamp_millis()).unwrap();
 
     // b's clock now reads an hour before either of them.
     assert_eq!(
@@ -323,7 +334,7 @@ fn a_change_made_while_the_clock_reads_early_is_later_than_what_it_replaces() {
     let at = util::now();
     a.remembered_at("tabs", "first", at - chrono::Duration::seconds(10));
     paired(&a, &b);
-    sync(&a, &b).unwrap();
+    sync_at(&a, &b, at - chrono::Duration::seconds(9));
 
     a.remembered_at(
         "tabs",
@@ -332,7 +343,7 @@ fn a_change_made_while_the_clock_reads_early_is_later_than_what_it_replaces() {
     );
     let from_a = records_at(&a.0, an_hour_behind(at)).unwrap();
     assert_eq!(
-        apply(&b.0, &from_a).unwrap(),
+        apply_at(&b.0, &from_a, at.timestamp_millis()).unwrap(),
         Changed {
             taken: 1,
             removed: 0
@@ -351,12 +362,12 @@ fn a_removal_made_while_the_clock_reads_early_still_reaches_the_other_side() {
     let at = util::now();
     a.remembered_at("tabs", "first", at - chrono::Duration::seconds(10));
     paired(&a, &b);
-    sync(&a, &b).unwrap();
+    sync_at(&a, &b, at - chrono::Duration::seconds(9));
 
     std::fs::remove_file(a.0.join("memory/tabs.md")).unwrap();
     let from_a = records_at(&a.0, an_hour_behind(at)).unwrap();
     assert_eq!(
-        apply(&b.0, &from_a).unwrap(),
+        apply_at(&b.0, &from_a, at.timestamp_millis()).unwrap(),
         Changed {
             taken: 0,
             removed: 1
@@ -381,7 +392,7 @@ fn a_clock_far_ahead_does_not_win_for_ever() {
             .into(),
     );
     paired(&a, &b);
-    sync(&a, &b).unwrap();
+    sync_at(&a, &b, now - chrono::Duration::seconds(5));
     assert_eq!(
         b.knows(),
         [("tabs".to_string(), "from the wild clock".to_string())],
@@ -390,11 +401,39 @@ fn a_clock_far_ahead_does_not_win_for_ever() {
 
     // b writes its own, by a clock that is right. It is later, and it has to win.
     b.remembered_at("tabs", "b's own later edit", now);
-    sync(&b, &a).unwrap();
+    sync_at(&b, &a, now);
     assert_eq!(
         a.knows(),
         [("tabs".to_string(), "b's own later edit".to_string())],
         "and not again: the year 3000 does not sit in the index beating everything after it"
     );
     assert_eq!(b.knows(), a.knows());
+}
+
+/// Inside one second the product promises less than "the later change wins", and `docs/concepts.md` says so.
+/// Two machines still agree; which record they agree on is settled by the content's digest, not by who wrote last.
+#[test]
+fn two_changes_inside_one_second_agree_but_not_on_who_was_later() {
+    let mut kept = Vec::new();
+    for (first, second) in [
+        ("from the desk", "from the laptop, later"),
+        ("from the laptop, later", "from the desk"),
+    ] {
+        let (a, b) = (Machine::new("a10"), Machine::new("b10"));
+        let at = util::now();
+        a.remembered_at("tabs", "first", at - chrono::Duration::seconds(10));
+        paired(&a, &b);
+        sync_at(&a, &b, at - chrono::Duration::seconds(9));
+
+        // Both inside one second: b writes, a writes after it. `util::iso` keeps the second, not the moment.
+        b.remembered_at("tabs", first, at);
+        a.remembered_at("tabs", second, at);
+        sync_at(&b, &a, at);
+        assert_eq!(a.knows(), b.knows(), "they agree, whichever one wins");
+        kept.push(a.knows()[0].1.clone());
+    }
+    assert_eq!(
+        kept[0], kept[1],
+        "and they agree on the same text both ways round, so it is the digest that chose it, not who was later"
+    );
 }

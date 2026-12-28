@@ -399,6 +399,12 @@ fn records_at(home: &Path, now: i64) -> Result<Vec<Item>> {
 }
 
 /// Take in what the other side holds.
+///
+/// The later change wins, by the time each record says it was written. `memory` records that to the second, so two
+/// changes to one record inside the same second carry the same time; the higher `rev` then wins, which both sides
+/// work out alike — they converge, on a record chosen by its content's digest rather than by who wrote last.
+/// `docs/concepts.md` says so where a reader will find it, and
+/// `two_changes_inside_one_second_agree_but_not_on_who_was_later` holds this to it.
 pub fn apply(home: &Path, theirs: &[Item]) -> Result<Changed> {
     apply_at(home, theirs, util::now().timestamp_millis())
 }

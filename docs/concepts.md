@@ -955,8 +955,14 @@ that is serving. `--at <address>` names a machine that is not found by itself. `
 
 - **All memory and lessons go over, preferences included.** Skills, candidates, tasks, evidence and authorizations do
   not. Pair only machines that are yours.
-- **The later change of a record wins**, a removal included. A text that is replaced is kept under `peers/replaced/`.
-  A memory counts from when harness wrote it; a removal, and a file edited by hand, from the first sync that sees it.
+- **The later change of a record wins**, a removal included, where *later* means by at least a whole second. A
+  memory records the second it was written in, not the millisecond, so two changes to one record inside the same
+  second are indistinguishable: both machines then keep the one whose text hashes higher. They still agree with
+  each other — which of the two they agree on is arbitrary, and is not who wrote last. A text that is replaced is
+  kept under `peers/replaced/`. A memory counts from when harness wrote it; a removal, and a file edited by hand,
+  from the first sync that sees it, and never from before the change it replaces — so a machine whose clock reads
+  earlier than its own records, one put right after running fast or back from a snapshot, does not lose later work
+  to earlier work. A record that claims a time in the future counts from when this machine first saw it.
 - **Who may.** Pairing, serving and removing are done by the human in their own terminal. An agent may run `sync` and
   `list`, and may not write under `peers/`, where the keys are.
 - **The link.** Noise (`snow`), with each side's key fixed at pairing; the code is mixed into the pairing handshake and

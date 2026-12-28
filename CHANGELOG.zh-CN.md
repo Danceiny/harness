@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`rec-08` replay 判红时现在会说出原因。** `replay.sh` 打印测试摘要时过了一道只保留四种行前缀的筛子，
+  而失败用例的 traceback 就在它那行 `not ok -` 后面，于是被整段筛掉；失败分支的 `tail -40` 顶替不了它——
+  靠前的失败离末尾比任何固定行数都远。2026-12-28 在 CI 上实测：`not ok` 在第 409 行，摘要在第 453 行，
+  `tail -40` 差 4 行够不着，于是 `rec_08` 在 macOS 上红了，而原因整份日志里都没有（`Traceback` 0 次、
+  `AssertionError` 0 次）。在本机 Linux 上把一个靠前的用例改失败即可复现，**所以它从来不是平台专有的**。
+  失败分支改为打印整份文件。双向探过：修复前原因出现 0 次，修复后 2 次。
 - **`--cold-tests` 那条被合并弄丢的变更日志，补回来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `resource reclaim --cold-tests` 就在二进制的命令行上（`rust/command-line.txt:215`），并且随 0.2.16 发了出去——
   而 0.2.16 的小节是 2026-12-28 20:01 UTC 才定的日期，远在这项工作落地之后。它的条目从来没到过那里：同一天

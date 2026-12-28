@@ -115,6 +115,8 @@ pub fn request(record: &Value) -> Value {
 
 fn task_entry(task: &Task, moment: Moment) -> Value {
     let root = Path::new(&task.root);
+    let all = tasks::all_tasks().unwrap_or_default();
+    let waiting = tasks::waiting_for(task, &all);
     json!({
         "id": task.id,
         "title": task.title,
@@ -133,6 +135,7 @@ fn task_entry(task: &Task, moment: Moment) -> Value {
         "closed": task.closed,
         "summary": task.summary,
         "blocked": task.blocked,
+        "waiting_for": waiting,
         "acceptance": if task.closed.is_some() { closed_acceptance(task) } else { open_acceptance(task, moment) },
     })
 }

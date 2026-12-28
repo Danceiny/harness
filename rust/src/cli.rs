@@ -786,6 +786,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("important", "important (the default)"),
                 flag("not_important", "").with_long("not-important"),
                 append("carries", "D-n", "an acceptance item of the parent this part carries (repeatable)"),
+                append("after", "FORK", "a sibling fork this one waits for (repeatable; a cycle is refused)"),
                 flag("no_focus", "queue the fork; keep focus on the parent").with_long("no-focus"),
                 task_opt(),
             ],
@@ -926,6 +927,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE"),
                 flag("with_logs", "carry each evidence record's raw output.log in the bundle (default: not carried; its SHA-256 and size still are)"),
+                flag("with_forks", "also carry this task's open forks, with their handoffs and evidence (default: not carried)").with_long("with-forks"),
                 append("allow_sensitive", "S-…", "a person's allowance for one sensitive finding by id (repeatable; recorded in the bundle)"),
             ],
             vec![text("task", "task id or a unique part of it")],

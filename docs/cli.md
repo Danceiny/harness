@@ -68,8 +68,8 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness incident` | Open an incident with a fact and ask the human to declare it; with no argument, what is in force and which steps are prepared → [engineering basics](fundamentals.md#during-an-incident) |
 | `harness task debt` | Leave something for later as a task with a date and a cost; it closes when a commit took its marker out of the code. Without a text: what is left here → [engineering basics](fundamentals.md#something-left-for-later) |
 | `harness task improve` | Leave what will be done differently as a task with a date → [engineering basics](fundamentals.md#looking-back) |
-| `harness task needs` | Say that a task waits until another is done; `--drop` takes it back |
-| `harness task plan` | A split task: who carries what, what decides the date, what is at risk; `--all` shows what needs you over all open tasks → [engineering basics](fundamentals.md#splitting-work) |
+| `harness task needs` | Say that a task waits until another is done; on a fork it orders sibling forks and refuses a cycle; `--drop` takes it back |
+| `harness task plan` | A split task: who carries what, what decides the date, what is at risk, which parts are waiting and for whom; `--all` shows what needs you over all open tasks → [engineering basics](fundamentals.md#splitting-work) |
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
@@ -82,15 +82,15 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task pause` | Put the task down; it stays on the board. The human's call: at their terminal, or `--from M-n` |
 | `harness task block` | Say the task cannot move, what is needed from the human, and optionally `--recommend` your proposed option/default and `--ask <id>` the sent ask that carries the block (a draft, unknown, answered or withdrawn ask is refused). A task above the ladder's lowest class must also give at least one `--tried "<path already tried inside your authority>"` (repeatable) and `--why-human "<why only a human can move it>"` |
 | `harness task unblock` | Take a blocked task up again (it queues when another task is in hand) |
-| `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started |
+| `harness task cancel` | Cancel a task. The human's call, like pausing — except a queued task the agent created and never started, and a fork: an agent with a written `--why` settles the fork so its parent can close, and the reason is written into the parent's handoff |
 | `harness task due` | Set or remove the deadline. Putting off what was left for later needs `--why` |
 | `harness task edit` | Change title, goal, urgency, importance, their reasons (`--why-urgent`, `--why-important`), harm (`--harm now\|possible\|none`), reader (`--for <audience>`), layer or severity (`--severity <class> --severity-evidence "<fact>"`; `--severity none` clears) |
 | `harness task order` | Put the human's own order on the board: the task ids, first to last; `--from M-n` names the message (an agent needs one), `--clear` takes it back |
 | `harness task depth` | Verify one task `light`, `full` or `deep`, whatever the project's risk levels say; `auto` goes back. Verifying less needs the human's message: `--from M-n` |
 | `harness task escalate` | Record that the root cause lives above this task's layer (`--layer <above> --why "<the root cause>"`); the task cannot close until raised to that layer or an ask to its owner is sent |
 | `harness task transfer` | Hand one open task to another engineer on this machine: the record moves to their home and the owner changes |
-| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). Lists every file it will carry with its size first; refuses on common sensitive content and names where it is, never the value; a person allows each finding by id with `--allow-sensitive S-…` (recorded in the bundle). Raw logs are **not** carried unless `--with-logs` is given: each record still carries its command, exit code, commit and the log's SHA-256 and size. Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
-| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, and refuses to overwrite an existing task id or evidence with different content. A record whose log the bundle did not carry is written as omitted, not verified: `harness evidence show` says `raw output not carried` |
+| `harness task export` | Write one task as a portable bundle (`harness.task.bundle/v1` JSON): record, handoff, asks and the evidence records it references, each file bound by SHA-256 (`--out FILE`, default stdout). `--with-forks` also carries the task's unfinished forks, each with its handoff, asks and evidence (closed forks stay behind). Lists every file it will carry with its size first; refuses on common sensitive content and names where it is, never the value; a person allows each finding by id with `--allow-sensitive S-…` (recorded in the bundle). Raw logs are **not** carried unless `--with-logs` is given: each record still carries its command, exit code, commit and the log's SHA-256 and size. Does not carry leases, auth grants, focus pointer, other tasks, memory, inbox, journal, artifacts, or engineer identity/policy |
+| `harness task import` | Import a task bundle into this engineer's home (`--to <engineer>` for another on this machine, `--root PATH` for the local checkout): validates schema, task id and every evidence digest, re-points `root` at the local checkout, places any forks the bundle carried and prints the next ready part, and refuses to overwrite an existing task id (parent or fork) or evidence with different content. A record whose log the bundle did not carry is written as omitted, not verified: `harness evidence show` says `raw output not carried` |
 | `harness dod list` | What done means for the task, including the project's items that name a signer and where their sign-off stands |
 | `harness dod add` | Add an acceptance item, optionally with `--check <command>`, or with `--signer "<who>"` when a named person or role signs it off |
 | `harness dod rm` | Remove an item of the task's own, with `--why`: kept on record and shown when the task closes |
@@ -348,7 +348,8 @@ harness task import retry.task.json --to grace --root ~/work/payments   # anothe
 ```
 
 The bundle (schema `harness.task.bundle/v1`) carries `task.json`, `HANDOFF.md`, `asks.json` and the
-evidence records the task references, each file with a size and SHA-256. It does **not** carry leases,
+evidence records the task references, each file with a size and SHA-256. `--with-forks` adds a `forks`
+list of open forks, each shaped like the bundle itself (without the schema). It does **not** carry leases,
 auth requests or grants, the focus pointer, other tasks, memory and lessons, inbox messages, the
 journal, evidence artifacts or session transcripts, the micro-change ledger, the EKB publish record, or
 the engineer's identity and policy. Import validates the whole bundle before writing anything, refuses

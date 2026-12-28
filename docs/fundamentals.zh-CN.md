@@ -70,12 +70,13 @@ harness engineer as founder    # human: choose one; an agent adds --from M-n
 
 ```sh
 harness task fork "Refund service" --carries D1 --due 2d --no-focus
-harness task needs refund-service -t ledger-export
+harness task fork "Ledger export" --carries D2 --after refund-service --no-focus
+harness task needs ledger-export -t refund-service    # or order existing forks
 harness task plan
 harness task plan --all
 ```
 
-每一块写明自己承接整体的哪些验收项。它一开始没有层级，只按自己的改动来要求。`harness task plan` 显示各块、互相等待的最长一串、哪里有风险、等谁答复，以及没人承接的验收项。各块完成之前，整体不能关闭。没拆过的任务不受影响。
+每一块写明自己承接整体的哪些验收项。它一开始没有层级，只按自己的改动来要求。`harness task plan` 显示各块、互相等待的最长一串、哪里有风险、等谁答复、哪些块在等谁，以及没人承接的验收项。还在等未完成兄弟块的分叉不会被队列或看板的下一个推荐，看板会写明它在等什么；会形成循环的依赖被拒绝。各块了结之前，整体不能关闭：分叉完成（`harness done`），或写明理由取消（`harness task cancel <分叉> --why "<理由>"`，理由写进父任务交接）；没有理由的取消不算了结。在兄弟工作树里接手的分叉绑定到那个检出并在那里检查。`harness task export <父任务> --with-forks` 可以把未完成的分叉带到另一台机器。没拆过的任务不受影响，也没有 `forks` 项。
 
 有风险是指：已经延期、没有日期、比整体还晚、比它要等的那块还早，或时间过半却没有一个验收项有结论。`--all` 只列出你所有未关闭任务里的风险和待答复的问题，其余只报数量。harness 不估算工作量：最长一串按块数算，不按天数算。
 

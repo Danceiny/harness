@@ -4,14 +4,15 @@
 
 | | |
 |---|---|
-| Status | **partial** |
+| Status | **built** |
 | Release | 0.5 |
 | Tracked by | [#261](https://github.com/Danceiny/harness/issues/261) |
 | Read against | `0491cb0`, 2026-12-24 |
 
-**One long task can be carried across sessions and machines. A large one cannot yet be split into parts that hold
-together.** Forks give a part its own record and acceptance, but there is no order between parts, the parent
-closes while parts are open, and a part worked on in another worktree is checked against the wrong checkout.
+**One long task can be carried across sessions and machines, and a large one can be split into parts that hold
+together.** Forks give a part its own record and acceptance; they can wait for sibling forks (a circle is refused),
+the parent cannot close while a fork is unsettled, a fork is bound to and checked in the checkout it is taken up
+in, and an export of the parent can carry its unfinished forks.
 
 ## Requirement and scope
 
@@ -24,24 +25,27 @@ with LoopX.
 
 ## Design
 
-### How it works today
+### How it works
 
-- **Parts.** `harness task fork` creates a child with its own acceptance, deadline and handoff, and lists it on the parent.
-  When it closes, its conclusion is written into the parent's handoff. Forks can fork again. After the parent is done,
-  `harness task inquire` answers later questions, and `harness task relate` links tasks of one story
+- **Parts.** `harness task fork` creates a child with its own acceptance, deadline, handoff and checkout binding, and lists
+  it on the parent. `--after <fork-id>` (or `harness task needs <fork> -t <part>`) orders a fork after sibling forks;
+  a link that would close a circle is refused, and the cycle is named. A fork whose dependencies are unfinished is not
+  offered by the queue or the board's next pick, and the board says what it waits for.
+- **The parent waits.** While any fork is unsettled the parent's `forks` DoD item fails and names each open fork. A fork
+  is settled by `done`, or by `cancelled` with a written reason (`harness task cancel <id> --why "<reason>"`); a
+  cancellation without a reason does not settle it. The reason is written into the parent's handoff. A task without
+  forks has no `forks` item and behaves as before.
+- **A part has its own place.** Taken up in another checkout of the same repository (a linked worktree), a fork moves
+  there (`root`, `branch`, `checkout`, baselines) and its change is measured from where it began there, checked in that
+  checkout, not the parent's.
+- **Carrying the whole.** `harness task export <parent> --with-forks` includes its open forks (each with its handoff,
+  asks and evidence; closed forks stay behind). `harness task import` places the parent and the forks in the receiving
+  home, re-pointed at the local checkout; the next ready part can be taken up there.
+- **Continuing.** `harness checkpoint` writes the handoff line the next session reads. Forks can fork again. After the
+  parent is done, `harness task inquire` answers later questions, and `harness task relate` links tasks of one story
   ([task lineage](../task-lineage.md)).
-- **Continuing.** `harness checkpoint` writes the handoff line the next session reads. `harness task export` and
-  `harness task import` move one task with its handoff and evidence to another machine.
 - **Unattended.** `harness drive` starts the agent tool again and again until the task is done, blocked or out of budget. A
   project bound to LoopX mirrors each new task as a todo, whose completion runs `harness dod check`.
-
-Three gaps, each seen with the built binary:
-
-1. No record says that part B needs part A. The queue offers parts by priority alone.
-2. A parent with one open fork closed as `DONE`. The lineage page says the parent closes after its forks do; no check
-   does that.
-3. A fork keeps the parent's directory. Taken up in a sibling worktree, `harness dod check` there reported the repository
-   untouched although a file had changed, and the prompt hook said there was no task in hand.
 
 ### Target
 
@@ -86,20 +90,26 @@ there. Its base is the commit it started from.
 
 | Part | File | Symbols |
 |---|---|---|
-| Fork, writeback, close | [tasks.rs](../../rust/src/tasks.rs) | `fork`, `spawn_lineage`, `writeback_to_parent`, `close` |
+| Fork, writeback, close | [tasks.rs](../../rust/src/tasks.rs) | `fork`, `fork_after`, `spawn_lineage`, `writeback_to_parent`, `close`, `fork_gate`, `is_fork`, `fork_settled`, `forks_of` |
+| Dependencies and readiness | [tasks.rs](../../rust/src/tasks.rs) | `add_dependency`, `drop_dependency`, `waiting_for`, `is_ready` |
+| Checkout binding | [tasks.rs](../../rust/src/tasks.rs) | `bind_checkout`, `fork_checkout` |
 | Checkpoints and handoff | [handoff.rs](../../rust/src/handoff.rs) | `checkpoint`, `section_excerpt` |
-| Moving one task | [bundle.rs](../../rust/src/bundle.rs) | `export`, `import`, `NOT_CARRIED` |
+| Moving one task | [bundle.rs](../../rust/src/bundle.rs) | `export`, `import`, `NOT_CARRIED`, `ExportOptions`, `prepare_export_task`, `Imported` |
 | Unattended loop | [route.rs](../../rust/src/route.rs) | `drive`, `continue_prompt` |
 | LoopX bridge | [loopx.rs](../../rust/src/bridge/loopx.rs) | `push`, `validation_command`, `status_pull` |
 | Next task at a stop | [hooks.rs](../../rust/src/hooks.rs) | `next_in_queue`, `session_task` |
 
-### What is left
+### What was built
 
-1. Hold the parent while a fork is open. Done when gap 2 is a failing test turned green.
-2. Bind a fork to the checkout it is taken up in. Done when a change in the worktree is seen there and the parent's
-   checkout is not judged for it.
-3. Dependencies, readiness and refusal of circles. Done when the queue never offers a part that waits.
-4. Export a parent with its open parts. Done when a second home continues the next ready part.
+1. Hold the parent while a fork is open: the `forks` DoD item in `tasks::evaluate` (`tasks::fork_gate`), settled by
+   `done` or `cancelled` with a reason.
+2. Bind a fork to the checkout it is taken up in: `tasks::bind_checkout` on `focus_in` and `tasks::fork_checkout`
+   on creation; change checks use the fork's baseline and root.
+3. Dependencies, readiness and refusal of circles: `tasks::fork_after`, `tasks::add_dependency`, `tasks::waiting_for`,
+   `tasks::is_ready`; the queue (`hooks::next_in_queue`), the `done` next-step hint, the board text and the board JSON
+   `waiting_for` field show or skip unready forks.
+4. Export a parent with its open parts: `bundle::ExportOptions::with_forks`, nested `Bundle` entries, recursive
+   `prepare_export_task` / `check_bundle_at` / `render_bundle`, and `Imported::forks`.
 
 ## Evaluation
 
@@ -116,7 +126,7 @@ there. Its base is the commit it started from.
 
 | Case | Expected |
 |---|---|
-| Parent passes everything, one fork is queued | Not done, names the fork. Today: closes |
+| Parent passes everything, one fork is queued | Not done, names the fork in the `forks` item |
 | The fork is cancelled with a reason | The parent may close, and its handoff shows the reason |
 | B needs A, B is P0, A is P1 | A is offered, B is shown as waiting for A |
 | A needs B is added while B needs A | Refused, and the circle is named |

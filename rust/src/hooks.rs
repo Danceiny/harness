@@ -2188,14 +2188,17 @@ fn next_in_queue(
         return Ok((Vec::new(), None));
     }
     let root = &project.root;
-    let mut runnable: Vec<Task> = tasks::all_tasks()?
-        .into_iter()
+    let all = tasks::all_tasks()?;
+    let mut runnable: Vec<Task> = all
+        .iter()
         .filter(|other| {
             tasks::in_checkout(other, root)
                 && !state.is_detached(&other.id)
                 && (other.state == "queued"
                     || (other.state == "paused" && other.hold.is_none()))
+                && tasks::is_ready(other, &all)
         })
+        .cloned()
         .collect();
     let moment = util::now();
     crate::order::sort(&mut runnable, moment);

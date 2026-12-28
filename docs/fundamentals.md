@@ -85,15 +85,21 @@ session. No position drops `tested`. A position is not a grade: nobody is ranked
 
 ```sh
 harness task fork "Refund service" --carries D1 --due 2d --no-focus
-harness task needs refund-service -t ledger-export
+harness task fork "Ledger export" --carries D2 --after refund-service --no-focus
+harness task needs ledger-export -t refund-service    # or order existing forks
 harness task plan
 harness task plan --all
 ```
 
 A part says which acceptance items of the whole it carries. It starts with no layer of its own: it owes what its own
 change calls for. `harness task plan` shows the parts, the longest line of parts that wait for each other, what is at
-risk, who has to answer, and the items nobody carries. The whole cannot close before its parts. A task nobody split is
-asked nothing.
+risk, who has to answer, which parts are waiting and for whom, and the items nobody carries. A part that waits for an
+unfinished sibling is not offered by the queue or the board's next pick, and the board says what it waits for; a
+dependency that would close a circle is refused. The whole cannot close before its parts are settled: a fork is
+settled by `harness done`, or by `harness task cancel <fork> --why "<reason>"` (written into the parent's handoff; a
+cancellation without a reason does not settle it). A fork taken up in a sibling worktree binds to that checkout and is
+checked there. `harness task export <parent> --with-forks` carries unfinished forks to another machine. A task nobody
+split is asked nothing and has no `forks` item.
 
 At risk means late, no date, due after the whole, due before what it waits for, or more than half the time gone with
 no item settled. `--all` shows only that and the open questions, over all your open tasks, and counts the rest.

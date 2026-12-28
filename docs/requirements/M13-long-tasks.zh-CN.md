@@ -4,13 +4,14 @@
 
 | | |
 |---|---|
-| 状态 | **部分** |
+| 状态 | **已建成** |
 | 版本 | 0.5 |
 | 跟踪 | [#261](https://github.com/Danceiny/harness/issues/261) |
 | 核对基准 | `0491cb0`，2026-12-24 |
 
-**一个长任务可以跨会话、跨机器接着做，但一个大任务还不能拆成几块又合得起来。** 分叉（fork）让每一块有自己的记录和验收，
-但各块之间没有先后关系，还有未完成的块时父任务也能关闭，换到另一个工作树里做的块还会按错误的检出来检查。
+**一个长任务可以跨会话、跨机器接着做，大任务也能拆成几块又合得起来。** 分叉（fork）让每一块有自己的记录和验收；
+各块可以等兄弟分叉（循环依赖会被拒绝），有分叉没了结时父任务不能关闭，分叉绑定到接手它的检出并在那里检查，
+导出父任务时可以带上它未完成的分叉。
 
 ## 需求与范围
 
@@ -21,22 +22,22 @@
 
 ## 设计
 
-### 现在怎么工作
+### 怎么工作
 
-- **拆块。** `harness task fork` 创建子任务，有自己的验收、截止时间和交接，并登记在父任务上。子任务关闭时，结论写回父任务的交接。
-  分叉还能再分叉。父任务完成后，`harness task inquire` 用来回答后来的提问，`harness task relate` 把同一件事的任务连起来
-  （[任务谱系](../task-lineage.zh-CN.md)）。
-- **接着做。** `harness checkpoint` 写下交接，供下一个会话读取。`harness task export` 和 `harness task import`
-  把一个任务连同交接和证据搬到另一台机器。
+- **拆块。** `harness task fork` 创建子任务，有自己的验收、截止时间、交接和检出绑定，并登记在父任务上。
+  `--after <fork-id>`（或 `harness task needs <fork> -t <part>`）把一块排在兄弟分叉之后；会形成循环的依赖被拒绝，并写出循环。
+  依赖未完成的分叉不会被队列或看板的下一个推荐，看板会写明它在等什么。
+- **父任务要等。** 只要有分叉没了结，父任务的 `forks` 完成标准项就不通过，并指出每个未了结的分叉。分叉完成为 `done`，
+  或写明理由取消（`harness task cancel <id> --why "<理由>"`），才算了结；没有理由的取消不算。理由会写进父任务的交接。
+  没有分叉的任务没有 `forks` 项，行为不变。
+- **每块有自己的位置。** 在同一仓库的另一个检出（链接工作树）里接手时，分叉随之移过去（`root`、`branch`、`checkout`、基线），
+  它的改动从在那里开始的地方算起，并在那个检出里检查，而不是父任务的检出。
+- **整体搬走。** `harness task export <父任务> --with-forks` 会带上未完成的分叉（各自带交接、请示和证据；已关闭的分叉不带）。
+  `harness task import` 把父任务和分叉放进接收方的主目录，并把它们重指向本地检出；接收方可以接着做下一个就绪的块。
+- **接着做。** `harness checkpoint` 写下交接，供下一个会话读取。分叉还能再分叉。父任务完成后，`harness task inquire`
+  用来回答后来的提问，`harness task relate` 把同一件事的任务连起来（[任务谱系](../task-lineage.zh-CN.md)）。
 - **无人值守。** `harness drive` 反复启动 Agent 工具，直到任务完成、受阻或预算用完。项目绑定 LoopX 后，每个新任务会映射成一个 todo，
   完成它时运行 `harness dod check`。
-
-有三个缺口，都用编译好的二进制看到了：
-
-1. 没有地方记录「B 要等 A」。队列只按优先级推荐。
-2. 父任务还有一个未完成的分叉，照样关闭为 `DONE`。谱系文档说父任务要等分叉关闭，但没有检查。
-3. 分叉沿用父任务的目录。在另一个工作树里接手后，那里明明改了文件，`harness dod check` 却报告仓库没有变化，
-   提示 hook 也说手头没有任务。
 
 ### 目标方案
 
@@ -78,19 +79,23 @@ schema ──► writer ──► 父任务：在合并后的树上跑完整闸�
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
-| 分叉、写回、关闭 | [tasks.rs](../../rust/src/tasks.rs) | `fork`、`spawn_lineage`、`writeback_to_parent`、`close` |
+| 分叉、写回、关闭 | [tasks.rs](../../rust/src/tasks.rs) | `fork`、`fork_after`、`spawn_lineage`、`writeback_to_parent`、`close`、`fork_gate`、`is_fork`、`fork_settled`、`forks_of` |
+| 依赖与就绪 | [tasks.rs](../../rust/src/tasks.rs) | `add_dependency`、`drop_dependency`、`waiting_for`、`is_ready` |
+| 检出绑定 | [tasks.rs](../../rust/src/tasks.rs) | `bind_checkout`、`fork_checkout` |
 | 检查点和交接 | [handoff.rs](../../rust/src/handoff.rs) | `checkpoint`、`section_excerpt` |
-| 搬运单个任务 | [bundle.rs](../../rust/src/bundle.rs) | `export`、`import`、`NOT_CARRIED` |
+| 搬运单个任务 | [bundle.rs](../../rust/src/bundle.rs) | `export`、`import`、`NOT_CARRIED`、`ExportOptions`、`prepare_export_task`、`Imported` |
 | 无人值守循环 | [route.rs](../../rust/src/route.rs) | `drive`、`continue_prompt` |
 | LoopX 桥 | [loopx.rs](../../rust/src/bridge/loopx.rs) | `push`、`validation_command`、`status_pull` |
 | 停止时推荐下一个任务 | [hooks.rs](../../rust/src/hooks.rs) | `next_in_queue`、`session_task` |
 
-### 剩余工作
+### 已完成
 
-1. 有未完成的分叉时拦住父任务。完成标准：缺口 2 写成失败的测试，然后变绿。
-2. 分叉绑定到接手它的检出。完成标准：工作树里的改动在那里能看到，父任务的检出不受牵连。
-3. 依赖、就绪判断和拒绝循环。完成标准：队列从不推荐还在等待的块。
-4. 导出父任务时带上未完成的块。完成标准：另一个 home 能接着做下一个就绪的块。
+1. 有未完成的分叉时拦住父任务：`tasks::evaluate` 里的 `forks` 项（`tasks::fork_gate`），完成或写明理由取消后放行。
+2. 分叉绑定到接手它的检出：`focus_in` 调用 `tasks::bind_checkout`，创建时用 `tasks::fork_checkout`；改动检查使用分叉自己的基线和 root。
+3. 依赖、就绪判断和拒绝循环：`tasks::fork_after`、`tasks::add_dependency`、`tasks::waiting_for`、`tasks::is_ready`；
+   队列（`hooks::next_in_queue`）、`done` 的下一步提示、看板文本和看板 JSON 的 `waiting_for` 字段都会跳过或写明未就绪的分叉。
+4. 导出父任务时带上未完成的块：`bundle::ExportOptions::with_forks`、嵌套的 `Bundle`、递归的
+   `prepare_export_task` / `check_bundle_at` / `render_bundle`，以及 `Imported::forks`。
 
 ## 评测
 
@@ -107,7 +112,7 @@ schema ──► writer ──► 父任务：在合并后的树上跑完整闸�
 
 | 用例 | 预期 |
 |---|---|
-| 父任务各项通过，还有一个分叉在排队 | 未完成，并指出该分叉。现在：会关闭 |
+| 父任务各项通过，还有一个分叉在排队 | 未完成，`forks` 项指出该分叉 |
 | 写明理由取消该分叉 | 父任务可以关闭，交接里能看到理由 |
 | B 要等 A，B 是 P0，A 是 P1 | 推荐 A，B 显示为在等 A |
 | B 已依赖 A，又添加 A 依赖 B | 拒绝，并写出循环 |
@@ -119,7 +124,8 @@ schema ──► writer ──► 父任务：在合并后的树上跑完整闸�
 
 2026-12-24 在 Linux 上，基于 `0491cb0`，运行 `cargo test --lib`：`fork`（2 个通过）、`inquir`（3 个）、`bundle`（15 个）、
 `route::tests`（38 个）和 `loopx`（21 个，用的是 LoopX 的替身）。三个缺口是在临时 home 中，用临时仓库的两个工作树看到的。
-LoopX 桥以前用真实工具跑过（[集成](../integrations.zh-CN.md)），今天没有重跑。
+2026-12-28 四项都已实现，并在临时 `HARNESS_HOME` 下跑过对应测试（`cargo test --lib` 的分叉、循环依赖、就绪判断、
+检出绑定和任务包测试，以及 `rust/tests/docs.rs`）。LoopX 桥以前用真实工具跑过（[集成](../integrations.zh-CN.md)），今天没有重跑。
 
 ### 说明不了什么
 

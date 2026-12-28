@@ -115,6 +115,8 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 
 **为什么。** 「一条命令安装，多年可用」经不起依赖树的折腾，也经不起一个必须存在的解释器。它还让 hook 启动很快：每个工具调用都会触发 hook，编译后的二进制约 4 ms 启动，而 Python 内核要 77–132 ms。
 
+hook 的另一项开销是 git，每次要启动两三回。在 Mac 上，`/usr/bin/git` 只是苹果的转发程序：它先查出当前使用的开发者工具，再启动其中的 git，每次都多启动一个程序。harness 直接启动那个 git，也就是 `xcrun --find git` 给出的那个。如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，用的仍然是它。
+
 **代价。** 每个平台都要单独构建发布（`.github/workflows/release.yml`），其他平台需要带 Rust 工具链从源码构建。
 
 **保留了什么。** 二进制取代的 Python 实现原样保留在 `legacy/` 下，作为二进制对照的基准——hook 的耗时、命令的输出。没有东西构建、测试或安装它；两者不一致时以二进制为准（`rust/PORTING.md`）。

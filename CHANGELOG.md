@@ -109,6 +109,13 @@ All notable changes to this project are recorded here. The format follows
   taken 1% of the time instead of 85% with three gates in line, and 4% instead of 94% with twelve. A busy lock means
   waiting longer; after 90 seconds of it the gate stops and names the lock
   (→ [architecture](docs/architecture.md#heavy-gates-take-a-place-slot)).
+- **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
+  the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
+  now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed
+  is also read through one git process, where every changed file used to cost at least one. Before and after at the
+  same moment, on a 14-core Mac that was running the full test suite: the hook before `ls -la` went from 3.3 s to 0.9 s,
+  `harness queue status` from 2.9 s to 0.8 s, and `harness dod check --no-run` with 20 changed test files from 101 s to
+  23 s (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
 
 ## [0.2.14] - 2026-12-28
 

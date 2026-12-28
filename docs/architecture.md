@@ -133,6 +133,10 @@ it.
 an interpreter that has to be there. It also keeps hook start-up fast: a hook runs on every tool call, and a
 compiled binary starts in about 4 ms where the Python kernel took 77–132 ms.
 
+The other cost of a hook is git, which it starts two or three times. On a Mac `/usr/bin/git` is Apple's forwarder: it
+looks up the developer tools in use and starts the git in there, a second program start each time. harness starts that
+git itself, the one `xcrun --find git` names. A git that comes before `/usr/bin` in `PATH` is still the one that runs.
+
 **Cost.** A release is built for each platform (`.github/workflows/release.yml`), and a machine with another
 one builds from source with the Rust toolchain.
 

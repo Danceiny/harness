@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The changelog line for `--cold-tests`, lost by a merge, is back (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `resource reclaim --cold-tests` is on the binary's command line (`rust/command-line.txt:215`) and shipped in
+  0.2.16, which was dated at 20:01 UTC on 2026-12-28, long after the work landed. Its entry never got there:
+  the merge `ee706e2d`, at 04:51 UTC the same day, resolved both changelogs by taking the side that did not
+  have it, and no check noticed — the ones that exist ask whether an entry is duplicated or has leaked into a
+  dated section, never whether one went missing. The original words are restored here verbatim from the
+  merge's own parent `20438556`:
+  *“Preview old Cargo test executables separately. The opt-in `--cold-tests` mode checks Cargo fingerprints,
+  merged linked worktrees, process activity and build locks before reclaiming debug test programs.”*
+  It stands under `[Unreleased]` rather than in 0.2.16's section, where the release that shipped it would put
+  it, because a dated section is fixed once it is dated. So what is new in the next release is the record, not
+  the feature. This claims no fix to the merge that dropped it and adds no check that would catch the next one.
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer

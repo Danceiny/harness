@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness timeline` reads access logs and old syslog as they are (M7).** nginx's and Apache's `[10/Jan/2027:09:41:00 +0800]`
+  imports unchanged. The BSD syslog form `Jan 10 09:41:00` needs `--zone`, as any time without one does, and takes the year the file was
+  last written, which the note under the table names.
+
 - **Strong or weak is read from the code, the chain says where it stops, and a path can owe a chain without owing a
   dependency question (Refs [#187](https://github.com/Danceiny/harness/issues/187)).** A dependency is weak when
   something on the way from the entry to the call catches its failure and the request still answers, strong when

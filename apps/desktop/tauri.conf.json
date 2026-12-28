@@ -10,7 +10,7 @@
       { "label": "main", "title": "Harness", "width": 1200, "height": 790, "minWidth": 380, "minHeight": 420 }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": { "active": false, "icon": ["icons/icon.png"] }

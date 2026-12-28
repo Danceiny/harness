@@ -107,3 +107,10 @@ test('the desktop inbox keeps approvals separate from their tasks without repeat
   assert.deepEqual(keys('project', 'server'), ['open:T-3', 'closed:T-4'])
   assert.equal(data.open[0].kind, undefined)
 })
+
+test('the packaged webview can display the bundled mark without loading remote images', () => {
+  const config = JSON.parse(readFileSync(new URL('../tauri.conf.json', import.meta.url), 'utf8'))
+  const sources = config.app.security.csp.split(';').map(part => part.trim().split(/\s+/))
+  assert.deepEqual(sources.find(([key]) => key === 'img-src'), ['img-src', "'self'"])
+  assert.match(readFileSync(new URL('./mark.svg', import.meta.url), 'utf8'), /<svg\b/)
+})

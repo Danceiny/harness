@@ -6,7 +6,7 @@
 
 The preview includes its CLI. No terminal or developer tools are needed.
 
-1. Check Apple menu  → About This Mac. Sign in to GitHub and open the [0.2.0 preview downloads](https://github.com/Danceiny/harness/actions/runs/52277227847). Under **Artifacts**, download the ZIP for your Mac.
+1. Check Apple menu  → About This Mac. Sign in to GitHub and open the [0.3.0 preview downloads](https://github.com/Danceiny/harness/actions/runs/52283871520). Under **Artifacts**, download the ZIP for your Mac.
    - **Apple silicon (M series)** — `Harness-aarch64-apple-darwin`
    - **Intel** — `Harness-x86_64-apple-darwin`
 2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
@@ -28,6 +28,12 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 
 ## Daily use
 
+**Projects** groups issues, branches and checkouts by the project recorded when the task was created. Expand Project in a task to see its checkout path.
+
+In **Blocked**, filter by **Overdue** or search, select tasks and choose **Unblock**. Select visible applies to the current filter. Changed blocks need a new selection. Expand failures for details. Tasks resume in an idle checkout or queue when it is busy or missing. This action leaves approvals, questions and deadlines alone. It neither closes tasks nor starts agents.
+
+**Impact** shows the last 7 or 30 days of local activity. Each standing grant hit counts as one avoided decision. Reusing a one-time approval adds nothing. Time saved uses an adjustable 30 seconds per decision. Estimated prompt tokens cover only the omitted question at roughly one token per four ASCII characters or one other character. Recorded usage loads separately and includes input, output, cache writes and cache reads. Missing usage shows a dash. Cache reads are reported separately from savings.
+
 Open **Inbox** to review approvals and blocked tasks, or choose a project in the sidebar. Group the list by status or sort it by last update or deadline. Select a task to see its checks alongside the list, then switch to **Handoff** to read the latest notes. In narrow windows, use the top-left menu to change projects.
 
 | Action | Shortcut |
@@ -48,7 +54,7 @@ The app is an acceptance desk. It answers three questions across all your projec
   commit.
 - Where does the next agent start? The last checkpoint, and the whole handoff.
 
-It does not start agents, show diffs, edit anything or hold an account.
+The app can unblock selected tasks and submit decisions. It does not start agents or edit project code.
 
 <details>
 <summary>Developer option — build from source</summary>
@@ -78,19 +84,19 @@ recorded from the real binary by `apps/desktop/record-demo.py`.
 - **A pass only when it still holds.** If the code changed since the check, or git cannot tell, the item reads
   "Passed before the last change", not passed. Waived items are never green.
 - **Decisions.** Each request shows what harness read itself, apart from what the agent says, which nobody checked.
-  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). Until then the app
-  copies the sentence, and you send it to the agent as a message of its own.
+  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). On first use choose **Enable decisions** and confirm in Terminal.
 - **Menu bar.** The number is what waits for you: requests and blocked tasks. With none, there is no number.
 - **Trouble.** A missing or old CLI, or a record that cannot be read, is said as such. The last board stays on
   screen, marked as old.
 
-It reads through the [JSON commands](cli.md#json-for-another-program), never the files. Your answer to a request is
-the only thing it passes to harness. It reads again when the window gets focus, and about every 15 seconds otherwise; less often if a reading
+It reads through the [JSON commands](cli.md#json-for-another-program), never the files. The CLI also handles task updates and decisions. It reads again when the window gets focus, and about every 15 seconds otherwise; less often if a reading
 is slow. On macOS, closing the window leaves the menu bar item; on Linux it ends the app.
 
 ## Allow the buttons
 
-Run this once, in your own terminal and not through an agent:
+In the Mac app choose **Enable decisions** on a request. Review the Terminal prompt and type `YES` yourself to opt in. Press Return without typing to cancel. Return to the app and refresh. This does not approve a request.
+
+You can also run the command below in your own terminal.
 
 With only the DMG installed, replace the leading `harness` below with `/Applications/Harness.app/Contents/MacOS/harness`.
 

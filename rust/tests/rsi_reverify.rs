@@ -316,6 +316,24 @@ impl GoldenToy {
         GoldenToy { dir, repo, base }
     }
 
+    /// Add an area with cases and no recording of its own, committed on top of the base. Every
+    /// case in it did not run, whatever the binary does. The area name decides where the area
+    /// sorts: `corpus_areas` sorts them, so a name after `demo` puts these cases last.
+    fn add_unrecorded_area(&mut self, area: &str, ids: &[&str]) {
+        let cases: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| serde_json::json!({"id": id, "steps": [{"argv": ["hello"]}]}))
+            .collect();
+        fs::write(
+            self.repo.join(format!("rust/tests/golden/cases/{area}.json")),
+            serde_json::to_string_pretty(&serde_json::json!({"area": area, "cases": cases})).unwrap() + "\n",
+        )
+        .unwrap();
+        git(&self.repo, &["add", "-A"]);
+        git(&self.repo, &["commit", "-q", "-m", &format!("corpus area {area} with no recording")]);
+        self.base = git(&self.repo, &["rev-parse", "HEAD"]);
+    }
+
     /// A candidate whose `main.rs` prints `hello`/`version`/`quiet`/`default` on the matching
     /// argv (and creates the engineer home for `setup`), declaring `expected_changes` in its
     /// manifest.
@@ -351,6 +369,40 @@ impl GoldenToy {
         cdir
     }
 
+    /// A candidate that changes only a file the compiler never reads, so both arms compile to the
+    /// very same bytes.
+    fn candidate_outside_the_crate(&self, name: &str, expected_changes: &[&str]) -> PathBuf {
+        let worktree = self.dir.join(format!("wt-{name}"));
+        git(&self.repo, &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &self.base]);
+        fs::write(worktree.join("README.md"), "the toy repository, said twice\n").unwrap();
+        git(&worktree, &["add", "-A"]);
+        git(&worktree, &["commit", "-q", "-m", &format!("candidate {name}")]);
+        let candidate_sha = git(&worktree, &["rev-parse", "HEAD"]);
+        let diff_sha256 = harness::rsi::diff_sha256(&self.repo, &self.base, &candidate_sha).unwrap();
+        let manifest = serde_json::json!({
+            "schema": "harness.rsi.candidate/v1",
+            "id": format!("cand_golden_{name}"),
+            "host": "test",
+            "hypothesis": "change only a file the compiler does not read",
+            "targets": ["source:README.md"],
+            "bad_evidence": ["external:toy/bad"],
+            "good_evidence": ["external:toy/good"],
+            "source": {
+                "base_sha": self.base,
+                "candidate_sha": candidate_sha,
+                "diff_sha256": diff_sha256,
+                "allowed_paths": ["README.md"],
+                "rollback": "git revert --no-edit <candidate_sha>",
+                "worktree": worktree.to_string_lossy(),
+                "expected_changes": expected_changes,
+            }
+        });
+        let cdir = self.dir.join(format!("cand-{name}"));
+        fs::create_dir_all(&cdir).unwrap();
+        fs::write(cdir.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap() + "\n").unwrap();
+        cdir
+    }
+
     fn spec(&self) -> PathBuf {
         let spec = serde_json::json!({
             "schema": "harness.rsi.holdout/v1",
@@ -370,6 +422,18 @@ impl GoldenToy {
     }
 
     fn run(&self, name: &str, candidate: &Path, extra: &[&str]) -> (i32, serde_json::Value, String, String) {
+        self.run_with_jobs(name, candidate, extra, "")
+    }
+
+    /// [`GoldenToy::run`] with `HARNESS_GOLDEN_JOBS` set, so a test can replay the same corpus one
+    /// case at a time and several at a time and compare what came back.
+    fn run_with_jobs(
+        &self,
+        name: &str,
+        candidate: &Path,
+        extra: &[&str],
+        jobs: &str,
+    ) -> (i32, serde_json::Value, String, String) {
         let spec = self.spec();
         let out = self.dir.join("results").join(name);
         let home = self.dir.join("home").join(name);
@@ -398,6 +462,7 @@ impl GoldenToy {
             .env("TZ", "UTC")
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .envs(if jobs.is_empty() { None } else { Some(("HARNESS_GOLDEN_JOBS", jobs)) })
             .output()
             .expect("the harness binary runs");
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -1213,6 +1278,98 @@ fn golden_silent_change_is_accepted_and_undeclared_changes_are_rejected() {
     assert_eq!(code, 2, "an unknown declared case is rejected\nstdout: {stdout}\nstderr: {stderr}");
     assert_eq!(report["golden"]["unknown_declared"], serde_json::json!(["demo/no-such-case"]), "{report}");
     assert_eq!(report["golden"]["decision"], "reject");
+}
+
+/// The corpus is replayed several cases at once; what comes back must not depend on how many.
+/// A case changed without being declared is named the same way, and the outcomes keep the corpus's
+/// order whichever worker judged which case.
+#[test]
+fn golden_corpus_replay_does_not_depend_on_how_many_cases_run_at_once() {
+    let toy = GoldenToy::with_extra_case("golden-jobs", Some(("demo/never", "$ROOT/never-written.txt")));
+    let undeclared = toy.candidate("undeclared", "changed", "toy 1.0", "quiet", "fixed", &[]);
+    let (one_code, one, _, one_err) = toy.run_with_jobs("one", &undeclared, &[], "1");
+    let (many_code, many, _, many_err) = toy.run_with_jobs("many", &undeclared, &[], "8");
+    assert_eq!(one_code, many_code, "one at a time: {one_err}\neight at a time: {many_err}");
+    for field in [
+        "status", "total", "same", "declared_changed", "undeclared_changed", "declared_unchanged",
+        "not_run", "undeclared", "unchanged_declared", "unknown_declared", "missing", "areas",
+        "decision",
+    ] {
+        assert_eq!(
+            one["golden"][field], many["golden"][field],
+            "golden.{field} differs between one worker and eight:\n one={}\n many={}",
+            one["golden"], many["golden"]
+        );
+    }
+    // And the corpus really did carry work for more than one worker to share.
+    assert!(one["golden"]["total"].as_u64().unwrap_or(0) >= 3, "{}", one["golden"]);
+    assert_eq!(one["golden"]["undeclared"], serde_json::json!(["demo/hello"]));
+    assert_eq!(one["golden"]["missing"], serde_json::json!(["demo/never"]));
+}
+
+/// A candidate that compiles to the base's own bytes cannot change a recorded case, so the corpus
+/// is not replayed at all — and a candidate that declares a change it cannot make is refused.
+#[test]
+fn golden_corpus_is_not_replayed_when_the_candidate_is_the_base_binary() {
+    let toy = GoldenToy::new("golden-same-binary");
+
+    let readme_only = toy.candidate_outside_the_crate("readme", &[]);
+    let (_code, report, _out, err) = toy.run("readme", &readme_only, &[]);
+    let build = &report["build"];
+    assert_eq!(
+        build["base_binary_sha256"], build["candidate_binary_sha256"],
+        "one build, used for both arms: {build}\n{err}"
+    );
+    assert_eq!(report["golden"]["status"], "same-binary", "{report}");
+    assert_eq!(report["golden"]["decision"], "pass", "{report}");
+    assert_eq!(report["golden"]["total"], 0, "no case was replayed: {report}");
+    assert_eq!(report["golden"]["seconds"], 0.0, "no case was replayed: {report}");
+    let reasons = report["golden"]["reasons"].as_array().unwrap();
+    assert!(
+        reasons.iter().any(|reason| reason.as_str().unwrap_or("").contains("the base's own binary")),
+        "the reason says why nothing ran: {reasons:?}"
+    );
+    // The corpus says nothing against this candidate, so it is not the corpus that decides it.
+    let verdict = report["verdict"]["reasons"].as_array().unwrap();
+    assert!(
+        !verdict.iter().any(|reason| reason.as_str().unwrap_or("").contains("case(s) changed without")),
+        "{verdict:?}"
+    );
+
+    // Declaring a case change that an identical binary cannot produce is a contradiction.
+    let declaring = toy.candidate_outside_the_crate("readme-declaring", &["demo/hello"]);
+    let (code, report, _out, err) = toy.run("readme-declaring", &declaring, &[]);
+    assert_eq!(code, 2, "a declaration it cannot keep is rejected\n{err}");
+    assert_eq!(report["golden"]["status"], "same-binary", "{report}");
+    assert_eq!(report["golden"]["decision"], "reject", "{report}");
+    assert_eq!(report["golden"]["unchanged_declared"], serde_json::json!(["demo/hello"]), "{report}");
+    assert_eq!(report["golden"]["declared_unchanged"], 1, "{report}");
+    assert_eq!(
+        report["golden"]["unknown_declared"], serde_json::json!([]),
+        "the corpus holds demo/hello, so it is not an unknown id: {report}"
+    );
+    assert_eq!(report["verdict"]["decision"], "reject", "{report}");
+}
+
+/// The outcomes follow the corpus, whichever worker judged which case and whether a case needed a
+/// worker at all. An area with no recording of its own needs none — every case in it did not run —
+/// and its cases still belong where the corpus puts them, not ahead of the rest.
+#[test]
+fn golden_outcomes_keep_the_corpus_order_when_an_area_has_no_recording() {
+    let mut toy = GoldenToy::with_extra_case("golden-order", Some(("demo/never", "$ROOT/never-written.txt")));
+    // `zzz` sorts after `demo`, so its cases come last; `demo/never` does not run either, and comes first.
+    toy.add_unrecorded_area("zzz", &["zzz/one", "zzz/two"]);
+    let candidate = toy.candidate("ordered", "base", "toy 1.0", "quiet", "fixed", &[]);
+    let (_code, report, _out, err) = toy.run("ordered", &candidate, &[]);
+    assert_eq!(report["golden"]["status"], "base", "{report}\n{err}");
+    assert_eq!(
+        report["golden"]["missing"],
+        serde_json::json!(["demo/never", "zzz/one", "zzz/two"]),
+        "the cases that did not run keep the corpus's order: {report}"
+    );
+    assert_eq!(report["golden"]["not_run"], 3, "{report}");
+    assert_eq!(report["golden"]["total"], 6, "{report}");
+    assert_eq!(report["golden"]["decision"], "inconclusive", "{report}");
 }
 
 #[test]

@@ -27,7 +27,7 @@
 | 3 | **源码与评审** | Git 托管、MR/PR、代码评审机器人 | `sync`、`done`（commit/head）、完成标准 `pushed`；通过 `tools` 调运维（如 `open-mr`） |
 | 4 | **CI/CD 与发布** | 流水线、制品、部署、功能开关 | `[gates] verify`、`prove`、项目 `[[dod.item]]`；生成的 `.harness/tools`（M14） |
 | 5 | **工作与规划** | issue、史诗、OKR、项目看板 | `task`、`board`、`loopx` 桥；未来通过声明运维同步 issue |
-| 6 | **知识** | Wiki/文档、搜索、组织 pack | `[archive]` → EKB；一个组织 pack git + `pack sync`；**harness 同仓** `data/` 里的通用手册 |
+| 6 | **知识** | Wiki/文档、搜索、组织 pack | `[archive]` → EKB；一个组织 pack git + `harness packs sync`；**harness 同仓** `data/` 里的通用手册 |
 | 7 | **运行时与数据** | 数据库、队列、k8s、机密、生产 SSH | `harness x` + 每个操作带 **scenario**；domain pack **引用**数据，从不镜像 |
 | 8 | **观测与事故** | 日志、指标、链路、告警 | 用 `prove`/`x` 做查询；RCA 手册 + 证据 id；不静默写生产 |
 | 9 | **组织平台 CLI** | 公司级研发/运维入口 | **H1 目录**——联邦进以下三个范围 |
@@ -86,7 +86,7 @@ RSI 宿主可以提交候选；采用仍然走 `rsi adopt` + economics（[rsi-ad
 | 步骤 | 动作 |
 |------|--------|
 | 1 | `harness setup` + 接入 Agent 工具 |
-| 2 | 固定组织 pack `[packs]`；`pack sync`（0.5） |
+| 2 | 固定组织 pack `[packs]`；`harness packs sync` |
 | 3 | 注册项目 `[gates] verify` 和 stack 专属 `[[dod.item]]` |
 | 4 | 把组织运维目录（H1）导入工程师/组织配置 |
 | 5 | 把 `[notify]` 和 `[archive]` 接到 IM 和 EKB |
@@ -99,7 +99,7 @@ RSI 宿主可以提交候选；采用仍然走 `rsi adopt` + economics（[rsi-ad
 |------|-----|-----|
 | Agent | integrate + hook + MCP 读取服务器 | 逐个工具实测闸门 |
 | 运维 | 每个项目 `[tools]` | 组织目录（已建成）；随 pack 分发 |
-| 知识 | 模板、内嵌手册 | pack sync、归档适配器 |
+| 知识 | 模板、内嵌手册 | `harness packs sync`（已建成）、归档适配器 |
 | 规划 | 任务、loopx | issue/goal 同步运维（声明的） |
 | 元 | evolve、economics、RSI | 组织 rev 发布、pack 目标 |
 

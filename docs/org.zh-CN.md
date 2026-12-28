@@ -91,7 +91,7 @@
 4. 关闭时可选发布冷记录（`harness archive publish`）。
 5. 重复出现的教训变成检查（`harness lesson promote`）或保留的产物（`harness evolve keep`）。
 
-在 pack sync 作为命令存在之前，pack 是手工检出的。`project.toml` 中的 pin 已经是契约。
+`harness packs sync` 把固定版本的 pack 只读地取到工程师主目录；离线或远程不可达时用已有副本并说明，同步失败不会挡住任务。`project.toml` 中的 pin 就是契约，`harness doctor` 报告它能否解析。
 
 ## 状态
 
@@ -170,8 +170,8 @@ dsh 是运行时：skills 根、`AGENTS.md`、插件闸门、无头运行。集�
 | 缺口 | 今天 | 要加的机制 | 验收 |
 |---|---|---|---|
 | 创始人叙事 | README 勾勒公司闭环（Builder、Seller、独立验证、RSI）、注意力原则，以及今天随附的 0.2 工程席位；CLI 保持 `harness` | 让六步创始人闭环在一个席位和一个 site 上成立 | 创始人不用读内核内部就能走完六步表 |
-| Pack 物化 | Pin 键存在；检出是手工的 | 一个 sync 命令，把固定 rev 检出到席位主目录 | pin 无法解析时 `doctor` 失败 |
-| Pack 创建 | 模板，手工填写 | creator 写出 kind、scope 和 path | 新 pack 有合法 manifest |
+| Pack 物化 | `harness packs sync` 把固定 rev 只读地检出到席位主目录；离线时用已有副本 | 每次同步检查 manifest，让缓存保持最新 | pin 无法解析或 manifest 无效时 `doctor` 失败 |
+| Pack 创建 | `harness packs new <name>` 从随附模板写出 kind、scope 和 path 并跑同一套检查 | 出现新类型时补充模板 | 新 pack 有合法 manifest |
 | 组织操作目录 | 样例联邦了三个 hotel-be make 目标；每个 `harness x` 都等待批准且未部署。hotel-be 自己的 `project.toml` 仍未联邦 | 让联邦留在 site 契约上 | 三个真实操作通过 `harness x` 运行并留下证据 |
 | 多席位前台 | 收件箱和一个手头任务 | 无需第二个完成权威的并行通道派发 | 两个席位、两个工作树、一次负责人对话 |
 | 角色 pack | `role` 是身份文本 | 第二个知识角色的 craft + site 检查 | 一个非工程 site 用检查关闭工作 |

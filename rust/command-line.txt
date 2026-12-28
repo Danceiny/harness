@@ -161,6 +161,12 @@ memory share	--from --to
 memory shared	
 memory show	
 memory withdraw	
+packs	
+packs check	--json
+packs list	--dir --json
+packs new	--dir --extends --kind --org --scope --title --when
+packs show	--dir --json
+packs sync	--offline --remote --rev
 playbook	
 playbook add	--file --title --when
 playbook rm	

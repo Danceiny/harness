@@ -33,7 +33,7 @@ harness** (org pack + pins + evolution) without putting org bodies in Danceiny/h
   Partition 3 — two homes only
   ┌─────────────────────────┐     ┌──────────────────────────┐
   │ Danceiny/harness (通用)  │     │ org pack git @ rev (组织) │
-  │ embed + templates       │     │ pack sync → ~/.harness/…  │
+  │ embed + templates       │     │ harness packs sync → …    │
   └───────────┬─────────────┘     └────────────┬─────────────┘
               └──────── brief: harness data ────┴─ org ids ──► site
 ```
@@ -61,12 +61,28 @@ Org skill bodies live in a **dedicated remote**. Harness is the control plane:
 |---------|-----------|
 | **Pin** | `project.toml` `[packs] remote` + `rev` |
 | **Materialize** | `~/.harness/packs/org/<project-id>/<rev>/` (checkout cache) |
-| **Sync** | a pack sync command is planned for 0.5; until then, check the org pack out by hand |
+| **Sync** | `harness packs sync` — fetch `[packs] remote` at `[packs] rev` into `~/.harness/packs/org/<project-id>/<rev>/`, read-only, no `.git`; offline or unreachable remote uses the cached copy and says so; a failed sync never blocks a task |
 | **Index** | `manifest.toml` in the org remote |
-| **Inspect** | the manifest at the pack's root: `manifest.toml` names every pack's id, kind, scope and path |
-| **Create** | `harness template pack-repo` (and the domain and stack templates), filled in by hand; a creator command is planned for 0.5 |
+| **Inspect** | `harness packs list` and `harness packs show <name>`; the manifest at the pack's root (`manifest.toml`) names every pack's id, kind, scope and path |
+| **Create** | `harness packs new <name>` — a minimal pack from the shipped domain / stack templates, checked by `harness packs check`; the repo templates (`harness template pack-repo`) stay for a by-hand start |
 | **Evolve** | `evolve keep --kind …` → **org pack** worktree (not harness repo) |
-| **Health** | `harness doctor` — pin resolved, manifest valid |
+| **Health** | `harness packs check [<dir>]` and `harness doctor` — pinned copy synced, manifest valid, declared ids resolve |
+
+### Org pack commands
+
+| Command | What it does |
+|---|---|
+| `harness packs sync` | Fetch `[packs] remote` at `[packs] rev` into the engineer home (`packs/org/<project-id>/<rev>/`), drop `.git`, make the tree read-only. `--offline` uses the cached copy and says so; `--rev` / `--remote` fetch another revision once. |
+| `harness packs list` | Every pack in the pinned copy (id, kind, scope, path, extends), marking the ids the project declares. |
+| `harness packs show <name>` | One pack's body and bindings; with no name, the manifest. |
+| `harness packs check <dir>` | Validate `manifest.toml` and every body: unique ids, kind, scope and path agree with the content, front matter agrees, bindings shape, no orphans, **no authority keys or files** (only `[org]`, `[[pack]]` and the five body keys are allowed). |
+| `harness packs new <name>` | Create a minimal pack from the shipped templates (or add one to an existing org pack) and run the same check on the result. |
+
+The brief loads only packs the project declares in `[domains].ids` and `[stacks].ids` (a custom
+domain also brings the shared domains it `extends`), as optional `Org pack <id> [kind]: ...` lines
+inside `[brief] max_chars`. An unsynced pin or an invalid manifest loads nothing and adds one
+short note; an org pack can never widen authorization — it declares no rules, tools or grants, and
+`harness doctor` fails a pinned copy that is missing or invalid.
 
 Product repos declare ids only — never vendor pack trees into `docs/`:
 

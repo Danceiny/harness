@@ -45,8 +45,8 @@ Meta harness **manages** org harness over its whole life:
 
 | Area | Mechanism |
 |------|-----------|
-| **Materialize** | `pack sync` → `$HARNESS_HOME/packs/org/<project>/<rev>/` |
-| **Truth** | `manifest.toml` — ids, kind, scope, path; `pack list` / `pack show` |
+| **Materialize** | `harness packs sync` → `$HARNESS_HOME/packs/org/<project>/<rev>/`, read-only; offline uses the cached copy and says so |
+| **Truth** | `manifest.toml` — ids, kind, scope, path; `harness packs list` / `harness packs show`; `harness packs check` validates it |
 | **Roll-out** | Tag org remote → bump `project.toml` `[packs].rev` → sync on engineers |
 | **Prove & keep** | `evolve list` → `replay` \| `settle` → `keep` \| `revert` → org pack or site |
 | **Fitness** | `economics score`, ΔScore on keep / `rsi adopt --baseline` |
@@ -60,7 +60,7 @@ gates on irreversible steps — not silent edits to org remotes or grants.
 
 ```text
 signals → evolve / RSI → prove → keep → org pack | site
-                              → tag + rev bump → pack sync
+                              → tag + rev bump → `harness packs sync`
 ```
 
 ---
@@ -72,10 +72,10 @@ Meta harness **creates** new org harness corpora from **generic** scaffolding on
 | Step | Command / artifact |
 |------|---------------------|
 | 1. Shape | `harness template pack-repo` \| `pack-domain` \| `pack-stack` |
-| 2. Fill | today by hand, from `harness template pack-*`; a pack creator is planned for 0.5. It declares **kind**, **scope** and the **layer** path |
+| 2. Fill | `harness packs new <name>` writes a minimal pack from the shipped templates (declaring **kind**, **scope** and the **layer** path) and checks it; `harness template pack-*` stays for a by-hand start |
 | 3. Publish | Org pack remote; `manifest.toml` with MECE ids (5–9 per level where possible) |
 | 4. Bind | `project.toml` — `[packs].rev` + **subset** of `domains` / `stacks` for this repo |
-| 5. Run | Engineers `pack sync`; brief loads org ids atop 通用 data |
+| 5. Run | Engineers run `harness packs sync`; the brief loads the declared org ids atop 通用 data, inside its `[brief] max_chars` budget |
 
 **Create** never targets Danceiny/harness for org content. **Universal** method changes stay harness
 同仓 PRs; **org** content is always born in the org pack remote.
@@ -100,9 +100,9 @@ Org onboarding: [enterprise stack — checklist](enterprise-stack.md#onboarding-
 | Capability | 0.2 | 0.5 |
 |------------|-----|-----|
 | Manage: evolve, economics, RSI | ✓ partial | + org pack keep paths |
-| Manage: pack sync, manifest | — | ✓ |
+| Manage: pack sync, manifest | ✓ (`harness packs sync`, `check`) | ✓ |
 | Create: pack templates | ✓ in `data/templates` | ✓ |
-| Create: `pack create` + creator | — | ✓ |
+| Create: pack create + creator | ✓ (`harness packs new`) | ✓ |
 | Manage: EKB → keep | — | archive adapter |
 
 ---

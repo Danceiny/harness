@@ -4,6 +4,7 @@
 //! function here either answers a question about the clock or the file system, or
 //! it is a wrapper an engineer would otherwise write five times.
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
@@ -572,6 +573,15 @@ impl Drop for LockGuard {
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
+    match locked_within(path, timeout)? {
+        Some(guard) => Ok(guard),
+        None => bail!("another harness process holds {}.lock", path.display()),
+    }
+}
+
+/// [`locked`] for a caller that has something better to do than fail: nothing when somebody else still has the
+/// lock after ``timeout``.
+pub fn locked_within(path: &Path, timeout: Duration) -> Result<Option<LockGuard>> {
     let lock = PathBuf::from(format!("{}.lock", path.display()));
     if let Some(parent) = lock.parent() {
         fs::create_dir_all(parent)?;
@@ -587,14 +597,14 @@ pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
         // SAFETY: `file` is an open descriptor that outlives the call.
         let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
         if taken {
-            return Ok(LockGuard { file });
+            return Ok(Some(LockGuard { file }));
         }
         let error = io::Error::last_os_error();
         if error.kind() != ErrorKind::WouldBlock {
             return Err(HarnessError::new(format!("{}: {}", lock.display(), error)));
         }
         if Instant::now() > deadline {
-            bail!("another harness process holds {}", lock.display());
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -750,11 +760,19 @@ pub fn capture_raw(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
+    capture_reading(argv, cwd, timeout, extra_env, Stdio::null())
+}
+
+/// [`capture_raw`] of a command that reads ``stdin``.
+fn capture_reading(
+    argv: &[String],
+    cwd: &Path,
+    timeout: Duration,
+    extra_env: &[(String, String)],
+    stdin: Stdio,
+) -> Captured {
     let mut command = Command::new(&argv[0]);
-    command
-        .args(&argv[1..])
-        .current_dir(cwd)
-        .stdin(Stdio::null());
+    command.args(&argv[1..]).current_dir(cwd).stdin(stdin);
     for (key, value) in extra_env {
         command.env(key, value);
     }
@@ -930,20 +948,67 @@ fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
 
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What to start for `git`.
+///
+/// On a Mac `/usr/bin/git` is not git but Apple's forwarder: it looks up which developer tools are in use and starts
+/// the git in there. That is a second program start in every call, and every hook waits for two or three calls. So
+/// where `PATH` leads to the forwarder, harness starts the git behind it, here and wherever else it starts git.
+pub(crate) fn git_program() -> PathBuf {
+    let path = cfg!(target_os = "macos").then(|| std::env::var_os("PATH")).flatten();
+    let chosen = std::env::var_os("DEVELOPER_DIR");
+    path.and_then(|path| behind_forwarder(&path, chosen.as_deref(), Path::new("/"))).unwrap_or_else(|| PathBuf::from("git"))
+}
+
+/// The git that Apple's forwarder would start, if the first git in ``path`` is the forwarder under ``root``. It is
+/// in the developer directory that `DEVELOPER_DIR` names (``chosen``), that `xcode-select` was set to, or else in
+/// Xcode's or the command line tools'. Nothing when that directory has none: the forwarder says what is wrong then.
+fn behind_forwarder(path: &OsStr, chosen: Option<&OsStr>, root: &Path) -> Option<PathBuf> {
+    let is_program = |file: &PathBuf| fs::metadata(file).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+    let first = std::env::split_paths(path).map(|dir| dir.join("git")).find(is_program)?;
+    if first != root.join("usr/bin/git") {
+        return None;
+    }
+    let tools = match chosen.filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => fs::read_link(root.join("var/db/xcode_select_link")).ok().or_else(|| {
+            let usual = ["Applications/Xcode.app/Contents/Developer", "Library/Developer/CommandLineTools"];
+            usual.iter().map(|dir| root.join(dir)).find(|dir| dir.is_dir())
+        })?,
+    };
+    // `DEVELOPER_DIR` may name the application alone.
+    [tools.join("usr/bin/git"), tools.join("Contents/Developer/usr/bin/git")].into_iter().find(is_program)
+}
+
+/// The command that runs git with ``args`` in ``root``.
+pub(crate) fn git_argv(root: &Path, args: &[&str]) -> Vec<String> {
+    let mut argv = strings(&[&git_program().to_string_lossy(), "-C", &root.to_string_lossy()]);
+    argv.extend(strings(args));
+    argv
+}
+
 fn git_raw(
     root: &Path,
     args: &[&str],
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
-    let mut argv = strings(&["git", "-C", &root.to_string_lossy()]);
-    argv.extend(strings(args));
+    git_reading(root, args, timeout, extra_env, Stdio::null())
+}
+
+fn git_reading(
+    root: &Path,
+    args: &[&str],
+    timeout: Duration,
+    extra_env: &[(String, String)],
+    stdin: Stdio,
+) -> Captured {
+    let argv = git_argv(root, args);
     // What harness reads must not lock what others write: `git status` would otherwise take `index.lock`
     // to write a refreshed index, and an agent's or a lane worker's `git add` or `git commit` that meets
     // it fails. Writes take their own locks all the same.
     let mut env = vec![("GIT_OPTIONAL_LOCKS".to_string(), "0".to_string())];
     env.extend_from_slice(extra_env);
-    capture_raw(&argv, root, timeout, &env)
+    capture_reading(&argv, root, timeout, &env, stdin)
 }
 
 /// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.
@@ -958,6 +1023,47 @@ pub fn git_timed(
     extra_env: &[(String, String)],
 ) -> (i32, String, String) {
     git_raw(root, args, timeout, extra_env).text()
+}
+
+/// Each of ``files`` as ``commit`` holds it, read through one git: with a process for each file, starting processes
+/// is most of what a long change costs. The paths are relative to ``root``, and the text is as [`git`] gives it.
+/// A file that was not there is not in the answer. Nothing at all when they cannot be read in this way.
+pub fn git_files_at(root: &Path, commit: &str, files: &[&str]) -> Option<HashMap<String, String>> {
+    // It is given one name a line; `-z` is not known to every git in use.
+    if files.iter().any(|file| file.contains('\n')) {
+        return None;
+    }
+    let mut found = HashMap::new();
+    if files.is_empty() {
+        return Some(found);
+    }
+    // The names come from a file: through a pipe, git could wait for us to read while we wait for it to.
+    let scratch = TempDir::new("harness-git-").ok()?;
+    let names = scratch.path().join("names");
+    fs::write(&names, files.iter().map(|file| format!("{commit}:./{file}\n")).collect::<String>()).ok()?;
+    let read = git_reading(root, &["cat-file", "--batch"], GIT_TIMEOUT, &[], File::open(&names).ok()?.into());
+    if read.code != 0 {
+        return None;
+    }
+    // For each name a line `<object> <kind> <size>`, that many bytes and a newline; or `<name> missing`.
+    let mut rest = read.out.as_slice();
+    for file in files {
+        let end = rest.iter().position(|byte| *byte == b'\n')?;
+        let line = String::from_utf8_lossy(&rest[..end]);
+        rest = &rest[end + 1..];
+        if line.ends_with(" missing") {
+            continue;
+        }
+        let (object, size) = line.rsplit_once(' ')?;
+        let size: usize = size.parse().ok()?;
+        let bytes = rest.get(..size)?;
+        rest = rest.get(size + 1..)?;
+        // What was a directory or a repository of its own was no file.
+        if object.ends_with(" blob") {
+            found.insert(file.to_string(), String::from_utf8_lossy(bytes).trim().to_string());
+        }
+    }
+    Some(found)
 }
 
 pub fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
@@ -1367,6 +1473,7 @@ mod tests {
         let path = dir.path().join("ledger.json");
         let held = locked(&path, Duration::from_millis(100)).unwrap();
         assert!(locked(&path, Duration::from_millis(100)).is_err());
+        assert!(locked_within(&path, Duration::ZERO).unwrap().is_none());
         drop(held);
         assert!(locked(&path, Duration::from_millis(100)).is_ok());
     }
@@ -1376,6 +1483,130 @@ mod tests {
         assert_eq!(human_size(12), "12 B");
         assert_eq!(human_size(1536), "1.5 KB");
         assert_eq!(human_size(230 * 1024 * 1024), "230.0 MB");
+    }
+
+    /// The program `file`, which says its own path.
+    fn program(file: &Path) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "#!/bin/sh\necho \"$0\"\n").unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn the_git_behind_apples_forwarder_is_the_one_the_forwarder_would_start() {
+        let mac = TempDir::new("util-mac-").unwrap();
+        let root = mac.path();
+        let (forwarder, brew) = (root.join("usr/bin"), root.join("opt/homebrew/bin"));
+        let path = |dirs: &[&Path]| std::env::join_paths(dirs).unwrap();
+        let usual = path(&[&root.join("not/there"), &forwarder]);
+        let behind = |path: &OsStr, chosen: Option<&Path>| behind_forwarder(path, chosen.map(Path::as_os_str), root);
+        let git = |tools: &str| Some(root.join(tools).join("usr/bin/git"));
+
+        // No forwarder, then one with no developer tools: it is left to say so.
+        assert_eq!(behind(&usual, None), None);
+        program(&forwarder.join("git"));
+        assert_eq!(behind(&usual, None), None);
+
+        // The command line tools, Xcode before them, what `xcode-select` was set to before both, and
+        // `DEVELOPER_DIR` before all; an empty one is none.
+        let (tools, xcode) = ("Library/Developer/CommandLineTools", "Applications/Xcode.app/Contents/Developer");
+        for (dir, chosen) in [(tools, None), (xcode, None), ("beta", None), ("mine", Some(root.join("mine")))] {
+            program(&git(dir).unwrap());
+            if dir == "beta" {
+                fs::create_dir_all(root.join("var/db")).unwrap();
+                std::os::unix::fs::symlink(root.join("beta"), root.join("var/db/xcode_select_link")).unwrap();
+            }
+            assert_eq!(behind(&usual, chosen.as_deref()), git(dir), "{dir}");
+        }
+        assert_eq!(behind(&usual, Some(Path::new(""))), git("beta"));
+        assert_eq!(behind(&usual, Some(&root.join("Applications/Xcode.app"))), git(xcode));
+
+        // A directory without a git is not passed over for another: the forwarder knows what to say.
+        assert_eq!(behind(&usual, Some(&root.join("gone"))), None);
+        fs::remove_file(git("beta").unwrap()).unwrap();
+        assert_eq!(behind(&usual, None), None);
+
+        // Somebody's own git, before the forwarder in `PATH`, is the one that runs; one after it is not.
+        program(&git("beta").unwrap());
+        program(&brew.join("git"));
+        assert_eq!(behind(&path(&[&brew, &forwarder]), None), None);
+        assert_eq!(behind(&path(&[&forwarder, &brew]), None), git("beta"));
+    }
+
+    /// The rule above is Apple's to change, so it is held to what Apple's own program answers.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn here_harness_starts_the_git_that_xcrun_finds() {
+        let _env = crate::testutil::Env::set(&[("PATH", "/usr/bin:/bin")]);
+        let (code, says, err) = capture(&strings(&["/usr/bin/xcrun", "--find", "git"]), Path::new("/"), GIT_TIMEOUT, &[]);
+        assert_eq!(code, 0, "{err}");
+        let argv = git_argv(Path::new("/"), &["status"]);
+        assert_eq!(realpath(Path::new(&argv[0])), realpath(Path::new(&says)));
+        assert_eq!(argv[1..], ["-C", "/", "status"]);
+        // Git finds its own programs from where it was started.
+        let helpers = |git: &str| capture(&strings(&[git, "--exec-path"]), Path::new("/"), GIT_TIMEOUT, &[]);
+        assert_eq!(helpers(&argv[0]), helpers("/usr/bin/git"));
+    }
+
+    /// By its bare name git is the forwarder again, and on Linux nobody would notice.
+    #[test]
+    fn harness_starts_git_by_its_bare_name_nowhere() {
+        // `git push` is only ever words here: what the human is asked about.
+        let bare = Regex::new(r#"Command::new\("git"\)|\[\s*"git",\s*("[^p]|[^"\s])|"git"\.to_string\(\)"#).unwrap();
+        let (mut folders, mut read) = (vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")], 0);
+        while let Some(folder) = folders.pop() {
+            for path in fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension() == Some(OsStr::new("rs")) && !path.ends_with("tests.rs") && !path.ends_with("testutil.rs") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let product = text.split("#[cfg(test)]\nmod ").next().unwrap();
+                    assert!(!bare.is_match(product), "{}: start git with util::git_program()", path.display());
+                    read += 1;
+                }
+            }
+        }
+        assert!(read > 100, "only {read} files were read");
+    }
+
+    #[test]
+    fn many_files_are_read_through_one_git_as_one_by_one() {
+        let dir = TempDir::new("util-files-").unwrap();
+        run(&["git", "init", "-q"], dir.path());
+        let app = dir.path().join("app");
+        fs::create_dir_all(app.join("sub")).unwrap();
+        let held: [(&str, &[u8]); 8] = [
+            ("plain", b"one\ntwo\n"),
+            ("with space.txt", b"\n  kept inside, not at the ends  \n\n"),
+            ("\u{4e2d}\u{6587}.md", "\u{4e2d}\n".as_bytes()),
+            ("empty", b""),
+            ("no newline", b"end"),
+            ("crlf", b"a\r\nb\r\n"),
+            ("bytes", b"x\0y\xffz\n"),
+            ("sub/is missing", b"deep\n"),
+        ];
+        for (name, bytes) in held {
+            fs::write(app.join(name), bytes).unwrap();
+        }
+        run(&["git", "add", "-A"], dir.path());
+        run(&["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "c"], dir.path());
+        let head = git_head(dir.path());
+        fs::remove_file(app.join("plain")).unwrap();
+        fs::write(app.join("later"), "new\n").unwrap();
+
+        // From below the top of the repository, which is where a project may sit.
+        let names: Vec<&str> = held.iter().map(|(name, _)| *name).chain(["later", "never"]).collect();
+        let read = git_files_at(&app, &head, &names).unwrap();
+        for name in &names {
+            let (code, alone, _) = git(&app, &["show", &format!("{head}:./{name}")]);
+            assert_eq!(read.get(*name), (code == 0).then_some(&alone), "{name}");
+        }
+        assert_eq!(read.len(), held.len());
+
+        assert!(!git_files_at(&app, &head, &["sub"]).unwrap().contains_key("sub"), "a directory is no file");
+        assert!(git_files_at(&app, &head, &[]).unwrap().is_empty());
+        assert_eq!(git_files_at(&app, &head, &["two\nlines"]), None, "left to be read alone");
+        assert_eq!(git_files_at(&dir.path().join("gone"), &head, &["plain"]), None);
     }
 
     #[test]

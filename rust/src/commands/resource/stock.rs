@@ -122,7 +122,7 @@ fn go_root() -> Result<Option<PathBuf>> {
     }
     let path = path.canonicalize()?;
     if path.ancestors().any(|p| p.join(".git").exists()) {
-        let checked = Command::new("git")
+        let checked = Command::new(util::git_program())
             .current_dir(&path)
             .args([
                 "-c",
@@ -218,7 +218,7 @@ fn go_entries(root: &Path, plan: &mut Vec<Candidate>) -> Result<()> {
 }
 
 fn ts_root() -> Result<PathBuf> {
-    let out = Command::new("git")
+    let out = Command::new(util::git_program())
         .args(["rev-parse", "--show-toplevel"])
         .output()?;
     if !out.status.success() {
@@ -229,7 +229,7 @@ fn ts_root() -> Result<PathBuf> {
     output_path(&out.stdout)?.canonicalize().map_err(Into::into)
 }
 fn ts_paths(root: &Path, recheck: Option<&[Candidate]>) -> Result<HashSet<PathBuf>> {
-    let mut git = Command::new("git");
+    let mut git = Command::new(util::git_program());
     git.current_dir(root).args(["-c", "core.fsmonitor=false"]);
     if recheck.is_some() {
         git.arg("--literal-pathspecs");

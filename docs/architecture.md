@@ -134,6 +134,10 @@ it.
 an interpreter that has to be there. It also keeps hook start-up fast: a hook runs on every tool call, and a
 compiled binary starts in about 4 ms where the Python kernel took 77–132 ms.
 
+The other cost of a hook is git, which it starts two or three times. On a Mac `/usr/bin/git` is Apple's forwarder: it
+looks up the developer tools in use and starts the git in there, a second program start each time. harness starts that
+git itself, the one `xcrun --find git` names. A git that comes before `/usr/bin` in `PATH` is still the one that runs.
+
 **Cost.** A release is built for each platform (`.github/workflows/release.yml`), and a machine with another
 one builds from source with the Rust toolchain.
 
@@ -306,6 +310,11 @@ it keeps a third heavy gate from piling on, and it does not serialize verify for
 dies and the group is gone, the next status or admission reclaims the slot. A waiter that stops heartbeating
 past the TTL is dropped.
 
+A waiter looks at the queue five times a second without the lock, and takes the lock only to join, to take a slot
+and for a heartbeat every 20 seconds. When every look was a write under the lock, three waiters kept it taken 85%
+of the time and twelve 94%, and a gate that could not get it for 15 seconds failed without running a test. A busy
+lock now means waiting longer. After 90 seconds of it the gate stops and names the lock.
+
 ### Shared records are merged under a lock
 
 **Decision.** Tasks, evidence, memory and the engineer identity stay one copy in the engineer home. Focus and
@@ -349,6 +358,15 @@ for a taskless request). For a capability gap, link the sent ask, name the actua
 and explain `--why-human`. A failed probe can show a barrier. Only a passing check can support a result.
 Existing acceptance and approval rules still apply. Phrase matching cannot establish whether a command
 is appropriate. The hook never approves, spends a grant or runs that command.
+
+A final reply that lists what is still to do ("TODO", "Remaining", "待办", "遗留") is sent back to do
+that work, whether or not it claims success and whether or not a task is in hand (#494). An item may stay
+only when its own line cites a record of this checkout: a task blocked on a sent ask with `--why-human`,
+a pending or denied request of this task or session, a task the human holds, or one waiting on such a
+task. One record covers one item. A queued task that could start now covers none. The turn remembers
+only when the list was challenged and how long it was; a later reply without the list has to cite a
+passing run made since or follow a task closed since. A human's stop, a question with no task, a paused
+task, a detached session and a host's plan mode are left alone. The stall limit still ends the loop.
 
 ### Fail open
 

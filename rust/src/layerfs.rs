@@ -311,7 +311,7 @@ fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<
 /// Which of the NUL-ended `paths` git ignores in the repository at `top`.
 fn ignored(top: &Path, paths: &str) -> Result<std::collections::HashSet<PathBuf>> {
     use std::process::{Command, Stdio};
-    let mut child = Command::new("git")
+    let mut child = Command::new(util::git_program())
         .args(["check-ignore", "-z", "--stdin"])
         .current_dir(top)
         .stdin(Stdio::piped())

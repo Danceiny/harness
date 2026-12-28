@@ -1335,7 +1335,7 @@ fn run_once(
         vec!["commit", "-q", "-m", "rsi compare fixture start"],
     ];
     for (step, args) in git_steps.iter().enumerate() {
-        let argv: Vec<String> = std::iter::once("git".to_string())
+        let argv: Vec<String> = std::iter::once(util::git_program().to_string_lossy().into_owned())
             .chain(args.iter().map(|arg| arg.to_string()))
             .collect();
         let out = logs.join(format!("git-{step}.out"));

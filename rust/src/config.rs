@@ -42,6 +42,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "lanes",
     "auth",
     "stop",
+    "route",
     "memory",
     "loopx",
     "inbox",
@@ -387,6 +388,32 @@ impl Default for AuthConfig {
     }
 }
 
+/// The route checkpoint hint (M3, #257): a note, never a refusal, when one command keeps failing
+/// without the tree changing or when a long stretch goes by without a checkpoint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RouteConfig {
+    /// Emit the hint at all. Off turns the counters and the note off; nothing is blocked either way.
+    pub enabled: bool,
+    /// Consecutive failures of the same normalized command, with no tree change in between, before one note.
+    pub same_command_failures: i64,
+    /// Share of the time left at the last checkpoint that may pass before the note fires.
+    pub checkpoint_fraction: f64,
+    /// Floor of that interval in minutes, so a short deadline does not ask for a note every few minutes.
+    pub min_minutes: i64,
+}
+
+impl Default for RouteConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            same_command_failures: 3,
+            checkpoint_fraction: 0.25,
+            min_minutes: 30,
+        }
+    }
+}
+
 /// The stop gate, and the way out of a wall the agent cannot get past.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -443,6 +470,9 @@ pub struct MemoryConfig {
     pub backend: String,
     pub recall_in_brief: bool,
     pub recall_limit: i64,
+    /// Whether harness writes candidates down by itself. The human switches it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
     pub openviking: OpenVikingConfig,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -454,6 +484,7 @@ impl Default for MemoryConfig {
             backend: "auto".to_string(),
             recall_in_brief: true,
             recall_limit: 3,
+            auto: false,
             openviking: OpenVikingConfig::default(),
             rest: Map::new(),
         }
@@ -598,6 +629,8 @@ pub struct EngineerConfig {
     pub auth: AuthConfig,
     pub environments: Environments,
     pub stop: StopConfig,
+    /// Route checkpoint hint (M3, #257): a note when one command keeps failing or a checkpoint is overdue.
+    pub route: RouteConfig,
     pub memory: MemoryConfig,
     pub loopx: LoopxConfig,
     pub inbox: InboxConfig,
@@ -687,6 +720,7 @@ impl Default for EngineerConfig {
             resources: Resources::default(),
             lanes: Lanes::default(),
             stop: StopConfig::default(),
+            route: RouteConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty
             profiles: Vec::new(),
@@ -1036,6 +1070,12 @@ pub struct CoreConfig {
     /// matches one is a dependency of the path: an import of a client package, a call that leaves
     /// the process, a queue it publishes to.
     pub dependency: Vec<String>,
+    /// Globs of request paths that owe a call chain (M6) and nothing else: a change under one
+    /// carries its hop table, and no dependency line of theirs is put to a person (H7). The answer
+    /// to "may a path ask for a chain without asking about dependencies": yes, declared here, in
+    /// the one table the contract already protects — taking a glob out of this list is a weakening
+    /// like any other, so what a project promised to describe it cannot quietly stop describing.
+    pub chain: Vec<String>,
 }
 
 /// The `[evidence]` table: what a recorded gate or check keeps with its record (H2, #265).

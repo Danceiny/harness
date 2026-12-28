@@ -1,5 +1,7 @@
 # Harness for ChatGPT desktop
 
+[简体中文](README.zh-CN.md)
+
 Switch agents without copying a transcript. Ask “What is still unproven on my current task?”
 Then ask “Leave a handoff with the next check.” In another session, ask “What did we decide?”
 

@@ -5,23 +5,154 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
+  `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑
+  `cargo test --workspace` 往这里写，脚本自己的注释还记着 `cargo test -p harness` 会删掉 `target/debug/harness` 再放回去。
+  在 cargo 正在写的时候取的拷贝，哪一棵树都不是，而且它自己什么都不说:两分钟后出来的，是一个读起来像「关于候选的发现」的
+  验证器判决。cargo 用 `debug/.cargo-lock` 守着这个目录，而 `shutil.copytree` 根本不看这把锁——探针直接证了这件事:锁被持有时，
+  旧的调用照拷不误，新的调用拒绝。现在这次拷贝会持锁，最多等十分钟，等过就明说等了多久，等不到则带着条件名拒绝，而不是拷一棵
+  正在被写的树。
+  **这不是在声称它解释了某一次红。** 让我们开始找的是:`the_rsi012_tests_hold` 与 `the_rsi012_round2_tests_hold` 曾因验证器判
+  `reject` 而失败、同一棵树下一轮又自己绿了;但没有人复现出「拷贝撕裂导致那个判决」，这次改动也没有证明它导致了。
+  已经量到、并写在 RSI-012 页面上的是:cargo 1.100.1 在一次 32.6 秒的真实重建里，把 `debug/.cargo-lock`、
+  `.cargo-build-lock`、`.cargo-artifact-lock` 三把锁都持有了 99% 的时间，所以这次拷贝取的那把锁确实能串行化它;
+  在拷贝刚取完时把其中最大的 `debug/**/*.rlib` 截断，判决并不翻转;而这份拷贝值得保留——同一个单测带它 91 秒，
+  不带它 136 秒。**九次让判决翻转的尝试全部是 `accept`**——三次是在 `cargo build -p harness` 持锁且拷贝结束时它仍在
+  构建的情况下、按旧行为不加锁地拷;三次是起了并发构建但不强制重叠;三次是确定性破坏（把最大的
+  `debug/**/*.rlib` 截半、删掉 `debug/build`、删掉 `debug/incremental`）。这是九次「撕裂的拷贝没有让判决翻转」,不是「没有任何撕裂能让它翻转」的证明;
+  这些运行真正说明的是 cargo 会重建它用不了的东西。原因之一就在同一批运行里:这次拷贝只要 0.7–0.9 秒,在一个
+  90 秒的 part 里窗口不到一秒。锁仍然保留——
+  没有别人在构建时它不花任何代价。还没试过的写在 RSI-012 页面上。
+
+- **无论在哪个目录下运行 cargo，构建产物都只去一个 target 目录（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  crate 在 `rust/` 下，`rust/.cargo/config.toml` 把产物送到 `<root>/target`——`Makefile`、`scripts/rust-test.sh`、各个 shell
+  测试和所有实验跑的都是 `target/debug/harness`。但 cargo 读 `.cargo/config.toml` 是从当前目录往上找，不是从 manifest 找，
+  所以在仓库根目录发起的 `cargo build --manifest-path rust/Cargo.toml` 会构建到 `rust/target/`——另一棵树，被 gitignore 挡住，
+  仓库里没有任何东西读它。于是：你构建了，脚本跑的却是更旧的二进制，而且什么都不报红。代价是这样的：一位工程师刚改完 `gc` 打印的那句话，
+  跑了二进制，看到的还是旧的，于是回到源码里找「是不是还有第二条代码路径」，之后才发现是第二棵树。现在根目录下的 `.cargo/config.toml` 指向同一个 `target`，答案不再取决于你站在哪里；
+  `rust/tests/build_layout.rs` 分别从根目录、`rust/` 和第三个目录问 cargo，不一致就失败——改动之前，它在第一个目录上就失败。
+  此前构建留下的 `rust/target/` 旧树不动：那不是一个测试该去删的东西。
+
+- **`harness gc` 说出它看了什么（Refs #14）。** 它只知道租约、证据和会话，却说「Nothing to reclaim.」——
+  一句关于机器的话。一位工程师正是这样读的，于是留下了可 prune 的 git worktree 还以为已经干净。现在它点明
+  自己查过的那三样，并说明任何没有租约的东西它都看不见。
+
+- **门禁里对负载敏感的几条测试改为读被测对象本身，不再读墙上时钟（Refs #499）。** 停止租约进程的过程改为读它轮询时自己声明的睡眠
+  （`lease release` 把睡眠交给测试）；两条长行授权测试的耗时改读做这件事的那个线程的 CPU 时间，机器再忙也拉不长它；lanes 测试里的等待
+  改为数自己看了多少次，满载机器得到的次数不变。产品没变时，它们在满载下都会误报。没有删测试，也没有放宽上限：`rsi compare` 的脚本化
+  agent 仍是 #495 以来的 120 秒预算，这次在满载下实测过。
+
+- **一整段语句上方的小标题不再被当作复述删掉，误报也可以一次性答复（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `harness comments scan` 在本仓库自己的 1,115 个源文件上给出 3 条命中，其中 2 条是错的——`# build flags` 写在一次调用上方，
+  唯一对上的词在 `"--build-flag"` 里；`// export refusals` 写在 `let approval_refusal = &report["approval_refusal"];` 上方——
+  两条都是一组断言上方的小标题，之所以被标出，是因为规则对注释里的每个动词都免检，然后只拿剩下的一个词去对。两条写明边界的规则
+  修好了它们：字符串字面量里的词是语句携带的数据，比较之前先去掉；没有限定词（`the`、`a`、`this`、`its`）的注释必须说全语句某个
+  名字的每一部分，于是「refusals」不再算作叫到了 `approval_refusal`。本仓库上的命中从 3 条降到 1 条，而这 1 条是真复述；
+  标注样本不变，仍是准确率 1.000、召回率 0.368，因为这两条规则只会减少命中。
+  现在每条注释都由一条有名字的规则判定并把规则说出来，`harness comments score <samples.json> --misses`
+  会打印每条判错的标注注释由哪条规则判定——这用数字回答了该页的待决问题：12 条漏掉的复述全都同样被词重合挡住，
+  哪怕把它们开头那个词当作动词表已经认识的词也一样，所以放宽动词表换不来召回率。
+  由 `harness comments keep`（附理由）或 `harness comments replace`（附已证明的检查）记录过的命中不再上报，键是注释原文的摘要，
+  所以行移动了答复仍然跟着这条注释；被略去的条数仍然打印，`harness comments scan --all` 可以再看见它们。误报在台账里答复一次，
+  在那里它要付出理由和署名——而不是靠往源码里塞一个口令词绕过去。
+  设计纲要里两版各自留下的三行自相矛盾的「对照代码重新核对了每一行」（一次合并的残留）已经合并为它们的并集那一行。
+
+- **发版说明只列出相对上一版本的变更。** 发版流程打的 tag 位于 `main` 旁边，GitHub 判断不出上一个版本是谁，每次都从 v0.2.6 开始生成说明。现在流程直接指定低于本版本的最高已发布版本作为起点。
+
+- **设计纲要只说一次「每一行都对照代码核对过」（Refs #14）。** main 上这句话有三份、带三组不同的日期，其中一份是
+  另外两份的并集：两个分支各自往自己那份后面追加了自己的日期，git 无冲突地把两份都合了进来，而没有测试抓得住。
+  留下的是那个并集，并且纲要里任何两个正文段落不得以相同的开头起首——比的是开头，因为那正是这类副本共有的部分，
+  也不点名这句话里的任何一个词，因为每一版用自己的语言写它。
+
+- **`harness rsi reverify`只为它度量的东西付钱，不再重建它已经知道的结论（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  先量后改，4 核机器：一次 reverify 共 115 秒，其中金样本语料重放 71 秒、两次 cargo 构建 39 秒，而结论真正依赖的那一折只有 1.3 秒。
+  改了两处，结论强度都没有下降。编译结果与 base 逐字节相同的候选（`base_binary_sha256 == candidate_binary_sha256`）不可能改变任何一条
+  已记录的用例——用例在由该二进制搭起的座位里运行它，除此之外什么都不读，也不读候选的工作树——所以不再对它重放语料：报告写
+  `status: "same-binary"` 并给出所比较的 sha；而声明了这种构建根本做不到的用例变更的候选，现在会被拒绝，此前重放会放它过去。
+  确实需要重放时，用例会并发判定（先看 `HARNESS_GOLDEN_JOBS`，再看 `HARNESS_RESOURCE_JOBS`，否则取机器核数，最多 8）；每条用例本来
+  就把座位复制到各自独立的临时根下，并发之间不共享任何东西。528 条用例从 71 秒降到 17 秒，仍是 528/528、同一个结论。`make verify`
+  里最慢的 `rsi012` part，在同一棵树、同一台机器上从 248 秒降到 113 秒。被杀掉的运行不再让下一次运行买单：挑选临时根时会清掉已经
+  消失的 reverify 进程留下的 world（一个 world 装着导出的树和一个 target 目录，盘满会让后来的运行莫名其妙地报 `cargo build failed`），
+  也清掉以前每次运行都会在 `/tmp` 留下的探测目录。
+
+- **缺陷和停摆从你的原话里看出来，不再只看 Agent 起的标题。** 在真实会话里，「数量算错了，修一下」变成了「计数不区分大小写」，「整个办公室都打不开页面」变成了「恢复页面」：没人要求先看到缺陷失败，停摆也没有时间线就关了。现在任务来源的那条消息也会读。它报告的缺陷会记在任务上，`harness task new` 当场说明改动之前先运行什么。正在发生的影响只用一行指出来，是不是事故由读消息的人决定（→ [基本功](docs/fundamentals.zh-CN.md#修缺陷)）。
+
+- **`harness timeline` 原样读取访问日志和旧式 syslog（M7）。** nginx 和 Apache 的 `[10/Jan/2027:09:41:00 +0800]` 不用改就能导入。
+  BSD syslog 的 `Jan 10 09:41:00` 和其他没写时区的时间一样需要 `--zone`，年份取文件最后写入的那一年，表格下方会写明。
+
+- **强弱依赖从代码里读出来，链条会说自己在哪里停下，路径可以只欠调用链而不欠依赖问询（Refs [#187](https://github.com/Danceiny/harness/issues/187)）。**
+  一个依赖是弱依赖，意思是从入口到这次调用的路上有地方接住了它的失败、请求照样答得出来；强依赖就是没有任何地方接住。
+  处理分支可以在调用的上一层文件里，所以强弱属于穿过代码的那条路。`harness chain --from` 从 Python 填好这一格并点名处理分支；
+  `harness chain --against <file.py>:<函数>` 读代码，指出每一行被代码驳回的强弱、代码里有而表里没有的跳，以及它跟不下去的地方。
+  只写项目自己错误类的处理分支，答 `unknown` 并点名它，而不是去猜。表里的跳挂在两个调用方下面就是断口，会被点名而不是一起累加；
+  链条停下来的地方，这一节里写 `Not followed: <什么> — <谁知道>`，没有点名的那行算一个问题。
+  `[core] chain = [...]` 声明只欠调用链、不欠依赖问询（H7）的路径，并且就放在合约已经保护的那张表里：去掉一条会报
+  `core chain path <glob> removed`，在人同意之前旧规则继续生效。在本仓库自己的 Python 上跑了一遍——170 个 import 了客户端库的文件、
+  4099 个入口、2257 跳——这次普查发现并在本次改动里修好了读取器的两个缺陷：与 import 同名的参数被当成模块（290 处假的 HTTP 跳），
+  以及只写项目自己错误类的处理分支被当成什么都能接住。
+
+- **阶梯最低一级之上的豁免，必须写明这条要求什么时候回来（M10，Refs #14）。** `harness dod waive` 以前只拒绝过去的到期日；不写到期日
+  就是永久豁免，而永久的豁免等于把那条要求删掉，只是没人承认。现在在项目 `[priority] ladder` 最低一级（默认 `hygiene`）之上，`--until`
+  是必填的；不写 `--because` 也省不掉日期：豁免没写类别时，由任务自己的严重性来回答，但不会写进该项，所以普通豁免的记录、以及它在简报和
+  交接里的那几行，和以前逐字节一致。拒绝时会同时点明两条路——给个日期，或者用 `harness dod rm` 说明这条要求在这里根本不适用。到期时发生
+  什么没有变，现在写清楚了：该项重新变为不通过，`harness done` 被拒绝并指出到期时刻，并且有且只有一个后续任务。续期不再免费：把到期日
+  改晚会记在该项上（改早仍然免费），第一次续期不需要谁的话，第二次起由人决定（`harness dod waive --said M-…`），第三次起
+  `harness retro --hygiene` 会直接点名要求做决定，而不是让一条豁免被无限续下去。以上全部由编译好的程序端到端覆盖，包括「人的话」：
+  测试现在可以驱动 agent 工具的 prompt 钩子、以人的身份说话，这条消息记为 `prompt` 来源——正是 `--said` 接受的来源，而 agent
+  自己写的摘要（`manual`）会被拒绝。M10 的状态仍然是 `部分`：本仓库还没有真实的豁免被续期过。
+
+- **分部分运行的门禁也计时（A9）。** "最低检查的用时超过剩余时间"的提醒，现在按这棵树上会跑的部分给分部分的门禁计时，挑法和门禁自己一样；以前分部分的门禁从不提醒。
+
+- 双语文档检查覆盖示例和集成指南，拉取请求中只修改一个语言版本时会报错。
+
+- **没有 hook 的工具可以通过 MCP 读写记忆。** 内置在二进制里的 `harness mcp serve` 提供简报、记忆与教训的检索，以及添加候选。它不确认、不审批。
+  还没有在真实的 agent 工具里运行过。
+- **把限制额外检查的 30% 拿去测了，结论是本仓库验证不了它（Refs #14）。** `clock::CHECKS_SHARE` 只被 `checks_cap` 读，
+  只在 `tasks::further_item` 一处改变行为：标了 `further = true` 的检查能占用多少挂钟时间，
+  `min(模式限值, 剩余时间加已花时间的 30%)`。它是时间预算，不是测试、代码或闸门分段的比例。本仓库没有声明任何这类检查，
+  没有 `[risk.*]` 路径，没有 `[time.*]` 数值，也没有带截止时间的任务记录，所以这个常量从未限制过本仓库的任何一次门禁运行：
+  这个数维持时间感手册的原值，而不是换成另一个同样没有依据的数。实际量到的是：这个比例在 blitz 剩余时间范围的 83%、
+  sprint 的 50% 上才是起限制作用的那一项，deep 几乎为零，没有截止时间时从不生效；`make verify` 挂钟 396 秒、109 个分段，
+  最长的单个分段就占 261 秒；用产品自己的 glob 回放，294 个已合并 PR 中的 95.9%、`03637275` 之后 498 个提交中的 89.8%
+  会让每一段都失效、跑完整条闸门，分段只在 3.3%–10.2% 的改动上省下东西。方法、脚本、样本口径和结果见
+  `experiments/m2-checks-share/`。两份 M2 页面都写上了依据和它留下的两个待决问题，并且现在有一个文档测试把两版都钉在这个常量上。
+- **你的两台机器可以在局域网内保持同样的记忆和教训。** 各在自己的终端运行一次 `harness peer pair` 和 `harness peer join`，之后用
+  `harness peer serve` 或 `harness peer sync`。不需要服务器，链路加密，未配对的机器什么都拿不到。目前在一台机器的两个主目录间测试过，还没有在两台真机之间跑过。
+- **排队中的门禁不再争抢队列的锁，也不再因为锁忙而失败。** 以前每个在等的 `make verify` 或 `harness verify` 每秒都要
+  加锁重写队列文件五次；谁连续 15 秒拿不到锁，就以 `another harness process holds …gate-slots.json.lock` 结束，一条
+  测试都没跑。现在排队时看队列不加锁，每 20 秒才写一次心跳：在一台繁忙的 14 核 Mac 上，3 个门禁排队时锁被占的时间从
+  85% 降到 1%，12 个时从 94% 降到 4%。锁忙只意味着多等一会儿；连续 90 秒都拿不到，门禁才停下，并指明是哪把锁
+  （→ [架构](docs/architecture.zh-CN.md#重门禁占用位置槽位)）。
+- **在 Mac 上，harness 等 git 的时间缩短到约四分之一。** 那里的 `/usr/bin/git` 只是苹果的转发程序：先查出真正的 git，
+  再启动它，每次调用都要启动两个程序，而每个 hook 要调用两三次。现在 harness 直接启动 `xcrun --find git` 给出的那个
+  git；如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，仍然用它。任务改动过的文件现在也由一个 git 进程一次读完，以前
+  每个文件至少要启动一个。在一台正在跑完整测试的 14 核 Mac 上，同一时刻前后对比：`ls -la` 之前的 hook 从 3.3 秒降到
+  0.9 秒，`harness queue status` 从 2.9 秒降到 0.8 秒，改动 20 个测试文件时 `harness dod check --no-run` 从 101 秒降到
+  23 秒（→ [架构](docs/architecture.zh-CN.md#一个二进制没有解释器)）。
+
+## [0.2.16] - 2026-12-28
+- 后台回执写入繁忙时，新的追问仍会独立保存。启动会话时自动重试，重复恢复只投递一次。 (Refs #528)
+- **追问原回答中的某一项（[#529](https://github.com/Danceiny/harness/pull/529)）。** 即使列表顺序已经变化，也能按[原回答的顺序展开依据](docs/followup.zh-CN.md)。配置适配器后，追问现状可触发后台核实。[投递说明](docs/followup-worker.zh-CN.md)区分了渠道接收和用户可见两种状态。
+
+- **开启之后，harness 会自己记下你纠正过的事。** 在你自己的终端运行 `harness memory auto on`，默认关闭。归类为个人反馈的消息，以及
+  任务或项目里先失败后通过的检查，会成为候选（`harness memory candidates`）。开场时它们标为未确认。再次出现或经你确认的，才变成记忆或教训。
+- **组织的操作随 pack 一起分发（H1）。** 项目固定的组织 pack 根目录下的 `tools.toml` 从同步副本读取，`harness tools` 把它标为 `organization pack`。
+  `harness packs sync` 会复核契约：新版本加的审批立刻生效，去掉的或换了预演方式的交给人决定，在那之前仍然有效。`harness packs check` 会检查这个文件。
+- **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，
+  并说明怎么写：`harness checkpoint -m "<state>" --next "<the first thing to do>"`。`harness done` 不变。有七个测试部分没写下一步就暂停或阻塞，现在都先写了。
+
+- **设计纲要的计数表要对得上自己的合计（Refs #14）。** `every_requirement_of_the_brief_has_a_page_that_agrees_with_it`
+  只把各板块的行和需求页核对，从不读那行合计，于是一次合并把某一版的合计落下也能过门禁：`0.2.15`
+  出门时英文表写着 21 个「部分」，中文表写着 20。现在按形状找合计行——整行加粗——因为每一版用自己的语言写那个词，
+  找 `All` 的检查看不见「总计」；合计对不上、以及整张表没有合计，两种都会被点名。检查自己的微型表也补上了
+  缺的那一列和那行合计，这样它才像它所代表的那份文档。
+
+- **同一命令反复失败、或很久没写检查点后，提示写一行路线检查点（Refs #257）。** 每次工具失败现在记录 `command_digest`：先对密钥形状脱敏，再对按空白规范化的命令取 SHA-256 前 16 位十六进制（从不写命令原文或密钥），于是同一命令失败三次在日志里归为一组。`post-tool-failure` hook 以上下文提示（从不拦截）要求用 `harness checkpoint -m` 写一行——目标、当前分支走到哪、其他路线、`continue` 或 `park`：同一命令连续失败 3 次且中间没有编辑文件时，或距上次检查点的时间超过当时剩余时间的 0.25（下限 30 分钟）时触发，数值在 `engineer.toml` 的 `[route]` 下配置。命令通过或写了检查点都会清零计数；每次连续失败提示一次，每个检查点提示一次。Claude Code 的 `PostToolUseFailure` hook 已接入 `hooks/hooks.json` 和 `harness integrate claude`。M3 页面从「建议」上调为「部分」：还没有带标注的真实会话回放，对 337 份 Claude Code 会话记录（只计去重后的工具调用）的第一次回放没有触发重复命令提示。
+
 - **重新拿起任务时，会列出人对它说过的话（A8）。** `harness task focus` 列出任务的消息：先列对整个任务有效的（用 `--scope task` 或
   `--scope project` 归类的 `decision` 或 `feedback`），再列其他决定，最后是其余消息中最新的十条，并说明还有多少条更早的。会话简报用一行写出仍然有效的约束。
   五十条消息之前给的约束排在第一行；以前什么都不显示。
-- **贡献指南：被合并冲突到的表格要逐行解（Refs #14）。** `docs/cli.md` 和 `docs/design-brief.md` 每条命令、
-  每条需求一行，旁边有计数表汇总；两侧都留会把两个分支都改过的那一行复制成两行，计数随后与行对不上。
-  一条命令出现在不止一张表里并不是重复条目。
-- **关于项目契约的同一个问题只问一次，答复一次，在等的工作树全部有结果（#225）。** 两天里，同一句话被本仓库的 13 个工作树问了 28 次，
-  负责人一次也没有答，而这些工作树里的任务都关不掉。原因有两个。其一，问题的编号按整份新文件来算，文件里别处改一行，就会把它撤回、
-  再用同样的话重问一遍：28 次里有 8 次如此，间隔都不到两秒。现在编号按问题的原文来算，新增一条检查既不会让问题重问，也不会
-  把你拒绝过的问题重新提出来；每句话也都写明从什么改成什么，以前只说「某条绊线改了」。其二，每个工作树各自通知人。请求仍按检出分别记录和消耗，一个工作树只会被自己的问题挡住；但同时在等的
-  相同问题只通知一次，在 `harness auth list`、简报、看板和 app 里也只显示一条，你同意或拒绝一次，那一刻在等的全部有了结果，之后才提出的是
-  新问题。用这 28 条真实请求重放，原来的 36 条消息变成 3 条。这取代了 2026-12-22 定下的「答复只对一个检出有效」。推送、发消息、红线，
-  以及变更冻结期间提出的请求都不变：问两次就是两个决定。问题现在还会写明等待挡住了什么，一行写不下时逐条列全。更新后第一次检查时，
-  正在等的契约问题、三十天内被你拒绝过的，以及你同意了但还没有工作树用掉的，会以新编号再问一次
-  （→ [授权](docs/authorization.zh-CN.md#答复)）。
-- **`harness retro --hygiene` 能发现没人答复的审批。** 至少提出五条、得到答复的不到五分之一时，它会说明多少条过期、多少条被撤回、
-  多少条还在等，以及哪个问题被一字不差地提得最多。以前审批队列空转时，这项审计什么也不报（→ [原则](docs/principles.zh-CN.md)）。
 
 - **独立复验会用基线提交的 golden 语料回放候选，并拒绝没有声明的行为变化（Refs #259）。**
   `harness rsi reverify` 现在用 `git archive` 从 `source.base_sha` 导出 `rust/tests/golden/`（`cases/` 与 `expected/`）——
@@ -32,9 +163,32 @@
   构建出的二进制。语料引擎移入库里（`rust/src/golden.rs`，`replay_corpus`），`rust/tests/golden.rs` 变成它的垫片，测试二进制与产品
   共用同一份实现。`harness evolve keep` 保留合约检查时，现在要求至少一个检查应保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"`
   说明为什么没有；这个原因随保留一起记入 journal。
+
+## [0.2.15] - 2026-12-28
+
+- **贡献指南：被合并冲突到的表格要逐行解（Refs #14）。** `docs/cli.md` 和 `docs/design-brief.md` 每条命令、
+  每条需求一行，旁边有计数表汇总；两侧都留会把两个分支都改过的那一行复制成两行，计数随后与行对不上。
+  一条命令出现在不止一张表里并不是重复条目。
+
+- **关于项目契约的同一个问题只问一次，答复一次，在等的工作树全部有结果（#225）。** 两天里，同一句话被本仓库的 13 个工作树问了 28 次，
+  负责人一次也没有答，而这些工作树里的任务都关不掉。原因有两个。其一，问题的编号按整份新文件来算，文件里别处改一行，就会把它撤回、
+  再用同样的话重问一遍：28 次里有 8 次如此，间隔都不到两秒。现在编号按问题的原文来算，新增一条检查既不会让问题重问，也不会
+  把你拒绝过的问题重新提出来；每句话也都写明从什么改成什么，以前只说「某条绊线改了」。其二，每个工作树各自通知人。请求仍按检出分别记录和消耗，一个工作树只会被自己的问题挡住；但同时在等的
+  相同问题只通知一次，在 `harness auth list`、简报、看板和 app 里也只显示一条，你同意或拒绝一次，那一刻在等的全部有了结果，之后才提出的是
+  新问题。用这 28 条真实请求重放，原来的 36 条消息变成 3 条。这取代了 2026-12-22 定下的「答复只对一个检出有效」。推送、发消息、红线，
+  以及变更冻结期间提出的请求都不变：问两次就是两个决定。问题现在还会写明等待挡住了什么，一行写不下时逐条列全。更新后第一次检查时，
+  正在等的契约问题、三十天内被你拒绝过的，以及你同意了但还没有工作树用掉的，会以新编号再问一次
+  （→ [授权](docs/authorization.zh-CN.md#答复)）。
+
+- **`harness retro --hygiene` 能发现没人答复的审批。** 至少提出五条、得到答复的不到五分之一时，它会说明多少条过期、多少条被撤回、
+  多少条还在等，以及哪个问题被一字不差地提得最多。以前审批队列空转时，这项审计什么也不报（→ [原则](docs/principles.zh-CN.md)）。
+
 - **实验：方法包跨两个组织、两个模拟执行端复用，由目标组织决定是否启用（Refs #160）。** `experiments/org-x2/` 从组织 A（发布前必须二审）导出版本化、带摘要校验的方法包，导入组织 B（负责人直接发布）。包内的规则默认关闭、`auto_applied_on_import` 为空；A 的硬编码特例只留在 `source-specials/` 留档，永不安装、永不暂存，启用规则必须用目标组织自己的本地策略。两个脚本化的 agent 运行器替身（`alpha` 走 `harness x publish`，`beta` 走 `harness prove -- sh scripts/publish.sh`）执行同一份工作，第二真实执行端标注 `unverified`。与从零手写配置相比，导入的人时估算在两家组织都更低（A 30 → 20，B 25 → 15）；A 原版漏掉全部 9 条违规，冷配置与导入臂 0 漏验 0 误拦，B 的三种臂都 0 漏验 0 误拦，而把 A 的特例原样套到 B 会误拦 6/6 条合法交付。一次留用、一次拒绝与一次回滚保留了 B 的本地规则与既有常设授权；回滚恢复导入前的状态摘要，放宽契约会请负责人决定，批准后旧行为恢复。仅离线实验，不改产品 Rust 行为，0 次模型调用（→ [ORG-X2](experiments/org-x2/README.md)）。
+
 - **按实际损害和就绪状态调度全局任务（Refs #423）。** `experiments/rec-05/` 离线、只读、固定时钟地决定现在该启动哪些工作单元、按什么顺序：
+
 - **归属区域是合约条款，负责人对照表整行逐格检查并指出位置（#258）。** 删除或修改 `[[owners.area]]`（负责人或 glob）时，已接受的区域与新区域并存并继续有效，并产生一条合约请求；新增区域立即生效、不产生请求；同一个负责人由两个区域命名只算一次，改动仍然只跨一次。`owners` 项在空格、只写 `unknown`、或负责人一格为空时不通过，并指出第几行（表头下方从 1 数起）、哪一列；`unknown: ask finance` 算填了。只有表格才算对照表，代码注释不再说列表会读取。没有声明区域的项目不变。测试：`rust/tests/owners.rs`、`handoff::tests::every_open_owner_map_cell_is_named_with_its_row_and_a_bare_unknown_is_open`、`contract::tests::every_change_to_an_area_or_its_removal_keeps_the_old_one_and_asks_once`。
+
 - `harness judge` 从第一次 Git 查询开始计算整页共用的半秒预算。查询前读取其他记录，不会再挤占查找文件和负责人的时间。
 
 - `harness doctor` 逐条核对 Codex 中负责聊天审批、工具检查和停止检查的 hook（#486）。同一事件下其他工具的信任记录不再掩盖 harness 未获信任或已停用的问题。
@@ -42,14 +196,20 @@
 - **会话里 `docker compose up -d` 启动的东西会归还（H3）。** 它不打印 id，以前只会说明没有登记。现在会问 compose 命令所在目录的项目里有哪些容器，再问引擎
   每个容器是何时、在哪创建的：会话开始后在那里创建的登记下来，随会话归还；项目里更早的容器不动，并点名说明。用真实 docker compose 验证时，起初删掉了一个在
   会话开始的同一秒、但早于会话创建的容器；开始时间只记到秒，所以现在容器要晚一秒以上才算。
+
 - **会话启动的东西，用真实 docker、真实浏览器和真实 node 进程验证能回收，并进了 CI（H3）。** `experiments/h3-live/` 在 Agent 替身下跑会话：一个会话启动
   后台容器和服务，然后正常结束或 Agent 被杀；另一个启动无头浏览器、`node --watch` 和会派生 worker 的开发服务器。会话启动的东西事后全部消失，浏览器的
   14 个进程也在内；会话外启动的容器和开发服务器照常运行。CI 在 Linux runner 上 `make verify` 之后跑这三个脚本。还没有跑过真实的 Agent 工具会话，
   `live-claude.sh` 已经备好。产品行为未变（→ [h3-live](experiments/h3-live/README.md)）。
+
 - **形式化检查只有在改坏的版本确实违反性质时才通过，并且任意合法模型名都能解析（#264）。** `harness formal init <name>` 现在写出模块名与文件名一致的 TLA+ 模型（连字符换成下划线；以数字开头或是 TLA+ 关键字时加 `m_` 前缀）、一个必须违反性质的 `<module>_broken.tla` 改坏版本、写明 `INVARIANT Bound` 的 `<module>.cfg` 和一份 README。`harness formal check` 在 TLC 运行前就拒绝没有不变式或性质的配置，把解析错误（退出码 150/151 或解析/语义报错）算作失败而不是违反性质，只有模型成立且改坏的版本违反性质时才通过。接任务时的建议按整词匹配，所以 “trace view” 不再触发，“race condition” 仍然触发。授权申请的状态机建模在 `.harness/formal/authorization-request/`，由单独的 CI 作业（`formal`）用固定版本的 TLC 2.19 检查。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
+
 - **注释扫描按整条注释和下面整条语句判断，`comments apply` 变成一次评审（Refs #263）。** `harness comments scan` 把一条注释当作整体读（续行不论缩进都并入，空注释行不拆开），并和下面的整条语句比较（括号未闭合、续行符），不再删掉两行原因注释的第一行；跳过字符串、here-document、YAML 块标量、三引号和 Markdown 标题。`harness comments apply` 拒绝写这些注释的会话（退出码 4）——由另一个 Agent 会话或人执行——并把每条删掉的注释原文和摘要记进项目的注释台账。新增 `harness comments keep <file> <line> --because`、`harness comments replace <file> <line> --check "<带 {path} 的命令>" --bad <坏样例> --good <好样例>`（检查在坏样例上失败、在好样例上通过才记录）、`harness comments report` 和 `harness comments score <samples.json>`。在 55 条标注样本（`rust/tests/fixtures/comments/labelled.json`）上准确率 1.000、召回率 0.368（19 条中 7 条）。`rust/tests/poteto_smoke.sh` 现在通过 `rust/tests/poteto_smoke.rs` 在 `make verify` 里运行。
+
 - **长任务的分叉可以有先后依赖、绑定到接手它的检出，并在了结前扣住父任务（#261）。** `harness task fork --after <分叉 id>`（或对分叉执行 `harness task needs`）把一块排在兄弟分叉之后；会形成循环的依赖被拒绝并写出循环。依赖未完成的分叉不会拿到焦点，不会被队列或看板的下一个推荐，看板会打印 `waiting for: …`。只要有未了结的分叉，父任务就多出一项 `forks` 完成标准，不通过并指出每个未了结的分叉；分叉完成（`done`），或写明理由取消（`harness task cancel <分叉> --why "<理由>"`，理由写进父任务交接；没有理由的取消不算）才算了结。在同一仓库的另一个工作树里接手时，分叉绑定到那个检出（`root`、`branch`、`checkout`、基线），改动在那里计量和检查。`harness task export <父任务> --with-forks` 会带上未完成分叉的交接、请示和证据，`harness task import` 把它们放进接收方主目录并打印下一个就绪的块。没有分叉的任务行为不变（没有 `forks` 项，线上也没有 `forks` 字段）。
+
 - **闸门或检查运行会保留项目声明的产物，证据至少保留 100 天（Refs #265）。** `.harness/project.toml` 里的 `[evidence] artifacts` 列出相对仓库根的 glob（`**` 跨目录，`*` 不跨目录，前面加 `!` 表示排除）。闸门或检查运行结束后，匹配且是在本次运行期间写入的文件（修改时间不早于运行开始）不用 `--artifact` 就会复制进记录的 `artifacts/`；运行前就存在的文件不算本次运行的产物，也不会列出。单个声明文件超过 64 MB，或单次运行的声明文件合计超过 256 MB 的，连同原因记入 `artifacts_not_kept`。增加路径立即生效；从列表里删掉路径会放宽已接受的契约并询问人，在人同意之前已接受的路径继续生效。保留下限改为 100 天，因为三个自然月最长 92 天；`engineer.toml` 里写的 `evidence_days = 90`（或任何低于 100 的值）会在原处提高到 100，其余各行保持原样，以 `retention.raised` 记入日志，在 stderr 说明，并由 `harness doctor` 显示（→ [证据](docs/concepts.zh-CN.md#证据)、[配置](docs/configuration.zh-CN.md#projecttoml)）。
+
 - **组织 pack 按固定版本同步、检查、创建，简报和 doctor 使用它（Refs #272）。**
   `harness packs sync` 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录的
   `packs/org/<project-id>/<rev>/`，去掉 `.git` 并把整棵树设为只读；再次同步或离线运行会复用已有副本并说明，
@@ -62,9 +222,11 @@
   domain）作为可选行放在 `[brief] max_chars` 预算内加载。#28 的两份草案（`experiments/org-01/drafts/`）都通过检查、
   能从本地 git 远程同步并在简报中加载（`rust/tests/org_packs_272.rs`，离线）。文档：data-organization、meta-harness、
   org-layers、org、cli、configuration、methodology、enterprise-stack（中英文同步）；重新生成 `rust/command-line.txt`。
+
 - **每次工具调用的钩子再省约 2 毫秒（Refs #81）。** 在四核 Linux 机器上，`ls -la` 的 `pre-tool` 钩子从 7.2 毫秒降到 5.0 毫秒，`git status` 从 8.1 降到 5.0，`git push` 从 11.1 降到 8.0。
   自带规则的正则如果必需某个词，而命令里没有，就在编译之前排除；每次钩子都要编译的几条小正则改成了普通代码。
   2,518 条命令和 261 个工具名，新旧两版的答复全部相同（[记录](experiments/81-moonbit-ceiling/skipped.txt)）。
+
 - **失败两次的工具链会被学成一条声明，停止闸门要那两次运行（Refs #262，M14）。**
   两次有记录的运行输出里写着命令找不到（`sh: protoc: command not found`，退出码 127），或工具链报告版本过低
   （`go: go.mod requires go >= 1.22 …`、`requires rustc 1.85 or newer`……），现在会在 `harness evolve list`
@@ -76,19 +238,9 @@
   运行之后写过）、学进工具（`learned_from`），或一条说明。本仓库现在有自己的 `.harness/tools.toml`，CI 在
   `make verify` 之前运行生成的 `.harness/tools/check` 脚本（→ [M14](docs/requirements/M14-learned-toolchain.zh-CN.md)、
   [配置](docs/configuration.zh-CN.md)）。
+
 - **引用在 Agent 工具通知里的文字不能再让你的话进不了收件箱。** 之前它可以闭合所在的 `<system-reminder>`、再打开一个 `<task-notification>`；后面若还有一个真的通知，
   你写在中间的话就被当成通知的一部分，从未入箱。现在你的话会保留。通知自己引用了这样一串标签时，可能有一部分被记下来：两害取其轻。
-- **排队中的门禁不再争抢队列的锁，也不再因为锁忙而失败。** 以前每个在等的 `make verify` 或 `harness verify` 每秒都要
-  加锁重写队列文件五次；谁连续 15 秒拿不到锁，就以 `another harness process holds …gate-slots.json.lock` 结束，一条
-  测试都没跑。现在排队时看队列不加锁，每 20 秒才写一次心跳：在一台繁忙的 14 核 Mac 上，3 个门禁排队时锁被占的时间从
-  85% 降到 1%，12 个时从 94% 降到 4%。锁忙只意味着多等一会儿；连续 90 秒都拿不到，门禁才停下，并指明是哪把锁
-  （→ [架构](docs/architecture.zh-CN.md#重门禁占用位置槽位)）。
-- **在 Mac 上，harness 等 git 的时间缩短到约四分之一。** 那里的 `/usr/bin/git` 只是苹果的转发程序：先查出真正的 git，
-  再启动它，每次调用都要启动两个程序，而每个 hook 要调用两三次。现在 harness 直接启动 `xcrun --find git` 给出的那个
-  git；如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，仍然用它。任务改动过的文件现在也由一个 git 进程一次读完，以前
-  每个文件至少要启动一个。在一台正在跑完整测试的 14 核 Mac 上，同一时刻前后对比：`ls -la` 之前的 hook 从 3.3 秒降到
-  0.9 秒，`harness queue status` 从 2.9 秒降到 0.8 秒，改动 20 个测试文件时 `harness dod check --no-run` 从 101 秒降到
-  23 秒（→ [架构](docs/architecture.zh-CN.md#一个二进制没有解释器)）。
 
 ## [0.2.14] - 2026-12-28
 
@@ -1029,7 +1181,9 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.14...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
+[0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/Danceiny/harness/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/Danceiny/harness/compare/v0.2.11...v0.2.12

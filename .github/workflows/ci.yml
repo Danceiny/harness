@@ -34,7 +34,16 @@ jobs:
       - name: Check the declared toolchains (generated from .harness/tools.toml)
         run: ./.harness/tools/check
       - name: make verify
+        env:
+          DOCS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: make verify
+      - name: Follow-up binding, project isolation and delivery
+        run: |
+          python3 tests/followup-local.py
+          python3 tests/followup-team.py
+          python3 tests/followup-host-test.py
+          python3 tests/followup-scheduler.py target/debug/harness --static
+          node --test examples/followup-local.test.cjs
       - name: Codex host adapter against the built CLI
         run: |
           npm ci --prefix integrations/codex --ignore-scripts --no-audit --no-fund

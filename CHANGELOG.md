@@ -7,14 +7,223 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The RSI-012 pilots copy the build directory under the lock cargo itself takes (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `experiments/rsi-012/pilot.py` and `round2/round2.py` each copied the repository's whole `target/` into a scratch tree
+  and ran `harness rsi reverify` against the copy. That directory is shared: `scripts/rust-test.sh` runs the gate's parts
+  four at a time, one of them (`rest`) runs `cargo test --workspace`, which writes here, and the script's own comment
+  records that a `cargo test -p harness` removes `target/debug/harness` and puts it back. A copy taken while cargo writes
+  is neither tree, and says nothing about it: what comes out, two minutes later, is a verifier verdict that reads as a
+  finding about the candidate. Cargo guards the directory with `debug/.cargo-lock`; a plain `shutil.copytree` ignores that
+  lock, which a probe shows directly — with the lock held, the old call copies and the new one refuses. The copy now takes
+  the lock, waits up to ten minutes, says out loud when it waited, and refuses with the condition named rather than copying
+  a tree that is being written.
+  **This is not a claim that it explains any particular red.** A `the_rsi012_tests_hold` and `the_rsi012_round2_tests_hold`
+  that failed on a verifier verdict of `reject`, then passed on the next run of the same tree, is what sent us looking;
+  nobody has reproduced a torn copy producing that verdict, and this change does not show that it did.
+  What is measured and written on the RSI-012 page: cargo 1.100.1 holds `debug/.cargo-lock`, `.cargo-build-lock` and
+  `.cargo-artifact-lock` for 99% of a 32.6 s rebuild, so the lock this takes does serialise the copy; truncating the
+  largest `debug/**/*.rlib` in the copy right after it is taken does not flip the verdict; and the copy is worth keeping,
+  because the same single test takes 91 s with it and 136 s without. **Nine attempts to make the verdict flip all
+  ended in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was
+  still running when the copy finished; three more with a build alongside but the overlap not forced; and three
+  deterministic damages (largest `debug/**/*.rlib` truncated by half, `debug/build` removed, `debug/incremental`
+  removed). That is nine runs in which a torn copy did not turn the verdict, not a proof that none can; what they do
+  show is that cargo rebuilds what it cannot use. Part of the reason is in the same runs: the copy takes 0.7–0.9 s, a
+  window under a second in a 90 s part. The lock stays anyway — it costs nothing when
+  nothing else is building. What stays untried is on the RSI-012 page.
+
+- **One target directory, whichever directory cargo is run from (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  The crate lives in `rust/` and `rust/.cargo/config.toml` sends its artefacts to `<root>/target`, where the `Makefile`,
+  `scripts/rust-test.sh`, the shell tests and every experiment run `target/debug/harness`. But cargo reads
+  `.cargo/config.toml` from the current directory upwards, not from the manifest, so a `cargo build --manifest-path
+  rust/Cargo.toml` started at the repository root went to `rust/target/` instead — a second tree, gitignored, that nothing
+  in this repository reads. You built, the scripts ran an older binary, and nothing went red. That is what it cost: an
+  engineer who had just changed the message `gc` prints ran the binary, saw the old message, and went looking for a second
+  code path in the source before finding the second tree. A `.cargo/config.toml` at the root now names the same
+  `target`, so the answer no longer depends on where you stood, and `rust/tests/build_layout.rs` asks cargo from the root,
+  from `rust/` and from a third directory and fails if they disagree — it failed on the first of those before this change.
+  Stale `rust/target/` trees from earlier builds are left alone: they are nobody's to delete from a test.
+
+- **`harness gc` says what it looked at (Refs #14).** It knows about leases, evidence and sessions and
+  nothing else, but it said "Nothing to reclaim." -- a sentence about the machine. An engineer read it that
+  way and left prunable git worktrees behind believing the opposite. It now names the three things it
+  checked and says that anything started without a lease is invisible to it.
+
+- **The gate's load-sensitive tests read what they test, not the wall clock (Refs #499).** A stop of a leased process is read from the naps its poll
+  takes (`lease release` hands the sleep to the test); the time two long-line authorization tests take is read as the CPU time of the thread that
+  does the work, which a busy machine cannot stretch; and the waits in the lanes tests count their own looks instead of seconds, so a loaded
+  machine gets the same number of them. Each went red under load on a product that had not changed. No test is deleted and no bound is raised:
+  `rsi compare`'s scripted agent keeps the 120 s budget it has had since #495, measured here under load.
+
+- **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
+  above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above
+  `let approval_refusal = &report["approval_refusal"];` — both headings over a group of assertions, both flagged because the
+  rule gave every verb in the comment a free pass and then matched a single remaining word. Two rules with stated boundaries
+  fix them: the words of a string literal are data the statement carries and are taken out before the comparison, and a comment
+  with no determiner (`the`, `a`, `this`, `its`) must say every part of one of the statement's names, so "refusals" no longer
+  counts as naming `approval_refusal`. Findings on this repository go from 3 to 1, and the 1 is a restatement; the labelled
+  sample is unchanged at precision 1.000 and recall 0.368, because both rules only take findings away.
+  Every comment is now decided by one named rule and the rule is reported, and
+  `harness comments score <samples.json> --misses` prints the rule that decided each labelled comment the scanner got wrong —
+  which answers the page's open question with a count: all 12 missed restatements are stopped by word overlap as well, even
+  when their opening word is counted as a verb the list already knows, so widening the verb list buys no recall.
+  A finding recorded by `harness comments keep` (with a reason) or `harness comments replace` (with a proven check) is no
+  longer reported again, keyed on a digest of the comment's text so the answer follows the comment when lines move; the count
+  of answered findings is still printed and `harness comments scan --all` shows them. A false alarm is annotated once, in the
+  ledger, where it costs a reason and a name — rather than worked around with a magic word in the source.
+  The brief's three contradictory "every row was read against the code again" lines, left behind by a merge in both editions,
+  are resolved to the one that is their union.
+
+- **Release notes list only what changed since the previous release.** The tags the release workflow makes sit beside `main`, so GitHub could not tell which release came before and started the notes at v0.2.6 each time. The workflow now names the highest published version below the new one.
+
+- **The brief says once that its rows were read against the code (Refs #14).** `main` carried that
+  attestation three times with three different date lists, one the union of the other two: two branches
+  each appended their own date to their own copy and git merged both without a conflict, which no test
+  caught. The surviving line is that union, and no two of the brief's prose paragraphs may now open
+  alike — compared by their opening, which is what such copies share, and naming no word of the
+  sentence, since each edition writes it in its own language.
+
+- **`harness rsi reverify` pays for what it measures, not for rebuilding what it already knows (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  Measured first, on a 4-core machine: of the 115 s one reverify took, the golden corpus replay was 71 s, the two cargo builds 39 s,
+  and the fold the verdict actually rests on 1.3 s. Two things changed, neither of them a weaker conclusion. A candidate that compiles
+  to the base's own bytes (`base_binary_sha256 == candidate_binary_sha256`) cannot change a recorded case — a case runs the binary in a
+  seat built from that binary and reads nothing else, not the candidate's tree — so the corpus is no longer replayed against it: the
+  report says `status: "same-binary"` and names the sha it compared, and a candidate that declares an expected case change such a build
+  cannot make is now refused, where the replay used to pass it. When the corpus *is* replayed, its cases run several at a time
+  (`HARNESS_GOLDEN_JOBS`, else `HARNESS_RESOURCE_JOBS`, else the machine's cores, at most 8); each case already copied the seat into a
+  scratch root of its own, so the workers share nothing. 528 cases fell from 71 s to 17 s, the same 528 of 528 and the same verdict.
+  The `rsi012` part, the slowest in `make verify`, fell from 248 s to 113 s on the same tree and machine. A killed run no longer costs
+  the next one: choosing the scratch root now removes the worlds of reverify processes that are gone — a world holds an exported tree
+  and a target directory, and a full disk failed later runs as `cargo build failed` for no reason of their own — and removes the probe
+  directory that every run used to leave behind in `/tmp`.
+
+- **A defect or an outage is seen in your words, not only in the title an agent gives it.** In real sessions "the count is
+  wrong, please fix it" became "Count orders regardless of capitals", and "the page is down for the whole office" became
+  "Restore the page": nothing asked to see the defect fail first, and the outage closed with no timeline. Now the message a
+  task comes from is read too. A defect it reports is kept on the task, and `harness task new` says what to run before the
+  first change. Harm that is going on is pointed at in one line; whoever reads the message decides whether it is an
+  incident (→ [basics](docs/fundamentals.md#fixing-a-defect)).
+
+- **`harness timeline` reads access logs and old syslog as they are (M7).** nginx's and Apache's `[10/Jan/2027:09:41:00 +0800]`
+  imports unchanged. The BSD syslog form `Jan 10 09:41:00` needs `--zone`, as any time without one does, and takes the year the file was
+  last written, which the note under the table names.
+
+- **Strong or weak is read from the code, the chain says where it stops, and a path can owe a chain without owing a
+  dependency question (Refs [#187](https://github.com/Danceiny/harness/issues/187)).** A dependency is weak when
+  something on the way from the entry to the call catches its failure and the request still answers, strong when
+  nothing does; the guard may be a file above the call, so strength belongs to the way through the code.
+  `harness chain --from` fills the cell from Python and names the handler; `harness chain --against
+  <file.py>:<function>` reads the code and names every row whose strength it contradicts, every hop the code has and
+  the table does not, and every place it could not follow. A handler naming only the project's own error class
+  answers `unknown` with that handler, rather than guess. A table whose hops hang off two callers is a break and is
+  named instead of summed over; where the trace stops, the section carries `Not followed: <what> — <who knows>`, and
+  a line with nobody named is a finding. `[core] chain = [...]` declares paths that owe a call chain and no
+  dependency question (H7), inside the table the contract already protects: taking a glob out is `core chain path
+  <glob> removed` and holds until the human agrees. Run over this repository's own Python — 170 files that import a
+  client, 4099 entry points, 2257 hops — the sweep found and this change fixes two reader defects: a parameter named
+  like an imported module was read as the module (290 false HTTP hops), and a handler for the project's error class
+  was read as catching anything.
+
+- **A waiver above the ladder's lowest class must say when the item comes back (M10, Refs #14).** `harness dod waive` refused only an
+  expiry in the past; one left out was a waiver forever, which is the requirement deleted with nobody saying so. Above the project's
+  `[priority] ladder` lowest class (`hygiene` by default) `--until` is now required, and leaving `--because` out does not buy the date
+  off: the task's own severity answers for the waiver when the flag does not, without being written onto the item, so a plain waiver's
+  record and its lines in the brief and the handoff are byte for byte what they were. The refusal names both roads — a date, or
+  `harness dod rm` for a requirement that does not apply here at all. What happens at the expiry is unchanged and now stated: the item
+  re-opens as a failure, `harness done` is refused naming the expiry, and one follow-up task exists. Renewal is no longer free: moving
+  an expiry later is counted on the item (pulling it in stays free), the first renewal needs nobody's word, from the second the human
+  decides (`harness dod waive --said M-…`), and from the third `harness retro --hygiene` asks for the decision by name rather than
+  letting a waiver be renewed without end. All of it is covered through the real binary, the human's word included: a test can now
+  speak as the human by driving the agent tool's prompt hook, which logs the message under the source `prompt` — the source
+  `--said` accepts, where a summary an agent wrote (`manual`) is refused. The M10 page keeps its status, `partial`: no real
+  waiver of this repository has been renewed.
+
+- **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
+  parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.
+
+- Documentation checks now cover examples and integration guides and flag one-sided edits in pull requests.
+
+- **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
+  memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
+- **The 30% that caps further checks was measured, and this repository cannot validate it (Refs #14).** `clock::CHECKS_SHARE`
+  is read only by `checks_cap` and changes behaviour in one place, `tasks::further_item`: the wall clock a `further = true`
+  check may take, `min(the mode's limit, 30% of the time left plus what is spent)`. It is a time budget, not a share of
+  tests, of code, or of the gate's parts. This repository declares no such check, no `[risk.*]` path, no `[time.*]` number
+  and no task record with a deadline, so the constant has never bound a run of this gate: the figure stays the time-sense
+  playbook's rather than being swapped for another with no basis. Measured instead: the share is the binding term on 83% of
+  blitz's range of time left, 50% of sprint's and about none of deep's, and never without a deadline; `make verify` costs
+  396 s of wall clock over 109 parts, whose longest alone is 261 s; and replayed through the product's own globs, 95.9% of
+  294 merged pull requests and 89.8% of the 498 commits since `03637275` make every part stale and run the whole gate, so
+  the parts spare 3.3-10.2% of changes. Method, scripts, sample and results: `experiments/m2-checks-share/`. Both M2 pages
+  carry the basis and the two open questions it leaves, and a documentation test now holds both editions to the constant.
+- **Two machines of yours keep the same memory and lessons over the local network.** `harness peer pair` and `harness peer join`,
+  once, in your own terminals; then `harness peer serve`, or `harness peer sync`. No server, the link is encrypted, and an
+  unpaired machine is given nothing. Tested between two homes on one machine, not yet between two real ones.
+- **A gate waiting in line no longer fights for the queue's lock, or fails because of it.** Every waiting `make verify` or
+  `harness verify` used to rewrite the queue file under its lock five times a second, and one that could not get the
+  lock for 15 seconds ended with `another harness process holds …gate-slots.json.lock` before a single test ran. A
+  waiting gate now looks without the lock and writes a heartbeat every 20 seconds: on a busy 14-core Mac the lock was
+  taken 1% of the time instead of 85% with three gates in line, and 4% instead of 94% with twelve. A busy lock means
+  waiting longer; after 90 seconds of it the gate stops and names the lock
+  (→ [architecture](docs/architecture.md#heavy-gates-take-a-place-slot)).
+- **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
+  the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
+  now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed
+  is also read through one git process, where every changed file used to cost at least one. Before and after at the
+  same moment, on a 14-core Mac that was running the full test suite: the hook before `ls -la` went from 3.3 s to 0.9 s,
+  `harness queue status` from 2.9 s to 0.8 s, and `harness dod check --no-run` with 20 changed test files from 101 s to
+  23 s (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
+
+## [0.2.16] - 2026-12-28
+- New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)
+- **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
+
+- **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.
+  A message triaged as personal feedback, and a check of the task or project that failed before it passed, become candidates
+  (`harness memory candidates`). A session is shown them as unconfirmed. One that comes back, or one you confirm, becomes a memory or a lesson.
+- **The organization's operations travel with its pack (H1).** A `tools.toml` at the root of the org pack the project pins is read from the
+  synced copy and listed by `harness tools` as `organization pack`. `harness packs sync` reviews the contract: approvals a new revision
+  adds hold at once, one it drops or rehearses another way is put to the human and holds until then. `harness packs check` checks the file.
+- **A task left for someone else names its next step (A5).** `harness task pause` and `harness task block` are refused while the handoff has
+  nothing but the placeholder under "## Next steps", and say how to write it: `harness checkpoint -m "<state>" --next "<the first thing to do>"`.
+  `harness done` is unchanged. Seven test parts paused or blocked without a step; each writes one now.
+
+- **The brief's count table is held to its own total (Refs #14).** `every_requirement_of_the_brief_has_a_page_that_agrees_with_it`
+  checked each area's row against the requirement pages and never read the row that sums them, so a merge
+  that left one edition's total behind passed the gate: `0.2.15` shipped with the English table saying 21
+  partial and the Chinese one 20. The total is now found by its shape, a whole row in bold, since each
+  edition writes the word in its own language and a check looking for `All` cannot see `总计`; a total that
+  does not sum, and a table with no total at all, are both named. The checker's own miniature table grew
+  the column and the total row it was missing, so it stands for the document it stands in for.
+
+- **A route checkpoint note after repeated same-command failures or a long stretch without a checkpoint (Refs #257).** Each failed tool call now records `command_digest`, a 16-hex SHA-256 of the whitespace-normalized command after credential shapes are redacted (never the raw command or a secret), so three failures of one command group together in the journal. The `post-tool-failure` hook asks for one line with `harness checkpoint -m` — goal, where this branch stands, other routes, `continue` or `park` — as context only, never a refusal: when one command fails 3 times in a row with no file edit in between, or when the time since the last checkpoint exceeds 0.25 of the time left at that checkpoint (floor 30 minutes), configured under `[route]` in `engineer.toml`. A pass of the command or a checkpoint resets the counters; one note per run and per checkpoint. Claude Code's `PostToolUseFailure` hook is wired in `hooks/hooks.json` and `harness integrate claude`. The M3 page moves from advice to partial: no labelled replay of real sessions exists yet, and a first replay over 337 Claude Code transcripts (distinct tool calls only) raised no repeated-command notes.
+
 - **Taking a task up again shows what the human said about it (A8).** `harness task focus` prints the task's messages: what holds for the whole
   task first (a `decision` or `feedback` triaged with `--scope task` or `--scope project`), then the other decisions, then the newest ten of the
   rest, with a count of the older ones. The session brief names what holds in one line. A constraint given fifty messages earlier is the first
   line, where before nothing was shown.
+
+- **Independent reverification replays the base commit's golden corpus against the candidate, and rejects undeclared changes (Refs #259).**
+  `harness rsi reverify` now exports `rust/tests/golden/` (`cases/` and `expected/`) from `source.base_sha` with `git archive` — never
+  from the candidate's tree — and runs all 527 cases against the candidate binary once per candidate. The candidate declares the cases
+  it means to change in `source.expected_changes` (ids or globs); a changed case not declared, a declared case that did not change, or
+  a declaration matching no case is a `reject` naming the case ids, and any case that did not run makes the verdict
+  `insufficient-evidence`, never `accept`. The report carries a `golden` block with the counts (`same`, `declared_changed`,
+  `undeclared_changed`, `declared_unchanged`, `not_run`, `total`), the id lists and the decision; the proposer summary carries the
+  counts only. `--candidate-bin <path>` replays the corpus against an external binary instead of the one built from the tree. The
+  corpus engine moved into the library (`rust/src/golden.rs`, `replay_corpus`), and `rust/tests/golden.rs` is now a shim over it, so
+  the test binary and the product run the same implementation. Keeping a contract check with `harness evolve keep` now requires at
+  least one `--quiet` commit where the check stays silent, or `--no-quiet "<why>"` saying why none exists; the reason is journaled
+  with the keep.
+
+## [0.2.15] - 2026-12-28
+
 - **Contributing: a table a merge conflicts in is resolved row by row (Refs #14).** `docs/cli.md` and
   `docs/design-brief.md` carry one row per command and per requirement, with counts summarising them;
   keeping both sides of the conflict copies a row both branches edited and leaves the counts disagreeing
   with the rows. A command appearing in more than one table is not a duplicate.
+
 - **The same question about the project contract is asked once, and one answer settles every worktree that waits (#225).**
   In two days one owner got the same sentence 28 times from 13 worktrees of this repository and answered none of them,
   while no task in those worktrees could be closed. There were two causes. A question was named after the whole new
@@ -30,26 +239,18 @@ All notable changes to this project are recorded here. The format follows
   says what waiting holds up, and lists every change when its one line cuts them short. The first look after the
   update asks once more, under the new name, what is waiting, what you refused in the last thirty days, and what you
   approved but no worktree has used yet (→ [authorization](docs/authorization.md#answering)).
+
 - **`harness retro --hygiene` finds approvals nobody answers.** When at least five were asked for and fewer than one in
   five got an answer, it says how many lapsed, were taken back or still wait, and which question was filed most often in
   the same words. The audit used to report nothing while such a queue ran idle
   (→ [principles](docs/principles.md)).
 
-- **Independent reverification replays the base commit's golden corpus against the candidate, and rejects undeclared changes (Refs #259).**
-  `harness rsi reverify` now exports `rust/tests/golden/` (`cases/` and `expected/`) from `source.base_sha` with `git archive` — never
-  from the candidate's tree — and runs all 527 cases against the candidate binary once per candidate. The candidate declares the cases
-  it means to change in `source.expected_changes` (ids or globs); a changed case not declared, a declared case that did not change, or
-  a declaration matching no case is a `reject` naming the case ids, and any case that did not run makes the verdict
-  `insufficient-evidence`, never `accept`. The report carries a `golden` block with the counts (`same`, `declared_changed`,
-  `undeclared_changed`, `declared_unchanged`, `not_run`, `total`), the id lists and the decision; the proposer summary carries the
-  counts only. `--candidate-bin <path>` replays the corpus against an external binary instead of the one built from the tree. The
-  corpus engine moved into the library (`rust/src/golden.rs`, `replay_corpus`), and `rust/tests/golden.rs` is now a shim over it, so
-  the test binary and the product run the same implementation. Keeping a contract check with `harness evolve keep` now requires at
-  least one `--quiet` commit where the check stays silent, or `--no-quiet "<why>"` saying why none exists; the reason is journaled
-  with the keep.
 - **Experiments: a method pack crosses two organizations and two simulated execution endpoints; the target organization decides (Refs #160).** `experiments/org-x2/` exports a versioned, digest-checked method pack from organization A (a second review is required before publishing) and imports it into organization B (the owner publishes directly). The pack's rule is offered disabled by default and `auto_applied_on_import` is empty; A's hard-coded specials stay under `source-specials/` for provenance and are never installed or staged, and enabling a rule needs the target's own local policy. Two scripted agent-runner stand-ins (`alpha` through `harness x publish`, `beta` through `harness prove -- sh scripts/publish.sh`) run the same work; the second real endpoint is marked `unverified`. Compared with configuring the rule from zero by hand, import is estimated cheaper in human minutes for both organizations (A 30 → 20, B 25 → 15); A's original arm misses all 9 violations while the cold and imported arms miss none and false-block none, B's three arms miss and false-block none, and A's special applied as-is would false-block 6/6 legitimate B deliveries. One adoption, one rejection and one rollback keep B's local rule and pre-existing grant; the rollback restores the prior state digest, the loosened contract asks the owner, and the old behaviour returns after the approval. An offline experiment only: no product Rust behaviour changed, 0 model calls (→ [ORG-X2](experiments/org-x2/README.md)).
+
 - **Global work is scheduled by actual damage and readiness (Refs #423).** `experiments/rec-05/` decides,
+
 - **Owner areas are contract terms and the owner map is checked cell by cell with positions (#258).** Removing or changing an `[[owners.area]]` (its owner or its globs) keeps the accepted area in force beside the new one and files one contract request; adding an area applies at once and asks nothing; one owner named by two areas counts once, so its change is still one crossing. The `owners` item fails on any blank cell, bare `unknown` or owner cell left blank, naming the row (from 1 below the header) and column; `unknown: ask finance` passes. Only a table is a map: the code comment no longer claims a list is read. A project with no areas is unchanged. Tests: `rust/tests/owners.rs`, `handoff::tests::every_open_owner_map_cell_is_named_with_its_row_and_a_bare_unknown_is_open`, `contract::tests::every_change_to_an_area_or_its_removal_keeps_the_old_one_and_asks_once`.
+
 - `harness judge` starts its shared half-second Git budget at the first Git query. Reading other records before that query no longer costs the page its file and owner facts.
 
 - `harness doctor` now checks the exact Codex hook entries for chat approvals, tool checks and stopping (#486). Trusting a different command under the same event no longer hides a missing or disabled harness entry.
@@ -59,15 +260,21 @@ All notable changes to this project are recorded here. The format follows
   after the session began are registered and given back with it, and the project's older containers stay, named. Against real docker compose this
   first removed a container made in the same second as the session's start but before it; the start is written to the second, so a container now
   has to be a second younger.
+
 - **What a session starts is reclaimed with real docker, a real browser and real node processes, in CI (H3).** `experiments/h3-live/` runs a
   session under a stand-in for the agent that starts a detached container and a server, then ends or is killed; and one that starts a headless
   browser, `node --watch` and a dev server that forks a worker. Everything the session started is gone afterwards, the browser's 14 processes
   included, and a container and a dev server started outside it still run. CI runs the three on its Linux runner after `make verify`. No live
   agent tool session has been run; `live-claude.sh` is ready for one. No product behaviour changed (→ [h3-live](experiments/h3-live/README.md)).
+
 - **A formal check passes only when a broken variant violates a property, and any legal model name parses (#264).** `harness formal init <name>` now writes a model whose TLA+ module name matches its file name (hyphens become underscores; a leading digit or TLA+ keyword gets an `m_` prefix), a `<module>_broken.tla` variant that must fail its property, a `<module>.cfg` naming `INVARIANT Bound`, and a README. `harness formal check` refuses a config with no invariant or property before TLC runs, treats a parse error (exit 150/151 or a parse/semantic message) as a failure rather than a violation, and passes only when the model holds and the broken variant violates a property. The intake suggestion matches whole words, so "trace view" no longer triggers it while "race condition" does. The authorization request lifecycle is modelled in `.harness/formal/authorization-request/` and checked under a pinned TLC 2.19 in a separate CI job (`formal`). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.
+
 - **The comment scanner judges whole comments against the whole statement below, and `comments apply` is a review (Refs #263).** `harness comments scan` now reads a comment as one unit (a continuation line joins it whatever its indentation; a blank comment line does not split it) and compares it with the whole statement below (brackets open, continuation marks), so the first line of a two-line reason comment is no longer deleted; strings, here-documents, YAML block scalars, triple quotes and Markdown headings are skipped. `harness comments apply` refuses the session that wrote the comments (exit 4) — another agent session or the human runs it — and records every removed comment's text and digest in the project's comments ledger. New `harness comments keep <file> <line> --because`, `harness comments replace <file> <line> --check "<cmd with {path}>" --bad <bad> --good <good>` (refused unless the check fails on the bad sample and passes on the good one), `harness comments report`, and `harness comments score <samples.json>`. On the 55-comment labelled sample (`rust/tests/fixtures/comments/labelled.json`) precision is 1.000 and recall 0.368 (7 of 19). `rust/tests/poteto_smoke.sh` now runs in `make verify` through `rust/tests/poteto_smoke.rs`.
+
 - **Forks can depend on each other, bind to their checkout, and hold the parent open (#261).** `harness task fork --after <fork-id>` (or `harness task needs` on a fork) orders a part after sibling forks; a link that would close a circle is refused and the circle is named. A fork whose dependencies are not done yet does not take focus, is not offered by the queue or the board's next pick, and the board prints `waiting for: …`. A parent with any open fork gains a `forks` DoD item that fails and names each open fork; a fork is settled by `done`, or by `harness task cancel <fork> --why "<reason>"` (the reason is written into the parent's handoff; cancelling without one does not settle it). Taken up in another worktree of the same repository, a fork binds to that checkout (`root`, `branch`, `checkout`, baselines) and its change is measured and checked there. `harness task export <parent> --with-forks` carries unfinished forks with their handoffs, asks and evidence, and `harness task import` places them in the receiving home, printing the next ready part. Tasks without forks behave as before (no `forks` item, no `forks` field on the wire).
+
 - **A gate or check run keeps the artifacts the project declares, and evidence is kept at least 100 days (Refs #265).** `[evidence] artifacts` in `.harness/project.toml` lists globs from the repository's root (`**` spans directories, `*` stays inside one, `!` in front leaves files out). After a recorded gate or check run, files matching one that were written during the run (mtime at or after the run began) are copied into the record's `artifacts/` without `--artifact`; a file already there before the run is not taken for this run's artifact and is not listed. A declared file over 64 MB, or declared files of one run over 256 MB in total, go to `artifacts_not_kept` with the reason. Adding a path takes effect at once; taking a path off the list is a weakening of the accepted contract and asks the human, and the accepted paths stay in force until they agree. The retention floor is now 100 days because three calendar months can last 92; an `engineer.toml` that writes `evidence_days = 90` (or any value below 100) is raised in place to 100 with every other line kept, journaled as `retention.raised`, noted on stderr and shown by `harness doctor` (→ [concepts](docs/concepts.md#evidence), [configuration](docs/configuration.md#projecttoml)).
+
 - **Organization packs at a pinned version: sync, check, create, and the brief and doctor use them (Refs #272).**
   `harness packs sync` fetches `[packs] remote` at `[packs] rev` into the engineer home under
   `packs/org/<project-id>/<rev>/`, drops `.git` and makes the tree read-only; a second sync or one run offline reuses
@@ -82,10 +289,12 @@ All notable changes to this project are recorded here. The format follows
   Both #28 drafts (`experiments/org-01/drafts/`) pass the check, sync from a local git remote and load in the brief
   (`rust/tests/org_packs_272.rs`, offline). Docs: data-organization, meta-harness, org-layers, org, cli, configuration,
   methodology, enterprise-stack (EN + zh-CN); `rust/command-line.txt` regenerated.
+
 - **Hooks take about 2 ms less on every tool call (Refs #81).** A `pre-tool` hook for `ls -la` goes from 7.2 ms to 5.0 ms, one for `git status` or
   `git push` from 8.1 and 11.1 ms to 5.0 and 8.0 ms, on a four-core Linux machine. A built-in rule whose pattern needs a word the command does not have is ruled out before the
   pattern is compiled, and a few small expressions every hook compiled are plain code now. 2,518 commands and 261 tool names got the same
   answer from the old binary and the new one ([record](experiments/81-moonbit-ceiling/skipped.txt)).
+
 - **A toolchain that fails twice is learned as a declaration, and the stop gate wants the two runs (Refs #262, M14).**
   Two recorded runs whose output says a command was not found (`sh: protoc: command not found`, exit 127) or that a
   toolchain's version is too low (`go: go.mod requires go >= 1.22 …`, `requires rustc 1.85 or newer`, …) now become a
@@ -99,23 +308,10 @@ All notable changes to this project are recorded here. The format follows
   toolchain (`learned_from`), or a note. This repository now has its own `.harness/tools.toml` and CI runs the
   generated `.harness/tools/check` script before `make verify` (→ [M14](docs/requirements/M14-learned-toolchain.md),
   [configuration](docs/configuration.md)).
+
 - **Text quoted in a notice of the agent tool cannot keep your words out of the inbox.** It could close its `<system-reminder>` and open a
   `<task-notification>`; when a real one followed, what you typed between them was taken for part of a notice and never filed. Your words are now
   kept. A notice that itself quotes such a sequence of tags may be filed in part: that is the smaller loss.
-- **A gate waiting in line no longer fights for the queue's lock, or fails because of it.** Every waiting `make verify` or
-  `harness verify` used to rewrite the queue file under its lock five times a second, and one that could not get the
-  lock for 15 seconds ended with `another harness process holds …gate-slots.json.lock` before a single test ran. A
-  waiting gate now looks without the lock and writes a heartbeat every 20 seconds: on a busy 14-core Mac the lock was
-  taken 1% of the time instead of 85% with three gates in line, and 4% instead of 94% with twelve. A busy lock means
-  waiting longer; after 90 seconds of it the gate stops and names the lock
-  (→ [architecture](docs/architecture.md#heavy-gates-take-a-place-slot)).
-- **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
-  the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
-  now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed
-  is also read through one git process, where every changed file used to cost at least one. Before and after at the
-  same moment, on a 14-core Mac that was running the full test suite: the hook before `ls -la` went from 3.3 s to 0.9 s,
-  `harness queue status` from 2.9 s to 0.8 s, and `harness dod check --no-run` with 20 changed test files from 101 s to
-  23 s (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
 
 ## [0.2.14] - 2026-12-28
 
@@ -2064,7 +2260,9 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.14...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
+[0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/Danceiny/harness/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/Danceiny/harness/compare/v0.2.11...v0.2.12

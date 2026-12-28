@@ -151,5 +151,63 @@ fn apply_needs_another_session_records_the_deleted_text_and_keeps_a_ledger() {
     let (code, json) = run(&["comments", "score", samples.to_str().unwrap(), "--json"], "reviewer");
     assert_eq!(code, 0, "{json}");
     assert!(json.contains("\"total\": 55") && json.contains("\"tp\": 7"), "{json}");
+    // `--misses` names the gate that kept each restatement, and whether word overlap would have
+    // passed it: the evidence for or against widening a rule.
+    let (code, said) = run(&["comments", "score", samples.to_str().unwrap(), "--misses"], "reviewer");
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("opens with no verb any statement can be told with"), "{said}");
+    assert!(said.contains("12 of 12 missed restatements are stopped by word overlap too"), "{said}");
+    let (code, json) = run(&["comments", "score", samples.to_str().unwrap(), "--misses", "--json"], "reviewer");
+    assert_eq!(code, 0, "{json}");
+    assert!(json.contains("\"stopped_by_overlap\": 12") && json.contains("\"missed\": 12"), "{json}");
+    // A finding the reviewer answered is not reported again, and the count of answered ones is said.
+    std::fs::write(repo.join("b.rs"), "// Increment the counter\ncounter += 1;\n").unwrap();
+    let (code, said) = run(&["comments", "scan", "b.rs"], "reviewer");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("b.rs:1: Increment the counter"), "{said}");
+    let (code, said) = run(&["comments", "keep", "b.rs", "1", "--because", "the counter is a field of the wire protocol"], "reviewer");
+    assert_eq!(code, 0, "{said}");
+    let (code, said) = run(&["comments", "scan", "b.rs"], "reviewer");
+    assert_eq!(code, 0, "{said}");
+    assert!(said.contains("comments: clean"), "{said}");
+    assert!(said.contains("1 already answered in the record"), "{said}");
+    // `--all` shows it again, so an answered finding is hidden and never lost.
+    let (code, said) = run(&["comments", "scan", "b.rs", "--all"], "reviewer");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("b.rs:1: Increment the counter"), "{said}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A heading over a block of statements is not a restatement of the one below it. Both shapes here
+/// were real findings on this repository, and both were wrong.
+#[test]
+fn a_heading_whose_first_word_is_also_a_verb_is_not_deleted() {
+    let dir = std::env::temp_dir().join(format!("harness-comments-heading-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let scan = |name: &str, source: &str| {
+        std::fs::write(dir.join(name), source).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .args(["comments", "scan", name])
+            .current_dir(&dir)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", dir.join("user"))
+            .env("HARNESS_HOME", dir.join("home"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        (out.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+    };
+    // The words match only inside a string the statement carries.
+    let (code, said) = scan("a.py", "# build flags\ncode, changed, _ = self.key(repo, base_args + (\"--build-flag\", \"NODE_ENV=production\"))\n");
+    assert_eq!(code, 0, "{said}");
+    // The statement names a refusal; it exports nothing, and "refusals" is half of its one name.
+    let (code, said) = scan("b.rs", "// export refusals\nlet approval_refusal = &report[\"approval_refusal\"];\n");
+    assert_eq!(code, 0, "{said}");
+    // The restatement next to them is still found.
+    let (code, said) = scan("c.rs", "// Drop the open items.\nlet no_items = full;\n");
+    assert_eq!(code, 1, "{said}");
+    assert!(said.contains("Drop the open items."), "{said}");
     let _ = std::fs::remove_dir_all(&dir);
 }

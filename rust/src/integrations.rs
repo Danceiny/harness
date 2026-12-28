@@ -1780,7 +1780,7 @@ impl Action {
 
 pub const CLAUDE_TOOLS: &str = "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*";
 
-pub const CLAUDE_EVENTS: [EventSpec; 7] = [
+pub const CLAUDE_EVENTS: [EventSpec; 8] = [
     EventSpec {
         native: "SessionStart",
         event: "session-start",
@@ -1802,6 +1802,14 @@ pub const CLAUDE_EVENTS: [EventSpec; 7] = [
     EventSpec {
         native: "PostToolUse",
         event: "post-tool",
+        matcher: Some(CLAUDE_TOOLS),
+        timeout_s: 10,
+    },
+    // A failed tool call: its command digest goes to the journal, and a repeated failure of one
+    // command or a long stretch without a checkpoint gets a route note (M3, #257).
+    EventSpec {
+        native: "PostToolUseFailure",
+        event: "post-tool-failure",
         matcher: Some(CLAUDE_TOOLS),
         timeout_s: 10,
     },
@@ -4180,7 +4188,7 @@ mod tests {
         let mut world = World::new("integ-merge");
         let code = world.integrate(&["claude", "codex"]);
         assert_eq!(code, 0, "{:?}", world.out);
-        assert_eq!(our_commands(&world.settings).len(), 7);
+        assert_eq!(our_commands(&world.settings).len(), 8);
         // Six kernel hooks and `PostModelRequest`, where Codex reports what a model request spent.
         assert_eq!(our_commands(&world.codex_hooks).len(), 7);
         let codex = util::read_json(&world.codex_hooks).unwrap().unwrap();
@@ -4266,7 +4274,7 @@ mod tests {
             .any(|line| line.contains("would be updated")));
         world.integrate(&["claude"]);
         let commands = our_commands(&world.settings);
-        assert_eq!(commands.len(), 7);
+        assert_eq!(commands.len(), 8);
         assert!(!commands
             .iter()
             .any(|command| command.contains("/old/place")));
@@ -4659,7 +4667,7 @@ mod tests {
         symlink(&real, &world.settings).unwrap();
         world.integrate(&["claude"]);
         assert!(world.settings.is_symlink());
-        assert_eq!(our_commands(&real).len(), 7);
+        assert_eq!(our_commands(&real).len(), 8);
     }
 
     #[test]
@@ -4777,7 +4785,7 @@ mod tests {
             .find(|(name, _, _)| name == ".claude/settings.json")
             .unwrap();
         let data = util::parse_json(std::str::from_utf8(&settings.1).unwrap(), "settings").unwrap();
-        assert_eq!(data["hooks"].as_object().unwrap().len(), 7);
+        assert_eq!(data["hooks"].as_object().unwrap().len(), 8);
     }
 
     #[test]
@@ -5382,7 +5390,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(commands.len(), 7);
+        assert_eq!(commands.len(), 8);
         for command in &commands {
             assert!(
                 command.starts_with("if command -v harness >/dev/null 2>&1; then harness hook "),

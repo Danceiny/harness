@@ -4,6 +4,8 @@ dist/
 *.harness-backup
 /.install
 /target
+# Where cargo used to land when it was run from the root: a build goes to /target from every
+# directory now (.cargo/config.toml), so this only hides trees that earlier builds left behind.
 rust/target/
 # what running the Python under legacy/ leaves behind
 __pycache__/

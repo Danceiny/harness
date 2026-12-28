@@ -382,6 +382,11 @@ pub fn triage_scoped(
             bail!("no message {} (see `harness inbox list`)", ident);
         };
         let prior = &messages[found];
+        if crate::correction::confirmed(prior, &prior.task)
+            && (kind != prior.kind || scope != prior.scope || task != prior.task || note != prior.note)
+        {
+            bail!("{ident} is confirmed task feedback. Preserve its record and triage a new human withdrawal (withdraw {ident}) as a decision.");
+        }
         if prior.source == "manual" && matches!(kind, "stop" | "decision") {
             bail!("a manual summary cannot stand for a human decision or stop");
         }
@@ -439,6 +444,11 @@ pub fn triage_scoped(
     message.note = note.to_string();
     message.scope = scope.into();
     message.rules = rules.to_vec();
+    // A personal correction: the note is its point where one was written, the message itself where not.
+    if kind == "feedback" && scope == "personal" && !message.rule_candidate {
+        let said = if note.trim().is_empty() { message.text.clone() } else { note.to_string() };
+        crate::candidates::propose("memory", &said, &said, &project.id(), ident)?;
+    }
     Ok(message)
 }
 
@@ -484,7 +494,11 @@ pub fn recall<'a>(messages: &'a [Message], task: &str, rest: usize) -> (Vec<&'a 
     if task.is_empty() {
         return (Vec::new(), 0);
     }
-    let of_task: Vec<&Message> = messages.iter().filter(|message| message.task == task && message.scope != "personal").collect();
+    let of_task: Vec<&Message> = messages.iter().filter(|message| {
+        message.task == task && message.scope != "personal"
+            && !(crate::correction::confirmed(message, task)
+                && crate::correction::withdrawn(messages, task, &message.id))
+    }).collect();
     let mut out: Vec<&Message> = of_task.iter().copied().filter(|message| lasting(message)).collect();
     out.extend(of_task.iter().copied().filter(|message| message.kind == "decision" && !lasting(message)));
     let others: Vec<&Message> = of_task.iter().copied().filter(|message| message.kind != "decision" && !lasting(message)).collect();

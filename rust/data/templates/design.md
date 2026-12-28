@@ -10,8 +10,9 @@
 
 - **Business view** — which team owns this, who it talks to (the system will mirror that).
 - **Domain** — the terms, the boundary, what is inside and outside it.
-- **Call chain** — entry to storage and back; mark each dependency strong (fails the request) or weak
-  (degrades it), with timeout and fallback.
+- **Call chain** — entry to storage and back; mark each dependency strong (nothing catches its failure,
+  so it fails the request) or weak (something on the way catches it and the request answers anyway),
+  with timeout, fallback, and a line of code for each label. Say where the trace stopped and who knows.
 - **Data** — what is stored, where, who writes it; what can be derived instead of stored.
 
 ## Options

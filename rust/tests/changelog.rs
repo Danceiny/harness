@@ -23,6 +23,13 @@
 //! nothing there and reported that the section had never been committed; it had, on the other side
 //! of the merge being resolved. The state, the sweep over the gate and the negative probes are in
 //! the changelog entry for this change.
+//!
+//! The file carries a second check, of the opposite shape. Every check above asks "is something
+//! here that should not be?"; none asked "is something gone that should be?". A merge resolved by
+//! a script that prefers one side drops the other side's entry, and the file it leaves is sound:
+//! nothing is listed twice, nothing sits in a dated section, and both languages lose the same
+//! line, so the two files still agree. `nothing_a_merge_joined_is_lost_from_the_changelog` asks
+//! the other question, of the merge the working tree is standing on.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -119,6 +126,11 @@ fn tips(dir: &Path) -> Vec<&'static str> {
     tips
 }
 
+/// What to do about a shallow clone, worded once: both checks in this file refuse one, and a
+/// contributor who meets either should read the same remedy.
+const UNSHALLOW: &str =
+    "Run `git fetch --unshallow`; in CI, give `actions/checkout` `fetch-depth: 0`.";
+
 /// Why this checkout cannot answer what a release carried, if it cannot. A shallow clone is the
 /// case that matters and the one that lies: its oldest commit appears to add every file whole, so
 /// the search below finds *that* commit and the check compares the file with itself and passes
@@ -129,13 +141,11 @@ fn why_history_cannot_answer(
     tips: &[&str],
 ) -> Option<String> {
     if is_shallow {
-        return Some(
-            "this is a shallow clone, whose oldest commit appears to add every file whole: the \
-             release commit is not in it, and a search would find the boundary commit and compare \
-             the changelog with itself. Run `git fetch --unshallow`; in CI, give \
-             `actions/checkout` `fetch-depth: 0`."
-                .to_string(),
-        );
+        return Some(format!(
+            "this is a shallow clone, whose oldest commit appears to add every file whole: \
+                 the release commit is not in it, and a search would find the boundary commit \
+                 and compare the changelog with itself. {UNSHALLOW}"
+        ));
     }
     if dating.is_none() {
         return Some(format!(
@@ -486,5 +496,411 @@ fn an_entry_merged_into_the_dated_section_is_caught_before_the_merge_is_committe
         why.contains("[1.0.0] - 2026-01-01"),
         "and the section it stands under: {why}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// --- the other question: did the merge lose an entry? -------------------------------------------
+
+/// The entry titles under `## [Unreleased]`, in file order.
+fn unreleased_entries(text: &str) -> Vec<String> {
+    sections(text)
+        .into_iter()
+        .filter(|(heading, _)| heading.starts_with("[Unreleased]"))
+        .flat_map(|(_, entries)| entries)
+        .collect()
+}
+
+/// Every entry title in the file, under whatever heading. A release moves an entry out of
+/// `[Unreleased]` and into a dated section, which is not a loss, so the question this check asks
+/// is whether the title is anywhere, not whether it is still where it was.
+fn every_entry(text: &str) -> Vec<String> {
+    sections(text)
+        .into_iter()
+        .flat_map(|(_, entries)| entries)
+        .collect()
+}
+
+/// Entries one side of the merge wrote under `[Unreleased]` and the merged file does not carry.
+///
+/// Two conditions, and the second is what makes the first usable. A title is reported when it
+/// stood under `[Unreleased]` on a side, is nowhere in the merged file — and was not in the file
+/// at the merge base either. That last condition is the difference between work a merge lost and
+/// work a side chose to drop: an entry both sides already had, gone after the merge, was taken out
+/// by an edit somebody wrote, because no resolution of a conflict produces a line neither side
+/// touched. An entry that one side *added* and the merge did not carry over is the shape this
+/// check exists for, and the shape a resolution that prefers one side leaves behind.
+///
+/// Measured over the 500 most recent merges on `main` (`git log --merges`), the base condition
+/// takes the reports from 25 to 2 in `CHANGELOG.md` and from 25 to 3 in `CHANGELOG.zh-CN.md`. The
+/// 23 it drops are all one thing: an entry reworded on one side, whose old title is gone and whose
+/// new title every later merge of `main` saw again.
+fn dropped_by_the_merge(merged: &str, sides: &[String], at_base: &str) -> Vec<String> {
+    let present = every_entry(merged);
+    let base = every_entry(at_base);
+    let mut dropped: Vec<String> = Vec::new();
+    for side in sides {
+        for entry in unreleased_entries(side) {
+            if !present.contains(&entry) && !base.contains(&entry) && !dropped.contains(&entry) {
+                dropped.push(entry);
+            }
+        }
+    }
+    dropped
+}
+
+/// The commits the merge the working tree stands on joins, or `None` if it stands on no merge.
+///
+/// Two states, one question. While a merge is being resolved and not committed, the sides are the
+/// tips `tips` already names — `HEAD` and `MERGE_HEAD` — and the merged file is the one in the
+/// working tree. Once the merge is committed, the sides are `HEAD`'s parents. The uncommitted
+/// state is reached through `tips` rather than through a second reading of `.git`, because #570
+/// settled where this file looks for the other side of a merge and two answers to that would be
+/// one too many.
+///
+/// `HEAD` with one parent is not a merge and this check then says nothing. That is a real limit,
+/// not a formality: a commit written on top of a merge takes the merge out of `HEAD`, and the
+/// check stops asking about it.
+fn merge_sides(dir: &Path) -> Result<Option<Vec<String>>, String> {
+    let tips = tips(dir);
+    if tips.len() > 1 {
+        let mut sides = Vec::new();
+        for tip in tips {
+            sides.push(git(dir, &["rev-parse", tip])?.trim().to_string());
+        }
+        return Ok(Some(sides));
+    }
+    let line = git(dir, &["rev-list", "--parents", "--max-count=1", "HEAD"])?;
+    let parents: Vec<String> = line.split_whitespace().skip(1).map(String::from).collect();
+    Ok((parents.len() > 1).then_some(parents))
+}
+
+/// One changelog as a commit left it, or an empty file where that commit did not have one. A
+/// branch older than a file is a plain fact about history, not something this check may fail over;
+/// a commit that *has* the file and will not hand it over is not, so the two are told apart with
+/// `cat-file -e` rather than by reading any failure as absence.
+fn changelog_at(dir: &Path, commit: &str, file: &str) -> Result<String, String> {
+    let path = format!("{commit}:{file}");
+    if git(dir, &["cat-file", "-e", &path]).is_err() {
+        return Ok(String::new());
+    }
+    git(dir, &["show", &path]).map_err(|why| format!("{file} as {commit} left it: {why}"))
+}
+
+/// Whether a merge lost an entry out of one changelog of the checkout at `dir`. `Err` is the
+/// finding, or the reason no finding could be made; `Ok` means either that the merge kept
+/// everything or that there is no merge to ask about.
+fn check_merge(dir: &Path, file: &str) -> Result<(), String> {
+    // Shallowness is asked first and for the same reason as above, with a sharper edge here: in a
+    // `git clone --depth 1` the boundary commit is grafted to no parents at all, so `HEAD` — a
+    // merge of a pull request, on `main` — reads as an ordinary commit and this check would pass
+    // having looked at nothing. Measured on a depth-1 clone of this repository: `git log -1
+    // --format=%P` prints an empty line for a commit whose subject is "Merge pull request #574".
+    if is_shallow(dir).map_err(|why| format!("{file}: {why}"))? {
+        return Err(format!(
+            "{file}: this check reads the sides of the merge the working tree stands on, \
+             and cannot: this is a shallow clone, whose boundary commit is grafted to no parents, so \
+             a merge there reads as an ordinary commit and the check would pass having compared \
+             nothing. {UNSHALLOW}\n\
+             It is not skipped when it cannot run: a check that passes without looking is worse \
+             than none."
+        ));
+    }
+    let Some(sides) = merge_sides(dir).map_err(|why| format!("{file}: {why}"))? else {
+        return Ok(());
+    };
+    let refs: Vec<&str> = sides.iter().map(String::as_str).collect();
+    let mut base_args = vec!["merge-base", "--octopus"];
+    base_args.extend_from_slice(&refs);
+    let base = git(dir, &base_args).map_err(|why| {
+        format!(
+            "{file}: the sides of this merge have no common ancestor this checkout can name, so \
+             there is nothing to read an entry's age against: {why}"
+        )
+    })?;
+    // `--octopus` so that the answer is one commit. Plain `git merge-base A B` prints every best
+    // common ancestor, and a criss-cross history has more than one; the first line is taken here
+    // as well, so that a second ancestor can never be pasted into a revision.
+    let base = base
+        .split_whitespace()
+        .next()
+        .ok_or_else(|| format!("{file}: git merge-base named no commit"))?
+        .to_string();
+    let merged = std::fs::read_to_string(dir.join(file)).map_err(|err| format!("{file}: {err}"))?;
+    let mut texts = Vec::new();
+    for side in &sides {
+        texts.push(changelog_at(dir, side, file)?);
+    }
+    let at_base = changelog_at(dir, &base, file)?;
+    let dropped = dropped_by_the_merge(&merged, &texts, &at_base);
+    if dropped.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{file}: {} stood under ## [Unreleased] on {}, and {} nowhere in the file now.\n\
+         A release moves an entry into a dated section, which this check allows; losing it \
+         does not. Put the line back under `[Unreleased]`. If the merge dropped it on purpose, \
+         or reworded it, say so in a commit of its own on top of the merge, where it is a \
+         decision somebody can read rather than a line that went missing.",
+        dropped
+            .iter()
+            .map(|entry| format!("\"{entry}\""))
+            .collect::<Vec<_>>()
+            .join(", "),
+        sides
+            .iter()
+            .map(|side| side[..12.min(side.len())].to_string())
+            .collect::<Vec<_>>()
+            .join(" or "),
+        if dropped.len() == 1 { "is" } else { "are" },
+    ))
+}
+
+// The real check, against this checkout. Silent unless the working tree stands on a merge.
+#[test]
+fn nothing_a_merge_joined_is_lost_from_the_changelog() {
+    for file in ["CHANGELOG.md", "CHANGELOG.zh-CN.md"] {
+        if let Err(why) = check_merge(&root(), file) {
+            panic!("{why}");
+        }
+    }
+}
+
+// The rule itself, on the three shapes that matter, as text: the drop, the release, and the
+// deliberate removal it cannot tell from a drop.
+#[test]
+fn the_checker_tells_a_dropped_entry_from_an_entry_a_release_moved() {
+    let at_base = "## [Unreleased]\n\n- **Older work.** Body.\n";
+    let branch =
+        "## [Unreleased]\n\n- **The branch's own entry.** Body.\n- **Older work.** Body.\n";
+    let main = "## [Unreleased]\n\n- **Work from main.** Body.\n- **Older work.** Body.\n";
+    let sides = vec![branch.to_string(), main.to_string()];
+
+    // A resolution that kept main's side whole: the branch's entry is simply gone.
+    let dropped_it = main;
+    assert_eq!(
+        dropped_by_the_merge(dropped_it, &sides, at_base),
+        vec!["The branch's own entry.".to_string()],
+        "the checker missed an entry the merge dropped"
+    );
+
+    // Both sides kept, which is what the merge should leave.
+    let kept_both = "## [Unreleased]\n\n- **The branch's own entry.** Body.\n- **Work from \
+                     main.** Body.\n- **Older work.** Body.\n";
+    assert!(
+        dropped_by_the_merge(kept_both, &sides, at_base).is_empty(),
+        "the checker complains about a merge that kept both sides"
+    );
+
+    // A release moved the entries into a dated section. They left `[Unreleased]`, not the file.
+    let released = "## [Unreleased]\n\n## [1.0.0] - 2026-01-01\n\n- **The branch's own entry.** \
+                    Body.\n- **Work from main.** Body.\n- **Older work.** Body.\n";
+    assert!(
+        dropped_by_the_merge(released, &sides, at_base).is_empty(),
+        "a release moving entries into a dated section is not a loss"
+    );
+
+    // An entry both sides already carried, taken out by the merge: not reported. No resolution of
+    // a conflict removes a line neither side touched, so somebody wrote that removal. This is the
+    // one deliberate removal the check can tell from an accident, and the only one.
+    let older_work_gone = "## [Unreleased]\n\n- **The branch's own entry.** Body.\n- **Work from \
+                           main.** Body.\n";
+    assert!(
+        dropped_by_the_merge(older_work_gone, &sides, at_base).is_empty(),
+        "an entry that was already in the merge base is not this check's business"
+    );
+
+    // And the removal it cannot tell: a side's *new* entry, taken out on purpose while resolving,
+    // reads exactly like one the resolution lost. The check reports it, and says in its message
+    // how to make a deliberate removal readable.
+    assert_eq!(
+        dropped_by_the_merge(main, &sides, at_base),
+        vec!["The branch's own entry.".to_string()]
+    );
+}
+
+/// Commit the merge `repository_mid_merge` left staged, so the sides are `HEAD`'s parents rather
+/// than `HEAD` and `MERGE_HEAD`. The check must read the same merge either way.
+fn commit_the_merge(dir: &Path) {
+    assert!(
+        run(dir, &["commit", "--no-edit", "-m", "merge main"]),
+        "the merge commits"
+    );
+}
+
+/// The resolution that loses work, and the one this whole check exists for: main's side taken
+/// whole, which is what a script that prefers one side leaves. The release's own entry moved into
+/// the dated section, legitimately; the branch's entry is gone, and the file it leaves is sound —
+/// nothing listed twice, nothing inside a dated section that the release did not write. Every
+/// other check in this repository passes on it.
+const RESOLVED_BY_DROPPING: &str = RELEASED;
+
+#[test]
+fn an_entry_a_merge_dropped_is_caught_before_the_merge_is_committed() {
+    let dir = repository_mid_merge("dropped", RESOLVED_BY_DROPPING);
+    // The state is the one #570 named: a merge in progress, both tips this tree's history.
+    assert_eq!(tips(&dir), vec!["HEAD", "MERGE_HEAD"]);
+    let why = check_merge(&dir, "CHANGELOG.md").expect_err("the branch's entry is gone");
+    assert!(
+        why.contains("The branch's own entry."),
+        "the finding names the entry: {why}"
+    );
+    assert!(
+        !why.contains("What the release carried."),
+        "the entry the release moved into its dated section is not a loss: {why}"
+    );
+    // The same tree, with the line put back, is silent — and the older checks stay silent too.
+    std::fs::write(dir.join("CHANGELOG.md"), RESOLVED_WELL).expect("a changelog");
+    assert_eq!(check_merge(&dir, "CHANGELOG.md"), Ok(()));
+    assert_eq!(check(&dir, "CHANGELOG.md"), Ok(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_entry_a_merge_dropped_is_caught_once_the_merge_is_committed() {
+    let dir = repository_mid_merge("dropped-committed", RESOLVED_BY_DROPPING);
+    commit_the_merge(&dir);
+    assert_eq!(
+        tips(&dir),
+        vec!["HEAD"],
+        "the merge is committed, so there is no MERGE_HEAD"
+    );
+    let sides = merge_sides(&dir)
+        .expect("git answers")
+        .expect("HEAD is a merge");
+    assert_eq!(sides.len(), 2, "a merge commit has two parents: {sides:?}");
+    let why = check_merge(&dir, "CHANGELOG.md").expect_err("the branch's entry is gone");
+    assert!(why.contains("The branch's own entry."), "{why}");
+
+    // A commit on top of the merge takes the merge out of HEAD, and the check goes quiet although
+    // the entry is still missing. This is the limit, written down rather than left to be found.
+    std::fs::write(dir.join("README.md"), "unrelated\n").expect("a file");
+    assert!(run(&dir, &["add", "README.md"]));
+    assert!(run(&dir, &["commit", "-m", "something else"]));
+    assert!(
+        merge_sides(&dir).expect("git answers").is_none(),
+        "HEAD is no longer a merge"
+    );
+    assert_eq!(
+        check_merge(&dir, "CHANGELOG.md"),
+        Ok(()),
+        "the check says nothing about a merge HEAD no longer stands on"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_resolution_that_keeps_both_sides_is_not_reported() {
+    let dir = repository_mid_merge("kept", RESOLVED_WELL);
+    assert_eq!(check_merge(&dir, "CHANGELOG.md"), Ok(()));
+    commit_the_merge(&dir);
+    assert_eq!(check_merge(&dir, "CHANGELOG.md"), Ok(()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// A release commit moves `[Unreleased]` into a dated section, and when it is a merge this check
+// reads it like any other. Nothing left the file, so nothing is reported.
+#[test]
+fn a_release_that_moved_the_entries_into_a_dated_section_is_not_reported() {
+    let dir = repository_mid_merge("release", RESOLVED_WELL);
+    commit_the_merge(&dir);
+    // The release commit on top: every entry under `[Unreleased]` moves into a dated section.
+    let dated = "\
+# Changelog
+
+## [Unreleased]
+
+## [1.1.0] - 2026-02-02
+
+- **The branch's own entry.** Body.
+
+## [1.0.0] - 2026-01-01
+
+- **What the release carried.** Body.
+";
+    std::fs::write(dir.join("CHANGELOG.md"), dated).expect("a changelog");
+    assert!(run(&dir, &["commit", "-am", "release 1.1.0"]));
+    // That release is an ordinary commit, so the check says nothing. Make it a merge, which is how
+    // a release prepared on a branch reaches main, and it still says nothing: the entries are in
+    // the file, under a dated heading.
+    assert!(run(&dir, &["checkout", "-b", "side", "HEAD~1"]));
+    std::fs::write(dir.join("README.md"), "a side\n").expect("a file");
+    assert!(run(&dir, &["add", "README.md"]));
+    assert!(run(&dir, &["commit", "-m", "a side"]));
+    assert!(run(&dir, &["checkout", "open-branch"]));
+    assert!(
+        run(&dir, &["merge", "side", "-m", "merge the side"]),
+        "no conflict here"
+    );
+    let sides = merge_sides(&dir)
+        .expect("git answers")
+        .expect("HEAD is a merge");
+    assert_eq!(sides.len(), 2);
+    assert_eq!(
+        check_merge(&dir, "CHANGELOG.md"),
+        Ok(()),
+        "entries a release moved into a dated section are still in the file"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// The guard, against a real shallow clone rather than a description of one. A `git clone
+// --depth 1` grafts its boundary commit to no parents, so the merge this check is about reads as
+// an ordinary commit: left to answer, the check would find no merge and pass having compared
+// nothing. It refuses instead, as the check above refuses one.
+#[test]
+fn a_shallow_clone_is_refused_rather_than_read_as_no_merge_at_all() {
+    let source = repository_mid_merge("shallow", RESOLVED_BY_DROPPING);
+    commit_the_merge(&source);
+    let shallow = source.with_extension("shallow");
+    let _ = std::fs::remove_dir_all(&shallow);
+    let url = format!("file://{}", source.display());
+    assert!(
+        run(
+            &source,
+            &["clone", "--depth", "1", &url, &shallow.to_string_lossy()]
+        ),
+        "the shallow clone is made"
+    );
+    assert!(is_shallow(&shallow).expect("git answers"), "it is shallow");
+    assert!(
+        merge_sides(&shallow).expect("git answers").is_none(),
+        "the boundary commit is grafted to no parents, so the merge is invisible — this is why \
+         the check may not answer from a shallow clone"
+    );
+    let why = check_merge(&shallow, "CHANGELOG.md").expect_err("a shallow clone cannot answer");
+    assert!(why.contains("shallow"), "{why}");
+    assert!(why.contains("fetch-depth: 0"), "{why}");
+    // Whole, the same checkout reports the drop the shallow one could not see.
+    let why = check_merge(&source, "CHANGELOG.md").expect_err("the entry is gone");
+    assert!(why.contains("The branch's own entry."), "{why}");
+    let _ = std::fs::remove_dir_all(&shallow);
+    let _ = std::fs::remove_dir_all(&source);
+}
+
+// A side older than the file itself hands over nothing, and that is a fact about history rather
+// than a failure to report: it reads as an empty changelog. A commit that *has* the file is read,
+// so absence is never inferred from a failure.
+#[test]
+fn a_commit_without_the_file_reads_as_an_empty_changelog() {
+    let dir = repository_mid_merge("absent", RESOLVED_WELL);
+    commit_the_merge(&dir);
+    assert_eq!(
+        changelog_at(&dir, "HEAD", "CHANGELOG.zh-CN.md").expect("git answers"),
+        "",
+        "no side of this repository ever had that file"
+    );
+    assert!(
+        changelog_at(&dir, "HEAD", "CHANGELOG.md")
+            .expect("git answers")
+            .contains("[Unreleased]"),
+        "the file this repository does have is read"
+    );
+    // A file this merge never saw cannot have lost anything to it, whatever the working tree says.
+    std::fs::write(
+        dir.join("CHANGELOG.zh-CN.md"),
+        "## [Unreleased]\n\n- **New.** Body.\n",
+    )
+    .expect("a changelog");
+    assert_eq!(check_merge(&dir, "CHANGELOG.zh-CN.md"), Ok(()));
     let _ = std::fs::remove_dir_all(&dir);
 }

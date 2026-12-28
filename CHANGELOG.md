@@ -7,6 +7,42 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A merge that drops a changelog entry is a finding, not a quiet success (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  Every changelog check this repository had asks “is something here that should not be?” — the same entry
+  twice, an entry inside a dated section, the two languages disagreeing. None asked “is something gone that
+  should be?”. A merge resolved by taking one side whole — which is what a script that resolves the two
+  changelog conflicts does — drops the other side's entries and leaves a file that passes all three: nothing
+  is listed twice, nothing sits in a dated section, and because both languages lose the same line the two
+  files still agree. The change then ships with nothing in the changelog, which CONTRIBUTING.md requires.
+  `nothing_a_merge_joined_is_lost_from_the_changelog` (`rust/tests/changelog.rs`) asks the other question of
+  the merge the working tree stands on: `HEAD` and `MERGE_HEAD` while a merge is being resolved, `HEAD`'s
+  parents once it is committed — the tips #570 taught this file to find, not a second way of finding them.
+  An entry is known by the **bold title** its line opens with, and is reported when it stood under
+  `[Unreleased]` on a side, is nowhere in the merged file, and was not in the file at the merge base either.
+  The first condition allows a release, which moves an entry into a dated section rather than losing it. The
+  last is what makes the check usable: an entry both sides already had and the merge no longer has was taken
+  out by an edit somebody wrote, because no resolution of a conflict removes a line neither side touched.
+  Measured on Linux on 2026-12-28. Over the 500 most recent merges on `main`, the rule without the
+  merge-base condition reports 25 commits in `CHANGELOG.md` and 25 in `CHANGELOG.zh-CN.md`; with it, 2 and 3.
+  The 23 it drops are one thing — an entry reworded on one side, whose old title every later merge of `main`
+  saw go missing again. Of the 2 that remain in English, one is a **real drop that shipped**: `ee706e2d`
+  lost “Preview old Cargo test executables separately.” from both files, and `--cold-tests` is on the
+  binary's command line today with no changelog line anywhere. It is not restored here; that is a change to
+  the changelog, not this change.
+  The negative probe, run against this repository's own history: pointed at `ee706e2d` the check reports that
+  entry in both languages, naming the two parents, and is silent in both once the one bullet is put back. A
+  real `git clone --depth 1` is refused rather than answered: its boundary commit is grafted to no parents,
+  so a merge there reads as an ordinary commit and the check would pass having compared nothing.
+  **What this does not establish.** It cannot tell a deliberate removal from an accidental one in the case
+  that matters most — an entry the *other* side added in this very merge, taken out on purpose while
+  resolving, reads exactly like one the resolution lost; the escape is to commit the merge with the line and
+  remove it in a commit of its own on top. A reword during the resolution reads as a drop for the same
+  reason, at a measured one merge in 500 per file. Matching on the bold title says nothing about a body that
+  was mangled while the title survived, and a bullet with no bold title is matched on its whole text, where a
+  reflow reads as a drop. A commit written on top of a merge takes the merge out of `HEAD` and the check
+  stops asking. Nothing here sweeps history: the drop at `ee706e2d` was found by a one-off probe, not by the
+  gate. Octopus merges are read but not tested; this repository has none in the 500 scanned.
+
 - **A machine whose clock reads earlier than the records it already holds silently lost later work to earlier
   work (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `peer.rs` used the clock here as the authority on which of two records is newer. Four places did it:

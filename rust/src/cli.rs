@@ -3324,7 +3324,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "chain",
             "Draw the call chain in the handoff and check its times and retries.",
             false,
-            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![
+                opt("from", "draft the table from Python code instead: <file.py>:<function>"),
+                opt("against", "read the code and say where the handoff's table disagrees: <file.py>:<function>"),
+            ],
             vec![text_opt("task", "task id (default: the task in hand)")],
         );
         entry(

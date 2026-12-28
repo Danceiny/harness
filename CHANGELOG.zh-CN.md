@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **CI 在 main 上的 macOS 结果可能滞后数小时，这件事现在写下来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  macOS 作业在 main 上一次只跑一个、只让最新的提交排队，这是和另一种做法比较过的：每个提交都跑时，60 次里有
+  24 次根本没排上 Apple Silicon 机器。但它的代价没有写在任何地方。被挤出排队位的提交会被取消，于是在合并间隔
+  约六分钟、而该作业需要 32 到 60 分钟的日子里，main 最近十二个提交**没有一个**拿到完成的 macOS 结果——而那
+  正是当天唯一一个真实产品缺陷唯一看得见的平台。所有者接受这个滞后；改变的是 `CONTRIBUTING.md` 和工作流现在
+  写明：`cancelled` 的 macOS 检查既不是通过也不是红，以及合并一个 PR 之前要读它自己已完成的检查。这不是在声称
+  覆盖率提高了：没有任何东西因此跑得更勤，只有 macOS 才有的缺陷仍然可能无声地进入 main。同一个挤占还会让整个
+  run 在五个 Linux 作业全绿时读作 `cancelled`——当天有四个 main 提交就是这样——所以指引里补了一条：main 上
+  要读作业，不要读 run。
 - **会话简报按手头任务挑选要显示哪几条记忆（Refs [#14](https://github.com/Danceiny/harness/issues/14)、[#260](https://github.com/Danceiny/harness/issues/260)）。**
   简报给记忆留了四个位置，过去只按类型排——反馈最先，然后项目，然后日期——手头任务完全不参与。M12 自己的用例表早就写下了
   代价：五条反馈加一条写有任务名的线索，这条线索永远不会显示。到了该用的时候没有任何机制把它取回来的东西，是文件，不是记忆。

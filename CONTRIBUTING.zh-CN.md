@@ -61,6 +61,9 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
   macOS 检查既不是通过也不是红，它的意思是**没有人看过**；以及**合并一个 PR 之前要读它自己已完成的检查**，
   因为你在 Linux 上跑的门禁看不见只有 macOS 才有的缺陷——2026-12-28 有一处路径比较（macOS 会用两种路径
   到达同一个目录）就是在它的 macOS 检查判红完成 369 秒之后被合进去的。
+- main 上要读**作业**，不要读 run。被挤掉的 macOS 作业会让整个 run 的结论变成 `cancelled`，哪怕五个
+  Linux 作业全绿：2026-12-28 有四个 main 提交就是这样——run 读作 `cancelled`，Linux 五项全部 success。
+  **main 上 run 的结论不携带任何信息，作业才携带。**
 - 在 `CHANGELOG.md` 和 `CHANGELOG.zh-CN.md` 的 `[Unreleased]` 下各加一行。
 - 发版提交把两个文件里 `[Unreleased]` 的条目移到该版本带日期的小节，并更新文末的比较链接。
 - 发版提交和打标签之间还会有工作合进来：手工发版是等每个构建都到齐了，再给 main 的某个提交打标签。

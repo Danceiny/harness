@@ -83,6 +83,9 @@ clean and drifted.
   pass nor a red: it means nobody looked. And **read a pull request's completed checks before merging it**,
   because a gate you ran on Linux cannot see a defect that only macOS has — on 2026-12-28 a path
   comparison that macOS resolves two ways went in 369 seconds after its macOS check had finished red.
+- On main, read the **jobs**, not the run. A displaced macOS job makes the whole run read `cancelled`
+  even when every Linux job passed: on 2026-12-28 four commits of main read `cancelled` with all five
+  Linux jobs green. The run's conclusion on main carries no information; the jobs do.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.

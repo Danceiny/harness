@@ -17,9 +17,82 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
   const caption=c=>[c.repo,c.workspace,c.agent].filter(Boolean).join(' / ')
   const title=c=>c.title||c.workspace||c.agent
   const current=t=>modal.open&&turn===t
+  const actions=()=>[
+      [tr('问进展','Progress'),tr('目前完成了什么？请列出验证结果和下一步。','What is done, verified and next?')],
+      [tr('问卡点','Blockers'),tr('请先核实现在还卡在哪里，说明需要我做什么。先不要改动。','Recheck the blocker and tell me what you need from me. Do not make changes yet.')],
+      [tr('继续推进','Continue'),tr('先核实能否继续。条件满足就推进下一步并验证，否则告诉我还缺什么。不要代我审批或发布。','Check prerequisites. If clear, continue and verify the next step. Otherwise report what is missing. Do not approve or publish.')]
+    ]
+  // Redrawing the board must never dispatch a message. Only a click can send.
+  const cache=new Map(), notices=new Map()
+  let currentBar=null
+  function discover(task,force=false){
+    const key=JSON.stringify([task.id,task.root])
+    const last=cache.get(key)
+    if(!force && last && Date.now()-last.at<30000)return last.pending
+    const pending=invoke('orca_chats',{id:task.id})
+    cache.set(key,{at:Date.now(),pending})
+    return pending
+  }
+  function repaint(){if(currentBar?.isConnected)currentBar.paint()}
+  function controls(task){
+    const bar=el('div',{class:'agent-bar'})
+    currentBar=bar
+    let data,problem,version=0
+    const info=text=>el('span',{class:'agent-caption',title:text},text)
+    const retry=()=>button('orca-detect',tr('重新检测','Retry'),()=>load(true))
+    function paint(){
+      const same=data?.chats.filter(c=>c.matched)||[]
+      const c=same.length===1 && !data.truncated && same[0]
+      if(problem)return bar.replaceChildren(info(problem==='missing'?tr('未检测到 Orca CLI','Orca CLI not found'):error(problem)),retry())
+      if(!data)return bar.replaceChildren(info(tr('正在检测本机 Orca…','Checking local Orca…')))
+      if(!data.chats.length)return bar.replaceChildren(info(tr('Orca 暂无聊天会话','No Orca chats')),retry())
+      const view=button('orca-view',c?tr('查看对话','View chat'):tr('选择会话','Choose chat'),()=>open(task),{disabled:!!sending.size})
+      if(!c)return bar.replaceChildren(info(data.truncated?tr('Orca 会话列表不完整','Incomplete chat list'):same.length?tr('此目录有多个 Orca 会话','Multiple Orca chats'):tr('此目录没有 Orca 会话','No Orca chat in this workspace')),view,retry())
+      const key=JSON.stringify([task.id,c.tree,c.id])
+      const receipt=notices.get(key)
+      const name=[c.agent||'Orca',title(c)].filter(Boolean).join(' · ')
+      const line=el('div',{class:'agent-line'},info(name),view)
+      if(task.closed||task.kind==='closed')return bar.replaceChildren(line)
+      const buttons=actions().map(([label,body],i)=>{
+        const text='「'+task.title+'」 '+body
+        return button('direct-'+i,label,async()=>{
+          if(!bar.isConnected||sending.size||notices.get(key)?.locked)return
+          sending.add(key)
+          notices.set(key,{text:tr('正在发送…','Sending…')})
+          paint()
+          try{
+            await invoke('orca_send',{id:task.id,session:c.id,tree:c.tree,text,direct:true})
+            const sent={text:tr('已发送「'+label+'」，查看对话跟进。','Sent. View chat for updates.'),locked:true}
+            notices.set(key,sent)
+            receipts.set(key,sent.text)
+            setTimeout(()=>{sent.locked=false;repaint()},2000)
+          }catch(code){
+            notices.set(key,{text:error(code),locked:code==='uncertain',failed:true})
+            if(code==='uncertain')receipts.set(key,error(code))
+            if(code==='changed'||code==='missing'||code==='unavailable')load(true)
+          }finally{sending.delete(key);repaint()}
+        },{title:text,disabled:!!sending.size||receipt?.locked})
+      })
+      bar.replaceChildren(line,el('div',{class:'agent-commands'},buttons),
+        el('small',{role:'status',class:receipt?.failed?'bad':''},receipt?.text||tr('点击直接发送给 Orca，可能消耗 Token。','Sends directly to Orca and may use tokens.')))
+    }
+    async function load(force){
+      const n=++version
+      data=problem=null
+      paint()
+      try{
+        const result=await discover(task,force)
+        if(n===version)data=result
+      }catch(e){if(n===version)problem=e||'unavailable'}
+      if(n===version)paint()
+    }
+    bar.paint=paint
+    load(false)
+    return bar
+  }
   function frame(task,...body){
     modal.replaceChildren(
-      el('header',{},el('strong',{id:'orca-title'},tr('联系 Orca','Message Orca')),
+      el('header',{},el('strong',{id:'orca-title'},tr('Orca 对话','Orca chat')),
         button('orca-close',icon('close'),()=>modal.close(),{'aria-label':tr('关闭','Close')})),
       el('div',{class:'orca-task'},task.title),...body.filter(Boolean))
     if(!modal.open)modal.showModal()
@@ -34,7 +107,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     frame(task,status(tr('查找本机聊天会话…','Finding local chats…')))
     const retry=button('orca-retry',tr('刷新','Refresh'),()=>{modal.close();open(task)})
     try{
-      const {chats,truncated}=await invoke('orca_chats',{id:task.id})
+      const {chats,truncated}=await discover(task,true)
       if(!current(token))return
       const same=chats.filter(c=>c.matched)
       function pick(){
@@ -72,11 +145,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     function save(){drafts.set(key,editor.value);update()}
     editor.addEventListener('input',save)
     const prefix='「'+task.title+'」'
-    const suggestions=[
-      [tr('问进展','Progress'),tr('目前完成了什么？请列出验证结果和下一步。','What is done, verified and next?')],
-      [tr('问卡点','Blockers'),tr('请先核实现在还卡在哪里，说明需要我做什么。先不要改动。','Recheck the blocker and tell me what you need from me. Do not make changes yet.')],
-      [tr('继续推进','Continue'),tr('先核实能否继续。条件满足就推进下一步并验证，否则告诉我还缺什么。不要代我审批或发布。','Check prerequisites. If clear, continue and verify the next step. Otherwise report what is missing. Do not approve or publish.')]
-    ].map(([s,text],i)=>button('draft-'+i,s,()=>{
+    const suggestions=actions().map(([s,text],i)=>button('draft-'+i,s,()=>{
       if(editor.disabled)return
       const value=(editor.value.trim()?editor.value.trimEnd()+'\n':prefix+' ')+text
       if(value.length>editor.maxLength)return
@@ -104,7 +173,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     async function submit(){
       if(!current(token)||send.disabled)return
       const text=editor.value.trim()
-      sending.add(key);update()
+      sending.add(key);update();repaint()
       note.textContent=tr('正在发送…','Sending…')
       try{
         await invoke('orca_send',{...target,text})
@@ -113,12 +182,12 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
         editor.value=''
       }catch(e){receipts.set(key,error(e))}
       finally{
-        sending.delete(key)
+        sending.delete(key);notices.delete(key);repaint()
         note.textContent=receipts.get(key);update()
       }
       if(!editor.value&&current(token))await read()
     }
     update();read()
   }
-  return {open,active:()=>modal.open}
+  return {open,controls,active:()=>modal.open}
 }

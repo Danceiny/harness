@@ -303,13 +303,13 @@ fn take_task_link(app: AppHandle) -> Option<String> {
     app.state::<TaskLink>().0.lock().ok()?.take()
 }
 
-fn on_board(app:&AppHandle, id:&str) -> Result<String,String> {
+fn on_board(app:&AppHandle, id:&str, open_only:bool) -> Result<String,String> {
     let desk=app.state::<Desk>();
     let shown=desk.lock();
     if shown.recent.as_ref().is_none_or(|(_,r)|r.problem.is_some()) {
         return Err("stale".into());
     }
-    ["open","closed"].into_iter()
+    ["open","closed"].into_iter().filter(|k|!open_only || *k=="open")
         .flat_map(|k|shown.board[k].as_array().into_iter().flatten())
         .find(|t|t["id"]==id)
         .and_then(|t|t["root"].as_str()).map(str::to_owned)
@@ -318,19 +318,20 @@ fn on_board(app:&AppHandle, id:&str) -> Result<String,String> {
 
 #[tauri::command(async)]
 fn orca_chats(app: AppHandle, id:String) -> Result<Value,String> {
-    orca::list(&on_board(&app,&id)?)
+    orca::list(&on_board(&app,&id,false)?)
 }
 
 #[tauri::command(async)]
 fn orca_read(app: AppHandle, id:String, session:String, tree:String) -> Result<Value,String> {
-    on_board(&app,&id)?;
+    on_board(&app,&id,false)?;
     orca::read(&session,&tree)
 }
 
 #[tauri::command(async)]
-fn orca_send(app: AppHandle, id:String, session:String, tree:String, text:String) -> Result<(),String> {
-    on_board(&app,&id)?;
-    orca::send(&session,&tree,&text)
+fn orca_send(app: AppHandle, id:String, session:String, tree:String, text:String, direct:Option<bool>) -> Result<(),String> {
+    let direct=direct.unwrap_or(false);
+    let root=on_board(&app,&id,direct)?;
+    orca::send(&session,&tree,&text,direct.then_some(root.as_str()))
 }
 
 

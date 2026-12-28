@@ -862,7 +862,6 @@ function inspector(row) {
     el('div',{class:'actions'},
       narrow.matches && tool('back','back',words().back,backToList),
       txt(kind === 'request' ? tr('审批详情','Approval') : kind === 'ask' ? tr('请求详情','Question') : tr('任务详情','Task details'),'context'),
-      isTask && !state.demo && orca && button('contact-orca',[icon('ask',15),tr('联系 Orca','Message Orca')],()=>orca.open(row),{class:'orca-open',disabled:!!state.problem}),
       el('div',{class:'tools'},
         tool('previous','up',tr('上一项','Previous'),()=>move(-1),{disabled:pos===0}),
         tool('next-item','down',tr('下一项','Next'),()=>move(1),{disabled:pos===visible.length-1}),
@@ -873,6 +872,7 @@ function inspector(row) {
           try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
         },{class:'copy-id',title:tr('复制编号','Copy ID')})),
       el('h1',{},row.title || row.what),
+      isTask && !state.demo && !state.problem && orca?.controls(row),
       isTask ? taskBody(row) : requestBody(row))),
     row.kind === 'request' && el('footer',{class:'decision'},
       state.problem && !state.demo ? txt(words().stale,'bad') : answers(row)))
@@ -1041,7 +1041,6 @@ async function followLink() {
   const task=[...(state.board?.open||[]),...(state.board?.closed||[])].find(t=>t.id===id)
   if (!task) return say(tr('当前任务列表里找不到这项工作。','Task is not on this board.'))
   openTask(id)
-  if (!state.problem) orca.open(task)
 }
 
 document.addEventListener('keydown', handleKey)

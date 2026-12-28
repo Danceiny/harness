@@ -1,19 +1,43 @@
 //! Local Orca chats only. Do not write to a terminal or answer an approval prompt.
 use serde_json::{json, Value};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 type Result<T> = std::result::Result<T, String>;
 
-fn cli() -> Result<&'static Path> {
-    [
-        "/Applications/Orca.app/Contents/Resources/bin/orca",
-        "/usr/local/bin/orca",
-        "/opt/homebrew/bin/orca",
-    ]
-    .into_iter()
-    .map(Path::new)
-    .find(|p| p.is_file())
-    .ok_or_else(|| "missing".into())
+fn executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+    path.is_absolute()
+        && path.metadata().is_ok_and(|m| {
+            #[cfg(unix)]
+            if m.permissions().mode() & 0o111 == 0 {
+                return false;
+            }
+            m.is_file()
+        })
+}
+
+fn cli() -> Result<PathBuf> {
+    let bundle = "Applications/Orca.app/Contents/Resources/bin/orca";
+    let mut candidates = vec![
+        Path::new("/").join(bundle),
+        PathBuf::from("/usr/local/bin/orca"),
+        PathBuf::from("/opt/homebrew/bin/orca"),
+    ];
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        candidates.extend([home.join(bundle), home.join(".local/bin/orca")]);
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        candidates.extend(
+            std::env::split_paths(&paths)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join("orca")),
+        );
+    }
+    candidates
+        .into_iter()
+        .find(|p| executable(p))
+        .ok_or_else(|| "missing".into())
 }
 
 fn call(bin: &Path, args: &[&str]) -> Result<Value> {
@@ -53,12 +77,30 @@ fn sessions(result: &Value, root: &str) -> Result<Vec<Value>> {
 }
 
 pub fn list(root: &str) -> Result<Value> {
-    let result = call(cli()?, &["list"])?;
+    let result = call(&cli()?, &["list"])?;
     Ok(json!({"chats":sessions(&result,root)?,"truncated":result["truncated"]==true}))
 }
 
-fn check_session(bin: &Path, session: &str, tree: &str) -> Result<String> {
-    let available = sessions(&call(bin, &["list"])?, "")?;
+fn check_session(
+    bin: &Path,
+    session: &str,
+    tree: &str,
+    direct_root: Option<&str>,
+) -> Result<String> {
+    let result = call(bin, &["list"])?;
+    let available = sessions(&result, direct_root.unwrap_or_default())?;
+    // A shortcut is valid only while the exact same chat is still the sole match.
+    if direct_root.is_some() {
+        let mut same = available.iter().filter(|c| c["matched"] == true);
+        if result["truncated"] == true
+            || !same
+                .next()
+                .is_some_and(|c| c["id"] == session && c["tree"] == tree)
+            || same.next().is_some()
+        {
+            return Err("changed".into());
+        }
+    }
     if !available
         .iter()
         .any(|c| c["id"] == session && c["tree"] == tree)
@@ -89,25 +131,31 @@ fn messages(result: &Value, address: &str) -> Result<Value> {
 }
 
 pub fn read(session: &str, tree: &str) -> Result<Value> {
-    let bin = cli()?;
-    let address = check_session(bin, session, tree)?;
+    let bin = &cli()?;
+    let address = check_session(bin, session, tree, None)?;
     messages(&call(bin, &["read", &address, "--limit", "50"])?, &address)
 }
 
-fn deliver(bin: &Path, session: &str, tree: &str, text: &str) -> Result<()> {
+fn deliver(
+    bin: &Path,
+    session: &str,
+    tree: &str,
+    text: &str,
+    direct_root: Option<&str>,
+) -> Result<()> {
     if text.trim().is_empty() || text.len() > 16000 || text.contains('\0') || text.starts_with('-')
     {
         return Err("invalid".into());
     }
-    let address = check_session(bin, session, tree)?;
+    let address = check_session(bin, session, tree, direct_root)?;
     // No --now, no retries, no fallback to a different recipient or a shell.
     call(bin, &["send", &address, text])
         .map(|_| ())
         .map_err(|_| "uncertain".into())
 }
 
-pub fn send(session: &str, tree: &str, text: &str) -> Result<()> {
-    deliver(cli()?, session, tree, text)
+pub fn send(session: &str, tree: &str, text: &str, direct_root: Option<&str>) -> Result<()> {
+    deliver(&cli()?, session, tree, text, direct_root)
 }
 
 #[cfg(test)]
@@ -160,20 +208,37 @@ send) test "$3" = orca_session_id:abc && test "$5" = --environment && test "$6" 
  echo '{"ok":true,"result":{"accepted":true}}' ;;
 esac
 "#).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(!executable(&bin));
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(executable(&bin));
         let body = "这项工作怎么样了？\n$(echo test) 'abc'";
-        assert!(deliver(&bin, "abc", "repo::/changed", body).is_err());
-        assert!(deliver(&bin, "xx", "repo::/work", body).is_err());
-        assert!(deliver(&bin, "abc", "repo::/work", "--now").is_err());
-        deliver(&bin, "abc", "repo::/work", body).unwrap();
+        assert!(deliver(&bin, "abc", "repo::/changed", body, None).is_err());
+        assert!(deliver(&bin, "xx", "repo::/work", body, None).is_err());
+        assert!(deliver(&bin, "abc", "repo::/work", "--now", None).is_err());
+        assert!(deliver(&bin, "abc", "repo::/work", body, Some("/wrong")).is_err());
+        deliver(&bin, "abc", "repo::/work", body, Some("/work")).unwrap();
         assert_eq!(
-            deliver(&bin, "abc", "repo::/work", "uncertain").unwrap_err(),
+            deliver(&bin, "abc", "repo::/work", "uncertain", None).unwrap_err(),
             "uncertain"
         );
         assert_eq!(
             std::fs::read_to_string(dir.join("orca.log")).unwrap(),
             format!("{body}uncertain")
         );
+        for extra in [
+            r#","truncated":true"#,
+            r#","agents":[{"kind":"chat","worktreeId":"repo::/work","orcaSessionId":"abc"},{"kind":"chat","worktreeId":"repo::/work","orcaSessionId":"def"}]"#,
+        ] {
+            std::fs::write(&bin,format!(r#"#!/bin/sh
+echo '{{"ok":true,"result":{{"agents":[{{"kind":"chat","worktreeId":"repo::/work","orcaSessionId":"abc"}}]{extra}}}}}'
+"#)).unwrap();
+            assert_eq!(
+                check_session(&bin, "abc", "repo::/work", Some("/work")).unwrap_err(),
+                "changed"
+            );
+            assert!(check_session(&bin, "abc", "repo::/work", None).is_ok());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

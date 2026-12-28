@@ -7,7 +7,7 @@
 | 状态 | **部分** |
 | 版本 | 0.3 |
 | 跟踪 | [#182](https://github.com/Danceiny/harness/issues/182)、[#104](https://github.com/Danceiny/harness/issues/104) |
-| 核对基准 | `d77bcd5a`，2026-12-28 |
+| 核对基准 | `bf74eeb6`，2026-12-28 |
 
 **在 Claude Code 里，能证明由会话启动的东西由 hook 登记，会话结束或崩溃后归还。** 其他 Agent 工具里无法把进程对应到会话，仍靠手工登记。
 在 Agent 替身下，用真实的 docker 守护进程、真实浏览器和真实 node 进程验证过；还没有跑过真实的 Agent 工具会话（[h3-live](../../experiments/h3-live/README.md)）。
@@ -81,11 +81,33 @@
 | 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`、`stale_sessions` |
 | 点名没有租约覆盖的东西 | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`、`standing_checkout`、`say_unleased` |
 | 命令执行后、停止时和会话结束时 | [hooks.rs](../../rust/src/hooks.rs) | `note_started`、`note_left`、`session_end` |
+| 本页自己那份工作树位置清单 | [docs.rs](../../rust/tests/docs.rs) | `worktree_sites`、`the_h3_page_names_every_place_the_product_makes_a_worktree` |
+
+### 产品在哪里创建工作树，又在什么时候给它上租约
+
+2026-12-28 从 `rust/src` 数出来，不含测试模块。harness 自己创建的临时工作树都有租约;其中两处是在工作树已经存在之后
+才上租约，所以这中间崩溃一次，就会留下一棵哪本账上都没有的树。
+
+| 位置 | 创建什么 | 租约 |
+|---|---|---|
+| [correct.rs](../../rust/src/correct.rs) | 一次更正用的临时树 | 在 add **之前**拿，add 失败则归还 |
+| [rsi.rs](../../rust/src/rsi.rs)（`rsi rollback`） | 一棵 detached 临时树 | 在 add **之前**拿 |
+| [rsi_seeds.rs](../../rust/src/rsi_seeds.rs)（`export_tree`） | 一棵 detached 临时树 | 在 add **之前**拿，add 失败则归还 |
+| [evolve/mod.rs](../../rust/src/evolve/mod.rs)（`replay_one`） | scratch 目录下的一棵临时树 | 在 add **之后**才拿 |
+| [lanes.rs](../../rust/src/lanes.rs)（`lane start`） | 这条 lane 自己的工作树 | 在 add **之后**才拿，而且只在还没有租约指向它时 |
+| [rsi.rs](../../rust/src/rsi.rs)（`make_sample`） | 它搭出来的样例仓库里的 `candidate/` | **没有**:那个目录是用户在命令行上指名的，而且那棵工作树属于那个样例仓库，不属于当前 checkout |
+
+此前的一次清点说有五处、点名了其中三处。它漏掉了 `correct.rs`、`rsi_seeds.rs` 和 `evolve/mod.rs`——其中两处恰恰是
+在 add 之前就上租约的，所以那次清点是往「harness 更糟」的方向错的。上面这份是按参数列表搜出来的，而不是按它周围的
+提示字符串——后者正是上次清点匹配到的东西。
 
 ### 剩余工作
 
 1. 每种 Agent 工具跑一次真实会话。完成标准：一次真实会话结束后什么都不留。
    [`live-claude.sh`](../../experiments/h3-live/live-claude.sh) 是 Claude Code 的版本；还没有运行，因为它需要一个不弹权限确认的会话。
+2. `evolve/mod.rs` 的 `replay_one` 和 `lanes.rs` 的 `lane start` 是在工作树已经存在之后才上租约。完成标准：像 `correct.rs`
+   和 `rsi_seeds.rs` 那样先上租约再创建。这两次调用之间的窗口，在进程外没有任何测试能看见，所以这是一个关于顺序的论证，
+   不是测出来的失效：目前没有任何已知案例是这样留下残留的。
 
 ## 评测
 

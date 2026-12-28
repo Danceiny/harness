@@ -5,6 +5,23 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **H3 页写明产品在哪里创建工作树、又在什么时候给它上租约，并有测试看住这份清单（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `harness gc` 现在会点名当前 checkout 里没有租约覆盖的工作树，这立刻引出页面当时答不上来的问题:harness 自己创建的
+  工作树，哪些是登记过的?按 `rust/src` 里测试模块以外的代码数，一共六处，其中的临时树都有租约——但有两处是在
+  `git worktree add` 返回**之后**才上租约的:`evolve/mod.rs` 的 `replay_one` 和 `lanes.rs` 的 `lane start`;而
+  `correct.rs`、`rsi_seeds.rs` 和 `rsi rollback` 是先上租约，add 失败就归还。页面把六处全列了出来，写清各自创建什么、
+  什么时候上租约，并由 `docs.rs` 把这份清单钉到代码上:
+  `the_h3_page_names_every_place_the_product_makes_a_worktree` 数这些位置，数目一变、或任一语言的页面不再点名某个会
+  创建工作树的文件，就失败。两头都验过:把英文页里的 `evolve/mod.rs` 拿掉，测试说
+  `does not name evolve/mod.rs, which makes a worktree`;往 `rust/src` 里加第七处，它说位置变了并把它们打印出来;两样
+  都还原后又通过。
+  **这不是在声称有什么东西被留下了。** 那两处「后上租约」的窗口夹在同一个进程的两次调用之间，进程外没有测试能看见，
+  所以它是一个关于顺序的论证，页面也是这么写的。目前没有任何已知残留是这样产生的，这次改动也没有动一行代码。**它还更正
+  了我自己此前的一次清点**:本会话里的一次清点说有五处、点名三处，因为它匹配的是调用周围的提示字符串而不是参数列表，于是
+  漏掉了 `correct.rs`、`rsi_seeds.rs` 和 `evolve/mod.rs`——其中两处恰恰是先上租约的那种。Linux 上 `make verify` 为
+  `unit tests: 2012 of 2012; parts: 113, 0 failed`。新增的两个测试在 `rust/tests/docs.rs` 里，门禁把它算进 `parts`
+  而不是 `unit tests`，所以那个数字不动。
+
 - **`--cold-tests` 那条被合并弄丢的变更日志，补回来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `resource reclaim --cold-tests` 就在二进制的命令行上（`rust/command-line.txt:215`），并且随 0.2.16 发了出去——
   而 0.2.16 的小节是 2026-12-28 20:01 UTC 才定的日期，远在这项工作落地之后。它的条目从来没到过那里：同一天

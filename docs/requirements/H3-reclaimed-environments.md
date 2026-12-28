@@ -7,7 +7,7 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#182](https://github.com/Danceiny/harness/issues/182), [#104](https://github.com/Danceiny/harness/issues/104) |
-| Read against | `d77bcd5a`, 2026-12-28 |
+| Read against | `bf74eeb6`, 2026-12-28 |
 
 **In Claude Code, what a session provably started is registered by hooks and given back when it ends or crashes.** In
 other agent tools no process can be tied to its session, so an agent leases it by hand. It holds with a real docker
@@ -93,12 +93,36 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `stale_sessions` |
 | Naming what no lease covers | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`, `standing_checkout`, `say_unleased` |
 | After a command, at a stop and at the end of a session | [hooks.rs](../../rust/src/hooks.rs) | `note_started`, `note_left`, `session_end` |
+| The page's own list of worktree sites | [docs.rs](../../rust/tests/docs.rs) | `worktree_sites`, `the_h3_page_names_every_place_the_product_makes_a_worktree` |
+
+### Where the product makes a worktree, and when it leases it
+
+Counted from `rust/src` on 2026-12-28, outside test modules. Every scratch worktree harness itself makes is leased;
+two of them take the lease after the worktree exists, so a crash in between leaves a tree in no book.
+
+| Site | What it makes | The lease |
+|---|---|---|
+| [correct.rs](../../rust/src/correct.rs) | a scratch tree for a correction | taken **before** the add, released if the add fails |
+| [rsi.rs](../../rust/src/rsi.rs) (`rsi rollback`) | a detached scratch tree | taken **before** the add |
+| [rsi_seeds.rs](../../rust/src/rsi_seeds.rs) (`export_tree`) | a detached scratch tree | taken **before** the add, released if the add fails |
+| [evolve/mod.rs](../../rust/src/evolve/mod.rs) (`replay_one`) | a scratch tree under the scratch directory | taken **after** the add |
+| [lanes.rs](../../rust/src/lanes.rs) (`lane start`) | the lane's own worktree | taken **after** the add, and only if no lease names it yet |
+| [rsi.rs](../../rust/src/rsi.rs) (`make_sample`) | `candidate/` inside the sample repository it builds | **none**: the directory is one the user named on the command line, and its worktree is of that sample repository, not of the checkout |
+
+An earlier reading of this counted five sites and named three of them. It missed `correct.rs`, `rsi_seeds.rs` and
+`evolve/mod.rs` — two of which are the ones that lease before the add, so the reading was wrong in the direction of
+making harness look worse. The count above is taken by searching for the argument list, not for the message strings
+around it, which is what the earlier reading matched.
 
 ### What is left
 
 1. A live session per agent tool. Done when the end of one real session leaves nothing.
    [`live-claude.sh`](../../experiments/h3-live/live-claude.sh) does it for Claude Code; it has not been run, because
    it needs a session without permission prompts.
+2. `replay_one` in `evolve/mod.rs` and `lane start` in `lanes.rs` take the lease after the worktree exists. Done when
+   they take it first, as `correct.rs` and `rsi_seeds.rs` do. No test can see the window between the two calls from
+   outside the process, so this is an ordering argument, not a measured failure: nothing is known to have been left
+   behind this way.
 
 ## Evaluation
 

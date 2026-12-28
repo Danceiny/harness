@@ -80,6 +80,9 @@ All notable changes to this project are recorded here. The format follows
   294 merged pull requests and 89.8% of the 498 commits since `03637275` make every part stale and run the whole gate, so
   the parts spare 3.3-10.2% of changes. Method, scripts, sample and results: `experiments/m2-checks-share/`. Both M2 pages
   carry the basis and the two open questions it leaves, and a documentation test now holds both editions to the constant.
+- **Two machines of yours keep the same memory and lessons over the local network.** `harness peer pair` and `harness peer join`,
+  once, in your own terminals; then `harness peer serve`, or `harness peer sync`. No server, the link is encrypted, and an
+  unpaired machine is given nothing. Tested between two homes on one machine, not yet between two real ones.
 
 ## [0.2.16] - 2026-12-28
 - New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)

@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Release notes list only what changed since the previous release.** The tags the release workflow makes sit beside `main`, so GitHub could not tell which release came before and started the notes at v0.2.6 each time. The workflow now names the highest published version below the new one.
+
 - **The brief says once that its rows were read against the code (Refs #14).** `main` carried that
   attestation three times with three different date lists, one the union of the other two: two branches
   each appended their own date to their own copy and git merged both without a conflict, which no test

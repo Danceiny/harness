@@ -241,3 +241,14 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
         assert!(!place.any(&lint).0, "{invalid}");
     }
 }
+
+#[test]
+fn stop_sends_a_todo_list_back_and_remembers_it_across_binary_invocations() {
+    let place = Place::new("todos");
+    let first = place.stop("work", "TODO\n\n1. 前端账单修复尚未部署至测试站。\n2. 重跑目录分页测试。");
+    has(&first, &["现在就去做", "前端账单修复尚未部署至测试站", "harness task new"]);
+    let second = place.stop("work", "先这样。");
+    has(&second, &["2 项待办"]);
+    assert_eq!(place.stop("other", "TODO:\n- [x] Rerun the suite"), "");
+    assert_eq!(place.stop("quote", "> TODO:\n> - Rerun the suite"), "");
+}

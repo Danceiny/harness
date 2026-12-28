@@ -259,7 +259,7 @@ harness task import payment-retry.task.json            # here; --to <engineer> f
 
 **它是强制的，不是建议。** Agent 工具有停止 hook 时，带着未完成项结束回合会被拒绝并列出未完成项。没有时，`harness drive` 从外部维持循环。持续尝试停止而中间没有任何进展的 Agent（默认三次拒绝）不会永远循环：任务变为 `stalled` 并通知人。同一回合里的每次停止都会判定，被拒绝之后的那次也一样。等待正在运行的子 Agent 或检查时，每次等待可以暂停一次。手里没有任务但有等待任务时，停止会被拒绝一次并点名下一个（`[stop] advance_queue`）。无法读取的项目文件或任务记录本身就是拒绝的理由——看不见的闸门不会打开——如果闸门本身崩溃，它仍然约束住，然后把任务交给人。
 
-**「完成了，只是……」不算完成。** 最终消息声称达成结果并列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」——在标签下或作为列表项）会被拒绝一次：未完成的内容必须变得结构化——阻塞到任务上（`harness task block --reason "…" --need "…" --ask <id>`，需要别人行动时先用 `harness ask add` 和 `harness ask send`），用 `harness task new` 建一个自己的任务，或者放弃完成断言。同一措辞的断言缺少证据只拒绝一次；之后的只计数留档。
+**列出的未完成事项要去做。** 最终消息列出尚未完成的事项（「TODO」「遗留」「待办」「remaining」「pending」「follow-up」）时会被拒绝，直到做完。没有标签的列表项只在同时有结果断言时计入。事项只有在同一行引用阻塞任务（先 `harness ask add` 和 `harness ask send`，再 `harness task block --reason "…" --need "…" --why-human "…" --ask <id>`）或待批的授权请求时才能留下。同一措辞的断言缺少证据只拒绝一次；之后的只计数留档。
 
 **没有任务不是逃生通道。** 在已初始化的仓库里，手里没有任务的会话（harness 中途安装，或未创建任务）在声称结果后停止会被拒绝一次，并被指向 `harness task new`——一句话不是记录。断言引用的证据 id 会按与任务相同的规则对照项目自己的运行和提交检查；刚用 `harness done` 关闭任务的会话在报告一条已验证的记录，可以通过。
 

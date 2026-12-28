@@ -355,6 +355,15 @@ and explain `--why-human`. A failed probe can show a barrier. Only a passing che
 Existing acceptance and approval rules still apply. Phrase matching cannot establish whether a command
 is appropriate. The hook never approves, spends a grant or runs that command.
 
+A final reply that lists what is still to do ("TODO", "Remaining", "待办", "遗留") is sent back to do
+that work, whether or not it claims success and whether or not a task is in hand (#494). An item may stay
+only when its own line cites a record of this checkout: a task blocked on a sent ask with `--why-human`,
+a pending or denied request of this task or session, a task the human holds, or one waiting on such a
+task. One record covers one item. A queued task that could start now covers none. The turn remembers
+only when the list was challenged and how long it was; a later reply without the list has to cite a
+passing run made since or follow a task closed since. A human's stop, a question with no task, a paused
+task, a detached session and a host's plan mode are left alone. The stall limit still ends the loop.
+
 ### Fail open
 
 **Decision.** A hook that crashes, receives malformed input or meets an unknown event exits 0 and logs —

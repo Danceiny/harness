@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Stop sends the agent back to finish its own to-do list (Refs [#494](https://github.com/Danceiny/harness/issues/494)).**
+  A final reply that ends on a "TODO", "Remaining" or "待办" list is refused until that work is done, with or
+  without a claim of success. Each item left behind cites a blocked task or a pending request on its own line.
+  Dropping the list without a new result does not end the check.
+
 - **`harness gc` reads the one book outside its own: the checkout's git worktrees (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   [#558](https://github.com/Danceiny/harness/pull/558) made `gc` name the three books it reclaims from — leases, expired
   evidence, stale session records — because "Nothing to reclaim." had been read as a statement about the machine. The

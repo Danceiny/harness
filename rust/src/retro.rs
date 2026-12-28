@@ -526,7 +526,10 @@ pub const RENEWALS: usize = 3;
 fn renewed_often(project: Option<&Project>, least: usize) -> Result<Vec<(String, crate::tasks::Item)>> {
     let mut found = Vec::new();
     for task in tasks::all_tasks()? {
-        if project.is_some_and(|project| task.root != project.root.to_string_lossy()) {
+        // By the project's id, not by the spelling of its path: on macOS a sandbox under
+        // /var/folders is reached as /private/var/folders too, and the same project then fails to
+        // match itself.
+        if project.is_some_and(|project| Project::lenient(&task.root).id() != project.id()) {
             continue;
         }
         for item in &task.dod {
@@ -616,7 +619,7 @@ pub fn hygiene(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     if let Ok(all_tasks) = tasks::all_tasks() {
         for task in all_tasks {
             if let Some(proj) = project {
-                if task.root != proj.root.to_string_lossy() {
+                if Project::lenient(&task.root).id() != proj.id() {
                     continue;
                 }
             }
@@ -1050,6 +1053,12 @@ mod tests {
         for part in ["[process-theater]", "D1 on", "renewed 3 times", "first due back 2026-06-01T11:00:00Z", "harness dod rm D1 --why"] {
             assert!(told.contains(part), "no {part:?} in: {told}");
         }
+        // The same project reached by another spelling of its path is the same project. On macOS a
+        // sandbox under /var/folders is also /private/var/folders, and comparing the two as strings
+        // lost this finding there while every Linux run stayed green.
+        let link = dir.path().join("renew-link");
+        std::os::unix::fs::symlink(&project.root, &link).unwrap();
+        assert!(found(&hygiene(7, Some(&Project::lenient(&link))).unwrap()), "the same project by another path");
         // It is the standing state, not the window: an old renewal is still the thing to decide.
         env.set_more("HARNESS_NOW", "2027-06-01T09:00:00Z");
         assert!(found(&hygiene(7, Some(&project)).unwrap()), "a waiver renewed long ago still asks for the decision");

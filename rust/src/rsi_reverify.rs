@@ -352,7 +352,7 @@ fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<St
     )?;
     // `git archive` streams a tar of the commit's tree with no `.git` and no later commits; `tar -x`
     // unpacks it. Nothing is fetched or checked out from a repository the candidate could have written.
-    let archive = Command::new("git")
+    let archive = Command::new(util::git_program())
         .args(["-C", &repo.to_string_lossy(), "archive", "--format=tar", sha])
         .output()
         .map_err(|error| HarnessError::new(format!("cannot run git archive: {error}")))?;
@@ -469,7 +469,7 @@ fn export_base_golden(repo: &Path, sha: &str, out_root: &Path) -> Result<Option<
         "",
         "rsi reverify: base golden corpus export",
     )?;
-    let archive = Command::new("git")
+    let archive = Command::new(util::git_program())
         .args(["-C", &repo.to_string_lossy(), "archive", "--format=tar", sha, "--", crate::golden::CORPUS_DIR])
         .output()
         .map_err(|error| HarnessError::new(format!("cannot run git archive: {error}")))?;

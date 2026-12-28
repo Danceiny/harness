@@ -41,7 +41,7 @@
 | 范围 | 配置位置 | 示例 |
 |-------|-------------|----------|
 | **工程师** | `engineer.toml` | 个人通知、召回后端、部署密钥策略 |
-| **组织** | 组织 pack 里的 `tools.toml`，由 `engineer.toml` 的 `[org] tools` 指明 | 共享流水线触发器、文档发布、内部镜像仓库 |
+| **组织** | 项目固定的组织 pack（`[packs]`）里的 `tools.toml`，或 `engineer.toml` 的 `[org] tools` 指明的文件 | 共享流水线触发器、文档发布、内部镜像仓库 |
 | **项目** | `project.toml` `[tools.*]` | `make verify`、部署到预发、API 冒烟 |
 
 **联邦：** 现有的公司级 CLI 登记为这个文件里的条目：名称、命令、scenario、预演、回滚。harness 暴露为 `harness x <name>`——外部二进制仍然执行；harness 加上**记录、授权和完成标准联动**。

@@ -190,6 +190,17 @@ pub fn cmd_packs_sync(args: &Args) -> Result<i32> {
         "manifest check: OK ({} pack(s))",
         outcome.check.packs
     ));
+    // A new revision is where the organization's operations change (H1): what it adds to the contract is
+    // taken now, and what it drops is put to the human before it takes effect.
+    if !override_pin {
+        let verdict = crate::contract::review(&project, "", "")?;
+        if verdict.get("state").and_then(Value::as_str) != Some("ok") {
+            say(&format!(
+                "contract: {}",
+                crate::contract::describe(&verdict)
+            ));
+        }
+    }
     Ok(EXIT_OK)
 }
 

@@ -17,7 +17,7 @@ Run operations through the organization's one CLI so they are discoverable, auth
    - Disk: free space on the target volume of at least twice the expected output.
    - Concurrency: no other heavy build or test run on this machine; serialize them, one at a time.
    - Caches: a private cache directory if other sessions may clean the shared one.
-5. **Persist every verification you will cite**: `harness prove --label <name> -- <command>` keeps the command, output, exit code and git SHA for at least 90 days and prints an id such as `E-20260101-ab12cd`; cite the id and inspect it with `harness evidence show <id>`. Produces: evidence ids.
+5. **Persist every verification you will cite**: `harness prove --label <name> -- <command>` keeps the command, output, exit code and git SHA for at least 100 days and prints an id such as `E-20260101-ab12cd`; cite the id and inspect it with `harness evidence show <id>`. Produces: evidence ids.
 6. **Make it re-runnable by someone else**: run from the repo root, with no undocumented environment variables, no personal absolute paths, and pinned fixtures; verify against an environment no one else is changing, or record who was. Produces: a command a reviewer can paste.
 7. **Lease what you create, when you create it**: `harness lease add <worktree|path|process|container> <path, pid or name> --ttl 24h` for every worktree, temp dir, container and background process. Produces: leases.
 8. **Reclaim at close**: `harness gc --dry-run` to see the plan, review it, then `harness gc`. Never delete what you did not create or cannot prove unused, since another session may own it; report it instead. Produces: a reclaimed list.

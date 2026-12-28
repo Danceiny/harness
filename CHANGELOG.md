@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Contributing: a table a merge conflicts in is resolved row by row (Refs #14).** `docs/cli.md` and
+  `docs/design-brief.md` carry one row per command and per requirement, with counts summarising them;
+  keeping both sides of the conflict copies a row both branches edited and leaves the counts disagreeing
+  with the rows. A command appearing in more than one table is not a duplicate.
 - **The same question about the project contract is asked once, and one answer settles every worktree that waits (#225).**
   In two days one owner got the same sentence 28 times from 13 worktrees of this repository and answered none of them,
   while no task in those worktrees could be closed. There were two causes. A question was named after the whole new

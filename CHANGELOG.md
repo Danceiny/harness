@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
+  memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
 - **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.
   A message triaged as personal feedback, and a check of the task or project that failed before it passed, become candidates
   (`harness memory candidates`). A session is shown them as unconfirmed. One that comes back, or one you confirm, becomes a memory or a lesson.

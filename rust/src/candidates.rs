@@ -18,6 +18,22 @@ const KEPT_DAYS: i64 = 30;
 /// How many of them a session is shown.
 const SHOWN: usize = 2;
 
+/// Where a model added one by itself. It never counts as the thing coming back: a model saying a thing twice
+/// proves nothing.
+pub const FROM_MCP: &str = "mcp";
+
+/// What became of a proposal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Proposed {
+    /// The human has not switched it on.
+    Off,
+    /// Empty, too long, or it looks like a secret or personal data.
+    Refused,
+    New(String),
+    /// Written down, confirmed or dropped before.
+    Known,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Candidate {
     pub id: String,
@@ -86,7 +102,11 @@ fn fresh(candidate: &Candidate) -> bool {
 pub fn waiting(project: Option<&str>) -> Vec<Candidate> {
     let mut all = replay();
     all.retain(|candidate| {
-        !candidate.closed && fresh(candidate) && project.map_or(true, |id| candidate.project == id)
+        !candidate.closed
+            && fresh(candidate)
+            && project.map_or(true, |id| {
+                candidate.project == id || candidate.project == memory::EVERYWHERE
+            })
     });
     all
 }
@@ -97,21 +117,24 @@ fn append(record: Value) -> Result<()> {
 
 /// Write one down, or count it: `key` says what makes two of them the same thing, `from` where it was seen.
 /// Off unless the human switched it on. Nothing that looks like a secret is kept.
-pub fn propose(kind: &str, text: &str, key: &str, project: &str, from: &str) -> Result<()> {
+pub fn propose(kind: &str, text: &str, key: &str, project: &str, from: &str) -> Result<Proposed> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !on() || text.is_empty() || text.chars().count() > LONGEST {
-        return Ok(());
+    if !on() {
+        return Ok(Proposed::Off);
+    }
+    if text.is_empty() || text.chars().count() > LONGEST {
+        return Ok(Proposed::Refused);
     }
     let mut secrets = Vec::new();
     crate::sensitive::scan_text("candidate", &text, &mut secrets);
     if !secrets.is_empty() {
-        return Ok(());
+        return Ok(Proposed::Refused);
     }
     let digest = util::digest(
         &format!("{kind}\u{0}{project}\u{0}{}", key.to_lowercase()),
         16,
     );
-    let again = {
+    let (outcome, again) = {
         let _guard = util::locked(&file(), util::LOCK_TIMEOUT)?;
         let all = replay();
         let at = util::iso(util::now());
@@ -119,17 +142,23 @@ pub fn propose(kind: &str, text: &str, key: &str, project: &str, from: &str) -> 
             .iter()
             .find(|candidate| candidate.digest == digest && (candidate.closed || fresh(candidate)))
         {
-            Some(found) if found.closed || found.refs.iter().any(|seen| seen == from) => None,
+            Some(found)
+                if found.closed
+                    || from == FROM_MCP
+                    || found.refs.iter().any(|seen| seen == from) =>
+            {
+                (Proposed::Known, None)
+            }
             Some(found) => {
                 append(json!({"ev": "seen", "id": found.id, "ref": from, "at": at}))?;
-                Some(found.id.clone())
+                (Proposed::Known, Some(found.id.clone()))
             }
             None => {
                 let id = format!("C-{}", all.len() + 1);
                 append(
                     json!({"ev": "new", "id": id, "kind": kind, "text": text, "project": project, "ref": from, "at": at, "digest": digest}),
                 )?;
-                None
+                (Proposed::New(id), None)
             }
         }
     };
@@ -137,7 +166,7 @@ pub fn propose(kind: &str, text: &str, key: &str, project: &str, from: &str) -> 
     if let Some(id) = again {
         confirm(&id)?;
     }
-    Ok(())
+    Ok(outcome)
 }
 
 fn close(id: &str, ev: &str) -> Result<Candidate> {

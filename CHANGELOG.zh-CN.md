@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **没有 hook 的工具可以通过 MCP 读写记忆。** 内置在二进制里的 `harness mcp serve` 提供简报、记忆与教训的检索，以及添加候选。它不确认、不审批。
+  还没有在真实的 agent 工具里运行过。
 - **开启之后，harness 会自己记下你纠正过的事。** 在你自己的终端运行 `harness memory auto on`，默认关闭。归类为个人反馈的消息，以及
   任务或项目里先失败后通过的检查，会成为候选（`harness memory candidates`）。开场时它们标为未确认。再次出现或经你确认的，才变成记忆或教训。
 - **组织的操作随 pack 一起分发（H1）。** 项目固定的组织 pack 根目录下的 `tools.toml` 从同步副本读取，`harness tools` 把它标为 `organization pack`。

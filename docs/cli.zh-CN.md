@@ -231,6 +231,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness memory shared` | 你传出的记忆在谁手里，和你现在知道的是否一致 |
 | `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
+| `harness mcp serve` | 通过 MCP 向工具提供简报、记忆检索和候选记录 |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |

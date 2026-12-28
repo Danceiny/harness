@@ -198,4 +198,4 @@ python3 experiments/org-01/generate.py --input experiments/org-01/inputs/harness
 - The model needed a review pass for MECE conformance and for `site.project.toml` fields the
   binary actually reads; the generator prompt could state the 5–9 binding count and the `run`
   requirement more explicitly (next hypothesis).
-- Pack `sync`/`show`/`create` remain 0.5 gaps; this experiment stays file-based and adds no CLI.
+- The product's pack commands landed in #272 (`harness packs sync|list|show|check|new`); both drafts here pass `harness packs check` and sync from a local git remote (`rust/tests/org_packs_272.rs`). The drafts themselves stay unapproved.

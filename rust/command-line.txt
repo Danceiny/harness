@@ -44,8 +44,12 @@ channel
 checkpoint	--message --next --sync --task -m -t
 clock	--task -t
 comments	
-comments apply	
+comments apply	--task -t
+comments keep	--because --task -t
+comments replace	--bad --because --check --good --task -t
+comments report	--json --task -t
 comments scan	--changed
+comments score	--json
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict
@@ -161,6 +165,12 @@ memory share	--from --to
 memory shared	
 memory show	
 memory withdraw	
+packs	
+packs check	--json
+packs list	--dir --json
+packs new	--dir --extends --kind --org --scope --title --when
+packs show	--dir --json
+packs sync	--offline --remote --rev
 playbook	
 playbook add	--file --title --when
 playbook rm	
@@ -184,7 +194,7 @@ resource archive	--apply --restore
 resource costs	--json
 resource disk	--apply --path
 resource prune	--apply --go --ts
-resource reclaim	--apply --cold-deps --path
+resource reclaim	--apply --cold-deps --cold-project --cold-tests --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene --task -a -t
@@ -228,9 +238,9 @@ task detach	--session
 task due	--said --task --why -t
 task edit	--for --from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
-task export	--allow-sensitive --out --with-logs
+task export	--allow-sensitive --out --with-forks --with-logs
 task focus	--from
-task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
+task fork	--after --carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
 task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t

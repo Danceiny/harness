@@ -238,7 +238,7 @@ that declares no level is verified as before.
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
 is ignored and reported. And it cannot quietly loosen itself: the engineer remembers the contract it accepted
 for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, an
-operation's approval dropped, a generic item switched off — is a question for the human, not in force until they say yes
+owner area removed or changed, an operation's approval dropped, a generic item switched off — is a question for the human, not in force until they say yes
 (→ [the project contract](authorization.md#the-project-contract)).
 
 ## Task
@@ -380,10 +380,13 @@ not on this machine), and refuses to overwrite an existing task id or evidence w
 content.
 
 **Dynamic granularity:** one parent task can spawn unlimited **forks** (`harness task fork`) for
-side threads while it is open; each fork closes with its own DoD and **writebacks** into the parent's
-handoff. After the parent is **done**, unlimited **inquiries** (`harness task inquire`) answer
-later questions; each answer is archived on the parent and becomes **context for the next ask**. →
-[task lineage](task-lineage.md).
+side threads while it is open; forks can wait for sibling forks (`--after`, cycles refused), each fork
+closes with its own DoD and **writebacks** into the parent's handoff, and the parent cannot close while
+any fork is unsettled (its `forks` item names each open fork; a fork cancelled with a written reason
+settles). A fork taken up in another checkout binds to it and is checked there; `harness task export
+--with-forks` carries unfinished forks. After the parent is **done**, unlimited **inquiries** (`harness
+task inquire`) answer later questions; each answer is archived on the parent and becomes **context for
+the next ask**. → [task lineage](task-lineage.md).
 
 ## Definition of Done
 
@@ -509,9 +512,10 @@ harness evidence show E-20260301-9d8892
 ```
 
 Each record holds the command, working directory, exit code, duration, the full output, the commit and
-branch, and any files named with `--artifact`. Records are kept for at least 90 days — the floor cannot be
-configured away — and `harness gc` removes older ones. Session transcripts are kept alongside when the agent
-tool hands them over.
+branch, and any files named with `--artifact` or matched by the project's `[evidence] artifacts`
+declaration and written during the run. Records are kept for at least 100 days — the floor cannot be
+configured away; a smaller number, including one written as 90, is raised to 100 and the file says so —
+and `harness gc` removes older ones. Session transcripts are kept alongside when the agent tool hands them over.
 
 The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
 
@@ -933,8 +937,10 @@ session left running, for the task in hand, and tells the agent after the comman
 - a process whose environment carries the session's `HARNESS_SESSION` and that still runs under the agent or was
   left behind by its shell. One that made itself a daemon (a build server, `tmux`) may serve others: `harness lease
   list` shows it as unknown, and harness leaves it alone;
-- a container, when `docker run -d` printed its id and nothing else on the line could have. Compose, Podman and
-  remote engines are named as not registered;
+- a container, when `docker run -d` printed its id and nothing else on the line could have, or when `docker compose
+  up -d` started it: compose lists it in the project of the directory the command ran in, and the engine says it
+  was made there after the session began (a second after, since the start is written to the second). The
+  project's older containers stay. Podman and remote engines are named as not registered;
 - a worktree made by `git worktree add` in this session.
 
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes

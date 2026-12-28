@@ -11,8 +11,8 @@
 
 **操作可以登记、查找、预演、授权和留痕，范围是组织、一个工程师或一个仓库。**
 审批要求在通过 `harness x` 执行时有效，直接输入条目里的命令也有效。
-还没做的：组织文件靠 pack 自己的检出到位，harness 还不负责同步和固定版本（[#272](https://github.com/Danceiny/harness/issues/272)）；
-也还没有接入过真实组织的命令行。
+组织 pack 现在由 harness 同步并固定版本，由 `harness packs check` 与 `harness doctor` 检查（[#272](https://github.com/Danceiny/harness/issues/272)）；
+pack 里的操作文件还没有从同步副本读取，也还没有接入过真实组织的命令行。
 
 ## 需求与范围
 
@@ -76,7 +76,7 @@ rollback = "rollback-api"   # 另一个条目的名称
 
 ### 剩余工作
 
-1. 组织文件随 pack 同步并固定版本（[#272](https://github.com/Danceiny/harness/issues/272)）。完成标准：新版本随 pack 的 `rev` 到来，去掉的审批要求在生效前先显示出来。
+1. 组织的工具文件随 pack 同步并固定版本（[#272](https://github.com/Danceiny/harness/issues/272) 已落地固定、同步与检查）。完成标准：新版本随 pack 的 `rev` 到来，同步下来的 `tools.toml` 带上它的审批要求，去掉的审批要求在生效前先显示出来。
 2. 接入一个真实组织的命令行，看还缺哪些字段。
 
 ## 评测

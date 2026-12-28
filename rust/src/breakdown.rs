@@ -10,14 +10,23 @@ use crate::tasks::{self, layer_code, layer_rank, Task};
 use crate::util::{self, Result};
 
 fn parts<'a>(task: &Task, others: &'a [Task]) -> Vec<&'a Task> {
-    others.iter().filter(|other| other.parent.as_deref() == Some(&task.id) && !other.carries.is_empty() && other.state != "cancelled").collect()
+    others
+        .iter()
+        .filter(|other| {
+            other.parent.as_deref() == Some(&task.id)
+                && !other.carries.is_empty()
+                && other.state != "cancelled"
+        })
+        .collect()
 }
 
 /// The acceptance items of a split task that no part carries, no command checks and nobody signed.
 fn uncarried(task: &Task, parts: &[&Task]) -> Vec<String> {
     task.dod
         .iter()
-        .filter(|item| item.check.is_empty() && !matches!(item.status.as_str(), "attested" | "waived"))
+        .filter(|item| {
+            item.check.is_empty() && !matches!(item.status.as_str(), "attested" | "waived")
+        })
         .filter(|item| !parts.iter().any(|part| part.carries.contains(&item.id)))
         .map(|item| format!("{} {}", item.id, item.text))
         .collect()
@@ -29,12 +38,27 @@ pub fn verdict(task: &Task, others: &[Task]) -> Option<(bool, String)> {
     if parts.is_empty() {
         return None;
     }
-    let mut open: Vec<String> = uncarried(task, &parts).into_iter().map(|item| format!("nobody carries {item}")).collect();
-    open.extend(parts.iter().filter(|part| part.state != "done").map(|part| format!("{} is {}", part.named(), part.state)));
+    let mut open: Vec<String> = uncarried(task, &parts)
+        .into_iter()
+        .map(|item| format!("nobody carries {item}"))
+        .collect();
+    open.extend(
+        parts
+            .iter()
+            .filter(|part| part.state != "done")
+            .map(|part| format!("{} is {}", part.named(), part.state)),
+    );
     Some(if open.is_empty() {
         (true, format!("{} part(s) done", parts.len()))
     } else {
-        (false, format!("{}. `harness task plan -t {}` shows the parts", open.join("; "), task.id))
+        (
+            false,
+            format!(
+                "{}. `harness task plan -t {}` shows the parts",
+                open.join("; "),
+                task.id
+            ),
+        )
     })
 }
 
@@ -51,9 +75,20 @@ pub fn carry(child: &mut Task, parent: &Task, items: &[String]) -> Result<()> {
 pub fn known_items(parent: &Task, items: &[String]) -> Result<Vec<String>> {
     items
         .iter()
-        .map(|wanted| match parent.dod.iter().find(|item| item.id.eq_ignore_ascii_case(wanted)) {
-            Some(item) => Ok(item.id.clone()),
-            None => bail!("{} has no item {} (`harness dod list -t {}`)", parent.id, wanted, parent.id),
+        .map(|wanted| {
+            match parent
+                .dod
+                .iter()
+                .find(|item| item.id.eq_ignore_ascii_case(wanted))
+            {
+                Some(item) => Ok(item.id.clone()),
+                None => bail!(
+                    "{} has no item {} (`harness dod list -t {}`)",
+                    parent.id,
+                    wanted,
+                    parent.id
+                ),
+            }
         })
         .collect()
 }
@@ -66,7 +101,11 @@ fn reaches(from: &str, wanted: &str, all: &[Task]) -> bool {
             return true;
         }
         if seen.insert(id.clone()) {
-            next.extend(all.iter().filter(|task| task.id == id).flat_map(|task| task.needs.clone()));
+            next.extend(
+                all.iter()
+                    .filter(|task| task.id == id)
+                    .flat_map(|task| task.needs.clone()),
+            );
         }
     }
     false
@@ -84,11 +123,18 @@ pub fn need(task: &mut Task, other: &Task, drop: bool) -> Result<Option<String>>
         return Ok(None);
     }
     if reaches(&other.id, &task.id, &tasks::all_tasks()?) {
-        bail!("{} already waits for {}: neither could start", other.id, task.id);
+        bail!(
+            "{} already waits for {}: neither could start",
+            other.id,
+            task.id
+        );
     }
     if !task.needs.contains(&other.id) {
         task.needs.push(other.id.clone());
-        tasks::note(task, &format!("needs {} — {}", other.id, util::one_line(&other.title, 120)));
+        tasks::note(
+            task,
+            &format!("needs {} — {}", other.id, util::one_line(&other.title, 120)),
+        );
         tasks::save(task)?;
     }
     Ok(clash(task, other))
@@ -97,12 +143,22 @@ pub fn need(task: &mut Task, other: &Task, drop: bool) -> Result<Option<String>>
 fn clash(task: &Task, other: &Task) -> Option<String> {
     let (mine, theirs) = (tasks::deadline_of(task)?, tasks::deadline_of(other)?);
     (other.state != "done" && theirs >= mine).then(|| {
-        format!("{} is due {}, not before {}, which waits for it ({})", other.named(), day(theirs), task.named(), day(mine))
+        format!(
+            "{} is due {}, not before {}, which waits for it ({})",
+            other.named(),
+            day(theirs),
+            task.named(),
+            day(mine)
+        )
     })
 }
 
 fn day(moment: util::Moment) -> String {
-    util::iso(moment).replace('T', " ").chars().take(16).collect()
+    util::iso(moment)
+        .replace('T', " ")
+        .chars()
+        .take(16)
+        .collect()
 }
 
 fn is_open(task: &Task) -> bool {
@@ -115,24 +171,44 @@ fn risks(task: &Task, parent: Option<&Task>, all: &[Task]) -> Vec<String> {
     let name = task.named();
     let mut found = Vec::new();
     match tasks::deadline_of(task) {
-        Some(due) if due < now => found.push(format!("{} is {} late", name, util::human_delta(now - due))),
+        Some(due) if due < now => {
+            found.push(format!("{} is {} late", name, util::human_delta(now - due)))
+        }
         Some(due) => {
-            let half = util::parse_iso(&task.created).is_ok_and(|made| now - made > (due - made) / 2);
+            let half =
+                util::parse_iso(&task.created).is_ok_and(|made| now - made > (due - made) / 2);
             let nothing = task.dod.len() > 1 && task.dod.iter().all(|item| item.status == "open");
             if half && nothing {
-                found.push(format!("{}: more than half its time is gone and none of its {} items is settled", name, task.dod.len()));
+                found.push(format!(
+                    "{}: more than half its time is gone and none of its {} items is settled",
+                    name,
+                    task.dod.len()
+                ));
             }
             if let Some(end) = parent.and_then(tasks::deadline_of).filter(|end| due > *end) {
-                found.push(format!("{} is due {}, after the whole ({})", name, day(due), day(end)));
+                found.push(format!(
+                    "{} is due {}, after the whole ({})",
+                    name,
+                    day(due),
+                    day(end)
+                ));
             }
         }
         None if parent.is_some() => found.push(format!("{} has no date", name)),
         None => {}
     }
-    found.extend(all.iter().filter(|other| task.needs.contains(&other.id)).filter_map(|other| match other.state.as_str() {
-        "cancelled" => Some(format!("{} waits for {}, which was cancelled", name, other.named())),
-        _ => clash(task, other),
-    }));
+    found.extend(
+        all.iter()
+            .filter(|other| task.needs.contains(&other.id))
+            .filter_map(|other| match other.state.as_str() {
+                "cancelled" => Some(format!(
+                    "{} waits for {}, which was cancelled",
+                    name,
+                    other.named()
+                )),
+                _ => clash(task, other),
+            }),
+    );
     found
 }
 
@@ -141,17 +217,30 @@ fn waiting(task: &Task) -> Result<Vec<String>> {
     let now = util::now();
     let mut found = Vec::new();
     if let Some(blocked) = &task.blocked {
-        found.push(format!("{}: {}", task.named(), util::one_line(&blocked.need, 160)));
+        found.push(format!(
+            "{}: {}",
+            task.named(),
+            util::one_line(&blocked.need, 160)
+        ));
     }
     for ask in asks::open(&task.id)? {
-        let late = ask.by.as_deref().and_then(|by| util::parse_iso(by).ok()).filter(|by| *by < now);
+        let late = ask
+            .by
+            .as_deref()
+            .and_then(|by| util::parse_iso(by).ok())
+            .filter(|by| *by < now);
         found.push(format!(
             "{}: {} ({}{}{}, {})",
             task.named(),
             ask.what,
             ask.who,
-            late.map(|by| format!(", {} late", util::human_delta(now - by))).unwrap_or_default(),
-            if ask.default.is_empty() { String::new() } else { format!("; meanwhile: {}", ask.default) },
+            late.map(|by| format!(", {} late", util::human_delta(now - by)))
+                .unwrap_or_default(),
+            if ask.default.is_empty() {
+                String::new()
+            } else {
+                format!("; meanwhile: {}", ask.default)
+            },
             ask.id
         ));
     }
@@ -161,13 +250,20 @@ fn waiting(task: &Task) -> Result<Vec<String>> {
 /// The parts that decide when the whole is done: the longest line of needs among the open ones.
 fn longest<'a>(parts: &[&'a Task]) -> Vec<&'a Task> {
     fn line<'a>(task: &'a Task, parts: &[&'a Task]) -> Vec<&'a Task> {
-        let before = parts.iter().filter(|other| task.needs.contains(&other.id)).map(|other| line(other, parts));
+        let before = parts
+            .iter()
+            .filter(|other| task.needs.contains(&other.id))
+            .map(|other| line(other, parts));
         let mut found = before.max_by_key(Vec::len).unwrap_or_default();
         found.push(task);
         found
     }
     let end = |line: &Vec<&Task>| line.last().and_then(|task| tasks::deadline_of(task));
-    parts.iter().map(|part| line(part, parts)).max_by_key(|line| (line.len(), end(line))).unwrap_or_default()
+    parts
+        .iter()
+        .map(|part| line(part, parts))
+        .max_by_key(|line| (line.len(), end(line)))
+        .unwrap_or_default()
 }
 
 fn section(lines: &mut Vec<String>, title: &str, found: Vec<String>) {
@@ -182,23 +278,62 @@ pub fn plan(task: &Task) -> Result<String> {
     let all = tasks::all_tasks()?;
     let parts = parts(task, &all);
     let mut lines = vec![format!("# Plan: {}", task.named())];
-    let name = |id: &String| all.iter().find(|task| task.id == *id).map_or(id.clone(), |task| format!("{} [{}]", task.title, task.state));
-    section(&mut lines, "Parts", parts.iter().map(|part| {
-        let needs: Vec<String> = part.needs.iter().map(name).collect();
-        format!(
-            "{} [{}] — {}, {}; carries {}{}",
-            part.named(), part.state, part.owner,
-            tasks::deadline_of(part).map_or("no date".to_string(), |due| format!("due {}", day(due))),
-            part.carries.join(", "),
-            if needs.is_empty() { String::new() } else { format!("; after {}", needs.join(", ")) }
-        )
-    }).collect());
+    let name = |id: &String| {
+        all.iter()
+            .find(|task| task.id == *id)
+            .map_or(id.clone(), |task| {
+                format!("{} [{}]", task.title, task.state)
+            })
+    };
+    section(
+        &mut lines,
+        "Parts",
+        parts
+            .iter()
+            .map(|part| {
+                let needs: Vec<String> = part.needs.iter().map(name).collect();
+                let waiting = tasks::waiting_for(part, &all);
+                let readiness = if waiting.is_empty() {
+                    String::new()
+                } else {
+                    format!("; not ready — waiting for {}", waiting.join(", "))
+                };
+                format!(
+                    "{} [{}] — {}, {}; carries {}{}{}",
+                    part.named(),
+                    part.state,
+                    part.owner,
+                    tasks::deadline_of(part)
+                        .map_or("no date".to_string(), |due| format!("due {}", day(due))),
+                    part.carries.join(", "),
+                    if needs.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; after {}", needs.join(", "))
+                    },
+                    readiness
+                )
+            })
+            .collect(),
+    );
     let open: Vec<&Task> = parts.iter().copied().filter(|part| is_open(part)).collect();
     let line = longest(&open);
     if line.len() > 1 {
-        section(&mut lines, "What decides the date", vec![line.iter().map(|part| part.title.clone()).collect::<Vec<_>>().join(" → ")]);
+        section(
+            &mut lines,
+            "What decides the date",
+            vec![line
+                .iter()
+                .map(|part| part.title.clone())
+                .collect::<Vec<_>>()
+                .join(" → ")],
+        );
     }
-    let mut risky = if is_open(task) { risks(task, None, &all) } else { Vec::new() };
+    let mut risky = if is_open(task) {
+        risks(task, None, &all)
+    } else {
+        Vec::new()
+    };
     risky.extend(open.iter().flat_map(|part| risks(part, Some(task), &all)));
     section(&mut lines, "At risk", risky);
     let mut answers = waiting(task)?;
@@ -221,7 +356,10 @@ pub fn all_risks() -> Result<String> {
     let mut lines = vec!["# What needs you".to_string()];
     let (mut risky, mut answers, mut fine) = (Vec::new(), Vec::new(), 0);
     for task in &open {
-        let parent = task.parent.as_ref().and_then(|id| all.iter().find(|other| other.id == *id && !task.carries.is_empty()));
+        let parent = task.parent.as_ref().and_then(|id| {
+            all.iter()
+                .find(|other| other.id == *id && !task.carries.is_empty())
+        });
         let (late, wait) = (risks(task, parent, &all), waiting(task)?);
         fine += usize::from(late.is_empty() && wait.is_empty());
         risky.extend(late);
@@ -229,7 +367,9 @@ pub fn all_risks() -> Result<String> {
     }
     section(&mut lines, "At risk", risky);
     section(&mut lines, "Who has to answer", answers);
-    lines.push(format!("\n{fine} other open task(s): nothing to say about them."));
+    lines.push(format!(
+        "\n{fine} other open task(s): nothing to say about them."
+    ));
     Ok(lines.join("\n"))
 }
 
@@ -251,7 +391,20 @@ mod tests {
     use std::path::Path;
 
     fn new(root: &Path, title: &str, due: &str, dod: &[&str]) -> Task {
-        tasks::create(root, Some(root), title, "", due, None, true, dod, &[], &[], Some(false)).unwrap()
+        tasks::create(
+            root,
+            Some(root),
+            title,
+            "",
+            due,
+            None,
+            true,
+            dod,
+            &[],
+            &[],
+            Some(false),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -260,43 +413,103 @@ mod tests {
         home.set_more("HARNESS_NOW", "2026-03-01T09:00:00Z");
         let repo = home.dir.path().join("repo");
         crate::testutil::repository(&repo);
-        let mut whole = new(&repo, "Partial refund", "4d", &["buyers can refund a part", "finance sees it", "the page explains it"]);
+        let mut whole = new(
+            &repo,
+            "Partial refund",
+            "4d",
+            &[
+                "buyers can refund a part",
+                "finance sees it",
+                "the page explains it",
+            ],
+        );
         whole.layer = "system".into();
         tasks::save(&mut whole).unwrap();
-        assert!(verdict(&whole, &tasks::all_tasks().unwrap()).is_none(), "nobody split it");
+        assert!(
+            verdict(&whole, &tasks::all_tasks().unwrap()).is_none(),
+            "nobody split it"
+        );
         assert!(plan(&whole).unwrap().contains("Not split."));
         assert!(known_items(&whole, &["D9".into()]).is_err());
 
         let mut part = |title: &str, due: &str, carries: &str| {
-            let mut child = tasks::fork(&mut whole, title, "", due, None, true, &["a", "b"], &[], Some(false)).unwrap();
+            let mut child = tasks::fork(
+                &mut whole,
+                title,
+                "",
+                due,
+                None,
+                true,
+                &["a", "b"],
+                &[],
+                Some(false),
+            )
+            .unwrap();
             let items = known_items(&whole, &[carries.to_lowercase()]).unwrap();
             carry(&mut child, &whole, &items).unwrap();
             child
         };
         let mut server = part("The refund service", "2d", "D1");
         let mut ledger = part("The ledger export", "1d", "D2");
-        assert_eq!(server.layer, "", "a part owes what its own change calls for");
-        assert!(need(&mut ledger, &server, false).unwrap().unwrap().contains("not before"), "due before what it waits for");
-        assert!(need(&mut server, &ledger, false).is_err(), "neither could start");
+        assert_eq!(
+            server.layer, "",
+            "a part owes what its own change calls for"
+        );
+        assert!(
+            need(&mut ledger, &server, false)
+                .unwrap()
+                .unwrap()
+                .contains("not before"),
+            "due before what it waits for"
+        );
+        assert!(
+            need(&mut server, &ledger, false).is_err(),
+            "neither could start"
+        );
         assert!(need(&mut server.clone(), &server, false).is_err());
-        asks::question(&whole.id, "Do discounts refund pro rata?", "Li Si", "", "", None, "pro rata").unwrap();
+        asks::question(
+            &whole.id,
+            "Do discounts refund pro rata?",
+            "Li Si",
+            "",
+            "",
+            None,
+            "pro rata",
+        )
+        .unwrap();
 
         let page = plan(&whole).unwrap();
         for said in [
-            "carries D2; after The refund service [queued]", "## What decides the date\n- The refund service → The ledger export",
-            "## Nobody carries\n- D3 the page explains it", "Do discounts refund pro rata? (Li Si; meanwhile: pro rata",
+            "carries D2; after The refund service [queued]",
+            "## What decides the date\n- The refund service → The ledger export",
+            "## Nobody carries\n- D3 the page explains it",
+            "Do discounts refund pro rata? (Li Si; meanwhile: pro rata",
         ] {
             assert!(page.contains(said), "{}\n{}", said, page);
         }
         let (pass, detail) = verdict(&whole, &tasks::all_tasks().unwrap()).unwrap();
-        assert!(!pass && detail.contains("nobody carries D3") && detail.contains("The ledger export"), "{}", detail);
+        assert!(
+            !pass && detail.contains("nobody carries D3") && detail.contains("The ledger export"),
+            "{}",
+            detail
+        );
 
         // Two days later one part is late and says nothing; a quiet task is only counted.
         new(&repo, "Quiet", "30d", &["x"]);
         home.set_more("HARNESS_NOW", "2026-03-03T08:00:00Z");
         let page = all_risks().unwrap();
-        assert!(page.contains("The ledger export") && page.contains("is 23h late") && page.contains("none of its 2 items is settled"), "{}", page);
-        assert!(!page.contains("Quiet") && page.contains("1 other open task"), "{}", page);
+        assert!(
+            page.contains("The ledger export")
+                && page.contains("is 23h late")
+                && page.contains("none of its 2 items is settled"),
+            "{}",
+            page
+        );
+        assert!(
+            !page.contains("Quiet") && page.contains("1 other open task"),
+            "{}",
+            page
+        );
 
         assert!(need(&mut ledger, &server, true).unwrap().is_none() && ledger.needs.is_empty());
         for id in [&server.id, &ledger.id] {
@@ -313,8 +526,15 @@ mod tests {
         let repo = home.dir.path().join("repo");
         crate::testutil::repository(&repo);
         let task = new(&repo, "t", "", &["x"]);
-        let stated = Task { layer: "system".into(), ..task.clone() };
+        let stated = Task {
+            layer: "system".into(),
+            ..task.clone()
+        };
         assert!(may_lower(&stated, "task", "").is_err() && may_lower(&stated, "", "").is_err());
-        assert!(may_lower(&stated, "task", "M-1").is_ok() && may_lower(&stated, "platform", "").is_ok() && may_lower(&task, "task", "").is_ok());
+        assert!(
+            may_lower(&stated, "task", "M-1").is_ok()
+                && may_lower(&stated, "platform", "").is_ok()
+                && may_lower(&task, "task", "").is_ok()
+        );
     }
 }

@@ -64,6 +64,12 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
 - 你的分支还开着时 `main` 上发了版，合并会让两个文件都冲突：以 main 的 `[Unreleased]` 列表为准，把自己那一行重新加回最前面。
   保留冲突双方会把已发布的条目又抄回 `[Unreleased]`，变成重复一遍。还要看一眼自己那一行落在哪里：合并可能把它放进带日期的小节里，
   读起来就成了那个版本发布过的东西。
+- 同一个陷阱也等在任何被合并冲突到的表格里。`docs/cli.md` 每条命令一行，`docs/design-brief.md` 每条需求一行，
+  旁边还有一张计数表在汇总它们：两侧都留会把两个分支都改过的那一行复制成两行，计数随后就和它所计的行对不上。
+  表格要逐行解：留下与合并基线不同的那一侧——那才是真正改过它的一侧——并让计数跟着行走，而不是跟着某个分支留下的
+  那份副本。也要当心反向的错：一条命令合法地出现在不止一张表里，所以重复出现本身并不等于重复条目。
+  `every_requirement_of_the_brief_has_a_page_that_agrees_with_it`（`rust/tests/docs.rs`）守着简报这一侧，
+  而且会把计数和行一起打印出来，那是看清自己做了什么的最快方式。
 - 有三道检查守着这件事：`no_changelog_entry_is_listed_twice`（`rust/tests/docs.rs`）只看文件本身，抓同一小节里重复的条目，
   以及已发布却又抄回 `[Unreleased]` 的条目；`nothing_was_added_to_the_newest_release_after_it_was_dated`
   （`rust/tests/changelog.rs`）读发版提交当时写下的那一节，抓被合并进最新带日期小节的行。后者需要仓库历史，

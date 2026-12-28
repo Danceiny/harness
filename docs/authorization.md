@@ -204,6 +204,20 @@ of a sibling worktree does not wait on it. Two worktrees asking the same scenari
 thing file two requests, one per checkout; asking again in the same checkout reuses its own. A request
 filed before requests carried a checkout belongs to the main checkout.
 
+**One question, one answer.** A push asked for in two worktrees is two pushes, and each needs a yes of its own.
+A change to the [project contract](#the-project-contract) is a text, and the same text in every worktree that has
+it. So when several worktrees wait with exactly the same question about the contract, you are told once, the lists
+and the brief show it once and count who asks ("asked by 9 checkouts, one answer settles it"), the apps show one
+card, and your yes or no settles all that wait at that moment. A worktree that asks later is a new question: no
+answer is stretched to cover it. Each worktree uses its yes the next time it looks at its file, and asks again if
+that takes longer than an approval holds.
+
+What makes it the same question is its words, and each sentence says what gives way and what takes its place:
+``project check `lint` changed (run: `make lint` -> `true`)``. Another check added to the file is in force without a
+question, so it neither asks a waiting question again nor reopens one you answered with no. A request made on a red
+line or during a change freeze is answered by itself. A question too long for its line says every change in full, in
+the notification and in `harness auth show`.
+
 `harness auth list` shows what is waiting; `harness auth show <id>` exits 0 when approved, 3 while waiting, 4
 when denied or gone — so scripts can branch on it.
 
@@ -501,9 +515,11 @@ switches off, its own tripwires, the approvals its operations need — is in `.h
 remembers the contract it accepted for each checkout, and compares:
 
 - **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
-- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check, a tripwire or an `[[upkeep]]` item, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
+- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check, a tripwire, an `[[owners.area]]` or an `[[upkeep]]` item, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
   — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
-  dispute keeps the task from closing.
+  dispute keeps the task from closing. Removing or changing an owner area (its owner or its globs) keeps the
+  accepted area in force beside the new one until you answer; adding one applies at once, and one owner named by
+  two areas counts once.
 - `harness init --accept`, run by you, takes the file as it stands.
 
 The first time harness sees a repository it accepts what it finds: there is nothing earlier to compare with.
@@ -511,12 +527,16 @@ A worktree seen later is compared with what was accepted in its siblings: the sa
 taken at once, and looser ones are a question. The Branches of one LayerFS project are siblings in the same way.
 
 The accepted contract is kept per checkout: accepting or tightening it in one worktree does not change what
-is accepted in a sibling worktree, and a weakening asked in one worktree is a question for that checkout —
-a sibling that makes the same change files its own question and keeps its own accepted terms until you
-answer it. The place's record file (`contracts/<place>.json` in the engineer home) holds one entry per
-checkout, merged under a lock, so two checkouts accepting at once both keep their record. A place-level
-record written before checkouts were kept apart seeds only its own checkout — the one its recorded `root`
-names, or the main checkout when that cannot be attributed — and never a sibling worktree.
+is accepted in a sibling worktree, and each keeps its own accepted terms until its question is answered. Worktrees
+that wait with [the same question](#answering) get one answer. One that meets the change later takes it without a
+question only when it has no accepted terms of its own yet and a sibling has taken these; otherwise it asks. A no
+holds in every worktree that asked, for thirty days from the question or until you take the terms there with
+`harness init --accept`.
+
+The place's record file (`contracts/<place>.json` in the engineer home) holds one entry per checkout, merged under
+a lock, so two checkouts accepting at once both keep their record. A place-level record written before checkouts
+were kept apart seeds only its own checkout — the one its recorded `root` names, or the main checkout when that
+cannot be attributed — and never a sibling worktree.
 
 ## Priority conflicts: when a gate blocks a higher class
 

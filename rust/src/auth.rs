@@ -265,6 +265,8 @@ struct Pattern {
     compiled: OnceLock<std::result::Result<FancyRegex, String>>,
     /// [`openings`], read once: a long line asks for them thousands of times.
     openings: OnceLock<Option<Vec<String>>>,
+    /// [`Needs`], read once and shared. Reading the expression takes a tenth of what compiling it does.
+    needs: OnceLock<Option<std::sync::Arc<Needs>>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -280,7 +282,7 @@ impl Pattern {
         let openings = OnceLock::new();
         let program = text.split_whitespace().next().unwrap_or_default().to_string();
         let _ = openings.set((!program.is_empty()).then(|| vec![program]));
-        Self { text, literal: Some(kind), compiled: OnceLock::new(), openings }
+        Self { text, literal: Some(kind), compiled: OnceLock::new(), openings, needs: OnceLock::new() }
     }
 
     fn is(&self, kind: Literal, text: &str) -> bool {
@@ -297,8 +299,8 @@ impl Pattern {
     }
 
     /// [`trips`], and one that cannot be compiled trips too. A text that begins like nothing the
-    /// pattern matches is answered without compiling it.
-    fn trips(&self, text: &str) -> bool {
+    /// pattern matches is answered without compiling it, and so is one that lacks what a built-in one needs.
+    fn trips(&self, text: &str, built_in: bool) -> bool {
         if let Some(kind) = self.literal {
             return self.is(kind, text);
         }
@@ -307,6 +309,17 @@ impl Pattern {
                 if !openings.iter().any(|opening| text.starts_with(opening)) {
                     return false;
                 }
+            }
+        }
+        // Only for the built-in ones: this answers before the pattern is known to compile, and that they all do is
+        // tested. One that cannot even be read is not ruled out here, and trips below.
+        if built_in {
+            let needs = self.needs.get_or_init(|| {
+                let tree = Expr::parse_tree(&whole(&self.text)).ok()?;
+                Some(std::sync::Arc::new(Needs::of(&tree.expr, false)))
+            });
+            if needs.as_ref().is_some_and(|needs| !needs.met(text)) {
+                return false;
             }
         }
         self.get().map_or(true, |regex| trips(regex, text))
@@ -495,6 +508,7 @@ fn pattern(
         literal: None,
         compiled: OnceLock::new(),
         openings: OnceLock::new(),
+        needs: OnceLock::new(),
     };
     if !lazy {
         let compiled = compile(text)?;
@@ -503,12 +517,17 @@ fn pattern(
     Ok(Some(pattern))
 }
 
-fn compile(pattern: &str) -> std::result::Result<FancyRegex, String> {
+/// A rule's pattern as the engine gets it.
+fn whole(pattern: &str) -> String {
     // DOTALL: a quoted argument may span lines, and a rule must still see what follows it.
+    format!("(?s){}", pattern.replace("{options}", OPTIONS))
+}
+
+fn compile(pattern: &str) -> std::result::Result<FancyRegex, String> {
     // The engine's default budget of a million steps runs out on a long line — an inline script, a
     // command with thousands of arguments — and these patterns scan every position of it. A wire
     // that cannot be evaluated must not go quiet, so the budget is a billion and [`trips`] refuses.
-    fancy_regex::RegexBuilder::new(&format!("(?s){}", pattern.replace("{options}", OPTIONS)))
+    fancy_regex::RegexBuilder::new(&whole(pattern))
         .backtrack_limit(1 << 30)
         .build()
         .map_err(|error| error.to_string())
@@ -646,29 +665,81 @@ const BUILT_IN: &str = "built-in";
 /// The source of the rules a declared operation makes.
 const OPERATION: &str = "operation";
 
-/// Reject an impossible built-in match before running the backtracking VM. A
-/// concatenation needs all its literal parts, an alternative needs any branch.
-/// Unknown constructs (including repetitions and lookarounds) impose no filter.
-/// Only the original regex can confirm a match.
-fn possible(expr: &Expr, text: &str, anchored: bool) -> bool {
-    match expr {
-        Expr::Alt(branches) => branches
-            .iter()
-            .any(|branch| possible(branch, text, anchored)),
-        Expr::Concat(parts) => {
-            let (parts, anchored) = match parts.as_slice() {
-                [Expr::Assertion(Assertion::StartText), rest @ ..] => (rest, true),
-                rest => (rest, anchored),
-            };
-            parts
-                .iter()
-                .enumerate()
-                .all(|(i, part)| possible(part, text, anchored && i == 0))
+/// What a text has to hold for a pattern to match it, read once from the parsed pattern: a built-in rule whose words
+/// are not there is answered without compiling it or running the backtracking VM. Only the pattern itself confirms a
+/// match.
+#[derive(Debug)]
+enum Needs {
+    /// Nothing that is known here: repetitions, lookarounds and whatever else is not read.
+    Nothing,
+    /// This word, somewhere or at the start.
+    Word { word: String, casei: bool, anchored: bool },
+    All(Vec<Needs>),
+    Any(Vec<Needs>),
+}
+
+impl Needs {
+    /// A concatenation needs all its literal parts, those side by side as one word; an alternative needs any branch.
+    fn of(expr: &Expr, anchored: bool) -> Needs {
+        match expr {
+            Expr::Alt(branches) => {
+                let any: Vec<Needs> = branches.iter().map(|branch| Needs::of(branch, anchored)).collect();
+                if any.iter().any(|needs| matches!(needs, Needs::Nothing)) { Needs::Nothing } else { Needs::Any(any) }
+            }
+            Expr::Concat(parts) => {
+                let (parts, anchored) = match parts.as_slice() {
+                    [Expr::Assertion(Assertion::StartText), rest @ ..] => (rest, true),
+                    rest => (rest, anchored),
+                };
+                let mut all = Vec::new();
+                let mut beside = false; // whether the part before this one was a literal
+                for (at, part) in parts.iter().enumerate() {
+                    let literal = matches!(part, Expr::Literal { .. });
+                    if let (true, Expr::Literal { val, casei }, Some(Needs::Word { word, casei: same, .. })) =
+                        (beside, part, all.last_mut())
+                    {
+                        if casei == same {
+                            word.push_str(val);
+                            continue;
+                        }
+                    }
+                    beside = literal;
+                    match Needs::of(part, anchored && at == 0) {
+                        Needs::Nothing => {}
+                        needs => all.push(needs),
+                    }
+                }
+                if all.is_empty() { Needs::Nothing } else { Needs::All(all) }
+            }
+            Expr::Literal { val, casei } => Needs::Word { word: val.clone(), casei: *casei, anchored },
+            _ => Needs::Nothing,
         }
-        Expr::Literal { val, casei: false } if anchored => text.starts_with(val),
-        Expr::Literal { val, casei: false } => text.contains(val),
-        _ => true,
     }
+
+    fn met(&self, text: &str) -> bool {
+        match self {
+            Needs::Nothing => true,
+            Needs::Word { word, casei, anchored } => holds(text, word, *casei, *anchored),
+            Needs::All(all) => all.iter().all(|needs| needs.met(text)),
+            Needs::Any(any) => any.iter().any(|needs| needs.met(text)),
+        }
+    }
+}
+
+/// Whether `text` has `word` in it, or at its start. Without regard to case only ASCII is compared: `(?i)k` also
+/// matches the Kelvin sign, so anything else may match.
+fn holds(text: &str, word: &str, casei: bool, anchored: bool) -> bool {
+    if !casei {
+        return if anchored { text.starts_with(word) } else { text.contains(word) };
+    }
+    if !text.is_ascii() || !word.is_ascii() {
+        return true;
+    }
+    let (text, word) = (text.as_bytes(), word.as_bytes());
+    if anchored {
+        return text.get(..word.len()).is_some_and(|start| start.eq_ignore_ascii_case(word));
+    }
+    word.is_empty() || text.windows(word.len()).any(|part| part.eq_ignore_ascii_case(word))
 }
 
 /// What a connector tool's input holds under a key; `data.receive_id` is `receive_id` inside `data`.
@@ -686,7 +757,6 @@ pub struct Rule {
     pub scenario: String,
     pub decision: String,
     command: Option<Pattern>,
-    filter: OnceLock<Option<std::sync::Arc<Expr>>>,
     unless: Option<Pattern>,
     targets: Vec<Pattern>,
     pub detect: String,
@@ -750,7 +820,6 @@ impl Rule {
             id: string("id", "").trim().to_string(),
             scenario: string("scenario", "").trim().to_string(),
             decision: string("decision", ASK).trim().to_lowercase(),
-            filter: OnceLock::new(),
             command: read("command", Literal::Command)?,
             unless: read("unless", Literal::Exact)?,
             targets: targets.into_iter().flatten().collect(),
@@ -793,24 +862,7 @@ impl Rule {
         } else {
             let command = self.command.as_ref()?;
             let rendered = text.get_or_init(|| segment.text());
-            // Keep the first short lookup lazy. Large commands and repeated
-            // segments benefit from checking required literals before matching.
-            if self.source == BUILT_IN
-                && (rendered.len() > 1024 || matches!(command.compiled.get(), Some(Ok(_))))
-                && self
-                    .filter
-                    .get_or_init(|| {
-                        // Parse the expanded pattern, including the options grammar.
-                        Expr::parse_tree(command.get()?.as_str())
-                            .ok()
-                            .map(|tree| std::sync::Arc::new(tree.expr))
-                    })
-                    .as_ref()
-                    .is_some_and(|expr| !possible(expr, rendered, false))
-            {
-                return None;
-            }
-            if !command.trips(rendered) {
+            if !command.trips(rendered, self.source == BUILT_IN) {
                 return None;
             }
         }
@@ -863,7 +915,7 @@ impl Rule {
 
     fn on_tool(&self, tool: &str, tool_input: Option<&Value>) -> Option<Match<'_>> {
         let pattern = self.tool.as_ref()?;
-        if tool.is_empty() || !pattern.trips(tool) {
+        if tool.is_empty() || !pattern.trips(tool, self.source == BUILT_IN) {
             return None;
         }
         if let Some(unless) = &self.unless {
@@ -1762,13 +1814,10 @@ fn static_regex(slot: &'static OnceLock<FancyRegex>, pattern: &'static str) -> &
     slot.get_or_init(|| FancyRegex::new(pattern).expect("a harness regex compiles"))
 }
 
-fn interpreters() -> &'static FancyRegex {
-    static SLOT: OnceLock<FancyRegex> = OnceLock::new();
-    // Programs that run, type or schedule what they are handed.
-    static_regex(
-        &SLOT,
-        r"^(?:python[\d.]*|perl|ruby|node|deno|bun|php|osascript|lua)$",
-    )
+/// Programs that run, type or schedule what they are handed.
+fn is_interpreter(name: &str) -> bool {
+    shell::is_python(name)
+        || matches!(name, "perl" | "ruby" | "node" | "deno" | "bun" | "php" | "osascript" | "lua")
 }
 
 fn human_phrase() -> &'static FancyRegex {
@@ -2000,10 +2049,7 @@ fn harness_words(segment: &Segment) -> Option<Vec<String>> {
     let name = segment.name();
     let mut args = segment.args();
     if name != "harness" && name != "harness.py" {
-        static PYTHON: OnceLock<Regex> = OnceLock::new();
-        let is_python = PYTHON
-            .get_or_init(|| Regex::new(r"^python[\d.]*$").expect("python pattern"))
-            .is_match(name);
+        let is_python = shell::is_python(name);
         let runs_harness =
             !args.is_empty() && matches!(basename(&args[0]), "harness" | "harness.py");
         if !(is_python && runs_harness) {
@@ -2050,7 +2096,7 @@ fn human_only(segment: &Segment) -> Option<String> {
         None => {
             let name = segment.name();
             let args = segment.args();
-            if CARRIERS.contains(&name) || trips(interpreters(), name) {
+            if CARRIERS.contains(&name) || is_interpreter(name) {
                 let text = format!("{}\n{}", args.join(" "), segment.stdin);
                 if trips(human_phrase(), &text) {
                     return Some(format!(
@@ -2158,7 +2204,7 @@ fn touches_authority(segment: &Segment, held: &Authority) -> String {
         return held.home.clone(); // copied into the home under a protected name
     }
     if touched.is_empty() {
-        if trips(interpreters(), name) {
+        if is_interpreter(name) {
             // code we cannot read: refuse it when it names the files
             let text = format!("{}\n{}", args.join(" "), segment.stdin);
             if trips(names_authority(), &text)
@@ -2686,6 +2732,27 @@ pub fn scope_reach(scenario: &str, scope: &str) -> String {
     }
 }
 
+/// What a yes to this request covers, in words.
+pub fn request_reach(request: &Value) -> String {
+    if text_field(request, "origin") != CONTRACT {
+        return scope_reach(text_field(request, "scenario"), text_field(request, "scope"));
+    }
+    let checkouts = if shared(request) { "every checkout that waits with this question" } else { "this checkout" };
+    format!("only this change to the contract, in {checkouts}")
+}
+
+/// Why a request asks, as the human reads it. When one answer settles it in several checkouts, that is said too.
+pub fn reason_of(request: &Value) -> String {
+    let reason = text_field(request, "reason");
+    if shared(request) {
+        format!("{reason}; one answer settles it for every checkout that waits with this same question")
+    } else {
+        reason.to_string()
+    }
+}
+
+/// The origin of a question about the project's contract ([`crate::contract`]).
+const CONTRACT: &str = "contract";
 /// The origin of a request that asks the human to declare an incident, and of a grant that holds
 /// only during one: a harness that does not know the word matches neither.
 pub const INCIDENT: &str = "incident";
@@ -3760,6 +3827,25 @@ pub fn file_request(
     )
 }
 
+/// [`file_request`] for a change to the project's contract. `mark` names the question by its words, and `facts`
+/// says in full what `what` cuts short: nobody can agree to half a sentence.
+#[allow(clippy::too_many_arguments)]
+pub fn file_contract(
+    project: &Project,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    facts: &[String],
+    reason: &str,
+    mark: &str,
+    task: &str,
+    session: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        Some(project), scenario, scope, what, "", CONTRACT, CONTRACT, task, session, "", reason, mark, facts, "", true,
+    )
+}
+
 /// [`file_request`] for an action that needs more than one yes: files what is missing, and leaves a yes
 /// that is already there unspent. Spending the first while the second is still open would ask for ever.
 #[allow(clippy::too_many_arguments)]
@@ -4108,11 +4194,21 @@ fn file_with(
     }
     let status = state_of(&fresh).to_string();
     // A native prompt is already in front of the human; a red line without a plan is not worth their time.
-    if (!existing || newly_asked) && status == PENDING && origin != "native" {
-        tell_human(&policy, &mut fresh, project)?;
+    if status == PENDING && origin != "native" && (!existing || newly_asked || fresh.get(TOLD_WITH).is_some()) {
+        // Told through another checkout's request: one message is enough, for as long as that one waits too.
+        let through = pending(project)?
+            .into_iter()
+            .find(|other| other.get("notified") == Some(&Value::Bool(true)) && same_question(other, &fresh));
+        match through {
+            Some(other) => record_told(&mut fresh, false, text_field(&other, "id"))?,
+            None => tell_human(&policy, &mut fresh, project)?,
+        }
     }
     Ok((fresh, status))
 }
+
+/// The request through which the human was told of this one, when several checkouts ask the same.
+const TOLD_WITH: &str = "told_with";
 
 /// How an unanswered request waits: a red line, and a change on another machine, first need a plan.
 fn waits_as(level: &str, remote: &str, planned: bool) -> &'static str {
@@ -4137,7 +4233,10 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
     let answer = answer_for(request);
     let detail = plan_lines(request);
     let (kind, detail) = if detail.is_empty() {
-        ("Approval needed", String::new())
+        let whole = in_full(request);
+        let why = if field("origin") == CONTRACT { format!("\n\n{}", reason_of(request)) } else { String::new() };
+        let whole = if whole.is_empty() { String::new() } else { format!("\n\n{}", whole.join("\n")) };
+        ("Approval needed", whole + &why)
     } else {
         let kind = if red(request) { "Red line" } else { "Change on another machine" };
         (kind, format!("\n\n{}", detail.join("\n")))
@@ -4155,25 +4254,41 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
         &ident,
         true,
     )?;
-    request["notified"] = Value::Bool(notified);
+    // One that was told through another keeps that mark until a message of its own arrives: the next look tries again.
     if notified {
-        util::update_json(
-            &paths::auth_state(),
-            empty_state(),
-            util::PRIVATE_MODE,
-            |state| {
-                if let Some(request) = state
-                    .get_mut("requests")
-                    .and_then(Value::as_object_mut)
-                    .and_then(|requests| requests.get_mut(&ident))
-                {
-                    request["notified"] = Value::Bool(true);
-                }
-                Ok(())
-            },
-        )?;
+        record_told(request, true, "")?;
     }
     Ok(())
+}
+
+/// Write down how the human was told of a request: by a message of its own, or `through` another one.
+fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()> {
+    let ident = text_field(request, "id").to_string();
+    let record = |request: &mut Value| {
+        request["notified"] = Value::Bool(notified);
+        if !through.is_empty() {
+            request[TOLD_WITH] = Value::String(through.to_string());
+        } else if let Some(fields) = request.as_object_mut() {
+            fields.remove(TOLD_WITH);
+        }
+    };
+    record(request);
+    util::update_json(
+        &paths::auth_state(),
+        empty_state(),
+        util::PRIVATE_MODE,
+        |state| {
+            if let Some(request) = state
+                .get_mut("requests")
+                .and_then(Value::as_object_mut)
+                .and_then(|requests| requests.get_mut(&ident))
+            {
+                record(request);
+            }
+            Ok(())
+        },
+    )
+    .map(|_| ())
 }
 
 // --- a red line's plan ------------------------------------------------------------------------
@@ -4257,6 +4372,20 @@ pub fn plan_lines(request: &Value) -> Vec<String> {
             name.replace('_', "-"),
             tail
         ));
+    }
+    lines
+}
+
+/// Every change a question about the contract asks for, when its one line had to cut them short.
+pub fn in_full(request: &Value) -> Vec<String> {
+    let facts = request.get("facts").and_then(Value::as_array).filter(|_| text_field(request, "origin") == CONTRACT);
+    let mut lines: Vec<String> = facts
+        .into_iter()
+        .flatten()
+        .map(|fact| format!("  - {}", fact.as_str().unwrap_or_default()))
+        .collect();
+    if !lines.is_empty() {
+        lines.insert(0, "In full:".to_string());
     }
     lines
 }
@@ -4402,6 +4531,8 @@ pub struct Outcome {
     pub grant: Value,
     pub streak: i64,
     pub threshold: i64,
+    /// The other requests that asked this very question, settled by the same answer ([`same_question`]).
+    pub also: Vec<String>,
 }
 
 impl Outcome {
@@ -4411,7 +4542,17 @@ impl Outcome {
             ("grant", self.grant.clone()),
             ("streak", Value::from(self.streak)),
             ("threshold", Value::from(self.threshold)),
+            ("also", Value::from(self.also.clone())),
         ])
+    }
+
+    /// What to add to the answer when it settled the same question elsewhere; empty when it did not.
+    pub fn also_text(&self) -> String {
+        match self.also.len() {
+            0 => String::new(),
+            1 => "The same question from another checkout is settled with it.".to_string(),
+            more => format!("The same question from {more} other checkouts is settled with it."),
+        }
     }
 }
 
@@ -4450,6 +4591,7 @@ pub(crate) fn decide_checked(
         grant: Value::Null,
         streak: 0,
         threshold: 0,
+        also: Vec::new(),
     };
     let mut recorded: Option<(String, String, String)> = None;
     {
@@ -4492,7 +4634,7 @@ pub(crate) fn decide_checked(
                     );
                 }
                 if state_name != PENDING && state_name != NEEDS_PLAN {
-                    bail!("request {} is already {}", request_id, state_name);
+                    bail!("request {} is already {}{}", request_id, state_name, asked_as(state, &request_id));
                 }
                 if displayed.is_some_and(|old| old != &state["requests"][request_id.as_str()]) {
                     return Err(HarnessError::refused("request changed while answering; read it again"));
@@ -4520,18 +4662,8 @@ pub(crate) fn decide_checked(
                     );
                 }
                 // During a change freeze a yes is an emergency exception: it must say why, it is
-                // single-use, and it never becomes a standing grant. The window ends by its own
-                // `until`, so a request filed during it is ordinary again after that moment.
-                let frozen: Option<Value> = state["requests"][request_id.as_str()]
-                    .get("freeze")
-                    .filter(|marker| {
-                        marker
-                            .get("until")
-                            .and_then(Value::as_str)
-                            .and_then(|text| util::parse_iso(text).ok())
-                            .is_some_and(|until| util::now() < until)
-                    })
-                    .cloned();
+                // single-use, and it never becomes a standing grant.
+                let frozen = frozen(&state["requests"][request_id.as_str()]).cloned();
                 if approve && frozen.is_some() && note.trim().is_empty() {
                     let until = frozen
                         .as_ref()
@@ -4674,6 +4806,10 @@ pub(crate) fn decide_checked(
                     }
                 }
                 outcome.request = state["requests"][request_id.as_str()].clone();
+                // On a red line since it was asked: whoever answers has named the target of this one alone.
+                if !red {
+                    outcome.also = answer_the_same(state, &outcome.request);
+                }
                 recorded = Some((scenario, scope, project));
                 Ok(())
             },
@@ -4697,6 +4833,9 @@ pub(crate) fn decide_checked(
     if !emergency.is_empty() {
         fields.push(("emergency", Value::Bool(true)));
         fields.push(("note", Value::String(emergency)));
+    }
+    if !outcome.also.is_empty() {
+        fields.push(("also", Value::from(outcome.also.clone())));
     }
     journal::log(
         if approve {
@@ -4780,6 +4919,88 @@ pub(crate) fn decide_checked(
         )?;
     }
     Ok(outcome)
+}
+
+/// The change freeze a request was filed in, while it lasts: after the window's `until` it is ordinary again.
+fn frozen(request: &Value) -> Option<&Value> {
+    request.get("freeze").filter(|marker| {
+        let until = marker.get("until").and_then(Value::as_str).and_then(|text| util::parse_iso(text).ok());
+        until.is_some_and(|until| util::now() < until)
+    })
+}
+
+/// Whether one answer to this request settles it for every checkout that waits with the same question.
+///
+/// Only a contract asks the same question twice: what it asks about is text, the same wherever it is read. A push or
+/// a message asked for in two checkouts is two actions. A red line is approved by naming its target, and a change
+/// freeze by saying why this one cannot wait: each of those needs a yes of its own.
+fn shared(request: &Value) -> bool {
+    text_field(request, "origin") == CONTRACT && !red(request) && frozen(request).is_none()
+}
+
+/// Whether two requests put the very same question to the human: every word they read is the same. The scope names
+/// the words as the file has them, so two that only look alike on a screen are two questions.
+pub fn same_question(one: &Value, other: &Value) -> bool {
+    let said = ["project", "scenario", "scope", "what", "facts"];
+    shared(one) && shared(other) && said.iter().all(|name| one.get(*name) == other.get(*name))
+}
+
+/// Give the answer `request` has just got to every other checkout that waits with the same question now.
+/// Each keeps a record of its own, and spends it itself. One that asks later is a new question. Returns their ids.
+fn answer_the_same(state: &mut Value, request: &Value) -> Vec<String> {
+    let mut also = Vec::new();
+    let Some(requests) = state.get_mut("requests").and_then(Value::as_object_mut) else {
+        return also;
+    };
+    for (ident, other) in requests.iter_mut() {
+        if state_of(other) != PENDING || !same_question(request, other) {
+            continue;
+        }
+        for name in ["state", "decided", "via", "by", "once", "note"] {
+            if let Some(value) = request.get(name) {
+                other[name] = value.clone();
+            }
+        }
+        also.push(ident.clone());
+    }
+    also
+}
+
+/// How many requests an answer in the journal settled: its own, and the same question from other checkouts.
+pub fn settled(answer: &Value) -> usize {
+    1 + answer.get("also").and_then(Value::as_array).map_or(0, Vec::len)
+}
+
+/// `; the same question waits as R-…`, for the answer to a request that is over while another checkout still
+/// asks: whoever answers has only the id they were told.
+fn asked_as(state: &Value, ident: &str) -> String {
+    let requests = state["requests"].as_object();
+    requests
+        .into_iter()
+        .flat_map(|requests| requests.iter())
+        .find(|(_, other)| state_of(other) == PENDING && same_question(&state["requests"][ident], other))
+        .map_or(String::new(), |(other, _)| format!("; the same question waits as {other}"))
+}
+
+/// Requests as the human should meet them: every question once, oldest first, with the ids of the
+/// requests that ask the same ([`same_question`]).
+pub fn questions(requests: Vec<Value>) -> Vec<(Value, Vec<String>)> {
+    let mut asked: Vec<(Value, Vec<String>)> = Vec::new();
+    for request in requests {
+        match asked.iter_mut().find(|(first, _)| same_question(first, &request)) {
+            Some((_, also)) => also.push(text_field(&request, "id").to_string()),
+            None => asked.push((request, Vec::new())),
+        }
+    }
+    asked
+}
+
+/// `; asked by 9 checkouts, one answer settles it`, after a question that several checkouts ask.
+pub fn asked_by(also: &[String]) -> String {
+    match also.len() {
+        0 => String::new(),
+        more => format!("; asked by {} checkouts, one answer settles it", more + 1),
+    }
 }
 
 /// The asker no longer needs the answer: it took a route that can be undone.
@@ -4867,11 +5088,13 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
             ("why", Value::String(why.clone())),
         ],
     );
-    if was_asked {
-        // the human was asked: tell them the question is gone, so nobody approves a stale one
+    if was_asked && !pending(None)?.iter().any(|other| same_question(other, &request)) {
+        // the human was asked: tell them the question is gone, so nobody approves a stale one. They know it by the
+        // request it was told through.
+        let known = Some(text_field(&request, TOLD_WITH)).filter(|through| !through.is_empty()).unwrap_or(request_id);
         let told = notify::send(
             "approval",
-            &format!("No longer needed: {}", request_id),
+            &format!("No longer needed: {}", known),
             &format!(
                 "{}\n\n{}Withdrawn — {}",
                 request.get("what").and_then(Value::as_str).unwrap_or(""),
@@ -6128,7 +6351,7 @@ mod tests {
     #[test]
     fn a_pattern_that_cannot_be_compiled_trips_and_exempts_nothing() {
         let broken = pattern(Some("("), true).unwrap().unwrap();
-        assert!(broken.trips("ls") && !broken.exempts("ls"));
+        assert!(broken.trips("ls", true) && broken.trips("ls", false) && !broken.exempts("ls"));
         assert!(pattern(Some("("), false).is_err(), "a person's mistake is reported at once");
     }
 
@@ -6188,6 +6411,58 @@ mod tests {
             }
         }
         assert!(skipped > 1000 && tripped > 20, "{skipped} skipped, {tripped} tripped");
+        // And what a pattern needs somewhere in the text: also with every word of the pattern put after the command,
+        // where only the order decides, and for the names of tools.
+        let tools = [
+            "Bash", "mcp__github__merge_pull_request", "MCP__GitHub__Merge_Pull_Request", "mcp__gmail__send_email",
+            "mcp__slack__post_message", "mcp__stripe__create_refund", "mcp__\u{212A}__send", "mcp__gmail__list",
+        ];
+        let (mut skipped, mut tripped) = (0, 0);
+        for raw in &rules {
+            let rule = Rule::from_raw(raw, BUILT_IN).unwrap();
+            for pattern in rule.command.iter().chain(&rule.tool) {
+                let needs = Needs::of(&Expr::parse_tree(&whole(&pattern.text)).unwrap().expr, false);
+                let regex = pattern.get().unwrap();
+                let words = pattern.text.replace("{options}", " ");
+                let words: Vec<&str> = words.split(|c: char| !plain(c)).filter(|word| word.len() > 1).collect();
+                let with_words = texts.iter().step_by(7).map(|text| format!("{text} {}", words.join(" ")));
+                for text in texts.iter().cloned().chain(with_words).chain(tools.map(str::to_string)) {
+                    let hit = trips(regex, &text);
+                    tripped += usize::from(hit);
+                    if !needs.met(&text) {
+                        skipped += 1;
+                        assert!(!hit, "{} matches {text:?}, which it was said to lack a word for", rule.id);
+                    }
+                }
+            }
+        }
+        assert!(skipped > 5000 && tripped > 40, "{skipped} skipped, {tripped} tripped");
+    }
+
+    /// Compiling is most of what these cost, and a hook runs on every tool call.
+    #[test]
+    fn an_everyday_command_compiles_no_built_in_pattern() {
+        let rules = builtin_policy()["rule"].as_array().expect("rules").clone();
+        for raw in &rules {
+            let rule = Rule::from_raw(raw, BUILT_IN).unwrap();
+            for (pattern, text) in [(&rule.command, "ls -la"), (&rule.command, "git status --short"), (&rule.tool, "Bash")] {
+                let Some(pattern) = pattern else { continue };
+                assert!(!pattern.trips(text, true), "{} trips on {text}", rule.id);
+                assert!(pattern.compiled.get().is_none(), "{} was compiled for {text}", rule.id);
+            }
+        }
+    }
+
+    #[test]
+    fn a_word_is_looked_for_without_regard_to_case_only_where_that_is_plain() {
+        let lacks = |pattern: &str, text: &str| !Needs::of(&Expr::parse_tree(pattern).unwrap().expr, false).met(text);
+        assert!(lacks("(?i)^mcp__", "Bash") && lacks("(?i)^mcp__", "x mcp__") && lacks("(?i)mcp_x", "mcp x_"));
+        assert!(!lacks("(?i)^mcp__", "MCP__x") && !lacks("(?i)send", "x SeNd"));
+        assert!(!lacks("(?i)k", "\u{212A}"), "the Kelvin sign is a k without regard to case");
+        assert!(lacks("publish", "hsilbup") && lacks("ab(?:c|d)", "a b c") && !lacks("ab?c", "ac"));
+        assert!(lacks(r"ab\s?cd", "abdc") && !lacks(r"ab\s?cd", "ab cd"), "words apart stay apart");
+        assert!(!lacks("(?:a|b?)c|d*", "x") && lacks("a|bc", "b c"));
+        assert!(lacks("^a(?i)b", "ba") && !lacks("^a(?i)b", "aB") && !lacks("(?:x|y)?a", "a"));
     }
 
     fn write_policy(home: &Home, text: &str) {
@@ -7550,7 +7825,7 @@ mod tests {
                     if trips(pattern.get().unwrap(), text) {
                         matched = true;
                         assert!(
-                            possible(&Expr::parse_tree(pattern.get().unwrap().as_str()).unwrap().expr, text, false),
+                            Needs::of(&Expr::parse_tree(pattern.get().unwrap().as_str()).unwrap().expr, false).met(text),
                             "{} filtered out {text}",
                             rule.id
                         );

@@ -32,13 +32,13 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 
 | 板块 | 需求数 | 已建成 | 部分 | 建议 | 待建 | 目标版本 |
 |---|---|---|---|---|---|---|
-| 1. 工程方法 | 16 | 1 | 14 | 1 | 0 | 0.4 |
-| 2. Harness 与授权 | 8 | 4 | 4 | 0 | 0 | 0.3 |
+| 1. 工程方法 | 16 | 3 | 12 | 1 | 0 | 0.4 |
+| 2. Harness 与授权 | 8 | 5 | 3 | 0 | 0 | 0.3 |
 | 3. 如何表达 | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. 模型需要的补充 | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **总计** | **37** | **13** | **23** | **1** | **0** | |
+| **总计** | **37** | **16** | **20** | **1** | **0** | |
 
-**2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行；H7 于 2026-12-25 随 #266 再次核对；M11 于 2026-12-28 随 #259 再次核对。** 三行下调为「部分」：
+**2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行；H7 于 2026-12-25 随 #266 再次核对，H2 于 2026-12-28 随 #265 再次核对，M11 于 2026-12-28 随 #259 再次核对。** 三行下调为「部分」：
 长期记忆（M12）、核心路径依赖（H7）和交接（A5），现有检查都没有做到需求要求的程度；#266 补上缺口后，H7 重新标为「已建成」；
 #259 把 golden 语料纳入独立复验后，M11 上调为「已建成」。
 四行从「建议」上调为「部分」：归属对照表（M4）、架构检查（M5）、评审（M9）和技术债（M10）。
@@ -80,18 +80,18 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [M10](requirements/M10-long-term.zh-CN.md) | 长期优于短期：债务、短期支撑 | **部分**——债是一个任务：有代价、负责人、日期或触发条件，与代码里的标记对应；到期会点名，延期要写原因，有提交去掉标记才能关闭。还没有用它还过真实的债 | 把本仓库的捷径放进清单用一个版本周期，看到期时还了多少 | [#191](https://github.com/Danceiny/harness/issues/191) | 0.4 |
 | [M11](requirements/M11-recursive-self-improvement.zh-CN.md) | 递归自我改进 | **已建成**——从记录中找出信号并排序，回放测量后经人批准保留，或回退。改 harness 自身另有独立复验，用基线提交的 golden 语料回放候选并拒绝未声明的差异；保留合约检查要有一个安静提交或说明没有的原因 | — | [#259](https://github.com/Danceiny/harness/issues/259)、[#14](https://github.com/Danceiny/harness/issues/14) | 0.2（循环），0.5（把 golden 语料作为测量之一） |
 | [M12](requirements/M12-long-memory.zh-CN.md) | 长期记忆 | **部分**——事实存成文件，跨会话保留，会话开始时最多显示四条。项目规则先写进仓库（[ORG-X0](#org-x0-收到要求时优先落实项目规范)）。OpenViking 只在主动搜索时用到，简报召回的函数写好了但没有调用 | 把召回接进会话简报并设时限，真实服务器探测改为写入再取回，并测量需要的记忆有没有显示 | [#260](https://github.com/Danceiny/harness/issues/260) | 未排期 |
-| [M13](requirements/M13-long-tasks.zh-CN.md) | 长任务 | **部分**——单个任务可跨会话、跨机器继续（交接、导出、`harness drive`、LoopX 桥）。分叉有自己的验收，但没有先后关系，未完成时父任务也能关闭 | 分叉写明依赖哪几块，只推荐就绪的块。父任务等全部了结后再整体检查；每一块在自己的工作树里检查 | [#261](https://github.com/Danceiny/harness/issues/261) | 0.5 |
+| [M16](requirements/M16-formal-checks.zh-CN.md) | 并发和状态机的形式化检查 | **已建成**——`harness formal init` 为任意合法名称写出模块名与文件名一致的模型、一个必须违反性质的改坏版本和一份配置；`harness formal check` 拒绝没有不变式或性质的配置，把解析错误算作失败，只有模型成立且改坏的版本确实违反性质时才通过。建议按整词匹配。一个真实状态机（授权申请）放在 `.harness/formal/authorization-request/`，由 CI 用 TLC 运行 | — | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |
+| [M15](requirements/M15-comment-sicko.zh-CN.md) | Comment Sicko：复述性注释变成类型或 lint | **部分**——`harness comments scan` 把整条注释和下面整条语句比较，跳过字符串和 Markdown 标题，可以看一个文件，也可以只看任务新增的；在 55 条标注样本上准确率 100%、召回率 37%。`harness comments apply` 拒绝作者的会话（退出码 4），由另一个会话或人执行并记录删掉的原文；每条结果记为删除、保留（附理由）或替换（换成一坏一好样例证明过的 lint） | 在更大的、两位读者标注的样本上把召回率提到 60% 以上；可选的 `comments.clean` 检查项 | [#190](https://github.com/Danceiny/harness/issues/190)、[#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |
+| [M13](requirements/M13-long-tasks.zh-CN.md) | 长任务 | **已建成**——单个任务可跨会话、跨机器继续（交接、导出、`harness drive`、LoopX 桥）。分叉有自己的验收，可按兄弟分叉的依赖排序（拒绝循环），未了结时扣住父任务（完成或写明理由取消才放行），绑定到接手它的检出并在那里检查，还能随父任务导出（`--with-forks`） | 分叉写明依赖哪几块，只推荐就绪的块。父任务等全部了结后再整体检查；每一块在自己的工作树里检查 | [#261](https://github.com/Danceiny/harness/issues/261) | 0.5 |
 | [M14](requirements/M14-learned-toolchain.zh-CN.md) | 仓库如何构建、测试和部署被学习一次——之后由 harness 生成和维护工具 | **部分**——由清单生成脚本和技能。两次有记录的运行显示工具链缺少或过旧，会提出 `[[toolchain]]` 声明（不安装），像其他候选一样保留或回退；停止闸门只接受写明两次运行的交代，或文件在失败运行之后写过的工具改动记录。固定规则只覆盖它列出的那些报错 | 从两次有记录的失败里认出缺少或过旧的工具链，只建议声明，不负责安装。交代必须写明是哪两次运行。测量固定规则能认出多少真实失败 | [#262](https://github.com/Danceiny/harness/issues/262) | 0.3 |
-| [M15](requirements/M15-comment-sicko.zh-CN.md) | Comment Sicko：复述性注释变成类型或 lint | **部分**——`harness comments scan` 把整条注释和下一行比较，可以看一个文件，也可以只看任务新增的；大约每八条错一条。`harness comments apply` 删除，作者自己也能执行 | 和下面整段代码比较；由另一个会话执行删除；事实换成命名、类型或经过证明的 lint | [#190](https://github.com/Danceiny/harness/issues/190)、[#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |
-| [M16](requirements/M16-formal-checks.zh-CN.md) | 并发和状态机的形式化检查 | **部分**——`harness formal check` 调用 PATH 上的 TLC。生成的起始文件只有名为 `spec` 时才能解析，没写性质的模型也会通过 | 起始模型能解析，旁边附一个改坏的版本，后者确实违反性质，通过才算数。用 `[[dod.item]]` 和 `when` 接入 | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |
 
 ## 2. Harness 与授权
 
 | # | 需求 | 今天 | 如何变成机制 | Issue | 版本 |
 |---|---|---|---|---|---|
 | [H1](requirements/H1-operations-catalogue.zh-CN.md) | 组织操作的一条命令行（组织级运维 CLI——联邦而非内嵌） | **部分**——组织、工程师、仓库三级文件合成一份目录。审批要求只增不减，直接输入命令也受约束；条目声明类型、预演和回滚 | 组织文件随 pack 同步并固定版本；接入一个真实组织的命令行 | [#184](https://github.com/Danceiny/harness/issues/184)、[#28](https://github.com/Danceiny/harness/issues/28)、[#159](https://github.com/Danceiny/harness/issues/159) | 0.5 |
-| [H2](requirements/H2-evidence-retention.zh-CN.md) | 所有验证轨迹和产物至少保留三个月 | **部分**——运行记录保留 90 天并有链式摘要，被改过就不再算通过，没留住的产物会列出原因。产物仍要点名才保留，所有记录只在本机。运行可以写明测的是什么（`--on`、`--on-read`），任务和项目检查项都可以要求它 | 按项目声明产物路径并自动保留；下限改为 100 天（三个月最长 92 天）；可选的脱敏镜像存到本机之外；记录被测的环境或设备 | [#181](https://github.com/Danceiny/harness/issues/181)、[#236](https://github.com/Danceiny/harness/issues/236)、[#235](https://github.com/Danceiny/harness/issues/235)、[#265](https://github.com/Danceiny/harness/issues/265) | 0.5 |
-| [H3](requirements/H3-reclaimed-environments.zh-CN.md) | 环境被回收 | **部分**——在 Claude Code 里，hook 登记能证明由本会话启动的进程、容器和工作树，会话结束或崩溃后归还。过期租约在下一次 hook 回收，证明不了归属的进程只列出、不动。其他工具里进程仍靠手工登记，也还没有用真实会话和容器引擎验证过 | 每种 Agent 工具跑一次真实会话，结束后什么都不留；用真实容器引擎验证；覆盖前端工作的浏览器、监听进程和开发服务器 | [#182](https://github.com/Danceiny/harness/issues/182)、[#104](https://github.com/Danceiny/harness/issues/104) | 0.3 |
+| [H2](requirements/H2-evidence-retention.zh-CN.md) | 所有验证轨迹和产物至少保留三个月 | **已建成**——运行记录保留 100 天并有链式摘要，被改过就不再算通过，没留住的产物会列出原因。项目在 `[evidence] artifacts` 里声明产物路径，闸门或检查运行会保留其中在本次运行期间写入的文件，删掉路径按放宽契约询问。写低于下限的值（包括 90）会在原处提高到 100。`[mirror] target` 会把每条记录脱敏后复制到本机之外，运行也可以写明测的是什么（`--on`、`--on-read`） | —（已随 [#265](https://github.com/Danceiny/harness/issues/265) 关闭） | [#181](https://github.com/Danceiny/harness/issues/181)、[#236](https://github.com/Danceiny/harness/issues/236)、[#235](https://github.com/Danceiny/harness/issues/235)、[#265](https://github.com/Danceiny/harness/issues/265) | 0.5 |
+| [H3](requirements/H3-reclaimed-environments.zh-CN.md) | 环境被回收 | **部分**——在 Claude Code 里，hook 登记能证明由本会话启动的进程、容器和工作树，会话结束或崩溃后归还。过期租约在下一次 hook 回收，证明不了归属的进程只列出、不动。其他工具里进程仍靠手工登记。真实 docker、真实浏览器和 node 进程在 Agent 替身下能回收，CI 里在跑；还没有跑过真实的 Agent 会话 | 每种 Agent 工具跑一次真实会话，结束后什么都不留；用真实容器引擎验证；覆盖前端工作的浏览器、监听进程和开发服务器 | [#182](https://github.com/Danceiny/harness/issues/182)、[#104](https://github.com/Danceiny/harness/issues/104) | 0.3 |
 | [H4](requirements/H4-reversible-allowed.zh-CN.md) | 可撤销操作被允许 | **已建成**——没有规则认出的操作直接执行，不询问。默认也不记录，项目可以开启审计，按任务和原因查看。改动别人正在用的东西和已声明的核心路径，虽能撤销仍会询问，这是有意的 | 在真实使用中看审计：哪些程序总是 `unmatched` | [#183](https://github.com/Danceiny/harness/issues/183) | — |
 | [H5](requirements/H5-irreversible-by-scenario.zh-CN.md) | 不可撤销操作：按场景、被记住、可由人调整 | **已建成**——8 个场景、33 条规则、15 个检测器，按 shell 实际执行方式读命令行。其中 5 个场景是红线，每次都问。人用 `policy.toml` 调整。没有规则认识的操作会直接执行 | 检查连接器工具收到的内容；按领域提供规则包；支持封网期；在 Codex、ZCode 真实会话中验证闸门 | [#250](https://github.com/Danceiny/harness/issues/250)、[#233](https://github.com/Danceiny/harness/issues/233)、[#238](https://github.com/Danceiny/harness/issues/238)、[#196](https://github.com/Danceiny/harness/issues/196) | — |
 | [H6](requirements/H6-three-in-a-row.zh-CN.md) | 同一个请示连续批准三次后自动放行 | **已建成**——连续三次同意成为长期授权，按场景、范围和项目累计，消息和共享改动按目标算。红线永远不会自动放行。拒绝即清零，授权可列出、可撤销 | 确认语写明授权覆盖的目标；封网期暂停授权但不清除 | [#238](https://github.com/Danceiny/harness/issues/238)、[#266](https://github.com/Danceiny/harness/issues/266) | — |
@@ -147,7 +147,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 |---|---|
 | **0.2 — Rust 内核** | 产品是 Rust 二进制（没有 Python oracle，没有切换闸门）；模型修正（一台机器承载多个工程师，一个工程师在任何仓库工作）；请示、断言、harness 生成的工具和演化循环（A10、A11、M14、M11）；ZCode 按已记录契约接入 hook；本纲要作为诚实记录。**已发布**：2026-12-19 发布 0.2.0，2026-12-23 发布 0.2.7 |
 | **0.3 — 补丁成真** | `main` 上已完成：每次停止检查金字塔（X1），由目标、完成和证据生成任务（`harness intake`），小改动的决定账本（`harness decision`），证据链式摘要（H2），按读者评判报告（X2），在 Claude Code 里由 hook 回收环境（H3），各时间模式的上限（A9）。未完成：Token 与成本记账（A3），并行通道（A8），核心路径未经同意不能收尾（H7），从失败中学习（M14） |
-| **0.4 — 方法变成机制** | `main` 上已完成：归属对照表闸门（M4），能自证的架构规则（M5），调用链检查（M6），时间线与经证实的根因（M7），高风险改动要做到的测试级别（M8），有风险的改动由别人读过、性能结论要有数据（M9），债务台账（M10），引用失败运行的只读质询（`harness interrogate`），教训升级前先在坏代码上失败（`harness correct`）。未完成：带理由的优先级（M1），按风险决定深度（M2），深挖前的检查点（M3），安全的注释清理（M15），结果有意义的形式化检查（M16） |
+| **0.4 — 方法变成机制** | `main` 上已完成：归属对照表闸门（M4），能自证的架构规则（M5），调用链检查（M6），时间线与经证实的根因（M7），高风险改动要做到的测试级别（M8），有风险的改动由别人读过、性能结论要有数据（M9），债务台账（M10），引用失败运行的只读质询（`harness interrogate`），教训升级前先在坏代码上失败（`harness correct`），结果有意义的形式化检查（M16：起始模型能解析，改坏的版本必须违反性质，空模型被拒绝）。未完成：带理由的优先级（M1），按风险决定深度（M2），深挖前的检查点（M3），安全的注释清理（M15） |
 | **0.5 — 组织** | [元 harness](meta-harness.zh-CN.md)：组织 pack 按固定版本同步、检查和创建（[#272](https://github.com/Danceiny/harness/issues/272)）；H1 操作目录；H2 镜像到本机之外；复验候选时回放 golden 语料（M11）；M13 带依赖的分解；逐个工具实测闸门（A4）。本地 MCP 服务器已在 `main` 上 |
 
 ### 工作在哪里跟踪
@@ -198,6 +198,8 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 | 只给目标、完成和证据就能派发 | `harness intake` | 暂无已知缺口 |
 | 每个改动保留或丢弃，早上给一页评审 | `harness decision show` | 暂无已知缺口 |
 | 删除只复述代码的注释 | `harness comments` | 大约每八条错一条，作者自己也能删除（M15） |
+| 并发用 TLA+/TLC，默认关闭 | `harness formal` | 暂无已知缺口（M16） |
+| 删除只复述代码的注释 | `harness comments` | 在规则作者标注的小样本上召回率 37%（M15） |
 | 并发用 TLA+/TLC，默认关闭 | `harness formal` | 起始文件多数情况下无法解析（M16） |
 | Cursor 支持 | — | 不做 |
 

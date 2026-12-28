@@ -380,21 +380,21 @@ fn untriaged_line(project: &Project) -> Option<String> {
 /// Approval IDs belong with the task even when it already exceeds the soft budget.
 /// If the list alone outgrows the budget, keep the first ID and flag every omission.
 fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> {
-    let pending = auth::unanswered(Some(project))?;
+    let pending = auth::questions(auth::unanswered(Some(project))?);
     if pending.is_empty() {
         return Ok(None);
     }
     let prefix = "approvals pending: ";
     let details = pending
         .iter()
-        .map(|r| {
+        .map(|(r, also)| {
             let id = r["id"].as_str().unwrap_or_default();
             let scenario = r["scenario"].as_str().unwrap_or_default();
             let what = util::one_line(r["what"].as_str().unwrap_or_default(), 72);
             let scenario = if r["state"] == auth::NEEDS_PLAN {
                 format!("{scenario}, needs your `harness auth plan`")
             } else {
-                scenario.to_string()
+                format!("{scenario}{}", auth::asked_by(also))
             };
             if what.is_empty() {
                 format!("{scenario} ({id})")
@@ -412,9 +412,9 @@ fn pending_approvals(project: &Project, limit: usize) -> Result<Option<String>> 
     // carry, but never remove the action that tells the reader what to approve.
     let mut line = prefix.to_string();
     let mut used = prefix.len();
-    let total = pending.iter().map(|r| r["id"].as_str().unwrap_or_default().len()).sum::<usize>()
+    let total = pending.iter().map(|(r, _)| r["id"].as_str().unwrap_or_default().len()).sum::<usize>()
         + pending.len().saturating_sub(1) + prefix.len();
-    for (i, request) in pending.iter().enumerate() {
+    for (i, (request, _)) in pending.iter().enumerate() {
         let id = request["id"].as_str().unwrap_or_default();
         let separator = if i == 0 { "" } else { ", " };
         used += separator.len() + id.len();
@@ -784,6 +784,15 @@ fn render_default_brief(
         Err(_) => (Vec::new(), Vec::new()),
     };
     tail.push(levels::brief_skill_hints(&domains, &stacks));
+    // Organization content the project declares by id (`[domains].ids`, `[stacks].ids`), from the
+    // org pack pinned in `[packs]` and synced read-only under the engineer home. Optional tail
+    // lines: they yield to the budget like every other optional line, and a pin that is unsynced
+    // or invalid only adds one short note — it never blocks the brief.
+    let org_packs = crate::org_packs::for_brief(project);
+    if !org_packs.note.is_empty() {
+        tail.push(org_packs.note.clone());
+    }
+    tail.extend(org_packs.lines.clone());
     tail.push(tasks::ladder_line(&priority_ladder));
     let closing = DEFAULT_CLOSING_LINE.to_string();
 
@@ -1102,6 +1111,12 @@ fn render_trimmed_brief(
                 .to_string(),
         );
     }
+    // Org pack content for the declared ids; optional lines, dropped first when over budget.
+    let org_packs = crate::org_packs::for_brief(project);
+    if !org_packs.note.is_empty() {
+        optional.push(org_packs.note.clone());
+    }
+    optional.extend(org_packs.lines.clone());
     optional.push(tasks::ladder_line(&tasks::ladder_for(project)));
 
     let mut lines = head;
@@ -1262,7 +1277,7 @@ pub fn must_have_problems(project: &Project, task: Option<&Task>, text: &str) ->
             }
         }
     }
-    for request in auth::unanswered(Some(project))? {
+    for (request, _) in auth::questions(auth::unanswered(Some(project))?) {
         let id = request.get("id").and_then(Value::as_str).unwrap_or("");
         if !id.is_empty() && !text.contains(id) {
             missing.push(format!("authorization (pending approval {id})"));
@@ -1412,7 +1427,7 @@ pub fn prompt_line_for(
             }
         }
     }
-    let asked = auth::pending(Some(project))?;
+    let asked = auth::questions(auth::pending(Some(project))?);
     if !asked.is_empty() {
         lines.push(format!(
             "{} Waiting for the human's approval: {}.",
@@ -1420,8 +1435,8 @@ pub fn prompt_line_for(
             asked
                 .iter()
                 .take(3)
-                .map(|request| format!(
-                    "{} ({}: {})",
+                .map(|(request, also)| format!(
+                    "{} ({}: {}{})",
                     request.get("id").and_then(Value::as_str).unwrap_or(""),
                     request
                         .get("scenario")
@@ -1430,7 +1445,8 @@ pub fn prompt_line_for(
                     util::truncate(
                         request.get("what").and_then(Value::as_str).unwrap_or(""),
                         50
-                    )
+                    ),
+                    auth::asked_by(also)
                 ))
                 .collect::<Vec<_>>()
                 .join(", ")
@@ -1535,6 +1551,10 @@ pub fn board(project: &Project) -> Result<String> {
                 clock::due_phrase(&state),
                 extra
             ));
+            let waiting = tasks::waiting_for(task, &everything);
+            if !waiting.is_empty() {
+                lines.push(format!("    waiting for: {}", waiting.join(", ")));
+            }
             let why = tasks::why_text(task, Some(moment));
             if !why.is_empty() {
                 lines.push(format!("    {why}"));
@@ -1555,17 +1575,18 @@ pub fn board(project: &Project) -> Result<String> {
     }
 
     let mut waiting = Vec::new();
-    for request in auth::pending(Some(project))? {
+    for (request, also) in auth::questions(auth::pending(Some(project))?) {
         let created = util::parse_iso(request.get("created").and_then(Value::as_str).unwrap_or(""))
             .unwrap_or(moment);
         let asked = util::human_delta(moment.signed_duration_since(created));
         waiting.push(format!(
-            "  {} ({}) {}/{} (asked {} ago) — approve: `harness auth {}`",
+            "  {} ({}) {}/{} (asked {} ago{}) — approve: `harness auth {}`",
             util::one_line(request["what"].as_str().unwrap_or("Unknown action"), 70),
             request["id"].as_str().unwrap_or_default(),
             request["scenario"].as_str().unwrap_or_default(),
             request["scope"].as_str().unwrap_or_default(),
             asked,
+            auth::asked_by(&also),
             auth::answer_for(&request)
         ));
     }

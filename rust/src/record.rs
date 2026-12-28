@@ -667,8 +667,8 @@ fn auth_usage(
         }
         match kind.as_str() {
             "auth.request" => usage.requests += 1,
-            "auth.approve" => usage.approvals += 1,
-            "auth.denied" => usage.denials += 1,
+            "auth.approve" => usage.approvals += crate::auth::settled(record),
+            "auth.denied" => usage.denials += crate::auth::settled(record),
             "auth.auto" => usage.auto_granted += 1,
             "auth.deny" => usage.refused += 1,
             "auth.promote" => usage.grants_created += 1,
@@ -1699,7 +1699,8 @@ mod tests {
         for (kind, ts, extra) in [
             ("auth.request", "2026-12-15T10:00:00Z", json!({"request": "R-1"})),
             ("auth.approve", "2026-12-15T10:01:00Z", json!({"request": "R-1", "project_id": "demo@place"})),
-            ("auth.denied", "2026-12-16T10:00:00Z", json!({"request": "R-2", "project_id": "demo@place"})),
+            // One answer to the same question from three checkouts.
+            ("auth.denied", "2026-12-16T10:00:00Z", json!({"request": "R-2", "project_id": "demo@place", "also": ["R-3", "R-4"]})),
             ("auth.auto", "2026-12-17T10:00:00Z", json!({"grant": "G-1"})),
             ("auth.deny", "2026-12-17T10:01:00Z", json!({"rule": "self-approval"})),
             ("auth.promote", "2026-12-18T10:00:00Z", json!({"grant": "G-1", "project_id": "demo@place"})),
@@ -1717,14 +1718,14 @@ mod tests {
         let auth = &report.projects[0].current.auth;
         assert_eq!(auth.requests, 1);
         assert_eq!(auth.approvals, 1);
-        assert_eq!(auth.denials, 1);
+        assert_eq!(auth.denials, 3);
         assert_eq!(auth.auto_granted, 1);
         assert_eq!(auth.refused, 1);
         assert_eq!(auth.grants_created, 1);
         assert_eq!(report.projects[0].previous.auth.requests, 1);
         let text = render(&report).join("\n");
         assert!(
-            text.contains("Authorization: current requests 1, approved 1, denied 1, auto-granted 1, refused by policy 1, grants 1"),
+            text.contains("Authorization: current requests 1, approved 1, denied 3, auto-granted 1, refused by policy 1, grants 1"),
             "{text}"
         );
     }

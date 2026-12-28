@@ -166,7 +166,7 @@ dry_run = false
 
 # --- evidence ----------------------------------------------------------------------------------
 [retention]
-evidence_days = 90           # 90 is the floor: a smaller number is raised to it
+evidence_days = 100          # 100 is the floor (three calendar months can last 92 days): a smaller number is raised to it
 
 # Optional: copy each finished evidence record off this machine (#181). Off while target is empty.
 # `dir:/path` writes a local directory; anything else is a shell command that gets the payload on stdin.
@@ -280,6 +280,14 @@ commands = "one"             # or any: every command of the task
 on = true
 days = 30
 megabytes = 5
+
+# Artifacts kept with a recorded gate or check run (#265). Each entry is a glob from the repository's
+# root (`**` spans directories, `*` stays inside one; `!` in front leaves files out again). After a gate
+# or check run, files matching one that were written during the run are kept with its record; files
+# already there before the run began are not. A file over 64 MB or a run over 256 MB in total is
+# listed in `artifacts_not_kept` with the reason. Taking a path off the list asks the human first.
+[evidence]
+artifacts = ["dist/**", "reports/report.html", "!dist/tmp/**"]
 
 # Change freeze windows: during them standing grants do not count and a matching action asks again
 # or is refused, with the reason and the end time. Removing or loosening an accepted window asks.
@@ -451,6 +459,12 @@ remote = ""                  # git remote of the org-packs repo
 rev = ""                     # tag or commit on the org-packs repo
 ```
 
+`harness packs sync` fetches `remote` at `rev` into the engineer home read-only
+(`packs/org/<project-id>/<rev>/`); `harness doctor` reports whether the pinned copy is synced and
+its `manifest.toml` valid, and `harness brief` loads the packs named by `[domains].ids` and
+`[stacks].ids` inside its character budget. An org pack is content only: a manifest that declares
+rules, tools or grants is refused. → [data organization](data-organization.md#org-pack-commands)
+
 
 `when` limits an item to tasks that changed a matching path. "Changed" means everything that differs —
 committed or not — from where the branch left the default branch, or, on the default branch itself where that
@@ -499,11 +513,21 @@ retries | on failure | basis`, one row for every call that leaves the process. H
 the limit, and on retries in more than one layer, and names the hop. `harness chain` draws the table as a graph.
 `[dod] disable = ["chain"]` turns it off. → [why, and what it cannot show](requirements/M6-call-chains.md)
 
+`[evidence] artifacts` lists paths whose files a recorded gate or check run keeps with its record without
+anyone naming them: each entry is a glob from the repository's root (`**` spans directories, `*` stays
+inside one, `!` in front leaves files out again). After the run, files matching one that were written
+during it (their modification time is at or after the run began) are copied into the record's
+`artifacts/`; a file that was already there before the run is not this run's artifact. A file over
+64 MB, or files of one run over 256 MB in total, are listed in `artifacts_not_kept` with the reason
+rather than dropped in silence. Adding a path only keeps more and takes effect at once; taking a path
+off the list weakens the accepted contract and asks the human first, and the accepted paths stay in
+force until the human agrees. → [Evidence](concepts.md#evidence)
+
 `[[owners.area]]` says which team owns which directory tree (`owner = "payments"`, `path = ["payments/**"]`,
 one glob or a list). When a change touches two owners or more, the task's Definition of Done gains an
 `owners` item: the handoff needs an `## Owner map` section with one row per owner touched
 (`behavior | owner | consumers | decider | evidence` — see the `business-architecture` playbook), with no cell
-left open: what nobody knows yet is `unknown:` and how to find out. Changed files that no area covers are named, not refused. A
+left open: what nobody knows yet is `unknown:` and how to find out. Only a table is a map; a list under the heading is not read. A blank cell, a bare `unknown` or `unknown:` with nothing after it fails and names the row and column, as does a row whose owner cell is blank; `unknown: ask finance` passes. Changed files that no area covers are named, not refused. A
 project that declares no areas is asked nothing, and `[dod] disable = ["owners"]` switches the item off.
 `harness bootstrap --boundaries` drafts the areas from a CODEOWNERS file, for you to check and put in; it writes nothing.
 → [Org layers](org-layers.md)

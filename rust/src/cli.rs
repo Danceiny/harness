@@ -786,6 +786,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("important", "important (the default)"),
                 flag("not_important", "").with_long("not-important"),
                 append("carries", "D-n", "an acceptance item of the parent this part carries (repeatable)"),
+                append("after", "FORK", "a sibling fork this one waits for (repeatable; a cycle is refused)"),
                 flag("no_focus", "queue the fork; keep focus on the parent").with_long("no-focus"),
                 task_opt(),
             ],
@@ -926,6 +927,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE"),
                 flag("with_logs", "carry each evidence record's raw output.log in the bundle (default: not carried; its SHA-256 and size still are)"),
+                flag("with_forks", "also carry this task's open forks, with their handoffs and evidence (default: not carried)").with_long("with-forks"),
                 append("allow_sensitive", "S-…", "a person's allowance for one sensitive finding by id (repeatable; recorded in the bundle)"),
             ],
             vec![text("task", "task id or a unique part of it")],
@@ -1872,6 +1874,72 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text_opt("name", "")],
         );
+        entry(
+            &mut all,
+            "packs",
+            "Organization packs pinned at a rev: sync, list, show, check and new.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs sync",
+            "Fetch the pinned [packs] rev from its remote into the engineer home, read-only; offline uses the cached copy and says so.",
+            false,
+            vec![
+                flag("offline", "do not touch the network: use the cached copy at the pinned rev, or fail if there is none"),
+                opt("rev", "fetch this rev instead of the project's pin (also needs --remote, or uses the pinned remote)"),
+                opt("remote", "fetch from this remote instead of the project's pin"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs list",
+            "List the packs in the pinned org pack, and the ids this project declares.",
+            false,
+            vec![
+                flag("json", "one snapshot for another program"),
+                opt("dir", "an org pack directory to list (default: the project's synced pinned copy)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs show",
+            "Show one org pack, or the synced copy and its manifest when no name is given.",
+            false,
+            vec![
+                flag("json", "one snapshot for another program"),
+                opt("dir", "an org pack directory to read (default: the project's synced pinned copy)"),
+            ],
+            vec![text_opt("name", "a pack id from manifest.toml; empty prints the manifest")],
+        );
+        entry(
+            &mut all,
+            "packs check",
+            "Check manifest.toml and every body: unique ids, kind, scope and path match the content, no authority keys.",
+            false,
+            vec![flag("json", "one snapshot for another program")],
+            vec![text_opt("dir", "an org pack directory to check (default: the project's synced pinned copy)")],
+        );
+        entry(
+            &mut all,
+            "packs new",
+            "Create a minimal pack from the shipped templates, or add one to an existing org pack; it must pass the same check.",
+            false,
+            vec![
+                opt("kind", "craft, stack or domain (default: craft)").with_choices(&["craft", "stack", "domain"]),
+                opt("scope", "domain only: shared or custom (default: shared)").with_choices(&["shared", "custom"]),
+                append("extends", "ID", "a shared domain id a custom domain extends (repeatable)"),
+                opt("org", "org id for a new manifest.toml (default: the directory name)"),
+                opt("when", "front matter load_when (default: a sentence from the name)"),
+                opt("title", "title used in the body heading (default: the name)"),
+                opt("dir", "where to create or add the pack (default: .)"),
+            ],
+            vec![text("name", "the new pack id, lower-case with dashes")],
+        );
 
         // --- memory ---
         entry(
@@ -2471,7 +2539,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "resource status", "Show host capacity, pressure, active command owners and waiters as JSON.", false, vec![], vec![]);
         entry(&mut all, "resource archive", "Preview this project's closed-day transcript migration. Use --apply to commit verified gzip copies.", false, vec![flag("apply", "commit verified replacements"), flag("restore", "reverse the migration")], vec![]);
         entry(&mut all, "resource prune", "Preview cold Go build entries and ignored TypeScript build metadata.", false, vec![flag("go", "inspect the effective Go build cache"), flag("ts", "inspect this Git checkout for TypeScript metadata"), flag("apply", "remove eligible cold entries while idle")],vec![]);
-        entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("cold-deps","instead inspect idle debug dependency libraries older than 24 hours"),flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
+        entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("cold-project","inspect superseded debug project library pairs in a clean merged linked worktree"),flag("cold-tests","inspect old Cargo test executables in a clean merged linked worktree"),flag("cold-deps","instead inspect idle debug dependency libraries older than 24 hours"),flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
         entry(&mut all, "lane", "Work on tasks in the background, each in a worktree of its own.", true, vec![], vec![]);
         entry(
@@ -3161,10 +3229,48 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "comments apply",
-            "Delete whole-line restatements from a file.",
+            "Delete whole-line restatements from a file, by another session or the human, and record the removed text.",
             false,
-            vec![],
+            vec![task_opt()],
             vec![text("file", "source file")],
+        );
+        entry(
+            &mut all,
+            "comments keep",
+            "Record that a suspect comment stays, with the reason.",
+            false,
+            vec![opt("because", "why the comment stays").with_value_name("WHY"), task_opt()],
+            vec![text("file", "source file"), text("line", "line the comment starts on")],
+        );
+        entry(
+            &mut all,
+            "comments replace",
+            "Record that a comment was replaced by a name, type, assertion or lint proven on a bad and a good sample.",
+            false,
+            vec![
+                opt("check", "the replacement check, with {path} for the sample").with_value_name("CMD"),
+                opt("bad", "a sample the check must fail on").with_value_name("FILE"),
+                opt("good", "a sample the check must pass on").with_value_name("FILE"),
+                opt("because", "what replaced the comment").with_value_name("TEXT"),
+                task_opt(),
+            ],
+            vec![text("file", "source file"), text("line", "line the comment starts on")],
+        );
+        entry(
+            &mut all,
+            "comments report",
+            "The recorded outcomes of scanned comments: deleted, kept with a reason, or replaced.",
+            false,
+            vec![flag("json", ""), task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "comments score",
+            "Precision and recall of the scanner on a labelled sample of comments.",
+            false,
+            vec![flag("json", "")],
+            vec![text("samples", "labelled sample JSON file")],
         );
         entry(
             &mut all,
@@ -3177,7 +3283,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "formal init",
-            "Write a TLA+ skeleton under .harness/formal/<name>/.",
+            "Write a TLA+ model, its broken variant, the config and a README under .harness/formal/<name>/.",
             false,
             vec![],
             vec![text("name", "spec name")],
@@ -3185,7 +3291,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "formal check",
-            "Run tlc against a formal skeleton when present.",
+            "Run tlc on a model and its broken variant; pass only when the model holds and the variant violates a property.",
             false,
             vec![],
             vec![text_opt("name", "spec name")],
@@ -3804,6 +3910,7 @@ Think and delegate
   lane         work on tasks in the background, a worktree each
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
+  packs        org packs at a pinned rev: sync · list · show · check · new
   comments     Comment Sicko: scan · apply
   formal       TLA+/TLC skeleton: init · check
 

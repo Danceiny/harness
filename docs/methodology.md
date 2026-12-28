@@ -84,8 +84,9 @@ names at least one harness command that puts it into practice — a playbook tha
 in its own pack (see [data organization](data-organization.md)).
 
 **Non-universal** craft / stack / domain: **not** in harness or product repos. Scaffold with
-`harness template pack-*` and fill it in by hand; the pack's `manifest.toml` names what it holds. A
-creator and a sync command are planned for 0.5 — [data organization](data-organization.md).
+`harness packs new <name>` (or `harness template pack-*` filled in by hand); the pack's
+`manifest.toml` names what it holds and `harness packs check` validates it. `harness packs sync`
+materializes the pinned rev for a project — [data organization](data-organization.md).
 
 **Site** method belongs in the product repo: `.harness/project.toml` for checks,
 `AGENTS.md` for what cannot be checked.

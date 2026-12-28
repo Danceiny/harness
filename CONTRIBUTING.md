@@ -88,6 +88,14 @@ clean and drifted.
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended
   up, too: the merge can put it *inside* the dated section, where it reads as something that version shipped.
+- The same trap waits in any table a merge conflicts in. `docs/cli.md` has one row per command and
+  `docs/design-brief.md` one per requirement, with a count table summarising them: keeping both sides
+  copies a row both branches edited, and the counts then disagree with the rows they count. Resolve a
+  table row by row — keep the side that differs from the merge base, which is the side that changed it
+  — and let the counts follow the rows, not one branch's copy of them. Beware the mirror mistake: a
+  command legitimately appears in more than one table, so a repeated row is not by itself a duplicate.
+  `every_requirement_of_the_brief_has_a_page_that_agrees_with_it` (`rust/tests/docs.rs`) catches the
+  brief's, and prints both the counts and the rows, which is the fastest way to see what you did.
 - Three checks hold that: `no_changelog_entry_is_listed_twice` (`rust/tests/docs.rs`) catches the same entry
   twice in one section and a released entry copied back under `[Unreleased]`, both from the file alone; and
   `nothing_was_added_to_the_newest_release_after_it_was_dated` (`rust/tests/changelog.rs`) catches a line

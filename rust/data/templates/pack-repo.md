@@ -1,9 +1,9 @@
 # Pack repository bootstrap
 
-Printed with `harness template pack-repo`, filled in by hand. A creator command is planned for 0.5.
+Printed with `harness template pack-repo`, filled in by hand; `harness packs new <name>` creates a minimal pack from the shipped templates and checks it. The repo is created with `harness packs new` in a fresh directory and read back with `harness packs check <dir>`.
 For **non-universal** (org) packs only — not for universal playbooks (those stay in
 Danceiny/harness `src/harness/data/`). Org bodies live in this git repo; harness **manages**
-`pack sync`, `manifest.toml`, checkouts under `$HARNESS_HOME/packs/org/…`. Not in product repos.
+`harness packs sync`, `harness packs check`, checkouts under `$HARNESS_HOME/packs/org/…`. Not in product repos.
 
 ## manifest.toml (org root)
 

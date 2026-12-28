@@ -15,7 +15,7 @@
 //!
 //! The board is the engineer's: the task in hand (`focus`), the index and "tasks elsewhere" all
 //! live next to the task records, so one engineer sees every task of every repository in one place.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -122,6 +122,15 @@ pub struct Task {
     pub workspace: String,
     /// Where every git repository under the root stood when the task began.
     pub baselines: Vec<Baseline>,
+    /// The checkout a fork is bound to, as [`paths::checkout`] names it: the checkout it was created
+    /// in, and the one it moves to when it is taken up in another worktree of the same repository.
+    /// Empty for tasks that are not forks, so other records stay byte for byte as they were.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub checkout: String,
+    /// Why a cancelled task was cancelled, in the words of whoever cancelled it. A fork cancelled
+    /// without a reason does not settle its parent. Absent unless cancelled with a reason.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cancel_reason: String,
     /// Parent task when this record was created with `harness task fork`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
@@ -392,6 +401,8 @@ impl Default for Task {
             root: String::new(),
             workspace: String::new(),
             baselines: Vec::new(),
+            checkout: String::new(),
+            cancel_reason: String::new(),
             parent: None,
             forks: Vec::new(),
             writeback_at: None,
@@ -1691,6 +1702,9 @@ pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
     if util::realpath(Path::new(&task.root)) != util::realpath(root) {
         task.root = root.to_string_lossy().into_owned();
         task.branch = util::git_branch(root);
+        if is_fork(&task) {
+            task.checkout = paths::checkout(root);
+        }
         if task.started.is_none() {
             // Nothing was done yet: what counts as changed starts here.
             task.base = util::git_head(root);
@@ -2149,6 +2163,339 @@ fn lineage_base_id(kind: LineageKind, parent_id: &str, title: &str, goal: &str) 
     }
 }
 
+/// The checkout a fork is created in: the directory this process is in when it is another checkout
+/// of the same repository as `parent_root` (a sibling worktree), else `parent_root` itself.
+fn fork_checkout(parent_root: &Path) -> Option<PathBuf> {
+    let here = cwd_root();
+    let here = util::realpath(&here);
+    let parent = util::realpath(parent_root);
+    if here == parent {
+        return None;
+    }
+    let top = util::git_toplevel(&here)?;
+    let top = util::realpath(&top);
+    if paths::place(&top) != paths::place(&parent) {
+        return None;
+    }
+    Some(top)
+}
+
+/// The baselines a fork starts from in the checkout it is created in: where every repository under
+/// that root stands now, so its own change is measured from where it began there.
+fn fork_baselines(root: &Path, parent: &Task) -> Vec<Baseline> {
+    let found = baselines(root);
+    if found.is_empty() {
+        parent.baselines.clone()
+    } else {
+        found
+    }
+}
+
+/// Resolve the sibling forks a new fork waits for. Each must be an existing fork of `parent`;
+/// duplicates collapse, and the wait is kept in the order given.
+fn resolve_fork_dependencies(parent: &Task, _root: &Path, needs: &[&str]) -> Result<Vec<String>> {
+    let all = all_tasks()?;
+    let mut out: Vec<String> = Vec::new();
+    for raw in needs {
+        let wanted = raw.trim();
+        if wanted.is_empty() {
+            continue;
+        }
+        let other = resolve_in(&all, wanted)?;
+        if other.id == parent.id || other.parent.as_deref() != Some(parent.id.as_str()) {
+            bail!(
+                "{} is not a fork of {}: a fork can only wait for a sibling fork (one of: {})",
+                other.id,
+                parent.id,
+                if parent.forks.is_empty() {
+                    "none yet".to_string()
+                } else {
+                    parent.forks.join(", ")
+                }
+            );
+        }
+        if !out.contains(&other.id) {
+            out.push(other.id.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Whether `task` is a fork: a child of another task that is not a follow-up inquiry.
+pub fn is_fork(task: &Task) -> bool {
+    task.parent.is_some()
+        && task.lineage_kind.as_deref() != Some("inquiry")
+        && !task.id.contains("-Q-")
+}
+
+/// Whether a fork no longer holds its parent open: done, or cancelled with a written reason.
+pub fn fork_settled(fork: &Task) -> bool {
+    fork.state == "done" || (fork.state == "cancelled" && !fork.cancel_reason.trim().is_empty())
+}
+
+/// Every fork of `task` whose record is present in `others` (and any id listed on `task.forks`
+/// that no record backs, marked missing).
+pub fn forks_of<'a>(task: &Task, others: &'a [Task]) -> Vec<&'a Task> {
+    let mut found: Vec<&Task> = Vec::new();
+    for id in &task.forks {
+        if let Some(other) = others.iter().find(|other| {
+            other.id == *id && other.parent.as_deref() == Some(task.id.as_str()) && is_fork(other)
+        }) {
+            if !found.iter().any(|seen| seen.id == other.id) {
+                found.push(other);
+            }
+        }
+    }
+    for other in others {
+        if other.parent.as_deref() == Some(task.id.as_str())
+            && is_fork(other)
+            && !found.iter().any(|seen| seen.id == other.id)
+        {
+            found.push(other);
+        }
+    }
+    found
+}
+
+/// The parent's fork gate: None when the task has no forks; Some((pass, detail)) otherwise.
+/// Open forks fail it by name; a fork cancelled with a reason settles; cancelled without one does not.
+pub fn fork_gate(task: &Task, others: &[Task]) -> Option<(bool, String)> {
+    let present = forks_of(task, others);
+    let missing: Vec<String> = task
+        .forks
+        .iter()
+        .filter(|id| !id.contains("-Q-") && !present.iter().any(|fork| &fork.id == *id))
+        .cloned()
+        .collect();
+    if present.is_empty() && missing.is_empty() {
+        return None;
+    }
+    let mut open: Vec<String> = missing.iter().map(|id| format!("{id} (missing)")).collect();
+    let mut waived: Vec<String> = Vec::new();
+    let mut settled = 0usize;
+    for fork in &present {
+        match fork.state.as_str() {
+            "done" => settled += 1,
+            "cancelled" if !fork.cancel_reason.trim().is_empty() => {
+                settled += 1;
+                waived.push(format!(
+                    "{} cancelled: {}",
+                    fork.id,
+                    util::one_line(&fork.cancel_reason, 140)
+                ));
+            }
+            "cancelled" => open.push(format!("{} (cancelled without a reason)", fork.named())),
+            state => open.push(format!("{} ({state})", fork.named())),
+        }
+    }
+    Some(if open.is_empty() {
+        let extra = if waived.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", waived.join("; "))
+        };
+        (true, format!("{settled} fork(s) settled{extra}"))
+    } else {
+        (
+            false,
+            format!(
+                "open forks: {} — finish each (`harness done --task <id>`) or cancel it with a reason (`harness task cancel <id> --why \"<reason>\"`)",
+                open.join(", ")
+            ),
+        )
+    })
+}
+
+/// What `task` is still waiting for: every name in its `needs` that is not `done` yet. Cancelled
+/// ones stay listed (a cancelled part satisfies nobody), with their state or reason.
+pub fn waiting_for(task: &Task, all: &[Task]) -> Vec<String> {
+    task.needs
+        .iter()
+        .map(|id| match all.iter().find(|other| other.id == *id) {
+            None => format!("{id} (missing)"),
+            Some(other) if other.state == "done" => String::new(),
+            Some(other) if other.state == "cancelled" => format!(
+                "{} (cancelled{})",
+                other.named(),
+                if other.cancel_reason.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", util::one_line(&other.cancel_reason, 120))
+                }
+            ),
+            Some(other) => format!("{} ({})", other.named(), other.state),
+        })
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// Whether every task `task` needs is done: a waiting fork is not offered by the queue or the board's
+/// next pick until its dependencies are finished.
+pub fn is_ready(task: &Task, all: &[Task]) -> bool {
+    waiting_for(task, all).is_empty()
+}
+
+/// Bind a fork to the checkout at `root`: its root, branch, baseline and checkout digest move
+/// there, so its changes are measured and checked in that checkout, not its parent's.
+pub fn bind_checkout(task: &mut Task, root: &Path) -> Result<bool> {
+    let root = util::realpath(root);
+    let checkout = paths::checkout(&root);
+    let moved = task.checkout != checkout || util::realpath(Path::new(&task.root)) != root;
+    if !moved {
+        return Ok(false);
+    }
+    let from = task.root.clone();
+    task.root = root.to_string_lossy().into_owned();
+    task.branch = util::git_branch(&root);
+    task.checkout = checkout;
+    task.base = util::git_head(&root);
+    let fresh = baselines(&root);
+    if !fresh.is_empty() {
+        task.baselines = fresh;
+    }
+    if task.loaded.is_some() {
+        note(
+            task,
+            &format!(
+                "bound to checkout {}{}",
+                task.root,
+                if from.is_empty() || from == task.root {
+                    String::new()
+                } else {
+                    format!(" (was {from})")
+                }
+            ),
+        );
+    }
+    Ok(true)
+}
+
+/// The fork that currently waits for `task` (if any) among its siblings; used by cycle checks.
+fn reaches<'a>(from: &str, wanted: &str, all: &'a [Task], parent: &str) -> Option<Vec<String>> {
+    let mut seen = BTreeSet::new();
+    let mut stack: Vec<(String, Vec<String>)> = vec![(from.to_string(), vec![from.to_string()])];
+    while let Some((id, path)) = stack.pop() {
+        if id == wanted {
+            return Some(path);
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        for other in all.iter().filter(|other| other.id == id) {
+            for need in &other.needs {
+                if all.iter().any(|candidate| {
+                    candidate.id == *need && candidate.parent.as_deref() == Some(parent)
+                }) {
+                    let mut next = path.clone();
+                    next.push(need.clone());
+                    stack.push((need.clone(), next));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Make `task` wait for a sibling fork `other` (`--after` / `task needs` on forks). Refuses a
+/// cycle (including self), a task that is not a sibling fork, and keeps the order first given.
+pub fn add_dependency(task: &mut Task, other: &Task) -> Result<Vec<String>> {
+    if !is_fork(task) {
+        bail!(
+            "{} is not a fork: `harness task needs` orders sibling forks of one parent; put `--needs` on `harness task fork` for a new part",
+            task.id
+        );
+    }
+    let parent = task.parent.clone().unwrap_or_default();
+    if other.id == task.id {
+        bail!(
+            "{} cannot wait for itself — a circle: {} → {}",
+            task.id,
+            task.id,
+            task.id
+        );
+    }
+    if other.parent.as_deref() != Some(parent.as_str()) {
+        bail!(
+            "{} and {} are not sibling forks of one parent: a fork can only wait for a sibling fork",
+            task.id,
+            other.id
+        );
+    }
+    let all = all_tasks()?;
+    if let Some(path) = reaches(&other.id, &task.id, &all, &parent) {
+        let mut chain = vec![task.id.clone()];
+        chain.extend(path);
+        bail!(
+            "{} would depend on {} — a circle: {}",
+            task.id,
+            other.id,
+            chain.join(" → ")
+        );
+    }
+    let mut changed = false;
+    if !task.needs.contains(&other.id) {
+        task.needs.push(other.id.clone());
+        changed = true;
+        note(
+            task,
+            &format!("after {} — {}", other.id, util::one_line(&other.title, 120)),
+        );
+        save(task)?;
+    }
+    if changed {
+        Ok(task.needs.clone())
+    } else {
+        Ok(task.needs.clone())
+    }
+}
+
+/// Remove the wait on `other`; returns whether it was there.
+pub fn drop_dependency(task: &mut Task, other: &Task) -> Result<bool> {
+    let before = task.needs.len();
+    task.needs.retain(|id| id != &other.id);
+    if task.needs.len() == before {
+        return Ok(false);
+    }
+    note(task, &format!("no longer waits for {}", other.id));
+    save(task)?;
+    Ok(true)
+}
+
+fn resolve_in(all: &[Task], reference: &str) -> Result<Task> {
+    for task in all {
+        if task.id == reference {
+            return Ok(task.clone());
+        }
+    }
+    let needle = reference.to_lowercase();
+    let matches: Vec<&Task> = all
+        .iter()
+        .filter(|task| {
+            task.id.to_lowercase().contains(&needle) || task.title.to_lowercase().contains(&needle)
+        })
+        .collect();
+    if matches.len() == 1 {
+        return Ok(matches[0].clone());
+    }
+    if matches.is_empty() {
+        bail!(
+            "no task matches {} (see `harness task list`)",
+            repr(reference)
+        );
+    }
+    bail!(
+        "{} matches {} tasks: {}",
+        repr(reference),
+        matches.len(),
+        matches
+            .iter()
+            .take(6)
+            .map(|task| task.id.clone())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
 /// Branch a sub-task from `parent`: same workspace anchor, lighter DoD, conclusions write back on close.
 pub fn fork(
     parent: &mut Task,
@@ -2160,6 +2507,35 @@ pub fn fork(
     dod: &[&str],
     checks: &[&str],
     focus: Option<bool>,
+) -> Result<Task> {
+    fork_after(
+        parent,
+        title,
+        goal,
+        due,
+        urgent,
+        important,
+        dod,
+        checks,
+        focus,
+        &[],
+    )
+}
+
+/// [`fork`] that also names the sibling forks this one waits for (by id or unique prefix). Every
+/// name must be an existing fork of the same parent; a link that would close a circle is refused.
+#[allow(clippy::too_many_arguments)]
+pub fn fork_after(
+    parent: &mut Task,
+    title: &str,
+    goal: &str,
+    due: &str,
+    urgent: Option<bool>,
+    important: bool,
+    dod: &[&str],
+    checks: &[&str],
+    focus: Option<bool>,
+    needs: &[&str],
 ) -> Result<Task> {
     spawn_lineage(
         parent,
@@ -2173,10 +2549,12 @@ pub fn fork(
         checks,
         focus,
         &[],
+        needs,
     )
 }
 
 /// Answer a later question about a **done** task; conclusions append to the parent's inquiry archive.
+#[allow(clippy::too_many_arguments)]
 pub fn inquire(
     parent: &mut Task,
     title: &str,
@@ -2201,6 +2579,7 @@ pub fn inquire(
         checks,
         focus,
         extra_context,
+        &[],
     )
 }
 
@@ -2349,6 +2728,7 @@ fn spawn_lineage(
     checks: &[&str],
     focus: Option<bool>,
     extra_context: &[&str],
+    needs: &[&str],
 ) -> Result<Task> {
     match kind {
         LineageKind::Fork if matches!(parent.state.as_str(), "done" | "cancelled") => {
@@ -2384,8 +2764,31 @@ fn spawn_lineage(
         task_id = format!("{}-{}", base, suffix);
         suffix += 1;
     }
-    let current = focused_in(&root);
-    let take_focus = focus.unwrap_or(true);
+    // A fork is bound to the checkout it is created in: its root and its change baseline come from
+    // the directory the command runs in when that is another checkout of the parent's repository,
+    // so work done there is measured from where the fork began, not from the parent's start.
+    let current_root = if kind == LineageKind::Fork {
+        fork_checkout(&root).unwrap_or_else(|| root.clone())
+    } else {
+        root.clone()
+    };
+    let current = focused_in(&current_root);
+    let needs = if kind == LineageKind::Fork {
+        resolve_fork_dependencies(parent, &root, needs)?
+    } else {
+        Vec::new()
+    };
+    let waiting = !needs.is_empty()
+        && needs
+            .iter()
+            .any(|id| load(id).map(|other| other.state != "done").unwrap_or(true));
+    // A fork whose dependencies are unfinished does not take focus: it waits in the queue, and the
+    // queue will not offer it until its dependencies are done.
+    let take_focus = if waiting {
+        false
+    } else {
+        focus.unwrap_or(true)
+    };
     let mut child = Task {
         expected: Vec::new(),
         expected_baselines: Default::default(),
@@ -2414,8 +2817,12 @@ fn spawn_lineage(
             Some(util::iso(util::parse_when(due, Some(moment))?))
         },
         owner: me()?,
-        branch: parent.branch.clone(),
-        base: util::git_head(&root),
+        branch: if kind == LineageKind::Fork {
+            util::git_branch(&current_root)
+        } else {
+            parent.branch.clone()
+        },
+        base: util::git_head(&current_root),
         origin: vec![format!(
             "{}:{}",
             match kind {
@@ -2431,9 +2838,23 @@ fn spawn_lineage(
         history: Vec::new(),
         hold: None,
         removed: Vec::new(),
-        root: parent.root.clone(),
+        root: if kind == LineageKind::Fork {
+            current_root.to_string_lossy().into_owned()
+        } else {
+            parent.root.clone()
+        },
         workspace: parent.workspace.clone(),
-        baselines: parent.baselines.clone(),
+        baselines: if kind == LineageKind::Fork {
+            fork_baselines(&current_root, &parent)
+        } else {
+            parent.baselines.clone()
+        },
+        checkout: if kind == LineageKind::Fork {
+            paths::checkout(&current_root)
+        } else {
+            String::new()
+        },
+        cancel_reason: String::new(),
         parent: Some(parent.id.clone()),
         forks: Vec::new(),
         writeback_at: None,
@@ -2456,7 +2877,7 @@ fn spawn_lineage(
         checks_review: None,
         change_review: None,
         carries: Vec::new(),
-        needs: Vec::new(),
+        needs,
         severity: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
@@ -2527,13 +2948,16 @@ fn spawn_lineage(
                 clear_focus_for(&active)?;
             }
         }
-        if kind == LineageKind::Fork && parent.state == "active" {
+        if kind == LineageKind::Fork
+            && parent.state == "active"
+            && paths::checkout(&root) == paths::checkout(&current_root)
+        {
             set_state(parent, "paused", &format!("focus on fork {task_id}"), None)?;
         }
     }
     save_touch(&mut child, false)?;
     if take_focus {
-        set_focus_in(&root, &task_id)?;
+        set_focus_in(&current_root, &task_id)?;
     }
     if !parent.forks.contains(&child.id) {
         parent.forks.push(child.id.clone());
@@ -2584,7 +3008,9 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
         return Ok(());
     }
     let mut parent = load(&parent_id)?;
-    let headline = if child.summary.is_empty() {
+    let headline = if child.state == "cancelled" && !child.cancel_reason.trim().is_empty() {
+        format!("cancelled: {}", util::one_line(&child.cancel_reason, 200))
+    } else if child.summary.is_empty() {
         child.title.clone()
     } else {
         child.summary.clone()
@@ -2795,6 +3221,8 @@ pub fn create(
         root: chosen.to_string_lossy().into_owned(),
         workspace: workspace_of(&chosen),
         baselines: baselines(&chosen),
+        checkout: String::new(),
+        cancel_reason: String::new(),
         parent: None,
         forks: Vec::new(),
         writeback_at: None,
@@ -3871,6 +4299,16 @@ pub fn set_state(
     if state == "done" || state == "cancelled" {
         task.closed = Some(util::iso(util::now()));
     }
+    if state == "cancelled" {
+        // Kept on forks only: a fork's reason is what settles its parent, and records that are not
+        // forks stay byte for byte as they were.
+        if is_fork(task) {
+            task.cancel_reason = why.trim().to_string();
+        }
+    } else if state == "active" || state == "queued" || state == "paused" {
+        // Taken up again: the old cancellation reason no longer describes the record.
+        task.cancel_reason.clear();
+    }
     if state == "done" || state == "cancelled" || state == "paused" {
         task.session.clear();
         clear_focus_for(task)?;
@@ -3945,13 +4383,27 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
     // Taking a task in hand on another LayerFS Branch moves the work there: that is where it is checked.
     let workspace = workspace_of(root);
     let moved = !workspace.is_empty() && workspace != task.workspace;
+    let plain = workspace.is_empty();
     if moved {
         task.workspace = workspace;
         task.root = root.to_string_lossy().into_owned();
     }
+    // A fork taken up in another checkout of the same repository binds to it: its work is measured
+    // from where it began there, and checked in that checkout — never its parent's.
+    let mut rebound = false;
+    if is_fork(task) && plain {
+        let here = util::realpath(root);
+        if paths::checkout(&here) != paths::checkout(Path::new(&task.root)) {
+            rebound = bind_checkout(task, &here)?;
+            if rebound {
+                // In hand in the new checkout only: the old one lets it go.
+                clear_focus_for(task)?;
+            }
+        }
+    }
     set_focus_in(root, &task.id)?;
     let session = current_session();
-    let session_changed = moved || task.session != session;
+    let session_changed = moved || rebound || task.session != session;
     if session_changed {
         task.session = session;
     }
@@ -5486,7 +5938,7 @@ impl<'a> Evaluation<'a> {
             };
             let mut child_env = run::cell_env(&cell);
             child_env.extend(slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default());
-            let meta = evidence::run_recorded_testbed(
+            let meta = evidence::run_recorded_declared_testbed(
                 project,
                 &CommandSpec::Shell(command.to_string()),
                 &label,
@@ -5496,7 +5948,6 @@ impl<'a> Evaluation<'a> {
                 false,
                 None,
                 &child_env,
-                None,
                 &under_test,
                 &mut after,
             )?;
@@ -5594,7 +6045,7 @@ impl<'a> Evaluation<'a> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
-        let meta = evidence::run_recorded_on(
+        let meta = evidence::run_recorded_declared(
             project,
             &CommandSpec::Shell(command.to_string()),
             item_id,
@@ -6501,6 +6952,19 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         }
     }
 
+    // A parent with forks waits for all of them: each is settled by done, or by cancelled with a
+    // written reason. A task nobody split emits no item, so its verdicts stay exactly as before.
+    if let Some((pass, detail)) = fork_gate(task, &others) {
+        results.push(result(
+            "forks",
+            "Every fork is settled (done, or cancelled with a reason)",
+            "task",
+            if pass { "pass" } else { "fail" },
+            &detail,
+            "",
+        ));
+    }
+
     // A root cause recorded above this task's layer: the task cannot close at the lower layer
     // while leaving the debt above it, unless it was raised to that layer or the escalation
     // carries a sent ask to that layer's owner (A10, asks first).
@@ -6589,13 +7053,18 @@ pub const OWNERS_ITEM: &str = "owners";
 pub const OWNERS_TEXT: &str = "A change across two owners carries an owner map in the handoff";
 
 /// The owners whose areas a changed file belongs to, in the order the project declared them.
+/// One owner with two areas over the same file (an accepted area and its pending edit, say) is
+/// named once.
 pub fn owners_of<'a>(owners: &'a config::OwnersConfig, path: &str) -> Vec<&'a str> {
-    owners
-        .areas
-        .iter()
-        .filter(|area| area.path.iter().any(|glob| util::glob_match(path, glob)))
-        .map(|area| area.owner.as_str())
-        .collect()
+    let mut out: Vec<&'a str> = Vec::new();
+    for area in &owners.areas {
+        if area.path.iter().any(|glob| util::glob_match(path, glob))
+            && !out.contains(&area.owner.as_str())
+        {
+            out.push(area.owner.as_str());
+        }
+    }
+    out
 }
 
 /// The owners touched by a change, and the verdict on its owner map.
@@ -6616,17 +7085,18 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         [first] => format!("; no area covers {first}"),
         [first, rest @ ..] => format!("; no area covers {first} and {} more", rest.len()),
     };
-    // In the order the project declared them, whatever order the files came in.
-    let touched: Vec<&str> = owners
-        .areas
-        .iter()
-        .filter(|area| {
-            changed
-                .iter()
-                .any(|path| owners_of(owners, path).contains(&area.owner.as_str()))
-        })
-        .map(|area| area.owner.as_str())
-        .collect();
+    // In the order the project declared them, whatever order the files came in. One owner named
+    // by two areas — an accepted area and an edit of it still waiting for the human — counts once:
+    // a change that crosses one boundary crosses it once.
+    let mut touched: Vec<&str> = Vec::new();
+    for area in &owners.areas {
+        let hit = changed
+            .iter()
+            .any(|path| owners_of(owners, path).contains(&area.owner.as_str()));
+        if hit && !touched.iter().any(|name| name.eq_ignore_ascii_case(&area.owner)) {
+            touched.push(area.owner.as_str());
+        }
+    }
     if touched.len() < 2 {
         let what = match touched.len() {
             0 => "touches no owner's area".to_string(),
@@ -6647,11 +7117,23 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         .copied()
         .filter(|owner| !named.iter().any(|name| name.eq_ignore_ascii_case(owner)))
         .collect();
-    let gaps: Vec<String> = handoff::owner_map_gaps(task)
+    // Every open cell is named with where it is: the row (counted from 1 below the header) and the
+    // columns. A row with no owner cell at all is shown as such rather than dropped.
+    let gaps: Vec<handoff::OwnerMapGap> = handoff::owner_map_gaps(task)
         .into_iter()
-        .filter(|(owner, _)| touched.iter().any(|name| name.eq_ignore_ascii_case(owner)))
-        .map(|(owner, cells)| format!("{owner} ({})", cells.join(", ")))
+        .filter(|gap| {
+            gap.owner.is_empty() || touched.iter().any(|name| name.eq_ignore_ascii_case(&gap.owner))
+        })
         .collect();
+    let open_cells: Vec<String> = gaps
+        .iter()
+        .map(|gap| format!("{} ({}) in row {}", gap.who(), gap.cells.join(", "), gap.row))
+        .collect();
+    let open = if open_cells.is_empty() {
+        String::new()
+    } else {
+        format!("the owner map leaves cells open: {}", open_cells.join("; "))
+    };
     if missing.is_empty() && !gaps.is_empty() {
         result(
             OWNERS_ITEM,
@@ -6659,8 +7141,7 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "generic",
             "fail",
             &format!(
-                "the owner map leaves cells open: {}. Fill them; what nobody knows yet is `unknown:` and how to find out",
-                gaps.join("; ")
+                "{open}. Fill them; what nobody knows yet is `unknown:` and how to find out"
             ),
             "",
         )
@@ -6674,13 +7155,14 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "",
         )
     } else {
+        let also = if open.is_empty() { String::new() } else { format!("; {open}") };
         result(
             OWNERS_ITEM,
             text,
             "generic",
             "fail",
             &format!(
-                "this change crosses {} and the handoff does not map {} — add a `{}` section to \
+                "this change crosses {} and the handoff does not map {}{also} — add a `{}` section to \
                  the handoff with one row per owner (behavior | owner | consumers | decider | \
                  evidence), then agree the contract between them before shipping",
                 touched.join(", "),
@@ -6828,7 +7310,7 @@ pub(crate) fn prove_with_output(
     } else {
         timeout
     };
-    let meta = evidence::run_recorded_on(
+    let meta = evidence::run_recorded_declared(
         project,
         spec,
         label,
@@ -7171,7 +7653,7 @@ fn verify_subject(
     }
     let minutes = project.config()?.gates.timeout_minutes as f64;
     let slot = crate::place_slots::admit(&root, &command, &task_id)?;
-    let meta = evidence::run_recorded_about(
+    let meta = evidence::run_recorded_declared(
         &project,
         &CommandSpec::Args(crate::layerfs::exec(workspace, &command)),
         "verify",
@@ -7182,6 +7664,7 @@ fn verify_subject(
         None,
         &slot.child_env(),
         Some(&subject.record(&terms)),
+        &BTreeMap::new(),
     )?;
     drop(slot);
     if meta.timed_out {
@@ -7763,6 +8246,296 @@ mod tests {
             "{parent_handoff}"
         );
         assert!(child.writeback_at.is_some());
+    }
+
+    #[test]
+    fn an_open_fork_holds_the_parent_open_and_a_reasoned_cancel_settles_it() {
+        let (mut home, root) = sandbox("tasks-fork-gate-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let mut parent = new_task(&root, "Add retry to the payment client", NewTask::default());
+        let parent_id = parent.id.clone();
+        let mut open = fork(
+            &mut parent,
+            "Refund service",
+            "",
+            "",
+            None,
+            true,
+            &["part done"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let open_id = open.id.clone();
+        assert!(parent.forks.contains(&open_id), "{:?}", parent.forks);
+
+        // One open fork: the parent's `forks` item fails and names the fork.
+        let results = evaluate(&root, &load(&parent_id).unwrap(), false).unwrap();
+        let gate = verdicts(&results, "forks");
+        assert_eq!(gate.status, "fail", "{}", gate.detail);
+        assert!(gate.detail.contains(&open_id), "{}", gate.detail);
+
+        // A fork closed as done lets the parent pass.
+        close(&root, &mut open, "service done", &[]).unwrap();
+        let results = evaluate(&root, &load(&parent_id).unwrap(), false).unwrap();
+        assert_eq!(verdicts(&results, "forks").status, "pass");
+
+        // A second fork cancelled with a reason also settles: the handoff carries the reason.
+        let mut second = fork(
+            &mut parent,
+            "Reader part",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let second_id = second.id.clone();
+        set_state(
+            &mut second,
+            "cancelled",
+            "not needed: the old reader stays",
+            None,
+        )
+        .unwrap();
+        writeback_to_parent(&mut second).unwrap();
+        let parent = load(&parent_id).unwrap();
+        let verdicts_now = evaluate(&root, &parent, false).unwrap();
+        let gate = verdicts(&verdicts_now, "forks");
+        assert_eq!(gate.status, "pass", "{}", gate.detail);
+        assert!(
+            gate.detail.contains("not needed: the old reader stays"),
+            "{}",
+            gate.detail
+        );
+        let parent_handoff = std::fs::read_to_string(handoff::path_for(&parent)).unwrap();
+        assert!(
+            parent_handoff.contains("cancelled: not needed: the old reader stays"),
+            "{parent_handoff}"
+        );
+
+        // Cancelled without a reason does not settle: the fork is still named.
+        let mut parent_mut = load(&parent_id).unwrap();
+        let mut third = fork(
+            &mut parent_mut,
+            "Writer part",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let third_id = third.id.clone();
+        third.state = "cancelled".to_string();
+        third.cancel_reason.clear();
+        save(&mut third).unwrap();
+        let verdicts_now = evaluate(&root, &load(&parent_id).unwrap(), false).unwrap();
+        let gate = verdicts(&verdicts_now, "forks");
+        assert_eq!(gate.status, "fail");
+        assert!(
+            gate.detail.contains(&third_id) && gate.detail.contains("without a reason"),
+            "{}",
+            gate.detail
+        );
+
+        // A task nobody split has no `forks` item at all.
+        let plain = new_task(&root, "Unchanged task", NewTask::default());
+        let plain_results = evaluate(&root, &plain, false).unwrap();
+        assert!(plain_results.iter().all(|item| item.id != "forks"));
+        let _ = second_id;
+    }
+
+    #[test]
+    fn a_fork_cannot_wait_for_itself_or_close_a_circle() {
+        let (_home, root) = sandbox("tasks-fork-cycle-");
+        let mut parent = new_task(&root, "Parent", NewTask::default());
+        let a = fork(
+            &mut parent,
+            "Part A",
+            "",
+            "",
+            None,
+            true,
+            &["a"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let b = fork(
+            &mut parent,
+            "Part B",
+            "",
+            "",
+            None,
+            true,
+            &["b"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let mut a_rec = load(&a.id).unwrap();
+        let b_rec = load(&b.id).unwrap();
+        add_dependency(&mut a_rec, &b_rec).unwrap();
+        assert_eq!(a_rec.needs, vec![b.id.clone()]);
+        // B waiting for A now would close a circle: refused with the circle named.
+        let mut b_rec = load(&b.id).unwrap();
+        let error = add_dependency(&mut b_rec, &a_rec).unwrap_err();
+        assert!(error.message.contains("circle"), "{}", error.message);
+        assert!(
+            error.message.contains(&a.id) && error.message.contains(&b.id),
+            "{}",
+            error.message
+        );
+        assert!(b_rec.needs.is_empty());
+        // Self is refused.
+        let mut a_rec = load(&a.id).unwrap();
+        let self_copy = a_rec.clone();
+        assert!(add_dependency(&mut a_rec, &self_copy).is_err());
+        // New fork naming a cycle: B --after A where A --after B would be checked via fork_after.
+        let mut parent = load(&parent.id).unwrap();
+        let error = fork_after(
+            &mut parent,
+            "Part C",
+            "",
+            "",
+            None,
+            true,
+            &["c"],
+            &[],
+            Some(false),
+            &["nonexistent"],
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("no task matches"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn a_fork_waits_in_the_queue_until_its_dependencies_are_done() {
+        let (_home, root) = sandbox("tasks-fork-ready-");
+        let mut parent = new_task(&root, "Parent", NewTask::default());
+        let a = fork(
+            &mut parent,
+            "Schema",
+            "",
+            "",
+            None,
+            true,
+            &["a"],
+            &[],
+            Some(true),
+        )
+        .unwrap();
+        let mut parent = load(&parent.id).unwrap();
+        let b = fork_after(
+            &mut parent,
+            "Writer",
+            "",
+            "",
+            None,
+            true,
+            &["b"],
+            &[],
+            Some(true),
+            &[&a.id],
+        )
+        .unwrap();
+        assert_eq!(b.state, "queued", "a fork waiting on A does not take focus");
+        let all = all_tasks().unwrap();
+        assert!(is_ready(&a, &all));
+        assert!(!is_ready(&b, &all));
+        let waiting = waiting_for(&b, &all);
+        assert_eq!(waiting.len(), 1);
+        assert!(
+            waiting[0].contains(&a.id) && waiting[0].contains("active"),
+            "{:?}",
+            waiting
+        );
+        // Once A is done, B is ready.
+        let mut a_rec = load(&a.id).unwrap();
+        close(&root, &mut a_rec, "schema done", &[]).unwrap();
+        let all = all_tasks().unwrap();
+        assert!(is_ready(&load(&b.id).unwrap(), &all));
+        assert!(waiting_for(&load(&b.id).unwrap(), &all).is_empty());
+        // A cancelled dependency still does not satisfy the wait.
+        let c = fork_after(
+            &mut load(&parent.id).unwrap(),
+            "Reader",
+            "",
+            "",
+            None,
+            true,
+            &["c"],
+            &[],
+            Some(false),
+            &[&b.id],
+        )
+        .unwrap();
+        let mut b_rec = load(&b.id).unwrap();
+        set_state(&mut b_rec, "cancelled", "dropped", None).unwrap();
+        let all = all_tasks().unwrap();
+        let waiting = waiting_for(&load(&c.id).unwrap(), &all);
+        assert!(waiting[0].contains("cancelled"), "{:?}", waiting);
+    }
+
+    #[test]
+    fn a_fork_taken_up_in_a_sibling_worktree_is_bound_and_checked_there() {
+        let (_home, root) = sandbox("tasks-fork-checkout-");
+        let wt = linked_worktree(&root, "fork-wt");
+        let mut parent = new_task(&root, "Parent", NewTask::default());
+        let child = fork(
+            &mut parent,
+            "Part in sibling",
+            "",
+            "",
+            None,
+            true,
+            &["part proves"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        assert_eq!(child.checkout, paths::checkout(&root));
+        assert_eq!(
+            util::realpath(Path::new(&child.root)),
+            util::realpath(&root)
+        );
+        // Take it up in the sibling worktree: the fork binds to that checkout and measures from there.
+        let mut record = load(&child.id).unwrap();
+        record.checkout = paths::checkout(&root);
+        focus_in(&wt, &mut record, "").unwrap();
+        let bound = load(&child.id).unwrap();
+        assert_eq!(bound.checkout, paths::checkout(&wt));
+        assert_eq!(util::realpath(Path::new(&bound.root)), util::realpath(&wt));
+        assert_eq!(focused_in(&wt).unwrap().id, child.id);
+        // A file changed in the sibling is that fork's change, checked there; the main checkout is untouched.
+        std::fs::write(
+            wt.join("fork-file.txt"),
+            "changed in the sibling
+",
+        )
+        .unwrap();
+        let changed = changed_files(&wt, &bound).unwrap().unwrap();
+        assert!(
+            changed.contains(&"fork-file.txt".to_string()),
+            "{:?}",
+            changed
+        );
+        let in_root = changed_files(&root, &bound).unwrap().unwrap();
+        assert!(
+            !in_root.contains(&"fork-file.txt".to_string()),
+            "{:?}",
+            in_root
+        );
     }
 
     #[test]
@@ -10847,6 +11620,57 @@ mod tests {
         assert_eq!(outcome.status, "fail");
         let quiet = util::TempDir::new("runverify-").unwrap();
         assert!(run_verify(quiet.path(), None, false).is_err());
+    }
+
+    #[test]
+    fn a_gate_run_keeps_files_written_under_declared_artifact_paths() {
+        let (_home, root) = sandbox("tasks-declared-gate-");
+        // The gate writes a report into a declared directory and touches nothing else.
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"mkdir -p dist && echo built > dist/app.js && test -f app.txt\"\n\n[evidence]\nartifacts = [\"dist/**\"]\n",
+        )
+        .unwrap();
+        commit(&root);
+        // An old file already under the declared path is not this run's artifact.
+        std::fs::create_dir_all(root.join("dist")).unwrap();
+        let old = root.join("dist/old.js");
+        std::fs::write(&old, "from an earlier build\n").unwrap();
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        let outcome = run_verify(&root, None, true).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        let meta = evidence::load(&Project::new(&root), &outcome.evidence).unwrap();
+        assert_eq!(meta.artifacts, vec!["dist/app.js".to_string()]);
+        assert!(meta.artifacts_not_kept.is_empty(), "{:?}", meta.artifacts_not_kept);
+        let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
+        assert!(kept.join("dist/app.js").is_file());
+        assert!(!kept.join("dist/old.js").exists());
+    }
+
+    #[test]
+    fn a_project_check_run_keeps_files_written_under_declared_artifact_paths() {
+        let (home, root) = sandbox("tasks-declared-check-");
+        let _ = &home;
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n[evidence]\nartifacts = [\"reports/**\"]\n\n[[dod.item]]\nid = \"report\"\ntext = \"Report is produced\"\nrun = \"mkdir -p reports && echo r > reports/out.txt\"\n",
+        )
+        .unwrap();
+        commit(&root);
+        let task = new_task(
+            &root,
+            "Produce the report",
+            NewTask {
+                due: "3h",
+                ..NewTask::default()
+            },
+        );
+        let items = evaluate(&root, &task, true).unwrap();
+        let report = items.iter().find(|item| item.id == "report").expect("the project item");
+        assert_eq!(report.status, "pass", "{}", report.detail);
+        let meta = evidence::load(&Project::new(&root), &report.evidence).unwrap();
+        assert_eq!(meta.artifacts, vec!["reports/out.txt".to_string()]);
     }
 
     // --- closing ------------------------------------------------------------------------------------

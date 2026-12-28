@@ -2820,6 +2820,33 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "tool declare",
+            "Declare a toolchain in .harness/tools.toml from two recorded runs — declaration only, never an install.",
+            false,
+            vec![
+                required("name", "the toolchain's name, as the failing output names it (e.g. protoc)"),
+                opt("need", "the version constraint, e.g. >=1.27; empty when the runs name none"),
+                opt("check", "the command whose output says the version (default: <name> --version)"),
+                append("runs", "RUN", "an evidence id of a run that showed the need (give two)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "tool change",
+            "Record a change to the repository's tool that names the two runs it answers (failed and passed).",
+            false,
+            vec![
+                required("failed", "the evidence id of the failing run"),
+                required("passed", "the evidence id of the passing run that followed"),
+                required("what", "what changed in the tool, in a sentence"),
+                append("file", "PATH", "a file of the tool that changed (default: .harness/tools.toml)"),
+                task_opt(),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "tool generate",
             "Write the scripts and the skills again from the manifest.",
             false,
@@ -2847,9 +2874,9 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "evolve list",
-            "Every signal in the records: a hand fix, a stall met twice, a correction heard twice, a claim sent back.",
+            "Every signal in the records: a hand fix, a toolchain failed twice, a stall met twice, a correction heard twice, a claim sent back.",
             false,
-            vec![opt("kind", "only this kind").with_choices(&["hand-fix", "stall", "correction", "claim"])],
+            vec![opt("kind", "only this kind").with_choices(&["hand-fix", "toolchain", "stall", "correction", "claim"])],
             vec![],
         );
         entry(
@@ -3755,7 +3782,7 @@ Prove
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools
-  tool         what was learned the hard way: learn · note · check · generate
+  tool         what was learned the hard way: learn · note · change · declare · check · generate
 
 Authorize
   secret       use a credential by name, without anybody seeing it

@@ -17,10 +17,7 @@ use crate::tasks::{self, Item, Task, BUILTIN_ITEMS};
 use crate::util::{self, HarnessError, Moment, Result};
 
 pub mod impact;
-
-pub fn block_revision(task: &Task) -> String {
-    util::digest(&json!([task.id, task.root, task.title, task.updated, task.blocked]).to_string(), 32)
-}
+pub(crate) mod resume;
 
 pub const BOARD: &str = "harness.board/v1";
 pub const REQUESTS: &str = "harness.auth.requests/v1";
@@ -88,9 +85,26 @@ pub fn board_view(overview: bool) -> Result<Value> {
     }
     // A worktree is a checkout, not a project. Use the identity recorded at creation,
     // even after the checkout was removed. Never spawn Git for each row.
+    let unanswered = if overview { auth::unanswered(None)? } else { auth::pending(None)? };
+    let requests: Vec<Value> = unanswered.iter().filter(|r| r["state"] == auth::PENDING).map(request).collect();
     let mut projects = std::collections::HashMap::new();
+    let mut previous = std::collections::HashMap::new();
+    let mut receipts = std::collections::HashMap::new();
     if overview {
-        for event in crate::journal::tail(usize::MAX, &["task.new"], "") {
+        for event in crate::journal::tail(usize::MAX, &["task.new", "task.state", "desktop.result"], "") {
+            if let Some(id) = event["task"].as_str() {
+                if event["kind"] == "desktop.result" {
+                    receipts.insert(id.to_string(), event["receipt"].clone());
+                    continue;
+                }
+                if event["kind"] == "task.state" {
+                    if event["state"] == "blocked" {
+                        previous.insert(id.to_string(), json!({"reason":event["why"],"need":event["need"],
+                            "ask":event["ask"],"recommend":event["recommend"],"why_human":event["why_human"]}));
+                    }
+                    continue;
+                }
+            }
             if let (Some(id), Some(name)) = (event["task"].as_str(), event["project"].as_str()) {
                 projects.insert(id.to_string(), name.to_string());
             }
@@ -101,8 +115,11 @@ pub fn board_view(overview: bool) -> Result<Value> {
         if let Some(name) = projects.get(&task.id) {
             row["project_name"] = json!(name);
         }
-        if overview && task.state == "blocked" && task.blocked.is_some() {
-            row["block_revision"] = json!(block_revision(task));
+        if overview {
+            resume::describe(task, &mut row, previous.get(&task.id), &unanswered, &waiting);
+            if let Some(receipt) = receipts.get(&task.id) {
+                row["last_attempt"] = receipt.clone();
+            }
         }
         row
     };
@@ -111,7 +128,7 @@ pub fn board_view(overview: bool) -> Result<Value> {
         "at": util::iso(moment),
         "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role, "home": crate::paths::home()},
         "channels": config.auth.channels,
-        "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
+        "requests": requests,
         "asks": waiting,
         "open": open.iter().map(entry).collect::<Vec<_>>(),
         "closed": closed.iter().map(entry).collect::<Vec<_>>(),

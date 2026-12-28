@@ -1,7 +1,7 @@
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
 import { icon } from './symbols.js'
-import { matching, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { matching, pullNumber, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -504,11 +504,12 @@ const captions = () => ({
 })
 const reports = new Map()
 let impact, period = 7
+let showResults=false, priorBlocks=false
 let picked = new Map(), onlyLate = false, batch = null
 function resetDesk() {
   picked.clear()
   onlyLate = false
-  if (!batch?.running) batch = null
+  showResults = priorBlocks = false
   section = 'all'; project = ''; query = ''; order = 'default'
   selected = ''; tab = 'checks'; expanded = drawer = narrowDetail = false
 }
@@ -521,6 +522,7 @@ function select(name, folder = '') {
   draw()
 }
 function choose(key, reveal = true) {
+  showResults=false
   selected = key
   narrowDetail = true
   drawer = false
@@ -587,7 +589,12 @@ function queueItem(row) {
       el('div', { class:'subject', title:name },name),
       el('div', { class:'minor' },
         priority && txt(priority,'rank ' + priority), row.name && cut(row.name),
-        date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when'))),
+        date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when')),
+      section==='blocked' && el('div',{class:'next-hint'},({
+        approval:tr('等你审批','Review needed'),waiting:tr('等待回复','Waiting for an answer'),
+        missing:tr('找不到项目文件夹','Project folder missing'),human:tr('需要你确认','Needs your input'),
+        check:tr('可交给 Agent 核实','Agent can check')
+      })[row.next_action])),
   ], () => choose(row.key, false), { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
 }
 function blockTools() {
@@ -601,39 +608,105 @@ function blockTools() {
     button('only-late',tr('仅逾期','Overdue'),()=>{onlyLate=!onlyLate;draw()},
       {'aria-pressed':String(onlyLate),disabled:!!batch?.running}))
 }
+function stepText(task,status=task.next_action) {
+  const need = (task.blocked || task.previous_block)?.need
+  const ask = board()?.asks.find(a=>a.task===task.id)
+  const request = board()?.requests.find(r=>r.task===task.id)
+  return ({
+    check:tr('Agent 会先核实原因。只有确认可以继续，才会做下一步。','The agent checks the obstacle before doing the next step.'),
+    missing:tr('找不到原来的项目文件夹。请先恢复文件夹，或确认这件事是否已经完成。','Restore the missing project folder or check whether the work is already finished.'),
+    waiting:ask ? tr('还在等 '+ask.who+' 回复。','Waiting for '+ask.who+'. ')+ask.what :
+      tr('还没有收到有效答复。','No confirmed answer yet. ')+(need||''),
+    approval:tr('请先决定是否允许这项操作。','Review this request first. ')+(request?.what||''),
+    human:need||tr('需要你先确认原来的问题。','Please review the original question.'),
+    busy:tr('同一文件夹还有别的任务在做。等它结束后再试。','Try again when the other work in this folder finishes.'),
+    project:tr('无法确认这是原来的项目。请核对项目文件夹。','Check that the original project folder is available.'),
+    branch:tr('当前分支已变化。请先切回任务原来的分支。','Switch back to the original branch before continuing.'),
+    runner:tr('找不到配置的 Agent。请检查本机的 Agent 安装。','Check the installation of your configured agent.'),
+    timeout:tr('Agent 用完了 10 分钟。重试前请先查看已有改动。','The agent reached 10 minutes. Review changes before retrying.'),
+    failed:tr('Agent 没有正常结束。请先检查运行记录。','The agent stopped unexpectedly. Review its run before retrying.'),
+    changed:tr('任务在处理期间发生了变化。请核对最新进度。','The task changed during the run. Review its current state.'),
+    progress:tr('Agent 报告已完成下一步，请核对改动。','The agent reports progress. Review its changes.'),
+    review:tr('Agent 未确认问题已经解决，保留原状。','The agent could not confirm progress. No status change.'),
+    error:tr('未能确认结果。请刷新并查看任务记录。','Refresh and review the task before retrying.'),
+    running:tr('正在检查能否继续…','Checking whether work can continue…'),
+    planned:tr('等待检查','Waiting to check'),
+  })[status] || need || tr('请先刷新任务','Refresh first')
+}
+function receipt(task,r) {
+  const link = r.status==='approval' && board()?.requests.find(o=>o.task===task.id)
+  return el('div',{class:'outcome'},
+    r.pr && el('strong',{},r.pr.repo+' #'+r.pr.number+' · '+({
+      MERGED:tr('已合并。无需再催合并，请核对剩余验收。','Merged. Review remaining checks.'),
+      CLOSED:tr('已关闭，未合并。请确认是否还要继续。','Closed without merging. Check whether to proceed.'),
+      OPEN:tr('仍未合并。','Still open.')
+    })[r.pr.state]),
+    r.unverified && el('p',{},tr('未能核实 GitHub 状态，请手动查看。','Could not verify the PR. Check GitHub.')),
+    !(r.pr?.state==='MERGED' && r.status==='waiting') && el('div',{},stepText(task,r.status)),
+    r.open && r.open.toLowerCase()!=='none' && el('p',{},r.open),
+    r.changed && r.changed.toLowerCase()!=='none' && el('p',{},tr('本次改动 · ','Changes · '),r.changed),
+    r.proof && r.proof.toLowerCase()!=='none' && el('p',{},tr('验证 · ','Verification · '),r.proof),
+    link && button('review-'+link.id,tr('查看审批','Review request'),()=>{select('waiting');choose('request:'+link.id)}),
+    (r.evidence || r.error) && el('details',{'data-key':'log-'+task.id},el('summary',{},tr('运行记录','Run details')),r.error||r.evidence))
+}
+function resultPane() {
+  return el('section',{class:'inspector'},
+    el('div',{class:'actions'},tool('back','back',words().back,backToList),el('strong',{},tr('处理结果','Results'))),
+    el('div',{class:'paper','data-row':'outcomes'},el('div',{class:'sheet'},
+      el('h1',{},batch.running ? tr('正在逐项检查','Checking selected tasks') : tr('接下来需要做什么','What happens next')),
+      batch.items.map(({task,result})=>el('article',{class:'run-row'},
+        el('h3',{},task.title),receipt(task,result))))))
+}
 function blockFooter() {
-  const n = picked.size
+  const rows = selectableBlocks(visible,picked)
+  const n = rows.length
+  const eligible = rows.filter(t=>t.next_action==='check').length
   return el('footer',{class:'batchbar'},
-    el('div',{},batch && !batch.running ? tr('已解除 '+batch.ok+' 项','Unblocked '+batch.ok) :
-      tr('不代为审批，不启动 Agent。工作区忙或已移除时排队。','No approvals or agent starts. Busy or missing checkouts queue work.')),
-    batch?.failed.length > 0 && el('details',{'data-key':'failed-blocks'},
-      el('summary',{},tr(batch.failed.length+' 项未成功，查看原因',batch.failed.length+' failures')),
-      batch.failed.map(message=>el('p',{},message))),
+    batch && button('outcomes',batch.running ? tr('查看进度','View progress') : tr('查看处理结果','View results'),()=>{
+      showResults=true; narrowDetail=true; draw()
+    },{class:'results-link'}),
+    !batch?.running && el('div',{},!n ? tr('勾选想继续的任务。仍需帮助的会告诉你原因。','Choose tasks to continue. See what still needs you.') :
+      eligible ? tr(eligible+' 项会交给 Agent 核实，能继续就做下一步。每项最多 10 分钟，会消耗 Token。','The agent can check and work on '+eligible+' tasks. Up to 10 minutes each. Uses tokens.') :
+      tr('这些任务还缺少必要条件。查看你需要做什么，不会启动 Agent。','See what is missing. No agent will start.')),
+    rows.some(t=>pullNumber(t)) && el('div',{},tr('会用本机 gh 查询相关 GitHub 合并记录。','Uses local gh to check GitHub merge status.')),
     el('div',{class:'batchactions'},
       tool('refresh','sync',words().refresh,refresh,{disabled:refreshing || !!batch?.running}),
-      button('unblock',batch?.running ? tr('正在处理 ','Working ')+batch.done+'/'+batch.total :
-        tr('解除阻塞','Unblock')+' ('+n+')',releaseBlocks,
+      button('continue',batch?.running ? tr('正在处理 ','Working ')+batch.done+'/'+batch.items.length :
+        (n&&!eligible ? tr('检查原因','Check blockers') : tr('检查并继续','Check and continue'))+' ('+n+')',continueSelected,
         {class:'primary',disabled:!n || refreshing || !!state.problem || !!batch?.running})))
 }
-async function releaseBlocks() {
+async function continueSelected() {
   if (state.demo || onPhone || !tauri || state.problem || refreshing || batch?.running || section !== 'blocked') return
   const rows = selectableBlocks(visible,picked)
   if (!rows.length) return
-  const run = batch = {running:true,done:0,total:rows.length,ok:0,failed:[]}
+  const run = batch = {running:true,done:0,items:rows.map(task=>({task,result:{status:task.next_action==='check'?'planned':task.next_action}}))}
   picked.clear()
+  showResults=narrowDetail=true
   draw()
-  for (const t of rows) {
-    try {
-      if (state.problem) throw Error(words().stale)
-      await tauri.core.invoke('unblock',{id:t.id,revision:t.block_revision})
-      run.ok++
-    } catch (error) { run.failed.push(t.title+' · '+wrong(error)) }
+  for (const item of run.items) {
+    const t=item.task
+    const number=pullNumber(t)
+    let pr
+    if (number) {
+      item.result={status:'running'}
+      draw()
+      try { pr=await tauri.core.invoke('check_merge',{id:t.id,revision:t.block_revision,number}) } catch {}
+      item.result={status:t.next_action}
+    }
+    if(t.next_action==='check') {
+      item.result={status:'running'}
+      draw()
+      try {
+        if (state.problem) throw Error(words().stale)
+        item.result=await tauri.core.invoke('continue_task',{id:t.id,revision:t.block_revision})
+      } catch (error) { item.result={status:'error',error:wrong(error)} }
+    }
+    if(number) Object.assign(item.result,{pr,unverified:!pr})
     run.done++
     draw()
   }
   await refresh()
   run.running=false
-  say(tr('已解除阻塞 ','Unblocked ')+run.ok+' / '+rows.length)
   draw()
 }
 function queuePane() {
@@ -670,6 +743,11 @@ function queuePane() {
         oncompositionend:event => { composing = false; search(event.target.value) },
         oninput:event => { if (!event.isComposing && !composing) search(event.target.value) } }),
       query ? tool('clear','close',tr('清空搜索','Clear search'),clear) : el('kbd', {}, '⌘ K')),
+    section === 'blocked' && (priorBlocks || board()?.open.some(t=>t.previous_block)) &&
+      el('div',{class:'range block-range'},[false,true].map(prior=>button('prior-'+prior,
+        prior ? tr('之前移出的','Previously removed') : tr('仍然受阻','Blocked'),
+        ()=>{priorBlocks=prior;showResults=onlyLate=false;picked.clear();selected=query='';draw()},
+        {'aria-pressed':String(priorBlocks===prior)}))),
     section === 'blocked' && blockTools(),
     el('div', { class:'feed', 'data-scope':JSON.stringify([section, project, query, order]) },
       items.length ? items : el('div',{class:'no-results'},icon(query ? 'search' : 'inbox',26),
@@ -715,10 +793,13 @@ function acceptance(task) {
 }
 function taskBody(task) {
   const w = words()
-  const blocked = task.blocked
+  const blocked = task.blocked || task.previous_block
   const isLate = task.deadline && !task.closed && minutesBetween(now(),task.deadline) < 0
   return [
-    blocked && el('div',{class:'issue'},fields([[w.needs,blocked.need],[w.reason,blocked.reason],[w.recommends,blocked.recommend]])),
+    task.previous_block && el('p',{class:'dim'},tr('上次仅从受阻列表移出，没有启动 Agent。','Previously removed from the list without starting an agent.')),
+    task.next_action && receipt(task,{status:task.next_action}),
+    task.last_attempt && el('details',{'data-key':'last-run'},el('summary',{},tr('上次处理结果','Previous result'),' · ',clock(task.last_attempt.at)),receipt(task,task.last_attempt)),
+    blocked && el('div',{class:'issue'},fields([[w.needs,task.next_action==='approval' ? '' : blocked.need],[w.reason,blocked.reason],[w.recommends,blocked.recommend]])),
     task.goal && el('p',{class:'goal'},task.goal),
     task.summary && el('p',{class:'goal'},task.summary),
     el('div',{class:'properties'},
@@ -750,6 +831,7 @@ function move(delta) {
   if (next) choose(next.key)
 }
 function backToList() {
+  showResults=false
   narrowDetail = expanded = false
   draw()
   document.querySelector('.ticket[aria-current]')?.focus()
@@ -765,7 +847,7 @@ function inspector(row) {
   const pos = visible.indexOf(row)
   const kind = statusOf(row)
   const labels = { ...captions(), paused:tr('已暂停','Paused'),closed:row.state==='cancelled' ? tr('已取消','Cancelled') : tr('已结束','Closed'),
-    blocked:tr('受阻','Blocked'), request:tr('待审批','Approval') }
+    blocked:row.previous_block ? tr('之前移出','Previously removed') : tr('受阻','Blocked'), request:tr('待审批','Approval') }
   const isTask = ['open','closed','blocked'].includes(row.kind)
   const id = row.id
   const focusLabel = expanded ? tr('退出专注阅读','Leave focus mode') : tr('专注阅读','Focus mode')
@@ -779,7 +861,7 @@ function inspector(row) {
         !narrow.matches && tool('expand',expanded?'collapse':'expand',focusLabel,()=>{expanded=!expanded;draw()}))),
     el('div',{class:'paper','data-row':row.key},el('div',{class:'sheet'},
       el('div',{class:'eyebrow'},txt([statusIcon(row),labels[kind]],'tag '+kind),
-        id && button('copy-id',[cut(id),icon('copy',13)],async()=>{
+        id && section!=='blocked' && button('copy-id',[cut(id),icon('copy',13)],async()=>{
           try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
         },{class:'copy-id',title:tr('复制编号','Copy ID')})),
       el('h1',{},row.title || row.what),
@@ -808,7 +890,7 @@ function paintDesk(view) {
   const feed = view.querySelector('.feed')
   const paper = view.querySelector('.paper, .impact-page')
   const previous = selected
-  visible = queue(data,section,project,query,order)
+  visible = queue(data,section==='blocked' && priorBlocks ? 'previous' : section,project,query,order)
   if (section === 'blocked') {
     if (onlyLate) visible = visible.filter(t => t.deadline && minutesBetween(now(),t.deadline)<0)
     picked = new Map(selectableBlocks(visible,picked).map(t=>[t.id,t.block_revision]))
@@ -818,9 +900,9 @@ function paintDesk(view) {
     row = visible[0]
     selected = row.key
     tab = 'checks'
-    if (previous) narrowDetail = expanded = false
+    if (previous && !showResults) narrowDetail = expanded = false
   }
-  if (!row && data) { selected = ''; expanded = narrowDetail = false }
+  if (!row && data && !showResults) { selected = ''; expanded = narrowDetail = false }
   const phone = state.page === PHONES
   const dashboard = section === 'impact' && !phone
   const single = dashboard || phone || !data || !queue(data,'all','','','default').length
@@ -833,13 +915,13 @@ function paintDesk(view) {
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
     !state.demo && state.problem && !single && el('div',{class:'stale',role:'alert'},words().stale,button('retry',words().refresh,refresh,{disabled:refreshing})),
-    full || [queuePane(),inspector(row)],
+    full || [queuePane(),showResults && batch && section==='blocked' ? resultPane() : inspector(row)],
   ]))
   const list = view.querySelector('.feed')
   if (list && feed?.dataset.scope===list.dataset.scope) list.scrollTop=feed.scrollTop
   const next = view.querySelector('.paper, .impact-page')
   if (next && paper?.dataset.row===next.dataset.row) next.scrollTop=paper.scrollTop
-  const active = !single && row && !['request','ask'].includes(row.kind) && (!narrow.matches || narrowDetail) ? row.id : null
+  const active = !showResults && !single && row && !['request','ask'].includes(row.kind) && (!narrow.matches || narrowDetail) ? row.id : null
   if (!phone) state.page = active
   clearTimeout(pendingRead)
   if (active && !state.handoffs[active] && (!state.problem || state.demo)) pendingRead = setTimeout(()=>loadHandoff(active),100)

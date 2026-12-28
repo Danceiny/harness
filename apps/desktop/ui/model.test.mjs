@@ -135,3 +135,21 @@ test('batch unblock excludes requests, hidden tasks and changed records', async 
   assert.deepEqual(eligible('two'),[])
   assert.deepEqual(eligible(''),['one'])
 })
+
+test('previously removed items can be reviewed without duplicating the inbox', async () => {
+  const {queue, selectableBlocks} = await import('./model.js')
+  const task = {id:'old', state:'queued', previous_block:{need:'reply'}, block_revision:'r1'}
+  const data = {open:[task],closed:[],requests:[],asks:[]}
+  assert.deepEqual(queue(data,'blocked','',''),[])
+  assert.equal(queue(data,'all','','').length,1)
+  const previous = queue(data,'previous','','')
+  assert.deepEqual(selectableBlocks(previous,new Map([['old','r1']])).map(t=>t.id),['old'])
+  assert.equal(selectableBlocks(previous,new Map([['old','r0']])).length,0)
+})
+
+test('pull request checks ignore bare issues and ambiguous references', async () => {
+  const {pullNumber} = await import('./model.js')
+  assert.equal(pullNumber({title:'issue #123'}), null)
+  assert.equal(pullNumber({title:'PR #11 or PR #12'}), null)
+  assert.equal(pullNumber({title:'PR #11',previous_block:{need:'review PR #12'}}), 12)
+})

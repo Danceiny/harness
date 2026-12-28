@@ -1,9 +1,10 @@
 //! The acceptance desk: a window and a menu bar item over the harness CLI. It is not a service. It
-//! reads, unblocks selected tasks and passes on decisions once the human has allowed them in
+//! reads, delegates selected work and passes on decisions once the human has allowed them in
 //! their own terminal. A paired phone gets the same, through this app. Close it and harness works as before.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod harness;
+mod merge;
 mod phone;
 
 use std::sync::{Mutex, MutexGuard};
@@ -100,20 +101,33 @@ fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
 
 /// Desktop only. Recheck the selected block against the last good board and on disk.
 #[tauri::command(async)]
-fn unblock(app: AppHandle, id: String, revision: String) -> Result<(), Problem> {
+fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, Problem> {
     {
         let desk = app.state::<Desk>();
         let shown = desk.lock();
         if shown.recent.as_ref().is_some_and(|(_, r)| r.problem.is_some())
             || !shown.board["open"].as_array().into_iter().flatten().any(|row|
-                row["id"] == id && row["state"] == "blocked" && row["block_revision"] == revision)
+                row["id"] == id && row["next_action"] == "check" && row["block_revision"] == revision)
         {
             return Err(harness::failed("Task changed. Refresh and select it again."));
         }
     }
-    let result = harness::unblock(&binary()?, &id, &revision);
+    let result = harness::continue_task(&binary()?, &id, &revision);
     app.state::<Desk>().lock().recent = None;
     result
+}
+
+#[tauri::command(async)]
+fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Option<Value> {
+    let board = app.state::<Desk>().lock().board.clone();
+    let row = board["open"].as_array()?.iter().find(|r|
+        r["id"] == id && r["block_revision"] == revision && !revision.is_empty())?;
+    let block = if row["blocked"].is_null() { &row["previous_block"] } else { &row["blocked"] };
+    let mentioned = [&row["title"], &block["need"], &block["reason"]].into_iter()
+        .filter_map(Value::as_str).any(|s| s.split(|c:char| !c.is_ascii_digit())
+            .any(|n| n.parse::<u32>().ok() == Some(number)));
+    if !mentioned || number == 0 { return None; }
+    merge::lookup(&board,row,number)
 }
 
 /// Present the bundled, fixed opt-in prompt. Only a human at their terminal can register a channel.
@@ -285,7 +299,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             board,
             impact,
-            unblock,
+            continue_task,
+            check_merge,
             setup_approvals,
             evidence,
             handoff,

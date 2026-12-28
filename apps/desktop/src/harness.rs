@@ -153,13 +153,17 @@ impl Said {
     }
 }
 
-pub fn unblock(binary: &Path, id: &str, revision: &str) -> Result<(), Problem> {
+pub fn continue_task(binary: &Path, id: &str, revision: &str) -> Result<Value, Problem> {
     if !id.starts_with("T-") || id.contains(['/', '\\']) || revision.is_empty() {
         return Err(failed("Invalid task selection"));
     }
-    let args = ["task", "unblock", "--task", id, "--note", "Unblocked in Harness Desktop"];
+    let args = ["delegate", "--quiet", "--task", id];
     let result = run(binary, ANYWHERE, &args, None, None, Some(revision))?;
-    if result.success { Ok(()) } else { Err(result.problem()) }
+    if !result.success { return Err(result.problem()); }
+    serde_json::from_str::<Value>(&result.stdout).ok()
+        .filter(|v| v["status"].is_string())
+        .ok_or_else(|| failed("No agent report returned"))
+
 }
 
 pub fn impact(binary: &Path, days: u32, usage: bool) -> Result<Value, Problem> {
@@ -179,9 +183,17 @@ pub fn impact(binary: &Path, days: u32, usage: bool) -> Result<Value, Problem> {
 fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Option<&str>, revision: Option<&str>) -> Result<Said, Problem> {
     let mut command = Command::new(binary);
     command.env_remove("HARNESS_HUMAN_CHANNEL");
-    command.env_remove("HARNESS_DESKTOP_BLOCK");
+    command.env_remove("HARNESS_DESKTOP_CONTINUE");
     if let Some(shown) = revision {
-        command.env("HARNESS_DESKTOP_BLOCK", shown);
+        command.env("HARNESS_DESKTOP_CONTINUE", shown);
+        // Finder's PATH normally lacks user-installed agent tools.
+        let mut dirs = vec![];
+        if let Some(home) = std::env::var_os("HOME") {
+            dirs.push(PathBuf::from(home).join(".local/bin"));
+        }
+        dirs.extend([PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")]);
+        dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|p| p.is_absolute()));
+        if let Ok(path) = std::env::join_paths(dirs) { command.env("PATH", path); }
     }
     command.env("HARNESS_UPDATE", "off");
     if args[0] == "board" {
@@ -202,7 +214,9 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Opt
         .map_err(|error| failed(format!("{}: {error}", binary.display())))?;
     let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
     // Large usage reports run independently of the task board.
-    let timeout = if view.is_some_and(|v| v.starts_with("usage")) {
+    let timeout = if revision.is_some() {
+        Duration::from_secs(720)
+    } else if view.is_some_and(|v| v.starts_with("usage")) {
         Duration::from_secs(180)
     } else {
         TIMEOUT

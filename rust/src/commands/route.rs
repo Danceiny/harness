@@ -104,6 +104,13 @@ fn contracted_project() -> Result<Project> {
 }
 
 pub fn cmd_delegate(args: &Args) -> Result<i32> {
+    if args.positionals.is_empty() && args.flag("quiet") && !args.flag("dry_run") {
+        if let Ok(shown) = std::env::var("HARNESS_DESKTOP_CONTINUE") {
+            let report = crate::snapshot::resume::run(args.opt("task"), &shown)?;
+            say(&report.to_string());
+            return Ok(EXIT_OK);
+        }
+    }
     let project = contracted_project()?;
     let task = task_for(args)?;
     let instruction = args.positionals.join(" ").trim().to_string();

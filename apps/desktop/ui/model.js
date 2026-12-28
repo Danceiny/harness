@@ -82,6 +82,9 @@ export function queue(data, scope, project, query, order) {
   if (['all', 'waiting', 'project'].includes(scope)) {
     for (const r of data.requests) add('request', r, tasks.get(r.task))
   }
+  if (scope === 'previous') {
+    for (const t of data.open) if (t.previous_block && !t.blocked) add('blocked',t,t)
+  }
   if (['all', 'waiting', 'project', 'blocked'].includes(scope)) {
     for (const t of data.open) if (t.blocked) add('blocked', t, t)
   }
@@ -99,6 +102,16 @@ export function queue(data, scope, project, query, order) {
 
 // Only visible, unchanged records are actionable, even after a background refresh.
 export function selectableBlocks(rows, picked) {
-  return rows.filter(row => row.kind === 'blocked' && row.state === 'blocked' && !row.closed &&
+  return rows.filter(row => row.kind === 'blocked' && (row.state === 'blocked' || row.previous_block) && !row.closed &&
     row.block_revision && (!picked || picked.get(row.id) === row.block_revision))
+}
+
+// Only check unambiguous PR numbers, never bare issue IDs.
+export function pullNumber(task) {
+  const b = task.blocked || task.previous_block
+  for (const field of [b?.need,b?.reason,task.title]) {
+    const refs = new Set(Array.from((field||'').matchAll(/\bPR\s*#\s*([1-9]\d{0,8})\b/gi), m=>Number(m[1])))
+    if (refs.size) return refs.size===1 ? [...refs][0] : null
+  }
+  return null
 }

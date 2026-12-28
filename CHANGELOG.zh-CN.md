@@ -5,6 +5,18 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **会话简报按手头任务挑选要显示哪几条记忆（Refs [#14](https://github.com/Danceiny/harness/issues/14)、[#260](https://github.com/Danceiny/harness/issues/260)）。**
+  简报给记忆留了四个位置，过去只按类型排——反馈最先，然后项目，然后日期——手头任务完全不参与。M12 自己的用例表早就写下了
+  代价：五条反馈加一条写有任务名的线索，这条线索永远不会显示。到了该用的时候没有任何机制把它取回来的东西，是文件，不是记忆。
+  `memory::for_brief` 现在接收手头任务讲的是什么——标题和目标——任务提到的词命中了哪条，那条就排在没命中的前面，
+  命中的词越多越靠前；其余仍按原来的顺序。三个字母及以下的词，以及几乎每个任务都会出现的词（`make`、`work`、`should` 等）
+  一律不算。没有手头任务时，顺序与原来逐字节相同，这一点由 `for_brief_keeps_its_old_order_when_there_is_no_task` 守住。
+  **这不是在声称简报现在显示的就是工程师当时需要的那条记忆。** 测试证明的要窄得多：任务提到的那条会显示。M12 的两项指标——
+  需要的记忆多久会出现在简报里、显示出来的行里评审认为无用的占多少——改动前后都还没有数字。那张「不算数的词」的清单是判断，
+  不是测量；匹配按 `harness memory search` 的算法做包含判断，所以 `page` 会命中 `pagination`。这次也没有碰这一行的另一半：
+  为简报写的 OpenViking 召回仍然是一个没有任何地方调用的函数，而且就算接上，M12 也仍然是**部分**——按设计纲要自己的读法，
+  一个要等配置、或者要等 Agent 恰好选择去用的能力就是部分；再说一条事实写不写下来，本来就还是 Agent 的判断。
+
 - **发版小节检查会读尚未提交的合并的两边（见 [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `nothing_was_added_to_the_newest_release_after_it_was_dated`（`rust/tests/changelog.rs`）先找出给最新那个
   带日期小节落款的提交，再把该小节和发版当时写下的内容相比。它此前只搜 `HEAD`。CONTRIBUTING.md 要求：分支

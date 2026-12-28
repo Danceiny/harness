@@ -184,6 +184,10 @@ pub struct SyncMeta {
     /// `synced` (fetched now), `cached` (already here), or `offline` (fetch failed/offline; cached copy used).
     pub state: String,
     pub detail: String,
+    /// SHA-256 over the sorted relative paths and bytes of the materialized tree: what a later sync
+    /// verifies before calling the cached copy intact.
+    #[serde(default)]
+    pub digest: String,
 }
 
 /// The outcome of `harness packs sync`.
@@ -266,6 +270,54 @@ pub fn remove_tree(path: &Path) {
         make_writable(path);
         let _ = fs::remove_dir_all(path);
     }
+}
+
+/// SHA-256 over the sorted relative paths and bytes of every file under `root` (`name\0bytes`),
+/// skipping `.git`. Used to verify that a cached pinned copy is still the tree that was synced.
+pub fn tree_digest(root: &Path) -> String {
+    use sha2::Digest as _;
+    fn walk(root: &Path, dir: &Path, files: &mut Vec<(String, Vec<u8>)>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if name == ".git" {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                walk(root, &path, files);
+            } else if kind.is_file() {
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if let Ok(bytes) = fs::read(&path) {
+                    files.push((rel, bytes));
+                }
+            }
+        }
+    }
+    let mut files = Vec::new();
+    walk(root, root, &mut files);
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut hasher = sha2::Sha256::new();
+    for (rel, bytes) in files {
+        hasher.update(rel.as_bytes());
+        hasher.update([0u8]);
+        hasher.update(bytes);
+        hasher.update([0u8]);
+    }
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// Remove a cache directory's `.git` so nothing later can fetch into or flip the pinned tree.
@@ -864,23 +916,45 @@ fn sync_with(
             synced_at: String::new(),
             state: "cached".to_string(),
             detail: String::new(),
+            digest: String::new(),
         });
-        if meta.remote != remote {
-            meta.state = "cached".to_string();
-            meta.detail = format!("cached copy was fetched from another remote ({}); run `harness packs sync` online to refresh", meta.remote);
+        // A cached copy is immutable by contract: confirm its bytes are the ones that were synced.
+        // A changed copy is reported, never reused; when online it is replaced by a fresh fetch.
+        let digest = tree_digest(&dir);
+        let mut changed = false;
+        if meta.digest.is_empty() {
+            meta.digest = digest;
+        } else if meta.digest != digest {
+            changed = true;
+            if offline {
+                meta.state = "changed".to_string();
+                meta.detail = format!(
+                    "the cached copy at this pin differs from what was synced (digest {} != {}); it was changed after sync",
+                    &digest[..12.min(digest.len())],
+                    &meta.digest[..12.min(meta.digest.len())]
+                );
+                return Ok(SyncOutcome { meta, dir, check });
+            }
+        }
+        if !changed {
+            if meta.remote != remote {
+                meta.state = "cached".to_string();
+                meta.detail = format!("cached copy was fetched from another remote ({}); run `harness packs sync` online to refresh", meta.remote);
+                return Ok(SyncOutcome { meta, dir, check });
+            }
+            if offline {
+                meta.state = "offline".to_string();
+                meta.detail = "using the existing cached copy at this pin".to_string();
+            } else if remote_reachable(project_root, &remote) {
+                meta.state = "cached".to_string();
+                meta.detail =
+                    "already synced at this pin; using the existing cached copy".to_string();
+            } else {
+                meta.state = "offline".to_string();
+                meta.detail = "remote unreachable: using the existing cached copy".to_string();
+            }
             return Ok(SyncOutcome { meta, dir, check });
         }
-        if offline {
-            meta.state = "offline".to_string();
-            meta.detail = "using the existing cached copy at this pin".to_string();
-        } else if remote_reachable(project_root, &remote) {
-            meta.state = "cached".to_string();
-            meta.detail = "already synced at this pin; using the existing cached copy".to_string();
-        } else {
-            meta.state = "offline".to_string();
-            meta.detail = "remote unreachable: using the existing cached copy".to_string();
-        }
-        return Ok(SyncOutcome { meta, dir, check });
     }
     if offline {
         bail!(
@@ -949,6 +1023,7 @@ fn sync_with(
                 synced_at: util::iso(util::now()),
                 state: "synced".to_string(),
                 detail: String::new(),
+                digest: String::new(),
             },
             dir: parent.join(safe_component(&rev)),
             check: Check::default(),
@@ -963,17 +1038,25 @@ fn sync_with(
         }
     };
     strip_git(&temp);
-    if let Err(error) = make_read_only(&temp) {
-        remove_tree(&temp);
-        return Err(error);
-    }
     let dir = outcome.dir.clone();
+    // Replace any old copy first (unlocking it: a synced tree is read-only), then rename the new
+    // tree into place WHILE IT IS STILL WRITABLE, and make it read-only after the rename. macOS
+    // refuses to rename a directory that is not writable by its owner, so locking the temp tree
+    // before the rename fails there for a non-root user.
     if dir.exists() {
         remove_tree(&dir);
     }
     if let Err(error) = fs::rename(&temp, &dir) {
         remove_tree(&temp);
-        return Err(HarnessError::new(format!("{}: {error}", dir.display())));
+        return Err(HarnessError::new(format!(
+            "{}: {error} (renaming the newly synced tree into place)",
+            dir.display()
+        )));
+    }
+    outcome.meta.digest = tree_digest(&dir);
+    if let Err(error) = make_read_only(&dir) {
+        remove_tree(&dir);
+        return Err(error);
     }
     let (manifest, check) = validate(&dir);
     outcome.check = check;
@@ -1566,8 +1649,14 @@ pub fn doctor_lines(project: &Project) -> Vec<(&'static str, String, String)> {
     let state = fs::read_to_string(meta_path(&project_id, rev))
         .ok()
         .and_then(|text| serde_json::from_str::<SyncMeta>(&text).ok());
+    let changed = state
+        .as_ref()
+        .filter(|meta| !meta.digest.is_empty())
+        .is_some_and(|meta| meta.digest != tree_digest(&dir));
     let how = if state.as_ref().is_some_and(|meta| meta.remote != remote) {
         " (cached copy was fetched from another remote; run `harness packs sync` to refresh)"
+    } else if changed {
+        " (cached copy was changed after sync; run `harness packs sync` to refresh)"
     } else {
         " (cached copy matches the pin)"
     };

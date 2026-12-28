@@ -270,6 +270,46 @@ fn sync_materializes_the_pinned_rev_read_only_and_reuses_the_cache_offline() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.starts_with("offline"), "{out}");
     assert!(out.contains("cached copy"), "{out}");
+
+    // A cached copy that was changed after sync is reported, never reused silently: offline it
+    // says "changed"; online the read-only tree is unlocked, replaced and locked again. This is
+    // the path that replaces a read-only directory on a non-root user (macOS refuses a rename of a
+    // directory its owner cannot write).
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::set_permissions(
+        cache.join("manifest.toml"),
+        fs::Permissions::from_mode(0o644),
+    )
+    .unwrap();
+    let original = fs::read_to_string(cache.join("manifest.toml")).unwrap();
+    // A valid but different manifest: the copy still passes the check, so only the digest says it changed.
+    fs::write(
+        cache.join("manifest.toml"),
+        format!("{original}\n# changed after sync\n"),
+    )
+    .unwrap();
+    let (code, out, err) = world.run(&project, &["packs", "sync", "--offline"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("WARNING"), "{out}");
+    assert!(out.contains("differs from what was synced"), "{out}");
+    let (code, out, err) = world.run(&project, &["packs", "sync"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("synced org pack harness-rd"), "{out}");
+    assert!(!out.contains("WARNING"), "{out}");
+    assert_eq!(
+        fs::metadata(&cache).unwrap().permissions().mode() & 0o777,
+        0o555,
+        "the replacement copy is read-only"
+    );
+    let restored = fs::read_to_string(cache.join("manifest.toml")).unwrap();
+    assert_eq!(
+        restored, original,
+        "the changed copy was replaced by the synced tree"
+    );
+    // A third sync after the replacement is a clean cached no-op again.
+    let (code, out, err) = world.run(&project, &["packs", "sync"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("already synced"), "{out}");
 }
 
 #[test]

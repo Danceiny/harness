@@ -147,6 +147,15 @@ pub fn cmd_packs_sync(args: &Args) -> Result<i32> {
             outcome.dir.display(),
             outcome.meta.detail
         )),
+        "changed" => {
+            say(&format!(
+                "WARNING: {} @ {} in {} — {}",
+                outcome.meta.rev,
+                outcome.meta.remote,
+                outcome.dir.display(),
+                outcome.meta.detail
+            ));
+        }
         _ => {
             if outcome.meta.detail.contains("another remote") {
                 say(&format!(

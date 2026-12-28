@@ -27,8 +27,9 @@ All notable changes to this project are recorded here. The format follows
   ended in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was
   still running when the copy finished; three more with a build alongside but the overlap not forced; and three
   deterministic damages (largest `debug/**/*.rlib` truncated by half, `debug/build` removed, `debug/incremental`
-  removed). A torn copy is not what turned that verdict on this machine, and part of the reason is in the same runs:
-  the copy takes 0.7–0.9 s, a window under a second in a 90 s part. The lock stays anyway — it costs nothing when
+  removed). That is nine runs in which a torn copy did not turn the verdict, not a proof that none can; what they do
+  show is that cargo rebuilds what it cannot use. Part of the reason is in the same runs: the copy takes 0.7–0.9 s, a
+  window under a second in a 90 s part. The lock stays anyway — it costs nothing when
   nothing else is building. What stays untried is on the RSI-012 page.
 
 - **One target directory, whichever directory cargo is run from (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**

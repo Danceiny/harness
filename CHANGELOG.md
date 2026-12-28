@@ -23,7 +23,13 @@ All notable changes to this project are recorded here. The format follows
   What is measured and written on the RSI-012 page: cargo 1.100.1 holds `debug/.cargo-lock`, `.cargo-build-lock` and
   `.cargo-artifact-lock` for 99% of a 32.6 s rebuild, so the lock this takes does serialise the copy; truncating the
   largest `debug/**/*.rlib` in the copy right after it is taken does not flip the verdict; and the copy is worth keeping,
-  because the same single test takes 91 s with it and 136 s without.
+  because the same single test takes 91 s with it and 136 s without. **Nine attempts to make the verdict flip all
+  ended in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was
+  still running when the copy finished; three more with a build alongside but the overlap not forced; and three
+  deterministic damages (largest `debug/**/*.rlib` truncated by half, `debug/build` removed, `debug/incremental`
+  removed). A torn copy is not what turned that verdict on this machine, and part of the reason is in the same runs:
+  the copy takes 0.7–0.9 s, a window under a second in a 90 s part. The lock stays anyway — it costs nothing when
+  nothing else is building. What stays untried is on the RSI-012 page.
 
 - **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`

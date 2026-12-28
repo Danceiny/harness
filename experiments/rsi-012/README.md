@@ -248,9 +248,18 @@ touches the real `~/.harness`.
   so the lock the copy takes does serialise it; truncating the largest `debug/**/*.rlib` in the copy
   right after it is taken (145 MB to 72 MB, marker checked) does **not** flip the verdict — cargo
   rebuilds what it cannot use; and the copy is worth keeping, because the same single test takes
-  91 s with it and 136 s without. What is not measured: the race itself, and tears of other shapes.
-  Note for whoever takes it: on cargo 1.100 there is no `debug/deps` and no `debug/.fingerprint`
-  under the copied tree, so what the copy actually warms is not where the comments say it is.
+  91 s with it and 136 s without. **Nine attempts to make the verdict flip all ended in `accept`**:
+  three with the copy taken without the lock while a `cargo build -p harness` held that lock and
+  was still running when the copy finished, three more with a build started alongside but the
+  overlap not forced, and three deterministic damages to the copy (the largest `debug/**/*.rlib`
+  truncated by half, `debug/build` removed, `debug/incremental` removed). So on this machine and
+  this toolchain a torn copy is not what turned that verdict: cargo rebuilds what it cannot use.
+  Part of the reason is visible in the same runs — the copy takes 0.7–0.9 s, so the window in
+  which it can be caught is under a second of a 90 s part. What is still untried: a copy slow
+  enough to be caught often (a cold page cache, a slower disk), and damage shapes other than these
+  three. Note for whoever takes it: on cargo 1.100 there is no `debug/deps` and no
+  `debug/.fingerprint` under the copied tree, so what the copy warms is not where the comments say.
+  The lock stays: it costs nothing when nothing else is building, and the copy is worth its 45 s.
 
 - **Two simulated organizations.** All release notes, review records and cases are invented
   fixtures; the decision (`keep_a_local`) is a statement about this pilot's synthetic cases, not a

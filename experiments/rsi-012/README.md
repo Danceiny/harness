@@ -248,12 +248,14 @@ touches the real `~/.harness`.
   so the lock the copy takes does serialise it; truncating the largest `debug/**/*.rlib` in the copy
   right after it is taken (145 MB to 72 MB, marker checked) does **not** flip the verdict — cargo
   rebuilds what it cannot use; and the copy is worth keeping, because the same single test takes
-  91 s with it and 136 s without. **Nine attempts to make the verdict flip all ended in `accept`**:
+  91 s with it and 136 s without. **Six runs that bear on the question all ended in `accept`**:
   three with the copy taken without the lock while a `cargo build -p harness` held that lock and
-  was still running when the copy finished, three more with a build started alongside but the
-  overlap not forced, and three deterministic damages to the copy (the largest `debug/**/*.rlib`
-  truncated by half, `debug/build` removed, `debug/incremental` removed). That is nine runs in
-  which a torn copy did not turn the verdict; it is not a proof that none can. What the runs do
+  was recorded as still running when the copy finished, and three with the copy damaged on purpose
+  (the largest `debug/**/*.rlib` truncated by half; `debug/build` removed; `debug/incremental`
+  removed). Three further runs started a build alongside without forcing the overlap and recorded
+  nothing about whether it was still writing when the copy was taken; since the copy takes under a
+  second they probably did not overlap at all, so they are not counted. Six runs in
+  which a torn copy did not turn the verdict is not a proof that none can. What the runs do
   show is that cargo rebuilds what it cannot use, so the simplest version of the story needs more
   than a damaged copy to stand up.
   Part of the reason is visible in the same runs — the copy takes 0.7–0.9 s, so the window in

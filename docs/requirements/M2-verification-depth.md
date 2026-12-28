@@ -7,7 +7,7 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#185](https://github.com/Danceiny/harness/issues/185), [#195](https://github.com/Danceiny/harness/issues/195), [#105](https://github.com/Danceiny/harness/issues/105) |
-| Read against | `0491cb0` with #185, 2026-12-24 |
+| Read against | `cd33b7f8`, 2026-12-28 |
 
 **How deep a change is checked follows its risk, once the project declares levels.** A project that declares none is
 checked as before. This page defines the **risk class**
@@ -67,6 +67,10 @@ Checks left out by the cap are listed as not run. If the least checks alone need
 hears it now, with two options: cut scope or move the deadline. `harness retro` shows the share of working time
 that went to checks, overlaps counted once.
 
+Of the two terms, the mode's own limit is the one that binds over most of the range of time left. The share is the
+operative term chiefly in the short modes, and without a deadline it never applies at all; the measurement below
+gives the crossover for each mode.
+
 ### Decisions and alternatives
 
 | Decision | Alternative | Why |
@@ -94,6 +98,8 @@ that went to checks, overlaps counted once.
 | Loosening needs a yes | [contract.rs](../../rust/src/contract.rs) | `weakenings`, `gate_parts` |
 | Tests and scripts watched | [loosened.rs](../../rust/src/loosened.rs) | `found`, `LEVELS` |
 | Duration of every run | [evidence.rs](../../rust/src/evidence.rs) | `duration_s`, `run_recorded_env` |
+| The cap on further checks, and the share of the time left it is | [clock.rs](../../rust/src/clock.rs) | `CHECKS_SHARE`, `checks_cap`, `Limits` |
+| Leaving a further check out for want of time | [tasks.rs](../../rust/src/tasks.rs) | `further_item`, `further_spent`, `NOT_RUN` |
 | Classes, waivers and depth | [risk.rs](../../rust/src/risk.rs) | `judge`, `waive`, `set_depth` |
 | Counts of runs and failures, share of time | [retro.rs](../../rust/src/retro.rs) | `summarize` |
 
@@ -134,12 +140,44 @@ Reuse was also seen with the built binary, as described above. An earlier result
 the first five cases, and the depth the human asks for. The last two pass with a pinned clock since #195
 ([time_limits.rs](../../rust/tests/time_limits.rs)).
 
+On 2026-12-28, at `cd33b7f8` on Linux with 4 cores, the 30% share was taken apart and measured against what this
+repository can say about it ([m2-checks-share](../../experiments/m2-checks-share/README.md)):
+
+- **What the share governs.** `CHECKS_SHARE` is read only by `checks_cap` and changes behaviour in one place,
+  `further_item`: the wall clock a `further = true` item may take, `min(the mode's limit, 30% of the time left plus
+  what is already spent)`. It is not a share of tests, of code, or of the parts of the gate.
+- **It governs nothing in this repository.** No `further = true` item is declared here, no `[risk.*]` path, no
+  `[time.*]` number, and no task record with a deadline is committed. The constant has never bound a run of this
+  gate, so this history can neither confirm 30% nor measure a figure to put in its place. It stays as it is: a
+  number with no basis is no better for being new.
+- **Where the share is the term that binds.** On 83% of blitz's range of time left, 50% of sprint's, 30% of
+  standard's and about none of deep's; never without a deadline. The corners are already pinned by
+  `a_replayed_clock_gives_the_same_modes_limits_and_announcements`: 25 h left in deep is told as `7h30m`, which is
+  the share, while 24 h in standard, 4 h in sprint and 1 h in blitz are told as the limit.
+- **What the gate costs.** `make verify` took 396 s of wall clock (6.60 min) over 109 parts and 1123 CPU-seconds;
+  the longest single part took 261 s (4.35 min), the floor no number of cores gets under. The documentation part
+  alone takes 1.6 s. For the cap to admit one further check the size of this gate, 22 minutes must be left, which
+  37% of blitz's range does not have.
+- **What the parts save.** Replayed through the globs the product itself matches with, 95.9% of the 294 merged pull
+  requests make every part stale and run the whole gate, and so do 89.8% of the 498 commits since `03637275`. The
+  parts spare between 3.3% and 10.2% of changes, worth about 4% of gate time per pull request. Of the changes that
+  ran the whole gate, 4 pull requests and 52 commits did so for Markdown alone that `!docs/**` and `!*.md` do not
+  claim; 4 more are `rust/data/**` playbooks, which `include_str!` makes real inputs, so the gate is right there.
+
 ### What this cannot show
 
 How often work is over- or under-verified today is unknown: no project has declared levels for long, so there is no baseline. Paths are a
-proxy for risk. A one-line change in a harmless directory can still break production.
+proxy for risk. A one-line change in a harmless directory can still break production. Two of the measures above
+cannot be computed here at all: with no `[risk.low]` path declared, the count of low-class changes is zero, so
+over-verified is 0 of 0, and the part shares measured in this repository are about parts, not risk classes.
 
 ## Open questions
 
-- Is 30% the right share? It is the figure of the time-sense playbook and has not been measured.
+- Is 30% the right share? Open, and now known to be unanswerable from this repository: the share caps only
+  `further = true` checks, of which none is declared here, and no task record carries a deadline to measure
+  against. What an answer needs is named in [m2-checks-share](../../experiments/m2-checks-share/README.md): real
+  further checks, real deadlines, what those checks really cost, and the defects a 30% cut-off lets through. Until
+  a project has run with levels declared, the figure stays the time-sense playbook's.
+- Should a further check that cannot fit be left out before it starts? `further_item` runs one whenever any time is
+  left and reports `not-run` when it times out, so the budget goes to a check that was never going to finish.
 - Should harness suggest levels on `harness init`? Proposed: draft them as comments, and let the owner decide.

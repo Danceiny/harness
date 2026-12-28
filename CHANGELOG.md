@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The 30% that caps further checks was measured, and this repository cannot validate it (Refs #14).** `clock::CHECKS_SHARE`
+  is read only by `checks_cap` and changes behaviour in one place, `tasks::further_item`: the wall clock a `further = true`
+  check may take, `min(the mode's limit, 30% of the time left plus what is spent)`. It is a time budget, not a share of
+  tests, of code, or of the gate's parts. This repository declares no such check, no `[risk.*]` path, no `[time.*]` number
+  and no task record with a deadline, so the constant has never bound a run of this gate: the figure stays the time-sense
+  playbook's rather than being swapped for another with no basis. Measured instead: the share is the binding term on 83% of
+  blitz's range of time left, 50% of sprint's and about none of deep's, and never without a deadline; `make verify` costs
+  396 s of wall clock over 109 parts, whose longest alone is 261 s; and replayed through the product's own globs, 95.9% of
+  294 merged pull requests and 89.8% of the 498 commits since `03637275` make every part stale and run the whole gate, so
+  the parts spare 3.3-10.2% of changes. Method, scripts, sample and results: `experiments/m2-checks-share/`. Both M2 pages
+  carry the basis and the two open questions it leaves, and a documentation test now holds both editions to the constant.
+
 - **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
 
 - **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.

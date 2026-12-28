@@ -921,6 +921,10 @@ fn spawn_with_stdin(command: &mut Command, stdin: &str) -> Result<Outcome, Strin
     let mut child: Child = command.spawn().map_err(|e| format!("spawn: {}", e))?;
     let mut pipe = child.stdin.take().expect("stdin was piped");
     crate::util::feed(&mut pipe, stdin.as_bytes()).map_err(|e| format!("write stdin: {}", e))?;
+    // Close the write end before waiting. A step that reads its stdin to the end waits for that
+    // close, and this process waits for the step: holding the pipe open past the write is a
+    // deadlock with no output to say so, and `hook session-start` is such a step.
+    drop(pipe);
     Ok(finish(child.wait_with_output().expect("wait for the step")))
 }
 

@@ -145,3 +145,19 @@ fn merged_receipt_retires_only_ordinary_deliveries() {
     .unwrap();
     assert!(!run_one(dir, 100, |_| unreachable!()).unwrap());
 }
+
+#[test]
+fn prompt_survives_a_busy_receipt_store_and_restart() {
+    let h = Home::new("followup-busy");
+    let dir = h.dir.path();
+    let lock = util::locked(&dir.join("outbox.json"), Duration::from_secs(1)).unwrap();
+    stage(dir, &request(3)).unwrap();
+    drain(dir, Duration::ZERO);
+    assert!(load(dir).unwrap().is_empty());
+    drop(lock);
+    drain(dir, Duration::ZERO);
+    stage(dir, &request(3)).unwrap();
+    drain(dir, Duration::ZERO);
+    assert_eq!(load(dir).unwrap().len(), 1);
+    assert_eq!(std::fs::read_dir(dir.join("incoming")).unwrap().count(), 0);
+}

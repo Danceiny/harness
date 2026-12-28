@@ -82,6 +82,7 @@ const LOG_FILE: &str = "output.log";
 /// One portable task bundle, as `harness task export` writes it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bundle {
+    #[serde(default)]
     pub schema: String,
     #[serde(default)]
     pub exported_at: String,
@@ -108,6 +109,11 @@ pub struct Bundle {
     /// not dropped. Absent in bundles written before this existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub evidence_not_carried: Vec<MissingEvidence>,
+    /// Open forks of the task this bundle carries (`--with-forks`): each one a task with its handoff,
+    /// asks, evidence and its own open forks. Empty when the export did not include them, so bundles
+    /// of tasks without forks, and bundles written before this existed, stay byte for byte the same.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forks: Vec<Bundle>,
 }
 
 /// One evidence record a bundle names but does not hold.
@@ -223,6 +229,8 @@ pub struct Imported {
     /// carry, plus anything this import found named in the handoff with nothing behind it. Said
     /// again here, because the receiver is the one who will try to open it (#268).
     pub evidence_not_carried: Vec<MissingEvidence>,
+    /// Forks the bundle carried and this import placed, by id.
+    pub forks: Vec<String>,
     /// Where the handoff lives.
     pub handoff: PathBuf,
 }
@@ -235,6 +243,9 @@ pub struct ExportOptions {
     pub with_logs: bool,
     /// Sensitive findings the human allows by id (`S-…`), each recorded in the bundle.
     pub allow_sensitive: Vec<String>,
+    /// Also carry the task's unfinished forks (`--with-forks`): each open fork with its handoff,
+    /// asks and evidence, so another home continues the next ready part.
+    pub with_forks: bool,
 }
 
 // --- small codecs -----------------------------------------------------------------------------
@@ -444,6 +455,8 @@ pub struct Prepared {
     pub with_logs: bool,
     /// Evidence the handoff names that this export cannot carry, each with why.
     pub evidence_not_carried: Vec<MissingEvidence>,
+    /// Unfinished forks carried when `--with-forks` was asked for.
+    pub forks: Vec<Prepared>,
 }
 
 pub struct PreparedEvidence {
@@ -479,6 +492,13 @@ pub fn human_allowing() -> Result<String> {
 /// would consider, and every sensitive finding not allowed by `options.allow_sensitive`.
 pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<Prepared> {
     let task = tasks::resolve(task_reference)?;
+    prepare_export_task(&task, options, 0)
+}
+
+/// How deep open forks are followed under one export.
+const FORK_DEPTH: usize = 8;
+
+fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Result<Prepared> {
     let directory = tasks::task_dir(&task.id);
     let task_path = directory.join(tasks::TASK_FILE);
     let task_value = util::read_json(&task_path)?.ok_or_else(|| {
@@ -636,7 +656,7 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
             });
         }
     }
-    let refused = if remaining.is_empty() {
+    let mut refused = if remaining.is_empty() {
         None
     } else {
         Some(SensitiveRefusal {
@@ -645,8 +665,44 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
             allowed: allow.iter().cloned().collect(),
         })
     };
+    // Unfinished forks travel with the parent when asked for (`--with-forks`), each prepared the
+    // same way: its record, handoff, asks and evidence are checked and refused like the parent's.
+    let mut forks: Vec<Prepared> = Vec::new();
+    if options.with_forks && depth < FORK_DEPTH {
+        let all = tasks::all_tasks().unwrap_or_default();
+        for fork in tasks::forks_of(task, &all) {
+            if tasks::fork_settled(fork) {
+                continue;
+            }
+            let child = prepare_export_task(fork, options, depth + 1)?;
+            warnings.extend(child.warnings.iter().cloned());
+            inventory.extend(child.inventory.iter().cloned());
+            if let Some(child_refusal) = &child.refused {
+                match &mut refused {
+                    Some(already) => {
+                        already
+                            .findings
+                            .extend(child_refusal.findings.iter().cloned());
+                        already.message =
+                            sensitive_refusal_message(&already.findings, options.with_logs);
+                    }
+                    None => {
+                        refused = Some(SensitiveRefusal {
+                            message: sensitive_refusal_message(
+                                &child_refusal.findings,
+                                options.with_logs,
+                            ),
+                            findings: child_refusal.findings.clone(),
+                            allowed: child_refusal.allowed.clone(),
+                        });
+                    }
+                }
+            }
+            forks.push(child);
+        }
+    }
     Ok(Prepared {
-        task_id: task.id,
+        task_id: task.id.clone(),
         exported_by: engineer,
         task_value,
         handoff_text,
@@ -658,6 +714,7 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
         allowances,
         with_logs: options.with_logs,
         evidence_not_carried,
+        forks,
     })
 }
 
@@ -693,6 +750,19 @@ fn sensitive_refusal_message(findings: &[Finding], with_logs: bool) -> String {
 /// Turn a prepared export into the bundle that is written. Fails when a sensitive finding was not
 /// allowed.
 pub fn render_export(prepared: Prepared) -> Result<Exported> {
+    render_bundle(prepared, true).map(|(bundle, warnings, inventory)| Exported {
+        bundle,
+        warnings,
+        inventory,
+    })
+}
+
+/// Render one prepared task as a bundle; `top` is false for a fork nested under its parent (no
+/// schema, no `not_carried` list repeated).
+fn render_bundle(
+    prepared: Prepared,
+    top: bool,
+) -> Result<(Bundle, Vec<String>, Vec<InventoryItem>)> {
     if let Some(refusal) = prepared.refused {
         return Err(refusal.into());
     }
@@ -748,23 +818,34 @@ pub fn render_export(prepared: Prepared) -> Result<Exported> {
             files: packaged,
         });
     }
-    Ok(Exported {
-        bundle: Bundle {
-            schema: SCHEMA.to_string(),
-            exported_at: util::iso(util::now()),
-            exported_by: prepared.exported_by,
-            task_id: prepared.task_id,
-            not_carried: NOT_CARRIED.iter().map(|item| item.to_string()).collect(),
-            task: prepared.task_value,
-            handoff: prepared.handoff_text,
-            asks: prepared.asks,
-            evidence: files,
-            sensitive_allowances: prepared.allowances,
-            evidence_not_carried: prepared.evidence_not_carried,
+    let mut nested = Vec::new();
+    for child in prepared.forks {
+        let (bundle, _warnings, _inventory) = render_bundle(child, false)?;
+        nested.push(bundle);
+    }
+    let bundle = Bundle {
+        schema: if top {
+            SCHEMA.to_string()
+        } else {
+            String::new()
         },
-        warnings: prepared.warnings,
-        inventory: prepared.inventory,
-    })
+        exported_at: util::iso(util::now()),
+        exported_by: prepared.exported_by,
+        task_id: prepared.task_id,
+        not_carried: if top {
+            NOT_CARRIED.iter().map(|item| item.to_string()).collect()
+        } else {
+            Vec::new()
+        },
+        task: prepared.task_value,
+        handoff: prepared.handoff_text,
+        asks: prepared.asks,
+        evidence: files,
+        sensitive_allowances: prepared.allowances,
+        evidence_not_carried: prepared.evidence_not_carried,
+        forks: nested,
+    };
+    Ok((bundle, prepared.warnings, prepared.inventory))
 }
 
 /// Export one task in one step: prepare and render. Read-only: nothing in the engineer home is
@@ -912,6 +993,8 @@ struct Checked {
     handoff: String,
     asks: Option<Value>,
     evidence: Vec<CheckedEvidence>,
+    /// Open forks the bundle carried, checked the same way, the parent's first.
+    forks: Vec<Checked>,
 }
 
 fn validate_asks_value(value: &Value) -> Result<Vec<Ask>> {
@@ -925,11 +1008,15 @@ fn validate_asks_value(value: &Value) -> Result<Vec<Ask>> {
 /// Validate a bundle completely — schema, task id, task record, asks, every evidence digest and
 /// byte count, and that all evidence the task references is present. Writes nothing.
 fn check_bundle(value: Value) -> Result<Checked> {
+    check_bundle_at(value, true)
+}
+
+fn check_bundle_at(value: Value, top: bool) -> Result<Checked> {
     let Some(object) = value.as_object() else {
         bail!("a task bundle is a JSON object");
     };
     let schema = object.get("schema").and_then(Value::as_str).unwrap_or("");
-    if schema != SCHEMA {
+    if top && schema != SCHEMA {
         bail!(
             "unsupported task bundle schema {:?}: this harness reads {:?}",
             if schema.is_empty() {
@@ -937,6 +1024,13 @@ fn check_bundle(value: Value) -> Result<Checked> {
             } else {
                 schema
             },
+            SCHEMA
+        );
+    }
+    if !top && !schema.is_empty() && schema != SCHEMA {
+        bail!(
+            "unsupported task bundle schema {:?} in a fork: this harness reads {:?}",
+            schema,
             SCHEMA
         );
     }
@@ -1180,6 +1274,28 @@ fn check_bundle(value: Value) -> Result<Checked> {
             );
         }
     }
+    let mut forks = Vec::new();
+    let mut seen_forks: BTreeSet<String> = BTreeSet::new();
+    for entry in &bundle.forks {
+        let mut nested =
+            serde_json::to_value(entry).map_err(|error| HarnessError::new(error.to_string()))?;
+        if let Some(map) = nested.as_object_mut() {
+            map.remove("schema");
+        }
+        let checked_fork = check_bundle_at(nested, false)?;
+        if checked_fork.task.parent.as_deref() != Some(bundle.task_id.as_str()) {
+            bail!(
+                "fork {} in the bundle is not a fork of {}: its parent is {:?}",
+                checked_fork.task.id,
+                bundle.task_id,
+                checked_fork.task.parent
+            );
+        }
+        if !seen_forks.insert(checked_fork.task.id.clone()) {
+            bail!("fork {} appears twice in the bundle", checked_fork.task.id);
+        }
+        forks.push(checked_fork);
+    }
     let handoff = bundle.handoff.clone();
     Ok(Checked {
         bundle,
@@ -1187,6 +1303,7 @@ fn check_bundle(value: Value) -> Result<Checked> {
         handoff,
         asks,
         evidence: checked_evidence,
+        forks,
     })
 }
 
@@ -1392,11 +1509,49 @@ pub fn import(
         }
     }
 
+    // Every fork in the bundle must be new in the target home too, before anything is written:
+    // a refusal on one leaves the home as it was.
+    for fork in &checked.forks {
+        if target_tasks.join(&fork.task.id).exists() {
+            bail!(
+                "fork {} already exists in {}: refusing to overwrite it (nothing was changed)",
+                fork.task.id,
+                target_home.display()
+            );
+        }
+    }
+    // Every fork is re-pointed the same way its parent is: at the local checkout, owned by the
+    // receiving engineer, and its history notes the import.
+    let mut imported_forks: Vec<Task> = Vec::new();
+    for fork in &checked.forks {
+        let mut record = fork.task.clone();
+        repoint(&mut record, &local.path);
+        record.owner = receiving_id.clone();
+        record.history.push(tasks::HistoryEntry {
+            at: util::iso(util::now()),
+            by: receiving_id.clone(),
+            what: format!(
+                "imported from a portable bundle{} (as a fork of {})",
+                if checked.bundle.exported_by.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (exported by {})", checked.bundle.exported_by)
+                },
+                task.id
+            ),
+            rest: Default::default(),
+        });
+        imported_forks.push(record);
+    }
     // Everything checked: write the evidence new to this store, then the record itself.
     let mut written = 0usize;
     let mut present = 0usize;
     let mut omitted: Vec<String> = Vec::new();
-    for record in &checked.evidence {
+    for record in checked
+        .evidence
+        .iter()
+        .chain(checked.forks.iter().flat_map(|fork| fork.evidence.iter()))
+    {
         let log = record.log_bytes.as_deref();
         let at_slot = evidence::bundled_at(
             &target_home,
@@ -1477,7 +1632,64 @@ pub fn import(
         // The managed block names the workspace and owner as they are here; what a person wrote
         // below it is kept byte for byte.
         handoff::refresh_in(&staging, &task)?;
-        match fs::rename(&staging, &target_dir) {
+        // The forks are staged beside the parent and renamed into place after it.
+        let mut fork_stagings: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for (fork, record) in checked.forks.iter().zip(imported_forks.iter()) {
+            let fork_stage = target_home.join(format!(
+                ".task-import-fork-{}-{}",
+                std::process::id(),
+                util::digest(&format!("{}:{}", record.id, util::iso(util::now())), 8)
+            ));
+            fs::create_dir_all(&fork_stage).map_err(|error| {
+                HarnessError::new(format!("{}: {}", fork_stage.display(), error))
+            })?;
+            let value = serde_json::to_value(record)
+                .map_err(|error| HarnessError::new(error.to_string()))?;
+            util::write_json(
+                &fork_stage.join(tasks::TASK_FILE),
+                &value,
+                util::DEFAULT_MODE,
+            )?;
+            util::atomic_write(
+                &fork_stage.join(handoff::FILE),
+                &fork.handoff,
+                util::DEFAULT_MODE,
+            )?;
+            if let Some(asks) = &fork.asks {
+                util::write_json(&fork_stage.join("asks.json"), asks, util::DEFAULT_MODE)?;
+            }
+            handoff::refresh_in(&fork_stage, record)?;
+            fork_stagings.push((fork_stage, target_tasks.join(&record.id)));
+        }
+        let renamed = fs::rename(&staging, &target_dir);
+        let mut placed_forks: Vec<PathBuf> = Vec::new();
+        let mut fork_error: Option<String> = None;
+        if renamed.is_ok() {
+            for (fork_stage, fork_dir) in &fork_stagings {
+                match fs::rename(fork_stage, fork_dir) {
+                    Ok(()) => placed_forks.push(fork_dir.clone()),
+                    Err(error) => {
+                        fork_error = Some(format!("{}: {}", fork_dir.display(), error));
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(error) = fork_error {
+            let _ = fs::remove_dir_all(&target_dir);
+            for dir in &placed_forks {
+                let _ = fs::remove_dir_all(dir);
+            }
+            for (fork_stage, _) in &fork_stagings {
+                let _ = fs::remove_dir_all(fork_stage);
+            }
+            let _ = fs::remove_dir_all(&staging);
+            return Err(HarnessError::new(error));
+        }
+        for (fork_stage, _) in &fork_stagings {
+            let _ = fs::remove_dir_all(fork_stage);
+        }
+        match renamed {
             Ok(()) => Ok(()),
             Err(error) => {
                 let _ = fs::remove_dir_all(&staging);
@@ -1503,6 +1715,9 @@ pub fn import(
     }
     // The receiving engineer's board index takes the task (tools that read it read this home's).
     tasks::index_in(&target_tasks, &task);
+    for record in &imported_forks {
+        tasks::index_in(&target_tasks, record);
+    }
     journal::log(
         "task.import",
         Some(&Project::new(&local.path)),
@@ -1531,6 +1746,10 @@ pub fn import(
         evidence_present: present,
         evidence_omitted: omitted,
         evidence_not_carried: not_carried,
+        forks: imported_forks
+            .iter()
+            .map(|record| record.id.clone())
+            .collect(),
     })
 }
 
@@ -1699,6 +1918,143 @@ mod tests {
 
     fn evidence_dir(home: &Path, id: &str) -> PathBuf {
         evidence::locate_in_home(home, id).expect("evidence in the store")
+    }
+
+    #[test]
+    fn export_with_forks_carries_open_fork_and_import_continues_it() {
+        let (home, root) = sandbox("bundle-forks-");
+        let mut parent = tasks::create(
+            &root,
+            None,
+            "Parent effort",
+            "",
+            "",
+            None,
+            true,
+            &["whole done"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap();
+        let mut a = tasks::fork(
+            &mut parent,
+            "Part A",
+            "",
+            "",
+            None,
+            true,
+            &["a done"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let b = tasks::fork_after(
+            &mut parent,
+            "Part B",
+            "",
+            "",
+            None,
+            true,
+            &["b done"],
+            &[],
+            Some(false),
+            &[&a.id],
+        )
+        .unwrap();
+        let mut parent = tasks::load(&parent.id).unwrap();
+        handoff::checkpoint(&parent, "parent in progress").unwrap();
+        handoff::checkpoint(&a, "part a in progress").unwrap();
+        handoff::checkpoint(&b, "part b waits for a").unwrap();
+        a = tasks::load(&a.id).unwrap();
+        parent = tasks::load(&parent.id).unwrap();
+
+        // Default export: no forks carried, exactly as before.
+        let plain = export(&parent.id).unwrap();
+        assert!(plain.bundle.forks.is_empty());
+        // With forks: the open forks travel, the closed one does not.
+        let mut done_fork = tasks::fork(
+            &mut parent,
+            "Part done",
+            "",
+            "",
+            None,
+            true,
+            &["done"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        tasks::close(&root, &mut done_fork, "finished", &[]).unwrap();
+        parent = tasks::load(&parent.id).unwrap();
+        let with_forks = export_with(
+            &parent.id,
+            &ExportOptions {
+                with_forks: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let fork_ids: Vec<&str> = with_forks
+            .bundle
+            .forks
+            .iter()
+            .map(|fork| fork.task_id.as_str())
+            .collect();
+        assert!(
+            fork_ids.contains(&a.id.as_str()) && fork_ids.contains(&b.id.as_str()),
+            "{fork_ids:?}"
+        );
+        assert!(
+            !fork_ids.contains(&done_fork.id.as_str()),
+            "closed forks do not travel"
+        );
+        let exported_b = with_forks
+            .bundle
+            .forks
+            .iter()
+            .find(|fork| fork.task_id == b.id)
+            .unwrap();
+        assert_eq!(exported_b.task["needs"], serde_json::json!([a.id]));
+        let value = serde_json::to_value(&with_forks.bundle).unwrap();
+        let path = write_bundle(&home, "parent-with-forks.json", &value);
+
+        // Another home: the parent and its forks are gone, the local checkout differs.
+        std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        assert!(tasks::load(&parent.id).is_err() && tasks::load(&a.id).is_err());
+        let imported = import(&path, "", None, &root).unwrap();
+        assert_eq!(imported.forks.len(), 2, "{:?}", imported.forks);
+        let parent_after = tasks::load(&parent.id).unwrap();
+        assert_eq!(
+            parent_after
+                .forks
+                .iter()
+                .filter(|id| [&a.id, &b.id].contains(id))
+                .count(),
+            2
+        );
+        let a_after = tasks::load(&a.id).unwrap();
+        let b_after = tasks::load(&b.id).unwrap();
+        assert_eq!(a_after.parent.as_deref(), Some(parent.id.as_str()));
+        assert_eq!(b_after.needs, vec![a.id.clone()]);
+        assert!(tasks::is_ready(&a_after, &tasks::all_tasks().unwrap()));
+        assert!(!tasks::is_ready(&b_after, &tasks::all_tasks().unwrap()));
+        // Continuing: A is done, then B becomes ready and can be taken in hand.
+        let mut a_done = tasks::load(&a.id).unwrap();
+        tasks::set_state(&mut a_done, "done", "a done", None).unwrap();
+        let all = tasks::all_tasks().unwrap();
+        assert!(tasks::is_ready(&tasks::load(&b.id).unwrap(), &all));
+        // A second import of the same bundle refuses: the parent (and forks) exist already.
+        let error = import(&path, "", None, &root).unwrap_err();
+        assert!(
+            error.message.contains("already exists"),
+            "{}",
+            error.message
+        );
+        // The same bundle for a plain task stays byte-identical in shape: no forks key on the wire.
+        let (plain_rt, _) = closed_task(&root);
+        let plain_value = serde_json::to_value(&export(&plain_rt.id).unwrap().bundle).unwrap();
+        assert!(plain_value.get("forks").is_none(), "{plain_value}");
     }
 
     #[test]
@@ -2429,7 +2785,11 @@ mod tests {
         let allow_all: Vec<String> = findings.iter().map(|f| f.id.clone()).collect();
         let refused = export_with(
             &task.id,
-            &ExportOptions { with_logs: false, allow_sensitive: allow_all.clone() },
+            &ExportOptions {
+                with_logs: false,
+                allow_sensitive: allow_all.clone(),
+                ..Default::default()
+            },
         )
         .unwrap_err();
         assert_eq!(refused.exit_code, util::EXIT_DENY, "{}", refused.message);
@@ -2446,7 +2806,11 @@ mod tests {
         home.set_more("HARNESS_HUMAN_CHANNEL", "test");
         let exported = export_with(
             &task.id,
-            &ExportOptions { with_logs: false, allow_sensitive: allow_all.clone() },
+            &ExportOptions {
+                with_logs: false,
+                allow_sensitive: allow_all.clone(),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(exported.bundle.sensitive_allowances.len(), allow_all.len());
@@ -2458,7 +2822,11 @@ mod tests {
         // An unknown id is refused, and names the findings that exist.
         let unknown = export_with(
             &task.id,
-            &ExportOptions { with_logs: false, allow_sensitive: vec!["S-000000000000".to_string()] },
+            &ExportOptions {
+                with_logs: false,
+                allow_sensitive: vec!["S-000000000000".to_string()],
+                ..Default::default()
+            },
         )
         .unwrap_err();
         assert!(unknown.message.contains("not a finding"), "{}", unknown.message);

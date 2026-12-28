@@ -6,7 +6,7 @@
 
 预览版已内置 CLI。安装时无需终端或开发工具。
 
-1. 在苹果菜单  →「关于本机」查看芯片。登录 GitHub，打开 [0.4.1 预览版下载页](https://github.com/Danceiny/harness/actions/runs/52290608546)，在页面下方的 **Artifacts** 中按芯片下载 ZIP。
+1. 在苹果菜单  →「关于本机」查看芯片。登录 GitHub，打开 [0.5.0 预览版下载页](https://github.com/Danceiny/harness/actions/runs/52300861530)，在页面下方的 **Artifacts** 中按芯片下载 ZIP。如果还在排队或构建，需等对应的安装包生成后才能下载。
    - **Apple 芯片（M 系列）** 选 `Harness-aarch64-apple-darwin`。
    - **Intel** 选 `Harness-x86_64-apple-darwin`。
 2. 解压下载的 ZIP，打开里面的 DMG，把 **Harness** 拖到 **Applications（应用程序）**，然后推出磁盘映像。

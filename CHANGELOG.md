@@ -224,6 +224,14 @@ All notable changes to this project are recorded here. The format follows
   taken 1% of the time instead of 85% with three gates in line, and 4% instead of 94% with twelve. A busy lock means
   waiting longer; after 90 seconds of it the gate stops and names the lock
   (→ [architecture](docs/architecture.md#heavy-gates-take-a-place-slot)).
+- **A slow `harness exchange sync` no longer fails the next one, or holds up whoever shares something.** A sync used to
+  hold the lock of `exchange.json` through every call of git, those that wait for the network included. A second sync on
+  the same machine ended after 15 seconds with `another harness process holds …exchange.json.lock`, and so did a
+  `harness memory share`. Git now works under a lock of its own, and the state file's is taken only to change it. With
+  four syncs at once on a busy 14-core Mac, and half a second added to every call of git, it was taken 1.5% of the time
+  instead of 99%, and all four finished where two or three used to fail. A sync that finds another one at work says that
+  it waits; after ten minutes it stops and names the lock
+  (→ [architecture](docs/architecture.md#the-exchanges-checkout-and-its-state-file-have-a-lock-each)).
 - **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
   the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
   now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed

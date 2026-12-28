@@ -14,6 +14,33 @@ All notable changes to this project are recorded here. The format follows
   open alike — compared by their opening, which is what such copies share, and naming no word of the
   sentence, since each edition writes it in its own language.
 
+- **A defect or an outage is seen in your words, not only in the title an agent gives it.** In real sessions "the count is
+  wrong, please fix it" became "Count orders regardless of capitals", and "the page is down for the whole office" became
+  "Restore the page": nothing asked to see the defect fail first, and the outage closed with no timeline. Now the message a
+  task comes from is read too. A defect it reports is kept on the task, and `harness task new` says what to run before the
+  first change. Harm that is going on is pointed at in one line; whoever reads the message decides whether it is an
+  incident (→ [basics](docs/fundamentals.md#fixing-a-defect)).
+
+- **`harness timeline` reads access logs and old syslog as they are (M7).** nginx's and Apache's `[10/Jan/2027:09:41:00 +0800]`
+  imports unchanged. The BSD syslog form `Jan 10 09:41:00` needs `--zone`, as any time without one does, and takes the year the file was
+  last written, which the note under the table names.
+
+- **Strong or weak is read from the code, the chain says where it stops, and a path can owe a chain without owing a
+  dependency question (Refs [#187](https://github.com/Danceiny/harness/issues/187)).** A dependency is weak when
+  something on the way from the entry to the call catches its failure and the request still answers, strong when
+  nothing does; the guard may be a file above the call, so strength belongs to the way through the code.
+  `harness chain --from` fills the cell from Python and names the handler; `harness chain --against
+  <file.py>:<function>` reads the code and names every row whose strength it contradicts, every hop the code has and
+  the table does not, and every place it could not follow. A handler naming only the project's own error class
+  answers `unknown` with that handler, rather than guess. A table whose hops hang off two callers is a break and is
+  named instead of summed over; where the trace stops, the section carries `Not followed: <what> — <who knows>`, and
+  a line with nobody named is a finding. `[core] chain = [...]` declares paths that owe a call chain and no
+  dependency question (H7), inside the table the contract already protects: taking a glob out is `core chain path
+  <glob> removed` and holds until the human agrees. Run over this repository's own Python — 170 files that import a
+  client, 4099 entry points, 2257 hops — the sweep found and this change fixes two reader defects: a parameter named
+  like an imported module was read as the module (290 false HTTP hops), and a handler for the project's error class
+  was read as catching anything.
+
 - **A waiver above the ladder's lowest class must say when the item comes back (M10, Refs #14).** `harness dod waive` refused only an
   expiry in the past; one left out was a waiver forever, which is the requirement deleted with nobody saying so. Above the project's
   `[priority] ladder` lowest class (`hygiene` by default) `--until` is now required, and leaving `--because` out does not buy the date

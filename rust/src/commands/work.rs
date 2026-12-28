@@ -844,6 +844,14 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         clock::guidance(state.mode).first().copied().unwrap_or("")
     ));
     say_if_dates_slip(args.opt("due"));
+    let mut told = None;
+    for ident in &origin {
+        told = crate::reported::hear(&mut task, &inbox::get(&project, ident)?)?.or(told);
+    }
+    let told = told.or_else(|| crate::fundamentals::is_fix(&task).then(|| crate::reported::first(&task)));
+    for line in &told {
+        say(&format!("  {line}"));
+    }
     let bet = crate::bets::reminder(&task.title, "");
     let judge = crate::judge::start_line(&task, bet.is_some());
     for line in bet.into_iter().chain(judge) {
@@ -3295,6 +3303,14 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
                 format!(" → {}", linked)
             }
         ));
+    }
+    if kind == "task" && !linked.is_empty() {
+        let mut task = tasks::load(&linked)?;
+        for ident in ids.iter().filter(|ident| !task.origin.contains(ident)).cloned().collect::<Vec<_>>() {
+            if let Some(line) = crate::reported::hear(&mut task, &inbox::get(&project, &ident)?)? {
+                say(&line);
+            }
+        }
     }
     // A word of the human may be the answer to what an agent proposed; nobody else notices.
     if matches!(kind.as_str(), "decision" | "change" | "feedback") {

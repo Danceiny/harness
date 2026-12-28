@@ -2,8 +2,8 @@
 
 [简体中文](architecture.zh-CN.md)
 
-harness is a command-line program and a set of plain files. There is no daemon, no database and no network
-service of its own. An installed release looks for a newer one while it is used, in a process that ends when it has
+harness is a command-line program and a set of plain files. There is no database, and no daemon or network
+service unless the human starts one: `harness peer serve` ([your own machines](concepts.md#your-own-machines)). An installed release looks for a newer one while it is used, in a process that ends when it has
 (→ [updates](updates.md)). This page explains how the parts fit and why they are built this way.
 
 See [host resources](host-resources.md) for optional, machine-local admission and scratch ownership;
@@ -94,6 +94,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `hooks` | The event handlers behind `harness hook` |
 | `route` | Tiers, work orders, `delegate`, `drive` |
 | `memory` | Memory files, lessons and their promotion |
+| `candidates` | What is written down by itself, kept apart until confirmed |
 | `lanes` | Tasks worked on in the background, one worktree each: turn, process, standing, news |
 | `leases`, `reclaim` | What tasks start, finding it, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
@@ -126,7 +127,7 @@ cross-machine views are only as fresh as the last `git push`.
 
 **Decision.** harness is one Rust binary, built for macOS and Linux (arm64 and x86_64) and downloaded by
 `install.sh`, which checks its checksum. It needs nothing on the machine it runs on. The crates it depends on
-are few and ordinary (serde, regex, clap, toml, chrono); each is a choice, said in the pull request that adds
+are few and ordinary (serde, regex, clap, toml, chrono, and snow for the encrypted link between paired machines); each is a choice, said in the pull request that adds
 it.
 
 **Why.** "One command to install, works for years" does not survive a dependency tree, and it does not survive

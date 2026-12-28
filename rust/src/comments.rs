@@ -365,12 +365,59 @@ fn words(text: &str) -> Vec<String> {
 
 const ARTICLES: &str = "a an the this that these those of to for in into on at and with is are be we our it its here now by from as all each new next then value variable function method";
 
+/// The words that point at a thing the statement below holds: a comment that names one is telling
+/// that statement what to do, not labelling the lines under it.
+const DETERMINERS: [&str; 14] =
+    ["the", "a", "an", "this", "that", "these", "those", "its", "their", "our", "all", "each", "every", "both"];
+
+/// The names of a statement, each as the set of its parts: `approval_refusal` is one name of two
+/// parts, `counter` one name of one. A comment names a thing of the statement when it says every
+/// part of one of these; saying "refusals" alone names half of `approval_refusal` and so names nothing.
+fn names(code: &str) -> Vec<BTreeSet<String>> {
+    code.split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+        .filter(|token| !token.is_empty())
+        .map(|token| words(token).into_iter().collect())
+        .filter(|parts: &BTreeSet<String>| !parts.is_empty())
+        .collect()
+}
+
 /// The verbs any statement can be told with. A comment without one is a heading over the lines that follow.
 const VERBS: &str = "increment decrement return set get loop iterate initialize init declare import export call create make delete remove update add append insert \
     check define assign store save load read write fetch build compute calculate run use print show handle do perform start break continue raise throw yield \
     drop skip push pop reverse sort filter map reduce join split parse encode decode serialize deserialize escape unescape format validate verify reset clear \
     close open begin end stop start restart wait sleep emit send receive register unregister subscribe publish notify log warn error fail pass allow deny \
     convert transform normalize compare match search find replace swap merge copy move rename link unlink touch flush commit rollback grant revoke";
+
+/// The statement below with its string literals taken out. What a string holds is data the statement
+/// carries, not what the statement says: `self.key(repo, ("--build-flag", "NODE_ENV=production"))`
+/// builds nothing, so "build flags" over it is a heading and not a restatement of it.
+fn outside_strings(code: &str) -> String {
+    let mut out = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in code.chars() {
+        match quote {
+            Some(open) => {
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' && open != '\'' {
+                    escaped = true;
+                } else if ch == open {
+                    quote = None;
+                }
+                out.push(' ');
+            }
+            None => match ch {
+                '"' | '`' => {
+                    quote = Some(ch);
+                    out.push(' ');
+                }
+                _ => out.push(ch),
+            },
+        }
+    }
+    out
+}
 
 /// The statement below a comment, as far as it continues: following lines while a bracket is open
 /// or the line above ends in a continuation mark; a blank line or another comment ends it.
@@ -428,26 +475,126 @@ fn brackets(line: &str) -> i32 {
     depth
 }
 
-fn suspect_reason(text: &str, code: &str) -> Option<&'static str> {
+/// What the rules make of one comment: the named rule it breaks, or the named gate that keeps it.
+/// The gate is what `harness comments score --misses` reports, so a missed restatement says which
+/// rule would have to change for it to be found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Judgement {
+    /// A finding: the rule it breaks.
+    Suspect(&'static str),
+    /// Kept, and the gate that kept it.
+    Kept(String),
+}
+
+impl Judgement {
+    pub fn gate(&self) -> String {
+        match self {
+            Judgement::Suspect(rule) => (*rule).to_string(),
+            Judgement::Kept(gate) => gate.clone(),
+        }
+    }
+}
+
+/// Judge one comment against the statement below it, and say which rule decided. Each gate below is
+/// one criterion with a boundary a test can name; the order is the order a reader would read them in.
+fn judge(text: &str, code: &str) -> Judgement {
+    let kept = |gate: &str| Judgement::Kept(gate.to_string());
     // A comment is judged as a whole: a reason anywhere in it keeps every line of it.
     if gives_reason(text) {
-        return None;
+        return kept("gives a reason, a rule or a link");
     }
     let bare = text.trim_end_matches([':', '.', '!']).to_lowercase();
     if ["todo", "fixme", "xxx"].contains(&bare.as_str()) {
-        return Some("empty marker; turn into a task or delete");
+        return Judgement::Suspect("empty marker; turn into a task or delete");
     }
-    let rule = ["--", "==", "**", "##", "~~", "──"].iter().any(|rule| text.contains(rule));
+    if ["--", "==", "**", "##", "~~", "──"].iter().any(|rule| text.contains(rule)) {
+        return kept("a drawn rule, not a sentence");
+    }
+    if bare.ends_with('?') {
+        return kept("a question, not a telling");
+    }
     let known = |list: &str| -> BTreeSet<String> { words(list).into_iter().collect() };
     let (articles, verbs) = (known(ARTICLES), known(VERBS));
     let said: Vec<String> = words(text).into_iter().filter(|word| !articles.contains(word)).collect();
     // "Creating a stream" stands over what follows; "Create a stream" tells the next line.
-    let first = bare.split_whitespace().find(|word| !["now", "then", "next", "and"].contains(word)).unwrap_or("");
-    let rest_of_it = bare.split_whitespace().nth(1).unwrap_or("");
-    let noun = matches!(rest_of_it, "of" | "with") || words(first).len() != 1;
-    let told = !noun && !first.ends_with("ing") && !bare.ends_with('?') && words(first).first().is_some_and(|word| verbs.contains(word));
-    let (held, mut rest) = (known(code), said.iter().filter(|word| !verbs.contains(*word)).peekable());
-    (!rule && told && rest.peek().is_some() && rest.all(|word| held.contains(word))).then_some("restates the statement below")
+    let spoken: Vec<&str> = bare.split_whitespace().collect();
+    let first = spoken.iter().find(|word| !["now", "then", "next", "and"].contains(word)).copied().unwrap_or("");
+    if matches!(spoken.get(1).copied().unwrap_or(""), "of" | "with") || words(first).len() != 1 {
+        return kept("a noun phrase, a heading over what follows");
+    }
+    if first.ends_with("ing") {
+        return kept("a gerund, a heading over what follows");
+    }
+    if !words(first).first().is_some_and(|word| verbs.contains(word)) {
+        return kept("opens with no verb any statement can be told with");
+    }
+    // The statement's strings are data it carries, not what it says.
+    let held = known(&outside_strings(code));
+    let rest: Vec<&String> = said.iter().filter(|word| !verbs.contains(*word)).collect();
+    if rest.is_empty() {
+        return kept("says nothing the statement below could hold");
+    }
+    let spelt = |stem: &String| -> String { spelling(text, stem) };
+    if let Some(missing) = rest.iter().find(|word| !held.contains(**word)) {
+        return Judgement::Kept(format!("the statement below does not say {:?}", spelt(missing)));
+    }
+    // Without a determiner the comment points at no thing in particular, so a word it shares with the
+    // statement has to be one of the statement's own names and not a piece of a longer one: `counter`
+    // in `counter = 1` is the thing set, but "refusals" is only half of `approval_refusal`.
+    if !spoken.iter().any(|word| DETERMINERS.contains(word)) {
+        let heard: BTreeSet<&String> = said.iter().collect();
+        if !names(&outside_strings(code)).iter().any(|parts| parts.iter().all(|part| heard.contains(part))) {
+            return Judgement::Kept(format!(
+                "names no thing of the statement below, only part of one ({}), so it labels the lines under it",
+                rest.iter().map(|word| spelt(word)).collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    Judgement::Suspect("restates the statement below")
+}
+
+/// How a comment spells the word a stem came from, for a message a reader can match to the text.
+fn spelling(text: &str, stem: &str) -> String {
+    let mut spoken = vec![String::new()];
+    let mut before = ' ';
+    for ch in text.chars() {
+        if !ch.is_alphanumeric() || (ch.is_uppercase() && before.is_lowercase()) {
+            spoken.push(String::new());
+        }
+        if ch.is_alphanumeric() {
+            spoken.last_mut().expect("a part").push(ch);
+        }
+        before = ch;
+    }
+    spoken
+        .into_iter()
+        .find(|word| !word.is_empty() && words(word).first().is_some_and(|found| found == stem))
+        .unwrap_or_else(|| stem.to_string())
+}
+
+/// Whether the statement below holds every word the comment says that is not an article or a verb —
+/// the word-overlap gate, asked on its own. `judge` stops at the first gate, so a comment the verb
+/// gate turns back never reaches this one; `--misses` asks it anyway, because "would more verbs find
+/// this?" is answered by whether the overlap gate would have passed it.
+pub fn overlap_misses(text: &str, code: &str) -> Option<String> {
+    let known = |list: &str| -> BTreeSet<String> { words(list).into_iter().collect() };
+    let (articles, verbs) = (known(ARTICLES), known(VERBS));
+    let held = known(&outside_strings(code));
+    let spoken = words(text);
+    // The opening word counts as a verb the list already knows, because adding it is exactly what
+    // widening the list would do: the question is whether the rest of the comment is in the code.
+    let opener = spoken.first().cloned().unwrap_or_default();
+    let said: Vec<String> = spoken
+        .into_iter()
+        .enumerate()
+        .filter(|(at, word)| !(*at == 0 && *word == opener) && !articles.contains(word) && !verbs.contains(word))
+        .map(|(_, word)| word)
+        .collect();
+    match said.iter().find(|word| !held.contains(*word)) {
+        Some(missing) => Some(spelling(text, missing)),
+        None if said.is_empty() => Some(String::new()),
+        None => None,
+    }
 }
 
 fn documents_go(text: &str, code: &str) -> bool {
@@ -455,28 +602,42 @@ fn documents_go(text: &str, code: &str) -> bool {
     ["func ", "type ", "var ", "const ", "package "].iter().any(|word| code.starts_with(word)) || code.starts_with(&format!("{first}("))
 }
 
-/// Scan source text for restating comments. How comments look there is told from `path`.
-pub fn scan(path: &str, source: &str) -> Result<Vec<Finding>> {
-    let Some(family) = family(path) else { return Ok(Vec::new()) };
+/// Every comment of a file with the rule that decided it. `scan` is the suspects of this; `--misses`
+/// reports the gate that kept each comment a reader called a restatement.
+pub fn judgements(path: &str, source: &str) -> Vec<(Finding, Judgement)> {
+    let Some(family) = family(path) else { return Vec::new() };
     let mark = match family {
         Family::Slash => "//",
         Family::Hash => "#",
         Family::Dash => "--",
     };
+    let yaml = matches!(path.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "yml" | "yaml");
     let lines: Vec<&str> = source.lines().collect();
-    Ok(read(path, source)
+    read(path, source)
         .into_iter()
-        .filter_map(|comment| {
-            // In Go what stands over a declaration is its documentation.
+        .map(|comment| {
             // The statement right below: a blank line between makes the comment a heading.
-            let yaml = matches!(path.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "yml" | "yaml");
             let code = statement_below(&lines, comment.end, mark, 12, yaml);
-            if path.ends_with(".go") && documents_go(&comment.text, code.trim()) {
-                return None;
-            }
-            let reason = suspect_reason(&comment.text, &code)?;
-            Some(Finding { line: comment.line, end: comment.end, text: comment.text, reason: format!("{reason} in {path}") })
+            // In Go what stands over a declaration is its documentation.
+            let judgement = match path.ends_with(".go") && documents_go(&comment.text, code.trim()) {
+                true => Judgement::Kept("the documentation of a Go declaration".to_string()),
+                false => judge(&comment.text, &code),
+            };
+            let reason = match &judgement {
+                Judgement::Suspect(rule) => format!("{rule} in {path}"),
+                Judgement::Kept(gate) => gate.clone(),
+            };
+            (Finding { line: comment.line, end: comment.end, text: comment.text, reason }, judgement)
         })
+        .collect()
+}
+
+/// Scan source text for restating comments. How comments look there is told from `path`.
+pub fn scan(path: &str, source: &str) -> Result<Vec<Finding>> {
+    Ok(judgements(path, source)
+        .into_iter()
+        .filter(|(_, judgement)| matches!(judgement, Judgement::Suspect(_)))
+        .map(|(finding, _)| finding)
         .collect())
 }
 
@@ -487,6 +648,23 @@ pub fn scan_added(path: &str, before: Option<&str>, now: &str) -> Result<Vec<Fin
     let mut found = scan(path, now)?;
     found.retain(|finding| lines[finding.line - 1..finding.end].iter().any(|line| !had.contains(line.trim())));
     Ok(found)
+}
+
+/// The findings of `scan` with the ones a reviewer already settled left out: a comment recorded as
+/// `kept` (with a reason) or `replaced` (with a proven check) is not reported again. The text's digest
+/// is the key, so the comment keeps its answer when the lines around it move. A check that reports a
+/// false alarm every run is a check somebody turns off, and a kept comment costs a reason and a name
+/// in the ledger, which a magic word in the source does not.
+pub fn unsettled(project: Option<&Project>, path: &str, found: Vec<Finding>) -> Vec<Finding> {
+    let settled: BTreeSet<String> = records(project)
+        .into_iter()
+        .filter(|record| record.file == path && matches!(record.outcome.as_str(), "kept" | "replaced"))
+        .map(|record| record.digest)
+        .collect();
+    if settled.is_empty() {
+        return found;
+    }
+    found.into_iter().filter(|finding| !settled.contains(&digest_of(&finding.text))).collect()
 }
 
 pub fn shown(path: &str, finding: &Finding) -> String {
@@ -844,6 +1022,69 @@ impl Score {
     }
 }
 
+/// One labelled comment the scanner did not call the way the reader did, with the gate that decided it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Miss {
+    pub path: String,
+    pub text: String,
+    /// `missed` for a restatement nobody flagged, `wrong` for a keep that was flagged.
+    pub kind: &'static str,
+    pub gate: String,
+    /// For a missed restatement: whether word overlap would have passed it had the gate above opened.
+    /// `None` when it would have passed; `Some(word)` names a word the statement below does not say,
+    /// and an empty string means the comment says nothing the statement could hold.
+    pub overlap: Option<String>,
+}
+
+/// Why the scanner disagreed with the reader on each sample it got wrong. A missed restatement names
+/// the gate that kept it, so "would more verbs help?" is a count and not a guess.
+pub fn misses(samples: &[Labelled]) -> Vec<Miss> {
+    let mut out = Vec::new();
+    for sample in samples {
+        let judged = judgements(&sample.path, &sample.source);
+        let flagged = judged.iter().any(|(_, judgement)| matches!(judgement, Judgement::Suspect(_)));
+        if sample.restatement == flagged {
+            continue;
+        }
+        // The comment that decided it: the one flagged, or the last one read.
+        let at = judged.iter().find(|(_, judgement)| matches!(judgement, Judgement::Suspect(_))).or_else(|| judged.last());
+        let (text, gate) = match at {
+            Some((finding, judgement)) => (finding.text.clone(), judgement.gate()),
+            None => (String::new(), "no comment is read in this file".to_string()),
+        };
+        let lines: Vec<&str> = sample.source.lines().collect();
+        let overlap = at.and_then(|(finding, _)| {
+            let mark = match family(&sample.path)? {
+                Family::Slash => "//",
+                Family::Hash => "#",
+                Family::Dash => "--",
+            };
+            let yaml = matches!(sample.path.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "yml" | "yaml");
+            overlap_misses(&finding.text, &statement_below(&lines, finding.end, mark, 12, yaml))
+        });
+        out.push(Miss {
+            path: sample.path.clone(),
+            text,
+            kind: if sample.restatement { "missed" } else { "wrong" },
+            gate,
+            overlap,
+        });
+    }
+    out
+}
+
+/// How many samples each gate decided wrongly, the commonest first: the evidence for or against
+/// widening a rule.
+pub fn by_gate(misses: &[Miss]) -> Vec<(String, usize)> {
+    let mut counted: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for miss in misses {
+        *counted.entry(miss.gate.clone()).or_default() += 1;
+    }
+    let mut out: Vec<(String, usize)> = counted.into_iter().collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    out
+}
+
 /// Score the scanner on labelled samples: flagged restatements are true positives, flagged keeps are
 /// false positives, unflagged restatements are missed.
 pub fn score(samples: &[Labelled]) -> Result<Score> {
@@ -877,6 +1118,20 @@ pub fn load_labelled(path: &Path) -> Result<Vec<Labelled>> {
         bail!("{}: no labelled samples", path.display());
     }
     Ok(samples)
+}
+
+pub fn shown_miss(miss: &Miss) -> String {
+    let overlap = match &miss.overlap {
+        None => "; word overlap would pass it".to_string(),
+        Some(word) if word.is_empty() => "; word overlap stops it too: it says nothing the statement could hold".to_string(),
+        Some(word) => format!("; word overlap stops it too: the statement does not say {word:?}"),
+    };
+    format!("{} {}: {} ({}{})", miss.kind, miss.path, miss.text, miss.gate, overlap)
+}
+
+/// Of the misses, how many a wider gate could not reach anyway because word overlap stops them too.
+pub fn stopped_by_overlap(misses: &[Miss]) -> usize {
+    misses.iter().filter(|miss| miss.kind == "missed" && miss.overlap.is_some()).count()
 }
 
 pub fn shown_score(score: &Score) -> String {
@@ -1165,6 +1420,103 @@ user = load();
         assert!((score.precision() - 1.0).abs() < f64::EPSILON);
         assert!((score.recall() - 0.5).abs() < f64::EPSILON);
         assert!(shown_score(&score).contains("precision=1.000 recall=0.500"));
+    }
+
+    #[test]
+    fn a_heading_over_a_block_is_not_a_restatement_of_the_statement_below() {
+        // Regression, found on this repository's own code: a two-word heading whose first word is
+        // also a verb ("build flags", "export refusals") was deleted as a restatement. Two of the
+        // three findings on 1,109 files were this shape.
+        for (path, source) in [
+            // The matching words are only inside a string the statement carries.
+            ("a.py", "# build flags\ncode, changed, _ = self.key(repo, base_args + (\"--build-flag\", \"NODE_ENV=production\"))\n"),
+            // The statement names a refusal; it does not export anything.
+            ("a.rs", "// export refusals\nlet approval_refusal = &report[\"approval_refusal\"];\n"),
+            ("a.py", "# check the_results\nmy_results = run()\n"),
+        ] {
+            assert_eq!(suspects(path, source), Vec::<String>::new(), "{source}");
+            assert_eq!(apply_line_deletions(path, source).unwrap(), (source.to_string(), 0), "{source}");
+        }
+        // A comment that points at a thing of the statement still tells it what to do.
+        assert_eq!(suspects("a.rs", "// Drop the open items.\nlet no_items = full;\n"), ["Drop the open items."]);
+        // With no determiner it tells the statement only when the statement says its verb too.
+        assert_eq!(suspects("a.py", "# Update orders\nupdate orders()\n"), ["Update orders"]);
+        // Saying every part of one of the statement's names is naming its thing; half of one is not.
+        assert_eq!(suspects("a.py", "# set user_offset\nuser_offset = 1\n"), ["set user_offset"]);
+        assert_eq!(suspects("a.py", "# set offset\nuser_offset = 1\n"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn what_a_string_holds_is_not_what_the_statement_says() {
+        assert_eq!(outside_strings("key(\"--build-flag\")").contains("build"), false);
+        assert_eq!(outside_strings("let build = 1;").contains("build"), true);
+        // A quote inside a string does not end it early, and a backtick string counts too.
+        assert_eq!(outside_strings("a(\"x \\\" build\")").contains("build"), false);
+        assert_eq!(outside_strings("a(`build`)").contains("build"), false);
+    }
+
+    #[test]
+    fn each_gate_is_named_so_a_miss_says_which_rule_would_have_to_change() {
+        let gate = |text: &str, code: &str| judge(text, code).gate();
+        assert_eq!(gate("Increment the counter", "counter += 1;"), "restates the statement below");
+        assert_eq!(gate("Why: the supplier counts from one", "offset = 1;"), "gives a reason, a rule or a link");
+        assert_eq!(gate("Add users?", "users.add(user)"), "a question, not a telling");
+        assert_eq!(gate("## add users", "users.add(user)"), "a drawn rule, not a sentence");
+        assert_eq!(gate("Creating a stream", "fn create_stream() {}"), "a gerund, a heading over what follows");
+        assert_eq!(gate("Set of users", "users = set()"), "a noun phrase, a heading over what follows");
+        assert_eq!(gate("Maximum width for this line", "width = self.width"), "opens with no verb any statement can be told with");
+        assert_eq!(
+            gate("export refusals", "let approval_refusal = 1;"),
+            "names no thing of the statement below, only part of one (refusals), so it labels the lines under it"
+        );
+        // The same words, where the statement's own name is the whole of it: a restatement.
+        assert_eq!(gate("export refusals", "let refusals = 1;"), "restates the statement below");
+        assert_eq!(gate("Update the orders and the invoices", "update(orders)"), "the statement below does not say \"invoices\"");
+        assert_eq!(gate("TODO", "x = 1"), "empty marker; turn into a task or delete");
+    }
+
+    #[test]
+    fn whether_a_wider_verb_list_could_reach_a_miss_is_asked_of_word_overlap_alone() {
+        // The opening word counts as a verb the list already knows: that is what widening it does.
+        assert_eq!(overlap_misses("Maximum width for this line", "width = self.width - len(indent)"), Some("line".to_string()));
+        assert_eq!(overlap_misses("Nope, this line is full", "break"), Some("line".to_string()));
+        // A stem is reported as the comment spells it, so a reader can find the word in the text.
+        assert_eq!(overlap_misses("Update the invoices", "update(orders)"), Some("invoices".to_string()));
+        // Overlap would pass this one, so only the gate above it keeps the comment.
+        assert_eq!(overlap_misses("Squeeze the chunk", "chunk = squeeze(chunk)"), None);
+        // A comment that says nothing the statement could hold is reported as such.
+        assert_eq!(overlap_misses("Set", "x = 1"), Some(String::new()));
+        // On the shipped sample every missed restatement is stopped by overlap as well, so more
+        // verbs buy no recall: the answer to the page's open question, as a count.
+        let samples = load_labelled(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/comments/labelled.json")).unwrap();
+        let found = misses(&samples);
+        let missed = found.iter().filter(|miss| miss.kind == "missed").count();
+        assert_eq!(missed, 12, "{found:?}");
+        assert_eq!(stopped_by_overlap(&found), missed, "a wider verb gate would reach one of these: {found:?}");
+        assert!(by_gate(&found).iter().any(|(gate, count)| gate.contains("no verb") && *count == 8), "{:?}", by_gate(&found));
+        assert!(shown_miss(&found[0]).contains("word overlap stops it too"), "{}", shown_miss(&found[0]));
+    }
+
+    #[test]
+    fn a_finding_a_reviewer_already_answered_is_not_reported_again() {
+        use crate::testutil::Home;
+        let home = Home::new("comments-unsettled-");
+        let project = Project::new(home.dir.path().join("repo"));
+        std::fs::create_dir_all(&project.root).unwrap();
+        let source = "// Increment the counter
+counter += 1;
+";
+        let found = || scan("a.rs", source).unwrap();
+        assert_eq!(unsettled(Some(&project), "a.rs", found()).len(), 1, "nothing is recorded yet");
+        keep("a.rs", source, 1, "the counter is a wire field", Some(&project), "session reviewer", "T-1").unwrap();
+        assert!(unsettled(Some(&project), "a.rs", found()).is_empty(), "a kept comment is answered");
+        // The answer follows the text, not the line, and it does not cover another file.
+        let moved = format!("let a = 1;
+{source}");
+        assert!(unsettled(Some(&project), "a.rs", scan("a.rs", &moved).unwrap()).is_empty());
+        assert_eq!(unsettled(Some(&project), "b.rs", scan("b.rs", source).unwrap()).len(), 1);
+        // `scan` itself still reports it: only the reviewer's record hides it.
+        assert_eq!(found().len(), 1);
     }
 
     #[test]

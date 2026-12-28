@@ -17,7 +17,10 @@ struct Place {
 
 impl Place {
     fn new(name: &str, verify: &str, more: &str) -> Self {
-        let root = std::env::temp_dir().join(format!("harness-limits-{name}-{}", std::process::id()));
+        // Tests of one binary run in parallel in one process: a counter keeps two places of the same name apart.
+        static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let made = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("harness-limits-{name}-{}-{made}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("repo")).unwrap();
         let place = Self { root, now: START.to_string() };
@@ -223,7 +226,7 @@ fn without_a_way_round_the_task_is_blocked_and_the_request_stays() {
     place.mail();
     let id = place.requests()[0]["id"].as_str().unwrap().to_string();
     place.at(20).tool();
-    place.ok(&["checkpoint", "-m", "The message is written; sending it is what is left"]);
+    place.ok(&["checkpoint", "-m", "The message is written; sending it is what is left", "--next", "send it once approved"]);
     let out = place.run(&["task", "block", "--reason", "Only a sent message proves it", "--need", &format!("approve {id}")]);
     assert!(out.status.success(), "{}", said(&out));
     assert_eq!(place.at(60).requests()[0]["state"], "pending");
@@ -290,6 +293,37 @@ fn the_human_hears_that_the_least_checks_take_longer_than_is_left() {
     assert!(told.contains("Time is short: the least checks this change owes usually take 2s, and 1s is left"), "{told}");
     assert!(told.contains("cut the scope, or move the deadline"), "{told}");
     assert!(!place.prompt().contains("Time is short"), "once for a deadline");
+}
+
+#[test]
+fn a_gate_in_parts_is_timed_by_the_parts_this_tree_leaves_to_run() {
+    let parts = "[[gates.part]]\nid = \"slow\"\nrun = \"sleep 2\"\nreads = [\"slow/**\"]\n\n\
+                 [[gates.part]]\nid = \"fast\"\nrun = \"true\"\nreads = [\"fast/**\", \".harness/**\"]\n";
+    let mut place = Place::new("timed-parts", "sleep 2 && true", parts);
+    for dir in ["slow", "fast"] {
+        std::fs::create_dir_all(place.root.join("repo").join(dir)).unwrap();
+        std::fs::write(place.root.join("repo").join(dir).join("a.txt"), "first").unwrap();
+    }
+    place.git(&["add", "-A"]);
+    place.git(&["commit", "-q", "-m", "parts"]);
+    place.ok(&["task", "new", "Partial refund", "--due", "61s", "--dod", "x"]);
+    let repo = place.root.join("repo");
+    let write = |dir: &str, text: &str| std::fs::write(repo.join(dir).join("a.txt"), text).unwrap();
+    let ran = |place: &Place| said(&place.run(&["dod", "check"]));
+    // The whole gate once; then the slow part on its own, which learns what it takes.
+    write("slow", "second");
+    assert!(ran(&place).contains("PASS  verify"));
+    write("slow", "third");
+    assert!(ran(&place).contains("PASS  verify"));
+    assert!(!place.prompt().contains("Time is short"), "a minute is enough");
+    // Only the fast part is left to run: there is time for it, though the whole gate would take 2s.
+    write("fast", "second");
+    assert!(!place.at(1).prompt().contains("Time is short"), "the fast part is all that runs");
+    // Only the slow part is left to run, alone: it takes longer than what is left.
+    write("fast", "first");
+    write("slow", "fourth");
+    let told = place.prompt();
+    assert!(told.contains("Time is short: the least checks this change owes usually take 2s, and 1s is left"), "{told}");
 }
 
 #[test]

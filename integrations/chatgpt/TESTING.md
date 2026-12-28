@@ -1,5 +1,7 @@
 # Desktop integration checks
 
+[简体中文](TESTING.zh-CN.md)
+
 The plugin runtime (`server.py`) uses only the Python standard library (Python 3.9+, macOS or
 Linux). The MCP SDK is a test dependency only.
 

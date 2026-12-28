@@ -101,9 +101,18 @@ On hosts that forward prompt hook output, some Chinese and English challenges (s
 ask the agent to check the premise, explain the evidence and impact, and fix and verify mistakes within
 the existing authorization. A question grants no permission. Block quotes and fenced examples are skipped.
 
-When the agent records confirmed feedback for the active task with `--kind feedback --scope task --note`,
-subsequent prompts and briefs include a short excerpt of the latest task note. A later change, decision
-or stop triaged for that task retires the reminder. Ordinary questions need no feedback note.
+After triaging a confirmed correction with `--kind feedback --scope task --note`, the agent can bind
+a regression check with `harness dod add "Keep existing rows" --from M-1 --check "go test ./store"`.
+Choose a check that actually fails on the unwanted behavior. The note is never executed. The agent
+chooses the check separately, under the same authorization as any other task check.
+
+The three latest active notes appear in prompts and briefs. A proposal, question, or change of label
+cannot retire one. To withdraw a correction, send a standalone message such as `withdraw M-1` or
+`撤销 M-1` and have it triaged as a decision or change on the same task. The linked check then skips.
+Each explicit acceptance run repeats active regression checks. The stop hook reads receipts without
+running commands. Where the host forwards the final reply, a verification claim on a corrected task
+needs a passing run from that task on the same line. For bound checks cite the latest passing receipt
+for each command. This does not establish that a chosen test covers the requirement.
 
 A hook written at user or local scope starts the binary that wrote it, by absolute path, never whichever
 `harness` comes first on a PATH: the agent tool's PATH is often not your shell's. The skill a tool gets is a
@@ -116,7 +125,7 @@ hook does nothing: it says how to install, on stderr, and exits 0 — hooks fail
 
 ## Claude Code — `enforced`
 
-**Installs** (user scope): seven hooks merged into `~/.claude/settings.json`, the contract in a marked block
+**Installs** (user scope): eight hooks merged into `~/.claude/settings.json` (the seven kernel events plus `PostToolUseFailure`, where a failed tool call's command digest is recorded and a route checkpoint note may be added), the contract in a marked block
 of `~/.claude/CLAUDE.md`, the skill at `~/.claude/skills/harness`.
 
 **Or as a plugin**, which brings the same hooks and skill:
@@ -288,6 +297,23 @@ harness ships runners for `claude` and `codex` only. For any other tool, take th
 that tool's own documentation — it differs per tool and version, and harness does not guess it.
 ZCode can load Claude-format plugins, which may bring the hooks with it — that route is `experimental`:
 nobody has verified it end to end.
+
+## Memory over MCP
+
+`harness mcp serve` is built into the binary, for a tool that speaks MCP and has no hook. It offers three tools:
+`harness_brief`, `harness_search` and `harness_remember`. The last adds a
+[candidate](concepts.md#memory-and-lessons), only once the human has switched that on, and saying a thing twice this
+way does not confirm it. It confirms nothing, approves nothing and changes no setting. The model has to choose to call
+it, so nothing here is enforced.
+
+harness does not register it for you. Most tools take this entry in their MCP settings:
+
+```json
+{"mcpServers": {"harness": {"command": "harness", "args": ["mcp", "serve"]}}}
+```
+
+Where the tool starts servers outside your project, the model passes `directory`. Tested through the binary and with
+the official Python client library (`mcp` 1.30.0). **Not run in any live agent tool.**
 
 ## Local MCP servers (A4)
 

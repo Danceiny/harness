@@ -23,7 +23,8 @@ case "$1" in
   *"make beta"*) work beta.txt; finish ;;
   *"make shared one"*|*"make shared two"*) work shared.txt; finish ;;
   *"only claim"*) echo "All done, every check passes." ;;
-  *"ask first"*) "$HARNESS" task block --task "$id" --reason "no key" --need "the API key" ;;
+  *"ask first"*) "$HARNESS" checkpoint --task "$id" -m "no key here" --next "call the API with the key"
+                 "$HARNESS" task block --task "$id" --reason "no key" --need "the API key" ;;
   *"take long"*) echo half > half.txt; echo $$ > "$HOME/worker.pid"; exec sleep 120 ;;
   *"wait for go"*) while [ ! -e "$HOME/go" ]; do sleep 0.1; done; work "$id.txt"; finish ;;
 esac
@@ -130,6 +131,23 @@ impl World {
         }
     }
 
+    /// Wait for `what` — a file a lane's worker writes as it starts. Every look asks `lane list`, as every
+    /// other wait here does, so that a look costs what the lane's own start costs: one start of the harness
+    /// binary, which a loaded machine stretches like the start this waits for. Six hundred looks are the 30 s
+    /// of naps this loop asks for at the pace below, and a loaded machine gets the same number of them. A bare
+    /// `stat` between the naps would have cost nothing, and the number of looks would then have measured how
+    /// soon this thread woke rather than how far the lane had got: the 30 s these waits once allowed ran out
+    /// at load 150-330 on a product that had not changed (#499).
+    fn until_written(&self, name: &str, what: impl Fn() -> bool) {
+        let mut looks = 0;
+        while !what() {
+            looks += 1;
+            let now = self.list();
+            assert!(looks <= 600, "{name} was not written after {looks} looks: {now}");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     fn lane(&self, task: &str) -> PathBuf {
         self.dir.join("repo-lanes").join(task)
     }
@@ -196,7 +214,10 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
     // a put-off lease is read here rather than waited out. Each of the three ways this ends says which it
     // was, because one that could say none of them spun out 60 s on a GitHub ARM runner and then panicked
     // with an empty message: the assertion held two causes and a text that described only one (Refs #371).
-    let began = Instant::now();
+    // The bound is the number of askings, not the seconds: what a turn takes besides its own nap is two
+    // processes starting, which a loaded machine stretches like the teardown this waits for, so that it gets
+    // fewer askings in the same seconds. Six hundred turns are the 60 s of naps this loop asks for at the pace
+    // below; a loaded machine gets the same number of them, and never fewer (#499).
     let mut turns = 0;
     while world.lane(&a).exists() {
         let said = world.sh("\"$HARNESS\" gc --auto");
@@ -216,10 +237,9 @@ fn two_tasks_are_worked_on_apart_and_each_result_is_told_once() {
             break;
         }
         assert!(
-            began.elapsed() < Duration::from_secs(60),
-            "the worktree was still there after {}s and {turns} turns of `gc --auto`, which last said \
-             {said:?}, and no gc put the lease off — so nothing here explains it:\n{leases}",
-            began.elapsed().as_secs()
+            turns <= 600,
+            "the worktree was still there after {turns} turns of `gc --auto`, which last said \
+             {said:?}, and no gc put the lease off — so nothing here explains it:\n{leases}"
         );
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -287,11 +307,7 @@ fn a_lane_whose_process_died_is_interrupted_and_goes_on_from_its_worktree() {
     let task = world.task("take long");
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
     let half = world.lane(&task).join("half.txt");
-    let end = Instant::now() + Duration::from_secs(30);
-    while !half.exists() || !world.dir.join("worker.pid").exists() {
-        assert!(Instant::now() < end, "{}", world.list());
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    world.until_written("half.txt and worker.pid", || half.exists() && world.dir.join("worker.pid").exists());
     let (twice, said) = world.try_sh(&format!("\"$HARNESS\" lane start {task}"));
     assert!(!twice && said.contains("already has a lane"), "{said}");
     let book = std::fs::read_to_string(world.dir.join("home/engineers/default/lanes.json")).unwrap();
@@ -318,11 +334,7 @@ fn stopping_a_lane_ends_its_worker_and_keeps_its_work() {
     let world = World::new("stop");
     let task = world.task("take long");
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
-    let end = Instant::now() + Duration::from_secs(30);
-    while !world.dir.join("worker.pid").exists() {
-        assert!(Instant::now() < end, "{}", world.list());
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
     let said = world.sh("\"$HARNESS\" lane stop --all");
     assert!(says(&said, &task, "stopped"), "{said}");
     assert!(world.lane(&task).join("half.txt").exists());
@@ -461,11 +473,7 @@ fn reading_the_lanes_leaves_a_working_lane_s_index_alone() {
     let world = World::new("index");
     let task = world.task("take long");
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
-    let end = Instant::now() + Duration::from_secs(30);
-    while !world.dir.join("worker.pid").exists() {
-        assert!(Instant::now() < end, "{}", world.list());
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
     let tree = world.lane(&task);
     let index = PathBuf::from(world.sh(&format!("git -C '{}' rev-parse --path-format=absolute --git-path index", tree.display())).trim());
     // A tracked file whose time changed and whose content did not: what a refresh would write down.
@@ -484,11 +492,7 @@ fn a_stopped_lane_is_resumed_as_ordered_and_dropped_only_when_nothing_is_lost() 
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane resume {task}"));
     assert!(!ok && said.contains("has no lane"), "{said}");
     world.sh(&format!("\"$HARNESS\" lane start {task} --max-iterations 3"));
-    let end = Instant::now() + Duration::from_secs(30);
-    while !world.dir.join("worker.pid").exists() {
-        assert!(Instant::now() < end, "{}", world.list());
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane drop {task}"));
     assert!(!ok && said.contains("lane stop"), "{said}");
     world.sh(&format!("\"$HARNESS\" lane stop {task}"));
@@ -534,13 +538,17 @@ fn a_project_below_the_top_of_its_repository_is_worked_on_at_the_same_place() {
     let out = world.sh("cd app && \"$HARNESS\" task new 'make alpha' --no-focus --check 'it is there :: true'");
     let task = out.split(['(', ')']).find(|word| word.starts_with("T-demo")).unwrap().to_string();
     world.sh(&format!("cd app && \"$HARNESS\" lane start {task}"));
-    let end = Instant::now() + Duration::from_secs(60);
+    // The lane's own word that it is done, waited for the way every other lane is here: the loop counts its own
+    // looks and not the clock. Six hundred looks are the 60 s of naps this loop asks for at the pace below; what
+    // a look takes besides its nap is one `lane list` starting, which is the machine's (#499).
+    let mut looks = 0;
     loop {
         let now = world.sh("cd app && \"$HARNESS\" lane list");
         if says(&now, &task, "done") {
             break;
         }
-        assert!(Instant::now() < end, "{now}");
+        looks += 1;
+        assert!(looks <= 600, "the lane was not done after {looks} looks: {now}");
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(world.sh(&format!("git show lane/{task}:app/alpha.txt")).trim(), task);
@@ -553,11 +561,7 @@ fn what_a_dead_lane_left_running_elsewhere_keeps_a_second_worker_out() {
     world.program("worker", "#!/bin/sh\ncd / && echo $$ > \"$HOME/worker.pid\" && exec sleep 120\n");
     let task = world.task("take long");
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
-    let end = Instant::now() + Duration::from_secs(30);
-    while !world.dir.join("worker.pid").exists() {
-        assert!(Instant::now() < end, "{}", world.list());
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
     world.sh("kill -9 $(\"$HARNESS\" lane list --json | sed -n 's/.*\"pid\": \\([0-9]*\\).*/\\1/p')");
     world.until(|now| says(now, &task, "interrupted"));
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane resume {task}"));

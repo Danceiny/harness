@@ -44,7 +44,7 @@ All stack touchpoints should be reachable as **named operations** under `harness
 | Scope | Config home | Examples |
 |-------|-------------|----------|
 | **Engineer** | `engineer.toml` | Personal notify, recall backends, deploy keys policy |
-| **Organization** | `tools.toml` in the org pack, named by `engineer.toml` `[org] tools` | Shared pipeline triggers, doc publish, internal registry |
+| **Organization** | `tools.toml` in the org pack the project pins (`[packs]`), or a file named by `engineer.toml` `[org] tools` | Shared pipeline triggers, doc publish, internal registry |
 | **Project** | `project.toml` `[tools.*]` | `make verify`, deploy to staging, API smoke |
 
 **Federation:** an existing org-wide CLI registers as entries of that file: name, run line, scenario,

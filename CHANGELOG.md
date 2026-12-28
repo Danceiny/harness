@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness retro --hygiene` matched a project by the spelling of its path, so macOS lost its own findings (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  Two places in `retro.rs` picked out a project's tasks with `task.root != project.root.to_string_lossy()`. On macOS a
+  directory under `/var/folders` is reached as `/private/var/folders` as well, so a project failed to match itself and
+  its tasks were skipped: no renewed-waiver finding, no attention-overload finding, for the project you asked about.
+  The gate's macOS job caught it where every Linux run of `make verify` stayed green. Both now compare project ids, the
+  way `debt.rs` already did, and the test reaches the same project through a symlink — it fails without the fix.
+
 - **Stop sends the agent back to finish its own to-do list (Refs [#494](https://github.com/Danceiny/harness/issues/494)).**
   A final reply that ends on a "TODO", "Remaining" or "待办" list is refused until that work is done, with or
   without a claim of success. Each item left behind cites a blocked task or a pending request on its own line.

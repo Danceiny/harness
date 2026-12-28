@@ -487,11 +487,11 @@ is refused once, naming the next one (`[stop] advance_queue`). A project file or
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
 
-**"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
-("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
-the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"
---ask <id>`, with `harness ask add` and `harness ask send` first when somebody else must act), a task of its
-own (`harness task new`), or the completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+**A list of what is left is work to do.** A final message that lists open items ("TODO", "遗留", "待办",
+"remaining", "pending", "follow-up") is refused until they are done. An unlabeled bullet counts beside a
+claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
+"…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
+request. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness

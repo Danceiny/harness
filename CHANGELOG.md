@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Stop sends the agent back to finish its own to-do list (Refs [#494](https://github.com/Danceiny/harness/issues/494)).**
+  A final reply that ends on a "TODO", "Remaining" or "待办" list is refused until that work is done, with or
+  without a claim of success. Each item left behind cites a blocked task or a pending request on its own line.
+  Dropping the list without a new result does not end the check.
 - **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
   above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above

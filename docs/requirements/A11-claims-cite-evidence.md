@@ -36,7 +36,8 @@ Out of scope: deciding the acceptance items (A1), keeping the runs (H2), and the
 
 - The first unsupported message is refused, with the reason for each claim. A later one in the same stretch only journals
   `claims.unsupported`. A new message of the human starts a new stretch.
-- "Done, except…" is refused once too, until the leftover is a blocker, a task of its own, or the claim is dropped.
+- A list of what is still left ("TODO", "Remaining", "遗留") is sent back until the items are done or each one cites a
+  record that shows somebody else has to move (#494). Unlike a claim, it holds within the usual stop limits.
 - With no task in hand, an outcome is refused once and pointed at `harness task new`. After `harness done` in the same
   session the report passes, since the record behind it was just checked.
 
@@ -75,6 +76,7 @@ catches wrong claims.
 | Reading claims | [claims.rs](../../rust/src/claims.rs) | `SAYS`, `GUARDS`, `claims`, `sentences` |
 | Checking citations | [claims.rs](../../rust/src/claims.rs) | `problems`, `stale`, `altered`, `has_commit` |
 | Leftovers, and no task in hand | [claims.rs](../../rust/src/claims.rs) | `leftovers`, `problems_in_project` |
+| Open items sent back to be done | [todos.rs](../../rust/src/hooks/todos.rs) | `challenge`, `unsettled` |
 | The refusal and the counts | [hooks.rs](../../rust/src/hooks.rs) | `claims_blocks`, `claims.unsupported`, `claims.leftovers`, `claims.no_task` |
 | Whether a run is still what was recorded | [seal.rs](../../rust/src/seal.rs) | `standing` |
 

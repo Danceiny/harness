@@ -64,6 +64,7 @@ use crate::tripwires;
 use crate::util::{self, HarnessError, Result};
 
 mod ownership;
+mod todos;
 
 /// The events `harness hook` serves; `auto` lets a tool send only its own payload.
 pub const EVENTS: [&str; 10] = [
@@ -719,6 +720,7 @@ fn alias_camel_payload(payload: Value) -> Value {
         ("stop_hook_active", "stopHookActive"),
         ("transcript_path", "transcriptPath"),
         ("hook_event_name", "hookEventName"),
+        ("permission_mode", "permissionMode"),
     ];
     for (snake, camel) in pairs {
         if out.contains_key(snake) {
@@ -851,7 +853,10 @@ struct StopState {
     ownership: Option<ownership::Gap>,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
-    /// Refusals for a completion claim with a leftover list and no structured record: one teaches.
+    /// A list of open items still missing its result. Never store the model's sentences.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    todos: Option<todos::Gap>,
+    /// Refusals for a list of open items in this turn: counted for the record.
     leftover_blocks: i64,
     /// Refusals for a completion claim in a session with no task in hand: one teaches.
     no_task_blocks: i64,
@@ -2318,35 +2323,6 @@ fn closed_done_this_session(project: &Project, state: &SessionState) -> bool {
     })
 }
 
-/// The refusal for a last message that says an outcome is reached and, in the same breath, lists
-/// what is still left: "done, except…" has to become a record — a block, a new task, or no claim.
-/// `task` is the task in hand; `None` when the session has none (a closed one cannot be blocked).
-fn leftover_refusal(leftovers: &[crate::claims::Leftover], task: Option<&Task>) -> String {
-    let choices = match task {
-        Some(task) => format!(
-            "- waiting on a date or on somebody else: `harness task block --reason \"<the fact>\" \
-             --need \"<what only they can give>\" --ask <id>` on {} (ask it first with `harness \
-             ask add` and `harness ask send`);\n\
-             - new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`;\n",
-            task.id
-        ),
-        None => "- new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"` \
-                 (or keep the task open and `harness task block` it when the leftover is only a wait);\n"
-            .to_string(),
-    };
-    format!(
-        "Your last message says an outcome is reached and lists what is still left:\n{}\n\
-         A leftover in prose is not tracked. Make it structured before you stop:\n\
-         {}- or drop the completion claim if the work is not done.",
-        leftovers
-            .iter()
-            .map(|item| format!("- {}", item.said))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        choices
-    )
-}
-
 fn stop(run: &mut Run) -> Result<()> {
     if run.delegated() || !is_adopted(run) {
         return Ok(());
@@ -2455,6 +2431,26 @@ fn stop(run: &mut Run) -> Result<()> {
     ) {
         marks.push("ownership".to_string());
         reasons.push(reason);
+    }
+
+    // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
+    let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
+    let todo = todos::challenge(project, &run.session, task.as_ref(), message, exempt, &mut state.stop.todos);
+    let left_over = todo.is_some();
+    if let Some(todo) = todo {
+        if state.stop.leftover_blocks >= 1 {
+            journal::log(
+                "claims.leftovers",
+                run.project.as_ref(),
+                vec![
+                    ("task", Value::String(task.as_ref().map(|t| t.id.clone()).unwrap_or_default())),
+                    ("count", Value::from(todo.open)),
+                ],
+            );
+        }
+        state.stop.leftover_blocks += 1;
+        marks.push(format!("todos:{}", todo.open));
+        reasons.push(todo.reason);
     }
 
     // What cannot be read is a reason in itself: a gate that cannot see says so, it does not open.
@@ -2670,37 +2666,6 @@ fn stop(run: &mut Run) -> Result<()> {
                             .join("\n")
                     ));
                 }
-                // "Done, except…" is not done: a claim paired with a list of what is still left
-                // (遗留 / remaining / pending / follow-up) is refused once until the leftover is a
-                // block, a task of its own, or the claim is dropped (issue #41).
-                let claimed = crate::claims::claims(message);
-                let leftover_list = crate::claims::leftovers(message);
-                if !leftover_list.is_empty() && !claimed.is_empty() {
-                    if state.stop.leftover_blocks >= 1 {
-                        journal::log(
-                            "claims.leftovers",
-                            run.project.as_ref(),
-                            vec![
-                                ("task", Value::String(task.id.clone())),
-                                ("count", Value::from(leftover_list.len())),
-                            ],
-                        );
-                    } else {
-                        state.stop.leftover_blocks = 1;
-                        marks.push(format!(
-                            "leftovers:{}",
-                            util::digest(
-                                &leftover_list
-                                    .iter()
-                                    .map(|item| item.said.clone())
-                                    .collect::<Vec<_>>()
-                                    .join("\n"),
-                                8
-                            )
-                        ));
-                        reasons.push(leftover_refusal(&leftover_list, Some(task)));
-                    }
-                }
             }
         }
     }
@@ -2719,38 +2684,9 @@ fn stop(run: &mut Run) -> Result<()> {
             {
                 let claimed = crate::claims::claims(message);
                 if !claimed.is_empty() {
-                    let leftover_list = crate::claims::leftovers(message);
                     let closed = closed_done_this_session(project, &state);
                     // A session that closed a task with `harness done` this turn is reporting a
                     // verified record; any other session with no task in hand must record one.
-                    let left_over = if leftover_list.is_empty() {
-                        false
-                    } else if state.stop.leftover_blocks >= 1 {
-                        journal::log(
-                            "claims.leftovers",
-                            run.project.as_ref(),
-                            vec![
-                                ("task", Value::String(String::new())),
-                                ("count", Value::from(leftover_list.len())),
-                            ],
-                        );
-                        false
-                    } else {
-                        state.stop.leftover_blocks = 1;
-                        marks.push(format!(
-                            "leftovers:{}",
-                            util::digest(
-                                &leftover_list
-                                    .iter()
-                                    .map(|item| item.said.clone())
-                                    .collect::<Vec<_>>()
-                                    .join("\n"),
-                                8
-                            )
-                        ));
-                        reasons.push(leftover_refusal(&leftover_list, None));
-                        true
-                    };
                     if !closed {
                         if state.stop.no_task_blocks >= 1 {
                             journal::log(
@@ -2931,6 +2867,7 @@ fn refuse_stop(
         waited: previous.waited,
         lint_blocks: previous.lint_blocks,
         ownership: previous.ownership,
+        todos: previous.todos,
         claims_blocks: previous.claims_blocks,
         leftover_blocks: previous.leftover_blocks,
         no_task_blocks: previous.no_task_blocks,
@@ -5107,9 +5044,11 @@ mod tests {
             "the claim also cites no evidence: {}",
             outcome.stderr
         );
-        // Refused once: the same words again are counted, not refused a second time for the claim.
+        // The claim is counted the second time; the open item still holds (#494).
         let again = world.hook("stop", message);
-        assert_eq!(again.code, 0, "{}", again.stderr);
+        assert_eq!(again.code, 2, "{}", again.stderr);
+        assert!(!again.stderr.contains("no task is in hand"), "{}", again.stderr);
+        assert!(again.stderr.contains("等下一班发布车部署后关单"), "{}", again.stderr);
         let counted = journal::tail(20, &["claims.no_task"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -5223,7 +5162,7 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_with_leftovers_on_an_active_task_is_refused_once_until_a_block_or_new_task() {
+    fn a_claim_with_leftovers_on_an_active_task_is_refused_until_they_are_done_or_blocked() {
         // Issue #41, scenario 3: the same words on an active task also hit the leftover gate.
         let mut world = world();
         let task = world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
@@ -5231,7 +5170,7 @@ mod tests {
         let outcome = world.hook("stop", message.clone());
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
-            outcome.stderr.contains("lists what is still left"),
+            outcome.stderr.contains("列出了还没做完的事项"),
             "{}",
             outcome.stderr
         );
@@ -5241,19 +5180,15 @@ mod tests {
             outcome.stderr
         );
         assert!(
-            outcome.stderr.contains(&format!("harness task block")) && outcome.stderr.contains(&task),
+            outcome.stderr.contains(&format!("harness task block --task {task}")),
             "the refusal says on which task to block: {}",
             outcome.stderr
         );
-        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
-        // Second refusal with the same words: the leftover wall is counted, not repeated.
+        assert!(outcome.stderr.contains("harness dod add"), "{}", outcome.stderr);
+        // The same words again: still held, and counted.
         let again = world.hook("stop", message);
-        assert_eq!(again.code, 2, "the DoD is still open: {}", again.stderr);
-        assert!(
-            !again.stderr.contains("lists what is still left"),
-            "a second refusal of the same words teaches nothing: {}",
-            again.stderr
-        );
+        assert_eq!(again.code, 2, "{}", again.stderr);
+        assert!(again.stderr.contains("列出了还没做完的事项"), "{}", again.stderr);
         let counted = journal::tail(20, &["claims.leftovers"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -5309,8 +5244,157 @@ mod tests {
             &ask.id,
         )
         .unwrap();
+        let outcome = world.hook("stop", message.clone());
+        assert_eq!(outcome.code, 2, "a block says why only the human can: {}", outcome.stderr);
+        tasks::block_with_ask(
+            &mut task,
+            "Waiting for the next release train",
+            "the release train",
+            "",
+            &["checked the release calendar".to_string()],
+            "only the release manager opens the train",
+            &ask.id,
+        )
+        .unwrap();
         let outcome = world.hook("stop", message);
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    fn block_on_human(id: &str) {
+        let mut task = tasks::load(id).unwrap();
+        let ask = crate::asks::add(id, "decide", "owner", "the item", "", None).unwrap();
+        crate::asks::send(id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "needs the owner",
+            "a decision",
+            "",
+            &["read the policy".to_string()],
+            "the owner decides this",
+            &ask.id,
+        )
+        .unwrap();
+    }
+
+    fn no_queue(world: &World) {
+        fs::write(
+            world.engineer_toml(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n\n[auth]\nchannels = [\"test\"]\n\n[stop]\nadvance_queue = false\n",
+        )
+        .unwrap();
+        config::forget();
+    }
+
+    #[test]
+    fn a_todo_list_without_a_claim_holds_until_a_new_result() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let list = json!({"last_assistant_message": "TODO\n\n1. 部署账单修复到测试站\n2. 重跑目录分页测试"});
+        let first = world.hook("stop", list);
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        assert!(first.stderr.contains("现在就去做"), "{}", first.stderr);
+        assert!(first.stderr.contains("部署账单修复到测试站"), "{}", first.stderr);
+        let rephrased = world.hook("stop", json!({"stop_hook_active": true, "last_assistant_message": "先这样。"}));
+        assert_eq!(rephrased.code, 2, "{}", rephrased.stderr);
+        assert!(rephrased.stderr.contains("2 项待办"), "{}", rephrased.stderr);
+        let fake = world.hook("stop", json!({"last_assistant_message": "检查记录 E-20260101-ffffff"}));
+        assert_eq!(fake.code, 2, "{}", fake.stderr);
+        let run = crate::evidence::run_recorded(
+            &project,
+            &crate::evidence::CommandSpec::Shell("test -d .".into()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            Some(&world.repo()),
+        )
+        .unwrap();
+        let result = world.hook("stop", json!({"last_assistant_message": format!("检查记录 {}", run.id)}));
+        assert_eq!(result.code, 0, "{}", result.stderr);
+    }
+
+    #[test]
+    fn a_todo_list_left_alone_ends_at_the_stall_limit_and_yields_to_the_human() {
+        let mut world = world();
+        let list = json!({"last_assistant_message": "Remaining:\n- Rerun the suite"});
+        for _ in 0..3 {
+            let held = world.hook("stop", list.clone());
+            assert_eq!(held.code, 2, "{}", held.stderr);
+        }
+        assert_eq!(world.hook("stop", list.clone()).code, 0, "the stall limit still applies");
+        let planning = json!({"session_id": "S2", "permission_mode": "plan", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", planning).code, 0);
+        let project = Project::new(world.repo());
+        world.hook("prompt", json!({"session_id": "S3", "prompt": "stop for now"}));
+        inbox::triage(&project, "M-1", "stop", "", "").unwrap();
+        let stopped = json!({"session_id": "S3", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", stopped).code, 0);
+        detach_session(&project, "S4", "*").unwrap();
+        let detached = json!({"session_id": "S4", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", detached).code, 0);
+    }
+
+    #[test]
+    fn each_todo_left_behind_needs_a_record_of_its_own() {
+        let mut world = world();
+        no_queue(&world);
+        let first = world.make_task_queued("Decide the deletion", &["Decided"]);
+        let second = world.make_task_queued("Wait for the window", &["Deployed"]);
+        let say = |text: String| json!({"last_assistant_message": text});
+        // A queued task that could start now accounts for nothing.
+        let queued = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})")));
+        assert_eq!(queued.code, 2, "{}", queued.stderr);
+        block_on_human(&first);
+        let twice = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({first})")));
+        assert_eq!(twice.code, 2, "one record covers one item: {}", twice.stderr);
+        assert!(twice.stderr.contains("Deploy the fix"), "{}", twice.stderr);
+        assert!(!twice.stderr.contains("Decide the deletion"), "{}", twice.stderr);
+        let mut waiting = tasks::load(&second).unwrap();
+        waiting.needs = vec![first.clone()];
+        tasks::save(&mut waiting).unwrap();
+        let both = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({second})")));
+        assert_eq!(both.code, 0, "{}", both.stderr);
+    }
+
+    #[test]
+    fn a_blocked_task_in_hand_covers_one_todo_only() {
+        let mut world = world();
+        no_queue(&world);
+        let id = world.make_task("Ship the fix", "", &["Shipped"], &[]);
+        block_on_human(&id);
+        let two = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix\n- Rerun the suite"}));
+        assert_eq!(two.code, 2, "{}", two.stderr);
+        assert!(two.stderr.contains("harness task fork"), "{}", two.stderr);
+        let one = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix"}));
+        assert_eq!(one.code, 0, "{}", one.stderr);
+    }
+
+    #[test]
+    fn a_pending_request_of_this_session_accounts_for_a_todo() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let (request, _) = auth::file_request(
+            Some(&project), "owner-decision", "scope", "choose a region", "", "", "manual", "", "S1", "", "", "",
+        )
+        .unwrap();
+        let id = request["id"].as_str().unwrap();
+        let text = format!("TODO:\n- Choose a region ({id})");
+        let other = world.hook("stop", json!({"session_id": "S2", "last_assistant_message": text}));
+        assert_eq!(other.code, 2, "{}", other.stderr);
+        let mine = world.hook("stop", json!({"last_assistant_message": text}));
+        assert_eq!(mine.code, 0, "{}", mine.stderr);
+    }
+
+    #[test]
+    fn closing_a_task_opened_for_the_todos_answers_the_challenge() {
+        let mut world = world();
+        let id = world.make_task("Finish the list", "", &["Finished"], &[]);
+        assert_eq!(world.hook("stop", json!({"last_assistant_message": "TODO:\n- Rerun the suite"})).code, 2);
+        let mut task = tasks::load(&id).unwrap();
+        tasks::set_state(&mut task, "done", "finished", None).unwrap();
+        let after = world.hook("stop", json!({"last_assistant_message": "That was the list."}));
+        assert_eq!(after.code, 0, "{}", after.stderr);
     }
 
     #[test]

@@ -5,7 +5,7 @@ load_when: creating a task, changing its scope, ending a turn, claiming anything
 ---
 # Definition of Done
 
-Done means every acceptance item is proven on the final SHA and no unknown is left undeclared; a summary followed by a to-do list is not done. Drive to done without waiting: never end a turn announcing a next step; do it, or block the task with facts. TODO and blocked are honest outcomes; a false "done" is the only offense.
+Done means every acceptance item is proven on the final SHA and no unknown is left undeclared; a summary followed by a to-do list is not done. Drive to done without waiting: never end a turn announcing a next step; do it, or block the task with facts. Only a recorded block may stay open; a false "done" is never allowed.
 
 ## Method
 1. **Define the DoD at creation**: `harness task new "<title>" --goal "<observable outcome>" --due <when> --dod "<acceptance item>" --check "<item> :: <command>"`. Cover the task's own acceptance (what a user or caller can observe) and the generic items (tests at the right level pass, nothing regresses in touched areas, the handoff is current). Give every item a check command when one can exist. Produces: DoD list in `harness task show`.
@@ -19,7 +19,7 @@ Done means every acceptance item is proven on the final SHA and no unknown is le
    - What is this task's DoD? (`harness task show`)
    - What did I execute, on which SHA, with what exit code? Cite evidence ids.
    - What would prove me wrong, and did I run it? (negative probe, failure path, real environment)
-   - What remains, and is each item declared as waived, blocked or follow-up?
+   - What remains? Do it now, or cite the block or request that holds it.
 8. **Close only with** `harness done --summary "<one-line conclusion>"`. It runs every DoD item; if one fails, fix the first and re-run. Never reword the summary around a failure. Produces: a closed task, or the list of failing items.
 9. **Block with facts and a recommendation when stuck**: `harness task block --reason "<observed fact>" --need "<what only the human can provide>" --ask <id> --recommend "<option and why>"` (ask first), then move on. Produces: a blocked task the human can unblock in one action.
 
@@ -43,6 +43,6 @@ Leave the item open on a material mismatch. Fix and reopen review on the new fil
 
 ## Anti-patterns
 - Ending a turn with "next I will run the tests" → run them now.
-- "Done" followed by a to-do list → it is TODO; finish the items or say TODO.
+- Ending with a to-do list → finish the items; cite a block per item left.
 - Quietly downgrading "the API returns the refund" to "the code compiles" → `harness dod waive` with a reason, and tell the human.
 - "Blocked: waiting on human" with no facts → a reason that is a fact and a need only the human can meet.

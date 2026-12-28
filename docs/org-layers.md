@@ -142,14 +142,14 @@ ids = ["go"]
 ```
 
 Several product repos may share `rev` but bind **different domain id subsets**. Meta harness
-`pack show` resolves the union needed for brief on that checkout.
+`harness packs show` resolves one id in the pinned copy; the brief loads the union the checkout declares (each custom domain with the shared domains it `extends`).
 
 ## Meta harness × layers
 
 | Meta action | Layer discipline |
 |-------------|------------------|
-| **Create** (`pack create`) | Scaffold declares **kind**, **scope**, **path**; creator fills at that layer only |
-| **Manage** (`pack sync`) | Checkout whole remote; brief filters by project ids |
+| **Create** (`harness packs new`) | Scaffold declares **kind**, **scope**, **path**; the author fills at that layer only, then `harness packs check` |
+| **Manage** (`harness packs sync`) | Checkout the pinned rev whole, read-only; brief filters by project ids |
 | **Keep** (`evolve keep`) | `--kind` / `--domain` routes to **craft** / **stack** / **domain** path; site → `.harness` |
 | **Promote** | `custom`→`shared` inside org pack → **P9** + evidence; optional upstream to harness 仓 (通用 craft only) |
 | **Rev** | Bump org tag → projects update `rev` → sync — **platform**-visible roll-out |

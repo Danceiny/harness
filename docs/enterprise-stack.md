@@ -29,7 +29,7 @@ No bridge auto-grants authority or skips evidence.
 | 3 | **Source & review** | Git host, MR/PR, code review bots | `sync`, `done` (commit/head), DoD `pushed`; ops via `tools` (e.g. `open-mr`) |
 | 4 | **CI/CD & release** | Pipelines, artifacts, deploy, feature flags | `[gates] verify`, `prove`, project `[[dod.item]]`; generated `.harness/tools` (M14) |
 | 5 | **Work & planning** | Issues, epics, OKR, program boards | `task`, `board`, `loopx` bridge; future issue sync via declared ops |
-| 6 | **Knowledge** | Wiki/docs, search, org packs | `[archive]` → EKB; one org pack git + `pack sync`; 通用 playbooks in **harness 同仓** `data/` |
+| 6 | **Knowledge** | Wiki/docs, search, org packs | `[archive]` → EKB; one org pack git + `harness packs sync`; 通用 playbooks in **harness 同仓** `data/` |
 | 7 | **Runtime & data** | DB, queues, k8s, secrets, prod SSH | `harness x` + **scenario** per op; domain packs **cite**, never mirror data |
 | 8 | **Observe & incident** | Logs, metrics, traces, paging | `prove`/`x` for queries; RCA playbook + evidence ids; no silent prod writes |
 | 9 | **Org platform CLI** | Company-wide dev/ops entrypoints | **H1 catalogue** — federate into scopes below |
@@ -106,7 +106,7 @@ version is refused with a clear message). The Codex plugin install check runs in
 | Step | Action |
 |------|--------|
 | 1 | `harness setup` + integrate agent tools |
-| 2 | Pin org pack `[packs]`; `pack sync` (0.5) |
+| 2 | Pin org pack `[packs]`; `harness packs sync` |
 | 3 | Register project `[gates] verify` and stack-specific `[[dod.item]]` |
 | 4 | Import org operations catalogue (H1) into engineer/org config |
 | 5 | Wire `[notify]` and `[archive]` to IM and EKB |
@@ -119,7 +119,7 @@ version is refused with a clear message). The Codex plugin install check runs in
 |------|-----|-----|
 | Agents | integrate + hooks + read MCP server | live gate checks per tool |
 | Ops | per-project `[tools]` | org catalogue (built); its distribution with the pack |
-| Knowledge | templates, embed playbooks | pack sync, archive adapters |
+| Knowledge | templates, embed playbooks | `harness packs sync` (built), archive adapters |
 | Planning | tasks, loopx | issue/goal sync ops (declared) |
 | Meta | evolve, economics, RSI | org rev roll-out, pack targets |
 

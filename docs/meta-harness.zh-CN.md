@@ -38,8 +38,8 @@
 
 | 领域 | 机制 |
 |------|-----------|
-| **物化** | `pack sync` → `$HARNESS_HOME/packs/org/<project>/<rev>/` |
-| **事实来源** | `manifest.toml`——id、kind、scope、path；`pack list` / `pack show` |
+| **物化** | `harness packs sync` → `$HARNESS_HOME/packs/org/<project>/<rev>/`，只读；离线时用已有副本并说明 |
+| **事实来源** | `manifest.toml`——id、kind、scope、path；`harness packs list` / `harness packs show`；`harness packs check` 校验 |
 | **发布** | 给组织远程打标签 → 提升 `project.toml` `[packs].rev` → 工程师侧同步 |
 | **证明与保留** | `evolve list` → `replay` \| `settle` → `keep` \| `revert` → 组织 pack 或 site |
 | **适应度** | `economics score`、keep 时的 ΔScore / `rsi adopt --baseline` |
@@ -52,7 +52,7 @@
 
 ```text
 signals → evolve / RSI → prove → keep → org pack | site
-                              → tag + rev bump → pack sync
+                              → tag + rev bump → `harness packs sync`
 ```
 
 ---
@@ -64,10 +64,10 @@ signals → evolve / RSI → prove → keep → org pack | site
 | 步骤 | 命令 / 产物 |
 |------|---------------------|
 | 1. 定型 | `harness template pack-repo` \| `pack-domain` \| `pack-stack` |
-| 2. 填写 | 目前手工，基于 `harness template pack-*`；pack creator 计划在 0.5。它声明 **kind**、**scope** 和 **layer** 路径 |
+| 2. 填写 | `harness packs new <name>` 从随附模板写出最小 pack（声明 **kind**、**scope** 和 **layer** 路径）并检查；`harness template pack-*` 仍可用于手工起步 |
 | 3. 发布 | 组织 pack 远程；带 MECE id 的 `manifest.toml`（每层尽量 5–9 个） |
 | 4. 绑定 | `project.toml`——`[packs].rev` + 本仓库的 `domains` / `stacks` **子集** |
-| 5. 运行 | 工程师 `pack sync`；简报在通用数据之上加载组织 id |
+| 5. 运行 | 工程师运行 `harness packs sync`；简报在 `[brief] max_chars` 预算内、在通用数据之上加载声明的组织 id |
 
 **创造**从不把组织内容对准 Danceiny/harness。**通用**方法改动留在 harness 同仓 PR；**组织**内容永远诞生在组织 pack 远程。
 
@@ -91,9 +91,9 @@ signals → evolve / RSI → prove → keep → org pack | site
 | 能力 | 0.2 | 0.5 |
 |------------|-----|-----|
 | 管理：evolve、economics、RSI | ✓ 部分 | + 组织 pack keep 路径 |
-| 管理：pack sync、manifest | — | ✓ |
+| 管理：pack sync、manifest | ✓（`harness packs sync`、`check`） | ✓ |
 | 创造：pack 模板 | ✓ 在 `data/templates` | ✓ |
-| 创造：`pack create` + creator | — | ✓ |
+| 创造：pack create + creator | ✓（`harness packs new`） | ✓ |
 | 管理：EKB → keep | — | 归档适配器 |
 
 ---

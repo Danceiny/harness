@@ -100,14 +100,14 @@ ids = ["go"]
 # ladder = "…"        # 0.5: display + gate profiles
 ```
 
-多个产品仓库可以共享同一个 `rev`，但绑定**不同的 domain id 子集**。元 harness 的 `pack show` 会解析该检出在简报中所需的并集。
+多个产品仓库可以共享同一个 `rev`，但绑定**不同的 domain id 子集**。`harness packs show` 解析固定版本副本里的一个 id；简报加载该检出声明的并集（每个 custom domain 连同它 `extends` 的 shared domain）。
 
 ## 元 harness × 分层
 
 | 元动作 | 分层纪律 |
 |-------------|------------------|
-| **创造**（`pack create`） | 脚手架声明 **kind**、**scope**、**path**；creator 只在该层填充 |
-| **管理**（`pack sync`） | 检出整个远程；简报按项目 id 过滤 |
+| **创造**（`harness packs new`） | 脚手架声明 **kind**、**scope**、**path**；作者只在该层填充，再用 `harness packs check` 检查 |
+| **管理**（`harness packs sync`） | 按固定版本整仓检出，只读；简报按项目 id 过滤 |
 | **保留**（`evolve keep`） | `--kind` / `--domain` 路由到 **craft** / **stack** / **domain** 路径；site → `.harness` |
 | **提升（Promote）** | 组织 pack 内 `custom`→`shared` → **P9** + 证据；可选上游到 harness 仓（仅通用 craft） |
 | **Rev** | 提升组织标签 → 项目更新 `rev` → 同步——**平台**可见的发布 |

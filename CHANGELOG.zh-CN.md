@@ -13,6 +13,18 @@
   后台容器和服务，然后正常结束或 Agent 被杀；另一个启动无头浏览器、`node --watch` 和会派生 worker 的开发服务器。会话启动的东西事后全部消失，浏览器的
   14 个进程也在内；会话外启动的容器和开发服务器照常运行。CI 在 Linux runner 上 `make verify` 之后跑这三个脚本。还没有跑过真实的 Agent 工具会话，
   `live-claude.sh` 已经备好。产品行为未变（→ [h3-live](experiments/h3-live/README.md)）。
+- **组织 pack 按固定版本同步、检查、创建，简报和 doctor 使用它（Refs #272）。**
+  `harness packs sync` 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录的
+  `packs/org/<project-id>/<rev>/`，去掉 `.git` 并把整棵树设为只读；再次同步或离线运行会复用已有副本并说明，
+  同步失败只影响这一条命令——`harness brief` 仍打印任务并加一行说明，`harness doctor` 报告固定版本未同步。
+  `harness packs list` 与 `show` 读取固定版本副本；`harness packs check` 检查 `manifest.toml` 与每个正文
+  （编号唯一、类型、范围、路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录），
+  并拒绝任何授权表、授权键或授权文件——组织 pack 只放内容，永远不能放宽授权。`harness packs new` 从随附模板
+  创建最小 pack，并通过同一套检查。`harness doctor` 报告固定版本副本是否已同步、manifest 是否有效、声明的 id
+  能否解析；简报把 `[domains].ids` 与 `[stacks].ids` 指定的 pack（custom domain 连同它 extends 的 shared
+  domain）作为可选行放在 `[brief] max_chars` 预算内加载。#28 的两份草案（`experiments/org-01/drafts/`）都通过检查、
+  能从本地 git 远程同步并在简报中加载（`rust/tests/org_packs_272.rs`，离线）。文档：data-organization、meta-harness、
+  org-layers、org、cli、configuration、methodology、enterprise-stack（中英文同步）；重新生成 `rust/command-line.txt`。
 - **每次工具调用的钩子再省约 2 毫秒（Refs #81）。** 在四核 Linux 机器上，`ls -la` 的 `pre-tool` 钩子从 7.2 毫秒降到 5.0 毫秒，`git status` 从 8.1 降到 5.0，`git push` 从 11.1 降到 8.0。
   自带规则的正则如果必需某个词，而命令里没有，就在编译之前排除；每次钩子都要编译的几条小正则改成了普通代码。
   2,518 条命令和 261 个工具名，新旧两版的答复全部相同（[记录](experiments/81-moonbit-ceiling/skipped.txt)）。

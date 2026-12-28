@@ -11,8 +11,9 @@
 
 **An operation can be registered, found, rehearsed, authorized and recorded, for the organization, one engineer or one
 repository.** An entry's approval requirement holds when it is run through `harness x` and when its command is typed
-directly. Still open: the organization's file arrives by the pack's own checkout, not yet synced and pinned by harness
-([#272](https://github.com/Danceiny/harness/issues/272)), and no real organization's command line has been connected.
+directly. The organization's pack is now synced and pinned by harness and checked by `harness packs check` and
+`harness doctor` ([#272](https://github.com/Danceiny/harness/issues/272)); the operations file inside the pack is not yet
+read from the synced copy, and no real organization's command line has been connected.
 
 ## Requirement and scope
 
@@ -85,8 +86,9 @@ rollback = "rollback-api"   # the name of another entry
 
 ### What is left
 
-1. Sync and pin the organization's file with its pack ([#272](https://github.com/Danceiny/harness/issues/272)). Done when
-   a new version arrives by the pack's `rev` and a dropped requirement is shown before it takes effect.
+1. Sync and pin the organization's tools file with its pack ([#272](https://github.com/Danceiny/harness/issues/272) lands
+the pin, sync and check). Done when a new version arrives by the pack's `rev`, the synced `tools.toml` adds its
+   approval requirements, and a dropped requirement is shown before it takes effect.
 2. Connect one real organization's command line and see which fields are missing.
 
 ## Evaluation

@@ -784,6 +784,15 @@ fn render_default_brief(
         Err(_) => (Vec::new(), Vec::new()),
     };
     tail.push(levels::brief_skill_hints(&domains, &stacks));
+    // Organization content the project declares by id (`[domains].ids`, `[stacks].ids`), from the
+    // org pack pinned in `[packs]` and synced read-only under the engineer home. Optional tail
+    // lines: they yield to the budget like every other optional line, and a pin that is unsynced
+    // or invalid only adds one short note — it never blocks the brief.
+    let org_packs = crate::org_packs::for_brief(project);
+    if !org_packs.note.is_empty() {
+        tail.push(org_packs.note.clone());
+    }
+    tail.extend(org_packs.lines.clone());
     tail.push(tasks::ladder_line(&priority_ladder));
     let closing = DEFAULT_CLOSING_LINE.to_string();
 
@@ -1102,6 +1111,12 @@ fn render_trimmed_brief(
                 .to_string(),
         );
     }
+    // Org pack content for the declared ids; optional lines, dropped first when over budget.
+    let org_packs = crate::org_packs::for_brief(project);
+    if !org_packs.note.is_empty() {
+        optional.push(org_packs.note.clone());
+    }
+    optional.extend(org_packs.lines.clone());
     optional.push(tasks::ladder_line(&tasks::ladder_for(project)));
 
     let mut lines = head;

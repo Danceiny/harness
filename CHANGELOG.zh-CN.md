@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **无论在哪个目录下运行 cargo，构建产物都只去一个 target 目录（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  crate 在 `rust/` 下，`rust/.cargo/config.toml` 把产物送到 `<root>/target`——`Makefile`、`scripts/rust-test.sh`、各个 shell
+  测试和所有实验跑的都是 `target/debug/harness`。但 cargo 读 `.cargo/config.toml` 是从当前目录往上找，不是从 manifest 找，
+  所以在仓库根目录发起的 `cargo build --manifest-path rust/Cargo.toml` 会构建到 `rust/target/`——另一棵树，被 gitignore 挡住，
+  仓库里没有任何东西读它。于是：你构建了，脚本跑的却是更旧的二进制，而且什么都不报红。代价是这样的：一位工程师刚改完 `gc` 打印的那句话，
+  跑了二进制，看到的还是旧的，于是回到源码里找「是不是还有第二条代码路径」，之后才发现是第二棵树。现在根目录下的 `.cargo/config.toml` 指向同一个 `target`，答案不再取决于你站在哪里；
+  `rust/tests/build_layout.rs` 分别从根目录、`rust/` 和第三个目录问 cargo，不一致就失败——改动之前，它在第一个目录上就失败。
+  此前构建留下的 `rust/target/` 旧树不动：那不是一个测试该去删的东西。
 - **`harness rsi reverify`只为它度量的东西付钱，不再重建它已经知道的结论（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   先量后改，4 核机器：一次 reverify 共 115 秒，其中金样本语料重放 71 秒、两次 cargo 构建 39 秒，而结论真正依赖的那一折只有 1.3 秒。
   改了两处，结论强度都没有下降。编译结果与 base 逐字节相同的候选（`base_binary_sha256 == candidate_binary_sha256`）不可能改变任何一条

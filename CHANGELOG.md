@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
+  A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
+  extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
+  caps it. The note under 0.2.17 read as though the ceiling held all three sources. It held two.
 
 ## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->

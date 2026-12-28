@@ -18,6 +18,43 @@ All notable changes to this project are recorded here. The format follows
   harness has run anything that may have changed them, and a test holds how often each starts git
   (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
 
+- **The refusal that sets aside a run from before the task says why, and the rule has a test (Refs [#435](https://github.com/Danceiny/harness/issues/435)).**
+  `claims::attestation` sets a cited run aside when `meta.started` is earlier than `task.created`, with the reason
+  `ran before this task existed`. That reason was written nowhere a reader could find it: not in `docs/`, not in
+  `rust/data/`, and not in the `attestation` doc comment, which explains the rules on either side of it — an agent's
+  word is not evidence, a run that did not pass supports nothing and a refusal after one names the run rather than the
+  quote (#435). So the refusal told the reader *what* had been set aside and left them to guess why it was worth the
+  re-run it costs. On 2026-12-28 it cost one: a session re-ran `make verify` for 294.8 s on a tree identical to the one
+  its first run had used, because that first run had started before it created the task record. Both runs returned
+  `unit tests: 2003 of 2003; parts: 113, 0 failed`. The rule itself is unchanged. The refusal now reads
+  `ran before this task existed: its result was already in hand when the item was written, so the item could have been
+  written to fit it`; the same reason is in the `attestation` doc comment and in the “Signing off” list of
+  `docs/fundamentals.md`, beside the failed-run rule it sits next to in the code. And the rule now has a test,
+  `claims::tests::a_run_that_started_before_the_task_existed_is_set_aside_and_says_why`: it records a green run that
+  is not a command which passes whatever the work is, creates a second task a second later, and holds that citing the
+  earlier run against the later task is refused with the reason — bare, and with the words quoted from the run's own
+  output, where the run and not the quote must be what is named. Both legs that have to stay standing are held too:
+  the same command run after the record is taken, and the earlier run still attests the task it was run under.
+  **This is not a claim that the rule is the right one.** The PR that carried this change puts the question to the
+  owner and does not answer it in code. What was established: a run records `head` and `dirty`, so “on the same
+  tree” is expressible — `upkeep::comparable` already spells it `dirty == Some(false) && !head.is_empty()` — but
+  only for a run on a clean committed tree, which a tree mid-task usually is not; and a Definition-of-Done item
+  carries no moment of its own (`at` stays empty until the item is attested, and `dod add` writes no history entry),
+  so `task.created` is the only anchor the record offers today. What was not established: how often the rule fires in
+  real use, how often it fires on a run that would have been sound, and what a same-tree rule would admit that the
+  time rule refuses. Measured on Linux, 2026-12-28: `make verify` is `unit tests: 2005 of 2005; parts: 113, 0 failed`,
+  one unit test more than before. On a shallow clone it is not —
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` refuses to run there rather than pass without looking,
+  which is that check working, not a finding about this change; `git fetch --unshallow` first.
+
+- **The worktree probe asserts the path git names, not its resolved form (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` checked that `harness gc` prints the
+  resolved path of an unleased worktree. `gc` prints the path git recorded, which is the one `git worktree remove` takes;
+  on macOS the scratch tree sits under a symlinked `/var`, so the two differ and the probe would have gone red there on a
+  product that works. It now asks git for the path each worktree goes by and asserts on that. Checked by running the
+  probe, with this wording, against main as it stood before the change (`d77bcd57`): red there, green here — a test
+  change has to stay a probe. The baseline is named by commit, not as `origin/main`, which has since moved.
+
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer
@@ -130,12 +167,12 @@ All notable changes to this project are recorded here. The format follows
   What is measured and written on the RSI-012 page: cargo 1.100.1 holds `debug/.cargo-lock`, `.cargo-build-lock` and
   `.cargo-artifact-lock` for 99% of a 32.6 s rebuild, so the lock this takes does serialise the copy; truncating the
   largest `debug/**/*.rlib` in the copy right after it is taken does not flip the verdict; and the copy is worth keeping,
-  because the same single test takes 91 s with it and 136 s without. **Nine attempts to make the verdict flip all
-  ended in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was
-  still running when the copy finished; three more with a build alongside but the overlap not forced; and three
-  deterministic damages (largest `debug/**/*.rlib` truncated by half, `debug/build` removed, `debug/incremental`
-  removed). That is nine runs in which a torn copy did not turn the verdict, not a proof that none can; what they do
-  show is that cargo rebuilds what it cannot use. Part of the reason is in the same runs: the copy takes 0.7–0.9 s, a
+  because the same single test takes 91 s with it and 136 s without. **Six runs that bear on the question all ended
+  in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was recorded
+  as still running when the copy finished, and three with the copy damaged on purpose (largest `debug/**/*.rlib`
+  truncated by half; `debug/build` removed; `debug/incremental` removed). Three further runs started a build alongside
+  without forcing the overlap and recorded nothing about it, so they are not counted. Six runs in which a torn copy
+  did not turn the verdict is not a proof that none can; what they do show is that cargo rebuilds what it cannot use. Part of the reason is in the same runs: the copy takes 0.7–0.9 s, a
   window under a second in a 90 s part. The lock stays anyway — it costs nothing when
   nothing else is building. What stays untried is on the RSI-012 page.
 

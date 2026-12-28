@@ -132,6 +132,10 @@ Once answered, the report says who decided what, when and in which message.
 - A run that failed supports nothing, whatever it printed: citing one is refused with the run, its command and its exit
   code, not with the quote. Words taken from that run's own output are said to be there; the failure is what has to be
   fixed. A failed run named beside a passing one that shows the words is accepted, as before.
+- A run that started before the task record was created supports nothing either, however green it is. Its result was
+  already in hand when the item was written, so the item could have been written to fit the result rather than the
+  result answering the item. The refusal names the run and says that, because what it costs the reader is running the
+  command again under the task. A run started after the record is taken, the same command and all.
 - When a message is triaged as `change`, every item attested before it opens again. Items decided by a command simply
   run again.
 

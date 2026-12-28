@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **CI's macOS answer on main can lag by hours, and that is now written down (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  The macOS job keeps one run at a time on main and lets only the newest commit wait, which was measured against
+  the alternative: with a run per commit, 24 of 60 never got an Apple Silicon runner. The cost was not written
+  anywhere. A commit displaced from the waiting place is cancelled, so with merges about six minutes apart
+  against a job that needs 32 to 60, the last twelve commits of main held no completed macOS answer at all —
+  on the one platform where the day's only real product defect could be seen. The owner accepts the lag; what
+  changes is that `CONTRIBUTING.md` and the workflow now say a `cancelled` macOS check is neither a pass nor a
+  red, and that a pull request's own completed checks are to be read before it is merged. This claims nothing
+  about coverage: nothing runs more often, and a macOS-only defect can still reach main unseen.
 - **M1: the prompt names the human's stated order only when that order is what holds a task back (Refs [#185](https://github.com/Danceiny/harness/issues/185), [#14](https://github.com/Danceiny/harness/issues/14)).**
   `order::moved` said "the human's order of <when> keeps it at N of M" whenever a task named in that order became
   more pressing and had not passed anything — whether or not the order was the reason. With an outage ahead of it,

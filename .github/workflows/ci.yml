@@ -193,6 +193,12 @@ jobs:
     # On main, one run at a time and only the newest commit waits behind it. Apple Silicon runners are
     # few: with a run for every commit, 24 of 60 never got one, and each was cancelled after three
     # hours, which showed as a red main. Linux still measures every commit.
+    #
+    # The cost, accepted: a commit that is displaced from the waiting place is cancelled, so on a day of
+    # many merges no commit on main gets a completed macOS answer. On 2026-12-28, merges about six
+    # minutes apart against a job that needs 32 to 60 left the last twelve commits of main with none.
+    # So a `cancelled` here is not a red and not a pass — it means nobody looked, and a macOS-only
+    # defect can sit on main unseen for hours. Read a pull request's own macOS check before merging it.
     concurrency:
       group: macos-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

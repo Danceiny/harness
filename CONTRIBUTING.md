@@ -76,7 +76,13 @@ clean and drifted.
 - Keep material measurements under `## Before / After` in the pull request body. Follow the
   [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
   Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
-- `make verify` must pass; CI runs it on Linux, and runs the installer's tests.
+- `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
+  the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
+  completed macOS answer. That lag is accepted — Apple Silicon runners are few, and the alternative
+  measured worse (24 of 60 runs never got one). Two things follow. A `cancelled` macOS check is neither a
+  pass nor a red: it means nobody looked. And **read a pull request's completed checks before merging it**,
+  because a gate you ran on Linux cannot see a defect that only macOS has — on 2026-12-28 a path
+  comparison that macOS resolves two ways went in 369 seconds after its macOS check had finished red.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.

@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **CI 在 main 上的 macOS 结果可能滞后数小时，这件事现在写下来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  macOS 作业在 main 上一次只跑一个、只让最新的提交排队，这是和另一种做法比较过的：每个提交都跑时，60 次里有
+  24 次根本没排上 Apple Silicon 机器。但它的代价没有写在任何地方。被挤出排队位的提交会被取消，于是在合并间隔
+  约六分钟、而该作业需要 32 到 60 分钟的日子里，main 最近十二个提交**没有一个**拿到完成的 macOS 结果——而那
+  正是当天唯一一个真实产品缺陷唯一看得见的平台。所有者接受这个滞后；改变的是 `CONTRIBUTING.md` 和工作流现在
+  写明：`cancelled` 的 macOS 检查既不是通过也不是红，以及合并一个 PR 之前要读它自己已完成的检查。这不是在声称
+  覆盖率提高了：没有任何东西因此跑得更勤，只有 macOS 才有的缺陷仍然可能无声地进入 main。
 - **M1：只有当人定的顺序确实压住了某个任务时，提示才点这个顺序的名（Refs [#185](https://github.com/Danceiny/harness/issues/185)、[#14](https://github.com/Danceiny/harness/issues/14)）。**
   `order::moved` 原来只要「被点名的任务变得更急、且没有越过谁」就说「人定的顺序（某时）把它压在第 N / 共 M 位」——
   不管顺序是不是原因。前面挡着一次故障时，一个其实正好待在自己排序键给的位置上的任务，也会被告知是人在压它：

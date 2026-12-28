@@ -55,7 +55,12 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
 - 任何会改变用户所依赖行为的改动，先开 issue。
 - 每个拉取请求只做一项改动，并在描述里说明原因：原来哪里不对、现在是什么、你怎么知道。
 - 重要实测放在拉取请求正文的 `## Before / After` 下，按[实测留档](docs/fundamentals.zh-CN.md#性能结论)填写，交接和发布说明中都链接该拉取请求。用 `harness report --pr` 打印模板，用 `harness report lint --pr body.md` 检查正文。
-- `make verify` 必须通过；CI 会在 Linux 上运行它，并运行安装脚本的测试。
+- `make verify` 必须通过。CI 在 Linux 上对每个提交都跑；macOS 上一次只跑一个：main 上只有最新的那个提交
+  在等 macOS 机器，所以合并频繁的日子里，main 可能几个小时都没有一个完成的 macOS 结果。**这个滞后是接受的**——
+  Apple Silicon 机器稀少，另一种做法测下来更差（60 次里有 24 次根本没排上）。由此有两条：`cancelled` 的
+  macOS 检查既不是通过也不是红，它的意思是**没有人看过**；以及**合并一个 PR 之前要读它自己已完成的检查**，
+  因为你在 Linux 上跑的门禁看不见只有 macOS 才有的缺陷——2026-12-28 有一处路径比较（macOS 会用两种路径
+  到达同一个目录）就是在它的 macOS 检查判红完成 369 秒之后被合进去的。
 - 在 `CHANGELOG.md` 和 `CHANGELOG.zh-CN.md` 的 `[Unreleased]` 下各加一行。
 - 发版提交把两个文件里 `[Unreleased]` 的条目移到该版本带日期的小节，并更新文末的比较链接。
 - 发版提交和打标签之间还会有工作合进来：手工发版是等每个构建都到齐了，再给 main 的某个提交打标签。

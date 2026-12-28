@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Text quoted in a notice of the agent tool cannot keep your words out of the inbox.** It could close its `<system-reminder>` and open a
+  `<task-notification>`; when a real one followed, what you typed between them was taken for part of a notice and never filed. Your words are now
+  kept. A notice that itself quotes such a sequence of tags may be filed in part: that is the smaller loss.
 - **Hooks take about 2 ms less on every tool call (Refs #81).** A `pre-tool` hook for `ls -la` goes from 7.2 ms to 5.0 ms, one for `git status` or
   `git push` from 8.1 and 11.1 ms to 5.0 and 8.0 ms, on a four-core Linux machine. A built-in rule whose pattern needs a word the command does not have is ruled out before the
   pattern is compiled, and a few small expressions every hook compiled are plain code now. 2,518 commands and 261 tool names got the same

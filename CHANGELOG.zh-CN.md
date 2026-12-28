@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **引用在 Agent 工具通知里的文字不能再让你的话进不了收件箱。** 之前它可以闭合所在的 `<system-reminder>`、再打开一个 `<task-notification>`；后面若还有一个真的通知，
+  你写在中间的话就被当成通知的一部分，从未入箱。现在你的话会保留。通知自己引用了这样一串标签时，可能有一部分被记下来：两害取其轻。
 - **每次工具调用的钩子再省约 2 毫秒（Refs #81）。** 在四核 Linux 机器上，`ls -la` 的 `pre-tool` 钩子从 7.2 毫秒降到 5.0 毫秒，`git status` 从 8.1 降到 5.0，`git push` 从 11.1 降到 8.0。
   自带规则的正则如果必需某个词，而命令里没有，就在编译之前排除；每次钩子都要编译的几条小正则改成了普通代码。
   2,518 条命令和 261 个工具名，新旧两版的答复全部相同（[记录](experiments/81-moonbit-ceiling/skipped.txt)）。

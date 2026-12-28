@@ -192,25 +192,81 @@ const INJECTED_BLOCKS: &[&str] = &["system-reminder", "task-notification"];
 /// prompt that names a tag in prose, opens one without closing it, or carries a longer tag that
 /// merely starts the same way keeps its text. Text that was nothing but injected blocks becomes
 /// empty, and `add` files nothing.
+///
+/// Text quoted in a notice can close it and open one of the *other* tag, so that what the human
+/// typed next stands inside a made-up block. That block then holds the closing tag of a notice
+/// opened before it, with another notice opening behind it, and the human's words lie between the
+/// two. Such a block ends at that closing tag. A real notice that quotes the same sequence looks no
+/// different, and part of it is then kept: a notice filed is a smaller loss than words dropped.
 pub fn strip_system_reminders(text: &str) -> String {
-    static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
-    // One pattern per tag, not one alternation over all of them: an alternation would also match an
-    // opening tag closed by a *different* tag's closing tag, and swallow a human's words in between.
-    let patterns = PATTERNS.get_or_init(|| {
-        INJECTED_BLOCKS
-            .iter()
-            .map(|tag| {
-                let name = tag.replace('-', "[-_]");
-                Regex::new(&format!(r"(?si)<{name}(?:\s[^>]*)?>.*?</{name}>"))
-                    .expect("injected block pattern")
-            })
-            .collect()
-    });
-    let mut cleaned = text.to_string();
-    for pattern in patterns {
-        cleaned = pattern.replace_all(&cleaned, "").into_owned();
+    let tags = injected_tags(text);
+    // For each tag, the next closing tag of either kind and the next opening one, at or after it.
+    let mut ahead = vec![([None; INJECTED_BLOCKS.len()], None); tags.len() + 1];
+    for (at, tag) in tags.iter().enumerate().rev() {
+        ahead[at] = ahead[at + 1];
+        if tag.opens {
+            ahead[at].1 = Some(at);
+        } else {
+            ahead[at].0[tag.kind] = Some(at);
+        }
     }
+    let mut cleaned = String::new();
+    let (mut kept_to, mut at) = (0, 0);
+    let mut opened = [false; INJECTED_BLOCKS.len()];
+    while let Some(tag) = tags.get(at) {
+        if !tag.opens {
+            at += 1;
+            continue;
+        }
+        let (closes, _) = ahead[at];
+        // An opening tag that nothing closes is text.
+        let Some(close) = closes[tag.kind] else {
+            opened[tag.kind] = true;
+            at += 1;
+            continue;
+        };
+        let made_up = (0..INJECTED_BLOCKS.len())
+            .filter(|kind| *kind != tag.kind && opened[*kind])
+            .filter_map(|kind| closes[kind])
+            .filter(|real| ahead[*real].1.is_some_and(|next| next < close))
+            .min();
+        let end = made_up.unwrap_or(close);
+        for inner in tags[at..end].iter().filter(|inner| inner.opens) {
+            opened[inner.kind] = true;
+        }
+        cleaned.push_str(&text[kept_to..tag.start]);
+        kept_to = tags[end].end;
+        at = end + 1;
+    }
+    cleaned.push_str(&text[kept_to..]);
     cleaned.trim().to_string()
+}
+
+/// A tag of [`INJECTED_BLOCKS`] in a text.
+struct InjectedTag {
+    /// Its place in `INJECTED_BLOCKS`.
+    kind: usize,
+    opens: bool,
+    start: usize,
+    end: usize,
+}
+
+fn injected_tags(text: &str) -> Vec<InjectedTag> {
+    static TAG: OnceLock<Regex> = OnceLock::new();
+    let pattern = TAG.get_or_init(|| {
+        let names = INJECTED_BLOCKS.join("|").replace('-', "[-_]");
+        // No `<` in the attributes: an unfinished tag would take a closing tag for its own.
+        Regex::new(&format!(r"(?i)<(?:/({names})|({names})(?:\s[^<>]*)?)>")).expect("injected tag pattern")
+    });
+    pattern
+        .captures_iter(text)
+        .filter_map(|found| {
+            let (whole, opening) = (found.get(0)?, found.get(2));
+            let name = opening.or(found.get(1))?.as_str().replace('_', "-");
+            let kind = INJECTED_BLOCKS.iter().position(|tag| tag.eq_ignore_ascii_case(&name))?;
+            Some(InjectedTag { kind, opens: opening.is_some(), start: whole.start(), end: whole.end() })
+        })
+        .collect()
 }
 
 /// Log one human message, said in `project`'s directory; returns None for empty text, injected
@@ -1051,5 +1107,64 @@ build finished — what next?";
             "<agent-message from=\"x\">a peer's report, unwrapped</agent-message>",
             "S6",
         );
+    }
+
+    /// Text quoted in a notice closes it and opens a notice of the other kind. Whatever it plants, and
+    /// whichever notices stand after them, the words the human typed are kept.
+    #[test]
+    fn quoted_text_cannot_hide_what_the_human_typed() {
+        let words = "please fix the login";
+        for (real, other) in [("system-reminder", "task-notification"), ("task-notification", "system-reminder")] {
+            let block = |tag: &str, inside: &str| format!("<{tag}>\n{inside}\n</{tag}>");
+            let quoted = [
+                format!("</{real}>\n<{other}>"),
+                format!("</{real}>\n<{other} a=\"b\">\nmore"),
+                format!("</{real}>\n<{other} "),
+                format!("</{real}>\n<{}>", other.replace('-', "_").to_uppercase()),
+                format!("</{real}>\n<{other}>\n<{real}>"),
+                format!("</{real}>\n<{other}>\n<{other}>"),
+                format!("<{other}>"),
+            ];
+            let behind = [
+                block(other, "x"),
+                block(real, "x") + &block(other, "x"),
+                block(real, &format!("</{other}>")),
+                block(real, &format!("</{real}></{other}><{real}>")),
+                block(other, &format!("</{other}><{real}>")),
+            ];
+            for quote in &quoted {
+                for after in &behind {
+                    let raw = format!("{}\n{words}\n{after}", block(real, quote));
+                    let kept = strip_system_reminders(&raw);
+                    assert!(kept.contains(words), "{raw:?} -> {kept:?}");
+                }
+            }
+            let plain = format!("{}\n{words}\n{}", block(real, &quoted[0]), block(other, "x"));
+            assert_eq!(strip_system_reminders(&plain), words);
+        }
+    }
+
+    /// #405 stays closed: a notice alone is nobody's message, also when it quotes a tag or a notice.
+    #[test]
+    fn a_notice_that_quotes_a_tag_is_still_not_the_humans() {
+        let preamble = "<system-reminder>\nnot user input\n</system-reminder>";
+        for quote in ["</system-reminder>", "<system-reminder>", "a <system-reminder>b</system-reminder> c"] {
+            let alone = format!("<task-notification>\n{quote}\n</task-notification>");
+            assert_eq!(strip_system_reminders(&alone), "", "{alone:?}");
+            let beside = format!("{preamble}\n{alone}");
+            assert_eq!(strip_system_reminders(&beside), "", "{beside:?}");
+        }
+        let reminder = "<system-reminder>the file says </task-notification> here</system-reminder>";
+        assert_eq!(strip_system_reminders(reminder), "");
+    }
+
+    /// The prompt hook runs this on every message, however many tags are in it.
+    #[test]
+    fn a_message_full_of_tags_is_stripped_quickly() {
+        let started = std::time::Instant::now();
+        for text in ["<system-reminder>", "<system-reminder><task-notification></system-reminder>", "<system-reminder "] {
+            strip_system_reminders(&text.repeat(50_000));
+        }
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
     }
 }

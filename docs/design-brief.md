@@ -59,8 +59,9 @@ the work.
 | 2. Harness and authorization | 8 | 5 | 3 | 0 | 0 | 0.3 |
 | 3. How to express | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **All** | **37** | **13** | **23** | **1** | **0** | |
+| **All** | **37** | **16** | **20** | **1** | **0** | |
 
+**Every row was read against the code again on 2026-12-24, at `0491cb0`, H7 again on 2026-12-25 for #266, H2 again on 2026-12-28 for #265, and M11 again on 2026-12-28 for #259.**
 **Every row was read against the code again on 2026-12-24, at `0491cb0`, H7 again on 2026-12-25 for #266, and M11 again on 2026-12-28 for #259.**
 **Every row was read against the code again on 2026-12-24, at `0491cb0`, H7 again on 2026-12-25 for #266, and H2 again on 2026-12-28 for #265.**
 Three rows went down: long memory (M12), core-path dependencies (H7) and the handoff (A5) are partial, because the

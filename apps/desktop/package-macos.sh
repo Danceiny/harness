@@ -24,7 +24,13 @@ mkdir -p "$HOME" "$work/mounted" dist
 unset HARNESS_DESKTOP_DEBUG
 ./Install.command --no-open
 ln -s /Applications "$HOME/Applications/Applications"
-name="Harness-$(uname -m).dmg"
+case "${CARGO_BUILD_TARGET:-}" in
+  aarch64-apple-darwin) arch=arm64 ;;
+  x86_64-apple-darwin) arch=x86_64 ;;
+  '') arch=$(uname -m) ;;
+  *) exit 1 ;;
+esac
+name="Harness-$arch.dmg"
 hdiutil create -ov -volname Harness -srcfolder "$HOME/Applications" -format UDZO "$work/$name"
 hdiutil verify "$work/$name"
 hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$work/$name"
@@ -35,7 +41,12 @@ test -x "$app/Contents/MacOS/harness-desktop"
 ditto "$app" "$work/Harness.app"
 detach
 codesign --verify --deep --strict "$work/Harness.app"
-"$work/Harness.app/Contents/MacOS/harness" board --json >/dev/null
+for binary in harness harness-desktop; do
+  test "$(lipo -archs "$work/Harness.app/Contents/MacOS/$binary")" = "$arch"
+done
+if [[ $arch == "$(uname -m)" ]]; then
+  "$work/Harness.app/Contents/MacOS/harness" board --json >/dev/null
+fi
 mv "$work/$name" dist/
 cd dist
 shasum -a 256 "$name" > "$name.sha256"

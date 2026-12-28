@@ -45,6 +45,7 @@ build ../../rust harness
 out=$profile
 if [[ $profile == dev ]]; then out=debug; fi
 
+out="${CARGO_BUILD_TARGET:+$CARGO_BUILD_TARGET/}$out"
 mkdir -p "$dest"
 stage=$(mktemp -d "$dest/.harness.XXXXXXXX")
 cleanup() {

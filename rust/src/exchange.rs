@@ -215,7 +215,9 @@ fn git(at: &Path, args: &[&str]) -> std::result::Result<String, String> {
     let mut argv = vec!["env"];
     argv.extend(env.iter().flat_map(|name| ["-u", name]));
     let (dir, tree) = (format!("--git-dir={}", at.join(".git").display()), format!("--work-tree={}", at.display()));
-    argv.extend(["git", dir.as_str(), tree.as_str()]);
+    let program = util::git_program();
+    let program = program.to_string_lossy();
+    argv.extend([&*program, dir.as_str(), tree.as_str()]);
     let quiet = ["-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false", "-c", "commit.gpgsign=false"];
     let env = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_ALLOW_PROTOCOL", "file:git:http:https:ssh")];
     let env = env.map(|(key, value)| (key.to_string(), value.to_string()));

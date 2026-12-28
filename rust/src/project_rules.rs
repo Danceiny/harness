@@ -63,7 +63,7 @@ fn file(root: &Path, path: &str, entry: bool) -> Result<(String, String), String
     // util::git trims output. Preserve all bytes, including the last newline and
     // whitespace in a symlink target, so an uncommitted edit cannot pass.
     let blob = util::capture_raw(
-        &util::strings(&["git", "cat-file", "blob", oid]),
+        &util::git_argv(root, &["cat-file", "blob", oid]),
         root,
         util::GIT_TIMEOUT,
         &[],

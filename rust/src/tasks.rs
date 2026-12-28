@@ -3399,6 +3399,22 @@ pub fn dod_add_on(
     on: &[String],
     signer: &str,
 ) -> Result<Item> {
+    dod_add_from(task, "", text, command, when, on, signer)
+}
+
+pub fn dod_add_from(task: &mut Task, from: &str, text: &str, command: &str,
+    when: &[String], on: &[String], signer: &str) -> Result<Item> {
+    if !from.is_empty() {
+        if command.trim().is_empty() || crate::claims::proves_nothing(command) || !when.is_empty() {
+            bail!("--from requires an executable regression --check without --when");
+        }
+        let project = Project::new(Path::new(&task.root));
+        let messages = inbox::messages(&project);
+        if !messages.iter().any(|m| m.id == from && crate::correction::confirmed(m, &task.id))
+            || crate::correction::withdrawn(&messages, &task.id, from) {
+            bail!("{from} must be active feedback with a note on this task");
+        }
+    }
     let mut wanted = BTreeMap::new();
     for pair in on {
         let (key, value) = evidence::split_pair(pair)?;
@@ -3421,6 +3437,12 @@ pub fn dod_add_on(
         bail!("an item {signer} signs off is closed by their word, not by a run: drop --on, or drop --signer");
     }
     let mut item = add_item(task, text, command, when)?;
+    if !from.is_empty() {
+        let at = item_index(task, &item.id)?;
+        task.dod[at].rest.insert("correction_from".into(), Value::String(from.into()));
+        task.dod[at].text = format!("[{from}] {}", item.text);
+        item = task.dod[at].clone();
+    }
     if !wanted.is_empty() || !signer.is_empty() {
         let at = item_index(task, &item.id)?;
         task.dod[at].on = wanted;
@@ -3606,6 +3628,9 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
     {
         bail!("withdraw the output from the delivery location before removing its review");
     }
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
+    }
     signer_speaking(&task.dod[at], &task.id, "take it off the list")?;
     let item = task.dod.remove(at);
     let gone = Gone {
@@ -3702,6 +3727,9 @@ pub fn dod_waive_with(
     }
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
+    }
     signer_speaking(&task.dod[at], &task.id, "waive it")?;
     let renewal = renewal_of(&task.dod[at], &waived_until, why, said, moment)?;
     let item = &mut task.dod[at];
@@ -7016,7 +7044,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 results.push(result(&item.id, &item.text, "task", "waived", &detail, ""));
             }
         } else if !item.check.is_empty() {
-            if !ev.applies(&item.when) {
+            let correction = crate::correction::origin(item).is_some();
+            if correction && !crate::correction::protects(task, item) {
+                results.push(result(&item.id, &item.text, "task", "skip", "human withdrew this correction", ""));
+            } else if !ev.applies(&item.when) {
                 results.push(result(
                     &item.id,
                     &item.text,
@@ -7027,7 +7058,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ));
             } else {
                 let minutes = cfg.gates.timeout_minutes as f64;
-                results.push(ev.command(
+                let mut checked = ev.command(
                     &project,
                     &item.id,
                     &item.text,
@@ -7035,8 +7066,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     &item.check,
                     Some(minutes),
                     false,
-                    false,
-                )?);
+                    correction && ev.run,
+                )?;
+                if correction && !ev.run && checked.status == "pass"
+                    && !crate::correction::latest(&project, &task.id, &item.check, &checked.evidence)
+                {
+                    checked = result(&item.id, &item.text, "task", "fail",
+                        "run this task's regression check again", "");
+                }
+                results.push(checked);
             }
         } else if item
             .review

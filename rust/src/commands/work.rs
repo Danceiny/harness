@@ -2412,8 +2412,9 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_add(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_add_on(
+    let item = tasks::dod_add_from(
         &mut task,
+        args.opt("from"),
         &args.first(""),
         args.opt("check"),
         &args.list("when"),

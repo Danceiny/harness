@@ -43,6 +43,49 @@ fn listed(words: &str, word: &str) -> bool {
     words.split(' ').any(|known| known == word)
 }
 
+/// Where the code answers the request without this call: the handler a failure of it lands in.
+/// A hop whose guard catches its failure is weak — there is a way through the code that does not
+/// need it. A hop with no guard at all is strong, because its failure becomes the request's.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Guard {
+    /// The line that catches it, as written: `except TimeoutError:`, `with suppress(OSError):`.
+    pub handler: String,
+    pub file: String,
+    pub line: usize,
+    /// Whether what it names can be the failure of this hop: no type at all, `Exception`, an error
+    /// a call out of the process raises, or an error of the hop's own library. False for a handler
+    /// that names only the project's own error class — it catches a failure the code raised itself,
+    /// and whether the hop's ever reaches it is not readable from the text.
+    pub catches: bool,
+}
+
+/// The errors a call out of the process raises in Python, whatever the library.
+const OUTSIDE: &str = "Exception BaseException OSError IOError EnvironmentError TimeoutError ConnectionError \
+                       ConnectionResetError ConnectionRefusedError ConnectionAbortedError BrokenPipeError \
+                       InterruptedError FileNotFoundError PermissionError BlockingIOError error";
+
+/// The types a handler names, from either form it is written in.
+fn named_in(handler: &str) -> Vec<String> {
+    let inner = match (handler.find('('), handler.rfind(')')) {
+        (Some(open), Some(close)) if open < close => handler[open + 1..close].to_string(),
+        _ => handler.trim_start_matches("except").trim_end_matches(':').split(" as ").next().unwrap_or("").to_string(),
+    };
+    inner.split(',').map(|name| name.trim().trim_matches(['(', ')']).trim().to_string()).filter(|name| !name.is_empty()).collect()
+}
+
+/// Whether `handler` can catch the failure of a call made through `library`.
+fn answers(handler: &str, library: &str) -> bool {
+    let names = named_in(handler);
+    if names.is_empty() {
+        return true; // `except:` catches everything there is.
+    }
+    names.iter().any(|name| {
+        let last = name.rsplit('.').next().unwrap_or(name);
+        let first = name.split('.').next().unwrap_or(name);
+        listed(OUTSIDE, last) || first == library || library.starts_with(first) && first.len() > 2
+    })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
     pub to: String,
@@ -51,6 +94,9 @@ pub struct Call {
     pub line: usize,
     /// Reached through a method that was found by its name alone.
     pub guessed: bool,
+    /// What answers a failure of it, when anything on the way to it does: innermost first among
+    /// those that can catch this failure, else the innermost of those that may not.
+    pub weak: Option<Guard>,
 }
 
 #[derive(Debug, Default)]
@@ -65,6 +111,10 @@ struct Block {
     name: String,
     start: usize,
     end: usize,
+    /// The names its parameters bind. Inside the function these are whatever the caller passed, so
+    /// they stand in front of a module of the same name: `def classify(request, …)` beside
+    /// `import urllib.request` is the caller's dictionary, not the library.
+    args: Vec<String>,
 }
 
 /// What a name in a file stands for.
@@ -88,6 +138,28 @@ struct Source {
     names: HashMap<String, Is>,
     functions: Vec<Block>,
     classes: Vec<Block>,
+    /// The ranges a failure does not leave: `try` with a handler that does not raise again,
+    /// and `with suppress(…)`.
+    caught: Vec<Caught>,
+}
+
+/// A range of code whose failure the file itself answers, and the handler that answers it.
+#[derive(Debug, Clone)]
+struct Caught {
+    start: usize,
+    end: usize,
+    handler: String,
+    line: usize,
+}
+
+impl Source {
+    /// Every guarded range `at` sits in, outermost first: a `try` inside a `try` answers it twice,
+    /// and which of the two can catch this failure is not known until the hop names its library.
+    fn guards(&self, at: usize) -> Vec<&Caught> {
+        let mut out: Vec<&Caught> = self.caught.iter().filter(|caught| caught.start <= at && at < caught.end).collect();
+        out.sort_by_key(|caught| caught.start);
+        out
+    }
 }
 
 /// Blank strings and comments, and keep every byte where it is.
@@ -145,6 +217,73 @@ fn closes(code: &str, open: usize) -> usize {
     code.len()
 }
 
+/// Where the block whose header line holds `signature` ends: the first line after it indented no
+/// deeper than `indent`.
+fn indented(code: &str, signature: usize, indent: usize) -> usize {
+    let mut end = code[signature..].find('\n').map_or(code.len(), |at| signature + at + 1);
+    for line in code[end..].split_inclusive('\n') {
+        let bare = line.trim_start();
+        if !bare.is_empty() && line.len() - bare.len() <= indent {
+            break;
+        }
+        end += line.len();
+    }
+    end
+}
+
+/// The ranges of `code` whose failure the file answers itself. A `try` counts when one of its
+/// `except` clauses does not raise again — then there is a way on through the code without what
+/// the body did. `with suppress(…)` always counts. Nothing else is read as a guard: a failure
+/// that is not caught here reaches the caller.
+fn catches(code: &str) -> Vec<Caught> {
+    static HEAD: OnceLock<Regex> = OnceLock::new();
+    static CLAUSE: OnceLock<Regex> = OnceLock::new();
+    static RAISES: OnceLock<Regex> = OnceLock::new();
+    let head = HEAD.get_or_init(|| {
+        Regex::new(r"(?m)^([ \t]*)(try[ \t]*:|(?:async[ \t]+)?with[ \t]+[\w.]*suppress[ \t]*\()").expect("guards")
+    });
+    let clause = CLAUSE.get_or_init(|| Regex::new(r"^([ \t]*)(except\b[^\n]*|else[ \t]*:|finally[ \t]*:)").expect("clauses"));
+    let raises = RAISES.get_or_init(|| Regex::new(r"(?m)^[ \t]*raise\b").expect("raises"));
+    let line_of = |at: usize| code[..at].matches('\n').count() + 1;
+    let mut out = Vec::new();
+    for found in head.captures_iter(code) {
+        let indent = found[1].len();
+        let keyword = found.get(2).expect("a keyword");
+        if !keyword.as_str().starts_with("try") {
+            // `with suppress(…)`: the whole statement, however many lines its arguments take.
+            let close = closes(code, keyword.end() - 1);
+            let said: String = code[keyword.start()..=close.min(code.len() - 1)].split_whitespace().collect::<Vec<_>>().join(" ");
+            out.push(Caught {
+                start: keyword.start(),
+                end: indented(code, close, indent),
+                handler: format!("{said}:"),
+                line: line_of(keyword.start()),
+            });
+            continue;
+        }
+        // The handlers that follow the body, each at the `try`'s own indentation.
+        let mut at = indented(code, keyword.start(), indent);
+        while let Some(next) = clause.captures(&code[at..]) {
+            let mark = next.get(2).expect("a clause");
+            if next[1].len() != indent {
+                break;
+            }
+            let end = indented(code, at + mark.start(), indent);
+            if mark.as_str().starts_with("except") && !raises.is_match(&code[at + mark.end()..end]) {
+                out.push(Caught {
+                    start: keyword.start(),
+                    end: at,
+                    handler: mark.as_str().split_whitespace().collect::<Vec<_>>().join(" "),
+                    line: line_of(at + mark.start()),
+                });
+                break;
+            }
+            at = end;
+        }
+    }
+    out
+}
+
 fn blocks(code: &str, word: &str) -> Vec<Block> {
     let head = Regex::new(&format!(r"(?m)^([ \t]*)(?:async[ \t]+)?{word}[ \t]+(\w+)[ \t]*([(:])")).expect("blocks");
     head.captures_iter(code)
@@ -152,17 +291,35 @@ fn blocks(code: &str, word: &str) -> Vec<Block> {
             let indent = found[1].len();
             let mark = found.get(3).expect("a mark");
             let signature = if mark.as_str() == "(" { closes(code, mark.start()) } else { mark.start() };
-            let mut end = code[signature..].find('\n').map_or(code.len(), |at| signature + at + 1);
-            for line in code[end..].split_inclusive('\n') {
-                let bare = line.trim_start();
-                if !bare.is_empty() && line.len() - bare.len() <= indent {
-                    break;
-                }
-                end += line.len();
-            }
-            Block { name: found[2].to_string(), start: signature, end }
+            let end = indented(code, signature, indent);
+            let args = if mark.as_str() == "(" { parameters(&code[mark.start() + 1..signature]) } else { Vec::new() };
+            Block { name: found[2].to_string(), start: signature, end, args }
         })
         .collect()
+}
+
+/// The names a parameter list binds, `self` and `cls` apart: one identifier per part, at the depth
+/// the list itself is, so a default value with its own commas or brackets is passed over.
+fn parameters(list: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let (mut depth, mut part) = (0usize, String::new());
+    for letter in list.chars().chain(std::iter::once(',')) {
+        match letter {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ',' if depth == 0 => {
+                let name: String = part.trim().trim_start_matches('*').trim().chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                if !name.is_empty() && name != "self" && name != "cls" {
+                    out.push(name);
+                }
+                part.clear();
+                continue;
+            }
+            _ => {}
+        }
+        part.push(letter);
+    }
+    out
 }
 
 fn client(module: &str) -> Option<Is> {
@@ -181,6 +338,10 @@ struct Reader {
     methods: Option<HashMap<String, Vec<(PathBuf, String)>>>,
     /// How many methods found by name alone the walk is inside of.
     guessing: usize,
+    /// The handlers the walk is inside of, outermost first: the innermost is what makes a hop
+    /// found here weak. A guard at the caller counts, so strength is a property of the way
+    /// through the code, not of the call on its own.
+    guards: Vec<Guard>,
 }
 
 /// A method more classes than this define says nothing about which one is called.
@@ -288,7 +449,8 @@ impl Reader {
                     function.name = format!("{}.{}", class.name, function.name);
                 }
             }
-            let mut source = Source { text, code, names, functions, classes };
+            let caught = catches(&code);
+            let mut source = Source { text, code, names, functions, classes, caught };
             learn(&mut source, file);
             std::rc::Rc::new(source)
         });
@@ -299,7 +461,10 @@ impl Reader {
     fn unknown(&mut self, to: &str, file: &Path, line: usize) {
         if !self.found.unknown.iter().any(|call| call.to == to) {
             let file = self.shown(file);
-            self.found.unknown.push(Call { to: to.to_string(), timeout: String::new(), file, line, guessed: self.guessing > 0 });
+            // The library is not known here, so only a handler that catches whatever there is counts.
+            let weak = self.guards.iter().rev().find(|guard| named_in(&guard.handler).is_empty()).cloned().map(|guard| Guard { catches: true, ..guard });
+            let weak = weak.or_else(|| self.guards.last().cloned());
+            self.found.unknown.push(Call { to: to.to_string(), timeout: String::new(), file, line, guessed: self.guessing > 0, weak });
         }
     }
 
@@ -320,7 +485,8 @@ impl Reader {
                 _ => made,
             };
         };
-        if depth >= 40 || !self.seen.insert((file.to_path_buf(), wanted)) {
+        let once = format!("{wanted}{}", if self.guards.is_empty() { "" } else { " (guarded)" });
+        if depth >= 40 || !self.seen.insert((file.to_path_buf(), once)) {
             return true;
         }
         static CALL: OnceLock<Regex> = OnceLock::new();
@@ -335,7 +501,15 @@ impl Reader {
             let name: String = target.as_str().split_whitespace().collect();
             let on_result = before.ends_with('.');
             let open = function.start + found.get(0).expect("a call").end() - 1;
+            let caught: Vec<Guard> = source
+                .guards(at)
+                .into_iter()
+                .map(|caught| Guard { handler: caught.handler.clone(), file: self.shown(file), line: caught.line, catches: false })
+                .collect();
+            let guarded = caught.len();
+            self.guards.extend(caught);
             self.call(&source, file, &function, &name, on_result, at, open, depth);
+            self.guards.truncate(self.guards.len() - guarded);
         }
         true
     }
@@ -358,14 +532,20 @@ impl Reader {
             }
         }
         // The longest beginning of the name that is known: `self.db.execute` by `self.db`.
+        let first = name.split('.').next().unwrap_or(name);
+        let shadowed = function.args.iter().any(|arg| arg == first);
         let mut head = name;
-        let known = loop {
-            if let Some(is) = source.names.get(head) {
-                break Some((is.clone(), name[head.len()..].trim_start_matches('.').to_string()));
-            }
-            match head.rsplit_once('.') {
-                Some((shorter, _)) => head = shorter,
-                None => break None,
+        let known = if shadowed {
+            None
+        } else {
+            loop {
+                if let Some(is) = source.names.get(head) {
+                    break Some((is.clone(), name[head.len()..].trim_start_matches('.').to_string()));
+                }
+                match head.rsplit_once('.') {
+                    Some((shorter, _)) => head = shorter,
+                    None => break None,
+                }
             }
         };
         match known {
@@ -427,7 +607,17 @@ impl Reader {
             None => "unknown: not set at the call".to_string(),
         };
         let file = self.shown(file);
-        self.found.calls.push(Call { to, timeout, file, line, guessed: self.guessing > 0 });
+        // The innermost handler that can catch a failure of this library; failing that, the innermost
+        // there is, so the draft can say that something catches but not that it catches this.
+        let weak = self
+            .guards
+            .iter()
+            .rev()
+            .find(|guard| answers(&guard.handler, library))
+            .cloned()
+            .map(|guard| Guard { catches: true, ..guard })
+            .or_else(|| self.guards.last().cloned());
+        self.found.calls.push(Call { to, timeout, file, line, guessed: self.guessing > 0, weak });
     }
 }
 
@@ -479,7 +669,8 @@ pub fn follow(root: &Path, file: &str, function: &str) -> crate::util::Result<Fo
     if !path.starts_with(&root) || !path.is_file() {
         crate::bail!("{file} is not a file of this repository");
     }
-    let mut reader = Reader { root, sources: HashMap::new(), seen: HashSet::new(), found: Found::default(), methods: None, guessing: 0 };
+    let mut reader =
+        Reader { root, sources: HashMap::new(), seen: HashSet::new(), found: Found::default(), methods: None, guessing: 0, guards: Vec::new() };
     if !reader.walk(&path, function, 0) {
         crate::bail!("{file} defines no `{function}` (a method is `Class.method`)");
     }
@@ -549,5 +740,96 @@ def other():
         assert_eq!(found.unknown.iter().map(|call| call.to.as_str()).collect::<Vec<_>>(), ["cache_client.get"]);
         assert!(follow(dir.path(), "shop/orders.py", "nothing").is_err());
         assert!(follow(dir.path(), "../x.py", "f").is_err());
+    }
+
+    /// Weak and strong are read, not argued: weak is a handler on the way to the call that does not
+    /// raise again, strong is the absence of one. The handler may be in another file than the call.
+    #[test]
+    fn strength_is_read_from_what_catches_the_failure() {
+        let dir = crate::util::TempDir::new("chain-strength-").unwrap();
+        let put = |path: &str, text: &str| {
+            let path = dir.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        put("shop/__init__.py", "");
+        put("shop/calls.py", r#"import httpx
+from contextlib import suppress
+
+def strong():
+    httpx.get("https://a.example", timeout=1)
+
+def swallowed():
+    try:
+        httpx.get("https://b.example", timeout=1)
+    except httpx.HTTPError:
+        return None
+
+def raised():
+    try:
+        httpx.get("https://c.example", timeout=1)
+    except httpx.HTTPError as error:
+        raise RuntimeError("no") from error
+
+def first_handler_wins():
+    try:
+        httpx.get("https://d.example", timeout=1)
+    except TimeoutError:
+        raise
+    except httpx.HTTPError:
+        pass
+
+def suppressed():
+    with suppress(httpx.HTTPError):
+        httpx.get("https://e.example", timeout=1)
+
+def in_the_handler():
+    try:
+        pass
+    except Exception:
+        httpx.get("https://f.example", timeout=1)
+
+def only_our_own_error():
+    try:
+        httpx.get("https://g.example", timeout=1)
+    except ShopError:
+        return None
+
+def ours_outside_and_theirs_inside():
+    try:
+        try:
+            httpx.get("https://h.example", timeout=1)
+        except ShopError:
+            return None
+    except OSError:
+        return None
+"#);
+        // The guard is at the caller, the call is a file away: the request goes on all the same.
+        put("shop/far.py", "from .calls import strong\ndef caller():\n    try:\n        strong()\n    except Exception:\n        return None\n\ndef plain_caller():\n    strong()\n");
+        let read = |function: &str| -> Vec<(String, Option<String>)> {
+            let file = if function.starts_with("caller") || function.starts_with("plain") { "shop/far.py" } else { "shop/calls.py" };
+            follow(dir.path(), file, function)
+                .unwrap()
+                .calls
+                .iter()
+                .map(|call| {
+                    let said = call.weak.as_ref().map(|guard| format!("{}{} {}:{}", if guard.catches { "" } else { "may not catch: " }, guard.handler, guard.file, guard.line));
+                    (call.to.clone(), said)
+                })
+                .collect()
+        };
+        assert_eq!(read("strong"), [("a.example".to_string(), None)]);
+        assert_eq!(read("swallowed"), [("b.example".to_string(), Some("except httpx.HTTPError: shop/calls.py:10".to_string()))]);
+        assert_eq!(read("raised"), [("c.example".to_string(), None)]);
+        assert_eq!(read("first_handler_wins"), [("d.example".to_string(), Some("except httpx.HTTPError: shop/calls.py:24".to_string()))]);
+        assert_eq!(read("suppressed"), [("e.example".to_string(), Some("with suppress(httpx.HTTPError): shop/calls.py:28".to_string()))]);
+        // A call in the handler itself is not guarded by it.
+        assert_eq!(read("in_the_handler"), [("f.example".to_string(), None)]);
+        assert_eq!(read("caller"), [("a.example".to_string(), Some("except Exception: shop/far.py:5".to_string()))]);
+        assert_eq!(read("plain_caller"), [("a.example".to_string(), None)]);
+        // A handler that names only the project's own error settles nothing: it is said, not believed.
+        assert_eq!(read("only_our_own_error"), [("g.example".to_string(), Some("may not catch: except ShopError: shop/calls.py:40".to_string()))]);
+        // The one that can catch it wins over the nearer one that cannot.
+        assert_eq!(read("ours_outside_and_theirs_inside"), [("h.example".to_string(), Some("except OSError: shop/calls.py:49".to_string()))]);
     }
 }

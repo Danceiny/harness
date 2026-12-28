@@ -187,6 +187,9 @@ pub struct Task {
     /// impact, a failing check. Required for every class but the ladder's lowest (`hygiene`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub severity_evidence: String,
+    /// The human's message that reports a defect, when the task comes from one ([`crate::reported`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub defect: String,
     /// Why the task cannot wait, and why it matters, in the words of whoever set it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why_urgent: String,
@@ -417,6 +420,7 @@ impl Default for Task {
             needs: Vec::new(),
             escalation: None,
             severity: String::new(),
+            defect: String::new(),
             severity_evidence: String::new(),
             why_urgent: String::new(),
             why_important: String::new(),
@@ -2904,6 +2908,7 @@ fn spawn_lineage(
         carries: Vec::new(),
         needs,
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),
@@ -3266,6 +3271,7 @@ pub fn create(
         carries: Vec::new(),
         needs: Vec::new(),
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),
@@ -10528,6 +10534,39 @@ mod tests {
         // A run that passes whatever the work is shows no hop.
         std::fs::write(&path, text.replace(&real, &empty)).unwrap();
         assert!(chain(&task).unwrap().detail.ends_with("1, 2, 3"));
+    }
+
+    /// The answer to "may a path ask for a call chain without asking a person about dependencies":
+    /// yes, `[core] chain`, in the one table the contract protects. The chain is owed there; no
+    /// dependency line of such a path is ever put to a person.
+    #[test]
+    fn a_chain_only_path_owes_its_chain_and_asks_nobody_about_dependencies() {
+        let (home, _root) = sandbox("tasks-chain-only-");
+        let root = home.dir.path().join("orders");
+        crate::testutil::repository(&root);
+        std::fs::create_dir_all(root.join(".harness")).unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"orders\"\n[core]\nchain = [\"report/**\"]\ndependency = [\"client\\\\.New\\\\(\"]\n",
+        )
+        .unwrap();
+        let task = new_task(&root, "Report the orders", NewTask::default());
+        let item = |task: &Task, id: &str| evaluate(&root, task, true).unwrap().into_iter().find(|item| item.id == id);
+        std::fs::create_dir_all(root.join("report")).unwrap();
+        std::fs::write(root.join("report/daily.go"), "func main() { client.New(ctx) }\n").unwrap();
+        let owed = item(&task, crate::chain::ITEM).expect("a chain is owed on a declared request path");
+        assert!(owed.status == "fail" && owed.detail.starts_with("report/daily.go is on a request path"), "{}", owed.detail);
+        // The line that would be a dependency on a core path asks nobody here.
+        assert!(item(&task, crate::core::ITEM).is_none(), "a chain-only path put a dependency line to a person");
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(
+            &task,
+            crate::chain::HEADING,
+            "Entry: GET /report, limit 2 s\n\n             | 1 | report → orders | | strong | 500 ms | 0 | fail with an error | report/daily.go:1 |\n",
+        );
+        let done = item(&task, crate::chain::ITEM).unwrap();
+        assert_eq!(done.status, "pass", "{}", done.detail);
+        assert!(item(&task, crate::core::ITEM).is_none(), "{:?}", item(&task, crate::core::ITEM));
     }
 
     #[test]

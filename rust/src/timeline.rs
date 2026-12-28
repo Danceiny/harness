@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use chrono::TimeDelta;
+use chrono::{Datelike, TimeDelta};
 use regex::Regex;
 use serde_json::Value;
 
@@ -74,6 +74,40 @@ fn moment(text: &str, zone: Option<&str>) -> Option<std::result::Result<(Moment,
     Some(Ok((at, all.start(), all.end())))
 }
 
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+fn month(name: &str) -> Option<u32> {
+    MONTHS.iter().position(|known| *known == name).map(|index| index as u32 + 1)
+}
+
+/// The time of an access log in the common or combined format of nginx and Apache: `[10/Jan/2027:09:41:00 +0800]`.
+/// It always names its zone.
+fn access_time(text: &str) -> Option<(Moment, usize, usize)> {
+    static TIME: OnceLock<Regex> = OnceLock::new();
+    let time = TIME.get_or_init(|| {
+        Regex::new(r"\[(\d{2})/([A-Z][a-z]{2})/(\d{4}):(\d{2}:\d{2}:\d{2})(?:\.\d+)? ([+-]\d{2})(\d{2})\]").expect("access times")
+    });
+    let found = time.captures(text)?;
+    let all = found.get(0).expect("the match");
+    let iso = format!("{}-{:02}-{}T{}{}:{}", &found[3], month(&found[2])?, &found[1], &found[4], &found[5], &found[6]);
+    Some((util::parse_iso(&iso).ok()?, all.start(), all.end()))
+}
+
+/// The time at the head of a syslog line in the old BSD form (RFC 3164): `Jan 10 09:41:00`, perhaps after its
+/// `<priority>`. It names neither zone nor year: the zone must be stated, and the year is the file's (`year`).
+fn syslog_time(text: &str, zone: Option<&str>, year: Option<(i32, Moment)>) -> Option<std::result::Result<(Moment, usize, usize), ()>> {
+    static TIME: OnceLock<Regex> = OnceLock::new();
+    let time = TIME.get_or_init(|| Regex::new(r"^(?:<\d{1,3}>)?([A-Z][a-z]{2}) ([ \d]\d) (\d{2}:\d{2}:\d{2})\b").expect("syslog times"));
+    let found = time.captures(text)?;
+    let all = found.get(0).expect("the match");
+    let (Some(zone), Some((year, written))) = (zone, year) else { return Some(Err(())) };
+    let zone = normal_zone(zone)?;
+    let at = |year: i32| util::parse_iso(&format!("{year}-{:02}-{:02}T{}{zone}", month(&found[1])?, found[2].trim().parse::<u32>().ok()?, &found[3])).ok();
+    // A line is never written after its file: in a file of early January, December is last year's.
+    let at = at(year).filter(|at| *at <= written + TimeDelta::days(1)).or_else(|| at(year - 1))?;
+    Some(Ok((at, all.start(), all.end())))
+}
+
 /// `--since` and `--until`: a time with its zone, or how long ago.
 pub fn bound(text: &str) -> Result<Moment> {
     match moment(text, None) {
@@ -97,8 +131,9 @@ fn named(what: &str, pairs: &[String]) -> Result<BTreeMap<String, String>> {
     Ok(out)
 }
 
-/// A line of an exported file: when, and what it says. `None` when it holds no time.
-fn line_of(line: &str, zone: Option<&str>) -> Option<std::result::Result<(Moment, String), ()>> {
+/// A line of an exported file: when, and what it says. `None` when it holds no time. `year` is the year the file
+/// was last written, and when, for a syslog line that has none.
+fn line_of(line: &str, zone: Option<&str>, year: Option<(i32, Moment)>) -> Option<std::result::Result<(Moment, String), ()>> {
     if let Ok(Value::Object(held)) = serde_json::from_str::<Value>(line) {
         let time = ["ts", "time", "timestamp", "@timestamp", "at", "date", "created_at"].iter().find_map(|key| held.get(*key).map(|value| (*key, value)))?;
         let at = match time.1 {
@@ -124,10 +159,25 @@ fn line_of(line: &str, zone: Option<&str>) -> Option<std::result::Result<(Moment
         };
         return Some(Ok((at, says.unwrap_or_else(rest))));
     }
-    Some(match moment(line, zone)? {
+    let found = match moment(line, zone) {
+        Some(found) => found,
+        None => match access_time(line) {
+            Some(found) => Ok(found),
+            None => syslog_time(line, zone, year)?,
+        },
+    };
+    Some(match found {
         Ok((at, start, end)) => {
             let edge = |c: char| c.is_whitespace() || matches!(c, ',' | ';' | '|' | '[' | ']' | '"');
-            let says = format!("{} {}", line[..start].trim_matches(edge), line[end..].trim_matches(edge));
+            // Quotes go only around a value that is all one quoted text; `"GET /" 502 "curl"` keeps them all.
+            let trim = |piece: &str| {
+                let cut = piece.trim_matches(|c: char| c != '"' && edge(c));
+                match cut.strip_prefix('"').and_then(|rest| rest.strip_suffix('"')) {
+                    Some(inner) if !inner.contains('"') => inner.trim_matches(edge).to_string(),
+                    _ => cut.to_string(),
+                }
+            };
+            let says = format!("{} {}", trim(&line[..start]), trim(&line[end..]));
             Ok((at, says.trim().to_string()))
         }
         Err(()) => Err(()),
@@ -138,9 +188,12 @@ fn import(name: &str, path: &str, zone: Option<&str>, only: Option<&Regex>) -> R
     let text = std::fs::read(path).map_err(|error| util::HarnessError::new(format!("{path}: {error}")))?;
     let text = String::from_utf8_lossy(&text);
     let mut track = Track { name: name.to_string(), filtered: only.is_some(), ..Default::default() };
-    let (mut lines, mut without) = (0usize, 0usize);
+    // Old syslog lines carry no year: the year the file was last written stands for it, in the stated zone.
+    let written: Option<Moment> = std::fs::metadata(path).and_then(|meta| meta.modified()).ok().map(Moment::from);
+    let year = written.zip(zone.and_then(offset_of)).map(|(written, offset)| (written.with_timezone(&offset).year(), written));
+    let (mut lines, mut without, mut yearless) = (0usize, 0usize, 0usize);
     for (at, line) in text.lines().enumerate().filter(|(_, line)| !line.trim().is_empty()) {
-        match line_of(line, zone) {
+        match line_of(line, zone, year) {
             None => without += 1,
             Some(Err(())) => crate::bail!(
                 "{path}:{}: the time names no zone, so it cannot be put beside the others. State it: `--zone {name}=+08:00` (or `UTC`)",
@@ -148,6 +201,9 @@ fn import(name: &str, path: &str, zone: Option<&str>, only: Option<&Regex>) -> R
             ),
             Some(Ok((moment, says))) => {
                 lines += 1;
+                if moment_of_syslog(line) {
+                    yearless += 1;
+                }
                 let (from, to) = track.reach.unwrap_or((moment, moment));
                 track.reach = Some((from.min(moment), to.max(moment)));
                 if only.is_none_or(|only| only.is_match(line)) {
@@ -166,7 +222,35 @@ fn import(name: &str, path: &str, zone: Option<&str>, only: Option<&Regex>) -> R
         let more = format!("{without} lines without a time are left out");
         track.note = if track.note.is_empty() { more } else { format!("{}; {more}", track.note) };
     }
+    if let (true, Some((year, _))) = (yearless > 0, year) {
+        let more = format!("{yearless} syslog lines name no year: {year}, when the file was last written, or the year before for a later month");
+        track.note = if track.note.is_empty() { more } else { format!("{}; {more}", track.note) };
+    }
     Ok(track)
+}
+
+/// Whether a line's time is the yearless syslog one, which no other form matched first.
+fn moment_of_syslog(line: &str) -> bool {
+    serde_json::from_str::<Value>(line).is_err()
+        && moment(line, Some("+00:00")).is_none()
+        && access_time(line).is_none()
+        && syslog_time(line, Some("+00:00"), Some((2000, util::now()))).is_some()
+}
+
+/// A stated zone as `+08:00`: `Z`, `UTC` and `GMT` are `+00:00`, and `+0800` gains its colon.
+fn normal_zone(zone: &str) -> Option<String> {
+    let zone = match zone {
+        "Z" | "UTC" | "GMT" => "+00:00".to_string(),
+        zone if zone.len() == 5 && !zone.contains(':') => format!("{}:{}", &zone[..3], &zone[3..]),
+        zone => zone.to_string(),
+    };
+    chrono::DateTime::parse_from_rfc3339(&format!("2000-01-01T00:00:00{zone}")).ok().map(|_| zone)
+}
+
+/// A stated zone as an offset.
+fn offset_of(zone: &str) -> Option<chrono::FixedOffset> {
+    let zone = normal_zone(zone)?;
+    chrono::DateTime::parse_from_rfc3339(&format!("2000-01-01T00:00:00{zone}")).ok().map(|at| *at.offset())
 }
 
 /// Commits, placed where they came into the history. One written at another time says so.
@@ -482,7 +566,41 @@ mod tests {
         let filtered = read(Some(&only));
         assert_eq!((filtered.entries.len(), filtered.note.as_str()), (1, "1 of 31 lines match; 1 lines without a time are left out"));
         assert!(holes(&filtered, since, until).is_empty());
-        assert_eq!(line_of("{\"ts\":1799575260,\"event\":\"up\"}", None), Some(Ok((at("2027-01-10T10:01:00Z"), "up".into()))));
+        assert_eq!(line_of("{\"ts\":1799575260,\"event\":\"up\"}", None, None), Some(Ok((at("2027-01-10T10:01:00Z"), "up".into()))));
         assert!(bound("2027-01-10T10:00:00").is_err() && bound("2h").is_ok() && bound("2027-01-10T10:00Z").is_ok());
+    }
+
+    #[test]
+    fn an_access_log_and_an_old_syslog_are_read_as_they_are() {
+        let dir = util::TempDir::new("timeline-formats-").unwrap();
+        // nginx's combined format, exactly as it writes it: the zone is in every line.
+        let access = dir.path().join("access.log");
+        std::fs::write(
+            &access,
+            "203.0.113.7 - - [10/Jan/2027:09:41:00 +0800] \"GET /refunds HTTP/1.1\" 502 157 \"-\" \"curl/8.5.0\"\n\
+             198.51.100.2 - ada [10/Jan/2027:09:41:05 +0800] \"POST /refunds/9 HTTP/1.1\" 200 12 \"-\" \"app/2.1\"\n",
+        )
+        .unwrap();
+        let read = import("logs", access.to_str().unwrap(), None, None).unwrap();
+        let got: Vec<(Moment, &str)> = read.entries.iter().map(|entry| (entry.at, entry.what.as_str())).collect();
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(got[0].0, at("2027-01-10T01:41:00Z"));
+        assert_eq!(got[0].1, "203.0.113.7 - - \"GET /refunds HTTP/1.1\" 502 157 \"-\" \"curl/8.5.0\"");
+        assert_eq!(got[1].0, at("2027-01-10T01:41:05Z"));
+        assert!(read.note.is_empty(), "{}", read.note);
+
+        // The old BSD syslog form names neither zone nor year.
+        let syslog = dir.path().join("messages");
+        std::fs::write(&syslog, "Dec 31 23:59:00 web1 cron[1]: rotate\n<30>Jan 10 09:41:00 web1 nginx[812]: upstream timed out\n").unwrap();
+        let file = std::fs::File::options().write(true).open(&syslog).unwrap();
+        file.set_modified(at("2027-01-10T12:00:00Z").into()).unwrap();
+        drop(file);
+        let refused = import("logs", syslog.to_str().unwrap(), None, None).unwrap_err().message;
+        assert!(refused.contains("messages:1: the time names no zone") && refused.contains("--zone logs="), "{refused}");
+        let read = import("logs", syslog.to_str().unwrap(), Some("+0800"), None).unwrap();
+        let got: Vec<(Moment, &str)> = read.entries.iter().map(|entry| (entry.at, entry.what.as_str())).collect();
+        // December is the year before the file was written; January the year it was.
+        assert_eq!(got, [(at("2026-12-31T15:59:00Z"), "web1 cron[1]: rotate"), (at("2027-01-10T01:41:00Z"), "web1 nginx[812]: upstream timed out")]);
+        assert_eq!(read.note, "2 syslog lines name no year: 2027, when the file was last written, or the year before for a later month");
     }
 }

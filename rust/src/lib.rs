@@ -98,6 +98,7 @@ pub mod record;
 pub mod expected;
 pub mod remote;
 pub mod report;
+pub mod reported;
 pub mod requirements;
 pub mod retro;
 mod review;

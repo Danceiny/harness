@@ -4,13 +4,13 @@
 
 ## Install on macOS
 
-Sign in to GitHub to download the 0.1.1 preview. These links expire March 28, 2027.
+The preview includes its CLI. No terminal or developer tools are needed.
 
-1. Check Apple menu  → About This Mac. Download **[Apple silicon](https://github.com/Danceiny/harness/actions/runs/52253392865/artifacts/18034898626)** (M series) or **[Intel](https://github.com/Danceiny/harness/actions/runs/52253392865/artifacts/18033873443)**.
+1. Check Apple menu  → About This Mac. Sign in to GitHub and open the [0.2.0 preview downloads](https://github.com/Danceiny/harness/actions/runs/52277227847). Under **Artifacts**, download the ZIP for your Mac.
+   - **Apple silicon (M series)** — `Harness-aarch64-apple-darwin`
+   - **Intel** — `Harness-x86_64-apple-darwin`
 2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
 3. Press ⌘ Space, type Harness and press Return. Choose **See an example** if you have no tasks yet.
-
-The preview includes its CLI. No terminal or developer tools are needed.
 
 After closing the window, reopen it from the Dock or menu bar. Quit with ⌘Q before dragging in a new version and choosing Replace. Moving the app to the Trash leaves your tasks intact.
 
@@ -28,9 +28,16 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 
 ## Daily use
 
-**Start with Needs me** for approvals and blocked tasks. In Open or Recently closed, search by title, ID, project path or branch. Select a task for acceptance results and handoff notes.
+Open **Inbox** to review approvals and blocked tasks, or choose a project in the sidebar. Group the list by status or sort it by last update or deadline. Select a task to see its checks alongside the list, then switch to **Handoff** to read the latest notes. In narrow windows, use the top-left menu to change projects.
 
-The workspace lists local tasks using the default priority rules. Only opening a task checks its working tree against the last verdict. The full CLI board also considers custom project priorities and manual ordering, so the order can differ.
+| Action | Shortcut |
+|---|---|
+| Search titles, IDs, project paths and branches | ⌘K |
+| Move between items | ↑ / ↓ |
+| Focus on the selected item | Return |
+| Leave focus mode or dismiss navigation | Esc |
+
+The workspace lists local tasks using the default priority rules and checks only the selected task’s working tree. The CLI board also considers custom project priorities and manual ordering, so the order can differ.
 
 **If local tasks time out**, click Retry. You can browse the last successful read if available. Wait for a fresh read before answering requests. See an example uses separate data and cannot change real tasks.
 

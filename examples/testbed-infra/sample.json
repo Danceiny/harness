@@ -1,0 +1,170 @@
+{
+  "demo-cloud": {
+    "scope": "demo-cloud",
+    "page": 1,
+    "pages": 1,
+    "generation": 7,
+    "rows": [
+      {
+        "source": "runtime",
+        "key": "code.workload",
+        "value": "current"
+      },
+      {
+        "source": "gateway",
+        "key": "route.origin",
+        "value": "primary"
+      },
+      {
+        "source": "consumer",
+        "key": "config.flag",
+        "value": "on",
+        "revision": 42
+      },
+      {
+        "source": "database",
+        "key": "data.replica_lag_s",
+        "value": 1
+      },
+      {
+        "source": "broker",
+        "key": "data.queue_depth",
+        "value": 30
+      },
+      {
+        "source": "backup",
+        "key": "data.restore",
+        "value": "verified"
+      },
+      {
+        "source": "iam",
+        "key": "identity.binding",
+        "value": "scoped"
+      },
+      {
+        "source": "fleet",
+        "key": "client.device",
+        "value": "current"
+      },
+      {
+        "source": "egress",
+        "key": "ext.endpoint",
+        "value": "sandbox"
+      },
+      {
+        "source": "resolver",
+        "key": "net.dns",
+        "value": "primary"
+      },
+      {
+        "source": "probe",
+        "key": "net.tls",
+        "value": "valid"
+      },
+      {
+        "source": "clock",
+        "key": "time.skew_ms",
+        "value": 4
+      },
+      {
+        "source": "mesh",
+        "key": "traffic.secondary_pct",
+        "value": 0
+      },
+      {
+        "source": "metrics",
+        "key": "observe.error_ppm",
+        "value": 20
+      },
+      {
+        "source": "scheduler",
+        "key": "observe.service",
+        "value": "ready"
+      }
+    ]
+  },
+  "demo-site": {
+    "scope": "demo-site",
+    "page": 1,
+    "pages": 1,
+    "generation": 7,
+    "rows": [
+      {
+        "source": "runtime",
+        "key": "code.workload",
+        "value": "mixed"
+      },
+      {
+        "source": "gateway",
+        "key": "route.origin",
+        "value": "split"
+      },
+      {
+        "source": "consumer",
+        "key": "config.flag",
+        "value": "off",
+        "revision": 42
+      },
+      {
+        "source": "database",
+        "key": "data.replica_lag_s",
+        "value": 75
+      },
+      {
+        "source": "broker",
+        "key": "data.queue_depth",
+        "value": 9000
+      },
+      {
+        "source": "backup",
+        "key": "data.restore",
+        "value": "untested"
+      },
+      {
+        "source": "iam",
+        "key": "identity.binding",
+        "value": "shared"
+      },
+      {
+        "source": "fleet",
+        "key": "client.device",
+        "value": "offline"
+      },
+      {
+        "source": "egress",
+        "key": "ext.endpoint",
+        "value": "blocked"
+      },
+      {
+        "source": "resolver",
+        "key": "net.dns",
+        "value": "mixed"
+      },
+      {
+        "source": "probe",
+        "key": "net.tls",
+        "value": "expired"
+      },
+      {
+        "source": "clock",
+        "key": "time.skew_ms",
+        "value": 700
+      },
+      {
+        "source": "mesh",
+        "key": "traffic.secondary_pct",
+        "value": 40
+      },
+      {
+        "source": "metrics",
+        "key": "observe.error_ppm",
+        "value": 30000
+      },
+      {
+        "source": "scheduler",
+        "key": "observe.service",
+        "value": "rolling"
+      }
+    ]
+  }
+}

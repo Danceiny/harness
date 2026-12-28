@@ -1,0 +1,7 @@
+name = "infra"
+command = "infra.py"
+protocol = 1
+dimensions = ["code", "route", "config", "data", "identity", "client", "ext", "net", "time", "traffic", "observe"]
+ops = ["discover", "identify", "health"]
+owner = "platform team"
+timeout_s = 45

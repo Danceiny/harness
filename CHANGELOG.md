@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The brief says once that its rows were read against the code (Refs #14).** `main` carried that
+  attestation three times with three different date lists, one the union of the other two: two branches
+  each appended their own date to their own copy and git merged both without a conflict, which no test
+  caught. The surviving line is that union, and no two of the brief's prose paragraphs may now open
+  alike — compared by their opening, which is what such copies share, and naming no word of the
+  sentence, since each edition writes it in its own language.
+
 - **`harness rsi reverify` pays for what it measures, not for rebuilding what it already knows (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   Measured first, on a 4-core machine: of the 115 s one reverify took, the golden corpus replay was 71 s, the two cargo builds 39 s,
   and the fold the verdict actually rests on 1.3 s. Two things changed, neither of them a weaker conclusion. A candidate that compiles

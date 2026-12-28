@@ -17,6 +17,10 @@
   而所有 main 提交共用一个。当天有两个 PR head 在 macOS 上跑完并判绿，main 最近十个提交一个都没跑完。所以读
   PR 自己那次 macOS 检查，是看到那个平台的**唯一机会**，不只是好习惯。
 
+  也不要为了「更新」去推 PR 的 head 分支：那会造一个新提交，GitHub 随即开新一轮、并取消正在等的那一轮，
+  答案于是落在一个没人在合的 head 上。合并本来什么都不用推——它读的是 PR 自己的 head——所以只有 GitHub
+  报出它解不开的冲突时才推。这一条是第二次才学会的：macOS 检查读到已完成且绿，然后把 `main` 并进分支，
+  然后在 `mergeable_state: unstable`（GitHub 在说还有检查没完成）时合了。
 - **`--cold-tests` 那条被合并弄丢的变更日志，补回来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `resource reclaim --cold-tests` 就在二进制的命令行上（`rust/command-line.txt:215`），并且随 0.2.16 发了出去——
   而 0.2.16 的小节是 2026-12-28 20:01 UTC 才定的日期，远在这项工作落地之后。它的条目从来没到过那里：同一天

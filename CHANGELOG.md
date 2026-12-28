@@ -23,6 +23,12 @@ All notable changes to this project are recorded here. The format follows
   ten commits of main finished none. Reading a pull request's own macOS check is therefore the only chance
   to see that platform, not merely good practice.
 
+  A pull request's head branch is not pushed to "update" it, either: that makes a new commit, GitHub starts
+  a new run and cancels the one being waited for, so the answer lands on a head nobody is merging. Merging
+  needs nothing pushed — it reads the pull request's own head — so push only when GitHub reports a conflict
+  it cannot resolve. Learnt the second time, after a macOS check read as complete and green, `main` merged
+  into the branch, and the merge taken at `mergeable_state: unstable`, which is GitHub saying a check has
+  not finished.
 - **The changelog line for `--cold-tests`, lost by a merge, is back (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `resource reclaim --cold-tests` is on the binary's command line (`rust/command-line.txt:215`) and shipped in
   0.2.16, which was dated at 20:01 UTC on 2026-12-28, long after the work landed. Its entry never got there:

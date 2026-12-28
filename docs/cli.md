@@ -226,6 +226,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | Command | What it does |
 |---|---|
 | `harness memory add` | Remember a fact, a preference, a piece of feedback or a pointer |
+| `harness memory auto` | Whether harness writes candidates down by itself (the human switches it) |
+| `harness memory candidates` | What it wrote down and nobody confirmed |
+| `harness memory confirm` | Make a candidate a memory or a lesson |
+| `harness memory drop` | Discard a candidate |
 | `harness memory list` | List memories |
 | `harness memory show` | Show one |
 | `harness memory rm` | Forget one that turned out wrong |

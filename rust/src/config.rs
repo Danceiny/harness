@@ -470,6 +470,9 @@ pub struct MemoryConfig {
     pub backend: String,
     pub recall_in_brief: bool,
     pub recall_limit: i64,
+    /// Whether harness writes candidates down by itself. The human switches it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
     pub openviking: OpenVikingConfig,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -481,6 +484,7 @@ impl Default for MemoryConfig {
             backend: "auto".to_string(),
             recall_in_brief: true,
             recall_limit: 3,
+            auto: false,
             openviking: OpenVikingConfig::default(),
             rest: Map::new(),
         }

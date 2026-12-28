@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 - **分部分运行的门禁也计时（A9）。** "最低检查的用时超过剩余时间"的提醒，现在按这棵树上会跑的部分给分部分的门禁计时，挑法和门禁自己一样；以前分部分的门禁从不提醒。
+- **追问原回答中的某一项（[#529](https://github.com/Danceiny/harness/pull/529)）。** 即使列表顺序已经变化，也能按[原回答的顺序展开依据](docs/followup.zh-CN.md)。配置适配器后，追问现状可触发后台核实。[投递说明](docs/followup-worker.zh-CN.md)区分了渠道接收和用户可见两种状态。
+
+- **开启之后，harness 会自己记下你纠正过的事。** 在你自己的终端运行 `harness memory auto on`，默认关闭。归类为个人反馈的消息，以及
+  任务或项目里先失败后通过的检查，会成为候选（`harness memory candidates`）。开场时它们标为未确认。再次出现或经你确认的，才变成记忆或教训。
 - **组织的操作随 pack 一起分发（H1）。** 项目固定的组织 pack 根目录下的 `tools.toml` 从同步副本读取，`harness tools` 把它标为 `organization pack`。
   `harness packs sync` 会复核契约：新版本加的审批立刻生效，去掉的或换了预演方式的交给人决定，在那之前仍然有效。`harness packs check` 会检查这个文件。
 - **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，

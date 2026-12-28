@@ -10,7 +10,6 @@ All notable changes to this project are recorded here. The format follows
 - **The organization's operations travel with its pack (H1).** A `tools.toml` at the root of the org pack the project pins is read from the
   synced copy and listed by `harness tools` as `organization pack`. `harness packs sync` reviews the contract: approvals a new revision
   adds hold at once, one it drops or rehearses another way is put to the human and holds until then. `harness packs check` checks the file.
-
 - **A task left for someone else names its next step (A5).** `harness task pause` and `harness task block` are refused while the handoff has
   nothing but the placeholder under "## Next steps", and say how to write it: `harness checkpoint -m "<state>" --next "<the first thing to do>"`.
   `harness done` is unchanged. Seven test parts paused or blocked without a step; each writes one now.

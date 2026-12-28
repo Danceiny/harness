@@ -7,7 +7,6 @@
 ## [Unreleased]
 - **组织的操作随 pack 一起分发（H1）。** 项目固定的组织 pack 根目录下的 `tools.toml` 从同步副本读取，`harness tools` 把它标为 `organization pack`。
   `harness packs sync` 会复核契约：新版本加的审批立刻生效，去掉的或换了预演方式的交给人决定，在那之前仍然有效。`harness packs check` 会检查这个文件。
-
 - **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，
   并说明怎么写：`harness checkpoint -m "<state>" --next "<the first thing to do>"`。`harness done` 不变。有七个测试部分没写下一步就暂停或阻塞，现在都先写了。
 

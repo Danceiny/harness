@@ -3276,7 +3276,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "formal init",
-            "Write a TLA+ skeleton under .harness/formal/<name>/.",
+            "Write a TLA+ model, its broken variant, the config and a README under .harness/formal/<name>/.",
             false,
             vec![],
             vec![text("name", "spec name")],
@@ -3284,7 +3284,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "formal check",
-            "Run tlc against a formal skeleton when present.",
+            "Run tlc on a model and its broken variant; pass only when the model holds and the variant violates a property.",
             false,
             vec![],
             vec![text_opt("name", "spec name")],

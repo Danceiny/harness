@@ -326,6 +326,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness rsi seeds` | 验证回放种子目录与拆分；`--blind`、`--verify`、`--report`、`--json` |
 | `harness rsi compare` | 在隔离环境中用同一任务运行两个 harness 二进制；逐项 JSON diff、A/A 噪声、不稳定结果标为待复验、永不采用 |
 | `harness rsi reverify` | 在验证方一侧的冻结 holdout 折上独立复验源码候选 |
+| `harness comments scan` | 列出文件中只复述下一行代码的注释。`--changed`：只看手头任务在各文件里新增的 |
+| `harness comments apply` | 删除文件中整行的复述性注释 |
+| `harness formal init` | 在 `.harness/formal/<name>/` 下写一个模块名与文件名一致的 TLA+ 模型、一个必须违反性质的改坏版本、配置和 README |
+| `harness formal check` | 对模型和改坏的版本运行 `tlc`；配置里没有不变式或性质时拒绝，解析错误算失败，只有模型成立且改坏的版本违反性质时才通过 |
 | `harness comments scan` | 列出文件中只复述下面代码的注释。`--changed`：只看手头任务在各文件里新增的。注释整条判断；字符串、here-document、块标量和 Markdown 标题不读 |
 | `harness comments apply` | 删除文件中整行的复述性注释。写这些注释的会话不能执行（退出码 4），由另一个会话或人执行，并记录每条删掉的注释原文 |
 | `harness comments keep` | 记录一条可疑注释保留，用 `--because "<理由>"` 写明原因 |

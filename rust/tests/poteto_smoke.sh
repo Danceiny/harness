@@ -44,7 +44,9 @@ HARNESS_HUMAN_CHANNEL= HARNESS_SESSION=reviewer "$BIN" comments apply "$SCRATCH/
 grep -qv Increment "$SCRATCH/demo.rs"
 HARNESS_HUMAN_CHANNEL= HARNESS_SESSION=reviewer "$BIN" comments report </dev/null | grep -q "deleted 1"
 "$BIN" formal init smoke-q
-test -f .harness/formal/smoke-q/spec.tla
+test -f .harness/formal/smoke-q/smoke_q.tla
+test -f .harness/formal/smoke-q/smoke_q_broken.tla
+test -f .harness/formal/smoke-q/smoke_q.cfg
 # RSI adapter: candidate + local evidence ids
 EV="$HARNESS_HOME/engineers/default/evidence"
 mkdir -p "$EV" "$SCRATCH/cand"

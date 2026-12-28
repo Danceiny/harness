@@ -719,11 +719,15 @@ fn brief_problems(
         }
     }
     // The count table: an area's row starts with its number, in the order the areas come.
-    let count = pattern(r"^\| \d\. [^|]+ \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| ");
-    let said: Vec<[usize; 4]> = brief
+    let count = pattern(r"^\| \d\. [^|]+ \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|");
+    let areas: Vec<[usize; 5]> = brief
         .lines()
         .filter_map(|line| count.captures(line).ok().flatten())
-        .map(|found| [1, 2, 3, 4].map(|at| found[at].parse().expect("a count")))
+        .map(|found| [1, 2, 3, 4, 5].map(|at| found[at].parse().expect("a count")))
+        .collect();
+    let said: Vec<[usize; 4]> = areas
+        .iter()
+        .map(|area| [area[0], area[1], area[2], area[3]])
         .collect();
     let rows: Vec<[usize; 4]> = ['M', 'H', 'X', 'A']
         .iter()
@@ -734,6 +738,39 @@ fn brief_problems(
         problems.push(format!(
             "the count table says {said:?}; the rows are {rows:?}"
         ));
+    }
+    // The table's last row sums the columns above it. Every other check in this file holds the
+    // area rows to the requirement pages and never reads this row, so a mirror whose total was
+    // left behind by a merge passes them all: `0.2.15` shipped with one edition saying 21 partial
+    // and the other 20. It is found by its shape -- a whole row in bold -- because each edition
+    // writes the word in its own language, and a check that looks for `All` cannot see `总计`.
+    let whole = pattern(
+        r"^\| \*\*[^|]+\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \|",
+    );
+    let stated: Vec<[usize; 5]> = brief
+        .lines()
+        .filter_map(|line| whole.captures(line).ok().flatten())
+        .map(|found| [1, 2, 3, 4, 5].map(|at| found[at].parse().expect("a count")))
+        .collect();
+    let summed = areas.iter().fold([0usize; 5], |mut total, area| {
+        for (at, count) in area.iter().enumerate() {
+            total[at] += count;
+        }
+        total
+    });
+    match stated.as_slice() {
+        [total] if *total == summed => {}
+        [total] => problems.push(format!(
+            "the count table's total row says {total:?}; the {} rows above it sum to {summed:?}",
+            areas.len()
+        )),
+        [] => problems.push(
+            "the count table has no total row: a whole row in bold, summing the columns".to_string(),
+        ),
+        many => problems.push(format!(
+            "the count table has {} rows wholly in bold; one of them is its total",
+            many.len()
+        )),
     }
     (problems, pages)
 }
@@ -822,14 +859,39 @@ fn a_requirement_page_names_only_code_that_exists() {
 #[test]
 fn the_brief_checker_catches_a_page_that_disagrees() {
     let edition = &EDITIONS[0];
-    let brief = |row: &str| {
-        format!("| 1. Method | 1 | 0 | 1 | 0 | 0.4 |\n| 2. A | 0 | 0 | 0 | 0 | x |\n| 3. B | 0 | 0 | 0 | 0 | x |\n| 4. C | 0 | 0 | 0 | 0 | x |\n{row}\n")
-    };
+    // The table has the shape the real brief's has, the total row included: a miniature that is
+    // missing a column cannot stand for the document, and the checks that read that column would
+    // pass here while seeing nothing.
+    let table = "| 1. Method | 1 | 0 | 1 | 0 | 0 | 0.4 |\n| 2. A | 0 | 0 | 0 | 0 | 0 | x |\n\
+                 | 3. B | 0 | 0 | 0 | 0 | 0 | x |\n| 4. C | 0 | 0 | 0 | 0 | 0 | x |\n\
+                 | **All** | **1** | **0** | **1** | **0** | **0** | |\n";
+    let brief = |row: &str| format!("{table}{row}\n");
     let page = "# M1 · Priority\n| Status | **partial** |\n## Requirement and scope\n## Design\n## Implementation\n## Evaluation\n## Open questions\n";
     let problems =
         |row: &str, page: &str| brief_problems(edition, &brief(row), &|_| Some(page.to_string())).0;
     let good = "| [M1](requirements/M1-priority.md) | Priority | **partial** — x | y | [#1](https://github.com/o/r/issues/1) | 0.4 |";
     assert_eq!(problems(good, page), Vec::<String>::new());
+    // A total row a merge left behind, and a table with none at all. Nothing else in this file
+    // reads that row, so without these two the check above would pass whether or not it looked:
+    // `0.2.15` shipped with one edition's total saying 21 partial and the other's 20.
+    let whole = "| **All** | **1** | **0** | **1** | **0** | **0** | |";
+    let behind = brief(good).replace(whole, "| **All** | **1** | **0** | **2** | **0** | **0** | |");
+    let found = brief_problems(edition, &behind, &|_| Some(page.to_string())).0;
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("total row says [1, 0, 2, 0, 0]")
+                && problem.contains("sum to [1, 0, 1, 0, 0]")),
+        "a total that does not sum is reported: {found:?}"
+    );
+    let gone = brief(good).replace(&format!("{whole}\n"), "");
+    let found = brief_problems(edition, &gone, &|_| Some(page.to_string())).0;
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("no total row")),
+        "a missing total row is reported: {found:?}"
+    );
     let one = |row: &str, page: &str, expected: &str| {
         let found = problems(row, page);
         assert!(

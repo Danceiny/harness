@@ -203,10 +203,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness playbook shared` | Who holds the playbooks you passed on, and how often they were opened there |
 | `harness playbook withdraw` | Take a playbook you passed on back from everybody who got it |
 | `harness template` | Task brief, context brief, design, ADR, RCA, test plan, status; **pack-repo**, **pack-domain**, **pack-stack** scaffolds |
-| `harness packs sync` | Fetch the pinned `[packs] remote` + `rev` into the engineer home (`packs/org/<project-id>/<rev>/`), read-only; offline or unreachable remote uses the cached copy and says so; a failed sync never blocks a task. `--rev`/`--remote` fetch one other revision. → [org pack commands](data-organization.md#org-pack-commands) |
+| `harness packs sync` | Fetch the pinned `[packs] remote` + `rev` into the engineer home (`packs/org/<project-id>/<rev>/`), read-only; offline or unreachable remote uses the cached copy and says so; a failed sync never blocks a task. The pack's `tools.toml` (the organization's operations) comes with it: what a new revision adds to the contract is taken at once, what it drops is asked of the human and holds until then. `--rev`/`--remote` fetch one other revision. → [org pack commands](data-organization.md#org-pack-commands) |
 | `harness packs list` | Every pack in the pinned copy — id, kind, scope, path, extends — marking the ids `[domains].ids` and `[stacks].ids` declare; `--dir` for a directory, `--json` |
 | `harness packs show` | One pack's body and bindings by id; with no name, the manifest (`--dir`, `--json`) |
-| `harness packs check` | Validate `manifest.toml` and every body: unique ids, kind/scope/path agree with the content, front matter agrees, bindings 5–9 on custom domains, no orphans, **no authority keys or files**; exit 1 on any error |
+| `harness packs check` | Validate `manifest.toml` and every body: unique ids, kind/scope/path agree with the content, front matter agrees, bindings 5–9 on custom domains, no orphans, **no authority keys or files**, a `tools.toml` of nothing but `[tools.<name>]`; exit 1 on any error |
 | `harness packs new` | Create a minimal pack from the shipped templates, or add one to an existing org pack (`--kind`, `--scope`, `--extends`, `--dir`), and run the same check |
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |

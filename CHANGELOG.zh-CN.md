@@ -5,8 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **组织的操作随 pack 一起分发（H1）。** 项目固定的组织 pack 根目录下的 `tools.toml` 从同步副本读取，`harness tools` 把它标为 `organization pack`。
+  `harness packs sync` 会复核契约：新版本加的审批立刻生效，去掉的或换了预演方式的交给人决定，在那之前仍然有效。`harness packs check` 会检查这个文件。
 - **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，
   并说明怎么写：`harness checkpoint -m "<state>" --next "<the first thing to do>"`。`harness done` 不变。有七个测试部分没写下一步就暂停或阻塞，现在都先写了。
+
+- **设计纲要的计数表要对得上自己的合计（Refs #14）。** `every_requirement_of_the_brief_has_a_page_that_agrees_with_it`
+  只把各板块的行和需求页核对，从不读那行合计，于是一次合并把某一版的合计落下也能过门禁：`0.2.15`
+  出门时英文表写着 21 个「部分」，中文表写着 20。现在按形状找合计行——整行加粗——因为每一版用自己的语言写那个词，
+  找 `All` 的检查看不见「总计」；合计对不上、以及整张表没有合计，两种都会被点名。检查自己的微型表也补上了
+  缺的那一列和那行合计，这样它才像它所代表的那份文档。
 
 - **同一命令反复失败、或很久没写检查点后，提示写一行路线检查点（Refs #257）。** 每次工具失败现在记录 `command_digest`：先对密钥形状脱敏，再对按空白规范化的命令取 SHA-256 前 16 位十六进制（从不写命令原文或密钥），于是同一命令失败三次在日志里归为一组。`post-tool-failure` hook 以上下文提示（从不拦截）要求用 `harness checkpoint -m` 写一行——目标、当前分支走到哪、其他路线、`continue` 或 `park`：同一命令连续失败 3 次且中间没有编辑文件时，或距上次检查点的时间超过当时剩余时间的 0.25（下限 30 分钟）时触发，数值在 `engineer.toml` 的 `[route]` 下配置。命令通过或写了检查点都会清零计数；每次连续失败提示一次，每个检查点提示一次。Claude Code 的 `PostToolUseFailure` hook 已接入 `hooks/hooks.json` 和 `harness integrate claude`。M3 页面从「建议」上调为「部分」：还没有带标注的真实会话回放，对 337 份 Claude Code 会话记录（只计去重后的工具调用）的第一次回放没有触发重复命令提示。
 

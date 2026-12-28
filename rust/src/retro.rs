@@ -515,6 +515,29 @@ fn idle_approvals(project: Option<&Project>, since: &str, days: i64) -> Option<S
     ))
 }
 
+/// How many renewals of one waiver make it a decision rather than a waiver: at the second the human
+/// already has to allow it, and from the third `harness retro --hygiene` asks for the decision
+/// itself. No number is the right one on its own, so it is the lowest that shows a pattern.
+pub const RENEWALS: usize = 3;
+
+/// Every item of `project` whose waiver has been renewed `least` times or more, as (task, item).
+/// Read from the task records, not from the journal window: a waiver renewed over months would
+/// fall outside any window, and it is the standing state that is the finding.
+fn renewed_often(project: Option<&Project>, least: usize) -> Result<Vec<(String, crate::tasks::Item)>> {
+    let mut found = Vec::new();
+    for task in tasks::all_tasks()? {
+        if project.is_some_and(|project| task.root != project.root.to_string_lossy()) {
+            continue;
+        }
+        for item in &task.dod {
+            if item.status == "waived" && item.waive_renewals.len() >= least {
+                found.push((task.named(), item.clone()));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Day-1 / anti-bureaucracy hygiene audit (`harness retro --hygiene`).
 ///
 /// Guards against harness itself accumulating maintenance tax, process theater, or micromanagement
@@ -569,6 +592,21 @@ pub fn hygiene(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
             "[process-theater] {} DoD item(s) waived and {} removed in {} day(s) — a gate that is \
              repeatedly bypassed is the wrong gate; tighten it or delete it from `.harness/project.toml`.",
             waived, removed, days
+        ));
+    }
+
+    // 2b. A waiver renewed and renewed again is the requirement deleted without a decision: the
+    //     renewals are on the item, so the finding is read from the tasks and not from the window.
+    for (task, item) in renewed_often(project, RENEWALS)? {
+        findings.push(format!(
+            "[process-theater] {} on {} has been waived and renewed {} times (first due back {}) — \
+             decide: say this requirement does not apply here and take it off the list \
+             (`harness dod rm {} --why \"<why the scope changed>\"` on the record), or do the work.",
+            item.id,
+            task,
+            item.waive_renewals.len(),
+            item.waive_renewals.first().map(|first| first.from.as_str()).unwrap_or("?"),
+            item.id
         ));
     }
 
@@ -991,6 +1029,32 @@ mod tests {
         crate::auth::decide(last, true, "tty", false, "", false, "").unwrap();
         crate::auth::withdraw(last, "the merge was not needed after all").unwrap();
         assert_eq!(finding(7, Some(&project)), None);
+    }
+
+    #[test]
+    fn hygiene_asks_for_a_decision_once_a_waiver_has_been_renewed_often() {
+        let (dir, mut env) = sandbox("retro-hygiene-renewals-");
+        let project = project_in(&dir, "renew-repo", "renew");
+        env.set_more("HARNESS_NOW", "2026-06-01T09:00:00Z");
+        let mut task = tasks::create(&project.root, None, "Rotate the leaked key", "", "", None, true, &["Reviewed"], &[], &[], None).unwrap();
+        // One waiver, renewed up to the limit: each renewal from the second carries the human's word.
+        tasks::dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        tasks::dod_waive_with(&mut task, "D1", "still down", "4h", "", "gate", "").unwrap();
+        let renewal = |task: &mut tasks::Task, until: &str| tasks::dod_waive_with(task, "D1", "still down", until, "", "gate", "the human").unwrap();
+        renewal(&mut task, "6h");
+        let found = |lines: &[String]| lines.iter().any(|line| line.contains("has been waived and renewed"));
+        assert!(!found(&hygiene(7, Some(&project)).unwrap()), "two renewals is the human's call, not yet a finding");
+        renewal(&mut task, "8h");
+        let lines = hygiene(7, Some(&project)).unwrap();
+        let told = lines.iter().find(|line| line.contains("has been waived and renewed")).unwrap_or_else(|| panic!("{lines:?}"));
+        for part in ["[process-theater]", "D1 on", "renewed 3 times", "first due back 2026-06-01T11:00:00Z", "harness dod rm D1 --why"] {
+            assert!(told.contains(part), "no {part:?} in: {told}");
+        }
+        // It is the standing state, not the window: an old renewal is still the thing to decide.
+        env.set_more("HARNESS_NOW", "2027-06-01T09:00:00Z");
+        assert!(found(&hygiene(7, Some(&project)).unwrap()), "a waiver renewed long ago still asks for the decision");
+        // Another project's board is not this one's finding.
+        assert!(!found(&hygiene(7, Some(&project_in(&dir, "other-repo", "other"))).unwrap()));
     }
 
     #[test]

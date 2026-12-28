@@ -7,6 +7,30 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A machine whose clock reads earlier than the records it already holds silently lost later work to earlier
+  work (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `peer.rs` used the clock here as the authority on which of two records is newer. Three places did it:
+  `apply` cut a peer's stamp down to the local clock (`item.stamp.at.min(now)`) and then compared *that* with
+  its own stored stamp, which is not cut down; `refresh` dated a change `now` whenever the record's own time
+  was not believable by that clock; and a removal was dated `now` too. On a machine whose clock reads earlier
+  than what it has already written — put right after running fast, back from a snapshot, or, in the unit tests,
+  pinned by another test's `HARNESS_NOW` — all three produce a time *before* the record being replaced. The
+  other side then rejects the newer record, the removal never lands, and the two machines stay apart for good:
+  no error, no message, `taken: 0`. Where the two times collapsed to the same value, the winner was decided by
+  `rev`, which is a digest of the content, so which edit survived depended on its text.
+  Now the time a record says it was written is what decides, the clock here only bounds what is *kept* (so a
+  clock far ahead still does not sit in the index as a time nothing later can beat), and no stamp is ever
+  written at or before the one it replaces. Three tests cover the three places; each fails if its own line is
+  put back. `records`/`apply` gained private `records_at`/`apply_at` taking the clock as an argument, so the
+  tests can say what this machine's clock reads without setting `HARNESS_NOW`, which is process-wide and would
+  pin the clock for every test running beside them.
+  **What this does not establish:** the gate was red on CI for `peer::tests::of_two_changes_the_later_one_stays`
+  (run 52376947456, job 162007295272, main `fc088526`). That test observing a pinned clock is measured — 148
+  sightings in 12 instrumented runs of its shard — and a clock an hour behind during `apply` reproduces that
+  run's output exactly, by hand. The two were never caught together in one unforced run: 105 runs of the test as
+  it stands (10 with its shard alone, 20 with four copies of the shard at once, 60 beside the tests that pin the
+  clock, 15 under the full eight-shard gate load) produced no failure. So the CI failure is explained by
+  measurement at every step but the last one.
 - **M1: the prompt names the human's stated order only when that order is what holds a task back (Refs [#185](https://github.com/Danceiny/harness/issues/185), [#14](https://github.com/Danceiny/harness/issues/14)).**
   `order::moved` said "the human's order of <when> keeps it at N of M" whenever a task named in that order became
   more pressing and had not passed anything — whether or not the order was the reason. With an outage ahead of it,

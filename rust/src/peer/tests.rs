@@ -1,5 +1,6 @@
 //! Two homes and the loopback interface between them: what one holds reaches the other, and nobody else.
 use super::*;
+use crate::util::Moment;
 
 struct Machine(PathBuf);
 
@@ -17,6 +18,19 @@ impl Machine {
             kind: "user".into(),
             project: "*".into(),
             updated: util::iso(util::now()),
+            text: text.into(),
+            ..MemoryMeta::default()
+        };
+        memory::put_in(&self.0, &meta).unwrap();
+    }
+
+    /// A record this machine wrote at `at`, rather than at this instant.
+    fn remembered_at(&self, name: &str, text: &str, at: Moment) {
+        let meta = MemoryMeta {
+            name: name.into(),
+            kind: "user".into(),
+            project: "*".into(),
+            updated: util::iso(at),
             text: text.into(),
             ..MemoryMeta::default()
         };
@@ -260,4 +274,96 @@ fn two_serving_machines_converge_with_nobody_typing_anything() {
     }
     assert_eq!(a.knows(), b.knows());
     assert_eq!(a.knows().len(), 2);
+}
+
+// A machine whose clock reads earlier than the records it already holds: it was put right after running
+// fast, it came back from a snapshot, or — as the unit tests themselves do — something pinned it. The
+// clock cannot order two records it is behind, so the time each record says it was written has to.
+
+/// This machine's clock, an hour behind the records on both machines, in milliseconds.
+fn an_hour_behind(at: Moment) -> i64 {
+    (at - chrono::Duration::hours(1)).timestamp_millis()
+}
+
+#[test]
+fn a_clock_behind_the_records_here_still_takes_the_peers_later_change() {
+    let (a, b) = (Machine::new("a6"), Machine::new("b6"));
+    let at = util::now();
+    a.remembered_at("tabs", "first", at - chrono::Duration::seconds(10));
+    paired(&a, &b);
+    sync(&a, &b).unwrap();
+
+    // Both wrote while their own clocks were right, b first and a after it.
+    b.remembered_at("tabs", "from the desk", at - chrono::Duration::seconds(5));
+    a.remembered_at(
+        "tabs",
+        "from the laptop, later",
+        at - chrono::Duration::seconds(3),
+    );
+    let from_a = records(&a.0).unwrap();
+
+    // b's clock now reads an hour before either of them.
+    assert_eq!(
+        apply_at(&b.0, &from_a, an_hour_behind(at)).unwrap(),
+        Changed {
+            taken: 1,
+            removed: 0
+        }
+    );
+    assert_eq!(
+        b.knows(),
+        [("tabs".to_string(), "from the laptop, later".to_string())],
+        "the later change is taken, however far behind the clock here reads"
+    );
+}
+
+#[test]
+fn a_change_made_while_the_clock_reads_early_is_later_than_what_it_replaces() {
+    let (a, b) = (Machine::new("a7"), Machine::new("b7"));
+    let at = util::now();
+    a.remembered_at("tabs", "first", at - chrono::Duration::seconds(10));
+    paired(&a, &b);
+    sync(&a, &b).unwrap();
+
+    a.remembered_at(
+        "tabs",
+        "from the laptop, later",
+        at - chrono::Duration::seconds(3),
+    );
+    let from_a = records_at(&a.0, an_hour_behind(at)).unwrap();
+    assert_eq!(
+        apply(&b.0, &from_a).unwrap(),
+        Changed {
+            taken: 1,
+            removed: 0
+        }
+    );
+    assert_eq!(
+        b.knows(),
+        [("tabs".to_string(), "from the laptop, later".to_string())],
+        "a change dated by a clock that reads early still beats the record it replaces"
+    );
+}
+
+#[test]
+fn a_removal_made_while_the_clock_reads_early_still_reaches_the_other_side() {
+    let (a, b) = (Machine::new("a8"), Machine::new("b8"));
+    let at = util::now();
+    a.remembered_at("tabs", "first", at - chrono::Duration::seconds(10));
+    paired(&a, &b);
+    sync(&a, &b).unwrap();
+
+    std::fs::remove_file(a.0.join("memory/tabs.md")).unwrap();
+    let from_a = records_at(&a.0, an_hour_behind(at)).unwrap();
+    assert_eq!(
+        apply(&b.0, &from_a).unwrap(),
+        Changed {
+            taken: 0,
+            removed: 1
+        }
+    );
+    assert!(
+        b.knows().is_empty(),
+        "a removal dated by a clock that reads early still reaches the other side"
+    );
 }

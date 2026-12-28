@@ -15,6 +15,10 @@
   正在被写的树。
   **这不是在声称它解释了某一次红。** 让我们开始找的是:`the_rsi012_tests_hold` 与 `the_rsi012_round2_tests_hold` 曾因验证器判
   `reject` 而失败、同一棵树下一轮又自己绿了;但没有人复现出「拷贝撕裂导致那个判决」，这次改动也没有证明它导致了。
+  已经量到、并写在 RSI-012 页面上的是:cargo 1.100.1 在一次 32.6 秒的真实重建里，把 `debug/.cargo-lock`、
+  `.cargo-build-lock`、`.cargo-artifact-lock` 三把锁都持有了 99% 的时间，所以这次拷贝取的那把锁确实能串行化它;
+  在拷贝刚取完时把其中最大的 `debug/**/*.rlib` 截断，判决并不翻转;而这份拷贝值得保留——同一个单测带它 91 秒，
+  不带它 136 秒。
 
 - **一整段语句上方的小标题不再被当作复述删掉，误报也可以一次性答复（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `harness comments scan` 在本仓库自己的 1,115 个源文件上给出 3 条命中，其中 2 条是错的——`# build flags` 写在一次调用上方，

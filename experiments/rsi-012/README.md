@@ -70,7 +70,7 @@ through the real harness contract gate (the owner approves the loosening in chat
 | [cases/a-cases.json](cases/a-cases.json) · [cases/b-cases.json](cases/b-cases.json) | The synthetic cases for A (11: 4 legitimate, 7 violations) and B (6 legitimate owner publishes), frozen before the comparison |
 | [holdout/](holdout/) | The verifier-side holdout: `holdout.json` (`harness.rsi.holdout/v1`, `min_gain 4.0`, 2 repeats, 2 folds, verifier-only `fixture_strings`) and `checks/*.sh` (8 synthetic checks with different paths/fields from the shared example) |
 | [fixtures/tuned-approval-gap.py](fixtures/tuned-approval-gap.py) | Negative candidate: passes the shared example's 8/8 cases, fails the verifier's holdout |
-| [test_pilot.py](test_pilot.py) | 9 tests: owner approval gate, no A content leak, reject flows, withdraw flow, request binding/ledger, freeze + decision rule, configuration cost + market TODO, full replay, recorded report |
+| [test_pilot.py](test_pilot.py) | 10 tests: owner approval gate, no A content leak, reject flows, withdraw flow, request binding/ledger, freeze + decision rule, configuration cost + market TODO, build-directory copy under cargo's lock, full replay, recorded report |
 | [results/report.json](results/report.json) · [results/report.md](results/report.md) | The recorded run (sanitized: no machine paths, no sentinel literal) |
 | [../../rust/tests/rsi012.rs](../../rust/tests/rsi012.rs) | Rust integration test: the shared candidate is abstract/synthetic/owner-approved, the recorded report invariants, and `test_pilot.py` against the built binary |
 
@@ -217,7 +217,7 @@ kept unchanged.
 #    (--out experiments/rsi-012/results would replace the recorded report)
 python3 experiments/rsi-012/pilot.py --bin target/debug/harness --out /tmp/rsi012-out
 
-# 2. the 9 tests: sharing rules, freeze, decision rule, replay against the real binary
+# 2. the 10 tests: sharing rules, freeze, decision rule, the build-directory copy, replay against the real binary
 python3 experiments/rsi-012/test_pilot.py --bin target/debug/harness
 
 # 3. the committed report against its invariants and the same tests through cargo
@@ -238,6 +238,19 @@ is being written. `--keep` prints the scratch directory. The pilot writes only u
 touches the real `~/.harness`.
 
 ## Limits and what remains open
+
+- **A verifier `reject` that nobody has reproduced.** `the_rsi012_tests_hold` and
+  `the_rsi012_round2_tests_hold` once failed together on a verifier verdict of `reject` and passed
+  on the next run of the same tree. The pilots copied the repository's `target/` without taking
+  cargo's lock on it while another part of the same gate ran cargo in that directory, which is a
+  mechanism, not a cause; the copy now takes the lock. What is measured so far: cargo 1.100.1 holds
+  `debug/.cargo-lock`, `.cargo-build-lock` and `.cargo-artifact-lock` for 99% of a 32.6 s rebuild,
+  so the lock the copy takes does serialise it; truncating the largest `debug/**/*.rlib` in the copy
+  right after it is taken (145 MB to 72 MB, marker checked) does **not** flip the verdict — cargo
+  rebuilds what it cannot use; and the copy is worth keeping, because the same single test takes
+  91 s with it and 136 s without. What is not measured: the race itself, and tears of other shapes.
+  Note for whoever takes it: on cargo 1.100 there is no `debug/deps` and no `debug/.fingerprint`
+  under the copied tree, so what the copy actually warms is not where the comments say it is.
 
 - **Two simulated organizations.** All release notes, review records and cases are invented
   fixtures; the decision (`keep_a_local`) is a statement about this pilot's synthetic cases, not a

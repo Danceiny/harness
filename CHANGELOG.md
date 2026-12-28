@@ -20,6 +20,10 @@ All notable changes to this project are recorded here. The format follows
   **This is not a claim that it explains any particular red.** A `the_rsi012_tests_hold` and `the_rsi012_round2_tests_hold`
   that failed on a verifier verdict of `reject`, then passed on the next run of the same tree, is what sent us looking;
   nobody has reproduced a torn copy producing that verdict, and this change does not show that it did.
+  What is measured and written on the RSI-012 page: cargo 1.100.1 holds `debug/.cargo-lock`, `.cargo-build-lock` and
+  `.cargo-artifact-lock` for 99% of a 32.6 s rebuild, so the lock this takes does serialise the copy; truncating the
+  largest `debug/**/*.rlib` in the copy right after it is taken does not flip the verdict; and the copy is worth keeping,
+  because the same single test takes 91 s with it and 136 s without.
 
 - **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`

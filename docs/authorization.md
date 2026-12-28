@@ -501,9 +501,11 @@ switches off, its own tripwires, the approvals its operations need — is in `.h
 remembers the contract it accepted for each checkout, and compares:
 
 - **Tightening** it (a stricter gate, a new check, a new tripwire) takes effect at once.
-- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check, a tripwire or an `[[upkeep]]` item, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
+- **Weakening** it — changing `verify`, adding or changing a `[[gates.part]]` or `[risk.low]`, removing a path or check from `[risk.high]`, removing or changing a check, a tripwire, an `[[owners.area]]` or an `[[upkeep]]` item, dropping or changing the `scenario` or `scope` of an operation, disabling a generic item
   — is an `owner-decision` request. Until you approve it, the terms you accepted stay in force, and the open
-  dispute keeps the task from closing.
+  dispute keeps the task from closing. Removing or changing an owner area (its owner or its globs) keeps the
+  accepted area in force beside the new one until you answer; adding one applies at once, and one owner named by
+  two areas counts once.
 - `harness init --accept`, run by you, takes the file as it stands.
 
 The first time harness sees a repository it accepts what it finds: there is nothing earlier to compare with.

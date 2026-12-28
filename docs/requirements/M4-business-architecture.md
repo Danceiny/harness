@@ -7,7 +7,7 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#186](https://github.com/Danceiny/harness/issues/186), [#258](https://github.com/Danceiny/harness/issues/258) |
-| Read against | `e9b8b17` with the change for #186, 2026-12-24 |
+| Read against | `e9b8b17` with the change for #186 and #258, 2026-12-27 |
 
 **A project that says who owns what gets a gate, help with saying it, and a declaration that cannot be dropped
 quietly.** A change across two declared owners cannot close until the handoff maps both, with no cell left open.
@@ -26,15 +26,20 @@ rules about code layers, which are [M5](M5-technical-architecture.md).
 ### How it works today
 
 - `.harness/project.toml` may declare areas under `[[owners.area]]`: an owner and one or more path globs.
-  Without areas, nothing is asked.
+  `path` accepts one glob or a list. Without areas, nothing is asked.
 - `harness doctor` says when there are none. `harness bootstrap --boundaries` drafts them from a CODEOWNERS file and
   writes nothing: a person checks the draft and puts it in the file. It leaves out the line that gives everything to
   one team, and names areas that overlap.
 - `evaluate` compares the files changed since the task began with the areas. Two owners or more, and the item
   `owners` fails until the handoff has a table under `## Owner map` with a row for each.
-- Every row needs its five cells. A bare `unknown` is an open cell; `unknown: ask finance` is not.
+- Every row needs its five cells. A blank cell, a bare `unknown` or `unknown:` with nothing after it is an open cell;
+  `unknown: ask finance` and `未知：问财务` are not. The verdict names each open cell with its row (counted from 1
+  below the header) and column, including a row whose owner cell is blank.
+- Only a table is a map: a bullet list or prose under `## Owner map` is not read, since every cell is what the map
+  is for. The code comment says so.
 - The areas are terms of the contract. Removing or changing one is asked about, and the accepted one stays in force
-  meanwhile. Adding one applies at once.
+  meanwhile. Adding one applies at once. One owner named by two areas (an accepted area and a pending edit) counts
+  once, so its change is still one crossing.
 - A changed file that no area covers is named in the verdict. This is a note, never a refusal.
 
 ### Target
@@ -100,8 +105,10 @@ Built as described above. What stays open is whether it is worth its cost: the m
 |---|---|
 | Change under `payments/` and `infra/`, no map | `owners` fails and names both owners |
 | Same change, a full row for each owner | `owners` passes |
-| Same change, rows with only the owner filled in | Fails and names the empty cells |
+| Same change, rows with only the owner filled in | Fails and names the empty cells, each with its row and column |
 | Same change, the `infra/` area deleted from the project file | The old area stays in force and one request is filed |
+| A bare `unknown` in a cell | Fails and names the cell; `unknown: <how to find out>` passes |
+| A new area added | Applies at once and asks nothing |
 | Change inside `payments/` only | Passes, no map asked for |
 | No areas declared | No `owners` item at all |
 
@@ -111,6 +118,14 @@ On 2026-12-24 on Linux the unit tests of the gate, the contract and the draft pa
 `an_owner_map_with_open_cells_is_no_map_and_uncovered_files_are_named`,
 `owner_areas_and_the_samples_of_a_rule_are_part_of_the_contract` and
 `areas_are_drafted_from_codeowners_and_read_back_as_areas`.
+
+On 2026-12-27 on macOS, `rust/tests/owners.rs` runs the built binary in a scratch home of its own for the four
+acceptance cases of #258: deleting an area, changing its owner or changing its glob keeps the accepted area in force
+and files one contract request; adding an area applies at once and asks nothing; a blank cell, a bare `unknown` or a
+blank owner cell fails naming its row and column, while `unknown: ask finance` passes; a list under the heading is
+not a map; a project with no areas gets no `owners` item. The unit tests `every_open_owner_map_cell_is_named_with_its_row_and_a_bare_unknown_is_open`,
+`every_change_to_an_area_or_its_removal_keeps_the_old_one_and_asks_once` and
+`a_project_without_areas_keeps_no_owners_term_and_is_asked_nothing` cover the same rules in process.
 
 This repository now declares two areas, `core` and `desktop`. The change of
 [PR #295](https://github.com/Danceiny/harness/pull/295), applied again in a scratch clone, crosses both, and the built

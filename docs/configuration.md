@@ -527,7 +527,7 @@ force until the human agrees. → [Evidence](concepts.md#evidence)
 one glob or a list). When a change touches two owners or more, the task's Definition of Done gains an
 `owners` item: the handoff needs an `## Owner map` section with one row per owner touched
 (`behavior | owner | consumers | decider | evidence` — see the `business-architecture` playbook), with no cell
-left open: what nobody knows yet is `unknown:` and how to find out. Changed files that no area covers are named, not refused. A
+left open: what nobody knows yet is `unknown:` and how to find out. Only a table is a map; a list under the heading is not read. A blank cell, a bare `unknown` or `unknown:` with nothing after it fails and names the row and column, as does a row whose owner cell is blank; `unknown: ask finance` passes. Changed files that no area covers are named, not refused. A
 project that declares no areas is asked nothing, and `[dod] disable = ["owners"]` switches the item off.
 `harness bootstrap --boundaries` drafts the areas from a CODEOWNERS file, for you to check and put in; it writes nothing.
 → [Org layers](org-layers.md)

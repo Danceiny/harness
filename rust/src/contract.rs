@@ -1585,6 +1585,79 @@ mod tests {
     }
 
     #[test]
+    fn every_change_to_an_area_or_its_removal_keeps_the_old_one_and_asks_once() {
+        let _home = Home::new("contract-owners-each-");
+        let (_dir, repo) = repo_dir("contract-owners-each-");
+        let project = project_with(&repo, "true");
+        let bare = std::fs::read_to_string(project.config_path()).unwrap();
+        let write = |areas: &str| {
+            fs::write(project.config_path(), format!("{bare}\n{areas}")).unwrap();
+            Project::new(&repo)
+        };
+        let both = "\n[[owners.area]]\nowner = \"payments\"\npath = [\"payments/**\"]\n\n\
+                    [[owners.area]]\nowner = \"platform\"\npath = [\"infra/**\"]\n";
+        review(&project, "", "").unwrap();
+        // A new area applies at once and is no question.
+        let added = format!("{both}\n[[owners.area]]\nowner = \"ops\"\npath = [\"ops/**\"]\n");
+        let project = write(&added);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "ok", "{verdict}");
+        assert!(owners(&in_force(&project)).areas.iter().any(|area| area.owner == "ops"));
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+        // Removing it asks, and the accepted area stays in force until the human answers.
+        let project = write(both);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert_eq!(dispute(&project), vec!["owner area of `ops` (ops/**) removed or changed".to_string()]);
+        assert!(owners(&in_force(&project)).areas.iter().any(|area| area.owner == "ops"));
+        let ident = request_of(&verdict);
+        auth::decide(&ident, true, "tty", false, "", false, "").unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(!owners(&in_force(&project)).areas.iter().any(|area| area.owner == "ops"));
+        // Renaming an owner and changing its glob each ask, one at a time.
+        let renamed = both.replace("owner = \"platform\"", "owner = \"infra-team\"");
+        let project = write(&renamed);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert_eq!(dispute(&project), vec!["owner area of `platform` (infra/**) removed or changed".to_string()]);
+        assert!(owners(&in_force(&project)).areas.iter().any(|area| area.owner == "platform"));
+        auth::decide(&request_of(&verdict), true, "tty", false, "", false, "").unwrap();
+        let project = Project::new(&repo);
+        review(&project, "", "").unwrap();
+        let widened = renamed.replace("path = [\"infra/**\"]", "path = [\"infra/**\", \"ops/**\"]");
+        let project = write(&widened);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert_eq!(dispute(&project), vec!["owner area of `infra-team` (infra/**) removed or changed".to_string()]);
+        let kept = owners(&in_force(&project)).areas;
+        assert!(kept.iter().any(|area| area.owner == "infra-team" && area.path == ["infra/**"]));
+        // A file under infra/ is still infra-team's, once: the accepted area and the pending edit
+        // name the same owner and make one crossing with payments, not two.
+        let in_force_owners = crate::contract::owners(&in_force(&project));
+        assert_eq!(
+            crate::tasks::owners_of(&in_force_owners, "infra/queue.go"),
+            vec!["infra-team"],
+            "an owner named by two areas is counted once"
+        );
+    }
+
+    #[test]
+    fn a_project_without_areas_keeps_no_owners_term_and_is_asked_nothing() {
+        let _home = Home::new("contract-no-owners-");
+        let (_dir, repo) = repo_dir("contract-no-owners-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        assert!(in_force(&project).get("owners").is_none());
+        // An empty `[owners]` table is the same as none.
+        fs::write(project.config_path(), format!("{}\n[owners]\n", fs::read_to_string(project.config_path()).unwrap())).unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert!(in_force(&project).get("owners").is_none());
+        assert!(auth::pending(Some(&project)).unwrap().is_empty());
+    }
+
+    #[test]
     fn a_declared_upkeep_is_not_ticked_off_by_editing_it() {
         let _home = Home::new("contract-upkeep-");
         let (_dir, repo) = repo_dir("contract-upkeep-");

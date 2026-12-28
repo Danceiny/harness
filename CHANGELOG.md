@@ -17,7 +17,11 @@ All notable changes to this project are recorded here. The format follows
   red, and that a pull request's own completed checks are to be read before it is merged. This claims nothing
   about coverage: nothing runs more often, and a macOS-only defect can still reach main unseen. The same
   displacement also makes the whole run read `cancelled` when every Linux job passed — four commits of main
-  read that way on the day — so the guidance adds: on main, read the jobs, not the run.
+  read that way on the day — so the guidance adds: on main, read the jobs, not the run. And which side gets
+  an answer is not symmetric: a pull request's concurrency group is its own ref, so each has a waiting place,
+  while every commit of main shares one. Two pull request heads finished green on macOS that day; the last
+  ten commits of main finished none. Reading a pull request's own macOS check is therefore the only chance
+  to see that platform, not merely good practice.
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer

@@ -83,6 +83,10 @@ clean and drifted.
   pass nor a red: it means nobody looked. And **read a pull request's completed checks before merging it**,
   because a gate you ran on Linux cannot see a defect that only macOS has — on 2026-12-28 a path
   comparison that macOS resolves two ways went in 369 seconds after its macOS check had finished red.
+- A pull request's macOS check is the one you can actually get: pull requests have a waiting place each,
+  main has one for all of them. On 2026-12-28 two pull request heads finished green on macOS while the
+  last ten commits of main finished none. So reading it before you merge is not hygiene, it is the only
+  chance to see that platform at all.
 - On main, read the **jobs**, not the run. A displaced macOS job makes the whole run read `cancelled`
   even when every Linux job passed: on 2026-12-28 four commits of main read `cancelled` with all five
   Linux jobs green. The run's conclusion on main carries no information; the jobs do.

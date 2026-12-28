@@ -202,6 +202,11 @@ jobs:
     #
     # A displaced job also makes the whole run read `cancelled`: on that day four commits of main read
     # cancelled with all five Linux jobs green. On main, read the jobs, not the run.
+    #
+    # Note which side gets the answer: a pull request's group is its own ref, so each has a waiting
+    # place; every commit of main shares the one literal `macos-main`. On that day two pull request
+    # heads finished green here while the last ten commits of main finished none. The pull request's
+    # check is where this platform can be seen at all.
     concurrency:
       group: macos-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

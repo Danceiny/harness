@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Release notes list only what changed since the previous release.** The tags the release workflow makes sit beside `main`, so GitHub could not tell which release came before and started the notes at v0.2.6 each time. The workflow now names the highest published version below the new one.
 - **A waiver above the ladder's lowest class must say when the item comes back (M10, Refs #14).** `harness dod waive` refused only an
   expiry in the past; one left out was a waiver forever, which is the requirement deleted with nobody saying so. Above the project's
   `[priority] ladder` lowest class (`hygiene` by default) `--until` is now required, and leaving `--because` out does not buy the date

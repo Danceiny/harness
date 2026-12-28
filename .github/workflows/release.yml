@@ -175,6 +175,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.source.outputs.tag }}
+        # Left to itself, GitHub picks where the notes start from the tags in the tagged commit's history.
+        # The tag made above sits beside main, so no later release has it there, and the notes started
+        # at v0.2.6 again and again. Name the start: the highest published version below this one.
         run: |
+          released="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
+            --jq '.[] | select(.draft or .prerelease | not) | .tag_name')"
+          previous="$(printf '%s\n' "$released" "$TAG" | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -Vu |
+            awk -v tag="$TAG" '$0 == tag { print last; exit } { last = $0 }')"
           gh release create "$TAG" --title "harness $TAG" --generate-notes \
+            ${previous:+--notes-start-tag "$previous"} \
             dist/harness-*.tar.gz dist/SHA256SUMS

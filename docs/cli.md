@@ -332,6 +332,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
 | `harness rsi compare` | Run two harness binaries on the same task in isolation; itemized JSON diff, A/A noise, 待复验 for unstable results, never adopted |
 | `harness rsi reverify` | Independent reverification of a source candidate on a verifier-side frozen holdout fold |
+| `harness comments scan` | List comments that only repeat the line below, in a file. `--changed`: only those the task in hand added, in every file |
+| `harness comments apply` | Delete whole-line restatements from a file |
+| `harness formal init` | Write a TLA+ model (module name matching its file), a broken variant that must fail its property, the config and a README under `.harness/formal/<name>/` |
+| `harness formal check` | Run `tlc` on the model and its broken variant; refuse a config with no invariant or property, treat a parse error as failure, and pass only when the model holds and the variant violates a property |
 | `harness comments scan` | List comments that only repeat the code below, in a file. `--changed`: only those the task in hand added, in every file. A comment is judged whole; strings, here-documents, block scalars and Markdown headings are skipped |
 | `harness comments apply` | Delete whole-line restatements from a file. Refuses the session that wrote the comments (exit 4); another session or the human runs it, and every deleted comment's text is recorded |
 | `harness comments keep` | Record that a suspect comment stays, with `--because "<why>"` |

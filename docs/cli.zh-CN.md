@@ -126,7 +126,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 手上项目的最近运行（`--json`）：工作目录所在仓库、`--project <id>` 或当前项目；`--all` 跨所有项目。在仓库外且没有当前项目时说明情况并以 0 退出 |
-| `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
+| `harness chain` | 画出交接里的调用链连同它停下来的地方，并核对时间、重试和形状（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格，含强弱；`--against <file.py>:<函数>` 指出代码和表格不一致的地方 → [调用链](configuration.zh-CN.md) |
 | `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
 | `harness upkeep` | 没人提但已到期的事：旧的锁文件、在同一提交上既通过又失败的检查，以及 `[[upkeep]]` 里声明的事；每条都有依据和建任务的命令；它不执行也不建任务 → [日常维护](fundamentals.zh-CN.md#日常维护) |
 | `harness review` | 把别人的改动放到一页上：`harness review <分支>`、`<base>..<tip>`，或 `-t <任务>`。列出分量重的文件、改了或少了的测试、作者的说法、还不知道的事，以及由此产生的问题。不运行，也不检出 → [读别人的改动](fundamentals.zh-CN.md#读别人的改动) |
@@ -252,6 +252,9 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
 | `harness exchange list` | 仓库里有谁，各自上次同步是什么时候，在跑哪个版本 |
 | `harness exchange leave` | 离开：别人传来的从这里移除，你的从那边移除 |
+| `harness peer pair` · `join <配对码>` | 把你的两台机器配对，一次即可；由人类运行；`--at` 指定对方 → [你自己的几台机器](concepts.zh-CN.md#你自己的几台机器) |
+| `harness peer serve` | 监听，运行期间与配对机器保持记忆和教训一致；由人类运行 |
+| `harness peer sync` · `list` · `remove <编号>` | 同步一次（`--at` 指定一个地址）；列出配对机器；停止与某台同步（由人类运行） |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |

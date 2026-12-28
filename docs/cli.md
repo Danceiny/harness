@@ -132,7 +132,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness queue run` | Run a heavy command in a place gate slot: `harness queue run -- <command>` |
 | `harness prove` | Run any command and keep its output as evidence: `harness prove -- <command>` |
 | `harness evidence list` | Recent runs of the project in hand (`--json`): the working directory's repository, `--project <id>`, or the current project; `--all` crosses every project. Outside a repository with no current project it says so and exits 0 |
-| `harness chain` | Draw the call chain in the handoff and check its times and retries (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code → [call chains](configuration.md) |
+| `harness chain` | Draw the call chain in the handoff, with the places it stops, and check its times, retries and shape (exit 2 when something is wrong); `--from <file.py>:<function>` drafts the table from Python code, strength included; `--against <file.py>:<function>` names where the code and the table disagree → [call chains](configuration.md) |
 | `harness timeline` | Commits, recorded runs, events and imported files of deploys, configuration or logs on one clock (UTC), each with its source; a stretch nobody recorded says `no data` → [what happened, and why](concepts.md#what-happened-and-why) |
 | `harness upkeep` | What is due although nobody asked: old lockfiles, checks that passed and failed on one commit, and what `[[upkeep]]` declares, each with its fact and the command that would make it a task; runs and files nothing → [upkeep](fundamentals.md#upkeep) |
 | `harness review` | Somebody else's change on one page: `harness review <branch>`, `<base>..<tip>`, or `-t <task>`. Shows what weighs more, tests changed or lost, what the author says, what is not known, and the questions that follow. Runs and checks out nothing → [reading a change](fundamentals.md#reading-somebody-elses-change) |
@@ -258,6 +258,9 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness exchange sync` | Take in what others pass on, hand over what you pass on, and what came of theirs |
 | `harness exchange list` | Who is in the repository, when each last synced, and which harness runs there |
 | `harness exchange leave` | Leave it: what others passed on goes from here, and yours from there |
+| `harness peer pair` · `join <code>` | Pair two machines of yours, once; the human's to run; `--at` names the other → [your own machines](concepts.md#your-own-machines) |
+| `harness peer serve` | Listen, and keep memory and lessons the same as on paired machines, while it runs; the human's to run |
+| `harness peer sync` · `list` · `remove <id>` | Sync once (`--at` for one address); the paired machines; stop syncing with one, the human's to run |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |

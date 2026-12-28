@@ -12,6 +12,41 @@ All notable changes to this project are recorded here. The format follows
   way and left prunable git worktrees behind believing the opposite. It now names the three things it
   checked and says that anything started without a lease is invisible to it.
 
+- **The gate's load-sensitive tests read what they test, not the wall clock (Refs #499).** A stop of a leased process is read from the naps its poll
+  takes (`lease release` hands the sleep to the test); the time two long-line authorization tests take is read as the CPU time of the thread that
+  does the work, which a busy machine cannot stretch; and the waits in the lanes tests count their own looks instead of seconds, so a loaded
+  machine gets the same number of them. Each went red under load on a product that had not changed. No test is deleted and no bound is raised:
+  `rsi compare`'s scripted agent keeps the 120 s budget it has had since #495, measured here under load.
+
+- **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
+  above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above
+  `let approval_refusal = &report["approval_refusal"];` — both headings over a group of assertions, both flagged because the
+  rule gave every verb in the comment a free pass and then matched a single remaining word. Two rules with stated boundaries
+  fix them: the words of a string literal are data the statement carries and are taken out before the comparison, and a comment
+  with no determiner (`the`, `a`, `this`, `its`) must say every part of one of the statement's names, so "refusals" no longer
+  counts as naming `approval_refusal`. Findings on this repository go from 3 to 1, and the 1 is a restatement; the labelled
+  sample is unchanged at precision 1.000 and recall 0.368, because both rules only take findings away.
+  Every comment is now decided by one named rule and the rule is reported, and
+  `harness comments score <samples.json> --misses` prints the rule that decided each labelled comment the scanner got wrong —
+  which answers the page's open question with a count: all 12 missed restatements are stopped by word overlap as well, even
+  when their opening word is counted as a verb the list already knows, so widening the verb list buys no recall.
+  A finding recorded by `harness comments keep` (with a reason) or `harness comments replace` (with a proven check) is no
+  longer reported again, keyed on a digest of the comment's text so the answer follows the comment when lines move; the count
+  of answered findings is still printed and `harness comments scan --all` shows them. A false alarm is annotated once, in the
+  ledger, where it costs a reason and a name — rather than worked around with a magic word in the source.
+  The brief's three contradictory "every row was read against the code again" lines, left behind by a merge in both editions,
+  are resolved to the one that is their union.
+
+- **Release notes list only what changed since the previous release.** The tags the release workflow makes sit beside `main`, so GitHub could not tell which release came before and started the notes at v0.2.6 each time. The workflow now names the highest published version below the new one.
+
+- **The brief says once that its rows were read against the code (Refs #14).** `main` carried that
+  attestation three times with three different date lists, one the union of the other two: two branches
+  each appended their own date to their own copy and git merged both without a conflict, which no test
+  caught. The surviving line is that union, and no two of the brief's prose paragraphs may now open
+  alike — compared by their opening, which is what such copies share, and naming no word of the
+  sentence, since each edition writes it in its own language.
+
 - **`harness rsi reverify` pays for what it measures, not for rebuilding what it already knows (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   Measured first, on a 4-core machine: of the 115 s one reverify took, the golden corpus replay was 71 s, the two cargo builds 39 s,
   and the fold the verdict actually rests on 1.3 s. Two things changed, neither of them a weaker conclusion. A candidate that compiles
@@ -85,6 +120,9 @@ All notable changes to this project are recorded here. The format follows
   294 merged pull requests and 89.8% of the 498 commits since `03637275` make every part stale and run the whole gate, so
   the parts spare 3.3-10.2% of changes. Method, scripts, sample and results: `experiments/m2-checks-share/`. Both M2 pages
   carry the basis and the two open questions it leaves, and a documentation test now holds both editions to the constant.
+- **Two machines of yours keep the same memory and lessons over the local network.** `harness peer pair` and `harness peer join`,
+  once, in your own terminals; then `harness peer serve`, or `harness peer sync`. No server, the link is encrypted, and an
+  unpaired machine is given nothing. Tested between two homes on one machine, not yet between two real ones.
 
 ## [0.2.16] - 2026-12-28
 - New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)

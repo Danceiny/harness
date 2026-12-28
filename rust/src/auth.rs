@@ -1705,7 +1705,7 @@ const AUTHORITY_FILES: [&str; 8] = [
     "phones.json",
     "exchange.json",
 ];
-const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
+const AUTHORITY_DIRS: [&str; 5] = ["journal", "evidence", "contracts", "audit", "peers"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
     ("auth", "channel"),
@@ -2139,6 +2139,9 @@ fn human_only(segment: &Segment) -> Option<String> {
         || (first == "auth" && second == "policy" && in_words(&words, "--edit"))
     {
         return Some(ONLY_HUMAN.to_string());
+    }
+    if first == "peer" && matches!(second, "pair" | "join" | "serve" | "remove") {
+        return Some("Which machines share what you know, and opening a port for them, is the human's to do.".to_string());
     }
     if first == "memory" && second == "auto" && verbs.len() > 2 {
         return Some(ONLY_HUMAN.to_string());
@@ -6215,6 +6218,18 @@ mod tests {
         (dir, work)
     }
 
+    /// The CPU time this thread has used so far. What a clock says a long line costs is mostly what the machine was
+    /// doing meanwhile: a thread held off the CPU spends that wait in no code of its own, so at load 400 the reading
+    /// of a long message took 70 s on the clock for the 2 s of work it does alone (#499). CPU time is the work
+    /// itself, whatever the load — and this thread's own, so the tests running beside it in this process add
+    /// nothing to it.
+    fn cpu_spent() -> Duration {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `ts` is a valid out-pointer for the call.
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+        Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
+    }
+
     /// What the gate would say about one command line, outside any repository.
     fn decide_at(work: &Path, command: &str) -> Decision {
         inspect(
@@ -7843,7 +7858,7 @@ mod tests {
     fn a_very_long_command_is_weighed_quickly() {
         let _home = Home::new("auth-long-");
         let (_dir, work) = work_dir("auth-long-");
-        let started = Instant::now();
+        let started = cpu_spent();
         for command in [
             format!(
                 "git add {}",
@@ -7869,10 +7884,10 @@ mod tests {
                 command.len()
             );
         }
+        let spent = cpu_spent() - started;
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the long commands took {:?}",
-            started.elapsed()
+            spent < Duration::from_secs(10),
+            "the long commands took {spent:?} of CPU"
         );
         assert_eq!(
             decide_at(&work, &format!("echo {} ; npm publish", "c".repeat(200000))).rule,
@@ -10101,11 +10116,13 @@ mod tests {
         assert!(count(notice).0.is_empty());
     }
 
-    /// The prompt hook reads every message: the pattern giving up on a long one must not hang it.
+    /// The prompt hook reads every message: the pattern giving up on a long one must not hang it. The bound is on
+    /// the CPU time the reading takes, not on a clock, which at load 400 said 70 s for the 2 s this takes alone
+    /// (#499).
     #[test]
     fn a_long_message_is_read_quickly_and_decides_nothing() {
         let yes = "approve R-20261217-ab12cd";
-        let started = std::time::Instant::now();
+        let started = cpu_spent();
         for text in [
             "\n".repeat(20_000),
             "<a-b>\n".repeat(50_000),
@@ -10118,7 +10135,8 @@ mod tests {
                 assert!(beside_the_answer(&text).chars().count() <= 203);
             }
         }
-        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        let spent = cpu_spent() - started;
+        assert!(spent.as_secs() < 20, "the long messages took {spent:?} of CPU");
     }
 
     #[test]

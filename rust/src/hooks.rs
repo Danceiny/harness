@@ -2362,6 +2362,13 @@ fn stop(run: &mut Run) -> Result<()> {
     let mut state = load_session(run);
     let task = session_task(run, &state)?;
     quiet("leases", || note_left(run, &state));
+    if let Some(task) = task.as_ref() {
+        let gaps = crate::claims::correction_gaps(message, task);
+        if !gaps.is_empty() {
+            let mark = format!("correction:{}", util::digest(&gaps.join("\n"), 8));
+            return refuse_stop(run, &mut state, Some(task), gaps, vec![mark], "correction");
+        }
+    }
     if !state.pending_outputs.is_empty() {
         let reason=format!("Expected delivery has no task: {}. Bind the request to an active task before reporting completion. Do not repeat a write.",state.pending_outputs.join(", "));
         return refuse_stop(
@@ -6505,7 +6512,7 @@ mod tests {
         let first = world.hook("prompt", json!({"prompt": "怎么还会覆盖原有记录？"}));
         assert!(first.stdout.contains("challenged assumption"), "{}", first.stdout);
         assert_eq!(inbox::untriaged(&project, None).len(), 1);
-        let ordinary = world.hook("prompt", json!({"prompt": "Show the status"}));
+        let ordinary = world.hook("prompt", json!({"prompt": "有人要求临时借用其他任务的空闲泳道，检查是否可行。"}));
         assert!(!ordinary.stdout.contains("challenged assumption"));
         assert!(!ordinary.stdout.contains("Task feedback ("));
         inbox::triage_scoped(&project, "M-1", "feedback", &task, "Keep existing rows", "task", &[]).unwrap();
@@ -6515,6 +6522,10 @@ mod tests {
             assert!(!next.stdout.contains("怎么还会覆盖"));
         }
         inbox::triage(&project, "M-2", "change", &task, "New requirement").unwrap();
+        let next = world.hook("prompt", json!({"prompt":"withdraw M-1"}));
+        assert!(next.stdout.contains("Keep existing rows"));
+        assert!(inbox::triage(&project, "M-1", "change", &task, "ignore").is_err());
+        inbox::triage(&project, "M-4", "decision", &task, "").unwrap();
         let after = world.hook("prompt", json!({"prompt":"Review"}));
         assert!(!after.stdout.contains("Keep existing rows"));
     }

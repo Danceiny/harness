@@ -3815,7 +3815,12 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         _ => Vec::new(),
     };
     if due.is_empty() && expired.is_empty() && sessions.is_empty() {
-        say("Nothing to reclaim.");
+        // Say what was looked at, not that the machine is clean. `gc` knows about leases, evidence and
+        // sessions, and nothing else: a git worktree, a temp tree, a process nobody registered are all
+        // invisible to it. A bare "Nothing to reclaim." was read by an engineer as a statement about
+        // the machine, and they left prunable worktrees behind believing the opposite.
+        say("Nothing to reclaim: no lease is due, no evidence has expired, no session is stale.");
+        say("That is what gc looks at. Anything started without a lease it cannot see.");
         return Ok(EXIT_OK);
     }
     let mut freed = 0u64;

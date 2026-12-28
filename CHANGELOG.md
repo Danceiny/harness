@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness gc` says what it looked at (Refs #14).** It knows about leases, evidence and sessions and
+  nothing else, but it said "Nothing to reclaim." -- a sentence about the machine. An engineer read it that
+  way and left prunable git worktrees behind believing the opposite. It now names the three things it
+  checked and says that anything started without a lease is invisible to it.
+
 - **A defect or an outage is seen in your words, not only in the title an agent gives it.** In real sessions "the count is
   wrong, please fix it" became "Count orders regardless of capitals", and "the page is down for the whole office" became
   "Restore the page": nothing asked to see the defect fail first, and the outage closed with no timeline. Now the message a

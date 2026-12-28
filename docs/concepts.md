@@ -380,10 +380,13 @@ not on this machine), and refuses to overwrite an existing task id or evidence w
 content.
 
 **Dynamic granularity:** one parent task can spawn unlimited **forks** (`harness task fork`) for
-side threads while it is open; each fork closes with its own DoD and **writebacks** into the parent's
-handoff. After the parent is **done**, unlimited **inquiries** (`harness task inquire`) answer
-later questions; each answer is archived on the parent and becomes **context for the next ask**. →
-[task lineage](task-lineage.md).
+side threads while it is open; forks can wait for sibling forks (`--after`, cycles refused), each fork
+closes with its own DoD and **writebacks** into the parent's handoff, and the parent cannot close while
+any fork is unsettled (its `forks` item names each open fork; a fork cancelled with a written reason
+settles). A fork taken up in another checkout binds to it and is checked there; `harness task export
+--with-forks` carries unfinished forks. After the parent is **done**, unlimited **inquiries** (`harness
+task inquire`) answer later questions; each answer is archived on the parent and becomes **context for
+the next ask**. → [task lineage](task-lineage.md).
 
 ## Definition of Done
 

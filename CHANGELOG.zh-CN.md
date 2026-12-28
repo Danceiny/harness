@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+- **独立复验会用基线提交的 golden 语料回放候选，并拒绝没有声明的行为变化（Refs #259）。**
+  `harness rsi reverify` 现在用 `git archive` 从 `source.base_sha` 导出 `rust/tests/golden/`（`cases/` 与 `expected/`）——
+  绝不读候选树——并把全部 527 个用例对候选二进制跑一次。候选在 `source.expected_changes`（用例 id 或 glob）里声明预期会变的用例；
+  变了却没声明、声明了却没变、或声明对不上任何用例，都判 `reject` 并列出用例 id；有用例没跑到，结论是 `insufficient-evidence`，
+  绝不会是 `accept`。报告新增 `golden` 块，带计数（`same`、`declared_changed`、`undeclared_changed`、`declared_unchanged`、
+  `not_run`、`total`）、id 列表和该步骤的判定；提案方摘要只带计数。`--candidate-bin <path>` 让语料对这个外部程序回放，而不是从候选树
+  构建出的二进制。语料引擎移入库里（`rust/src/golden.rs`，`replay_corpus`），`rust/tests/golden.rs` 变成它的垫片，测试二进制与产品
+  共用同一份实现。`harness evolve keep` 保留合约检查时，现在要求至少一个检查应保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"`
+  说明为什么没有；这个原因随保留一起记入 journal。
 - 脚本对照测试为繁忙机器上的整套验收留出时间（#495）。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
 - **跨任务阻塞接到了承载它的请示，以及到期该做的那次复查（Refs #422）。**
   `experiments/rec-04/` 离线、只读、固定时钟地判定一条阻塞欠着什么：宿主声明谁挡住了任务、缺什么材料、什么时候到期、到期找谁，

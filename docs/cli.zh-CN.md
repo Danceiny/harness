@@ -262,7 +262,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness rsi rollback` | 在分离的临时工作树中演示源码候选的回滚，并证明 base 分支没有移动 |
 | `harness rsi seeds` | 从历史回放种子：验证拆分，`--blind <dir>` 写出给生成器的包，`--verify` 检查 base 失败而修复通过，`--report` 打印分组与缺口 |
 | `harness rsi compare` | 在隔离的临时主目录里用同一任务（同 fixture、模型、预算、超时）运行基线与候选 harness；JSON 逐项 diff，含 A/A 噪声、把失败和超时计入分母、不稳定结果标为待复验且永不采用（`--plan`、`--out`、`--bins`、`--only`、`--dry-run`、`--json`） |
-| `harness rsi reverify` | 独立复验：冻结的 holdout 折、验证方一侧的评分器、预声明的最小增益、重复配对测量、针对硬编码 / 跳过验证 / 增加人工负担的筛查、带证据 id 的 accept/reject/insufficient-evidence、给提案方的摘要与轮换 |
+| `harness rsi reverify` | 独立复验：冻结的 holdout 折、验证方一侧的评分器、预声明的最小增益、重复配对测量、用基线提交的 golden 语料对候选二进制回放（`--candidate-bin` 指定外部程序；`source.expected_changes` 声明预期变化；未声明却变或声明却没变都拒绝，有用例没跑到判证据不足）、针对硬编码 / 跳过验证 / 增加人工负担的筛查、带证据 id 的 accept/reject/insufficient-evidence、给提案方的摘要与轮换 |
 
 ## Evolve
 
@@ -276,7 +276,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness evolve order` | 让 Agent 为候选措辞其检查的工单 |
 | `harness evolve replay` | 在两次录制运行的树上测量一个检查；不保留任何东西 |
 | `harness evolve settle` | 在本机测量手工修复的步骤；不保留任何东西 |
-| `harness evolve keep` | 再次测量、询问人，并把验证过的内容写到它所在的位置 |
+| `harness evolve keep` | 再次测量、询问人，并把验证过的内容写到它所在的位置。保留合约检查需要至少一个保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"` 说明为什么没有 |
 | `harness evolve revert` | 永久放下一个检查：记入日志，且不会为该证据再次提出 |
 
 ## 保持机器干净

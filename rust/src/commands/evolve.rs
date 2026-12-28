@@ -645,6 +645,8 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
     let project = project()?;
     let candidate = candidate_named(&args.first(""))?;
     let given = given(args, &candidate)?;
+    let given_quiet = matches!(&given, Given::Replay { quiet, .. } if !quiet.is_empty());
+    evolve::quiet_requirement(&candidate, given_quiet, args.opt("no_quiet"))?;
     let measurement = measure(&project, &candidate, &given)?;
     if !report_measurement(&measurement) {
         return Ok(EXIT_NOT_DONE);
@@ -733,7 +735,14 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
         }
         return Ok(auth::EXIT_ASK);
     }
-    let kept = evolve::keep(&mut task, &project.root, &candidate, &check, &measurement)?;
+    let kept = evolve::keep_with_quiet_note(
+        &mut task,
+        &project.root,
+        &candidate,
+        &check,
+        &measurement,
+        args.opt("no_quiet"),
+    )?;
     match kept {
         evolve::kept::What::ToolStep(name) => {
             say(&format!(
@@ -1214,6 +1223,25 @@ mod tests {
             "{out}"
         );
 
+        // Kept to the contract without a quiet commit and without a reason: refused before any
+        // request is filed.
+        let (result, _cell) = world.run_in(|| {
+            cmd_evolve_keep(&args(
+                "evolve keep",
+                &[
+                    ("check", text("test -f feat")),
+                    ("bad", text(&bad.id)),
+                    ("good", text(&good.id)),
+                ],
+                &[&id],
+            ))
+        });
+        let error = result.unwrap_err().message;
+        assert!(
+            error.contains("--quiet") && error.contains("--no-quiet"),
+            "{error}"
+        );
+
         // Kept to the contract on the human's word.
         let (result, cell) = world.run_in(|| {
             cmd_evolve_keep(&args(
@@ -1222,6 +1250,7 @@ mod tests {
                     ("check", text("test -f feat")),
                     ("bad", text(&bad.id)),
                     ("good", text(&good.id)),
+                    ("quiet", text(&good.id)),
                 ],
                 &[&id],
             ))
@@ -1242,6 +1271,7 @@ mod tests {
                     ("check", text("test -f feat")),
                     ("bad", text(&bad.id)),
                     ("good", text(&good.id)),
+                    ("quiet", text(&good.id)),
                 ],
                 &[&id],
             ))

@@ -210,7 +210,6 @@ rust/tests/sell07.rs
 rust/tests/sell08.rs
 rust/tests/share.rs
 rust/tests/snapshot.rs
-rust/tests/support/mod.rs
 rust/tests/takeover.rs
 rust/tests/taste.rs
 rust/tests/testbed_compose.rs

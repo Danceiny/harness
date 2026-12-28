@@ -8,6 +8,18 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **Independent reverification replays the base commit's golden corpus against the candidate, and rejects undeclared changes (Refs #259).**
+  `harness rsi reverify` now exports `rust/tests/golden/` (`cases/` and `expected/`) from `source.base_sha` with `git archive` — never
+  from the candidate's tree — and runs all 527 cases against the candidate binary once per candidate. The candidate declares the cases
+  it means to change in `source.expected_changes` (ids or globs); a changed case not declared, a declared case that did not change, or
+  a declaration matching no case is a `reject` naming the case ids, and any case that did not run makes the verdict
+  `insufficient-evidence`, never `accept`. The report carries a `golden` block with the counts (`same`, `declared_changed`,
+  `undeclared_changed`, `declared_unchanged`, `not_run`, `total`), the id lists and the decision; the proposer summary carries the
+  counts only. `--candidate-bin <path>` replays the corpus against an external binary instead of the one built from the tree. The
+  corpus engine moved into the library (`rust/src/golden.rs`, `replay_corpus`), and `rust/tests/golden.rs` is now a shim over it, so
+  the test binary and the product run the same implementation. Keeping a contract check with `harness evolve keep` now requires at
+  least one `--quiet` commit where the check stays silent, or `--no-quiet "<why>"` saying why none exists; the reason is journaled
+  with the keep.
 - The scripted comparison tests allow time for the full verification gate on busy machines (#495). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.
 - **A cross-task block is connected to the ask that carries it and to the recheck its deadline owes (Refs #422).**
   `experiments/rec-04/` decides, offline, read-only and on a fixed clock, what a block owes: the host declares who blocks a task,

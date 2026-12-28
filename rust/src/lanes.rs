@@ -436,7 +436,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         bail!("the project's harness files are not committed, so a worktree does not have them: commit `.harness/` first");
     }
     if !lane.given && !leases::all_leases(None, "")?.iter().any(|lease| lease.reference == lane.worktree) {
-        leases::add_found(&tree, "worktree", &lane.worktree, &task.id, "lane", &mark(&task.id), "", Some(&front))?;
+        leases::add_found(&tree, "worktree", &lane.worktree, &task.id, "lane", &mark(&task.id), "", Some(&front), None)?;
     }
     tasks::move_to(task, &tree.root)?;
     put(&lane)?;

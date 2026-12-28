@@ -95,7 +95,7 @@ pub fn set_proc_root(root: Option<&Path>) {
     *held = root.map(Path::to_path_buf);
 }
 
-fn proc_root() -> PathBuf {
+pub(crate) fn proc_root() -> PathBuf {
     #[cfg(test)]
     if let Some(root) = PROC_ROOT
         .lock()

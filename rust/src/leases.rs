@@ -8,6 +8,7 @@
 //!
 //! The rule that keeps this safe on a shared machine: harness only ever reclaims
 //! what *this engineer* leased. It never goes looking for things to delete.
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -172,6 +173,44 @@ pub(crate) fn process_start(pid: u32) -> String {
     started.to_string()
 }
 
+/// When every process there is started, as [`process_start`] says it; those that are gone are not in it.
+///
+/// One question, whatever the number of leases. The hooks ask about each lease in the book, and with a hundred of
+/// them a `ps` for each took longer than a hook has. That nobody could look is an error and never the answer that
+/// all are gone. `ps` is not given the numbers: one that is out of its range, and it answers for none.
+pub(crate) fn process_starts() -> Result<HashMap<u32, String>> {
+    let mut out = HashMap::new();
+    if lineage::proc_stat(std::process::id()).is_some() {
+        for entry in std::fs::read_dir(lineage::proc_root())?.flatten() {
+            let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else { continue };
+            match lineage::proc_stat(pid) {
+                Some((state, _parent, started, _name)) if state != "Z" && state != "X" => {
+                    out.insert(pid, format!("tick {}", started));
+                }
+                _ => {}
+            }
+        }
+        return Ok(out);
+    }
+    let asked = util::capture_raw(
+        &util::strings(&["ps", "-axo", "pid=,stat=,lstart="]),
+        Path::new("/"),
+        Duration::from_secs(5),
+        &[],
+    );
+    if asked.code != 0 {
+        bail!("ps did not list the processes: {}", util::one_line(&String::from_utf8_lossy(&asked.err), 160));
+    }
+    for line in String::from_utf8_lossy(&asked.out).lines() {
+        let Some((pid, rest)) = line.trim().split_once(' ') else { continue };
+        let (state, started) = rest.trim().split_once(' ').unwrap_or((rest.trim(), ""));
+        if let (Ok(pid), false) = (pid.parse(), state.starts_with('Z')) {
+            out.insert(pid, started.trim().to_string());
+        }
+    }
+    Ok(out)
+}
+
 /// Register one thing: what kind of lease holds it, until when, and for which task.
 pub fn add(
     project: Option<&Project>,
@@ -199,7 +238,7 @@ pub fn add_in(
     note: &str,
     env: &str,
 ) -> Result<Lease> {
-    let lease = build(project, kind, reference, ttl, task, cleanup, note, env)?;
+    let lease = build(project, kind, reference, ttl, task, cleanup, note, env, None)?;
     store(project, lease)
 }
 
@@ -207,7 +246,8 @@ pub fn add_in(
 pub(crate) const LANE: &str = "lane:";
 
 /// Register what a hook found a session has started: held until that session is over. `repository` is
-/// the one a worktree belongs to, which need not be the project's.
+/// the one a worktree belongs to, which need not be the project's. `started` is when a process did, from the look
+/// that found it: asked about again it may have ended, and those found after it would not be registered.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_found(
     project: &Project,
@@ -218,8 +258,9 @@ pub(crate) fn add_found(
     session: &str,
     agent: &str,
     repository: Option<&Path>,
+    started: Option<&str>,
 ) -> Result<Lease> {
-    let mut lease = build(Some(project), kind, reference, "", task, "", note, "")?;
+    let mut lease = build(Some(project), kind, reference, "", task, "", note, "", started)?;
     lease.auto = true;
     if session.starts_with(LANE) {
         // Over with its lane, whenever that is.
@@ -243,6 +284,7 @@ fn build(
     cleanup: &str,
     note: &str,
     env: &str,
+    started: Option<&str>,
 ) -> Result<Lease> {
     if !KINDS.contains(&kind) {
         bail!("kind must be one of: {}", KINDS.join(", "));
@@ -290,7 +332,10 @@ fn build(
             if reference.is_empty() || !reference.chars().all(|char| char.is_ascii_digit()) {
                 bail!("a process lease takes a pid, got {:?}", reference);
             }
-            let started = reference.parse().map(process_start).unwrap_or_default();
+            let started = match started {
+                Some(known) => known.to_string(),
+                None => reference.parse().map(process_start).unwrap_or_default(),
+            };
             if started.is_empty() {
                 bail!("no running process with pid {}", reference);
             }
@@ -316,11 +361,16 @@ fn build(
 }
 
 fn store(project: Option<&Project>, lease: Lease) -> Result<Lease> {
+    // It can take a git to find the project's name, and no program may start while the signals wait.
+    let project = project.map(|project| Project::named(&project.root, &lease.project));
+    // The book and the line about it are one thing. It begins under the lock: the wait for that may be ended.
+    let mut unbroken = None;
     util::update_json(
         &paths::leases_file(),
         serde_json::json!({}),
         util::DEFAULT_MODE,
         |leases| {
+            unbroken = Some(util::Unbroken::begin());
             if !leases.is_object() {
                 *leases = serde_json::json!({});
             }
@@ -341,7 +391,7 @@ fn store(project: Option<&Project>, lease: Lease) -> Result<Lease> {
     )?;
     journal::log(
         "lease.add",
-        project,
+        project.as_ref(),
         vec![
             ("lease", Value::String(lease.id.clone())),
             ("lease_kind", Value::String(lease.kind.clone())),
@@ -439,13 +489,36 @@ pub(crate) fn process_alive(lease: &Lease) -> bool {
     !started.is_empty() && Some(&started) == lease.started.as_ref()
 }
 
+/// [`process_alive`], read from what [`process_starts`] said.
+pub(crate) fn alive_among(lease: &Lease, starts: &HashMap<u32, String>) -> bool {
+    let started = lease.reference.parse().ok().and_then(|pid: u32| starts.get(&pid));
+    started.is_some() && started == lease.started.as_ref()
+}
+
 /// What the lease holds right now: is it still there, how big, is it due.
 pub fn describe(lease: &Lease) -> LeaseInfo {
+    look(lease, || process_alive(lease))
+}
+
+/// [`describe`] for many: the processes are asked about once.
+pub fn describe_all(leases: Vec<Lease>) -> Result<Vec<(Lease, LeaseInfo)>> {
+    let processes = leases.iter().any(|lease| lease.kind == "process");
+    let starts = if processes { process_starts()? } else { HashMap::new() };
+    Ok(leases
+        .into_iter()
+        .map(|lease| {
+            let info = look(&lease, || alive_among(&lease, &starts));
+            (lease, info)
+        })
+        .collect())
+}
+
+fn look(lease: &Lease, runs: impl FnOnce() -> bool) -> LeaseInfo {
     let mut info = LeaseInfo::default();
     info.expired = expired(lease);
     match lease.kind.as_str() {
         "process" => {
-            info.alive = process_alive(lease);
+            info.alive = runs();
             info.detail = if info.alive {
                 "running".to_string()
             } else {
@@ -507,8 +580,10 @@ pub fn due(
     everything: bool,
 ) -> Result<Vec<(Lease, LeaseInfo, String)>> {
     let mut out = Vec::new();
-    for lease in all_leases(project, task)? {
-        let info = describe(&lease);
+    let leases = all_leases(project, task)?;
+    let starts = if leases.is_empty() { HashMap::new() } else { process_starts()? };
+    for lease in leases {
+        let info = look(&lease, || alive_among(&lease, &starts));
         let reason = if everything || !task.is_empty() {
             "released on request".to_string()
         } else if !info.alive {
@@ -519,7 +594,7 @@ pub fn due(
         } else if task_closed(&lease) {
             format!("task {} is closed", lease.task)
         } else {
-            crate::reclaim::over(&lease).unwrap_or_default()
+            crate::reclaim::over(&lease, &starts).unwrap_or_default()
         };
         if !reason.is_empty() {
             out.push((lease, info, reason));
@@ -914,12 +989,14 @@ fn release_napping(
             ),
         }
     };
+    let mut unbroken = None; // the book and the line about it are one thing, as in `store`
     if ok {
         util::update_json(
             &paths::leases_file(),
             serde_json::json!({}),
             util::DEFAULT_MODE,
             |leases| {
+                unbroken = Some(util::Unbroken::begin());
                 if let Some(book) = leases.as_object_mut() {
                     book.remove(lease_id);
                 }
@@ -944,18 +1021,16 @@ fn release_napping(
 
 /// Leases a task still holds (things that exist, not records of things already gone).
 pub fn held_for(project: &Project, task_id: &str) -> Result<Vec<Lease>> {
-    Ok(all_leases(Some(project), task_id)?
-        .into_iter()
-        .filter(|lease| describe(lease).alive)
-        .collect())
+    let held = describe_all(all_leases(Some(project), task_id)?)?;
+    Ok(held.into_iter().filter(|(_, info)| info.alive).map(|(lease, _)| lease).collect())
 }
 
 /// Drop the records of leases whose thing no longer exists.
 pub fn forget_gone(project: &Project, task_id: &str) -> Result<()> {
-    let stale: Vec<String> = all_leases(Some(project), task_id)?
+    let stale: Vec<String> = describe_all(all_leases(Some(project), task_id)?)?
         .into_iter()
-        .filter(|lease| !describe(lease).alive)
-        .map(|lease| lease.id)
+        .filter(|(_, info)| !info.alive)
+        .map(|(lease, _)| lease.id)
         .collect();
     if stale.is_empty() {
         return Ok(());
@@ -1215,7 +1290,12 @@ mod tests {
         let lease = add(Some(&project), "process", "4321", "", "T-1", "", "").unwrap();
         assert_eq!(lease.started.as_deref(), Some("tick 777"));
         assert_eq!(describe(&lease).detail, "running");
+        let together = || describe_all(vec![lease.clone()]).map(|all| all[0].1.detail.clone());
+        assert!(together().is_err(), "neither /proc nor `ps` can tell");
+        record(std::process::id(), "R", 1);
+        assert_eq!(together().unwrap(), "running");
         record(4321, "S", 999);
+        assert_eq!(together().unwrap(), "gone", "another process has the number");
         assert!(
             !describe(&lease).alive,
             "the number now belongs to a later process"
@@ -1228,6 +1308,7 @@ mod tests {
         );
         record(4321, "Z", 777);
         assert!(!describe(&lease).alive, "a zombie holds nothing");
+        assert_eq!(together().unwrap(), "gone");
         std::fs::remove_dir_all(root.join("4321")).unwrap();
         assert_eq!(describe(&lease).detail, "gone");
         assert!(add(Some(&project), "process", "4321", "", "", "", "").is_err());
@@ -1236,6 +1317,23 @@ mod tests {
             Some(path) => std::env::set_var("PATH", path),
             None => std::env::remove_var("PATH"),
         }
+    }
+
+    /// With the system's own process table, /proc or `ps`.
+    #[test]
+    fn one_look_at_all_processes_says_what_a_look_at_each_says() {
+        let (_home, _repo, _project) = sandbox("leases-look-");
+        let sleeper = Sleeper::start();
+        let mut ended = std::process::Command::new("true").spawn().unwrap();
+        while running(ended.id()) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let starts = process_starts().unwrap();
+        for pid in [std::process::id(), sleeper.pid()] {
+            assert_eq!(starts.get(&pid), Some(&process_start(pid)));
+        }
+        assert!(!starts.contains_key(&ended.id()), "a zombie is gone too");
+        ended.wait().unwrap();
     }
 
     #[test]

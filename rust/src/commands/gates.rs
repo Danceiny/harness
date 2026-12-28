@@ -3679,8 +3679,7 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
     if listed.is_empty() {
         say("Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.");
     }
-    for lease in &listed {
-        let info = leases::describe(lease);
+    for (lease, info) in &leases::describe_all(listed)? {
         let when = if info.expired {
             "expired".to_string()
         } else {
@@ -3760,6 +3759,60 @@ fn stale_sessions(project: &Project) -> Vec<PathBuf> {
                 .unwrap_or(false)
         })
         .collect()
+}
+
+/// The files harness was killed over before it could give them their name ([`util::atomic_write`]), with their sizes.
+///
+/// Nobody runs under the number in the name any more, and nothing has touched the file for an hour: no write takes
+/// that long, and a process that is not to be seen may still run, in a container that shares the home. They are
+/// looked for in the whole machine home but for the other engineers' and the evidence, which goes when its own time
+/// is up. Links are not followed.
+///
+/// Eight directories are read at a time. Where a security product looks at every one that is opened, 430 of them took
+/// 18 seconds one after another and 3 this way.
+fn cut_off_writes() -> Vec<(PathBuf, u64)> {
+    let (home, engineers) = (paths::home(), crate::machine::engineers_dir());
+    let evidence = home.join("evidence");
+    let cutoff = util::now() - chrono::TimeDelta::hours(1);
+    let look = |directory: &PathBuf| {
+        let (mut below, mut left) = (Vec::new(), Vec::new());
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if kind.is_dir() {
+                if path != evidence && (*directory != engineers || path == home) {
+                    below.push(path);
+                }
+                continue;
+            }
+            let writer = entry.file_name().to_str().and_then(util::writer_of).filter(|_| kind.is_file());
+            if writer.is_none_or(crate::lineage::alive) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.modified().is_ok_and(|at| at < cutoff.into()) {
+                left.push((path, meta.len()));
+            }
+        }
+        (below, left)
+    };
+    let mut found = Vec::new();
+    let mut level = vec![crate::machine::machine_home()];
+    while !level.is_empty() {
+        let looks: Vec<_> = std::thread::scope(|scope| {
+            let shares = level.chunks(level.len().div_ceil(8));
+            let readers: Vec<_> =
+                shares.map(|share| scope.spawn(|| share.iter().map(&look).collect::<Vec<_>>())).collect();
+            readers.into_iter().flat_map(|reader| reader.join().expect("reading a directory does not panic")).collect()
+        });
+        level.clear();
+        for (below, left) in looks {
+            level.extend(below);
+            found.extend(left);
+        }
+    }
+    found.sort();
+    found
 }
 
 pub fn cmd_queue_status(_args: &Args) -> Result<i32> {
@@ -3961,13 +4014,15 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         Some(root) => unleased_worktrees(&root),
         None => Vec::new(),
     };
-    if due.is_empty() && expired.is_empty() && sessions.is_empty() {
-        // Say what was looked at, not that the machine is clean. `gc` reclaims leases, evidence and
-        // session records, and nothing else: a temp tree or a process nobody registered is invisible
-        // to it. A bare "Nothing to reclaim." was read by an engineer as a statement about the
-        // machine, and they left prunable worktrees behind believing the opposite. Worktrees it now
-        // reads from git and names below, without touching them; the rest it still cannot see.
-        say("Nothing to reclaim: no lease is due, no evidence has expired, no session is stale.");
+    let cut_off = if task.is_empty() { cut_off_writes() } else { Vec::new() };
+    if due.is_empty() && expired.is_empty() && sessions.is_empty() && cut_off.is_empty() {
+        // Say what was looked at, not that the machine is clean. `gc` reclaims leases, evidence, session
+        // records and what writes that were cut off left behind, and nothing else: a temp tree or a
+        // process nobody registered is invisible to it. A bare "Nothing to reclaim." was read by an
+        // engineer as a statement about the machine, and they left prunable worktrees behind believing
+        // the opposite. Worktrees it now reads from git and names below, without touching them; the rest
+        // it still cannot see.
+        say("Nothing to reclaim: no lease is due, no evidence has expired, no session is stale, no write was cut off.");
         if unleased.is_empty() {
             say("That is what gc reclaims, and this repository's worktree list holds nothing outside a lease either.");
         } else {
@@ -4029,6 +4084,28 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
             }
             say(&format!("deleted {} old session record(s)", sessions.len()));
         }
+    }
+    if !cut_off.is_empty() {
+        let mut size = 0u64;
+        let mut deleted = 0;
+        for (path, bytes) in &cut_off {
+            if !args.flag("dry_run") {
+                if let Err(error) = std::fs::remove_file(path) {
+                    failures += 1;
+                    say(&format!("KEPT {}: {}", path.display(), error));
+                    continue;
+                }
+                freed += bytes;
+            }
+            size += bytes;
+            deleted += 1;
+        }
+        say(&format!(
+            "{} {} file(s) of writes that were cut off ({})",
+            if args.flag("dry_run") { "would delete" } else { "deleted" },
+            deleted,
+            util::human_size(size)
+        ));
     }
     if !args.flag("dry_run") {
         say(&format!("Reclaimed {}.", util::human_size(freed)));
@@ -5544,7 +5621,7 @@ mod command_tests {
             items.into_iter().find(|item| item.id == "leases").unwrap().status
         };
         let id = "e".repeat(64);
-        leases::add_found(&project, "container", &id, &made.id, "", "S1", "", None).unwrap();
+        leases::add_found(&project, "container", &id, &made.id, "", "S1", "", None, None).unwrap();
         assert_eq!(status(), "pass");
         leases::add(Some(&project), "container", &id, "", &made.id, "", "").unwrap();
         assert_eq!(status(), "fail", "one held on purpose does");

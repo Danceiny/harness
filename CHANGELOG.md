@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A write that has begun is finished when an agent tool ends a hook, and the leases held no longer make hooks late (H3).**
+  One home had 22 files under temporary names such as `.leases.json.6720227d.61925.tmp`, nearly all of them complete: the
+  write was cut off before the file got its name, so the change in it was not made. Ten were lease books, each with one
+  registration that was lost; a later hook made up for seven. Agent tools end a hook that runs over its time limit, and the
+  hooks did, because they started one `ps` for each lease: with 150 leases, the hook after a command took 28 to 43 seconds
+  on a busy Mac and has ten. They ask once for all now. SIGTERM, SIGINT and SIGHUP wait until the file has its name and,
+  for a lease, until the journal has the line about it. When that one question fails, harness says so; a `ps` that did not
+  answer used to read as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still
+  leaves the file, and Codex sends it at once: `harness gc` deletes such files when their process is gone and they are
+  over an hour old. `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
+
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is

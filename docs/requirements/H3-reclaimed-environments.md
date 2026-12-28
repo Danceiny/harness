@@ -45,6 +45,8 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   as it puts a registered one in reach. The checkout is the project's root, or, with no adopted project, the
   repository the current directory is in. The background `harness gc --auto` a hook starts does not survey, so
   a hook stays quiet.
+- `harness gc` also deletes files of harness itself: the temporary ones a killed harness left before it could rename
+  them ([how](../concepts.md#leases-and-reclamation)).
 - Hooks register and reclaim without anybody asking, as the table shows. The work runs in the background as
   `harness gc --auto`; `[resources] auto_reclaim = false` turns it off.
 
@@ -171,6 +173,13 @@ container made in the same second as the session's start, before it, taken as th
 to the second, so a container now has to be a second younger; 14 processes of a headless browser, a
 watcher and a dev server were gone after the session ended. A container and a dev server started outside the
 session ran on. CI now runs these three on its Linux runner.
+
+On 2026-12-28, on a busy Mac, `harness lease add` was ended at the moment the new lease book lay there under its temporary
+name. With SIGTERM and SIGKILL 1.3 seconds later, which is what Claude Code 2.1.288 sends a hook over its time limit,
+0.2.14 lost or half recorded nine registrations of nine, and the changed version none of eight. With SIGKILL at once, as
+Codex 0.160.0 does it, both left the file seven times (of ten and of eleven); `harness gc` deletes those. With 120
+processes registered, the hook after a command took 15.5 seconds in 0.2.14 and 7.4 in the changed version, and with none
+7.2 and 5.0 (medians of six, turn by turn). It has ten, so on a machine this busy a hook can still run out of time.
 
 ### What this cannot show
 

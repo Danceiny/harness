@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **Agent 工具终止 hook 时，已经开始的写入会先写完；登记的租约再多，也不再拖慢 hook（H3）。**
+  一个主目录里留着 22 个临时文件，名字形如 `.leases.json.6720227d.61925.tmp`，内容几乎都是完整的：进程在改名之前被终止，里面的改动没有生效。
+  其中 10 个是租约登记表，各丢了一条登记，有 7 条由后来的 hook 补上。hook 超过时限就会被 Agent 工具终止；而它超时，是因为每条租约都要单独启动一次 `ps`：
+  登记了 150 条租约时，命令执行后的 hook 在一台繁忙的 Mac 上要 28 到 43 秒，时限只有 10 秒。现在只问一次，一次问全部。
+  SIGTERM、SIGINT 和 SIGHUP 会等到改名完成；登记或归还租约时，还会等到 journal 记下这一条。这一次没问成，harness 会报错；
+  以前 `ps` 没有回答就当成进程已经不在，可能删掉仍在运行的进程的租约。SIGKILL 仍会留下文件，而 Codex 直接发 SIGKILL：写入进程已经不在、文件超过一小时的，由 `harness gc` 删除，
+  `harness gc --auto` 不删（→ [概念](docs/concepts.zh-CN.md#租约与回收)）。
+
 - **被移出的成员无论从哪一头得知都会被拒,测试不再强求其中一种。**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` 最后一步让一台已被移出的机器
   再开一次转发,并要求它退出码为 0。两种结果都是这个测试得名的那条性质:枢纽会拒绝它;而当移出

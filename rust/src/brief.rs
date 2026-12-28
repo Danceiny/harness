@@ -782,7 +782,7 @@ fn render_default_brief(
     let held = leases::all_leases(Some(project), "")?;
     let expired = held
         .iter()
-        .filter(|lease| leases::describe(lease).expired)
+        .filter(|lease| leases::expired(lease))
         .count();
     if expired > 0 {
         tail.push(format!(
@@ -1108,7 +1108,7 @@ fn render_trimmed_brief(
     let held = leases::all_leases(Some(project), "")?;
     let expired = held
         .iter()
-        .filter(|lease| leases::describe(lease).expired)
+        .filter(|lease| leases::expired(lease))
         .count();
     if expired > 0 {
         optional.push(format!(
@@ -1642,8 +1642,7 @@ pub fn board(project: &Project) -> Result<String> {
     if !held.is_empty() {
         lines.push(String::new());
         lines.push("HELD (leases)".to_string());
-        for lease in &held {
-            let info = leases::describe(lease);
+        for (lease, info) in &leases::describe_all(held)? {
             let due = if info.expired {
                 "expired".to_string()
             } else {

@@ -13,6 +13,7 @@ harness does not let the agent stop until the check passes, holds what cannot be
 - **"Done" is checked, not claimed.** You say what done means; a command proves it. While it fails, the agent is sent back to work.
 - **What cannot be undone waits for you.** A force-push to main or a dropped production table is held until you approve or deny. Everyday edits and tests run without asking.
 - **The next session knows where to start.** What is open, what was tried and what proved it are kept in plain files, not in a chat.
+- **Change tools, keep what it learned.** What you had it remember and the mistakes it noted are yours, not the tool's: on the same machine, Claude Code and Codex start a session with the same ones. Automatic capture and sync between machines are [planned](docs/memory-sync-plan.md).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh

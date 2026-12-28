@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness timeline` 原样读取访问日志和旧式 syslog（M7）。** nginx 和 Apache 的 `[10/Jan/2027:09:41:00 +0800]` 不用改就能导入。
+  BSD syslog 的 `Jan 10 09:41:00` 和其他没写时区的时间一样需要 `--zone`，年份取文件最后写入的那一年，表格下方会写明。
 - **分部分运行的门禁也计时（A9）。** "最低检查的用时超过剩余时间"的提醒，现在按这棵树上会跑的部分给分部分的门禁计时，挑法和门禁自己一样；以前分部分的门禁从不提醒。
 
 - **没有 hook 的工具可以通过 MCP 读写记忆。** 内置在二进制里的 `harness mcp serve` 提供简报、记忆与教训的检索，以及添加候选。它不确认、不审批。

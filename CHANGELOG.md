@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness timeline` reads access logs and old syslog as they are (M7).** nginx's and Apache's `[10/Jan/2027:09:41:00 +0800]`
+  imports unchanged. The BSD syslog form `Jan 10 09:41:00` needs `--zone`, as any time without one does, and takes the year the file was
+  last written, which the note under the table names.
 - **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
   parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.
 

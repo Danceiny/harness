@@ -9,6 +9,7 @@
 | 页面 | 什么时候读 |
 |---|---|
 | [概念](concepts.zh-CN.md) · [English](concepts.md) | 想了解工程师、任务、完成标准、证据、时钟、交接、收件箱、模型分层、记忆和租约分别是什么，以及为什么存在 |
+| [记忆与同步规划](memory-sync-plan.zh-CN.md) · [English](memory-sync-plan.md) | 你想知道知识打算怎样自动积累、怎样传到另一台机器。只是规划，尚未实现 |
 | [任务 ID](task-ids.zh-CN.md) · [English](task-ids.md) | `task new` 如何生成可读 ID（项目 + 日期 + slug），以及如何解析引用 |
 | [任务脉络](task-lineage.zh-CN.md) · [English](task-lineage.md) | 分叉子任务、无限线程、回写父任务交接 |
 | [任务召回桥](task-recall-bridge.zh-CN.md) · [English](task-recall-bridge.md) | 面向多任务语义上下文的运行时 hook（JSON 子进程） |

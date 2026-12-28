@@ -7027,6 +7027,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         results.extend(ev.further_item(&project, task, item_id, extra, minutes)?);
     }
     ev.finish(root)?;
+    propose_lessons(root, &project.id(), task, &results)?;
     remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;
     Ok(results)
 }
@@ -7689,6 +7690,25 @@ fn verify_subject(
     Ok((answer("pass", &format!("{:.1}s", meta.duration_s), &meta.id), String::new()))
 }
 
+/// A check of the project's or the task's that was red at the last evaluation and is green now is worth a
+/// candidate lesson, in the words the failing run ended with.
+fn propose_lessons(root: &Path, project: &str, task: &Task, results: &[ItemResult]) -> Result<()> {
+    let Some(last) = last_verdicts(root, task) else {
+        return Ok(());
+    };
+    for now in results.iter().filter(|r| r.status == "pass" && !r.evidence.is_empty() && matches!(r.source.as_str(), "task" | "project")) {
+        let failed = last["results"].as_array().into_iter().flatten().find(|was| {
+            was["id"].as_str() == Some(now.id.as_str()) && was["status"] == "fail" && was["evidence"].as_str().is_some_and(|run| !run.is_empty())
+        });
+        let Some(why) = failed.and_then(|was| was["why"].as_str()).filter(|why| !why.is_empty()) else {
+            continue;
+        };
+        let text = format!("\"{}\" failed at first: {why}", now.text);
+        crate::candidates::propose("lesson", &text, &now.text, project, &task.id)?;
+    }
+    Ok(())
+}
+
 /// Keep the last verdicts so the stop hook can answer without running anything.
 fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> Result<()> {
     let record = json!({
@@ -7703,6 +7723,8 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
                 "text": r.text,
                 "source": r.source,
                 "evidence": r.evidence,
+                // What a failing run ended with.
+                "why": if r.status == "fail" { r.detail.lines().rev().find(|line| !line.trim().is_empty()).map(|line| util::one_line(line, 160)).unwrap_or_default() } else { String::new() },
             }))
             .collect::<Vec<_>>(),
     });

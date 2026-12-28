@@ -797,6 +797,7 @@ fn render_default_brief(
     if !remembered.is_empty() {
         tail.push(format!("Remember: {}", remembered.join(" | ")));
     }
+    tail.extend(crate::candidates::brief_line(&project.id()));
     // The LoopX reminder and the OpenViking recall ride here in the Python; both modules are
     // the orchestration lane's to port, and the lines come back at this place in the order.
     let (domains, stacks) = match config::load_project(project) {
@@ -1120,6 +1121,7 @@ fn render_trimmed_brief(
     if !remembered.is_empty() {
         optional.push(format!("Remember: {}", remembered.join(" | ")));
     }
+    optional.extend(crate::candidates::brief_line(&project.id()));
     // A resumed or compacted session already carries the reminder lines in its history; only the
     // lines that changed since then are worth the budget.
     if !resumed {

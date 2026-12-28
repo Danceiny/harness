@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The gate's load-sensitive tests read what they test, not the wall clock (Refs #499).** A stop of a leased process is read from the naps its poll
+  takes (`lease release` hands the sleep to the test); the time two long-line authorization tests take is read as the CPU time of the thread that
+  does the work, which a busy machine cannot stretch; and the waits in the lanes tests count their own looks instead of seconds, so a loaded
+  machine gets the same number of them. Each went red under load on a product that had not changed. No test is deleted and no bound is raised:
+  `rsi compare`'s scripted agent keeps the 120 s budget it has had since #495, measured here under load.
+
 - **A task left for someone else names its next step (A5).** `harness task pause` and `harness task block` are refused while the handoff has
   nothing but the placeholder under "## Next steps", and say how to write it: `harness checkpoint -m "<state>" --next "<the first thing to do>"`.
   `harness done` is unchanged. Seven test parts paused or blocked without a step; each writes one now.

@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **门禁里对负载敏感的几条测试改为读被测对象本身，不再读墙上时钟（Refs #499）。** 停止租约进程的过程改为读它轮询时自己声明的睡眠
+  （`lease release` 把睡眠交给测试）；两条长行授权测试的耗时改读做这件事的那个线程的 CPU 时间，机器再忙也拉不长它；lanes 测试里的等待
+  改为数自己看了多少次，满载机器得到的次数不变。产品没变时，它们在满载下都会误报。没有删测试，也没有放宽上限：`rsi compare` 的脚本化
+  agent 仍是 #495 以来的 120 秒预算，这次在满载下实测过。
+
 - **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，
   并说明怎么写：`harness checkpoint -m "<state>" --next "<the first thing to do>"`。`harness done` 不变。有七个测试部分没写下一步就暂停或阻塞，现在都先写了。
 

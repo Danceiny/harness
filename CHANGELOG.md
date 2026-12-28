@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **One target directory, whichever directory cargo is run from (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  The crate lives in `rust/` and `rust/.cargo/config.toml` sends its artefacts to `<root>/target`, where the `Makefile`,
+  `scripts/rust-test.sh`, the shell tests and every experiment run `target/debug/harness`. But cargo reads
+  `.cargo/config.toml` from the current directory upwards, not from the manifest, so a `cargo build --manifest-path
+  rust/Cargo.toml` started at the repository root went to `rust/target/` instead — a second tree, gitignored, that nothing
+  in this repository reads. You built, the scripts ran an older binary, and nothing went red. That is what it cost: an
+  engineer who had just changed the message `gc` prints ran the binary, saw the old message, and went looking for a second
+  code path in the source before finding the second tree. A `.cargo/config.toml` at the root now names the same
+  `target`, so the answer no longer depends on where you stood, and `rust/tests/build_layout.rs` asks cargo from the root,
+  from `rust/` and from a third directory and fails if they disagree — it failed on the first of those before this change.
+  Stale `rust/target/` trees from earlier builds are left alone: they are nobody's to delete from a test.
+
 - **`harness gc` says what it looked at (Refs #14).** It knows about leases, evidence and sessions and
   nothing else, but it said "Nothing to reclaim." -- a sentence about the machine. An engineer read it that
   way and left prunable git worktrees behind believing the opposite. It now names the three things it

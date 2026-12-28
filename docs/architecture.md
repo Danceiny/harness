@@ -344,6 +344,20 @@ taken 1.5% of the time, all four finish, and the share takes less than a second.
 **Cost.** The state can change while git runs, so a sync reads it again before it writes down what it took in and
 before every push. What is taken back after that last look still goes out, and the next sync removes it.
 
+### A job in line for a host slot looks without a lock
+
+**Decision.** A job that waits in `harness resource run` looks at the queue every 20 milliseconds without the queue's
+lock. It takes the lock only to join, to change its record or to take a slot, and under it decides again. One process
+at a time samples the host's pressure, and the jobs in line go by the last sample meanwhile. A busy lock means waiting
+longer. After 90 seconds of it the job stops and names the lock.
+
+**Why.** Every look used to take both locks. A sample takes a second or two on a busy Mac, so with twelve jobs in line
+the pressure's lock was taken 98% of the time and the queue's 11%. Seven of the twelve gave up after 15 seconds, and
+their commands never ran. Now all twelve run, and the queue's lock is free as long as nothing changes.
+
+**Cost.** Every decision is made twice, since what a look said can be out of date a moment later. A job in line may go
+by a pressure sample that is seconds old.
+
 ### A task is put down on the human's word
 
 **Decision.** Pausing, cancelling or switching away from the task in hand needs the human's terminal or the

@@ -271,6 +271,14 @@ All notable changes to this project are recorded here. The format follows
   instead of 99%, and all four finished where two or three used to fail. A sync that finds another one at work says that
   it waits; after ten minutes it stops and names the lock
   (→ [architecture](docs/architecture.md#the-exchanges-checkout-and-its-state-file-have-a-lock-each)).
+- **A job in line for `harness resource run` no longer fails because a lock is busy.** Every waiting job used to take the
+  queue's lock up to fifty times a second, only to look, and had to wait for whoever was sampling the host's pressure,
+  which takes a second or two on a busy Mac. After 15 seconds without one of the two locks it ended with
+  `another harness process holds …pressure.json.lock`, and its command never ran. A waiting job now looks without a lock,
+  and goes by the last sample while another one is taken. With twelve jobs in line on a busy 14-core Mac, all of them ran
+  where seven used to fail, and the queue's lock was taken 0% of the time instead of 11%. A busy lock means waiting
+  longer; after 90 seconds of it the job stops and names the lock
+  (→ [architecture](docs/architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)).
 - **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
   the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
   now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed

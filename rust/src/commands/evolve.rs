@@ -80,6 +80,18 @@ fn described(candidate: &Candidate) -> String {
             candidate.evidence.get(1).map(String::as_str).unwrap_or("?"),
             candidate.times.first().map(String::as_str).unwrap_or("?")
         ),
+        Kind::Toolchain => {
+            let described = candidate
+                .toolchain
+                .as_ref()
+                .map(|toolchain| toolchain.describe())
+                .unwrap_or_else(|| "a toolchain problem".to_string());
+            format!(
+                "runs {} and {} both showed {described} — a [[toolchain]] declaration, never an install",
+                candidate.evidence.first().map(String::as_str).unwrap_or("?"),
+                candidate.evidence.get(1).map(String::as_str).unwrap_or("?"),
+            )
+        }
         Kind::Stall => format!(
             "the stop gate stalled {}× against: {}",
             candidate.times.len(),
@@ -121,6 +133,16 @@ impl Given {
 fn given(args: &Args, candidate: &Candidate) -> Result<Given> {
     let run = args.opt("run").to_string();
     let check = args.opt("check").to_string();
+    if candidate.kind == Kind::Toolchain {
+        // A toolchain declaration has no check to measure: its evidence is the two runs that
+        // showed it. Nothing is installed, and nothing is replayed.
+        return Ok(Given::Replay {
+            check,
+            bad: candidate.evidence.first().cloned().unwrap_or_default(),
+            good: candidate.evidence.get(1).cloned().unwrap_or_default(),
+            quiet: Vec::new(),
+        });
+    }
     if candidate.kind == Kind::HandFix {
         // A hand fix is the same tree twice: the two runs share a commit, so only the machine can
         // show what the fix does.
@@ -162,6 +184,10 @@ fn given(args: &Args, candidate: &Candidate) -> Result<Given> {
 }
 
 fn measure(project: &crate::paths::Project, candidate: &Candidate, given: &Given) -> Result<Measurement> {
+    if candidate.kind == Kind::Toolchain {
+        // A toolchain declaration is measured by nothing on replay: its evidence is the two runs.
+        return Ok(Measurement { runs: Vec::new() });
+    }
     match given {
         Given::Settle { run, check } => evolve::settle(&project.root, &candidate.task, run, check),
         Given::Replay {
@@ -616,6 +642,17 @@ fn only_measure(args: &Args, candidate: &Candidate) -> Result<i32> {
 
 pub fn cmd_evolve_replay(args: &Args) -> Result<i32> {
     let candidate = candidate_named(&args.first(""))?;
+    if candidate.kind == Kind::Toolchain {
+        bail!(
+            "{} is a toolchain declaration: it is kept or reverted by its two runs, with nothing \
+             to replay — `harness evolve keep {}` declares it in {} or `harness evolve revert {}` \
+             puts it down",
+            candidate.id(),
+            candidate.id(),
+            crate::tools::MANIFEST,
+            candidate.id()
+        );
+    }
     if candidate.kind == Kind::HandFix {
         bail!(
             "{} is a hand-fix: its two runs share a commit, so it is measured on this machine — \
@@ -629,6 +666,16 @@ pub fn cmd_evolve_replay(args: &Args) -> Result<i32> {
 
 pub fn cmd_evolve_settle(args: &Args) -> Result<i32> {
     let candidate = candidate_named(&args.first(""))?;
+    if candidate.kind == Kind::Toolchain {
+        bail!(
+            "{} is a toolchain declaration, not a hand fix: `harness evolve keep {}` declares it \
+             in {} or `harness evolve revert {}` puts it down",
+            candidate.id(),
+            candidate.id(),
+            crate::tools::MANIFEST,
+            candidate.id()
+        );
+    }
     if candidate.kind != Kind::HandFix {
         bail!(
             "{} is a {}: its check is measured on the trees of two recorded runs — `harness evolve \
@@ -646,7 +693,10 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
     let candidate = candidate_named(&args.first(""))?;
     let given = given(args, &candidate)?;
     let measurement = measure(&project, &candidate, &given)?;
-    if !report_measurement(&measurement) {
+    // A toolchain declaration has no check to measure: its evidence is the two runs that showed
+    // it. Every other candidate is kept only from a verified measurement.
+    let verified = candidate.kind == Kind::Toolchain || report_measurement(&measurement);
+    if !verified {
         return Ok(EXIT_NOT_DONE);
     }
     let check = given.check().to_string();
@@ -702,19 +752,21 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
             crate::levels::KeepTarget::CraftPlaybook | crate::levels::KeepTarget::SiteTool => {}
         }
     }
-    let lives = if candidate.kind == Kind::HandFix {
-        "a step of the repository's tool".to_string()
+    let lives = match candidate.kind {
+        Kind::HandFix => "a step of the repository's tool".to_string(),
+        Kind::Toolchain => "a [[toolchain]] declaration of the repository's tool".to_string(),
+        _ => "a Definition-of-Done item of the repository's contract".to_string(),
+    };
+    let what = if candidate.kind == Kind::Toolchain {
+        format!("Declare the toolchain for {} — {}", candidate.evidence.join(" and "), described(&candidate))
     } else {
-        "a Definition-of-Done item of the repository's contract".to_string()
+        format!("Keep the check `{check}` as {lives} — {}", described(&candidate))
     };
     let (request, status) = auth::file_request(
         Some(&project),
         contract::SCENARIO,
         &format!("evolve@{}", project.id()),
-        &util::one_line(
-            &format!("Keep the check `{check}` as {lives} — {}", described(&candidate)),
-            300,
-        ),
+        &util::one_line(&what, 300),
         &check,
         KEEP_RULE,
         "declared",
@@ -742,6 +794,13 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
                 crate::tools::MANIFEST
             ));
         }
+        evolve::kept::What::Toolchain(name) => {
+            say(&format!(
+                "Declared the toolchain `{name}` in {} — nothing is installed; commit the manifest \
+                 and the generated scripts.",
+                crate::tools::MANIFEST
+            ));
+        }
         evolve::kept::What::ContractItem(item) => {
             say(&format!(
                 "Kept as the Definition-of-Done item `{item}` in {} — commit the contract so every \
@@ -756,6 +815,16 @@ pub fn cmd_evolve_keep(args: &Args) -> Result<i32> {
 pub fn cmd_evolve_revert(args: &Args) -> Result<i32> {
     let candidate = candidate_named(&args.first(""))?;
     let check = args.opt("check").to_string();
+    if candidate.kind == Kind::Toolchain {
+        // A toolchain candidate has no check to measure: revert it on its two runs alone.
+        evolve::revert(&candidate, &check, &Measurement { runs: Vec::new() })?;
+        say(&format!(
+            "Reverted {} ({}): it is not proposed again for that evidence.",
+            candidate.id(),
+            candidate.kind.word()
+        ));
+        return Ok(EXIT_OK);
+    }
     let measurement = if check.is_empty() {
         // Put down without a measurement: the journal says that is what happened.
         Measurement { runs: Vec::new() }
@@ -1262,6 +1331,106 @@ mod tests {
         );
         let contract = std::fs::read_to_string(world.repo.join(".harness/project.toml")).unwrap();
         assert!(contract.contains("run = \"test -f feat\""), "{contract}");
+    }
+
+    #[test]
+    fn two_recorded_toolchain_failures_are_listed_kept_as_a_declaration_and_reverted() {
+        let mut world = World::new("cmd-evolve-toolchain-");
+        let first = world.prove("harness-no-such-command-xyz --version");
+        assert_eq!(first.exit_code, 127);
+        // One sighting proposes nothing.
+        let (result, cell) = world.run_in(|| cmd_evolve_list(&args("evolve list", &[], &[])));
+        assert_eq!(result.unwrap(), 0);
+        assert!(out_of(&cell).starts_with("Nothing proposes itself"), "{}", out_of(&cell));
+
+        // The second sighting proposes one [[toolchain]] candidate naming both runs.
+        let second = world.prove("harness-no-such-command-xyz --version");
+        let (result, cell) = world.run_in(|| cmd_evolve_list(&args("evolve list", &[], &[])));
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        let line = out.lines().next().unwrap();
+        assert!(
+            line.contains(&format!(" {:<10} ", "toolchain"))
+                && line.contains(&world.task.id),
+            "{line}"
+        );
+        assert!(
+            line.contains(&format!("runs {} and {} both showed `harness-no-such-command-xyz` is not found", first.id, second.id)),
+            "{line}"
+        );
+        let id = line.split(' ').next().unwrap().to_string();
+
+        // The work order says: declaration only, never install anything, and names both runs.
+        let (result, cell) = world.run_in(|| cmd_evolve_order(&args("evolve order", &[], &[&id])));
+        let order = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{order}");
+        assert!(order.contains("declaration only, never install anything"), "{order}");
+        assert!(order.contains(&first.id) && order.contains(&second.id), "{order}");
+
+        // A declaration is kept with the human's yes, as a [[toolchain]] entry naming both runs.
+        let (result, cell) = world.run_in(|| {
+            cmd_evolve_keep(&args("evolve keep", &[], &[&id]))
+        });
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), auth::EXIT_ASK, "{out}");
+        let request = waiting_for(&out);
+        assert!(out.contains("Declare the toolchain"), "{out}");
+        world.human();
+        world
+            .run_in(|| cmd_auth_approve(&args("auth approve", &[], &[&request])))
+            .0
+            .unwrap();
+        let (result, cell) = world.run_in(|| cmd_evolve_keep(&args("evolve keep", &[], &[&id])));
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(
+            out.contains("Declared the toolchain `harness-no-such-command-xyz` in .harness/tools.toml"),
+            "{out}"
+        );
+        assert!(out.contains("nothing is installed"), "{out}");
+        let manifest = std::fs::read_to_string(world.repo.join(crate::tools::MANIFEST)).unwrap();
+        assert!(
+            manifest.contains("name = \"harness-no-such-command-xyz\""),
+            "{manifest}"
+        );
+        assert!(
+            manifest.contains(&format!("learned_from = [\"{}\", \"{}\"]", first.id, second.id)),
+            "{manifest}"
+        );
+        // Declared: the same evidence is not proposed again.
+        let (result, cell) = world.run_in(|| cmd_evolve_list(&args("evolve list", &[], &[])));
+        assert_eq!(result.unwrap(), 0);
+        assert!(out_of(&cell).starts_with("Nothing proposes itself"), "{}", out_of(&cell));
+
+        // A second toolchain's candidate is reverted: same evidence never comes back.
+        let fail_go = world.repo.join("go-fail.txt");
+        std::fs::write(
+            &fail_go,
+            "go: go.mod requires go >= 1.27 (running go 1.20.14; GOTOOLCHAIN=local)\n",
+        )
+        .unwrap();
+        let _ = world.prove("cat go-fail.txt; exit 1");
+        let _ = world.prove("cat go-fail.txt; exit 1");
+        let (result, cell) = world.run_in(|| cmd_evolve_list(&args("evolve list", &[], &[])));
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        let line = out.lines().next().unwrap_or("");
+        assert!(
+            line.contains("toolchain") && line.contains("`go` is too old (needs >=1.27), has 1.20.14"),
+            "{out}"
+        );
+        let go_id = line.split(' ').next().unwrap().to_string();
+        let (result, cell) = world.run_in(|| cmd_evolve_revert(&args("evolve revert", &[], &[&go_id])));
+        let out = out_of(&cell);
+        assert_eq!(result.unwrap(), 0, "{out}");
+        assert!(out.ends_with("(toolchain): it is not proposed again for that evidence."), "{out}");
+        let (result, cell) = world.run_in(|| cmd_evolve_list(&args("evolve list", &[], &[])));
+        assert_eq!(result.unwrap(), 0);
+        assert!(
+            out_of(&cell).starts_with("Nothing proposes itself"),
+            "reverted evidence is not proposed again: {}",
+            out_of(&cell)
+        );
     }
 
     #[test]

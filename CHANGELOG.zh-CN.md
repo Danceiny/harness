@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+- **失败两次的工具链会被学成一条声明，停止闸门要那两次运行（Refs #262，M14）。**
+  两次有记录的运行输出里写着命令找不到（`sh: protoc: command not found`，退出码 127），或工具链报告版本过低
+  （`go: go.mod requires go >= 1.22 …`、`requires rustc 1.85 or newer`……），现在会在 `harness evolve list`
+  （`--kind toolchain`）和调研队列里成为 `[[toolchain]]` 候选，写明工具链、版本约束和两次运行的 id。
+  `harness evolve keep`（先经人同意）写入带 `learned_from` 的条目，`harness evolve revert` 放下它且同样的证据不再
+  提出；`harness tool declare --name … [--need …] --runs … --runs …` 直接声明。它只声明、不安装，之后简报、
+  `harness doctor` 和生成的 `check` 脚本会说明这台机器缺什么。停止闸门不再接受只写一下 `.harness/tools.toml`：
+  工具改动必须写明两次运行（`harness tool change --failed … --passed … --what … [--file …]`，且点名的文件在失败
+  运行之后写过）、学进工具（`learned_from`），或一条说明。本仓库现在有自己的 `.harness/tools.toml`，CI 在
+  `make verify` 之前运行生成的 `.harness/tools/check` 脚本（→ [M14](docs/requirements/M14-learned-toolchain.zh-CN.md)、
+  [配置](docs/configuration.zh-CN.md)）。
 - 脚本对照测试为繁忙机器上的整套验收留出时间（#495）。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
 - **跨任务阻塞接到了承载它的请示，以及到期该做的那次复查（Refs #422）。**
   `experiments/rec-04/` 离线、只读、固定时钟地判定一条阻塞欠着什么：宿主声明谁挡住了任务、缺什么材料、什么时候到期、到期找谁，

@@ -8,6 +8,19 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A toolchain that fails twice is learned as a declaration, and the stop gate wants the two runs (Refs #262, M14).**
+  Two recorded runs whose output says a command was not found (`sh: protoc: command not found`, exit 127) or that a
+  toolchain's version is too low (`go: go.mod requires go >= 1.22 …`, `requires rustc 1.85 or newer`, …) now become a
+  `[[toolchain]]` candidate in `harness evolve list` (`--kind toolchain`) and the research queue, naming the toolchain,
+  the version constraint and both run ids. `harness evolve keep` (with the human's yes) writes the entry with
+  `learned_from`, `harness evolve revert` puts it down and the same evidence is not proposed again; `harness tool
+  declare --name … [--need …] --runs … --runs …` declares it directly. It only declares — nothing is installed — and
+  the brief, `harness doctor` and the generated `check` script then say what this machine lacks. The stop gate no
+  longer accepts a mere write to `.harness/tools.toml`: a tool change must name both runs (`harness tool change
+  --failed … --passed … --what … [--file …]`, whose named file moved after the failing run), a learned step or
+  toolchain (`learned_from`), or a note. This repository now has its own `.harness/tools.toml` and CI runs the
+  generated `.harness/tools/check` script before `make verify` (→ [M14](docs/requirements/M14-learned-toolchain.md),
+  [configuration](docs/configuration.md)).
 - The scripted comparison tests allow time for the full verification gate on busy machines (#495). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.
 - **A cross-task block is connected to the ask that carries it and to the recheck its deadline owes (Refs #422).**
   `experiments/rec-04/` decides, offline, read-only and on a fixed clock, what a block owes: the host declares who blocks a task,

@@ -526,6 +526,54 @@ again) and a `run` (commands), one or a list each. A level missing either is not
 `level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
 
+### `.harness/tools.toml` — how this repository builds, tests and deploys
+
+`.harness/tools.toml` is the tool manifest (M14): the toolchains a machine needs and the steps that
+set up, build, test and deploy. `harness bootstrap` detects it from files such as `go.mod`,
+`Cargo.toml`, `package.json` and the Makefile and `harness bootstrap --write` writes it once; from
+then on it is reviewed and versioned with the code. `harness tool generate` writes the plain `sh`
+scripts and skills under `.harness/tools/` from it, and `harness tool check` names a generated file
+that was edited by hand.
+
+```toml
+version = 1
+
+[[toolchain]]
+name = "go"
+need = ">=1.27"            # >=X, X (that prefix) or =X.Y.Z; empty constrains nothing
+check = "go version"       # empty: `<name> --version`
+learned_from = ["E-20261218-aaaaaa", "E-20261218-bbbbbb"]   # optional: the two runs that showed the need
+
+[[step]]
+name = "test"
+run = "make verify"
+timeout = "30m"
+after = ["build"]          # optional: steps that run first
+check = "test -f done"     # optional: when it passes the step is skipped (--force runs it anyway)
+```
+
+- **Toolchain failures seen twice become a declaration.** A recorded run whose output says a command
+  was not found (`sh: protoc: command not found`, exit 127) or that a toolchain's version is too low
+  (`go: go.mod requires go >= 1.22 …`, `requires rustc 1.85 or newer`, …) is read with fixed
+  patterns. The same finding in two runs of a task becomes a candidate in `harness evolve list`
+  (`--kind toolchain`) and the research queue, naming the toolchain, the constraint and both runs.
+  `harness evolve keep <id>` (with the human's yes) writes the `[[toolchain]]` entry with
+  `learned_from`; `harness evolve revert <id>` puts it down and the same evidence is not proposed
+  again. `harness tool declare --name <name> [--need <constraint>] --runs <run> --runs <run>` does
+  the same directly. It only declares: nothing is installed. Once declared, the session brief and
+  `harness doctor` say what this machine lacks, and the generated `check` script fails fast at the
+  top of every step.
+- **The stop gate wants the two runs.** When a recorded command fails and later passes on the same
+  commit, the gate asks for one of: `harness tool learn --failed <id> --passed <id> --what "…" --run
+  "<command>"` (writes a step with `learned_from`), `harness tool change --failed <id> --passed <id>
+  --what "…" [--file <path>]` (records a change to the tool, naming both runs; the named file must
+  have been written after the failing run), or `harness tool note <failed> <passed> --because "…"`
+  (it was the code). Touching `.harness/tools.toml` or a script without naming the runs no longer
+  answers the gate.
+- **Only recorded runs count.** `harness prove` and `harness verify` write evidence; a failure
+  nobody recorded is invisible to the patterns.
+- → [M14](requirements/M14-learned-toolchain.md)
+
 ### The k8s lane bridge
 
 A lane is a namespace labelled `harness.dev/lane=<name>`, owned by the task in `harness.dev/task=<task id>`. A

@@ -274,7 +274,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 
 | Command | What it does |
 |---|---|
-| `harness evolve list` | Every signal in the records: a hand fix, a stall met twice, a correction heard twice, a claim sent back |
+| `harness evolve list` | Every signal in the records: a hand fix, a toolchain failed twice, a stall met twice, a correction heard twice, a claim sent back. `--kind hand-fix\|toolchain\|stall\|correction\|claim` |
 | `harness evolve queue --timing FILE` | Read-only timing advice from a dated file. See [RSI-013](rsi-adapter.md#when-to-start-rsi-013). |
 | `harness evolve queue` | The research queue: each candidate with its source, hypothesis, expected impact, budget and falsification condition, ranked with reasons; unknown estimates are marked unknown. `--slots`, `--explore`, `--no-explore`, `--manual ID=SCORE`, `--all`, `--json` |
 | `harness evolve reject` | Reject a hypothesis: it leaves the queue and returns only when new evidence appears; `--reason`, `--undo` |
@@ -282,8 +282,20 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness evolve order` | The work order that has the agent phrase the check for a candidate |
 | `harness evolve replay` | Measure a check on the trees of two recorded runs; nothing is kept |
 | `harness evolve settle` | Measure a hand fix's step on this machine; nothing is kept |
-| `harness evolve keep` | Measure again, ask the human, and write what is verified where it lives |
+| `harness evolve keep` | Measure again, ask the human, and write what is verified where it lives — a tool step, a `[[toolchain]]` declaration (M14, declaration only), or a Definition-of-Done item |
 | `harness evolve revert` | Put a check down for good: journaled, and not proposed again for that evidence |
+
+### Tool manifest (M14)
+
+| Command | What it does |
+|---|---|
+| `harness bootstrap` | Detect this repository's toolchain and print its manifest (`--write` writes `.harness/tools.toml` and the generated scripts; `--boundaries`, `--linters`, `--environments` draft other things) |
+| `harness tool learn` | Learn a fix made by hand into the repository's tool as a step naming both runs: `--failed`, `--passed`, `--what`, `--run`, `--check`, `--name` |
+| `harness tool note` | Say a hand fix was the code after all: `--because`, `--task` |
+| `harness tool change` | Record a change to the tool that names both runs: `--failed`, `--passed`, `--what`, `--file`, `--task`; the stop gate takes it only when the named file moved after the failing run |
+| `harness tool declare` | Declare a `[[toolchain]]` from two recorded runs: `--name`, `--need`, `--check`, `--runs` (repeatable). Declaration only, never an install |
+| `harness tool generate` | Write the scripts, skills and README again from `.harness/tools.toml` |
+| `harness tool check` | Name a generated file that was edited by hand or is missing (exit 2) |
 
 ## Keep the machine clean
 

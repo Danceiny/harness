@@ -7,9 +7,9 @@
 //! source kind and canonical key (`Q-<8 hex>`), so the same problem met twice is one entry and a
 //! second sighting adds its evidence to it.
 //!
-//! - **Source.** Where the problem was seen: evidence ids (hand fix), journal marks (`stall:<mark>`),
+//! - **Source.** Where the problem was seen: evidence ids (hand fix, toolchain), journal marks (`stall:<mark>`),
 //!   inbox message ids (`M-n`), commits and upstream pins (`path@base..head`). `source_kind` is one
-//!   of `hand-fix`, `stall`, `correction`, `claim`, `upstream`, `repeated-failure`.
+//!   of `hand-fix`, `toolchain`, `stall`, `correction`, `claim`, `upstream`, `repeated-failure`.
 //! - **Hypothesis, expected impact, budget, falsification.** Phrased from the source kind and the
 //!   numbers the records hold (refusal count, distinct sessions, evidence durations). Where a number
 //!   cannot be estimated it is `Unknown`, never 0: cost is unknown for a check (the phrasing agent's
@@ -135,7 +135,7 @@ pub struct Plan {
     pub hypothesis: String,
     /// What shows the problem: evidence ids, journal marks, message ids, commits, pins.
     pub source: Vec<String>,
-    /// `hand-fix` | `stall` | `correction` | `claim` | `upstream` | `repeated-failure`.
+    /// `hand-fix` | `toolchain` | `stall` | `correction` | `claim` | `upstream` | `repeated-failure`.
     pub source_kind: String,
     /// The task the candidate belongs to; empty when the records name none or several.
     pub task: String,
@@ -590,6 +590,7 @@ fn falsification_for(source_kind: &str, marks: &[String], task: &str) -> String 
         "correction" => "the check that encodes the correction fails on the tree the human corrected or passes where it still applies".to_string(),
         "claim" => "the claim passes on replay, or the failing run it names exists on the tree where it was made".to_string(),
         "upstream" => "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change".to_string(),
+        "toolchain" => "the declared toolchain is present at a version the runs accept, or the declaration is reverted as not a toolchain problem".to_string(),
         _ => "the repeated failure does not recur once the proposed check is in place".to_string(),
     }
 }
@@ -622,6 +623,9 @@ fn hypothesis_for(source_kind: &str, marks: &[String], task: &str, count: usize)
         "upstream" => format!(
             "the upstream change{task_part} ({}) needs a harness check or adapter update to keep the contract true",
             marks.join(", ")
+        ),
+        "toolchain" => format!(
+            "a `[[toolchain]]` declaration for `{first}`{task_part} stops the same missing-or-outdated toolchain from being hit twice"
         ),
         _ => format!("a check removes the repeated failure{task_part}"),
     }
@@ -859,6 +863,63 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             times,
             sessions: group.len(),
             tasks_touched: tasks_hit.len(),
+            exploratory: false,
+        });
+    }
+
+    // --- toolchain failures seen twice (M14): one candidate per toolchain and kind ---------------
+    for candidate in observed.candidates.iter().filter(|c| c.kind == Kind::Toolchain) {
+        let Some(toolchain) = candidate.toolchain.as_ref() else {
+            continue;
+        };
+        let described = toolchain.describe();
+        let mut notes = vec![format!(
+            "source: runs {} and {} both showed {described}",
+            toolchain.runs.first().cloned().unwrap_or_default(),
+            toolchain.runs.get(1).cloned().unwrap_or_default(),
+        )];
+        if !toolchain.line.is_empty() {
+            notes.push(format!("output: `{}`", toolchain.line));
+        }
+        notes.push(
+            "declaration only: a [[toolchain]] entry says what this machine lacks; nothing is installed"
+                .to_string(),
+        );
+        let (seconds, tokens, cost, budget_notes) = estimate_budget(observed, &candidate.task);
+        notes.extend(budget_notes);
+        let key = format!("{}|{}", toolchain.toolchain, toolchain.kind);
+        let marks = vec![format!("toolchain:{}", toolchain.toolchain)];
+        built.push(Built {
+            id: candidate_id("toolchain", &key),
+            evolve_id: candidate.id(),
+            plan: Plan {
+                impact: Estimate::known(2.0),
+                repeat: Estimate::known(1.0),
+                budget_seconds: seconds,
+                budget_tokens: tokens,
+                budget_cost_micro: cost,
+                falsification: format!(
+                    "the toolchain `{}` is present at a version the runs accept, or the failure is \
+                     shown not to be a toolchain problem and the declaration is reverted",
+                    toolchain.toolchain
+                ),
+                hypothesis: format!(
+                    "a `[[toolchain]]` declaration for `{}` stops the same missing-or-outdated \
+                     toolchain from being hit twice",
+                    toolchain.toolchain
+                ),
+                source: toolchain.runs.clone(),
+                source_kind: "toolchain".to_string(),
+                task: candidate.task.clone(),
+                marks,
+            },
+            notes,
+            observations: 2,
+            tokens: sorted_unique(toolchain.runs.clone()),
+            newest: candidate.times.iter().max().cloned().unwrap_or_default(),
+            times: candidate.times.clone(),
+            sessions: 1,
+            tasks_touched: 1,
             exploratory: false,
         });
     }

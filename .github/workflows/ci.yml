@@ -31,6 +31,8 @@ jobs:
         run: |
           sh tests/orca-release-tree.sh
           sh tests/orca-install.sh
+      - name: Check the declared toolchains (generated from .harness/tools.toml)
+        run: ./.harness/tools/check
       - name: make verify
         run: make verify
       - name: Codex host adapter against the built CLI

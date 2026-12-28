@@ -71,3 +71,31 @@ export function matching(records, query) {
     return terms.every(term => text.includes(term))
   })
 }
+
+/** A request and its related task are separate records. Keep a blocked task in the
+ * inbox, without duplicating it in the open group of the same view. */
+export function queue(data, scope, project, query, order) {
+  if (!data) return []
+  const tasks = new Map([...data.open, ...data.closed].map(t => [t.id, t]))
+  const rows = []
+  function add(kind, record, task) {
+    const name = task?.root?.split('/').filter(Boolean).at(-1) || record.project_name || ''
+    if (project && name !== project) return
+    const key = kind + ':' + (record.id || record.what) + (kind === 'ask' ? ':' + record.task : '')
+    rows.push({ ...record, kind, key, name, associated: task, project_name: name })
+  }
+  if (['all', 'waiting', 'project'].includes(scope)) {
+    for (const r of data.requests) add('request', r, tasks.get(r.task))
+    for (const t of data.open) if (t.blocked) add('blocked', t, t)
+  }
+  if (['all', 'open', 'project'].includes(scope))
+    for (const t of data.open) if (!t.blocked) add('open', t, t)
+  if (['all', 'asks', 'project'].includes(scope))
+    for (const a of data.asks) add('ask', a, tasks.get(a.task))
+  if (['all', 'closed', 'project'].includes(scope))
+    for (const t of data.closed) add('closed', t, t)
+  const found = matching(rows, query)
+  if (order === 'recent') found.sort((a, b) => (b.closed || b.updated || b.created || '').localeCompare(a.closed || a.updated || a.created || ''))
+  if (order === 'due') found.sort((a, b) => (Date.parse(a.deadline) || Infinity) - (Date.parse(b.deadline) || Infinity))
+  return found
+}

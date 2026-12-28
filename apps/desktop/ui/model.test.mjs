@@ -85,3 +85,25 @@ test('desktop search combines project, title and id without searching evidence',
   assert.equal(matching(rows, ''), rows)
   assert.equal(standing(task('deferred', [])), 'unknown')
 })
+
+test('the desktop inbox keeps approvals separate from their tasks without repeating blocked work', async () => {
+  const { queue } = await import('./model.js')
+  const data = {
+    requests: [{ id: 'R-1', task: 'T-1', what: 'Release' }],
+    open: [
+      { id: 'T-1', root: '/source/web', blocked: { need: 'A decision' } },
+      { id: 'T-2', root: '/source/web', title: 'Details', deadline: '2030-12-31' },
+      { id: 'T-3', root: '/source/server', deadline: '2029-12-31' },
+    ],
+    asks: [{ id: 'A-1', task: 'T-1', what: 'Check the interface' }],
+    closed: [{ id: 'T-4', root: '/source/server' }],
+  }
+  const keys = (scope, project = '', query = '', sort = 'default') =>
+    queue(data, scope, project, query, sort).map(row => row.key)
+  assert.deepEqual(keys('all'), ['request:R-1', 'blocked:T-1', 'open:T-2', 'open:T-3', 'ask:A-1:T-1', 'closed:T-4'])
+  assert.equal(keys('waiting').length, waiting(data))
+  assert.deepEqual(keys('project', 'web', 'release'), ['request:R-1'])
+  assert.deepEqual(keys('open', '', '', 'due'), ['open:T-3', 'open:T-2'])
+  assert.deepEqual(keys('project', 'server'), ['open:T-3', 'closed:T-4'])
+  assert.equal(data.open[0].kind, undefined)
+})

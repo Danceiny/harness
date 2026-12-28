@@ -1,6 +1,7 @@
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
-import { matching, answer, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { icon } from './symbols.js'
+import { matching, queue, answer, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -45,7 +46,10 @@ function receive(reading) {
     if (state.board && list(state.board) !== list(reading.board)) state.movedAt = performance.now()
     state.board = reading.board
     state.readAt = new Date().toISOString()
-    if (state.page && state.page !== PHONES && !state.demo) loadHandoff(state.page)
+    if (!state.demo) {
+      if (!onPhone) state.handoffs = {}
+      else if (state.page && state.page !== PHONES) loadHandoff(state.page)
+    }
   }
   draw()
 }
@@ -132,8 +136,7 @@ async function example() {
   } catch (error) {
     return say(wrong(error))
   }
-  section = 'overview'
-  query = ''
+  resetDesk()
   forget()
   Object.assign(state, { frame: 0, page: null })
   draw()
@@ -281,7 +284,7 @@ function blockedCard(task) {
 }
 
 function taskRow(task) {
-  if (!onPhone && task.acceptance.tree === 'deferred') {
+  if (task.acceptance.tree === 'deferred') {
     return el('li', {}, button('task-' + task.id, [
       el('span', { class: 'title' }, task.title),
       el('span', { class: task.blocked ? 'warn' : 'priority' }, task.blocked ? tr('受阻', 'Blocked') : task.priority),
@@ -339,7 +342,7 @@ function itemRow(item, tree, root) {
   const isRun = item.evidence.startsWith('E-')
   const isShown = state.shown.has(item.evidence)
   return el('li', { class: `item ${how}` },
-    el('span', { class: 'sign', 'aria-hidden': 'true' }, SIGNS[how]),
+    el('span', { class: 'sign', 'aria-hidden': 'true' }, onPhone ? SIGNS[how] : icon(({ pass:'tick',fail:'close',skip:'minus',waived:'minus',stale:'history' })[how] || 'circle',13)),
     el('div', {},
       el('span', {}, item.text, el('span', { class: 'how' }, w.verdict[how])),
       item.status === 'waived' && el('p', { class: 'dim' }, dot(item.why, item.waived_until && w.until(clock(item.waived_until)))),
@@ -450,7 +453,18 @@ function phonesPage() {
 
 function guide() {
   const w = words()
-  const step = to => { forget(); state.frame = to; if (state.page) loadHandoff(state.page); draw() }
+  const step = to => {
+    forget()
+    state.frame = to
+    if (!onPhone) { resetDesk(); state.page = null }
+    else if (state.page) loadHandoff(state.page)
+    draw()
+  }
+  if (!onPhone) return el('aside',{class:'walkthrough'},
+    el('div',{},txt([icon('demo',15),tr('示例','Example')],'example-label'),
+      state.demo.frames.map((one, index) => button('frame-' + one.name,w.frames[one.name][0],()=>step(index),{'aria-current':index===state.frame?'step':undefined})),
+      state.frame + 1 < state.demo.frames.length && button('next',[w.next,icon('right',13)],()=>step(state.frame+1))),
+    el('p',{},w.frames[frame().name][1]))
   return el('aside', { class: 'card' },
     el('nav', {}, state.demo.frames.map((one, index) =>
       button(`frame-${one.name}`, w.frames[one.name][0], () => step(index), { 'aria-current': index === state.frame ? 'step' : undefined }))),
@@ -476,110 +490,349 @@ const phoneMenu = () => onPhone && !state.page && el('nav', { class: 'last' }, e
   !state.demo && board() && state.problem?.kind !== 'unpaired' && button('leave-computer', words().leaveComputer, leave))
 
 const tr = (zh, en) => state.lang === 'zh' ? zh : en
-let section = 'overview'
-let query = ''
 let refreshing = false
 let slow = false
-
-function select(name) {
+let section = 'all', project = '', query = '', order = 'default'
+let selected = '', tab = 'checks', expanded = false, drawer = false, narrowDetail = false
+let visible = [], pendingRead, composing = false
+const narrow = matchMedia('(max-width: 810px)')
+const small = matchMedia('(max-width: 995px)')
+const txt = (value, cls = '') => el('span', { class: cls }, value)
+const cut = value => el('span', { class: 'cut', title: value }, value)
+const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
+const captions = () => ({
+  all: tr('全部事项', 'All work'), waiting: tr('待我处理', 'Inbox'), open: tr('进行中', 'In progress'),
+  closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
+  blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
+})
+function resetDesk() {
+  section = 'all'; project = ''; query = ''; order = 'default'
+  selected = ''; tab = 'checks'; expanded = drawer = narrowDetail = false
+}
+function select(name, folder = '') {
+  resetDesk()
   section = name
-  query = ''
-  go(null)
+  project = folder
+  state.page = null
+  draw()
 }
-
-function navigation() {
-  const w = words()
-  const data = board()
-  const tab = (key, label, n) => button('nav-' + key, [label, n != null && el('span', {}, n)], () => select(key),
+function choose(key, reveal = true) {
+  selected = key
+  narrowDetail = true
+  drawer = false
+  tab = 'checks'
+  state.page = null
+  draw()
+  if (reveal) document.querySelector('.ticket[aria-current]')?.scrollIntoView({ block: 'nearest' })
+}
+function sidebar(data) {
+  const c = captions()
+  const navigate = (key, glyph, amount) => button('nav-' + key,
+    [icon(glyph), cut(c[key]), amount > 0 && txt(amount, 'num')], () => select(key),
     { 'aria-current': section === key && state.page !== PHONES ? 'page' : undefined })
-  const status = state.demo ? tr('示例数据', 'Example data') : state.problem ? tr('读取失败', 'Read failed') :
-    refreshing || !data ? tr('正在读取', 'Reading') : w.readAt(new Date(state.readAt).toLocaleTimeString(state.lang))
+  const projects = new Map()
+  for (const row of queue(data, 'all', '', '', 'default')) {
+    if (row.name) projects.set(row.name, (projects.get(row.name) || 0) + 1)
+  }
+  const name = data?.engineer.name || tr('本机', 'Local')
+  const status = state.demo ? tr('示例模式', 'Example') : state.problem ? tr('读取失败', 'Read failed') :
+    refreshing || !data ? tr('正在读取', 'Reading') : tr('已同步 ', 'Synced ') + new Date(state.readAt).toLocaleTimeString(state.lang, { hour:'2-digit', minute:'2-digit', hour12:false })
   return [
-    el('div', { class: 'brand' }, el('b', {}, 'H'), 'Harness'),
-    el('nav', { class: 'tabs' },
-      tab('overview', w.board),
-      tab('waiting', tr('待我处理', 'Needs me'), data && waiting(data)),
-      tab('open', tr('进行中', 'Open'), data?.open.length),
-      tab('closed', tr('最近结束', 'Closed'), data?.closed.length)),
-    el('div', { class: 'utilities' },
-      state.demo ? tauri && button('leave', w.leave, () => { state.demo = null; forget(); select('overview') }) : exampleButton(),
-      tauri && !state.demo && button('phones', w.phones.open, () => go(PHONES)),
-      languageButton()),
-    el('div', { class: 'identity' }, el('strong', {}, data?.engineer.name || tr('本机工作区', 'Local workspace')),
-      el('small', { class: state.problem && !state.demo ? 'bad' : 'dim' }, status)),
+    el('div', { class: 'brand' }, el('img', { src:'mark.svg', width:32, height:32, alt:'' }), 'Harness',
+      small.matches && tool('close-menu','close',tr('收起导航','Close navigation'), () => { drawer = false; draw() })),
+    el('div', { class:'side-scroll' },
+      el('nav', {}, navigate('all','layers'), navigate('waiting','inbox',data && waiting(data)),
+        navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')),
+      projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
+        [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
+          button('project-' + name, [txt('', 'dot tone-' + [...name].reduce((n,ch) => (n*31+ch.codePointAt(0))%6, 0)),cut(name),txt(total,'num')],
+            () => select('project', name), { 'aria-current': project === name && state.page !== PHONES ? 'page' : undefined })))),
+    el('div', { class:'side-end' },
+      state.demo ? tauri && button('leave',[icon('back'),words().leave], () => { state.demo = null; forget(); select('all') }) :
+        [button('example',[icon('demo'),words().example],example),
+         tauri && button('phones',[icon('phone'),words().phones.title], () => { drawer = false; expanded = false; go(PHONES) },
+           { 'aria-current': state.page === PHONES ? 'page' : undefined })],
+      button('language',[icon('language'), words().language],switchLanguage)),
+    el('div', { class:'identity' }, txt([...name][0].toUpperCase(), 'avatar'),
+      el('div', {}, cut(name), el('small', { class:state.problem && !state.demo ? 'bad' : '' },status))),
   ]
 }
-
-function workspace(task) {
+function statusOf(row) {
+  if (row.kind !== 'open') return row.kind
+  return ['paused','stalled'].includes(row.state) ? 'paused' : 'open'
+}
+function statusIcon(row) {
+  const name = statusOf(row)
+  const shape = { request:'shield', blocked:'blocked', paused:'blocked', ask:'ask', closed:row.state === 'cancelled' ? 'stop' : 'done' }[name]
+  return txt(shape ? icon(shape,16) : el('i'), 'status ' + name)
+}
+function dateLabel(iso, time = false) {
+  return iso && new Date(iso).toLocaleString(state.lang, { month:'short',day:'numeric', ...(time && {hour:'2-digit',minute:'2-digit',hour12:false}) })
+}
+function queueItem(row) {
+  const name = row.title || row.what
+  const late = !row.closed && row.deadline && minutesBetween(now(),row.deadline)<0
+  const priority = row.priority
+  const date = order === 'recent' ? row.closed || row.updated || row.created : row.closed || row.deadline || row.created
+  const glyph = date && date === row.deadline
+  return button('row-' + row.key, [
+    statusIcon(row),
+    el('div', { class:'summary' },
+      el('div', { class:'subject', title:name },name),
+      el('div', { class:'minor' },
+        priority && txt(priority,'rank ' + priority), row.name && cut(row.name),
+        date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when'))),
+  ], () => choose(row.key, false), { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
+}
+function queuePane() {
+  const c = captions()
+  let group
+  const items = visible.map(row => {
+    const heading = order === 'default' && group !== row.kind && ['all','project','waiting'].includes(section)
+    group = row.kind
+    return [heading && el('h3', {}, c[row.kind]), queueItem(row)]
+  })
+  const placeholder = tr('搜索任务、项目、编号','Search tasks, projects, IDs')
+  const sort = tr('排序','Sort')
+  const clear = () => { query = ''; selected = ''; draw(); document.querySelector('#lookup')?.focus() }
+  return el('section', { class:'queue' },
+    el('div', { class:'qhead' },
+      small.matches && tool('menu','menu',tr('导航','Navigation'),() => { drawer = true; draw() }),
+      el('h1', { title:c[section] },c[section]), txt(visible.length,'amount'),
+      el('label', { class:'sort ' + (order === 'default' ? '' : 'ordered'), title:sort }, icon('filter',17),
+        el('select', { 'aria-label':sort, 'data-key':'sort', onchange:event => { order = event.target.value; draw() } },
+          [['default',tr('按状态分组','Group by status')],['recent',tr('最近更新','Recently updated')],['due',tr('截止时间优先','Earliest deadline')]].map(([value,label]) =>
+            el('option', { value, selected:value===order },label))))),
+    el('div', { class:'lookup' },icon('search',16),
+      el('input', { id:'lookup', 'data-key':'search', value:query, placeholder, 'aria-label':placeholder,
+        oncompositionstart:() => { composing = true },
+        oncompositionend:event => { composing = false; search(event.target.value) },
+        oninput:event => { if (!event.isComposing && !composing) search(event.target.value) } }),
+      query ? tool('clear','close',tr('清空搜索','Clear search'),clear) : el('kbd', {}, '⌘ K')),
+    el('div', { class:'feed', 'data-scope':JSON.stringify([section, project, query, order]) },
+      items.length ? items : el('div',{class:'no-results'},icon(query ? 'search' : 'inbox',26),
+        el('strong',{}, query ? tr('没有匹配的事项','No results') : tr('这里暂时没有事项','Nothing here yet')),
+        query && button('clear-empty',tr('清空搜索','Clear search'),clear))),
+    el('div', {class:'qfoot'},el('kbd',{},'↑'),el('kbd',{},'↓'),tr('切换','Move'),el('kbd',{},'↵'),tr('专注阅读','Focus'),
+      !state.demo && tauri && tool('refresh','sync',words().refresh,refresh,{disabled:refreshing})))
+}
+function search(value) {
+  if (value === query) return
+  query = value
+  selected = ''
+  tab = 'checks'
+  draw()
+}
+function parts(label, glyph, value) {
+  return value && el('div',{class:'prop'},icon(glyph,15),txt(label),el('div',{title:typeof value === 'string' ? value : undefined},value))
+}
+function acceptance(task) {
   const w = words()
-  const data = board()
-  const labels = { overview: tr('工作台', 'Workspace'), waiting: tr('待我处理', 'Needs me'), open: tr('进行中', 'Open tasks'), closed: tr('最近结束', 'Recently closed') }
-  const heading = task || state.page === PHONES
-    ? button('back', '← ' + w.back, () => go(null)) : el('h1', {}, labels[section])
+  const got = state.handoffs[task.id]
+  if (task.acceptance.tree === 'deferred' && got?.acceptance) task = { ...task, acceptance:got.acceptance }
+  const { items, tree } = task.acceptance
+  if (tree === 'deferred' && state.problem && !state.demo && !got) return el('p',{class:'bad'},tr('刷新成功后可查看验收结果','Refresh to load checks'))
+  if (tree === 'deferred') return got?.problem || got?.text !== undefined ?
+    el('div',{class:'issue'},el('p',{},got.problem || tr('没有取得验收记录','No checks received')),
+      button('retry-check',tr('重试','Retry'),() => loadHandoff(task.id))) :
+    el('div',{class:'pending'},txt('','spinner'),tr('正在核对工作区…','Checking working tree…'))
+  const {passed,total} = counts(task)
+  const own = sorted(items.filter(item => item.source !== 'generic'))
+  const generic = sorted(items.filter(item => item.source === 'generic'))
+  const list = entries => el('ul',{class:'items'},entries.map(item => itemRow(item,tree,task.root)))
   return [
-    el('div', { class: 'toolbar' }, heading,
-      !state.page && data && el('input', { type: 'search', 'data-key': 'search', placeholder: tr('搜索任务、项目或编号', 'Search tasks, projects or IDs'),
-        'aria-label': tr('搜索', 'Search'), value: query, oninput: event => {
-          query = event.target.value
-          document.getElementById('results').replaceChildren(...drawn(dashboard()))
-        } }),
-      !state.demo && tauri && button('refresh', refreshing ? tr('读取中…', 'Reading…') : w.refresh, refresh, { disabled: refreshing })),
+    total > 0 && el('div',{class:'ratio'},
+      el('div',{},el('strong',{},tr('验收进度','Checks passed')),txt(passed + ' / ' + total)),
+      el('div',{class:'track'},items.filter(i=>i.status !== 'skip').map(i => el('i',{class:verdict(i,tree),title:i.text})))),
+    ['changed','unknown'].includes(tree) && el('p',{class:'issue'},stands(task)),
+    !items.length && el('p',{class:'dim'},tr('还没有验收项','No checks recorded')),
+    own.length > 0 && list(own),
+    generic.length > 0 && el('details',{'data-key':'standard',open:!own.length || generic.some(isOpen)},
+      el('summary',{},w.standard,' · ',generic.filter(i=>verdict(i,tree)==='pass').length,'/',generic.length),list(generic)),
+  ]
+}
+function taskBody(task) {
+  const w = words()
+  const blocked = task.blocked
+  const isLate = task.deadline && !task.closed && minutesBetween(now(),task.deadline) < 0
+  return [
+    blocked && el('div',{class:'issue'},fields([[w.needs,blocked.need],[w.reason,blocked.reason],[w.recommends,blocked.recommend]])),
+    task.goal && el('p',{class:'goal'},task.goal),
+    task.summary && el('p',{class:'goal'},task.summary),
+    el('div',{class:'properties'},
+      parts(tr('项目','Project'),'folder',task.root && el('details',{'data-key':'path'},el('summary',{},task.name || task.root),el('code',{},task.root))),
+      parts(w.branch,'branch',task.branch && el('code',{},task.branch)),
+      parts(tr('优先级','Priority'),'flag',task.priority && txt(task.priority,'rank ' + task.priority)),
+      parts(task.closed ? tr('结束时间','Closed') : tr('截止时间','Deadline'),'calendar',
+        (task.closed || task.deadline) && txt(dateLabel(task.closed || task.deadline,true) + (isLate ? tr(' · 已逾期',' · Overdue') : ''),isLate ? 'bad' : '')),
+      parts(tr('更新于','Updated'),'history',dateLabel(task.updated,true))),
+    el('nav',{class:'switcher'},[['checks','list',tr('验收清单','Checks')],['notes','history',tr('交接记录','Handoff')]].map(([key,symbol,label]) =>
+      button('tab-'+key,[icon(symbol,16),label],()=>{tab=key;draw()},{'aria-current':tab === key ? 'page' : undefined}))),
+    tab === 'checks' ? acceptance(task) : handoffBox(task.id),
+  ]
+}
+function requestBody(row) {
+  const w = words()
+  const relation = row.associated
+  return [
+    relation && button('related',[icon('layers',15),cut(relation.title),icon('right',14)],()=>openTask(relation.id),{class:'related'}),
+    row.kind === 'ask' ? fields([[tr('等待','Waiting on'),row.who],[tr('发起时间','Created'),dateLabel(row.created,true)]]) :
+      [fields([[w.why,row.reason],[w.target,row.target],[w.command,row.command && el('pre',{},row.command)],...(row.facts ?? []).map(f=>[w.read,f])]),
+       row.plan && el('section',{class:'plan'},el('h3',{},w.unchecked), fields([[w.impact,row.plan.impact],[w.rollback,row.plan.rollback || (row.plan.no_rollback && w.noUndo)],[w.evidence,row.plan.evidence]])),
+       !state.demo && !mayAnswer(board(),CHANNEL) && el('details',{'data-key':'permission'},el('summary',{},tr('如何开启直接审批？','How to enable approvals')),allowBox())],
+  ]
+}
+function move(delta) {
+  const next = visible[visible.findIndex(r=>r.key===selected)+delta]
+  if (next) choose(next.key)
+}
+function backToList() {
+  narrowDetail = expanded = false
+  draw()
+  document.querySelector('.ticket[aria-current]')?.focus()
+}
+function openTask(id) {
+  resetDesk()
+  if (id) selected = (board()?.closed.some(t=>t.id === id) ? 'closed' : board()?.open.find(t=>t.id === id)?.blocked ? 'blocked' : 'open') + ':' + id
+  state.page = null
+  choose(selected)
+}
+function inspector(row) {
+  if (!row) return el('section',{class:'inspector quiet'},icon('layers',32),tr('选择左侧事项查看详情','Select an item for details'))
+  const pos = visible.indexOf(row)
+  const kind = statusOf(row)
+  const labels = { ...captions(), paused:tr('已暂停','Paused'),closed:row.state==='cancelled' ? tr('已取消','Cancelled') : tr('已结束','Closed'),
+    blocked:tr('受阻','Blocked'), request:tr('待审批','Approval') }
+  const isTask = ['open','closed','blocked'].includes(row.kind)
+  const id = row.id
+  const focusLabel = expanded ? tr('退出专注阅读','Leave focus mode') : tr('专注阅读','Focus mode')
+  return el('section',{class:'inspector'},
+    el('div',{class:'actions'},
+      narrow.matches && tool('back','back',words().back,backToList),
+      txt(kind === 'request' ? tr('审批详情','Approval') : kind === 'ask' ? tr('请求详情','Question') : tr('任务详情','Task details'),'context'),
+      el('div',{class:'tools'},
+        tool('previous','up',tr('上一项','Previous'),()=>move(-1),{disabled:pos===0}),
+        tool('next-item','down',tr('下一项','Next'),()=>move(1),{disabled:pos===visible.length-1}),
+        !narrow.matches && tool('expand',expanded?'collapse':'expand',focusLabel,()=>{expanded=!expanded;draw()}))),
+    el('div',{class:'paper','data-row':row.key},el('div',{class:'sheet'},
+      el('div',{class:'eyebrow'},txt([statusIcon(row),labels[kind]],'tag '+kind),
+        id && button('copy-id',[cut(id),icon('copy',13)],async()=>{
+          try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
+        },{class:'copy-id',title:tr('复制编号','Copy ID')})),
+      el('h1',{},row.title || row.what),
+      isTask ? taskBody(row) : requestBody(row))),
+    row.kind === 'request' && el('footer',{class:'decision'},
+      state.problem && !state.demo ? txt(words().stale,'bad') : answers(row)))
+}
+function landing() {
+  const busy = !state.problem && !board()
+  const error = !state.demo && state.problem
+  return el('div',{class:'landing'},
+    small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+    el('section',{},el('div',{class:'stack-art'},el('i'),el('i'),el('b',{},icon(error?'shield':'list',38))),
+      error ? trouble() : [
+        el('h1',{},busy ? slow ? tr('仍在读取本机任务','Still reading local tasks') : tr('正在读取工作区','Opening workspace') : tr('工作区已就绪','Your workspace is ready')),
+        el('p',{},busy ? tr('你可以先浏览示例，任务会在后台继续加载。','Explore an example while tasks load in the background.') :
+          tr('在项目中创建 Harness 任务后，审批、验收和交接会出现在这里。','Create a Harness task in a project to see approvals, checks and handoffs here.')),
+        busy && txt('','spinner')],
+      !error && !state.demo && button('preview',[icon('demo'),words().example],example,{class:'primary'}),
+      !busy && !/board did not answer/.test(error?.text) && tauri && !state.demo && button('refresh',[icon('sync'),words().refresh],refresh,{disabled:refreshing})))
+}
+function paintDesk(view) {
+  const data = board()
+  const bar = document.getElementById('bar')
+  const railTop = bar.querySelector('.side-scroll')?.scrollTop || 0
+  const feed = view.querySelector('.feed')
+  const paper = view.querySelector('.paper')
+  const previous = selected
+  visible = queue(data,section,project,query,order)
+  let row = visible.find(item=>item.key===selected)
+  if (!row && visible.length) {
+    row = visible[0]
+    selected = row.key
+    tab = 'checks'
+    if (previous) narrowDetail = expanded = false
+  }
+  if (!row && data) { selected = ''; expanded = narrowDetail = false }
+  const phone = state.page === PHONES
+  const single = phone || !data || !queue(data,'all','','','default').length
+  const detailMode = narrow.matches ? narrowDetail : expanded
+  document.body.className = ['desktop',drawer && 'drawer',!single && detailMode && 'reading',single && 'single'].filter(Boolean).join(' ')
+  bar.replaceChildren(...drawn(sidebar(data)))
+  bar.querySelector('.side-scroll').scrollTop = railTop
+  const full = phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
+  view.replaceChildren(...drawn([
+    drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
-    !state.demo && state.problem && trouble(),
-    !data && !state.problem && state.page !== PHONES && el('section', { class: 'loading', role: 'status' },
-      el('h2', {}, slow ? tr('读取时间较长', 'Still reading') : tr('正在读取本机任务', 'Reading local tasks')),
-      el('p', { class: 'dim' }, tr('正在汇总各项目的任务和审批请求。你可以先浏览示例，读取会在后台继续。', 'Collecting tasks and requests across projects. Explore the example while this finishes.')),
-      button('preview', w.example, example), el('div', { class: 'skeleton' })),
-    state.page === PHONES ? phonesPage() : data && (task ? detail(task) : el('div', { id: 'results' }, dashboard())),
-  ]
+    !state.demo && state.problem && !single && el('div',{class:'stale',role:'alert'},words().stale,button('retry',words().refresh,refresh,{disabled:refreshing})),
+    full || [queuePane(),inspector(row)],
+  ]))
+  const list = view.querySelector('.feed')
+  if (list && feed?.dataset.scope===list.dataset.scope) list.scrollTop=feed.scrollTop
+  const next = view.querySelector('.paper')
+  if (next && paper?.dataset.row===next.dataset.row) next.scrollTop=paper.scrollTop
+  const active = !single && row && !['request','ask'].includes(row.kind) && (!narrow.matches || narrowDetail) ? row.id : null
+  if (!phone) state.page = active
+  clearTimeout(pendingRead)
+  if (active && !state.handoffs[active] && (!state.problem || state.demo)) pendingRead = setTimeout(()=>loadHandoff(active),100)
 }
-
-function dashboard() {
-  const w = words()
-  const data = board()
-  const [requests, open, closed, asks] = [data.requests, data.open, data.closed, data.asks].map(rows => matching(rows, query))
-  const blocked = open.filter(task => task.blocked)
-  const all = section === 'overview'
-  const metric = (key, label, count) => button('count-' + key, [el('span', {}, label), el('strong', {}, count)], () => select(key))
-  const group = (title, rows, content, key) => rows.length > 0 && el('section', {},
-    el('h2', {}, title, el('small', {}, rows.length),
-      all && key && rows.length > 6 && button('more-' + key, tr('查看全部 →', 'View all →'), () => select(key))), content)
-  const limit = list => all && !query ? list.slice(0, 6) : list
-  const work = section === 'closed' ? closed : open
-  const items = [
-    all && !query && el('div', { class: 'metrics' },
-      metric('waiting', tr('待我处理', 'Needs me'), waiting(data)),
-      metric('open', tr('进行中', 'Open tasks'), data.open.length),
-      metric('closed', tr('最近结束', 'Recently closed'), data.closed.length)),
-    (all || section === 'waiting') && group(tr('审批请求', 'Approvals'), requests, [limit(requests).map(requestCard), allowBox()], 'waiting'),
-    (all || section === 'waiting') && group(tr('受阻任务', 'Blocked tasks'), blocked, limit(blocked).map(blockedCard), 'waiting'),
-    section !== 'waiting' && group(section === 'closed' ? w.recent : w.work, work,
-      el('ul', { class: 'tasks' }, limit(work).map(taskRow)), section === 'closed' ? 'closed' : 'open'),
-    all && group(w.others, asks, el('ul', { class: 'plain' }, asks.map(one => el('li', {}, dot(one.what, one.who))))),
-    all && (query || !open.length) && group(w.recent, closed, el('ul', { class: 'tasks' }, limit(closed).map(taskRow)), 'closed'),
-  ]
-  if (!items.slice(1).some(Boolean)) items.push(el('section', { class: 'empty' },
-    el('h2', {}, query ? tr('没有匹配的记录', 'No matches') : section === 'waiting' ? w.nothing : section === 'closed' ? tr('暂无已结束任务', 'No closed tasks') : w.noWork),
-    query ? button('clear', tr('清空搜索', 'Clear search'), () => { query = ''; draw() }) :
-      all && !state.demo && [el('p', {}, tr('在项目中创建的 Harness 任务会自动出现在这里。', 'Tasks created in your Harness projects will appear here.')), button('start-demo', w.example, example)]))
-  return items
+function switchLanguage() {
+  state.lang = state.lang === 'zh' ? 'en' : 'zh'
+  localStorage.setItem('lang',state.lang)
+  draw()
+}
+function handleKey(event) {
+  if (onPhone) {
+    if (event.key === 'Escape' && state.page) go(null)
+    return
+  }
+  if (event.isComposing) return
+  if (event.key === 'Escape') {
+    if (drawer) { drawer=false;draw() }
+    else if (state.page===PHONES) go(null)
+    else if (event.target.id==='lookup') { search(''); document.getElementById('lookup')?.blur() }
+    else backToList()
+    return
+  }
+  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k') {
+    event.preventDefault()
+    expanded=narrowDetail=drawer=false
+    draw()
+    document.getElementById('lookup')?.select()
+    return
+  }
+  if (event.target.id==='lookup' && visible.length && ['Enter','ArrowDown'].includes(event.key)) {
+    event.preventDefault()
+    document.getElementById('view').focus()
+    choose(selected)
+    return
+  }
+  if (state.page===PHONES || drawer || event.target.closest('input,textarea,select,summary,pre') || event.metaKey || event.ctrlKey || event.altKey) return
+  if (['ArrowDown','ArrowUp'].includes(event.key)) {
+    event.preventDefault()
+    move(event.key==='ArrowDown'?1:-1)
+  } else if (event.key==='Enter' && selected && (!event.target.closest('button') || event.target.closest('.ticket'))) {
+    event.preventDefault()
+    expanded = !expanded
+    narrowDetail=true
+    draw()
+  }
 }
 
 function draw() {
+  if (composing) return
   const w = words()
   const held = document.activeElement?.dataset?.key
   const caret = document.activeElement?.selectionStart
   // What the person unfolded and scrolled to, on this page only.
   const view = document.getElementById('view')
-  const page = `${state.demo ? state.frame : ''} ${state.page}`
+  const page = `${state.demo ? state.frame : ''} ${state.page} ${selected}`
   const kept = view.dataset.page === page ? [...view.querySelectorAll('details[data-key], pre[data-key]')].map(node => [node.dataset.key, node.open, node.scrollTop]) : []
   view.dataset.page = page
   document.documentElement.lang = state.lang
   const task = state.page && board() && [...board().open, ...board().closed].find(task => task.id === state.page)
   if (!onPhone) {
-    document.body.classList.add('desktop')
-    document.getElementById('bar').replaceChildren(...drawn(navigation()))
-    view.replaceChildren(...drawn(workspace(task)))
+    paintDesk(view)
   } else {
     document.getElementById('bar').replaceChildren(...drawn([
       task || state.page === PHONES ? button('back', `← ${w.back}`, () => go(null)) : el('strong', {}, w.board),
@@ -609,14 +862,16 @@ function draw() {
   if (caret !== undefined) find(held)?.setSelectionRange?.(caret, caret)
 }
 
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && state.page) go(null)
-})
+document.addEventListener('keydown', handleKey)
+if (!onPhone) {
+  narrow.addEventListener('change', () => { expanded = narrowDetail = false; draw() })
+  small.addEventListener('change', () => { drawer = false; draw() })
+}
 
 if (tauri) {
   await tauri.event.listen('board', event => receive(event.payload))
   await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
-  await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; go(event.payload) })
+  await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })
   draw()
   await refresh()
   // Time left goes on while nothing else changes; not under a selection the person is making.

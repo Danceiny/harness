@@ -5,13 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
 - **引用在 Agent 工具通知里的文字不能再让你的话进不了收件箱。** 之前它可以闭合所在的 `<system-reminder>`、再打开一个 `<task-notification>`；后面若还有一个真的通知，
   你写在中间的话就被当成通知的一部分，从未入箱。现在你的话会保留。通知自己引用了这样一串标签时，可能有一部分被记下来：两害取其轻。
 - **每次工具调用的钩子再省约 2 毫秒（Refs #81）。** 在四核 Linux 机器上，`ls -la` 的 `pre-tool` 钩子从 7.2 毫秒降到 5.0 毫秒，`git status` 从 8.1 降到 5.0，`git push` 从 11.1 降到 8.0。
   自带规则的正则如果必需某个词，而命令里没有，就在编译之前排除；每次钩子都要编译的几条小正则改成了普通代码。
   2,518 条命令和 261 个工具名，新旧两版的答复全部相同（[记录](experiments/81-moonbit-ceiling/skipped.txt)）。
-- **实验：验收条件跟着交付里实际有什么走，不跟着它自称是什么走（Refs #424）。** `experiments/rec-06/` 离线、只读、固定时钟地判定一次交付要被验收得满足哪些条件：研究与审查凭可复算产物验收（报告的字节就是某条可再跑的命令的输出，并写明期望退出码与输出摘要）；存在代码变更时仍走策略钉住的完整工程门禁；生产恢复要有一次晚于恢复、在同一环境、在恢复到的修订上通过的验证。内容类别只从产物和宿主自己的事实里来，不从声明的类型里来：自称研究却带着代码变更的，按代码变更判；只有宿主 `git diff` 才看得见的未申报变更，同样按代码变更判；声明代码变更却只给报告的，拒绝；类型缺省或未知的，点名拒绝。25 条样本（5 条验收、19 条拒绝、1 条不判）钉住 20 条失败反例；126 项测试覆盖全部分支、复算命令的筛查（shell 字符串、内联代码、什么都证明不了的程序、把产物读回来都不算）、门禁与恢复证据、固定时钟、只读，以及在真实 git 仓库上观察事实；`rust/tests/rec_06.rs` 把它接进 `make verify`。产品行为未变（→ [REC-06](experiments/rec-06/README.md)）。
-
 - **失败两次的工具链会被学成一条声明，停止闸门要那两次运行（Refs #262，M14）。**
   两次有记录的运行输出里写着命令找不到（`sh: protoc: command not found`，退出码 127），或工具链报告版本过低
   （`go: go.mod requires go >= 1.22 …`、`requires rustc 1.85 or newer`……），现在会在 `harness evolve list`
@@ -23,6 +22,13 @@
   运行之后写过）、学进工具（`learned_from`），或一条说明。本仓库现在有自己的 `.harness/tools.toml`，CI 在
   `make verify` 之前运行生成的 `.harness/tools/check` 脚本（→ [M14](docs/requirements/M14-learned-toolchain.zh-CN.md)、
   [配置](docs/configuration.zh-CN.md)）。
+
+## [0.2.14] - 2026-12-28
+
+- **按需清理已合入的闲置工作区。** 可分别选择旧项目库和测试程序。保留最新库、顶层产物和普通程序。
+
+- **实验：验收条件跟着交付里实际有什么走，不跟着它自称是什么走（Refs #424）。** `experiments/rec-06/` 离线、只读、固定时钟地判定一次交付要被验收得满足哪些条件：研究与审查凭可复算产物验收（报告的字节就是某条可再跑的命令的输出，并写明期望退出码与输出摘要）；存在代码变更时仍走策略钉住的完整工程门禁；生产恢复要有一次晚于恢复、在同一环境、在恢复到的修订上通过的验证。内容类别只从产物和宿主自己的事实里来，不从声明的类型里来：自称研究却带着代码变更的，按代码变更判；只有宿主 `git diff` 才看得见的未申报变更，同样按代码变更判；声明代码变更却只给报告的，拒绝；类型缺省或未知的，点名拒绝。25 条样本（5 条验收、19 条拒绝、1 条不判）钉住 20 条失败反例；126 项测试覆盖全部分支、复算命令的筛查（shell 字符串、内联代码、什么都证明不了的程序、把产物读回来都不算）、门禁与恢复证据、固定时钟、只读，以及在真实 git 仓库上观察事实；`rust/tests/rec_06.rs` 把它接进 `make verify`。产品行为未变（→ [REC-06](experiments/rec-06/README.md)）。
+
 - **执行者失联先告警，确认旧进程结束后才按代次接管；`experiments/rec-08/` 给出分类器与看门狗（Refs #503）。** 只用真实信号——pid 存活、lane 记录的 standing 与更新时间、Claude Code 的 `result.is_error`、退出码、最近进展时刻——把一个执行实例判成正常完成、明确报错、进程死亡、长时间无进展或仍在运行。交付证明只来自通过的检查、已记录的交付或 lane 的 `done` standing，所以只会调用工具的 worker 不算完成，退出 0 但没有交付算失联。每个失联执行实例只告警一次（重复观测去重，加载持久事件日志重启后也不重复），随后等本代次的退避；只有旧进程确认结束且代次预算尚有余量，才把同一工作项交给下一代次，并携带脱敏、按字段白名单的上轮记录。进程仍存活、退出未确认、人工停止或预算耗尽都只升级、不抢占；任何时刻最多一个代次可写。提示词与凭据从不进入告警、事件、携带记录或 notify 载荷。33 个合成反例、11 个真实历史故障工作项的两种读法回放（只读评论：11 次升级、0 次接管；按宿主确认退出：11 个工作项共 16 次接管）、10 项隔离真实子进程检查、88 项测试，以及 `rust/src/liveness.rs` 里与 Python 模型对拍的纯 Rust 镜像（`cargo test --test rec_08`）；未改任何产品命令（→ [REC-08](experiments/rec-08/README.md)）。
 - 脚本对照测试为繁忙机器上的整套验收留出时间（#495）。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
 - **跨任务阻塞接到了承载它的请示，以及到期该做的那次复查（Refs #422）。**
@@ -956,7 +962,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.13...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.14...HEAD
+[0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/Danceiny/harness/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/Danceiny/harness/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11

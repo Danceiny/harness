@@ -510,6 +510,7 @@ pub fn session_brief_for_mode(
     task: Option<&Task>,
     chosen: &str,
 ) -> Result<String> {
+    let _reading = util::Reading::begin();
     let engine = config::load_engineer()?;
     let mode = resolve_brief_mode(chosen, &engine.brief.mode)?;
     let _ = tasks::recheck_closed_waivers();

@@ -3,11 +3,13 @@
 //! Every module stands on this one, so it stays free of harness concepts: a
 //! function here either answers a question about the clock or the file system, or
 //! it is a wrapper an engineer would otherwise write five times.
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
+use std::marker::PhantomData;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -753,6 +755,9 @@ pub fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| part.to_string()).collect()
 }
 
+/// The code of a command that did not start, or did not end in time.
+const NOT_RUN: i32 = 127;
+
 /// Run a command to the end, capturing both streams.
 pub fn capture_raw(
     argv: &[String],
@@ -760,6 +765,7 @@ pub fn capture_raw(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
+    forget_said();
     capture_reading(argv, cwd, timeout, extra_env, Stdio::null())
 }
 
@@ -779,7 +785,7 @@ fn capture_reading(
     match run_timed(&mut command, timeout) {
         Ok(captured) => captured,
         Err(why) => Captured {
-            code: 127,
+            code: NOT_RUN,
             out: Vec::new(),
             err: why.into_bytes(),
         },
@@ -1022,7 +1028,85 @@ pub fn git_timed(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> (i32, String, String) {
+    forget_said();
     git_raw(root, args, timeout, extra_env).text()
+}
+
+/// A stretch of work that only reads repositories. While one lives, a question ([`git_ask`]) is put to git once: a
+/// verdict asks for the same change a dozen times, and starting git is most of what it waits for.
+///
+/// `HEAD`, the index and the files change. So nothing is remembered outside one, and inside one everything is
+/// forgotten as soon as this thread runs a command that is not a question. What harness writes to a repository by
+/// itself is not noticed: end the reading before that.
+#[must_use = "it lasts for as long as it is held"]
+pub struct Reading {
+    outermost: bool,
+    /// It is of the thread that began it.
+    here: PhantomData<*const ()>,
+}
+
+thread_local! {
+    /// What git said in the reading this thread is in, by the directory and the words.
+    static SAID: RefCell<Option<HashMap<(PathBuf, Vec<String>), Captured>>> = const { RefCell::new(None) };
+}
+
+impl Reading {
+    pub fn begin() -> Self {
+        let outermost = SAID.with_borrow_mut(|said| {
+            let outermost = said.is_none();
+            said.get_or_insert_default();
+            outermost
+        });
+        Self { outermost, here: PhantomData }
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if self.outermost {
+            SAID.set(None);
+        }
+    }
+}
+
+/// A command ran that may have written to a repository: what git said before it holds no longer.
+pub(crate) fn forget_said() {
+    SAID.with_borrow_mut(|said| {
+        if let Some(said) = said {
+            said.clear();
+        }
+    });
+}
+
+/// [`git`] for a question: words that change nothing in any repository. In a [`Reading`] it is asked once.
+pub fn git_ask(root: &Path, args: &[&str]) -> (i32, String, String) {
+    git_ask_raw(root, args).text()
+}
+
+/// [`git_ask`] with the answer as git wrote it.
+pub fn git_ask_raw(root: &Path, args: &[&str]) -> Captured {
+    git_ask_within(root, args, GIT_TIMEOUT)
+}
+
+/// [`git_ask_raw`] with a time limit of its own.
+pub fn git_ask_within(root: &Path, args: &[&str], timeout: Duration) -> Captured {
+    said(root, args).unwrap_or_else(|| {
+        let answer = git_raw(root, args, timeout, &[]);
+        // A git that did not start, or did not end in time, has not answered.
+        if answer.code != NOT_RUN {
+            remember(root, args, &answer);
+        }
+        answer
+    })
+}
+
+/// What git said to this in the reading this thread is in.
+fn said(root: &Path, args: &[&str]) -> Option<Captured> {
+    SAID.with_borrow(|said| said.as_ref()?.get(&(realpath(root), strings(args))).cloned())
+}
+
+fn remember(root: &Path, args: &[&str], answer: &Captured) {
+    SAID.with_borrow_mut(|said| said.as_mut().map(|said| said.insert((realpath(root), strings(args)), answer.clone())));
 }
 
 /// Each of ``files`` as ``commit`` holds it, read through one git: with a process for each file, starting processes
@@ -1033,46 +1117,131 @@ pub fn git_files_at(root: &Path, commit: &str, files: &[&str]) -> Option<HashMap
     if files.iter().any(|file| file.contains('\n')) {
         return None;
     }
-    let mut found = HashMap::new();
-    if files.is_empty() {
-        return Some(found);
+    let name = |file: &str| format!("{commit}:./{file}");
+    // For one file this is [`git_file_at`], so what either has read the other need not.
+    let mut read: HashMap<&str, Captured> =
+        files.iter().filter_map(|file| Some((*file, said(root, &["show", &name(file)])?))).collect();
+    let unread: Vec<&str> = files.iter().copied().filter(|file| !read.contains_key(file)).collect();
+    if !unread.is_empty() {
+        let names: Vec<String> = unread.iter().map(|file| name(file)).collect();
+        for (file, answer) in unread.into_iter().zip(read_through_one(root, &names)?) {
+            remember(root, &["show", &name(file)], &answer);
+            read.insert(file, answer);
+        }
     }
+    let text = |(file, answer): (&str, Captured)| (answer.code == 0).then(|| (file.to_string(), answer.text().1));
+    Some(read.into_iter().filter_map(text).collect())
+}
+
+/// ``file`` as ``commit`` holds it, the path relative to ``root``. None when it was not there.
+pub fn git_file_at(root: &Path, commit: &str, file: &str) -> Option<String> {
+    let (code, out, _) = git_ask(root, &["show", &format!("{commit}:./{file}")]);
+    (code == 0).then_some(out)
+}
+
+/// What `git show` says to each of ``names``, from one `git cat-file --batch`.
+fn read_through_one(root: &Path, names: &[String]) -> Option<Vec<Captured>> {
     // The names come from a file: through a pipe, git could wait for us to read while we wait for it to.
     let scratch = TempDir::new("harness-git-").ok()?;
-    let names = scratch.path().join("names");
-    fs::write(&names, files.iter().map(|file| format!("{commit}:./{file}\n")).collect::<String>()).ok()?;
-    let read = git_reading(root, &["cat-file", "--batch"], GIT_TIMEOUT, &[], File::open(&names).ok()?.into());
+    let list = scratch.path().join("names");
+    fs::write(&list, names.iter().map(|name| format!("{name}\n")).collect::<String>()).ok()?;
+    let read = git_reading(root, &["cat-file", "--batch"], GIT_TIMEOUT, &[], File::open(&list).ok()?.into());
     if read.code != 0 {
         return None;
     }
+    let answer = |code, out: &[u8]| Captured { code, out: out.to_vec(), err: Vec::new() };
     // For each name a line `<object> <kind> <size>`, that many bytes and a newline; or `<name> missing`.
     let mut rest = read.out.as_slice();
-    for file in files {
+    let mut next = || {
         let end = rest.iter().position(|byte| *byte == b'\n')?;
         let line = String::from_utf8_lossy(&rest[..end]);
         rest = &rest[end + 1..];
         if line.ends_with(" missing") {
-            continue;
+            return Some(answer(128, b""));
         }
         let (object, size) = line.rsplit_once(' ')?;
         let size: usize = size.parse().ok()?;
         let bytes = rest.get(..size)?;
         rest = rest.get(size + 1..)?;
         // What was a directory or a repository of its own was no file.
-        if object.ends_with(" blob") {
-            found.insert(file.to_string(), String::from_utf8_lossy(bytes).trim().to_string());
-        }
-    }
-    Some(found)
+        Some(if object.ends_with(" blob") { answer(0, bytes) } else { answer(128, b"") })
+    };
+    names.iter().map(|_| next()).collect()
 }
 
+/// The top of the working tree ``cwd`` is in. None outside a repository, and in one that has no working tree.
 pub fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
-    let (code, out, _) = git(cwd, &["rev-parse", "--show-toplevel"]);
-    (code == 0 && !out.is_empty()).then(|| PathBuf::from(out))
+    in_git(cwd).top
+}
+
+/// The common directory of the repository ``cwd`` is in, and this checkout's own git directory. None outside one.
+pub fn git_dirs(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
+    in_git(cwd).dirs
+}
+
+/// Where a directory is in git.
+#[derive(Debug, Clone, Default)]
+struct InGit {
+    top: Option<PathBuf>,
+    dirs: Option<(PathBuf, PathBuf)>,
+}
+
+/// Where ``dir`` is in git, asked once for each directory and all in one question: a command wants to know it up to
+/// ten times.
+///
+/// This process may live long, and be there when a repository is made, removed or put in another's place. So what
+/// git said is said again only while the same repository is found from ``dir``, and an answer that the files do not
+/// bear out is not kept: git refuses to read that repository, its working tree is elsewhere, git did not end in time.
+fn in_git(dir: &Path) -> InGit {
+    static KNOWN: Mutex<BTreeMap<PathBuf, (Option<Nearest>, InGit)>> = Mutex::new(BTreeMap::new());
+    let known = || KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let dir = realpath(dir);
+    let nearest = nearest_to(&dir);
+    if let Some((_, found)) = known().get(&dir).filter(|(then, _)| *then == nearest) {
+        return found.clone();
+    }
+    // Git says back an option it does not know: `--then` keeps the answers apart, whatever a path has in it.
+    // Without a working tree git gives the two directories, and then fails.
+    let words = ["rev-parse", "--git-common-dir", "--then", "--absolute-git-dir", "--then", "--show-toplevel"];
+    let (code, out, _) = git_raw(&dir, &words, GIT_TIMEOUT, &[]).text();
+    let mut answers = out.split("\n--then").map(|answer| answer.trim_start_matches('\n'));
+    let found = match (answers.next(), answers.next()) {
+        (Some(common), Some(own)) => InGit {
+            top: answers.next().filter(|_| code == 0).map(PathBuf::from),
+            dirs: Some((realpath(&dir.join(common)), realpath(&dir.join(own)))),
+        },
+        _ => InGit::default(),
+    };
+    let borne_out = match &nearest {
+        Some(nearest) => found.top.as_ref() == Some(&nearest.dir),
+        // 128: git looked, and there is none.
+        None => code == 128 && dir.is_absolute(),
+    };
+    if borne_out {
+        // From the top of the working tree it is the same.
+        for dir in found.top.iter().cloned().chain([dir]) {
+            known().insert(dir, (nearest.clone(), found.clone()));
+        }
+    }
+    found
+}
+
+/// The nearest directory, from one upwards, that git may take for a repository.
+#[derive(Clone, PartialEq)]
+struct Nearest {
+    dir: PathBuf,
+    /// Where its `.git` is a file, what that says: a linked worktree and a submodule name their git directory there.
+    names: Option<Vec<u8>>,
+}
+
+fn nearest_to(dir: &Path) -> Option<Nearest> {
+    // A repository without a working tree has no `.git`, but a `HEAD`.
+    let dir = dir.ancestors().find(|dir| dir.join(".git").exists() || dir.join("HEAD").exists())?;
+    Some(Nearest { dir: dir.to_path_buf(), names: fs::read(dir.join(".git")).ok() })
 }
 
 pub fn git_head(root: &Path) -> String {
-    let (code, out, _) = git(root, &["rev-parse", "HEAD"]);
+    let (code, out, _) = git_ask(root, &["rev-parse", "HEAD"]);
     if code == 0 {
         out
     } else {
@@ -1081,7 +1250,7 @@ pub fn git_head(root: &Path) -> String {
 }
 
 pub fn git_branch(root: &Path) -> String {
-    let (code, out, _) = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let (code, out, _) = git_ask(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
     if code == 0 {
         out
     } else {
@@ -1107,7 +1276,7 @@ pub fn git_status(root: &Path) -> Option<Vec<StatusEntry>> {
 fn status_with(root: &Path, options: &[&str]) -> Option<Vec<StatusEntry>> {
     let mut words = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
     words.extend(options);
-    let captured = git_raw(root, &words, GIT_TIMEOUT, &[]);
+    let captured = git_ask_raw(root, &words);
     if captured.code != 0 {
         return None;
     }
@@ -1144,19 +1313,19 @@ pub fn git_status_lines(root: &Path) -> Option<Vec<String>> {
 }
 
 pub fn git_has_remote(root: &Path) -> bool {
-    let (code, out, _) = git(root, &["remote"]);
+    let (code, out, _) = git_ask(root, &["remote"]);
     code == 0 && !out.trim().is_empty()
 }
 
 pub fn git_is_pushed(root: &Path) -> bool {
-    let (code, out, _) = git(root, &["branch", "-r", "--contains", "HEAD"]);
+    let (code, out, _) = git_ask(root, &["branch", "-r", "--contains", "HEAD"]);
     code == 0 && !out.trim().is_empty()
 }
 
 /// The commit a task's change is measured from: merge-base with the default branch.
 pub fn git_base(root: &Path, configured: &str) -> String {
     for reference in git_default_branches(root, configured) {
-        let (code, out, _) = git(root, &["merge-base", "HEAD", &reference]);
+        let (code, out, _) = git_ask(root, &["merge-base", "HEAD", &reference]);
         if code == 0 && !out.is_empty() {
             return out;
         }
@@ -1170,7 +1339,7 @@ pub fn git_default_branches(root: &Path, configured: &str) -> Vec<String> {
     if !configured.is_empty() {
         candidates.push(configured.to_string());
     }
-    let (code, out, _) = git(
+    let (code, out, _) = git_ask(
         root,
         &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
     );
@@ -1190,13 +1359,8 @@ pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
     if base.is_empty() {
         return None;
     }
-    let captured = git_raw(
-        root,
-        // A file that moved changed both places.
-        &["diff", "--name-only", "--no-renames", "-z", &format!("{}...HEAD", base)],
-        GIT_TIMEOUT,
-        &[],
-    );
+    // A file that moved changed both places.
+    let captured = git_ask_raw(root, &["diff", "--name-only", "--no-renames", "-z", &format!("{}...HEAD", base)]);
     if captured.code != 0 {
         return None;
     }
@@ -1225,7 +1389,7 @@ pub fn git_tree_files(root: &Path, tree: &str) -> Option<Vec<(String, String)>> 
     if tree.is_empty() {
         return None;
     }
-    let listed = git_raw(root, &["ls-tree", "-r", "-z", "--full-tree", tree], GIT_TIMEOUT, &[]);
+    let listed = git_ask_raw(root, &["ls-tree", "-r", "-z", "--full-tree", tree]);
     if listed.code != 0 {
         return None;
     }
@@ -1243,7 +1407,7 @@ pub fn git_content_id_unwritten(root: &Path, exclude: &str) -> String {
 }
 
 fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
-    let (code, index_path, _) = git(root, &["rev-parse", "--git-path", "index"]);
+    let (code, index_path, _) = git_ask(root, &["rev-parse", "--git-path", "index"]);
     if code != 0 {
         return String::new();
     }
@@ -1273,7 +1437,7 @@ fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
         temp_index.to_string_lossy().into_owned(),
     )];
     if unwritten {
-        let (code, objects, _) = git(root, &["rev-parse", "--git-path", "objects"]);
+        let (code, objects, _) = git_ask(root, &["rev-parse", "--git-path", "objects"]);
         let scratch_objects = scratch.path().join("objects");
         let Ok(objects) = fs::canonicalize(root.join(objects)) else {
             return String::new();
@@ -1301,11 +1465,12 @@ fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
         exclusion = format!(":(exclude){}", exclude);
         args.push(&exclusion);
     }
-    if git_timed(root, &args, Duration::from_secs(300), &env).0 != 0 {
+    // They write to the index above, which no question is about: `git_timed` would forget what git said.
+    if git_raw(root, &args, Duration::from_secs(300), &env).code != 0 {
         return String::new();
     }
     if !exclude.is_empty() {
-        git_timed(
+        git_raw(
             root,
             &[
                 "rm",
@@ -1320,7 +1485,7 @@ fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
             &env,
         );
     }
-    let (code, out, _) = git_timed(root, &["write-tree"], Duration::from_secs(120), &env);
+    let (code, out, _) = git_raw(root, &["write-tree"], Duration::from_secs(120), &env).text();
     if code == 0 {
         out
     } else {
@@ -1341,6 +1506,7 @@ pub fn object(entries: Vec<(&str, Value)>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::{self, Env};
 
     fn moment(text: &str) -> Moment {
         parse_iso(text).unwrap()
@@ -1537,7 +1703,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn here_harness_starts_the_git_that_xcrun_finds() {
-        let _env = crate::testutil::Env::set(&[("PATH", "/usr/bin:/bin")]);
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
         let (code, says, err) = capture(&strings(&["/usr/bin/xcrun", "--find", "git"]), Path::new("/"), GIT_TIMEOUT, &[]);
         assert_eq!(code, 0, "{err}");
         let argv = git_argv(Path::new("/"), &["status"]);
@@ -1607,6 +1773,153 @@ mod tests {
         assert!(git_files_at(&app, &head, &[]).unwrap().is_empty());
         assert_eq!(git_files_at(&app, &head, &["two\nlines"]), None, "left to be read alone");
         assert_eq!(git_files_at(&dir.path().join("gone"), &head, &["plain"]), None);
+    }
+
+    /// A repository with one commit in a scratch directory, by its real path.
+    fn repository() -> (TempDir, PathBuf) {
+        let dir = TempDir::new("util-git-").unwrap();
+        let place = realpath(dir.path()).join("place");
+        testutil::repository(&place);
+        (dir, place)
+    }
+
+    fn commit(place: &Path) {
+        run(&["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "c"], place);
+    }
+
+    #[test]
+    fn where_a_directory_is_in_git_is_asked_once_until_it_is_elsewhere() {
+        let env = Env::none();
+        let dir = TempDir::new("util-where-").unwrap();
+        let place = realpath(dir.path());
+        let (deep, near) = (place.join("a/b"), place.join("a"));
+        fs::create_dir_all(&deep).unwrap();
+        // What harness says of `deep` now, and how often it asked git for that, however often it is asked itself.
+        let look = || {
+            let mut said = (None, None);
+            let asked = testutil::asked_of_git(&env, &place, || {
+                said = (git_toplevel(&deep), git_dirs(&deep));
+                assert_eq!((git_toplevel(&deep), git_dirs(&deep.join(""))), said);
+            });
+            (said.0, said.1, asked.len())
+        };
+        let own = |top: &Path| Some((top.join(".git"), top.join(".git")));
+        assert_eq!(look(), (None, None, 1), "outside any repository");
+        assert_eq!(look(), (None, None, 0));
+        testutil::repository(&place);
+        assert_eq!(look(), (Some(place.clone()), own(&place), 1), "one was made above it");
+        assert_eq!(look().2, 0);
+        assert!(testutil::asked_of_git(&env, &place, || assert_eq!(git_toplevel(&place), Some(place.clone()))).is_empty(), "nor for its top");
+        testutil::repository(&near);
+        assert_eq!(look(), (Some(near.clone()), own(&near), 1), "and one nearer to it");
+        fs::remove_dir_all(near.join(".git")).unwrap();
+        assert_eq!(look(), (Some(place.clone()), own(&place), 1), "which is gone again");
+        // A linked worktree has a file that names its git directory, and another repository's may take its place.
+        fs::remove_dir_all(&near).unwrap();
+        for name in ["one", "two"] {
+            let of = place.join(name);
+            testutil::repository(&of);
+            run(&["git", "worktree", "add", "-q", "--detach", &near.to_string_lossy()], &of);
+            fs::create_dir_all(&deep).unwrap();
+            let dirs = Some((of.join(".git"), of.join(".git/worktrees/a")));
+            assert_eq!(look(), (Some(near.clone()), dirs, 1), "a worktree of {name}");
+            assert_eq!(look().2, 0);
+            fs::remove_dir_all(&near).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_repository_without_a_working_tree_and_one_with_a_strange_name_are_read_right() {
+        let (dir, place) = repository();
+        let bare = realpath(dir.path()).join("bare.git");
+        run(&["git", "init", "-q", "--bare", &bare.to_string_lossy()], dir.path());
+        for inside in [&bare, &place.join(".git")] {
+            assert_eq!((git_toplevel(inside), git_dirs(inside)), (None, Some((inside.clone(), inside.clone()))));
+        }
+        let strange = place.join("two\nlines --then");
+        testutil::repository(&strange);
+        assert_eq!(git_toplevel(&strange), Some(strange.clone()));
+        assert_eq!(git_dirs(&strange), Some((strange.join(".git"), strange.join(".git"))));
+        // Git is told of a working tree somewhere else: the files here do not bear that out.
+        let elsewhere = realpath(dir.path()).join("elsewhere");
+        fs::create_dir(&elsewhere).unwrap();
+        run(&["git", "config", "core.worktree", &elsewhere.to_string_lossy()], &strange);
+        fs::create_dir(strange.join("below")).unwrap();
+        assert_eq!(git_toplevel(&strange.join("below")), Some(elsewhere));
+        run(&["git", "config", "--unset", "core.worktree"], &strange);
+        assert_eq!(git_toplevel(&strange.join("below")), Some(strange));
+    }
+
+    #[test]
+    fn a_git_that_did_not_run_has_not_answered() {
+        let (_dir, place) = repository();
+        let _reading = Reading::begin();
+        // There is no directory yet to run it in.
+        let later = place.join("later");
+        let inside = || git_ask(&later, &["rev-parse", "--is-inside-work-tree"]).1;
+        assert_eq!((git_toplevel(&later), inside().as_str()), (None, ""));
+        fs::create_dir(&later).unwrap();
+        assert_eq!((git_toplevel(&later), inside().as_str()), (Some(place), "true"));
+    }
+
+    #[test]
+    fn a_reading_asks_git_once_and_never_says_what_is_no_longer_so() {
+        let env = Env::none();
+        let (_dir, place) = repository();
+        let heads = |work: &dyn Fn()| {
+            let asked = testutil::asked_of_git(&env, &place, work);
+            asked.iter().filter(|words| *words == "rev-parse HEAD").count()
+        };
+        // Outside one, git is asked each time: whoever reads twice wants to know what changed.
+        assert_eq!(heads(&|| assert_eq!(git_head(&place), git_head(&place))), 2);
+        let asked = heads(&|| {
+            let _reading = Reading::begin();
+            let first = git_head(&place);
+            {
+                let _within = Reading::begin();
+                assert_eq!(git_head(&place.join("")), first);
+            }
+            // Naming the tree writes to an index of its own.
+            assert_eq!(git_content_id(&place, "").len(), 40);
+            assert_eq!(git_head(&place), first, "the end of one within is not the end");
+            // Nobody told this thread; and another thread is in no reading.
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    commit(&place);
+                    assert_ne!(git_head(&place), first);
+                });
+            });
+            assert_eq!(git_head(&place), first);
+            // What this thread runs may have written: git, and any other command.
+            assert_eq!(git(&place, &["checkout", "-q", "--detach", "HEAD~1"]).0, 0);
+            assert_eq!(git_head(&place), first);
+            commit(&place);
+            assert_ne!(git_head(&place), first);
+        });
+        assert_eq!(asked, 4, "at first, by the other thread, after `git checkout`, after a command");
+        assert_eq!(heads(&|| assert_eq!(git_head(&place), git_head(&place))), 2, "and it is over");
+    }
+
+    #[test]
+    fn in_a_reading_a_file_of_a_commit_is_read_once_alone_or_with_others() {
+        let env = Env::none();
+        let (_dir, place) = repository();
+        for name in ["a", "b", "c"] {
+            fs::write(place.join(name), name).unwrap();
+        }
+        run(&["git", "add", "-A"], &place);
+        commit(&place);
+        let head = git_head(&place);
+        let asked = testutil::asked_of_git(&env, &place, || {
+            let _reading = Reading::begin();
+            assert_eq!(git_file_at(&place, &head, "a").as_deref(), Some("a"));
+            assert_eq!(git_files_at(&place, &head, &["a", "b", "gone"]).unwrap().len(), 2);
+            assert_eq!(git_file_at(&place, &head, "b").as_deref(), Some("b"));
+            assert_eq!(git_file_at(&place, &head, "gone"), None);
+            assert_eq!(git_files_at(&place, &head, &["b", "gone"]).unwrap()["b"], "b");
+            assert_eq!(git_files_at(&place, &head, &["a", "c"]).unwrap()["c"], "c");
+        });
+        assert_eq!(asked, [format!("show {head}:./a").as_str(), "cat-file --batch", "cat-file --batch"]);
     }
 
     #[test]

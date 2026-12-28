@@ -727,6 +727,7 @@ fn run_into_log(
         log.write_all(b"harness: cannot start: an empty command\n")?;
         return Ok((127, false));
     }
+    util::forget_said(); // it may write to any repository
     let (read_end, write_end) = private_pipe()?;
     let spawned = (|| -> io::Result<std::process::Child> {
         // `try_clone` keeps the copies close-on-exec; the child gets them as its streams only.

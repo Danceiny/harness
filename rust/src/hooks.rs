@@ -1657,6 +1657,8 @@ fn core_path_edit(
 }
 
 fn pre_tool(run: &mut Run) -> Result<()> {
+    // Every tool call waits for this, and it decides before the call has done anything.
+    let _reading = util::Reading::begin();
     let tool = run.text("tool_name");
     let tool_input = run.payload.get("tool_input").cloned();
     let (command, path) = acted(&tool, tool_input.as_ref());

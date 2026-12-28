@@ -151,5 +151,8 @@ python3 experiments/m2-checks-share/cap_binding.py --unit-cost-minutes 6.6
 python3 experiments/m2-checks-share/gate_cost.py /tmp/verify.log --wall-seconds 396
 ```
 
+`selectivity.py` 的分母随历史增长而变，要复现本文的数字请先 `git checkout cd33b7f8`；
+`cap_binding.py` 只读 `rust/src/clock.rs`，与历史无关。
+
 `results/` 里是 `cd33b7f8` 上的这一轮：四个 `selectivity-*.json`（摘要；加 `--rows` 可带上每个改动）、
 `gate-cost-cd33b7f8.json`、以及门禁原始日志 `verify-cd33b7f8.log`。

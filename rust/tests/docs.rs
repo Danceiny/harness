@@ -59,7 +59,7 @@ const SKIP_DIRS: [&str; 10] = [
 // turn by every user, so it is a deliberate act: raise the number in the same change, and say why.
 const ALWAYS_LOADED_BUDGET: [(&str, usize); 2] = [
     ("rust/data/contract.md", 3200),
-    ("rust/data/skill/SKILL.md", 7300) /* 300 for two lines: users are being harmed; somebody else decides */,
+    ("rust/data/skill/SKILL.md", 7300), /* 300 for two lines: users are being harmed; somebody else decides */
 ];
 const ON_DEMAND_PAGE_BUDGET: usize = 6000; // one playbook, read when the work calls for it
 
@@ -192,12 +192,21 @@ fn problems_in(span: &str, command: &CommandLine) -> Vec<String> {
         if let Some(unknown) = unknown {
             // `harness playbook <name>` prints a page: the name a text gives has to be one that ships.
             if depth == 1 && tokens[0] == "playbook" && alternatives.len() == 1 {
-                let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/playbooks").join(format!("{unknown}.md"));
-                return if page.is_file() { Vec::new() } else { vec![format!("no playbook '{unknown}' ships")] };
+                let page = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("data/playbooks")
+                    .join(format!("{unknown}.md"));
+                return if page.is_file() {
+                    Vec::new()
+                } else {
+                    vec![format!("no playbook '{unknown}' ships")]
+                };
             }
             // `harness judge <fork>` prints the question at a fork, beside its action `take`.
             const FORKS: [&str; 6] = ["worth", "budget", "who", "option", "test", "turn"];
-            if depth == 1 && tokens[0] == "judge" && alternatives.iter().all(|part| FORKS.contains(part)) {
+            if depth == 1
+                && tokens[0] == "judge"
+                && alternatives.iter().all(|part| FORKS.contains(part))
+            {
                 break;
             }
             return vec![format!(
@@ -398,27 +407,85 @@ fn anchors_of(text: &str) -> BTreeSet<String> {
 
 // --- bilingual documents ------------------------------------------------------------------------
 
-/// The English documents that must have a Simplified Chinese edition beside them: every Markdown
-/// file at the repository root, under `docs/` and under `docs/requirements/`.
-fn bilingual_directories() -> [PathBuf; 3] {
-    [root(), root().join("docs"), requirements()]
+fn bilingual_page(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+        && (path.components().count() == 1
+            || path.starts_with("docs")
+            || path.starts_with("examples")
+            || path.starts_with("orca")
+            || (path.starts_with("integrations") && !path.ends_with("SKILL.md")))
 }
 
-fn english_documents() -> Vec<PathBuf> {
-    let mut documents = Vec::new();
-    for directory in bilingual_directories() {
-        let entries = std::fs::read_dir(&directory)
-            .unwrap_or_else(|e| panic!("{}: {e}", directory.display()));
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if path.is_file() && name.ends_with(".md") && !name.ends_with(".zh-CN.md") {
-                documents.push(path);
-            }
-        }
+fn is_chinese(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".zh-CN.md")
+}
+
+// Check deletions too. A rename must remove both old names and add both new ones.
+fn unpaired_changes(changed: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    changed
+        .iter()
+        .filter(|path| bilingual_page(path))
+        .filter(|path| {
+            let other = if is_chinese(path) {
+                path.with_extension("").with_extension("md")
+            } else {
+                chinese_edition(path)
+            };
+            !changed.contains(&other)
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn both_editions_change_together() {
+    let Ok(base) = std::env::var("DOCS_BASE_SHA") else {
+        return;
+    };
+    if base.is_empty() {
+        return;
     }
-    documents.sort();
-    documents
+    let diff = Command::new("git")
+        .current_dir(root())
+        .args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .expect("git diff");
+    assert!(
+        diff.status.success(),
+        "{}",
+        String::from_utf8_lossy(&diff.stderr)
+    );
+    let changed = std::str::from_utf8(&diff.stdout)
+        .unwrap()
+        .split_terminator('\0')
+        .map(PathBuf::from)
+        .collect();
+    let missing = unpaired_changes(&changed);
+    assert!(
+        missing.is_empty(),
+        "Update both editions in this PR. One-sided changes: {missing:?}"
+    );
+}
+
+#[test]
+fn a_body_edit_in_either_language_needs_its_pair() {
+    let en = PathBuf::from("docs/sub/guide.v2.md");
+    let zh = chinese_edition(&en);
+    for path in [&en, &zh] {
+        assert_eq!(
+            unpaired_changes(&BTreeSet::from([path.clone()])),
+            vec![path.clone()]
+        );
+    }
+    assert!(unpaired_changes(&BTreeSet::from([en, zh])).is_empty());
 }
 
 fn chinese_edition(path: &Path) -> PathBuf {
@@ -495,7 +562,16 @@ fn outline_difference(english: &str, chinese: &str) -> Option<String> {
 #[test]
 fn every_english_document_has_a_synced_chinese_edition() {
     let shipped: BTreeSet<PathBuf> = shipped_files().into_iter().collect();
-    let english = english_documents();
+    let pages: BTreeSet<_> = shipped
+        .iter()
+        .filter(|path| bilingual_page(path.strip_prefix(root()).unwrap()))
+        .cloned()
+        .collect();
+    let english: Vec<_> = pages
+        .iter()
+        .filter(|path| !is_chinese(path))
+        .cloned()
+        .collect();
     assert!(
         english.len() >= 30,
         "the bilingual scope found only {} English documents; did the scan break?",
@@ -538,25 +614,11 @@ fn every_english_document_has_a_synced_chinese_edition() {
             problems.push(format!("{en_rel} ≠ {zh_rel}: {difference}"));
         }
     }
-    for directory in bilingual_directories() {
-        let Ok(entries) = std::fs::read_dir(&directory) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !path.is_file() || !name.ends_with(".zh-CN.md") || paired.contains(&path) {
-                continue;
-            }
-            let original =
-                path.with_file_name(format!("{}.md", name.trim_end_matches(".zh-CN.md")));
-            if !original.is_file() {
-                problems.push(format!(
-                    "{}: Chinese edition has no English original",
-                    relative(&path)
-                ));
-            }
-        }
+    for path in pages.difference(&paired).filter(|path| is_chinese(path)) {
+        problems.push(format!(
+            "{}: Chinese edition has no English original",
+            relative(path)
+        ));
     }
     assert!(
         problems.is_empty(),
@@ -765,7 +827,8 @@ fn brief_problems(
             areas.len()
         )),
         [] => problems.push(
-            "the count table has no total row: a whole row in bold, summing the columns".to_string(),
+            "the count table has no total row: a whole row in bold, summing the columns"
+                .to_string(),
         ),
         many => problems.push(format!(
             "the count table has {} rows wholly in bold; one of them is its total",
@@ -875,7 +938,10 @@ fn the_brief_checker_catches_a_page_that_disagrees() {
     // reads that row, so without these two the check above would pass whether or not it looked:
     // `0.2.15` shipped with one edition's total saying 21 partial and the other's 20.
     let whole = "| **All** | **1** | **0** | **1** | **0** | **0** | |";
-    let behind = brief(good).replace(whole, "| **All** | **1** | **0** | **2** | **0** | **0** | |");
+    let behind = brief(good).replace(
+        whole,
+        "| **All** | **1** | **0** | **2** | **0** | **0** | |",
+    );
     let found = brief_problems(edition, &behind, &|_| Some(page.to_string())).0;
     assert!(
         found
@@ -887,9 +953,7 @@ fn the_brief_checker_catches_a_page_that_disagrees() {
     let gone = brief(good).replace(&format!("{whole}\n"), "");
     let found = brief_problems(edition, &gone, &|_| Some(page.to_string())).0;
     assert!(
-        found
-            .iter()
-            .any(|problem| problem.contains("no total row")),
+        found.iter().any(|problem| problem.contains("no total row")),
         "a missing total row is reported: {found:?}"
     );
     let one = |row: &str, page: &str, expected: &str| {
@@ -1095,8 +1159,14 @@ fn the_checker_itself_catches_a_wrong_command() {
     );
     assert_eq!(problems("harness finish"), ["unknown command 'finish'"]);
     assert_eq!(problems("harness playbook testing"), Vec::<String>::new());
-    assert_eq!(problems("harness playbook astrology"), ["no playbook 'astrology' ships"]);
-    assert_eq!(problems("harness playbook share x --message y"), ["unknown option --message"]);
+    assert_eq!(
+        problems("harness playbook astrology"),
+        ["no playbook 'astrology' ships"]
+    );
+    assert_eq!(
+        problems("harness playbook share x --message y"),
+        ["unknown option --message"]
+    );
     assert_eq!(
         problems("harness done --message x"),
         ["unknown option --message"]
@@ -1639,19 +1709,14 @@ fn every_playbook_says_when_to_load_it_and_how_to_practise_it() {
 fn the_examples_are_what_their_readme_lists_and_they_load() {
     let examples = root().join("examples");
     let link = pattern(r"\]\(([\w.-]+)\)");
-    let readme = read(&examples.join("README.md"));
-    let listed: BTreeSet<String> = link
-        .captures_iter(readme.as_str())
-        .flatten()
-        .map(|found| found[1].to_string())
-        .collect();
+    let editions = ["README.md", "README.zh-CN.md"];
     let mut present = BTreeSet::new();
     let mut tomls = 0;
     let mut scripts = 0;
     for entry in std::fs::read_dir(&examples).expect("the examples") {
         let path = entry.expect("an example").path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "README.md" {
+        if editions.contains(&name.as_str()) {
             continue;
         }
         present.insert(name.clone());
@@ -1679,10 +1744,19 @@ fn the_examples_are_what_their_readme_lists_and_they_load() {
             scripts += 1;
         }
     }
-    assert_eq!(
-        listed, present,
-        "examples/README.md and the directory disagree"
-    );
+    for edition in editions {
+        let readme = read(&examples.join(edition));
+        let listed: BTreeSet<String> = link
+            .captures_iter(readme.as_str())
+            .flatten()
+            .map(|found| found[1].to_string())
+            .filter(|name| !editions.contains(&name.as_str()))
+            .collect();
+        assert_eq!(
+            listed, present,
+            "examples/{edition} and the directory disagree"
+        );
+    }
     assert!(
         tomls >= 4 && scripts >= 2,
         "{tomls} TOML files, {scripts} scripts"

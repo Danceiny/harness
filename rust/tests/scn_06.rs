@@ -189,6 +189,7 @@ fn two_machines_export_preview_and_merge_ordered_summaries_without_rankings_or_m
     };
     let overdue_id = by_title("Fix overdue invoicing flow");
     let docs_id = by_title("Design docs for API");
+    world.ok("alice", alice_now, &["checkpoint", "-t", &overdue_id, "-m", "flow traced", "--next", "fix the flow with the prod key"]);
     world.ok(
         "alice",
         alice_now,

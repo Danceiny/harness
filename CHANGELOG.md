@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A task left for someone else names its next step (A5).** `harness task pause` and `harness task block` are refused while the handoff has
+  nothing but the placeholder under "## Next steps", and say how to write it: `harness checkpoint -m "<state>" --next "<the first thing to do>"`.
+  `harness done` is unchanged. Seven test parts paused or blocked without a step; each writes one now.
 - **Contributing: a table a merge conflicts in is resolved row by row (Refs #14).** `docs/cli.md` and
   `docs/design-brief.md` carry one row per command and per requirement, with counts summarising them;
   keeping both sides of the conflict copies a row both branches edited and leaves the counts disagreeing

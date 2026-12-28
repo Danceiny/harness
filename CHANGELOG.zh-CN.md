@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，
+  并说明怎么写：`harness checkpoint -m "<state>" --next "<the first thing to do>"`。`harness done` 不变。有七个测试部分没写下一步就暂停或阻塞，现在都先写了。
 - **贡献指南：被合并冲突到的表格要逐行解（Refs #14）。** `docs/cli.md` 和 `docs/design-brief.md` 每条命令、
   每条需求一行，旁边有计数表汇总；两侧都留会把两个分支都改过的那一行复制成两行，计数随后与行对不上。
   一条命令出现在不止一张表里并不是重复条目。

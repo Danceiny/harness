@@ -61,11 +61,7 @@ the work.
 | 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |
 | **All** | **37** | **16** | **21** | **0** | **0** | |
 
-<<<<<<< HEAD
-**Every row was read against the code again on 2026-12-24, at `0491cb0`, H7 again on 2026-12-25 for #266, H2 again on 2026-12-28 for #265, and M11 again on 2026-12-28 for #259.**
-=======
 **Every row was read against the code again on 2026-12-24, at `0491cb0`, H7 again on 2026-12-25 for #266, H2 and M11 again on 2026-12-28 for #265 and #259, and M6 again on 2026-12-28 for #187.**
->>>>>>> origin/main
 Three rows went down: long memory (M12), core-path dependencies (H7) and the handoff (A5) are partial, because the
 check stops short of what the row asks; H7 went back up to built when #266 closed its gaps, and M11 went up to built
 when #259 put the golden corpus into the independent re-check. Four went up from

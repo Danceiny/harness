@@ -48,7 +48,7 @@ enum State {
     Denied,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct Job {
     id: String,
     route: Route,
@@ -71,23 +71,39 @@ fn load(dir: &Path) -> Result<Vec<Job>> {
 }
 
 fn edit<T>(dir: &Path, change: impl FnOnce(&mut Vec<Job>) -> Result<T>) -> Result<T> {
+    edit_with_timeout(dir, Duration::from_millis(200), change)
+}
+
+fn edit_with_timeout<T>(
+    dir: &Path,
+    timeout: Duration,
+    change: impl FnOnce(&mut Vec<Job>) -> Result<T>,
+) -> Result<T> {
     let path = dir.join("outbox.json");
-    let _lock = util::locked(&path, Duration::from_millis(200)).map_err(|e| e.to_string())?;
+    let _lock = util::locked(&path, timeout).map_err(|e| e.to_string())?;
     let mut jobs = load(dir)?;
+    let before = jobs.clone();
     let result = change(&mut jobs)?;
+    if before == jobs {
+        return Ok(result);
+    }
     let data = serde_json::to_string(&jobs).map_err(|e| e.to_string())?;
     util::atomic_write(&path, &data, 0o600).map_err(|e| e.to_string())?;
     Ok(result)
 }
 
 fn enqueue(dir: &Path, req: &Value) -> Result<Value> {
+    enqueue_with_timeout(dir, req, Duration::from_millis(200))
+}
+
+fn enqueue_with_timeout(dir: &Path, req: &Value, timeout: Duration) -> Result<Value> {
     let route = Route::read(req)?;
     let revision = req["revision"]
         .as_u64()
         .ok_or("missing followup revision")?;
     let source = field(req, "source")?;
     let id = util::digest(&json!([dir, &route, revision]).to_string(), 48);
-    edit(dir, |jobs| {
+    edit_with_timeout(dir, timeout, |jobs| {
         if let Some(job) = jobs.iter().find(|j| j.id == id) {
             if job.source != source {
                 return Err("conflicting followup revision".into());
@@ -204,6 +220,50 @@ fn run_one(dir: &Path, now: i64, adapter: impl FnOnce(&Value) -> Value) -> Resul
     })
 }
 
+// The prompt path writes a single immutable event. A slow receipt writer
+// cannot prevent accepting the next question. Replaying a claimed event
+// after a crash is safe because enqueue deduplicates by route and revision.
+pub fn stage(dir: &Path, req: &Value) -> Result<()> {
+    Route::read(req)?;
+    field(req, "source")?;
+    req["revision"].as_u64().ok_or("missing revision")?;
+    let data = req.to_string();
+    let path = dir.join("incoming").join(util::digest(&data, 48));
+    util::atomic_write(&path, &data, 0o600).map_err(|e| e.to_string())
+}
+
+fn drain(dir: &Path, budget: Duration) {
+    let started = std::time::Instant::now();
+    let Ok(entries) = std::fs::read_dir(dir.join("incoming")) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(key) = name.to_str().filter(|key| key.len() == 48) else {
+            continue;
+        };
+        let path = entry.path();
+        let Ok(data) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if util::digest(&data, 48) != key {
+            continue;
+        }
+        let Ok(req) = serde_json::from_str(&data) else {
+            continue;
+        };
+        if enqueue_with_timeout(dir, &req, budget.saturating_sub(started.elapsed())).is_ok() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+pub fn resume(dir: &Path, root: Option<&Path>) {
+    if dir.join("adapter").is_file() {
+        let _ = schedule::wake(dir, root);
+    }
+}
+
 fn tick(dir: &Path) -> Result<Value> {
     // A project checkout or the implicit engineer can change between
     // installation and login. Never consume another queue in that case.
@@ -216,6 +276,7 @@ fn tick(dir: &Path) -> Result<Value> {
     if !adapter.is_file() {
         return Ok(json!({"processed":0,"adapter":"missing"}));
     }
+    drain(dir, Duration::from_secs(10));
     let argv = [adapter.to_str().ok_or("non-UTF8 adapter path")?.to_owned()];
     let mut processed = 0;
     while processed < 64
@@ -242,7 +303,8 @@ pub fn handle(dir: &Path, req: &Value) -> Result<Value> {
     match req["op"].as_str() {
         Some("worker.enqueue") => {
             let mut saved = enqueue(dir, req)?;
-            saved["started"] = json!(dir.join("adapter").is_file() && schedule::wake().is_ok());
+            saved["started"] =
+                json!(dir.join("adapter").is_file() && schedule::wake(dir, None).is_ok());
             Ok(saved)
         }
         Some("worker.tick") => tick(dir),

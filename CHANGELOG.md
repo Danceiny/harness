@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A defect or an outage is seen in your words, not only in the title an agent gives it.** In real sessions "the count is
+  wrong, please fix it" became "Count orders regardless of capitals", and "the page is down for the whole office" became
+  "Restore the page": nothing asked to see the defect fail first, and the outage closed with no timeline. Now the message a
+  task comes from is read too. A defect it reports is kept on the task, and `harness task new` says what to run before the
+  first change. Harm that is going on is pointed at in one line; whoever reads the message decides whether it is an
+  incident (→ [basics](docs/fundamentals.md#fixing-a-defect)).
 - **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
   memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
 

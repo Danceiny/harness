@@ -14,7 +14,7 @@ committed, pushed, handoff. The rest appears only where it applies.
 | Item | Asked | Met by |
 |---|---|---|
 | `scope` | from `module` (P6) up | `## Scope` in the handoff: who it is for, what shows it worked, what is left out |
-| `reproduced` | when the title says a defect is fixed and code changed | one command of the task that failed and later passed, or `## Reproduction` in the handoff |
+| `reproduced` | when the title, or [the message the task comes from](#fixing-a-defect), says something is broken, and code changed | one command of the task that failed and later passed, or `## Reproduction` in the handoff |
 | `measured` | when code changed and the title promises something faster or cheaper, or the handoff gives a gain in numbers | [one benchmark run before and after](#a-claim-of-speed), or `## Measurements` in the handoff |
 | `tested` | from `module` (P6) up when code changed; on any layer for [weighty changes](#weighty-changes) other than infrastructure | a test added or edited; for a change of data structure, a passing run named `integration`, `e2e`, `api` or `migrate`; or `## Tests` in the handoff |
 | `reviewed` | from `system` (P7) up; on any layer for weighty changes and for a path in `[risk.high]` | another agent session, or the human, read the change |
@@ -139,6 +139,12 @@ This compares words. A person who writes "fine" without looking still passes, an
 test with the wrong assertion.
 
 ### Fixing a defect
+
+A title often hides the defect: "the count is wrong, please fix it" becomes "Count orders regardless of capitals". So the
+message a task comes from is read too, and a defect it reports is kept on the task with the id of that message.
+`harness task new` says at once what is asked, while the defect can still be seen. A message of more than 600 characters
+is not read this way. It is matched by words, so some reports are missed; and where it takes a wish for a defect, say so under
+`## Reproduction`.
 
 Run the command that shows the defect with `harness prove` before the fix, and the same command after it. If the fix is
 already in, take it out with `git stash` and run the command once. Fixes of typos, wording and formatting are not
@@ -288,6 +294,12 @@ harness incident "refunds fail for 40% of users" --fact "500s since 16:02" --don
 This opens an urgent task and asks the human to declare the incident, by sending `approve R-…`. Nothing changes until
 they do. Once declared, the steps they prepared beforehand run without asking, and a notification follows each one.
 Without a [notification channel](configuration.md), the use is only in the journal.
+
+When the message a task comes from sounds as if people are harmed right now ("the page is down for the whole office"),
+`harness task new` says so in one line, with the command that makes this task an incident:
+`harness task edit --severity incident --severity-evidence "…"`. From then on the task owes a timeline and an owner for
+what is left. It is not an incident until somebody who read the message says so, and this declares nothing: prepared steps
+still need `harness incident` and the human's word.
 
 Prepare a step in quiet times, from a request it made:
 

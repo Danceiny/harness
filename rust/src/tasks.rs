@@ -187,6 +187,9 @@ pub struct Task {
     /// impact, a failing check. Required for every class but the ladder's lowest (`hygiene`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub severity_evidence: String,
+    /// The human's message that reports a defect, when the task comes from one ([`crate::reported`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub defect: String,
     /// Why the task cannot wait, and why it matters, in the words of whoever set it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why_urgent: String,
@@ -417,6 +420,7 @@ impl Default for Task {
             needs: Vec::new(),
             escalation: None,
             severity: String::new(),
+            defect: String::new(),
             severity_evidence: String::new(),
             why_urgent: String::new(),
             why_important: String::new(),
@@ -2879,6 +2883,7 @@ fn spawn_lineage(
         carries: Vec::new(),
         needs,
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),
@@ -3241,6 +3246,7 @@ pub fn create(
         carries: Vec::new(),
         needs: Vec::new(),
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),

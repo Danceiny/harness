@@ -166,7 +166,7 @@ dry_run = false
 
 # --- evidence ----------------------------------------------------------------------------------
 [retention]
-evidence_days = 90           # 90 is the floor: a smaller number is raised to it
+evidence_days = 100          # 100 is the floor (three calendar months can last 92 days): a smaller number is raised to it
 
 # Optional: copy each finished evidence record off this machine (#181). Off while target is empty.
 # `dir:/path` writes a local directory; anything else is a shell command that gets the payload on stdin.
@@ -280,6 +280,14 @@ commands = "one"             # or any: every command of the task
 on = true
 days = 30
 megabytes = 5
+
+# Artifacts kept with a recorded gate or check run (#265). Each entry is a glob from the repository's
+# root (`**` spans directories, `*` stays inside one; `!` in front leaves files out again). After a gate
+# or check run, files matching one that were written during the run are kept with its record; files
+# already there before the run began are not. A file over 64 MB or a run over 256 MB in total is
+# listed in `artifacts_not_kept` with the reason. Taking a path off the list asks the human first.
+[evidence]
+artifacts = ["dist/**", "reports/report.html", "!dist/tmp/**"]
 
 # Change freeze windows: during them standing grants do not count and a matching action asks again
 # or is refused, with the reason and the end time. Removing or loosening an accepted window asks.
@@ -504,6 +512,16 @@ retries | on failure | basis`, one row for every call that leaves the process. H
 `group`. `basis` is a run (`E-…`) or a file. The item `chain` fails on an empty cell, on calls that can take longer than
 the limit, and on retries in more than one layer, and names the hop. `harness chain` draws the table as a graph.
 `[dod] disable = ["chain"]` turns it off. → [why, and what it cannot show](requirements/M6-call-chains.md)
+
+`[evidence] artifacts` lists paths whose files a recorded gate or check run keeps with its record without
+anyone naming them: each entry is a glob from the repository's root (`**` spans directories, `*` stays
+inside one, `!` in front leaves files out again). After the run, files matching one that were written
+during it (their modification time is at or after the run began) are copied into the record's
+`artifacts/`; a file that was already there before the run is not this run's artifact. A file over
+64 MB, or files of one run over 256 MB in total, are listed in `artifacts_not_kept` with the reason
+rather than dropped in silence. Adding a path only keeps more and takes effect at once; taking a path
+off the list weakens the accepted contract and asks the human first, and the accepted paths stay in
+force until the human agrees. → [Evidence](concepts.md#evidence)
 
 `[[owners.area]]` says which team owns which directory tree (`owner = "payments"`, `path = ["payments/**"]`,
 one glob or a list). When a change touches two owners or more, the task's Definition of Done gains an

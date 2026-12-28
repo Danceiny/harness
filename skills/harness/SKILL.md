@@ -91,7 +91,7 @@ harness lane start <task> ...   # the same in the background
 
 ## Evidence, high bar and the machine
 
-- `harness verify` runs the project gate; `harness prove -- <command>` records any run (kept ≥ 90 days)
+- `harness verify` runs the project gate; `harness prove -- <command>` records any run (kept ≥ 100 days)
   and prints an evidence id: cite it instead of pasting logs. Verify narrowly while iterating; full gate once.
 - Passing checks is the floor, not the ceiling: on high-risk or `P7`+ (`2-2`+) work, run
   `harness interrogate` with evidence-backed counterexamples (auto-enforced when `[gates].interrogate_layers` is set).

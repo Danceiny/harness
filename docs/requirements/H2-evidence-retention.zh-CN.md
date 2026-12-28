@@ -4,15 +4,17 @@
 
 | | |
 |---|---|
-| 状态 | **部分** |
+| 状态 | **已建成** |
 | 版本 | 0.5 |
 | 跟踪 | [#181](https://github.com/Danceiny/harness/issues/181)、[#236](https://github.com/Danceiny/harness/issues/236)、[#235](https://github.com/Danceiny/harness/issues/235)、[#265](https://github.com/Danceiny/harness/issues/265) |
-| 核对基准 | `6323f9d`，2026-12-26 |
+| 核对基准 | `528a38f`，2026-12-28 |
 
 **运行记录会保留，事后被改也能发现，还能脱敏后复制到本机之外。** #248 合并后，每条记录都有链式摘要，没留住的产物会列出原因。
-`meta.json` 读不出来、或已封存记录的目录不见了，都算被改过，不算未知。点名的产物有单文件 64 MB、单次运行 256 MB 上限，超出会记入
-`artifacts_not_kept`。`[mirror] target` 会把每条写完的记录脱敏后复制出去，发送失败进队列，恢复后的本地副本按清单核对。
-运行可以写明测的是什么，任务和项目的检查项都可以要求它。还缺：由项目声明的产物、能覆盖三个自然月的保留下限。
+`meta.json` 读不出来、或已封存记录的目录不见了，都算被改过，不算未知。点名和声明的产物有单文件 64 MB、单次运行 256 MB 上限，
+超出会记入 `artifacts_not_kept`。项目可以在 `[evidence] artifacts` 里声明产物路径：闸门或检查运行后，这些路径下在本次运行期间
+写入的文件不用 `--artifact` 就随记录保留。`[mirror] target` 会把每条写完的记录脱敏后复制出去，发送失败进队列，恢复后的本地
+副本按清单核对。运行可以写明测的是什么，任务和项目的检查项都可以要求它。保留下限是 100 天，写得比它小的值（包括 90）会在原处
+提高到 100 并说明。
 
 ## 需求与范围
 
@@ -26,19 +28,26 @@
 ### 现在怎么工作
 
 - `harness prove` 和完成标准里的检查，每次运行写一个目录：`meta.json`、`output.log` 和 `artifacts/`。
-  只有 `harness prove --artifact` 能点名产物，闸门运行不保留任何产物。
+  `harness prove --artifact` 可以点名产物，`project.toml` 里的 `[evidence] artifacts` 可以声明路径，闸门或检查运行后
+  这些路径下在本次运行期间写入的文件随记录保留（#265）。
 - 每次运行在 `seals.jsonl` 里加一行：每个文件的 SHA-256，以及对这些摘要和上一行计算的封印。
 - 被改过的记录不算通过。`harness evidence show` 会指出是哪个文件并以 2 退出，闸门会重跑，引用它的证明、最终消息和任务包都会被拒绝。
   没有摘要的旧记录显示为未校验，仍然有效。
 - 产物不存在、复制失败、与另一个产物重名或超过上限时，记入 `artifacts_not_kept`：单文件或目录树 64 MB，单次运行 256 MB。
   无法硬链接且超过 64 MB 的会话记录，超限原因写进日志。
+- 声明的产物：`[evidence] artifacts` 列出相对仓库根的 glob（`**` 跨目录，`*` 不跨目录，前面加 `!` 表示排除）。闸门或检查
+  运行结束后，匹配且是在本次运行期间写入的文件（修改时间不早于运行开始）会被复制进记录的 `artifacts/`；运行前就存在的
+  文件不算本次运行的产物，也不会列出。声明的文件单个超过 64 MB，或单次运行合计超过 256 MB 的，连同原因记入
+  `artifacts_not_kept`。增加路径只会多保留，立即生效；从列表里删掉路径会放宽已接受的契约：会先询问人，在人同意之前
+  已接受的路径继续生效。
 - `meta.json` 读不出来，或 `seals.jsonl` 里仍有某条记录的摘要而它的目录不见了，都算被改过：`evidence show` 以 2 退出并指出，
   `dod check` 和 `done` 拒绝。
 - 在 `engineer.toml` 设了 `[mirror] target` 时，每条写完的记录先脱敏（私钥、常见 API 令牌、中国大陆手机号和身份证号），
   再送到本地目录（`dir:/路径`）或人选的命令。`MIRROR.json` 把发出的文件与 SHA-256 绑定，并记录原始封印和脱敏过的文件名。
   发送失败不影响本地记录，只等待在 `mirror-queue/pending.jsonl`，用 `harness evidence mirror --flush` 重试；
   `harness evidence mirror --verify` 核对恢复后的本地副本。
-- 保留下限是 90 天，设得更小会被提高到 90。只有 `harness gc` 会删除。
+- 保留下限是 100 天，设得更小（包括 90）会被提高到它。文件里写的值低于下限时，会在原处改写成 100（其余各行保持原样），
+  这次提高以 `retention.raised` 记入日志并在 stderr 说明；`harness doctor` 会注明是从多少提高的。只有 `harness gc` 会删除。
 - 运行可以写明提交之外测的是什么。`harness prove --on-read hw='cat /sys/…/revision'` 在运行前执行该命令，保留它输出的第一行和命令本身，
   来源记为 `read`。`--on env=staging` 保留人或 Agent 自己声明的值，来源记为 `declared`，没有任何核实。读不出来的值（命令失败、
   没有输出或超过一分钟）会让这次运行不进行。回执末尾是 `on hw=B`，`harness evidence show` 逐个列出值和来源。
@@ -53,11 +62,11 @@
 
 | 部分 | 方案 |
 |---|---|
-| 声明产物 | 在 `project.toml` 里列出路径。闸门或检查运行后，这些路径下在本次运行期间写入的文件随记录保留 |
+| 声明产物 | 已实现：在 `project.toml` 里列出路径（`[evidence] artifacts`）。闸门或检查运行后，这些路径下在本次运行期间写入的文件随记录保留 |
 | 上限 | 已实现：单文件或目录树 64 MB、单次运行 256 MB。超出的记入 `artifacts_not_kept`，不会悄悄丢掉 |
-| 下限 | 100 天。三个自然月最长 92 天，90 天不够 |
+| 下限 | 已实现：100 天。三个自然月最长 92 天，90 天不够；写得更低的值会被提高 |
 | 镜像 | 已实现：默认关闭，由人在 `engineer.toml` 里设置（`[mirror] target`）。每条写完的记录脱敏后交给本地目录或人选的命令，失败的留在磁盘队列里 |
-| 被测对象 | 给运行附加键值（环境、设备、固件、接口版本），验收项可以要求特定的值（#236） |
+| 被测对象 | 已实现：给运行附加键值（环境、设备、固件、接口版本），验收项可以要求特定的值（#236） |
 
 镜像要先脱敏再发送，脱敏后的日志就对不上链里的摘要。所以副本要同时带上原来的链和实际发送内容的摘要，并写明哪些文件脱敏过。
 
@@ -89,9 +98,11 @@
 | 链式摘要 | [seal.rs](../../rust/src/seal.rs) | `add`、`forget`、`standing`、`standing_at`、`altered`、`sealed_record` |
 | 读不出或不见的记录 | [evidence.rs](../../rust/src/evidence.rs) | `altered_here`、`locate_anywhere` |
 | 产物上限 | [evidence.rs](../../rust/src/evidence.rs) | `ARTIFACT_FILE_LIMIT`、`ARTIFACT_RUN_LIMIT` |
+| 闸门或检查运行后保留声明的产物 | [evidence.rs](../../rust/src/evidence.rs)、[contract.rs](../../rust/src/contract.rs) | `run_recorded_declared`、`keep_declared`、`declared_matches`、`declared_artifacts` |
+| 声明它们，以及删除路径 | [config.rs](../../rust/src/config.rs)、[contract.rs](../../rust/src/contract.rs) | `EvidenceConfig`、`weakenings` |
 | 镜像到本机之外 | [mirror.rs](../../rust/src/mirror.rs) | `send`、`redact`、`mirror_record`、`flush`、`verify_root` |
 | 镜像命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_evidence_mirror` |
-| 保留下限 | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS` |
+| 保留下限与提高已写的值 | [config.rs](../../rust/src/config.rs) | `EVIDENCE_FLOOR_DAYS`、`migrate_retention` |
 | 引用运行记录的证明和断言 | [claims.rs](../../rust/src/claims.rs) | `altered`、`problems` |
 | 运行测的是什么 | [evidence.rs](../../rust/src/evidence.rs) | `UnderTest`、`under_test`、`missing_under_test` |
 | 要求被测对象的检查项 | [tasks.rs](../../rust/src/tasks.rs)、[claims.rs](../../rust/src/claims.rs) | `dod_add_on`、`wanted_text`、`not_about`、`command_env` |
@@ -102,8 +113,10 @@
 
 ### 剩余工作
 
-1. 声明产物和 100 天下限（[#265](https://github.com/Danceiny/harness/issues/265)）。完成标准：下面的用例通过；从清单里删掉路径，与其他放松契约的改动一样要先问人。
-2. 记录被测对象（#236）。完成标准：在 A 版硬件上通过，不能关闭 B 版硬件的验收项。
+1. 声明产物和 100 天下限（[#265](https://github.com/Danceiny/harness/issues/265)）：已实现。完成标准：下面的用例通过；从清单里删掉路径，与其他放松契约的改动一样要先问人。
+2. 记录被测对象（#236）：已实现。完成标准：在 A 版硬件上通过，不能关闭 B 版硬件的验收项。
+
+本页目标没有剩余要做的。接下来取决于实际使用：链式摘要下有没有存储存满三个月，以及大产物计算摘要要多久。
 
 ## 评测
 
@@ -129,8 +142,11 @@
 | 项目检查项 `on = { hw = "B" }`，板子读出 `A` | 不通过、不运行，并指出 `hw=A`。现已成立 |
 | 同一检查项在 `B` 上通过后，板子换成 `A` | 这棵代码树仍算通过；代码树变了会重跑。现已成立 |
 | 从不带日志的任务包导入的记录 | 显示为原文未附带，不算已核对；`load_intact` 拒绝它。自 #235 起成立 |
-| 闸门把报告写进声明过的目录 | 不用 `--artifact` 也会保留 |
-| 该目录里有一份早于本次运行的报告 | 不当作本次运行的产物 |
+| 闸门把报告写进声明过的目录 | 不用 `--artifact` 也会保留。自 #265 起成立 |
+| 该目录里有一份早于本次运行的报告 | 不当作本次运行的产物，也不列出。自 #265 起成立 |
+| 声明的文件超过 64 MB，或单次运行的声明文件合计超过 256 MB | 记入 `artifacts_not_kept` 并写明原因。自 #265 起成立 |
+| 从 `[evidence] artifacts` 删掉一条路径 | 按放宽契约询问；在人同意之前已接受的路径继续生效。自 #265 起成立 |
+| `engineer.toml` 里写 `[retention] evidence_days = 90` | 在原处提高到 100，记入日志并说明；95 天前的运行仍被保留。自 #265 起成立 |
 | 镜像目标连不上 | 运行仍然通过，记录留在队列里。现已成立 |
 | 含假密钥的记录做镜像 | 副本里密钥已脱敏，`MIRROR.json` 写明脱敏过哪些文件。现已成立 |
 | 改掉或删掉镜像副本里的文件 | `evidence mirror --verify` 指出并以 2 退出。现已成立 |
@@ -157,6 +173,17 @@
 和 `what_a_project_check_must_run_on_is_held_like_its_command` 也通过了，那里的板子同样是一个文件。
 
 2026-12-25 在本分支的 macOS 上：#235 的敏感检查 5 个测试及使用它的任务包测试通过；不带日志导出的任务包导入后为原文未附带，`load_intact` 拒绝它。镜像仍未实现。
+
+2026-12-28 在 macOS 上，基于 `528a38f` 的 `rsi/265-evidence-artifacts` 分支：`evidence::tests`（33 个，含
+`a_declared_artifact_written_during_a_gate_run_is_kept_without_being_named`、
+`a_declared_file_older_than_the_run_is_not_taken_for_its_artifact`、
+`a_declared_artifact_over_a_limit_is_listed_with_its_reason`、
+`declared_artifacts_over_the_run_limit_are_listed_with_their_reason`、
+`a_written_ninety_is_raised_to_one_hundred_and_keeps_a_95_day_old_run`）、`config::tests`（12 个，含
+`loading_an_engineer_file_raises_a_written_ninety_in_place_and_journals_it`）、`contract::tests`（39 个，含
+`removing_a_declared_artifact_path_is_a_weakening_and_adding_one_is_not`）、`commands::gates::command_tests` 的
+gc 下限测试和 `tasks::tests::a_gate_run_keeps_files_written_under_declared_artifact_paths` 通过；`golden_setup` 和
+`golden_hooks_v1` 因 `evidence kept 100 days` 和提高提示重新录制。新测试都在临时 home 上运行，没有改动真实的 engineer.toml。
 
 ### 说明不了什么
 

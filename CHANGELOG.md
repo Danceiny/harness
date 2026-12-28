@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
+  parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.
 - **The organization's operations travel with its pack (H1).** A `tools.toml` at the root of the org pack the project pins is read from the
   synced copy and listed by `harness tools` as `organization pack`. `harness packs sync` reviews the contract: approvals a new revision
   adds hold at once, one it drops or rehearses another way is put to the human and holds until then. `harness packs check` checks the file.

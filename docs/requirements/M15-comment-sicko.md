@@ -7,12 +7,12 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#190](https://github.com/Danceiny/harness/issues/190), [#263](https://github.com/Danceiny/harness/issues/263) |
-| Read against | `cd33b7f8` with the change for #14, 2026-12-28 |
+| Read against | `50e533e4` with the change for #14, 2026-12-28 |
 
 **The scanner judges a whole comment against the whole statement below it, skips strings, block scalars and
 Markdown headings, names the rule that decided every comment, and is measured on a labelled sample and on
 this repository's own code.** On 55 labelled comments it is right about every finding it makes
-(precision 100%) and finds 7 of 19 restatements (recall 37%). On the 1,107 source files of this repository
+(precision 100%) and finds 7 of 19 restatements (recall 37%). On the 1,113 source files of this repository
 it now makes 1 finding, and that finding is a restatement: before the two rules below it made 3, of which 2
 were headings over a block of statements. A finding a reviewer answers with `harness comments keep` is not
 reported again, so a false alarm is annotated once instead of worked around. `harness comments apply`
@@ -174,7 +174,7 @@ Out of scope: documentation comments of public interfaces, missing comments, and
 
 ### What was run
 
-On 2026-12-28, on macOS (darwin 27.4), against `528a38f5` with the change for #263.
+On 2026-12-28, on Linux (a four-core container), against `50e533e4` with the change for #14.
 
 - The cases above are tests in `comments`; `rust/tests/comments.rs` runs the check through the binary and
   `rust/tests/poteto_smoke.rs` runs `rust/tests/poteto_smoke.sh` in `make verify`.
@@ -183,7 +183,7 @@ On 2026-12-28, on macOS (darwin 27.4), against `528a38f5` with the change for #2
   the same numbers as before the two rules added here, which take findings away and never add one.
   The 12 missed restatements are mostly conditions and labels the English verb list does not open with ("If not a
   unicode escape sequence…", "Maximum width for this line", "Nope, this line is full"), plus one comment in Chinese.
-- **This repository's own code**, 1,107 files under version control that the scanner reads (every file whose comments
+- **This repository's own code**, 1,113 files under version control that the scanner reads (every file whose comments
   it knows; the Markdown, JSON and binary files it skips are left out), one file at a time:
   **3 findings before, 1 after, and the 1 is a restatement.** The two that went were
   `# build flags` over a call whose only matching words were inside `"--build-flag"`, and `// export refusals` over

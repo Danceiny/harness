@@ -6,7 +6,7 @@
 
 ## [Unreleased]
 - **一整段语句上方的小标题不再被当作复述删掉，误报也可以一次性答复（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
-  `harness comments scan` 在本仓库自己的 1,107 个源文件上给出 3 条命中，其中 2 条是错的——`# build flags` 写在一次调用上方，
+  `harness comments scan` 在本仓库自己的 1,113 个源文件上给出 3 条命中，其中 2 条是错的——`# build flags` 写在一次调用上方，
   唯一对上的词在 `"--build-flag"` 里；`// export refusals` 写在 `let approval_refusal = &report["approval_refusal"];` 上方——
   两条都是一组断言上方的小标题，之所以被标出，是因为规则对注释里的每个动词都免检，然后只拿剩下的一个词去对。两条写明边界的规则
   修好了它们：字符串字面量里的词是语句携带的数据，比较之前先去掉；没有限定词（`the`、`a`、`this`、`its`）的注释必须说全语句某个

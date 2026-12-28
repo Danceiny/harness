@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The worktree probe asserts the path git names, not its resolved form (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` checked that `harness gc` prints the
+  resolved path of an unleased worktree. `gc` prints the path git recorded, which is the one `git worktree remove` takes;
+  on macOS the scratch tree sits under a symlinked `/var`, so the two differ and the probe would have gone red there on a
+  product that works. It now asks git for the path each worktree goes by and asserts on that. Checked by running the
+  probe, with this wording, against main as it stood before the change (`d77bcd57`): red there, green here — a test
+  change has to stay a probe. The baseline is named by commit, not as `origin/main`, which has since moved.
+
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer

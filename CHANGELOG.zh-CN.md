@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **工作树探针断言 git 记的那条路径，而不是它解析后的形式（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` 原本检查 `harness gc` 打印的是未登记
+  工作树解析后的路径。`gc` 打印的是 git 记下的那条——也正是 `git worktree remove` 接受的那条；而在 macOS 上临时树位于被
+  符号链接的 `/var` 下，两者并不相同，于是这个探针会在一个本来工作正常的产品上报红。现在它向 git 要每个工作树的那条路径，
+  并对它断言。验证方式:把这段写法的探针拿去对 `origin/main` 跑——在那边红，在这边绿；改测试也得保证它还是个探针。
+
 - **M1：只有当人定的顺序确实压住了某个任务时，提示才点这个顺序的名（Refs [#185](https://github.com/Danceiny/harness/issues/185)、[#14](https://github.com/Danceiny/harness/issues/14)）。**
   `order::moved` 原来只要「被点名的任务变得更急、且没有越过谁」就说「人定的顺序（某时）把它压在第 N / 共 M 位」——
   不管顺序是不是原因。前面挡着一次故障时，一个其实正好待在自己排序键给的位置上的任务，也会被告知是人在压它：

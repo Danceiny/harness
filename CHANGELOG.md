@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The worktree probe asserts the path git names, not its resolved form (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` checked that `harness gc` prints the
+  resolved path of an unleased worktree. `gc` prints the path git recorded, which is the one `git worktree remove` takes;
+  on macOS the scratch tree sits under a symlinked `/var`, so the two differ and the probe would have gone red there on a
+  product that works. It now asks git for the path each worktree goes by and asserts on that. Checked by running the
+  probe, with this wording, against `origin/main`: red there, green here — a test change has to stay a probe.
+
 - **M1: the prompt names the human's stated order only when that order is what holds a task back (Refs [#185](https://github.com/Danceiny/harness/issues/185), [#14](https://github.com/Danceiny/harness/issues/14)).**
   `order::moved` said "the human's order of <when> keeps it at N of M" whenever a task named in that order became
   more pressing and had not passed anything — whether or not the order was the reason. With an outage ahead of it,

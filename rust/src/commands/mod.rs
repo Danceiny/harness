@@ -20,6 +20,7 @@ pub mod secret;
 pub mod team;
 pub mod testbed;
 pub(crate) mod resource;
+pub mod session;
 pub mod work;
 pub mod worker;
 
@@ -51,6 +52,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| route::dispatch(name, args))
         .or_else(|| memory::dispatch(name, args))
         .or_else(|| packs::dispatch(name, args))
+        .or_else(|| session::dispatch(name, args))
         .or_else(|| loopx::dispatch(name, args))
         .or_else(|| documents::dispatch(name, args))
         .or_else(|| poteto::dispatch(name, args))
@@ -240,7 +242,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 18] = [
+    let sources: [(&str, &str); 19] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
@@ -255,6 +257,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("resource.rs", include_str!("resource.rs")),
         ("route.rs", include_str!("route.rs")),
         ("secret.rs", include_str!("secret.rs")),
+        ("session.rs", include_str!("session.rs")),
         ("team.rs", include_str!("team.rs")),
         ("testbed.rs", include_str!("testbed.rs")),
         ("work.rs", include_str!("work.rs")),

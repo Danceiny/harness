@@ -231,6 +231,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 
 | Command | What it does |
 |---|---|
+| `harness session import` | Bring the past sessions of the agent tools on this machine under harness: `--dry-run` says what is there, `--agent` names a tool (repeatable). Safe to repeat → [past sessions](sessions.md) |
+| `harness session list` | This repository's sessions, latest first: `--all`, `--project`, `--agent`, `--limit`; `--automated` adds the ones programs opened |
+| `harness session show` | One session: where it worked, where its transcript is, how to go on with it |
+| `harness session forget` | Drop what harness has of a session, never the tool's own file (`--imported`: every session an import added and nobody went on with since); *human* |
 | `harness memory add` | Remember a fact, a preference, a piece of feedback or a pointer |
 | `harness memory auto` | Whether harness writes candidates down by itself (the human switches it) |
 | `harness memory candidates` | What it wrote down and nobody confirmed |
@@ -323,7 +327,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lease add` | Register a process, a path, a container or a worktree a task started; `--env <name>` records the environment it serves (a port or profile name in one environment is not the same as in another) |
 | `harness lease list` | What is held |
 | `harness lease release` | Give one back now |
-| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention, delete the files of [writes that were cut off](concepts.md#leases-and-reclamation), say [how much disk, memory and processor](concepts.md#leases-and-reclamation) that was, and name (never touch) the checkout's git worktrees no lease covers; `--dry-run`. `--auto` is what the hooks run: only what is due without anybody asking, and it names nothing |
+| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention with the session records whose transcript goes, delete the files of [writes that were cut off](concepts.md#leases-and-reclamation), say [how much disk, memory and processor](concepts.md#leases-and-reclamation) that was, and name (never touch) the checkout's git worktrees no lease covers; `--dry-run`, and `--all` for every project instead of this one. `--auto` is what the hooks run: only what is due without anybody asking, and it names nothing |
 | `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |

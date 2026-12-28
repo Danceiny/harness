@@ -121,6 +121,7 @@ pub mod scripts;
 pub mod seal;
 pub mod secrets;
 pub mod sensitive;
+mod sessions;
 pub mod shell;
 pub mod snapshot;
 pub mod summary;

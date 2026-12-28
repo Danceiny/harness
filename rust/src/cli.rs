@@ -1985,6 +1985,55 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![text("name", "the new pack id, lower-case with dashes")],
         );
 
+        // --- sessions ---
+        let agents = || append("agent", "NAME", "only this tool's (repeatable): claude, codex, qoder, trae, workbuddy, cursor, dsh, zcode, grok, hermes");
+        entry(&mut all, "session", "The past sessions of the agent tools on this machine.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "session import",
+            "Bring the sessions the tools on this machine kept under harness. Safe to repeat.",
+            false,
+            vec![
+                agents(),
+                flag("dry_run", "say what is there and write nothing"),
+                // For the installer: with --dry-run, count files when looking closer takes longer than this.
+                ArgSpec { hide: true, ..int("within", "0", "") },
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "session list",
+            "The sessions of this repository, latest first; outside one, every session.",
+            false,
+            vec![
+                flag("all", "every project").with_short('a'),
+                opt("project", "this project's").with_value_name("ID"),
+                agents(),
+                flag("automated", "with the ones programs opened: subagents, automations, delegated work"),
+                int("limit", "20", "how many to show (0: all)"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "session show",
+            "One session: where it worked, where its transcript is, how to go on with it.",
+            false,
+            vec![flag("json", "")],
+            vec![text("session", "its id, or enough of the start of it")],
+        );
+        entry(
+            &mut all,
+            "session forget",
+            "Drop what harness has of a session, never the tool's own files; the human's to do.",
+            false,
+            vec![flag("imported", "every session an import added and nobody went on with since")],
+            vec![words("sessions", "their ids, or enough of the start of each")],
+        );
+
         // --- memory ---
         entry(
             &mut all,
@@ -4020,6 +4069,7 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
+  session      the tools' past sessions on this machine: import · list · show · forget
   memory       add · list · show · rm · search · auto · candidates · confirm · drop
   mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check

@@ -20,6 +20,7 @@
 | [何时给信息，何时控制](context.zh-CN.md) · [English](context.md) | 想决定哪些事自己留着、该告诉 Agent 什么、怎么知道给够了；附两次实测的结果 |
 | [场景规则包](auth-packs.zh-CN.md) · [English](auth-packs.md) | 现成的 `[[auth.rule]]` 规则包：SaaS、国内云、客户现场、硬件；样例、推荐与红线 |
 | [集成](integrations.zh-CN.md) · [English](integrations.md) | 使用某个 Agent 工具，想确切知道 harness 在那里的行为以及验证了什么 |
+| [过去的会话](sessions.zh-CN.md) · [English](sessions.md) | 想找回装 harness 之前做过的事：导入读什么、会话归到哪里、怎么接着做或删掉 |
 | [生态能力矩阵](ecosystem-capability-matrix.zh-CN.md) · [English](ecosystem-capability-matrix.md) | CC Switch 的 19 个工具：发现、调用、停止、证据、卸载，以及实际跑了什么 |
 | [桌面 app](desktop.zh-CN.md) · [English](desktop.md) | 想在一个窗口里看到什么在等你决定、什么真的做完了——预览版，需从源码构建 |
 | [Android app](android.zh-CN.md) · [English](android.md) | 想在手机上看到同样的内容，直接连你的电脑——预览版，需从源码构建 |

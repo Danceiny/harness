@@ -1052,9 +1052,14 @@ session left running, for the task in hand, and tells the agent after the comman
   list` shows it as unknown, and harness leaves it alone;
 - a container, when `docker run -d` printed its id and nothing else on the line could have, or when `docker compose
   up -d` started it: compose lists it in the project of the directory the command ran in, and the engine says it
-  was made there after the session began (a second after, since the start is written to the second). The
+  was made there after your last message (a second after, since that time is written to the second). The
   project's older containers stay. Podman and remote engines are named as not registered;
-- a worktree made by `git worktree add` in this session.
+- a worktree that `git worktree add` made in this session, after your last message. One that was there before is not
+  the session's, whatever its commands say.
+
+Your last message is the latest one in any repository that uses harness. In a repository the session only came to,
+nothing of compose and worktrees is registered until the tool starts the session there (you resume it, or the tool
+compacts it). From then on it is what was made after both: that start and your last message.
 
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent

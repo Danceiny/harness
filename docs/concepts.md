@@ -1015,6 +1015,11 @@ start says so once and names the task whose registered things hold the most (`[r
 The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
 than a favour. `harness gc --dry-run` shows what would go.
 
+**What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
+worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the
+record. It names them and stops: a worktree harness did not register may be another session's checkout, or the one you
+are in. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
+
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
 server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile
 directory carries its task and environment in its path, so cookies are never shared between them:

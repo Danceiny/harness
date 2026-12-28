@@ -7,6 +7,30 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness gc` reads the one book outside its own: the checkout's git worktrees (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  [#558](https://github.com/Danceiny/harness/pull/558) made `gc` name the three books it reclaims from — leases, expired
+  evidence, stale session records — because "Nothing to reclaim." had been read as a statement about the machine. The
+  wording was fixed; the blindness was not. On the day that landed, one session left two prunable worktrees behind and
+  another left fifteen, six gigabytes, and `gc` printed that same sentence at both. `CLAUDE.md` asks an agent to register
+  what it starts with `harness lease add`, and nobody registers a worktree, so `gc` could never learn of one.
+  `gc` now runs `git worktree list --porcelain` on the checkout it stands in and names every worktree no lease covers:
+  what it holds, and, when its directory is gone, that `git worktree prune` clears the record. It names them and stops
+  there. A worktree `gc` did not register carries no proof that it is not another session's checkout or the one somebody
+  is working in, and the brief's "register only on proof" is the reason harness kills nothing on a guess; the line it
+  prints says so, and offers `harness lease add worktree <path>` or `git worktree remove <path>` as the engineer's call,
+  not harness's.
+  **This is not a claim that the machine is clean once `gc` is quiet.** `gc` still cannot see a process, a container, a
+  scratch tree or anything else nobody leased, and it says that in as many words. It is not a claim that worktrees are
+  reclaimed: nothing is removed that was not removed before, and no measurement here says how much disk that would free.
+  The survey is in `harness gc`; the background `harness gc --auto` a hook starts is unchanged, so a hook stays quiet.
+  How it is known: two probes that fail on the product as it was and pass on the product as it is — a unit test
+  (`gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none`, which also asserts the worktree is
+  still there afterwards and that a leased one is not named) and a golden case replayed through the real binary
+  (`leases/gc-names-a-worktree-no-lease-covers`). The first draft of the survey was **silent** in that golden world,
+  because it asked for an adopted project and the corpus has none; it reads the checkout from git when there is no
+  project, and the golden case is what found that. Cost measured on this machine: a worktree of 20,001 files adds
+  about 37 ms to a `gc` run. A `node_modules/`-scale tree of hundreds of thousands of files was **not** measured.
+
 - **The RSI-012 pilots copy the build directory under the lock cargo itself takes (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `experiments/rsi-012/pilot.py` and `round2/round2.py` each copied the repository's whole `target/` into a scratch tree
   and ran `harness rsi reverify` against the copy. That directory is shared: `scripts/rust-test.sh` runs the gate's parts

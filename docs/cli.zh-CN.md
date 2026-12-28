@@ -43,6 +43,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness whoami` | 这位工程师是谁 |
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
+| `harness followup request` | [发起一次追问请求](followup.zh-CN.md) |
+| `harness followup stream` | [在同一项目和身份下逐行处理本地请求](followup.zh-CN.md) |
+| `harness followup serve` | [处理一次已认证的团队请求](followup.zh-CN.md) |
+| `harness followup tick` | [处理到期刷新和补投](followup.zh-CN.md) |
 | `harness self path` | harness 安装在哪里 |
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
 | `harness self changes` | 上次升级改了什么；`--short` 只看当时提示的那几行 |
@@ -231,6 +235,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness memory shared` | 你传出的记忆在谁手里，和你现在知道的是否一致 |
 | `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
+| `harness mcp serve` | 通过 MCP 向工具提供简报、记忆检索和候选记录 |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |

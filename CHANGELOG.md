@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Taking a task up again shows what the human said about it (A8).** `harness task focus` prints the task's messages: what holds for the whole
+  task first (a `decision` or `feedback` triaged with `--scope task` or `--scope project`), then the other decisions, then the newest ten of the
+  rest, with a count of the older ones. The session brief names what holds in one line. A constraint given fifty messages earlier is the first
+  line, where before nothing was shown.
 - **Contributing: a table a merge conflicts in is resolved row by row (Refs #14).** `docs/cli.md` and
   `docs/design-brief.md` carry one row per command and per requirement, with counts summarising them;
   keeping both sides of the conflict copies a row both branches edited and leaves the counts disagreeing

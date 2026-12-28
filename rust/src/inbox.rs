@@ -471,6 +471,47 @@ pub fn for_task_in(home: &Path, task_id: &str) -> Vec<Message> {
         .collect()
 }
 
+/// A message the human meant to hold for the whole task: a decision or feedback triaged with
+/// `--scope task` or `--scope project`. It holds until it is triaged again otherwise.
+pub fn lasting(message: &Message) -> bool {
+    matches!(message.kind.as_str(), "decision" | "feedback") && matches!(message.scope.as_str(), "task" | "project")
+}
+
+/// What the human said about one task, for taking it up again: what holds for the whole task first,
+/// then the other decisions, then the rest, each part oldest first. Of the rest only the newest
+/// `rest` are kept; the second value says how many were left out.
+pub fn recall<'a>(messages: &'a [Message], task: &str, rest: usize) -> (Vec<&'a Message>, usize) {
+    if task.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let of_task: Vec<&Message> = messages.iter().filter(|message| message.task == task && message.scope != "personal").collect();
+    let mut out: Vec<&Message> = of_task.iter().copied().filter(|message| lasting(message)).collect();
+    out.extend(of_task.iter().copied().filter(|message| message.kind == "decision" && !lasting(message)));
+    let others: Vec<&Message> = of_task.iter().copied().filter(|message| message.kind != "decision" && !lasting(message)).collect();
+    let skipped = others.len().saturating_sub(rest);
+    out.extend(others.into_iter().skip(skipped));
+    (out, skipped)
+}
+
+/// The lines [`recall`] gives, for a person or an agent: the id, the kind, when, and the note the
+/// agent wrote when there is one, else what the human said.
+pub fn recall_lines(messages: &[Message], task: &str, rest: usize) -> Vec<String> {
+    let (said, skipped) = recall(messages, task, rest);
+    if said.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![format!("What the human said about {task} ({}), what holds for the whole task first:", said.len() + skipped)];
+    for message in said {
+        let kind = if lasting(message) { format!("{}, holds", message.kind) } else { message.kind.clone() };
+        let words = if message.note.trim().is_empty() { &message.text } else { &message.note };
+        lines.push(format!("  {} {} ({}): {}", message.id, kind, message.at.get(..10).unwrap_or(&message.at), util::one_line(words, 160)));
+    }
+    if skipped > 0 {
+        lines.push(format!("  … {skipped} older message(s): `harness inbox list --all`"));
+    }
+    lines
+}
+
 /// Messages nobody has said the meaning of yet.
 ///
 /// With ``session``: the ones that session answers for — its own, and those logged
@@ -1166,5 +1207,35 @@ build finished — what next?";
             strip_system_reminders(&text.repeat(50_000));
         }
         assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn what_holds_for_a_task_comes_first_however_long_ago_it_was_said() {
+        let said = |id: &str, kind: &str, scope: &str, task: &str, text: &str| Message {
+            id: id.into(),
+            at: "2026-12-01T10:00:00Z".into(),
+            text: text.into(),
+            kind: kind.into(),
+            scope: scope.into(),
+            task: task.into(),
+            ..Message::default()
+        };
+        let mut messages = vec![said("M-1", "decision", "task", "T", "never call the supplier twice")];
+        for n in 2..=51 {
+            messages.push(said(&format!("M-{n}"), "change", "", "T", &format!("change {n}")));
+        }
+        messages.push(said("M-52", "decision", "", "T", "ship behind a flag"));
+        messages.push(said("M-53", "feedback", "personal", "T", "I like short answers"));
+        messages.push(said("M-54", "decision", "task", "U", "another task"));
+        let (shown, skipped) = recall(&messages, "T", 3);
+        let ids: Vec<&str> = shown.iter().map(|message| message.id.as_str()).collect();
+        assert_eq!(ids, ["M-1", "M-52", "M-49", "M-50", "M-51"]);
+        assert_eq!(skipped, 47);
+        let lines = recall_lines(&messages, "T", 3);
+        assert!(lines[0].contains("(52)"), "{lines:?}");
+        assert_eq!(lines[1], "  M-1 decision, holds (2026-12-01): never call the supplier twice");
+        assert!(lines.last().unwrap().contains("47 older message(s)"), "{lines:?}");
+        assert!(recall_lines(&messages, "", 3).is_empty());
+        assert!(recall_lines(&messages, "V", 3).is_empty());
     }
 }

@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **重新拿起任务时，会列出人对它说过的话（A8）。** `harness task focus` 列出任务的消息：先列对整个任务有效的（用 `--scope task` 或
+  `--scope project` 归类的 `decision` 或 `feedback`），再列其他决定，最后是其余消息中最新的十条，并说明还有多少条更早的。会话简报用一行写出仍然有效的约束。
+  五十条消息之前给的约束排在第一行；以前什么都不显示。
 - **贡献指南：被合并冲突到的表格要逐行解（Refs #14）。** `docs/cli.md` 和 `docs/design-brief.md` 每条命令、
   每条需求一行，旁边有计数表汇总；两侧都留会把两个分支都改过的那一行复制成两行，计数随后与行对不上。
   一条命令出现在不止一张表里并不是重复条目。

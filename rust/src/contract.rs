@@ -1101,11 +1101,26 @@ fn fingerprint(terms: &Terms) -> String {
     util::digest(&crate::auth::python_json(terms, true, true, None), 12)
 }
 
+/// The identity of the question the file raises: its words. What the file only adds is in force
+/// already, so one more check in it is no other question, neither while this one waits nor after a
+/// no; with nothing to compare with, a yes takes all of it. Whoever asks and whoever reads the
+/// reply must mark it the same way, so both go through here.
+fn question_mark(changes: &[String], has_record: bool, now: &Terms) -> String {
+    let asked = if has_record {
+        serde_json::json!(changes)
+    } else {
+        serde_json::json!([changes, now])
+    };
+    fingerprint(&asked)
+}
+
 /// Reopen the requesting checkout for every presentation and reply. Project caches its
 /// configuration, and a sibling's file or an earlier read cannot speak for this one.
 pub(crate) fn decision_changes(root: &Path, request: &Value) -> Option<Vec<String>> {
     let project = Project::new(root);
-    let mark = fingerprint(&current(&project)?);
+    let now = current(&project)?;
+    let changes = dispute(&project);
+    let mark = question_mark(&changes, baseline(&project, Some(&now)).is_some(), &now);
     if request["origin"] != "contract"
         || request["project"] != crate::auth::project_key(Some(&project))
         || request["scenario"] != SCENARIO
@@ -1116,7 +1131,6 @@ pub(crate) fn decision_changes(root: &Path, request: &Value) -> Option<Vec<Strin
     {
         return None;
     }
-    let changes = dispute(&project);
     (!changes.is_empty()).then_some(changes)
 }
 
@@ -1205,10 +1219,7 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
         retire(project, "", SETTLED);
         return Ok(Value::Object(verdict));
     }
-    // The question is its words. What the file only adds is in force already, so one more check in it is no other
-    // question, neither while this one waits nor after a no. With nothing to compare with, a yes takes all of it.
-    let asked = if record.is_some() { serde_json::json!(changes) } else { serde_json::json!([changes, now]) };
-    let mark = fingerprint(&asked);
+    let mark = question_mark(&changes, record.is_some(), &now);
     // The words come from a file the agent writes: nothing in them may move the cursor of whoever decides, and a
     // second line, which a shell runs as a command of its own, may not pass for the end of the first.
     let changes: Vec<String> =

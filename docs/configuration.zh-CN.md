@@ -468,6 +468,46 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[risk.low]` 和 `[risk.high]` 各有 `path`（相对仓库根的 glob，前面加 `!` 表示再排除）和 `run`（命令），可以写一个或一个列表。缺少任意一个，该等级就不生效。`[risk.high]` 还可以写 `level`，与 `run` 并用或代替它：要有一个不低于该测试级别、`when` 匹配这次改动的 `[[dod.item]]` 通过。→ [风险多大，就验多深](concepts.zh-CN.md#项目)
 
+### `.harness/tools.toml`——本仓库如何构建、测试和部署
+
+`.harness/tools.toml` 是工具清单（M14）：机器需要的工具链，以及 setup、build、test、deploy 各步骤。
+`harness bootstrap` 从 `go.mod`、`Cargo.toml`、`package.json`、Makefile 等文件检测它，`harness bootstrap --write`
+只写一次；之后随代码一起评审和版本化。`harness tool generate` 根据它写出 `.harness/tools/` 下的纯 `sh` 脚本和技能，
+`harness tool check` 指出被手工改过的生成文件。
+
+```toml
+version = 1
+
+[[toolchain]]
+name = "go"
+need = ">=1.27"            # >=X、X（该前缀）或 =X.Y.Z；留空不约束
+check = "go version"       # 留空即 `<name> --version`
+learned_from = ["E-20261218-aaaaaa", "E-20261218-bbbbbb"]   # 可选：显示该需求的那两次运行
+
+[[step]]
+name = "test"
+run = "make verify"
+timeout = "30m"
+after = ["build"]          # 可选：先运行的步骤
+check = "test -f done"     # 可选：通过时跳过该步骤（--force 仍会运行）
+```
+
+- **同一个工具链失败出现两次，就成为一条声明。** 用固定规则读取有记录的运行输出：命令找不到
+  （`sh: protoc: command not found`，退出码 127）或工具链报告版本过低（`go: go.mod requires go >= 1.22 …`、
+  `requires rustc 1.85 or newer`……）。同一任务两次运行里出现同样的问题，就在 `harness evolve list`
+  （`--kind toolchain`）和调研队列里成为候选，写明工具链、版本约束和两次运行。`harness evolve keep <id>`
+  （先经人同意）写入带 `learned_from` 的 `[[toolchain]]` 条目；`harness evolve revert <id>` 放下它，同样的证据
+  不再提出。`harness tool declare --name <名称> [--need <约束>] --runs <运行> --runs <运行>` 直接做同样的事。
+  它只声明，不安装任何东西。声明之后，会话简报和 `harness doctor` 会说明这台机器缺什么，生成的 `check` 脚本会在
+  每个步骤开头快速失败。
+- **停止闸门要那两次运行。** 有记录的命令先失败、后来在同一提交上通过时，闸门要求三者之一：
+  `harness tool learn --failed <id> --passed <id> --what "…" --run "<命令>"`（写入带 `learned_from` 的步骤）；
+  `harness tool change --failed <id> --passed <id> --what "…" [--file <路径>]`（记录一次工具改动，写明两次运行；
+  点名的文件必须在失败运行之后写过）；或 `harness tool note <failed> <passed> --because "…"`（其实是代码的问题）。
+  只碰一下 `.harness/tools.toml` 或脚本而不写明两次运行，不再能回答闸门。
+- **只认有记录的运行。** `harness prove` 和 `harness verify` 写出证据；没人记录的失败对规则不可见。
+- → [M14](requirements/M14-learned-toolchain.zh-CN.md)
+
 ### k8s 泳道桥接器
 
 泳道是一个打了 `harness.dev/lane=<名字>` 标签的命名空间，归属任务记在 `harness.dev/task=<任务 id>`。服务是一个

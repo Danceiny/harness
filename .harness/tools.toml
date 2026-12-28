@@ -1,0 +1,29 @@
+# How this repository builds, tests and deploys. Written by harness from what the files say, then
+# reviewed and versioned with the code. `harness doctor` checks a machine against it before anything
+# runs; what is learned the hard way goes in as a step, never into a note.
+#
+# This repository keeps its Cargo workspace under rust/, so `harness bootstrap` sees only the
+# Makefile; the toolchains below are the ones CI installs, declared here so the generated check
+# script names what a machine lacks before `make verify` runs.
+
+version = 1
+
+[[toolchain]]
+name = "rustc"
+need = ">=1.85"
+check = "rustc --version"
+
+[[toolchain]]
+name = "node"
+need = ">=18"
+check = "node --version"
+
+[[toolchain]]
+name = "python3"
+need = ">=3.9"
+check = "python3 --version"
+
+[[step]]
+name = "test"
+run = "make verify"
+timeout = "30m"

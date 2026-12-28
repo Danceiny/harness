@@ -5458,9 +5458,11 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(run("test -f ready").exit_code, 1);
+        let failed = run("test -f ready");
+        assert_eq!(failed.exit_code, 1);
         std::fs::write(world.repo().join("ready"), "").unwrap();
-        assert_eq!(run("test -f ready").exit_code, 0);
+        let passed = run("test -f ready");
+        assert_eq!(passed.exit_code, 0);
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
@@ -5468,6 +5470,8 @@ mod tests {
             "{}",
             outcome.stderr
         );
+        // Touching a file of the tool alone no longer answers the gate: the change must name the
+        // two runs.
         std::fs::create_dir_all(world.repo().join(crate::tools::SCRIPTS)).unwrap();
         std::fs::write(
             world.repo().join(crate::tools::SCRIPTS).join("setup.sh"),
@@ -5476,8 +5480,24 @@ mod tests {
         .unwrap();
         let outcome = world.hook("stop", json!({}));
         assert!(
+            outcome.stderr.contains("what changed was the machine"),
+            "a touched file without the two runs is not an answer: {}",
+            outcome.stderr
+        );
+        // A recorded tool change naming both runs answers it.
+        let mut task = tasks::load(&task.id).unwrap();
+        crate::tools::change(
+            &mut task,
+            &failed.id,
+            &passed.id,
+            "the setup script now creates the marker",
+            &[".harness/tools/setup.sh".to_string()],
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert!(
             !outcome.stderr.contains("what changed was the machine"),
-            "the tool carries the fix now: {}",
+            "the recorded change names the two runs: {}",
             outcome.stderr
         );
     }

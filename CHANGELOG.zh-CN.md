@@ -5,6 +5,22 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **发版小节检查会读尚未提交的合并的两边（见 [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `nothing_was_added_to_the_newest_release_after_it_was_dated`（`rust/tests/changelog.rs`）先找出给最新那个
+  带日期小节落款的提交，再把该小节和发版当时写下的内容相比。它此前只搜 `HEAD`。CONTRIBUTING.md 要求：分支
+  开着时若 `main` 上发了版，就把 `main` 合进来、手工解决两份 changelog 的冲突、然后跑门禁——而在那个状态下，
+  发版提交只能从 `MERGE_HEAD` 到达，从 `HEAD` 到不了，于是搜索一无所获，检查报出"这一节从未被提交，或者文件
+  被改过名"，两者都不是真的。更糟的是：正确的解决和错误的解决拿到的是同一片红。它要抓的那个条目最容易挪回
+  原位的那个时刻，恰恰是它分不出对错的那个时刻。现在它搜的是工作区所依据的那些提交，`MERGE_HEAD` 也在内；
+  仍然答不了时，它说出自己读了哪些提交，而不是猜原因。它不搜 `--all`：从本树到不了的分支上读来的 changelog，
+  说的是那条工作线发布了什么，不是这一条。
+  **这不是在声称这片红曾被当成真的发现**，不是在声称有哪份发版说明因此出错，也不是在声称门禁没有别的会答错的
+  状态。已经测到的，2026-12-28 在 Linux 上：把本仓停在正是那个状态——`main` 合进一个早于 v0.2.16 的分支，两份
+  changelog 按 CONTRIBUTING.md 说的方式解决，什么都不提交——然后跑门禁，113 个 part 里红了 1 个，就是它；
+  `git log -S'## [0.2.16] - 2026-12-28' HEAD` 什么也找不到，而 `HEAD MERGE_HEAD` 找得到发版提交。新增两个
+  临时仓库测试，把仓库停在那个状态并跑检查本身：只搜 `HEAD` 时两个都失败，其中第二个失败是因为条目确实在带日期
+  小节里，而检查却回答"读不到历史"。
+
 - **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
   `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑

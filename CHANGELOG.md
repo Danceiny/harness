@@ -275,9 +275,9 @@ All notable changes to this project are recorded here. The format follows
   queue's lock up to fifty times a second, only to look, and had to wait for whoever was sampling the host's pressure,
   which takes a second or two on a busy Mac. After 15 seconds without one of the two locks it ended with
   `another harness process holds …pressure.json.lock`, and its command never ran. A waiting job now looks without a lock,
-  and goes by the last sample while another one is taken. With twelve jobs in line on a busy 14-core Mac, all of them ran
-  where seven used to fail, and the queue's lock was taken 0% of the time instead of 11%. A busy lock means waiting
-  longer; after 90 seconds of it the job stops and names the lock
+  and goes by the last sample while another one is taken. With twelve jobs in line on a busy 14-core Mac, and a second
+  added to every sample, all of them ran where ten used to fail. The queue's lock was taken 0% of the time instead of
+  11% to 19%. A busy lock means waiting longer; after 90 seconds of it the job stops and names the lock
   (→ [architecture](docs/architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)).
 - **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
   the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness

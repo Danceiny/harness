@@ -351,9 +351,10 @@ lock. It takes the lock only to join, to change its record or to take a slot, an
 at a time samples the host's pressure, and the jobs in line go by the last sample meanwhile. A busy lock means waiting
 longer. After 90 seconds of it the job stops and names the lock.
 
-**Why.** Every look used to take both locks. A sample takes a second or two on a busy Mac, so with twelve jobs in line
-the pressure's lock was taken 98% of the time and the queue's 11%. Seven of the twelve gave up after 15 seconds, and
-their commands never ran. Now all twelve run, and the queue's lock is free as long as nothing changes.
+**Why.** Every look used to take both locks, and a job that went without one of them for 15 seconds failed. On a busy
+Mac a sample can take a second or two. With twelve jobs in line and a second added to every sample, the pressure's lock
+was taken 99% of the time, and ten of the twelve failed without having run their commands. Now all twelve run. The
+queue's lock, which was taken 11% to 19% of the time without the added second, is free as long as nothing changes.
 
 **Cost.** Every decision is made twice, since what a look said can be out of date a moment later. A job in line may go
 by a pressure sample that is seconds old.

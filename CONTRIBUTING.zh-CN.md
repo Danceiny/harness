@@ -79,6 +79,8 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
   以及已发布却又抄回 `[Unreleased]` 的条目；`nothing_was_added_to_the_newest_release_after_it_was_dated`
   （`rust/tests/changelog.rs`）读发版提交当时写下的那一节，抓被合并进最新带日期小节的行。后者需要仓库历史，
   在浅克隆里会直接报错而不是给个答案；它只重查最新那个带日期的小节，也就是开着的分支会和它冲突的那一个。
+  它读的是当前工作区所依据的那些提交——`HEAD`，以及合并尚在解决时的 `MERGE_HEAD`——所以在上面说的那个时刻，
+  合并还没提交，你就能拿到答案。
 
 ## 添加集成
 

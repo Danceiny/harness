@@ -367,6 +367,13 @@ pub fn times_of(task: &Task) -> clock::Times<'_> {
     }
 }
 
+/// What the task in hand is about, for ranking what the brief recalls: its title and its goal.
+/// Empty when there is no task, which leaves the recall's order as it was.
+fn about(task: Option<&Task>) -> String {
+    task.map(|task| format!("{} {}", task.title, task.goal))
+        .unwrap_or_default()
+}
+
 /// The number of peer messages another organization left in this engineer's mailbox, which the
 /// brief does not show: their content stays unread, the count says the boundary held.
 fn withheld_peer_line() -> Option<String> {
@@ -793,7 +800,7 @@ fn render_default_brief(
     if !lessons.is_empty() {
         tail.push(format!("Lessons: {}", lessons.join(" | ")));
     }
-    let remembered = crate::memory::for_brief(&project.id(), 4, 480);
+    let remembered = crate::memory::for_brief(&project.id(), &about(task.as_ref()), 4, 480);
     if !remembered.is_empty() {
         tail.push(format!("Remember: {}", remembered.join(" | ")));
     }
@@ -1117,7 +1124,7 @@ fn render_trimmed_brief(
     if !lessons.is_empty() {
         optional.push(format!("Lessons: {}", lessons.join(" | ")));
     }
-    let remembered = crate::memory::for_brief(&project.id(), 4, 480);
+    let remembered = crate::memory::for_brief(&project.id(), &about(open_task), 4, 480);
     if !remembered.is_empty() {
         optional.push(format!("Remember: {}", remembered.join(" | ")));
     }
@@ -2620,6 +2627,38 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    /// The brief has four slots for memories and orders them by type. With the slots full of
+    /// feedback, the one memory that names the task in hand must still be shown: a memory nothing
+    /// brings back when it matters is a file, not a memory (M12, case five).
+    #[test]
+    fn the_memory_that_names_the_task_in_hand_reaches_the_brief() {
+        let world = world();
+        let project = world.project();
+        for index in 0..5 {
+            crate::memory::remember(
+                &format!("Keep the commit message under seventy-two characters, note {index}"),
+                "feedback",
+                &format!("style-{index}"),
+                "*",
+                "",
+            )
+            .unwrap();
+        }
+        crate::memory::remember(
+            "The exporter's page-size table lives in docs/export.md",
+            "reference",
+            "exporter-pointer",
+            "*",
+            "",
+        )
+        .unwrap();
+        world.make_task("Make the exporter honour the page size", "");
+        for mode in ["default", "trimmed"] {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(brief.contains("exporter-pointer"), "{mode}: {brief}");
+        }
     }
 
     #[test]

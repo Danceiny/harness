@@ -1,0 +1,33 @@
+{
+  "name": "counter-duplicate",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "the same event delivered again, an id used twice, and a request, a fact and a harm each restated under a new id: none of them is counted twice"
+  },
+  "events": [
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}},
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}},
+    {"seq": 2, "at": "2026-01-05T08:05:00Z", "id": "e1", "kind": "harm", "origin": "synthetic", "task": "T-1", "severity": 2},
+    {"seq": 3, "at": "2026-01-05T08:10:00Z", "id": "e2", "kind": "satisfied", "origin": "synthetic", "ref": "merge:web#12"},
+    {"seq": 4, "at": "2026-01-05T08:11:00Z", "id": "e3", "kind": "satisfied", "origin": "synthetic", "ref": "merge:web#12"},
+    {"seq": 5, "at": "2026-01-05T08:12:00Z", "id": "e4", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}},
+    {"seq": 6, "at": "2026-01-05T08:13:00Z", "id": "e5", "kind": "harm", "origin": "synthetic", "task": "T-1", "severity": 2},
+    {"seq": 7, "at": "2026-01-05T08:14:00Z", "id": "e6", "kind": "harm", "origin": "synthetic", "task": "T-1", "severity": 2}
+  ],
+  "expect": {
+    "counts": {"events": 8, "accepted": 6, "rejected": 2, "units": 1, "ready": 1, "merged": 0, "duplicates": 1, "dispatch": 1},
+    "dispatch": [{"key": "a:item=1", "rank": 1, "damage": 2, "waiting": 840}],
+    "rejected": [
+      {"seq": 1, "id": "e1", "kind": "request", "at": "2026-01-05T08:00:00Z", "reason": "duplicate-seq"},
+      {"seq": 2, "id": "e1", "kind": "harm", "at": "2026-01-05T08:05:00Z", "reason": "duplicate-id"}
+    ],
+    "duplicates": [{"key": "a:item=1", "event": "e4", "task": "T-1", "seq": 5, "at": "2026-01-05T08:12:00Z", "label": "unspecified", "kept_label": "unspecified"}],
+    "audit": {
+      "4": {"id": "e3", "outcome": "accepted", "effects": [{"effect": "satisfied", "ref": "merge:web#12", "changed": false}]},
+      "5": {"id": "e4", "outcome": "accepted", "effects": [{"effect": "requested-again", "key": "a:item=1", "task": "T-1", "relabeled": false}]}
+    },
+    "units": {
+      "a:item=1": {"tasks": ["T-1"], "damage": {"total": 2, "direct": 2, "inherited": 0}, "requests": [{"event": "e1", "task": "T-1", "status": "active", "priority": "unspecified", "requires": [], "seq": 1, "at": "2026-01-05T08:00:00Z"}]}
+    }
+  }
+}

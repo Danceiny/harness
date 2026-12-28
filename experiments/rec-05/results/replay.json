@@ -1,0 +1,6498 @@
+{
+  "schema": "harness.rec05.replay/v1",
+  "policy": {
+    "max_concurrent": 3,
+    "promote_after": 14400,
+    "stale_after": 28800,
+    "harm_min": 1,
+    "harm_max": 5
+  },
+  "policy_digest": "5d505d310d1b3eeed04b6308d932406fdb8bbe5918668a90f776b8564c2b0116",
+  "fixtures": [
+    {
+      "name": "counter-concurrency",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "a host that starts a third unit while two run is not refused — refusing would leave the scheduler believing the unit is still free — but the report says over_limit and dispatches nothing until the count is back under the limit"
+      },
+      "policy": {
+        "max_concurrent": 2,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 6,
+          "as_of": "2026-01-05T08:11:00Z"
+        },
+        {
+          "after": 7,
+          "as_of": "2026-01-05T08:12:00Z"
+        },
+        {
+          "after": 8,
+          "as_of": "2026-01-05T08:20:00Z"
+        },
+        {
+          "after": 9,
+          "as_of": "2026-01-05T08:30:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:50:00Z",
+        "policy": {
+          "max_concurrent": 2,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 12,
+          "accepted": 12,
+          "rejected": 0,
+          "units": 4,
+          "ready": 0,
+          "blocked": 0,
+          "running": 0,
+          "done": 4,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 0,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 12
+        },
+        "dispatch": [],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "c:item=3",
+            "what": "c",
+            "scope": {
+              "item": "3"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T08:20:00Z",
+            "state_for": 1800,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e3",
+                "task": "T-3",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 3,
+                "at": "2026-01-05T08:02:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 7,
+                "at": "2026-01-05T08:12:00Z",
+                "ready_since": "2026-01-05T08:02:00Z",
+                "over_limit": true
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T08:12:00Z",
+            "first_started_at": "2026-01-05T08:12:00Z",
+            "finished_at": "2026-01-05T08:20:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T08:20:00Z（结果 done，第 1 次启动）"
+            ]
+          },
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T08:30:00Z",
+            "state_for": 1200,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 5,
+                "at": "2026-01-05T08:10:00Z",
+                "ready_since": "2026-01-05T08:00:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T08:10:00Z",
+            "first_started_at": "2026-01-05T08:10:00Z",
+            "finished_at": "2026-01-05T08:30:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T08:30:00Z（结果 done，第 1 次启动）"
+            ]
+          },
+          {
+            "key": "b:item=2",
+            "what": "b",
+            "scope": {
+              "item": "2"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T08:50:00Z",
+            "state_for": 0,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 6,
+                "at": "2026-01-05T08:11:00Z",
+                "ready_since": "2026-01-05T08:01:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T08:11:00Z",
+            "first_started_at": "2026-01-05T08:11:00Z",
+            "finished_at": "2026-01-05T08:50:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T08:50:00Z（结果 done，第 1 次启动）"
+            ]
+          },
+          {
+            "key": "d:item=4",
+            "what": "d",
+            "scope": {
+              "item": "4"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T08:50:00Z",
+            "state_for": 0,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e4",
+                "task": "T-4",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 4,
+                "at": "2026-01-05T08:03:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 10,
+                "at": "2026-01-05T08:40:00Z",
+                "ready_since": "2026-01-05T08:03:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T08:40:00Z",
+            "first_started_at": "2026-01-05T08:40:00Z",
+            "finished_at": "2026-01-05T08:50:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T08:50:00Z（结果 done，第 1 次启动）"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "b:item=2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "b:item=2"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "request",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "c:item=3",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "c:item=3"
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "request",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "d:item=4",
+                "task": "T-4",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "d:item=4"
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "start",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "a:item=1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "start",
+            "at": "2026-01-05T08:11:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "b:item=2",
+                "running": 2,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "start",
+            "at": "2026-01-05T08:12:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "c:item=3",
+                "running": 3,
+                "over_limit": true
+              }
+            ]
+          },
+          {
+            "seq": 8,
+            "id": "e8",
+            "kind": "done",
+            "at": "2026-01-05T08:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "c:item=3",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 9,
+            "id": "e9",
+            "kind": "done",
+            "at": "2026-01-05T08:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "a:item=1",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 10,
+            "id": "e10",
+            "kind": "start",
+            "at": "2026-01-05T08:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "d:item=4",
+                "running": 2,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 11,
+            "id": "e11",
+            "kind": "done",
+            "at": "2026-01-05T08:50:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "d:item=4",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 12,
+            "id": "e12",
+            "kind": "done",
+            "at": "2026-01-05T08:50:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "b:item=2",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-deadlock",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "two units wait for each other: neither is ever dispatched, the cycle is named, and the harm of the task behind each is still counted once for each"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:03:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 4,
+          "accepted": 4,
+          "rejected": 0,
+          "units": 3,
+          "ready": 1,
+          "blocked": 2,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 1,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 4
+        },
+        "dispatch": [
+          {
+            "key": "c:item=3",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 0,
+            "why": [
+              "就绪于 2026-01-05T08:03:00Z，已等待 0s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "c:item=3",
+            "what": "c",
+            "scope": {
+              "item": "3"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:03:00Z",
+            "state_for": 0,
+            "tasks": [
+              "T-3"
+            ],
+            "requests": [
+              {
+                "event": "e4",
+                "task": "T-3",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 4,
+                "at": "2026-01-05T08:03:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-3"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:03:00Z",
+            "waiting": 0,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:03:00Z，已等待 0s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "blocked",
+            "state_since": "2026-01-05T08:00:00Z",
+            "state_for": 180,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [
+                  "b:item=2"
+                ],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [
+              "b:item=2"
+            ],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 3,
+              "direct": 3,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-1",
+                  "severity": 3,
+                  "role": "requester",
+                  "at": "2026-01-05T08:02:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "cycle": [
+              "a:item=1",
+              "b:item=2",
+              "a:item=1"
+            ],
+            "decision": "blocked",
+            "waiting_for": [
+              {
+                "ref": "b:item=2",
+                "by": "unit",
+                "unit": "b:item=2"
+              }
+            ],
+            "reasons": [
+              "阻塞于 2026-01-05T08:00:00Z，已阻塞 3m00s",
+              "实际损害 3 = 直接 3（T-1:3）",
+              "等待 b:item=2：产出它的单元自己也被阻塞",
+              "死锁：a:item=1 → b:item=2 → a:item=1 互相等待，环上的单元谁都不会就绪"
+            ]
+          },
+          {
+            "key": "b:item=2",
+            "what": "b",
+            "scope": {
+              "item": "2"
+            },
+            "state": "blocked",
+            "state_since": "2026-01-05T08:01:00Z",
+            "state_for": 120,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [
+                  "a:item=1"
+                ],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [
+              "a:item=1"
+            ],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 3,
+              "direct": 0,
+              "inherited": 3,
+              "sources": [
+                {
+                  "task": "T-1",
+                  "severity": 3,
+                  "role": "blocked-behind",
+                  "unit": "a:item=1",
+                  "blocked_by": "b:item=2",
+                  "depth": 1,
+                  "at": "2026-01-05T08:02:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "cycle": [
+              "b:item=2",
+              "a:item=1",
+              "b:item=2"
+            ],
+            "decision": "blocked",
+            "waiting_for": [
+              {
+                "ref": "a:item=1",
+                "by": "unit",
+                "unit": "a:item=1"
+              }
+            ],
+            "reasons": [
+              "阻塞于 2026-01-05T08:01:00Z，已阻塞 2m00s",
+              "实际损害 3 = 继承 3（T-1:3 被本单元卡住）",
+              "等待 a:item=1：产出它的单元自己也被阻塞",
+              "死锁：b:item=2 → a:item=1 → b:item=2 互相等待，环上的单元谁都不会就绪"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "b:item=2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "harm",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-1",
+                "severity": 3,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "request",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "c:item=3",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "c:item=3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-duplicate",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "the same event delivered again, an id used twice, and a request, a fact and a harm each restated under a new id: none of them is counted twice"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:14:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 8,
+          "accepted": 6,
+          "rejected": 2,
+          "units": 1,
+          "ready": 1,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 1,
+          "dispatch": 1,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 6
+        },
+        "dispatch": [
+          {
+            "key": "a:item=1",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 2,
+            "waiting": 840,
+            "why": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 14m00s",
+              "实际损害 2 = 直接 2（T-1:2）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:00:00Z",
+            "state_for": 840,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 2,
+              "direct": 2,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-1",
+                  "severity": 2,
+                  "role": "requester",
+                  "at": "2026-01-05T08:14:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:00:00Z",
+            "waiting": 840,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 14m00s",
+              "实际损害 2 = 直接 2（T-1:2）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [
+          {
+            "key": "a:item=1",
+            "event": "e4",
+            "task": "T-1",
+            "seq": 5,
+            "at": "2026-01-05T08:12:00Z",
+            "label": "unspecified",
+            "kept_label": "unspecified"
+          }
+        ],
+        "rejected": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "reason": "duplicate-seq",
+            "detail": "seq 1 was already accepted as event e1 (the same event again)"
+          },
+          {
+            "seq": 2,
+            "id": "e1",
+            "kind": "harm",
+            "at": "2026-01-05T08:05:00Z",
+            "reason": "duplicate-id",
+            "detail": "id e1 was already accepted at seq 1"
+          }
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "duplicate-seq",
+            "detail": "seq 1 was already accepted as event e1 (the same event again)"
+          },
+          {
+            "seq": 2,
+            "id": "e1",
+            "kind": "harm",
+            "at": "2026-01-05T08:05:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "duplicate-id",
+            "detail": "id e1 was already accepted at seq 1"
+          },
+          {
+            "seq": 3,
+            "id": "e2",
+            "kind": "satisfied",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "merge:web#12",
+                "changed": true
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e3",
+            "kind": "satisfied",
+            "at": "2026-01-05T08:11:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "merge:web#12",
+                "changed": false
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e4",
+            "kind": "request",
+            "at": "2026-01-05T08:12:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested-again",
+                "key": "a:item=1",
+                "task": "T-1",
+                "relabeled": false
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e5",
+            "kind": "harm",
+            "at": "2026-01-05T08:13:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-1",
+                "severity": 2,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e6",
+            "kind": "harm",
+            "at": "2026-01-05T08:14:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-1",
+                "severity": 2,
+                "was": 2
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-explain",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "the order alone does not say why: the unit that is dispatched has the least damage, the unit with the most damage is second because another one has waited longer, and the third has damage that is on no request of its own — every row names what put it where"
+      },
+      "policy": {
+        "max_concurrent": 1,
+        "promote_after": 3600,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T09:00:00Z",
+        "policy": {
+          "max_concurrent": 1,
+          "promote_after": 3600,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 6,
+          "accepted": 6,
+          "rejected": 0,
+          "units": 4,
+          "ready": 3,
+          "blocked": 1,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 1,
+          "deferred": 2
+        },
+        "origins": {
+          "synthetic": 6
+        },
+        "dispatch": [
+          {
+            "key": "tidy:item=L",
+            "rank": 1,
+            "lane": "promoted",
+            "damage": 0,
+            "waiting": 4200,
+            "why": [
+              "就绪于 2026-01-05T07:50:00Z，已等待 1h10m",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：已提升（等待 ≥ 1h00m），提升后按就绪先后",
+              "就绪单元中排第 1（共 3）",
+              "排在 fix:item=H 之前：我已提升（等待 ≥ 1h00m），对方还没有",
+              "派发：占 1 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "deferred": [
+          "fix:item=H",
+          "verify-deploy:env=prod,repo=web,sha=r1"
+        ],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "tidy:item=L",
+            "what": "tidy",
+            "scope": {
+              "item": "L"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T07:50:00Z",
+            "state_for": 4200,
+            "tasks": [
+              "T-3"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-3",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T07:50:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-3"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T07:50:00Z",
+            "waiting": 4200,
+            "lane": "promoted",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": {
+              "key": "fix:item=H",
+              "because": "a-promoted"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T07:50:00Z，已等待 1h10m",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：已提升（等待 ≥ 1h00m），提升后按就绪先后",
+              "就绪单元中排第 1（共 3）",
+              "排在 fix:item=H 之前：我已提升（等待 ≥ 1h00m），对方还没有",
+              "派发：占 1 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "fix:item=H",
+            "what": "fix",
+            "scope": {
+              "item": "H"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:20:00Z",
+            "state_for": 2400,
+            "tasks": [
+              "T-4"
+            ],
+            "requests": [
+              {
+                "event": "e5",
+                "task": "T-4",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 5,
+                "at": "2026-01-05T08:20:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 5,
+              "direct": 5,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-4",
+                  "severity": 5,
+                  "role": "requester",
+                  "at": "2026-01-05T08:21:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:20:00Z",
+            "waiting": 2400,
+            "lane": "damage",
+            "rank": 2,
+            "decision": "defer",
+            "first_started_at": null,
+            "ahead": {
+              "key": "tidy:item=L",
+              "because": "a-promoted"
+            },
+            "behind": {
+              "key": "verify-deploy:env=prod,repo=web,sha=r1",
+              "because": "more-damage"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:20:00Z，已等待 40m00s",
+              "实际损害 5 = 直接 5（T-4:5）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 3）",
+              "排在 tidy:item=L 之后：对方已提升（等待 ≥ 1h00m），我还没有",
+              "排在 verify-deploy:env=prod,repo=web,sha=r1 之前：我的实际损害更大（5 > 3）",
+              "暂缓：1 个空闲槽位给了排在前面的 tidy:item=L"
+            ]
+          },
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "what": "verify-deploy",
+            "scope": {
+              "env": "prod",
+              "repo": "web",
+              "sha": "r1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:10:00Z",
+            "state_for": 3000,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:10:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 3,
+              "direct": 0,
+              "inherited": 3,
+              "sources": [
+                {
+                  "task": "T-2",
+                  "severity": 3,
+                  "role": "blocked-behind",
+                  "unit": "accept:task=T-2",
+                  "blocked_by": "verify-deploy:env=prod,repo=web,sha=r1",
+                  "depth": 1,
+                  "at": "2026-01-05T08:12:00Z",
+                  "evidence": "refunds are stuck"
+                }
+              ],
+              "no_harm": [
+                "T-1"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:10:00Z",
+            "waiting": 3000,
+            "lane": "damage",
+            "rank": 3,
+            "decision": "defer",
+            "first_started_at": null,
+            "ahead": {
+              "key": "fix:item=H",
+              "because": "more-damage"
+            },
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:10:00Z，已等待 50m00s",
+              "实际损害 3 = 继承 3（T-2:3 被本单元卡住）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 3（共 3）",
+              "排在 fix:item=H 之后：对方的实际损害更大（5 > 3）",
+              "暂缓：1 个空闲槽位给了排在前面的 tidy:item=L"
+            ]
+          },
+          {
+            "key": "accept:task=T-2",
+            "what": "accept",
+            "scope": {
+              "task": "T-2"
+            },
+            "state": "blocked",
+            "state_since": "2026-01-05T08:11:00Z",
+            "state_for": 2940,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e3",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [
+                  "verify-deploy:env=prod,repo=web,sha=r1"
+                ],
+                "seq": 3,
+                "at": "2026-01-05T08:11:00Z"
+              }
+            ],
+            "requires": [
+              "verify-deploy:env=prod,repo=web,sha=r1"
+            ],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 3,
+              "direct": 3,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-2",
+                  "severity": 3,
+                  "role": "requester",
+                  "at": "2026-01-05T08:12:00Z",
+                  "evidence": "refunds are stuck"
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "cycle": null,
+            "decision": "blocked",
+            "waiting_for": [
+              {
+                "ref": "verify-deploy:env=prod,repo=web,sha=r1",
+                "by": "unit",
+                "unit": "verify-deploy:env=prod,repo=web,sha=r1"
+              }
+            ],
+            "reasons": [
+              "阻塞于 2026-01-05T08:11:00Z，已阻塞 49m00s",
+              "实际损害 3 = 直接 3（T-2:3）",
+              "等待 verify-deploy:env=prod,repo=web,sha=r1：产出它的单元已就绪，排在待办里"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T07:50:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "tidy:item=L",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "tidy:item=L"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "request",
+            "at": "2026-01-05T08:11:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "accept:task=T-2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "harm",
+            "at": "2026-01-05T08:12:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-2",
+                "severity": 3,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "request",
+            "at": "2026-01-05T08:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "fix:item=H",
+                "task": "T-4",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "fix:item=H"
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "harm",
+            "at": "2026-01-05T08:21:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-4",
+                "severity": 5,
+                "was": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-failed-attempt",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "a unit that fails or is aborted is ready again at once, with a fresh wait and its failures counted; it is not finished, and it is not put at the back of the queue"
+      },
+      "policy": {
+        "max_concurrent": 1,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 3,
+          "as_of": "2026-01-05T08:20:00Z"
+        },
+        {
+          "after": 5,
+          "as_of": "2026-01-05T08:35:00Z"
+        },
+        {
+          "after": 6,
+          "as_of": "2026-01-05T08:40:00Z"
+        },
+        {
+          "after": 7,
+          "as_of": "2026-01-05T08:45:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:50:00Z",
+        "policy": {
+          "max_concurrent": 1,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 8,
+          "accepted": 8,
+          "rejected": 0,
+          "units": 2,
+          "ready": 1,
+          "blocked": 0,
+          "running": 0,
+          "done": 1,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 1,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 8
+        },
+        "dispatch": [
+          {
+            "key": "b:item=2",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 600,
+            "why": [
+              "就绪于 2026-01-05T08:40:00Z，已等待 10m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 1 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "b:item=2",
+            "what": "b",
+            "scope": {
+              "item": "2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:40:00Z",
+            "state_for": 600,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e6",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 6,
+                "at": "2026-01-05T08:40:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:40:00Z",
+            "waiting": 600,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:40:00Z，已等待 10m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 1 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T08:50:00Z",
+            "state_for": 0,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 3,
+            "failures": 2,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 2,
+                "at": "2026-01-05T08:10:00Z",
+                "ready_since": "2026-01-05T08:00:00Z",
+                "over_limit": false
+              },
+              {
+                "seq": 4,
+                "at": "2026-01-05T08:25:00Z",
+                "ready_since": "2026-01-05T08:20:00Z",
+                "over_limit": false
+              },
+              {
+                "seq": 7,
+                "at": "2026-01-05T08:45:00Z",
+                "ready_since": "2026-01-05T08:35:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T08:45:00Z",
+            "first_started_at": "2026-01-05T08:10:00Z",
+            "finished_at": "2026-01-05T08:50:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T08:50:00Z（结果 done，第 3 次启动）",
+              "此前有 2 次未完成（failed 或 aborted）"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "start",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "a:item=1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "done",
+            "at": "2026-01-05T08:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "a:item=1",
+                "result": "failed",
+                "back": "ready"
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "start",
+            "at": "2026-01-05T08:25:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "a:item=1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "done",
+            "at": "2026-01-05T08:35:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "a:item=1",
+                "result": "aborted",
+                "back": "ready"
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "request",
+            "at": "2026-01-05T08:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "b:item=2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "b:item=2"
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "start",
+            "at": "2026-01-05T08:45:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "a:item=1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 8,
+            "id": "e8",
+            "kind": "done",
+            "at": "2026-01-05T08:50:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "a:item=1",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-gap",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "sequence number 3 never arrives: the to-do list is withheld, because a lost start, a lost withdrawal or a lost prerequisite would make it wrong; a refused event is not a hole"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:06:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": true,
+        "gaps": [
+          {
+            "after": 2,
+            "before": 4
+          }
+        ],
+        "counts": {
+          "events": 6,
+          "accepted": 5,
+          "rejected": 1,
+          "units": 3,
+          "ready": 3,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 0,
+          "deferred": 3
+        },
+        "origins": {
+          "synthetic": 5
+        },
+        "dispatch": [],
+        "deferred": [
+          "b:item=2",
+          "a:item=1",
+          "c:item=3"
+        ],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "b:item=2",
+            "what": "b",
+            "scope": {
+              "item": "2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:01:00Z",
+            "state_for": 300,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 3,
+              "direct": 3,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-2",
+                  "severity": 3,
+                  "role": "requester",
+                  "at": "2026-01-05T08:03:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:01:00Z",
+            "waiting": 300,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "withheld",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": {
+              "key": "a:item=1",
+              "because": "more-damage"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:01:00Z，已等待 5m00s",
+              "实际损害 3 = 直接 3（T-2:3）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 3）",
+              "排在 a:item=1 之前：我的实际损害更大（3 > 0）",
+              "不派发：序列有缺口（2→4），可能漏了事件，整份待办不给出"
+            ]
+          },
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:00:00Z",
+            "state_for": 360,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-1"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:00:00Z",
+            "waiting": 360,
+            "lane": "damage",
+            "rank": 2,
+            "decision": "withheld",
+            "first_started_at": null,
+            "ahead": {
+              "key": "b:item=2",
+              "because": "more-damage"
+            },
+            "behind": {
+              "key": "c:item=3",
+              "because": "older"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 6m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 3）",
+              "排在 b:item=2 之后：对方的实际损害更大（3 > 0）",
+              "排在 c:item=3 之前：同一档，我就绪更早",
+              "不派发：序列有缺口（2→4），可能漏了事件，整份待办不给出"
+            ]
+          },
+          {
+            "key": "c:item=3",
+            "what": "c",
+            "scope": {
+              "item": "3"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:06:00Z",
+            "state_for": 0,
+            "tasks": [
+              "T-3"
+            ],
+            "requests": [
+              {
+                "event": "e7",
+                "task": "T-3",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 7,
+                "at": "2026-01-05T08:06:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-3"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:06:00Z",
+            "waiting": 0,
+            "lane": "damage",
+            "rank": 3,
+            "decision": "withheld",
+            "first_started_at": null,
+            "ahead": {
+              "key": "a:item=1",
+              "because": "older"
+            },
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:06:00Z，已等待 0s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 3（共 3）",
+              "排在 a:item=1 之后：同一档，对方就绪更早",
+              "不派发：序列有缺口（2→4），可能漏了事件，整份待办不给出"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "bogus",
+            "at": null,
+            "reason": "malformed",
+            "detail": "kind must be one of request, withdraw, satisfied, unsatisfied, harm, cleared, start, done: 'bogus'"
+          }
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "b:item=2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "b:item=2"
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "harm",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-2",
+                "severity": 3,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "satisfied",
+            "at": "2026-01-05T08:04:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "merge:web#12",
+                "changed": true
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "bogus",
+            "at": null,
+            "origin": null,
+            "outcome": "rejected",
+            "reason": "malformed",
+            "detail": "kind must be one of request, withdraw, satisfied, unsatisfied, harm, cleared, start, done: 'bogus'"
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "request",
+            "at": "2026-01-05T08:06:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "c:item=3",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "c:item=3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-label",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "the request labelled P0 is the one with less harm; ordering by label would dispatch it first, and freezing the damage when the request arrived would keep the wrong order after the harm is cleared"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 4,
+          "as_of": "2026-01-05T08:03:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:10:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 5,
+          "accepted": 5,
+          "rejected": 0,
+          "units": 2,
+          "ready": 2,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 2,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 5
+        },
+        "dispatch": [
+          {
+            "key": "a:item=1",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 1,
+            "waiting": 600,
+            "why": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 10m00s",
+              "实际损害 1 = 直接 1（T-1:1）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 2）",
+              "排在 b:item=2 之前：我的实际损害更大（1 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "b:item=2",
+            "rank": 2,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 540,
+            "why": [
+              "就绪于 2026-01-05T08:01:00Z，已等待 9m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 2）",
+              "排在 a:item=1 之后：对方的实际损害更大（1 > 0）",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:00:00Z",
+            "state_for": 600,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "P0",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 1,
+              "direct": 1,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-1",
+                  "severity": 1,
+                  "role": "requester",
+                  "at": "2026-01-05T08:03:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:00:00Z",
+            "waiting": 600,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": {
+              "key": "b:item=2",
+              "because": "more-damage"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 10m00s",
+              "实际损害 1 = 直接 1（T-1:1）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 2）",
+              "排在 b:item=2 之前：我的实际损害更大（1 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "b:item=2",
+            "what": "b",
+            "scope": {
+              "item": "2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:01:00Z",
+            "state_for": 540,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "active",
+                "priority": "P3",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:01:00Z",
+            "waiting": 540,
+            "lane": "damage",
+            "rank": 2,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": {
+              "key": "a:item=1",
+              "because": "more-damage"
+            },
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:01:00Z，已等待 9m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 2）",
+              "排在 a:item=1 之后：对方的实际损害更大（1 > 0）",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "b:item=2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "b:item=2"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "harm",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-2",
+                "severity": 4,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "harm",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-1",
+                "severity": 1,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "cleared",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "cleared",
+                "task": "T-2",
+                "was": 4
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-merge-prerequisites",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "two tasks ask for the same check, each naming a different prerequisite; keeping the first request's prerequisites would dispatch it a minute early"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 2,
+          "as_of": "2026-01-05T08:01:00Z"
+        },
+        {
+          "after": 3,
+          "as_of": "2026-01-05T08:02:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:03:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 4,
+          "accepted": 4,
+          "rejected": 0,
+          "units": 1,
+          "ready": 1,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 1,
+          "duplicates": 0,
+          "dispatch": 1,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 4
+        },
+        "dispatch": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 0,
+            "why": [
+              "就绪于 2026-01-05T08:03:00Z，已等待 0s",
+              "实际损害 0：相关的 2 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "what": "verify-deploy",
+            "scope": {
+              "env": "prod",
+              "repo": "web",
+              "sha": "r1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:03:00Z",
+            "state_for": 0,
+            "tasks": [
+              "T-1",
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [
+                  "merge:web#12"
+                ],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              },
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [
+                  "merge:api#7"
+                ],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [
+              "merge:api#7",
+              "merge:web#12"
+            ],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-1",
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:03:00Z",
+            "waiting": 0,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:03:00Z，已等待 0s",
+              "实际损害 0：相关的 2 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "merges": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "event": "e2",
+            "task": "T-2",
+            "seq": 2,
+            "at": "2026-01-05T08:01:00Z",
+            "with": [
+              "T-1"
+            ],
+            "tasks": 2
+          }
+        ],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-2",
+                "created": false,
+                "reopened": false,
+                "merged_with": [
+                  "T-1"
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "satisfied",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "merge:web#12",
+                "changed": true
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "satisfied",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "merge:api#7",
+                "changed": true
+              },
+              {
+                "effect": "ready",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-merge-revision",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "three deployment checks that a coarse key (repository and revision without the environment, or environment and repository without the revision) would merge into one; they are three units"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:03:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 4,
+          "accepted": 4,
+          "rejected": 0,
+          "units": 3,
+          "ready": 3,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 3,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 4
+        },
+        "dispatch": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 2,
+            "waiting": 180,
+            "why": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 3m00s",
+              "实际损害 2 = 直接 2（T-1:2）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 3）",
+              "排在 verify-deploy:env=prod,repo=web,sha=r2 之前：我的实际损害更大（2 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r2",
+            "rank": 2,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 120,
+            "why": [
+              "就绪于 2026-01-05T08:01:00Z，已等待 2m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 3）",
+              "排在 verify-deploy:env=prod,repo=web,sha=r1 之后：对方的实际损害更大（2 > 0）",
+              "排在 verify-deploy:env=staging,repo=web,sha=r1 之前：同一档，我就绪更早",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          },
+          {
+            "key": "verify-deploy:env=staging,repo=web,sha=r1",
+            "rank": 3,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 60,
+            "why": [
+              "就绪于 2026-01-05T08:02:00Z，已等待 1m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 3（共 3）",
+              "排在 verify-deploy:env=prod,repo=web,sha=r2 之后：同一档，对方就绪更早",
+              "派发：占 3 个空闲槽位中的第 3 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "what": "verify-deploy",
+            "scope": {
+              "env": "prod",
+              "repo": "web",
+              "sha": "r1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:00:00Z",
+            "state_for": 180,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 2,
+              "direct": 2,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-1",
+                  "severity": 2,
+                  "role": "requester",
+                  "at": "2026-01-05T08:03:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:00:00Z",
+            "waiting": 180,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": {
+              "key": "verify-deploy:env=prod,repo=web,sha=r2",
+              "because": "more-damage"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 3m00s",
+              "实际损害 2 = 直接 2（T-1:2）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 3）",
+              "排在 verify-deploy:env=prod,repo=web,sha=r2 之前：我的实际损害更大（2 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r2",
+            "what": "verify-deploy",
+            "scope": {
+              "env": "prod",
+              "repo": "web",
+              "sha": "r2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:01:00Z",
+            "state_for": 120,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:01:00Z",
+            "waiting": 120,
+            "lane": "damage",
+            "rank": 2,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": {
+              "key": "verify-deploy:env=prod,repo=web,sha=r1",
+              "because": "more-damage"
+            },
+            "behind": {
+              "key": "verify-deploy:env=staging,repo=web,sha=r1",
+              "because": "older"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:01:00Z，已等待 2m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 3）",
+              "排在 verify-deploy:env=prod,repo=web,sha=r1 之后：对方的实际损害更大（2 > 0）",
+              "排在 verify-deploy:env=staging,repo=web,sha=r1 之前：同一档，我就绪更早",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          },
+          {
+            "key": "verify-deploy:env=staging,repo=web,sha=r1",
+            "what": "verify-deploy",
+            "scope": {
+              "env": "staging",
+              "repo": "web",
+              "sha": "r1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:02:00Z",
+            "state_for": 60,
+            "tasks": [
+              "T-3"
+            ],
+            "requests": [
+              {
+                "event": "e3",
+                "task": "T-3",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 3,
+                "at": "2026-01-05T08:02:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-3"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:02:00Z",
+            "waiting": 60,
+            "lane": "damage",
+            "rank": 3,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": {
+              "key": "verify-deploy:env=prod,repo=web,sha=r2",
+              "because": "older"
+            },
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:02:00Z，已等待 1m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 3（共 3）",
+              "排在 verify-deploy:env=prod,repo=web,sha=r2 之后：同一档，对方就绪更早",
+              "派发：占 3 个空闲槽位中的第 3 个"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "verify-deploy:env=prod,repo=web,sha=r2"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "request",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=staging,repo=web,sha=r1",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "verify-deploy:env=staging,repo=web,sha=r1"
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "harm",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-1",
+                "severity": 2,
+                "was": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-merge-same-task",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "one task asks twice and relabels itself P0; counting requests instead of tasks would double the damage, and a second request with other prerequisites is refused"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:04:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 6,
+          "accepted": 5,
+          "rejected": 1,
+          "units": 1,
+          "ready": 1,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 1,
+          "duplicates": 2,
+          "dispatch": 1,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 5
+        },
+        "dispatch": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 3,
+            "waiting": 240,
+            "why": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 4m00s",
+              "实际损害 3 = 直接 3（T-1:3）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "what": "verify-deploy",
+            "scope": {
+              "env": "prod",
+              "repo": "web",
+              "sha": "r1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:00:00Z",
+            "state_for": 240,
+            "tasks": [
+              "T-1",
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "P1",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              },
+              {
+                "event": "e4",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 4,
+                "at": "2026-01-05T08:03:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 3,
+              "direct": 3,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-1",
+                  "severity": 3,
+                  "role": "requester",
+                  "at": "2026-01-05T08:02:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:00:00Z",
+            "waiting": 240,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 4m00s",
+              "实际损害 3 = 直接 3（T-1:3）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "merges": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "event": "e4",
+            "task": "T-2",
+            "seq": 4,
+            "at": "2026-01-05T08:03:00Z",
+            "with": [
+              "T-1"
+            ],
+            "tasks": 2
+          }
+        ],
+        "duplicates": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "event": "e2",
+            "task": "T-1",
+            "seq": 2,
+            "at": "2026-01-05T08:01:00Z",
+            "label": "P0",
+            "kept_label": "P1"
+          },
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "event": "e5",
+            "task": "T-2",
+            "seq": 5,
+            "at": "2026-01-05T08:04:00Z",
+            "label": "unspecified",
+            "kept_label": "unspecified"
+          }
+        ],
+        "rejected": [
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "request",
+            "at": "2026-01-05T08:05:00Z",
+            "reason": "conflict",
+            "detail": "T-1 already requests verify-deploy:env=prod,repo=web,sha=r1 with other prerequisites (none); withdraw it first"
+          }
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested-again",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-1",
+                "relabeled": true
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "harm",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-1",
+                "severity": 3,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "request",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-2",
+                "created": false,
+                "reopened": false,
+                "merged_with": [
+                  "T-1"
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "request",
+            "at": "2026-01-05T08:04:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested-again",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-2",
+                "relabeled": false
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "request",
+            "at": "2026-01-05T08:05:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "conflict",
+            "detail": "T-1 already requests verify-deploy:env=prod,repo=web,sha=r1 with other prerequisites (none); withdraw it first"
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-merge-withdraw",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "a merged unit outlives its requesters one by one: one of two leaves and it stays, the last one leaves while it runs and it is orphaned, a new requester brings it back, and after it is finished a further request reopens it"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 4,
+          "as_of": "2026-01-05T08:20:00Z"
+        },
+        {
+          "after": 5,
+          "as_of": "2026-01-05T08:25:00Z"
+        },
+        {
+          "after": 6,
+          "as_of": "2026-01-05T08:30:00Z"
+        },
+        {
+          "after": 7,
+          "as_of": "2026-01-05T08:40:00Z"
+        },
+        {
+          "after": 8,
+          "as_of": "2026-01-05T08:50:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:55:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 9,
+          "accepted": 9,
+          "rejected": 0,
+          "units": 1,
+          "ready": 0,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 1,
+          "merged": 1,
+          "duplicates": 0,
+          "dispatch": 0,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 9
+        },
+        "dispatch": [],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "review:pr=7",
+            "what": "review",
+            "scope": {
+              "pr": "7"
+            },
+            "state": "withdrawn",
+            "state_since": "2026-01-05T08:55:00Z",
+            "state_for": 0,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "withdrawn",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              },
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "withdrawn",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              },
+              {
+                "event": "e6",
+                "task": "T-3",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 6,
+                "at": "2026-01-05T08:30:00Z"
+              },
+              {
+                "event": "e8",
+                "task": "T-4",
+                "status": "withdrawn",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 8,
+                "at": "2026-01-05T08:50:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 3,
+                "at": "2026-01-05T08:10:00Z",
+                "ready_since": "2026-01-05T08:00:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "withdrawn",
+            "started_at": "2026-01-05T08:10:00Z",
+            "first_started_at": "2026-01-05T08:10:00Z",
+            "finished_at": null,
+            "result": null,
+            "reasons": [
+              "已撤回于 2026-01-05T08:55:00Z：没有任务再需要它"
+            ]
+          }
+        ],
+        "merges": [
+          {
+            "key": "review:pr=7",
+            "event": "e2",
+            "task": "T-2",
+            "seq": 2,
+            "at": "2026-01-05T08:01:00Z",
+            "with": [
+              "T-1"
+            ],
+            "tasks": 2
+          }
+        ],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "review:pr=7",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "review:pr=7"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "review:pr=7",
+                "task": "T-2",
+                "created": false,
+                "reopened": false,
+                "merged_with": [
+                  "T-1"
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "start",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "review:pr=7",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "withdraw",
+            "at": "2026-01-05T08:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "withdrawn",
+                "key": "review:pr=7",
+                "task": "T-1",
+                "left": 1
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "withdraw",
+            "at": "2026-01-05T08:25:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "withdrawn",
+                "key": "review:pr=7",
+                "task": "T-2",
+                "left": 0
+              },
+              {
+                "effect": "orphaned",
+                "key": "review:pr=7"
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "request",
+            "at": "2026-01-05T08:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "review:pr=7",
+                "task": "T-3",
+                "created": false,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "done",
+            "at": "2026-01-05T08:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "review:pr=7",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 8,
+            "id": "e8",
+            "kind": "request",
+            "at": "2026-01-05T08:50:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "review:pr=7",
+                "task": "T-4",
+                "created": false,
+                "reopened": true,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "review:pr=7"
+              }
+            ]
+          },
+          {
+            "seq": 9,
+            "id": "e9",
+            "kind": "withdraw",
+            "at": "2026-01-05T08:55:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "withdrawn",
+                "key": "review:pr=7",
+                "task": "T-4",
+                "left": 0
+              },
+              {
+                "effect": "unit-withdrawn",
+                "key": "review:pr=7"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-missing-event",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "starting a unit that waits for a fact, finishing one that never ran, withdrawing a request that was never made, starting a unit nobody asked for, finishing twice and withdrawing after the work was served are each refused"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 1,
+          "as_of": "2026-01-05T08:00:00Z"
+        },
+        {
+          "after": 7,
+          "as_of": "2026-01-05T08:06:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:08:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 11,
+          "accepted": 5,
+          "rejected": 6,
+          "units": 1,
+          "ready": 0,
+          "blocked": 0,
+          "running": 0,
+          "done": 1,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 1,
+          "dispatch": 0,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 5
+        },
+        "dispatch": [],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T08:08:00Z",
+            "state_for": 0,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [
+                  "merge:web#12"
+                ],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [
+              "merge:web#12"
+            ],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 8,
+                "at": "2026-01-05T08:07:00Z",
+                "ready_since": "2026-01-05T08:06:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T08:07:00Z",
+            "first_started_at": "2026-01-05T08:07:00Z",
+            "finished_at": "2026-01-05T08:08:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T08:08:00Z（结果 done，第 1 次启动）"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [
+          {
+            "key": "a:item=1",
+            "event": "e6",
+            "task": "T-1",
+            "seq": 6,
+            "at": "2026-01-05T08:05:00Z",
+            "label": "unspecified",
+            "kept_label": "unspecified"
+          }
+        ],
+        "rejected": [
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "start",
+            "at": "2026-01-05T08:01:00Z",
+            "reason": "conflict",
+            "detail": "a:item=1 is blocked, not ready"
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "done",
+            "at": "2026-01-05T08:02:00Z",
+            "reason": "conflict",
+            "detail": "a:item=1 is blocked, not running"
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "withdraw",
+            "at": "2026-01-05T08:03:00Z",
+            "reason": "missing-reference",
+            "detail": "T-2 never requested a:item=1"
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "start",
+            "at": "2026-01-05T08:04:00Z",
+            "reason": "missing-reference",
+            "detail": "no request asks for zzz:item=9"
+          },
+          {
+            "seq": 10,
+            "id": "e10",
+            "kind": "done",
+            "at": "2026-01-05T08:09:00Z",
+            "reason": "conflict",
+            "detail": "a:item=1 is done, not running"
+          },
+          {
+            "seq": 11,
+            "id": "e11",
+            "kind": "withdraw",
+            "at": "2026-01-05T08:10:00Z",
+            "reason": "conflict",
+            "detail": "T-1 was already served by the finished unit a:item=1"
+          }
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "start",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "conflict",
+            "detail": "a:item=1 is blocked, not ready"
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "done",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "conflict",
+            "detail": "a:item=1 is blocked, not running"
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "withdraw",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "missing-reference",
+            "detail": "T-2 never requested a:item=1"
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "start",
+            "at": "2026-01-05T08:04:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "missing-reference",
+            "detail": "no request asks for zzz:item=9"
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "request",
+            "at": "2026-01-05T08:05:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested-again",
+                "key": "a:item=1",
+                "task": "T-1",
+                "relabeled": false
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "satisfied",
+            "at": "2026-01-05T08:06:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "merge:web#12",
+                "changed": true
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 8,
+            "id": "e8",
+            "kind": "start",
+            "at": "2026-01-05T08:07:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "a:item=1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 9,
+            "id": "e9",
+            "kind": "done",
+            "at": "2026-01-05T08:08:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "a:item=1",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 10,
+            "id": "e10",
+            "kind": "done",
+            "at": "2026-01-05T08:09:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "conflict",
+            "detail": "a:item=1 is done, not running"
+          },
+          {
+            "seq": 11,
+            "id": "e11",
+            "kind": "withdraw",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "conflict",
+            "detail": "T-1 was already served by the finished unit a:item=1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-out-of-order",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "a late event, a sequence number already taken and a number going backwards are each refused and change nothing; the plan is still given over the events that were accepted"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T08:30:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 6,
+          "accepted": 3,
+          "rejected": 3,
+          "units": 2,
+          "ready": 2,
+          "blocked": 0,
+          "running": 0,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 2,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 3
+        },
+        "dispatch": [
+          {
+            "key": "b:item=2",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 3,
+            "waiting": 1200,
+            "why": [
+              "就绪于 2026-01-05T08:10:00Z，已等待 20m00s",
+              "实际损害 3 = 直接 3（T-2:3）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 2）",
+              "排在 a:item=1 之前：我的实际损害更大（3 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "a:item=1",
+            "rank": 2,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 1800,
+            "why": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 30m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 2）",
+              "排在 b:item=2 之后：对方的实际损害更大（3 > 0）",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "b:item=2",
+            "what": "b",
+            "scope": {
+              "item": "2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:10:00Z",
+            "state_for": 1200,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:10:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 3,
+              "direct": 3,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-2",
+                  "severity": 3,
+                  "role": "requester",
+                  "at": "2026-01-05T08:30:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:10:00Z",
+            "waiting": 1200,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": {
+              "key": "a:item=1",
+              "because": "more-damage"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:10:00Z，已等待 20m00s",
+              "实际损害 3 = 直接 3（T-2:3）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 2）",
+              "排在 a:item=1 之前：我的实际损害更大（3 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:00:00Z",
+            "state_for": 1800,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-1"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:00:00Z",
+            "waiting": 1800,
+            "lane": "damage",
+            "rank": 2,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": {
+              "key": "b:item=2",
+              "because": "more-damage"
+            },
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:00:00Z，已等待 30m00s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 2）",
+              "排在 b:item=2 之后：对方的实际损害更大（3 > 0）",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "request",
+            "at": "2026-01-05T08:05:00Z",
+            "reason": "time-regression",
+            "detail": "at 2026-01-05T08:05:00Z is before the last accepted event at 2026-01-05T08:10:00Z"
+          },
+          {
+            "seq": 2,
+            "id": "e2b",
+            "kind": "request",
+            "at": "2026-01-05T08:20:00Z",
+            "reason": "duplicate-seq",
+            "detail": "seq 2 was already accepted as event e2 (a different event)"
+          },
+          {
+            "seq": 0,
+            "id": "e0",
+            "kind": "request",
+            "at": "2026-01-05T08:25:00Z",
+            "reason": "seq-regression",
+            "detail": "seq 0 is before the last accepted seq 2"
+          }
+        ],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "b:item=2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "b:item=2"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "request",
+            "at": "2026-01-05T08:05:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "time-regression",
+            "detail": "at 2026-01-05T08:05:00Z is before the last accepted event at 2026-01-05T08:10:00Z"
+          },
+          {
+            "seq": 2,
+            "id": "e2b",
+            "kind": "request",
+            "at": "2026-01-05T08:20:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "duplicate-seq",
+            "detail": "seq 2 was already accepted as event e2 (a different event)"
+          },
+          {
+            "seq": 0,
+            "id": "e0",
+            "kind": "request",
+            "at": "2026-01-05T08:25:00Z",
+            "origin": "synthetic",
+            "outcome": "rejected",
+            "reason": "seq-regression",
+            "detail": "seq 0 is before the last accepted seq 2"
+          },
+          {
+            "seq": 4,
+            "id": "e6",
+            "kind": "harm",
+            "at": "2026-01-05T08:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-2",
+                "severity": 3,
+                "was": 0
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-stale-slot",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "a unit that started ten hours ago and never reported done still holds its only slot: it is flagged for the host to check, never freed by the scheduler, and both units behind it wait"
+      },
+      "policy": {
+        "max_concurrent": 1,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T18:05:00Z",
+        "policy": {
+          "max_concurrent": 1,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 4,
+          "accepted": 4,
+          "rejected": 0,
+          "units": 3,
+          "ready": 2,
+          "blocked": 0,
+          "running": 1,
+          "done": 0,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 0,
+          "deferred": 2
+        },
+        "origins": {
+          "synthetic": 4
+        },
+        "dispatch": [],
+        "deferred": [
+          "b:item=2",
+          "c:item=3"
+        ],
+        "running": [
+          "a:item=1"
+        ],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "a:item=1",
+            "what": "a",
+            "scope": {
+              "item": "1"
+            },
+            "state": "running",
+            "state_since": "2026-01-05T08:05:00Z",
+            "state_for": 36000,
+            "tasks": [
+              "T-1"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-1"
+              ]
+            },
+            "starts": [
+              {
+                "seq": 3,
+                "at": "2026-01-05T08:05:00Z",
+                "ready_since": "2026-01-05T08:00:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "running",
+            "started_at": "2026-01-05T08:05:00Z",
+            "first_started_at": "2026-01-05T08:05:00Z",
+            "running_for": 36000,
+            "orphaned": false,
+            "stale": true,
+            "over_limit": false,
+            "reasons": [
+              "运行中：自 2026-01-05T08:05:00Z 起已运行 10h00m（第 1 次启动）",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "运行超过 8h00m：宿主应核查它是否还在推进（这里不会自动释放槽位）"
+            ]
+          },
+          {
+            "key": "b:item=2",
+            "what": "b",
+            "scope": {
+              "item": "2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:01:00Z",
+            "state_for": 36240,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:01:00Z",
+            "waiting": 36240,
+            "lane": "promoted",
+            "rank": 1,
+            "decision": "defer",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": {
+              "key": "c:item=3",
+              "because": "older"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:01:00Z，已等待 10h04m",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：已提升（等待 ≥ 4h00m），提升后按就绪先后",
+              "就绪单元中排第 1（共 2）",
+              "排在 c:item=3 之前：同一档，我就绪更早",
+              "暂缓：1 个槽位都在运行（a:item=1）"
+            ]
+          },
+          {
+            "key": "c:item=3",
+            "what": "c",
+            "scope": {
+              "item": "3"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:06:00Z",
+            "state_for": 35940,
+            "tasks": [
+              "T-3"
+            ],
+            "requests": [
+              {
+                "event": "e4",
+                "task": "T-3",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 4,
+                "at": "2026-01-05T08:06:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-3"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:06:00Z",
+            "waiting": 35940,
+            "lane": "promoted",
+            "rank": 2,
+            "decision": "defer",
+            "first_started_at": null,
+            "ahead": {
+              "key": "b:item=2",
+              "because": "older"
+            },
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:06:00Z，已等待 9h59m",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：已提升（等待 ≥ 4h00m），提升后按就绪先后",
+              "就绪单元中排第 2（共 2）",
+              "排在 b:item=2 之后：同一档，对方就绪更早",
+              "暂缓：1 个槽位都在运行（a:item=1）"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "a:item=1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "a:item=1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "b:item=2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "b:item=2"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "start",
+            "at": "2026-01-05T08:05:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "a:item=1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "request",
+            "at": "2026-01-05T08:06:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "c:item=3",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "c:item=3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "counter-starvation",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "a unit with no damage waits while two harmed units are dispatched; an hour after it became ready it is promoted and takes the next slot ahead of the second harmed unit — a damage-only order would have kept it waiting"
+      },
+      "policy": {
+        "max_concurrent": 1,
+        "promote_after": 3600,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 3,
+          "as_of": "2026-01-05T08:11:00Z"
+        },
+        {
+          "after": 5,
+          "as_of": "2026-01-05T08:40:00Z"
+        },
+        {
+          "after": 6,
+          "as_of": "2026-01-05T09:00:00Z"
+        },
+        {
+          "after": 7,
+          "as_of": "2026-01-05T09:30:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T09:31:00Z",
+        "policy": {
+          "max_concurrent": 1,
+          "promote_after": 3600,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 8,
+          "accepted": 8,
+          "rejected": 0,
+          "units": 3,
+          "ready": 1,
+          "blocked": 0,
+          "running": 1,
+          "done": 1,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 0,
+          "deferred": 1
+        },
+        "origins": {
+          "synthetic": 8
+        },
+        "dispatch": [],
+        "deferred": [
+          "fix:item=H2"
+        ],
+        "running": [
+          "tidy:item=L"
+        ],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "tidy:item=L",
+            "what": "tidy",
+            "scope": {
+              "item": "L"
+            },
+            "state": "running",
+            "state_since": "2026-01-05T09:31:00Z",
+            "state_for": 0,
+            "tasks": [
+              "T-low"
+            ],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-low",
+                "status": "active",
+                "priority": "P3",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-low"
+              ]
+            },
+            "starts": [
+              {
+                "seq": 8,
+                "at": "2026-01-05T09:31:00Z",
+                "ready_since": "2026-01-05T08:00:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "running",
+            "started_at": "2026-01-05T09:31:00Z",
+            "first_started_at": "2026-01-05T09:31:00Z",
+            "running_for": 0,
+            "orphaned": false,
+            "stale": false,
+            "over_limit": false,
+            "reasons": [
+              "运行中：自 2026-01-05T09:31:00Z 起已运行 0s（第 1 次启动）",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害"
+            ]
+          },
+          {
+            "key": "fix:item=H2",
+            "what": "fix",
+            "scope": {
+              "item": "H2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:40:00Z",
+            "state_for": 3060,
+            "tasks": [
+              "T-high2"
+            ],
+            "requests": [
+              {
+                "event": "e4",
+                "task": "T-high2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 4,
+                "at": "2026-01-05T08:40:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 5,
+              "direct": 5,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-high2",
+                  "severity": 5,
+                  "role": "requester",
+                  "at": "2026-01-05T08:40:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:40:00Z",
+            "waiting": 3060,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "defer",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T08:40:00Z，已等待 51m00s",
+              "实际损害 5 = 直接 5（T-high2:5）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "暂缓：1 个槽位都在运行（tidy:item=L）"
+            ]
+          },
+          {
+            "key": "fix:item=H",
+            "what": "fix",
+            "scope": {
+              "item": "H"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T09:30:00Z",
+            "state_for": 60,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-high",
+                "status": "served",
+                "priority": "P0",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:10:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 6,
+                "at": "2026-01-05T09:00:00Z",
+                "ready_since": "2026-01-05T08:10:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T09:00:00Z",
+            "first_started_at": "2026-01-05T09:00:00Z",
+            "finished_at": "2026-01-05T09:30:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T09:30:00Z（结果 done，第 1 次启动）"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "tidy:item=L",
+                "task": "T-low",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "tidy:item=L"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "fix:item=H",
+                "task": "T-high",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "fix:item=H"
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "harm",
+            "at": "2026-01-05T08:11:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-high",
+                "severity": 5,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "request",
+            "at": "2026-01-05T08:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "fix:item=H2",
+                "task": "T-high2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "fix:item=H2"
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "harm",
+            "at": "2026-01-05T08:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-high2",
+                "severity": 5,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "start",
+            "at": "2026-01-05T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "fix:item=H",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "done",
+            "at": "2026-01-05T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "fix:item=H",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 8,
+            "id": "e8",
+            "kind": "start",
+            "at": "2026-01-05T09:31:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "tidy:item=L",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "synthetic-basic",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "two tasks ask for the same deployment check and are merged; a second unit waits behind it; a third is ready and harmed"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T09:31:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 9,
+          "accepted": 9,
+          "rejected": 0,
+          "units": 3,
+          "ready": 2,
+          "blocked": 0,
+          "running": 0,
+          "done": 1,
+          "withdrawn": 0,
+          "merged": 1,
+          "duplicates": 0,
+          "dispatch": 2,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 9
+        },
+        "dispatch": [
+          {
+            "key": "review:pr=7",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 4,
+            "waiting": 3660,
+            "why": [
+              "就绪于 2026-01-05T08:30:00Z，已等待 1h01m",
+              "实际损害 4 = 直接 4（T-3:4）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 2）",
+              "排在 accept:task=T-2 之前：我的实际损害更大（4 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "accept:task=T-2",
+            "rank": 2,
+            "lane": "damage",
+            "damage": 0,
+            "waiting": 0,
+            "why": [
+              "就绪于 2026-01-05T09:31:00Z，已等待 0s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 2）",
+              "排在 review:pr=7 之后：对方的实际损害更大（4 > 0）",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "review:pr=7",
+            "what": "review",
+            "scope": {
+              "pr": "7"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T08:30:00Z",
+            "state_for": 3660,
+            "tasks": [
+              "T-3"
+            ],
+            "requests": [
+              {
+                "event": "e5",
+                "task": "T-3",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 5,
+                "at": "2026-01-05T08:30:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 4,
+              "direct": 4,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-3",
+                  "severity": 4,
+                  "role": "requester",
+                  "at": "2026-01-05T08:40:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T08:30:00Z",
+            "waiting": 3660,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": {
+              "key": "accept:task=T-2",
+              "because": "more-damage"
+            },
+            "reasons": [
+              "就绪于 2026-01-05T08:30:00Z，已等待 1h01m",
+              "实际损害 4 = 直接 4（T-3:4）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 2）",
+              "排在 accept:task=T-2 之前：我的实际损害更大（4 > 0）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "accept:task=T-2",
+            "what": "accept",
+            "scope": {
+              "task": "T-2"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T09:31:00Z",
+            "state_for": 0,
+            "tasks": [
+              "T-2"
+            ],
+            "requests": [
+              {
+                "event": "e4",
+                "task": "T-2",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [
+                  "verify-deploy:env=prod,repo=web,sha=r1"
+                ],
+                "seq": 4,
+                "at": "2026-01-05T08:20:00Z"
+              }
+            ],
+            "requires": [
+              "verify-deploy:env=prod,repo=web,sha=r1"
+            ],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": [
+                "T-2"
+              ]
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T09:31:00Z",
+            "waiting": 0,
+            "lane": "damage",
+            "rank": 2,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": {
+              "key": "review:pr=7",
+              "because": "more-damage"
+            },
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T09:31:00Z，已等待 0s",
+              "实际损害 0：相关的 1 个任务都没有在承受的损害",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 2（共 2）",
+              "排在 review:pr=7 之后：对方的实际损害更大（4 > 0）",
+              "派发：占 3 个空闲槽位中的第 2 个"
+            ]
+          },
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "what": "verify-deploy",
+            "scope": {
+              "env": "prod",
+              "repo": "web",
+              "sha": "r1"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T09:30:00Z",
+            "state_for": 60,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "served",
+                "priority": "P2",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              },
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "served",
+                "priority": "P0",
+                "requires": [],
+                "seq": 2,
+                "at": "2026-01-05T08:05:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 7,
+                "at": "2026-01-05T09:00:00Z",
+                "ready_since": "2026-01-05T08:00:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T09:00:00Z",
+            "first_started_at": "2026-01-05T09:00:00Z",
+            "finished_at": "2026-01-05T09:30:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T09:30:00Z（结果 done，第 1 次启动）"
+            ]
+          }
+        ],
+        "merges": [
+          {
+            "key": "verify-deploy:env=prod,repo=web,sha=r1",
+            "event": "e2",
+            "task": "T-2",
+            "seq": 2,
+            "at": "2026-01-05T08:05:00Z",
+            "with": [
+              "T-1"
+            ],
+            "tasks": 2
+          }
+        ],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:05:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "task": "T-2",
+                "created": false,
+                "reopened": false,
+                "merged_with": [
+                  "T-1"
+                ]
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "harm",
+            "at": "2026-01-05T08:10:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-1",
+                "severity": 3,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "request",
+            "at": "2026-01-05T08:20:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "accept:task=T-2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "request",
+            "at": "2026-01-05T08:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "review:pr=7",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "review:pr=7"
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "harm",
+            "at": "2026-01-05T08:40:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-3",
+                "severity": 4,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "start",
+            "at": "2026-01-05T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 8,
+            "id": "e8",
+            "kind": "done",
+            "at": "2026-01-05T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "verify-deploy:env=prod,repo=web,sha=r1",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 9,
+            "id": "e9",
+            "kind": "satisfied",
+            "at": "2026-01-05T09:31:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "verify-deploy:env=prod,repo=web,sha=r1",
+                "changed": true
+              },
+              {
+                "effect": "ready",
+                "key": "accept:task=T-2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "synthetic-blocked-behind",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "three acceptances in a chain; the harm on the second and third task flows to the unit that blocks them, and each unit becomes ready when the host reports the one before it satisfied"
+      },
+      "policy": {
+        "max_concurrent": 3,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "steps": [
+        {
+          "after": 5,
+          "as_of": "2026-01-05T08:04:00Z"
+        },
+        {
+          "after": 6,
+          "as_of": "2026-01-05T09:00:00Z"
+        },
+        {
+          "after": 7,
+          "as_of": "2026-01-05T09:30:00Z"
+        },
+        {
+          "after": 8,
+          "as_of": "2026-01-05T09:31:00Z"
+        }
+      ],
+      "report": {
+        "schema": "harness.rec05.plan/v1",
+        "as_of": "2026-01-05T10:31:00Z",
+        "policy": {
+          "max_concurrent": 3,
+          "promote_after": 14400,
+          "stale_after": 28800,
+          "harm_min": 1,
+          "harm_max": 5
+        },
+        "withheld": false,
+        "gaps": [],
+        "counts": {
+          "events": 11,
+          "accepted": 11,
+          "rejected": 0,
+          "units": 3,
+          "ready": 1,
+          "blocked": 0,
+          "running": 0,
+          "done": 2,
+          "withdrawn": 0,
+          "merged": 0,
+          "duplicates": 0,
+          "dispatch": 1,
+          "deferred": 0
+        },
+        "origins": {
+          "synthetic": 11
+        },
+        "dispatch": [
+          {
+            "key": "accept:task=T-3",
+            "rank": 1,
+            "lane": "damage",
+            "damage": 4,
+            "waiting": 0,
+            "why": [
+              "就绪于 2026-01-05T10:31:00Z，已等待 0s",
+              "实际损害 4 = 直接 4（T-3:4）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          }
+        ],
+        "deferred": [],
+        "running": [],
+        "over_limit": false,
+        "units": [
+          {
+            "key": "accept:task=T-3",
+            "what": "accept",
+            "scope": {
+              "task": "T-3"
+            },
+            "state": "ready",
+            "state_since": "2026-01-05T10:31:00Z",
+            "state_for": 0,
+            "tasks": [
+              "T-3"
+            ],
+            "requests": [
+              {
+                "event": "e3",
+                "task": "T-3",
+                "status": "active",
+                "priority": "unspecified",
+                "requires": [
+                  "accept:task=T-2"
+                ],
+                "seq": 3,
+                "at": "2026-01-05T08:02:00Z"
+              }
+            ],
+            "requires": [
+              "accept:task=T-2"
+            ],
+            "attempt": 0,
+            "failures": 0,
+            "damage": {
+              "total": 4,
+              "direct": 4,
+              "inherited": 0,
+              "sources": [
+                {
+                  "task": "T-3",
+                  "severity": 4,
+                  "role": "requester",
+                  "at": "2026-01-05T08:04:00Z",
+                  "evidence": null
+                }
+              ],
+              "no_harm": []
+            },
+            "starts": [],
+            "ready_since": "2026-01-05T10:31:00Z",
+            "waiting": 0,
+            "lane": "damage",
+            "rank": 1,
+            "decision": "dispatch",
+            "first_started_at": null,
+            "ahead": null,
+            "behind": null,
+            "reasons": [
+              "就绪于 2026-01-05T10:31:00Z，已等待 0s",
+              "实际损害 4 = 直接 4（T-3:4）",
+              "排序依据：实际损害从大到小，同损害按就绪先后",
+              "就绪单元中排第 1（共 1）",
+              "派发：占 3 个空闲槽位中的第 1 个"
+            ]
+          },
+          {
+            "key": "accept:task=T-1",
+            "what": "accept",
+            "scope": {
+              "task": "T-1"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T09:30:00Z",
+            "state_for": 3660,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e1",
+                "task": "T-1",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [],
+                "seq": 1,
+                "at": "2026-01-05T08:00:00Z"
+              }
+            ],
+            "requires": [],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 6,
+                "at": "2026-01-05T09:00:00Z",
+                "ready_since": "2026-01-05T08:00:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T09:00:00Z",
+            "first_started_at": "2026-01-05T09:00:00Z",
+            "finished_at": "2026-01-05T09:30:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T09:30:00Z（结果 done，第 1 次启动）"
+            ]
+          },
+          {
+            "key": "accept:task=T-2",
+            "what": "accept",
+            "scope": {
+              "task": "T-2"
+            },
+            "state": "done",
+            "state_since": "2026-01-05T10:30:00Z",
+            "state_for": 60,
+            "tasks": [],
+            "requests": [
+              {
+                "event": "e2",
+                "task": "T-2",
+                "status": "served",
+                "priority": "unspecified",
+                "requires": [
+                  "accept:task=T-1"
+                ],
+                "seq": 2,
+                "at": "2026-01-05T08:01:00Z"
+              }
+            ],
+            "requires": [
+              "accept:task=T-1"
+            ],
+            "attempt": 1,
+            "failures": 0,
+            "damage": {
+              "total": 0,
+              "direct": 0,
+              "inherited": 0,
+              "sources": [],
+              "no_harm": []
+            },
+            "starts": [
+              {
+                "seq": 9,
+                "at": "2026-01-05T10:00:00Z",
+                "ready_since": "2026-01-05T09:31:00Z",
+                "over_limit": false
+              }
+            ],
+            "decision": "done",
+            "started_at": "2026-01-05T10:00:00Z",
+            "first_started_at": "2026-01-05T10:00:00Z",
+            "finished_at": "2026-01-05T10:30:00Z",
+            "result": "done",
+            "reasons": [
+              "已完成于 2026-01-05T10:30:00Z（结果 done，第 1 次启动）"
+            ]
+          }
+        ],
+        "merges": [],
+        "duplicates": [],
+        "rejected": [],
+        "audit": [
+          {
+            "seq": 1,
+            "id": "e1",
+            "kind": "request",
+            "at": "2026-01-05T08:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "accept:task=T-1",
+                "task": "T-1",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              },
+              {
+                "effect": "ready",
+                "key": "accept:task=T-1"
+              }
+            ]
+          },
+          {
+            "seq": 2,
+            "id": "e2",
+            "kind": "request",
+            "at": "2026-01-05T08:01:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "accept:task=T-2",
+                "task": "T-2",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 3,
+            "id": "e3",
+            "kind": "request",
+            "at": "2026-01-05T08:02:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "requested",
+                "key": "accept:task=T-3",
+                "task": "T-3",
+                "created": true,
+                "reopened": false,
+                "merged_with": []
+              }
+            ]
+          },
+          {
+            "seq": 4,
+            "id": "e4",
+            "kind": "harm",
+            "at": "2026-01-05T08:03:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-2",
+                "severity": 2,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 5,
+            "id": "e5",
+            "kind": "harm",
+            "at": "2026-01-05T08:04:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "harm",
+                "task": "T-3",
+                "severity": 4,
+                "was": 0
+              }
+            ]
+          },
+          {
+            "seq": 6,
+            "id": "e6",
+            "kind": "start",
+            "at": "2026-01-05T09:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "accept:task=T-1",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 7,
+            "id": "e7",
+            "kind": "done",
+            "at": "2026-01-05T09:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "accept:task=T-1",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 8,
+            "id": "e8",
+            "kind": "satisfied",
+            "at": "2026-01-05T09:31:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "accept:task=T-1",
+                "changed": true
+              },
+              {
+                "effect": "ready",
+                "key": "accept:task=T-2"
+              }
+            ]
+          },
+          {
+            "seq": 9,
+            "id": "e9",
+            "kind": "start",
+            "at": "2026-01-05T10:00:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "started",
+                "key": "accept:task=T-2",
+                "running": 1,
+                "over_limit": false
+              }
+            ]
+          },
+          {
+            "seq": 10,
+            "id": "e10",
+            "kind": "done",
+            "at": "2026-01-05T10:30:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "finished",
+                "key": "accept:task=T-2",
+                "result": "done",
+                "back": "done"
+              }
+            ]
+          },
+          {
+            "seq": 11,
+            "id": "e11",
+            "kind": "satisfied",
+            "at": "2026-01-05T10:31:00Z",
+            "origin": "synthetic",
+            "outcome": "accepted",
+            "effects": [
+              {
+                "effect": "satisfied",
+                "ref": "accept:task=T-2",
+                "changed": true
+              },
+              {
+                "effect": "ready",
+                "key": "accept:task=T-3"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "burst",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "two slots and promotion after 30 minutes: nine units of mixed damage arrive over two and a half hours, two of them take longer than the rest, one harm arrives late, one is cleared and one request is withdrawn while its unit runs"
+      },
+      "policy": {
+        "max_concurrent": 2,
+        "promote_after": 1800,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "duration": 1200,
+      "summary": {
+        "violations": 0,
+        "overtakes": 1,
+        "after_promotion": 0,
+        "starts": 9,
+        "order": [
+          "fix:item=1",
+          "fix:item=2",
+          "fix:item=4",
+          "fix:item=3",
+          "fix:item=5",
+          "tidy:item=8",
+          "fix:item=9",
+          "fix:item=6",
+          "fix:item=7"
+        ],
+        "first_started_at": {
+          "fix:item=1": "2026-01-05T08:00:00Z",
+          "fix:item=2": "2026-01-05T08:00:00Z",
+          "fix:item=4": "2026-01-05T08:20:00Z",
+          "fix:item=3": "2026-01-05T08:20:00Z",
+          "fix:item=5": "2026-01-05T08:50:00Z",
+          "tidy:item=8": "2026-01-05T09:00:00Z",
+          "fix:item=9": "2026-01-05T09:10:00Z",
+          "fix:item=6": "2026-01-05T10:00:00Z",
+          "fix:item=7": "2026-01-05T10:25:00Z"
+        }
+      },
+      "record": {
+        "starts": [
+          {
+            "at": "2026-01-05T08:00:00Z",
+            "seq": 2,
+            "key": "fix:item=1",
+            "ready_since": "2026-01-05T08:00:00Z",
+            "damage": 0,
+            "lane": "damage",
+            "waiting": 0,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T08:00:00Z",
+            "seq": 5,
+            "key": "fix:item=2",
+            "ready_since": "2026-01-05T08:00:00Z",
+            "damage": 0,
+            "lane": "damage",
+            "waiting": 0,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T08:20:00Z",
+            "seq": 13,
+            "key": "fix:item=4",
+            "ready_since": "2026-01-05T08:05:00Z",
+            "damage": 4,
+            "lane": "damage",
+            "waiting": 900,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T08:20:00Z",
+            "seq": 15,
+            "key": "fix:item=3",
+            "ready_since": "2026-01-05T08:00:00Z",
+            "damage": 3,
+            "lane": "damage",
+            "waiting": 1200,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T08:50:00Z",
+            "seq": 18,
+            "key": "fix:item=5",
+            "ready_since": "2026-01-05T08:10:00Z",
+            "damage": 0,
+            "lane": "promoted",
+            "waiting": 2400,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T09:00:00Z",
+            "seq": 22,
+            "key": "tidy:item=8",
+            "ready_since": "2026-01-05T08:30:00Z",
+            "damage": 0,
+            "lane": "promoted",
+            "waiting": 1800,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T09:10:00Z",
+            "seq": 24,
+            "key": "fix:item=9",
+            "ready_since": "2026-01-05T08:50:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 1200,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T10:00:00Z",
+            "seq": 30,
+            "key": "fix:item=6",
+            "ready_since": "2026-01-05T10:00:00Z",
+            "damage": 0,
+            "lane": "damage",
+            "waiting": 0,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T10:25:00Z",
+            "seq": 34,
+            "key": "fix:item=7",
+            "ready_since": "2026-01-05T10:25:00Z",
+            "damage": 0,
+            "lane": "damage",
+            "waiting": 0,
+            "attempt": 1
+          }
+        ]
+      }
+    },
+    {
+      "name": "flood",
+      "provenance": {
+        "kind": "synthetic",
+        "note": "one slot; a unit with no damage becomes ready at 08:00, and from 08:00 a unit with damage 5 arrives every 20 minutes while each takes 30 minutes, so the slot is never free for long"
+      },
+      "policy": {
+        "max_concurrent": 1,
+        "promote_after": 14400,
+        "stale_after": 28800,
+        "harm_min": 1,
+        "harm_max": 5
+      },
+      "duration": 1800,
+      "summary": {
+        "violations": 0,
+        "overtakes": 7,
+        "after_promotion": 0,
+        "starts": 25,
+        "order": [
+          "fix:item=H0",
+          "fix:item=H1",
+          "fix:item=H2",
+          "fix:item=H3",
+          "fix:item=H4",
+          "fix:item=H5",
+          "fix:item=H6",
+          "fix:item=H7",
+          "tidy:item=L",
+          "fix:item=H8",
+          "fix:item=H9",
+          "fix:item=H10",
+          "fix:item=H11",
+          "fix:item=H12",
+          "fix:item=H13",
+          "fix:item=H14",
+          "fix:item=H15",
+          "fix:item=H16",
+          "fix:item=H17",
+          "fix:item=H18",
+          "fix:item=H19",
+          "fix:item=H20",
+          "fix:item=H21",
+          "fix:item=H22",
+          "fix:item=H23"
+        ],
+        "first_started_at": {
+          "fix:item=H0": "2026-01-05T08:00:00Z",
+          "fix:item=H1": "2026-01-05T08:30:00Z",
+          "fix:item=H2": "2026-01-05T09:00:00Z",
+          "fix:item=H3": "2026-01-05T09:30:00Z",
+          "fix:item=H4": "2026-01-05T10:00:00Z",
+          "fix:item=H5": "2026-01-05T10:30:00Z",
+          "fix:item=H6": "2026-01-05T11:00:00Z",
+          "fix:item=H7": "2026-01-05T11:30:00Z",
+          "tidy:item=L": "2026-01-05T12:00:00Z",
+          "fix:item=H8": "2026-01-05T12:30:00Z",
+          "fix:item=H9": "2026-01-05T13:00:00Z",
+          "fix:item=H10": "2026-01-05T13:30:00Z",
+          "fix:item=H11": "2026-01-05T14:00:00Z",
+          "fix:item=H12": "2026-01-05T14:30:00Z",
+          "fix:item=H13": "2026-01-05T15:00:00Z",
+          "fix:item=H14": "2026-01-05T15:30:00Z",
+          "fix:item=H15": "2026-01-05T16:00:00Z",
+          "fix:item=H16": "2026-01-05T16:30:00Z",
+          "fix:item=H17": "2026-01-05T17:00:00Z",
+          "fix:item=H18": "2026-01-05T17:30:00Z",
+          "fix:item=H19": "2026-01-05T18:00:00Z",
+          "fix:item=H20": "2026-01-05T18:30:00Z",
+          "fix:item=H21": "2026-01-05T19:00:00Z",
+          "fix:item=H22": "2026-01-05T19:30:00Z",
+          "fix:item=H23": "2026-01-05T20:00:00Z"
+        }
+      },
+      "record": {
+        "starts": [
+          {
+            "at": "2026-01-05T08:00:00Z",
+            "seq": 2,
+            "key": "fix:item=H0",
+            "ready_since": "2026-01-05T08:00:00Z",
+            "damage": 0,
+            "lane": "damage",
+            "waiting": 0,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T08:30:00Z",
+            "seq": 8,
+            "key": "fix:item=H1",
+            "ready_since": "2026-01-05T08:20:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 600,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T09:00:00Z",
+            "seq": 12,
+            "key": "fix:item=H2",
+            "ready_since": "2026-01-05T08:40:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 1200,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T09:30:00Z",
+            "seq": 18,
+            "key": "fix:item=H3",
+            "ready_since": "2026-01-05T09:00:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 1800,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T10:00:00Z",
+            "seq": 22,
+            "key": "fix:item=H4",
+            "ready_since": "2026-01-05T09:20:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 2400,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T10:30:00Z",
+            "seq": 28,
+            "key": "fix:item=H5",
+            "ready_since": "2026-01-05T09:40:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 3000,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T11:00:00Z",
+            "seq": 32,
+            "key": "fix:item=H6",
+            "ready_since": "2026-01-05T10:00:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 3600,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T11:30:00Z",
+            "seq": 38,
+            "key": "fix:item=H7",
+            "ready_since": "2026-01-05T10:20:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 4200,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T12:00:00Z",
+            "seq": 42,
+            "key": "tidy:item=L",
+            "ready_since": "2026-01-05T08:00:00Z",
+            "damage": 0,
+            "lane": "promoted",
+            "waiting": 14400,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T12:30:00Z",
+            "seq": 48,
+            "key": "fix:item=H8",
+            "ready_since": "2026-01-05T10:40:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 6600,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T13:00:00Z",
+            "seq": 52,
+            "key": "fix:item=H9",
+            "ready_since": "2026-01-05T11:00:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 7200,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T13:30:00Z",
+            "seq": 58,
+            "key": "fix:item=H10",
+            "ready_since": "2026-01-05T11:20:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 7800,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T14:00:00Z",
+            "seq": 62,
+            "key": "fix:item=H11",
+            "ready_since": "2026-01-05T11:40:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 8400,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T14:30:00Z",
+            "seq": 68,
+            "key": "fix:item=H12",
+            "ready_since": "2026-01-05T12:00:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 9000,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T15:00:00Z",
+            "seq": 72,
+            "key": "fix:item=H13",
+            "ready_since": "2026-01-05T12:20:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 9600,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T15:30:00Z",
+            "seq": 78,
+            "key": "fix:item=H14",
+            "ready_since": "2026-01-05T12:40:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 10200,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T16:00:00Z",
+            "seq": 82,
+            "key": "fix:item=H15",
+            "ready_since": "2026-01-05T13:00:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 10800,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T16:30:00Z",
+            "seq": 84,
+            "key": "fix:item=H16",
+            "ready_since": "2026-01-05T13:20:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 11400,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T17:00:00Z",
+            "seq": 86,
+            "key": "fix:item=H17",
+            "ready_since": "2026-01-05T13:40:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 12000,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T17:30:00Z",
+            "seq": 88,
+            "key": "fix:item=H18",
+            "ready_since": "2026-01-05T14:00:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 12600,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T18:00:00Z",
+            "seq": 90,
+            "key": "fix:item=H19",
+            "ready_since": "2026-01-05T14:20:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 13200,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T18:30:00Z",
+            "seq": 92,
+            "key": "fix:item=H20",
+            "ready_since": "2026-01-05T14:40:00Z",
+            "damage": 5,
+            "lane": "damage",
+            "waiting": 13800,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T19:00:00Z",
+            "seq": 94,
+            "key": "fix:item=H21",
+            "ready_since": "2026-01-05T15:00:00Z",
+            "damage": 5,
+            "lane": "promoted",
+            "waiting": 14400,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T19:30:00Z",
+            "seq": 96,
+            "key": "fix:item=H22",
+            "ready_since": "2026-01-05T15:20:00Z",
+            "damage": 5,
+            "lane": "promoted",
+            "waiting": 15000,
+            "attempt": 1
+          },
+          {
+            "at": "2026-01-05T20:00:00Z",
+            "seq": 98,
+            "key": "fix:item=H23",
+            "ready_since": "2026-01-05T15:40:00Z",
+            "damage": 5,
+            "lane": "promoted",
+            "waiting": 15600,
+            "attempt": 1
+          }
+        ]
+      }
+    }
+  ],
+  "summary": {
+    "fixtures": 17,
+    "scenarios": 2,
+    "steps": 26,
+    "events": 121,
+    "accepted": 108,
+    "rejected": 13,
+    "units": 40,
+    "merged": 4
+  }
+}

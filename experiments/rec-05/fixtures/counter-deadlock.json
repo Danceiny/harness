@@ -1,0 +1,33 @@
+{
+  "name": "counter-deadlock",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "two units wait for each other: neither is ever dispatched, the cycle is named, and the harm of the task behind each is still counted once for each"
+  },
+  "events": [
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}, "requires": ["b:item=2"]},
+    {"seq": 2, "at": "2026-01-05T08:01:00Z", "id": "e2", "kind": "request", "origin": "synthetic", "task": "T-2", "what": "b", "scope": {"item": "2"}, "requires": ["a:item=1"]},
+    {"seq": 3, "at": "2026-01-05T08:02:00Z", "id": "e3", "kind": "harm", "origin": "synthetic", "task": "T-1", "severity": 3},
+    {"seq": 4, "at": "2026-01-05T08:03:00Z", "id": "e4", "kind": "request", "origin": "synthetic", "task": "T-3", "what": "c", "scope": {"item": "3"}}
+  ],
+  "expect": {
+    "counts": {"events": 4, "accepted": 4, "rejected": 0, "units": 3, "ready": 1, "blocked": 2, "dispatch": 1, "deferred": 0},
+    "dispatch": [{"key": "c:item=3", "rank": 1, "damage": 0, "waiting": 0}],
+    "units": {
+      "a:item=1": {
+        "state": "blocked", "decision": "blocked", "cycle": ["a:item=1", "b:item=2", "a:item=1"],
+        "damage": {"total": 3, "direct": 3, "inherited": 0, "no_harm": ["T-2"]},
+        "waiting_for": [{"ref": "b:item=2", "by": "unit", "unit": "b:item=2"}]
+      },
+      "b:item=2": {
+        "state": "blocked", "decision": "blocked", "cycle": ["b:item=2", "a:item=1", "b:item=2"],
+        "damage": {
+          "total": 3, "direct": 0, "inherited": 3, "no_harm": ["T-2"],
+          "sources": [{"task": "T-1", "severity": 3, "role": "blocked-behind", "unit": "a:item=1", "blocked_by": "b:item=2", "depth": 1, "at": "2026-01-05T08:02:00Z", "evidence": null}]
+        },
+        "waiting_for": [{"ref": "a:item=1", "by": "unit", "unit": "a:item=1"}]
+      },
+      "c:item=3": {"state": "ready", "decision": "dispatch"}
+    }
+  }
+}

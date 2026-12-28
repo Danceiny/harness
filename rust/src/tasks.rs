@@ -4744,24 +4744,33 @@ fn further_took(state_dir: &Path, task: &str, seconds: f64) -> Result<()> {
 }
 
 /// How long the least checks of this change usually take, in seconds, when they have not passed on this tree
-/// and that is more than `left`. None when it is not known: a gate in parts runs only some of them.
+/// and that is more than `left`. A gate in parts counts the parts that would run on this tree, as the gate
+/// itself picks them (A9).
 pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     let state_dir = workspace_state_dir(root);
     let gate = gate_for(root)?;
     let project = Project::new(root);
     let usual = |command: &str| crate::verif_cache::usual_cost(&state_dir, command);
+    let in_parts = !contract::gate_parts(&project, &gate).is_empty();
+    // What the gate usually takes here: the whole command, or the parts this tree leaves to run.
+    let gate_takes = if in_parts {
+        Evaluation::new(root, task, false)?.gate_due(&project, &gate).into_iter().filter_map(|run| usual(&run)).sum()
+    } else {
+        usual(&gate).unwrap_or(0.0)
+    };
     let (low, high) = contract::risk(&project);
-    let most: f64 = [vec![gate.clone()], low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum();
-    if gate.is_empty() || most <= left || !contract::gate_parts(&project, &gate).is_empty() {
+    let most: f64 = gate_takes + [low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum::<f64>();
+    if gate.is_empty() || most <= left {
         return Ok(None);
     }
     let risk = crate::risk::of(&project, task, || util::git_changed_files(root, &change_base(root, task)));
-    let owed = match risk.as_ref().map(|risk| risk.level) {
-        Some(crate::risk::Level::Low) => risk.map(|risk| risk.run).unwrap_or_default(),
-        Some(crate::risk::Level::High) => [vec![gate], risk.map(|risk| risk.run).unwrap_or_default()].concat(),
-        _ => vec![gate],
+    let (owes_gate, others) = match risk.as_ref().map(|risk| risk.level) {
+        Some(crate::risk::Level::Low) => (false, risk.map(|risk| risk.run).unwrap_or_default()),
+        Some(crate::risk::Level::High) => (true, risk.map(|risk| risk.run).unwrap_or_default()),
+        _ => (true, Vec::new()),
     };
-    let takes: f64 = owed.iter().filter_map(|command| usual(command)).sum();
+    let takes: f64 = if owes_gate { gate_takes } else { 0.0 }
+        + others.iter().filter_map(|command| usual(command)).sum::<f64>();
     if takes <= left {
         return Ok(None);
     }
@@ -5178,6 +5187,29 @@ impl<'a> Evaluation<'a> {
             };
             result(item_id, text, "generic", "pass", &detail, &last)
         }))
+    }
+
+    /// The commands the gate would run on this tree, chosen as [`Evaluation::gate`] chooses them, without
+    /// running any: none when it passed as a whole here, the parts left to run, or the whole command when
+    /// every part is.
+    fn gate_due(&mut self, project: &Project, command: &str) -> Vec<String> {
+        let whole = self.command_key(command);
+        let parts = contract::gate_parts(project, command);
+        let any_live = parts.iter().any(|part| part.live);
+        self.distrust(project, &whole);
+        if !any_live && self.receipt(&whole).is_some() {
+            return Vec::new();
+        }
+        let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        for key in &keys {
+            self.distrust(project, key);
+        }
+        let stale: Vec<usize> =
+            (0..keys.len()).filter(|&index| parts[index].live || self.receipt(&keys[index]).is_none()).collect();
+        if stale.len() == keys.len() {
+            return vec![command.to_string()];
+        }
+        stale.into_iter().map(|index| parts[index].run.trim().to_string()).collect()
     }
 
     /// The verification gate: the whole command, or only the parts whose files changed since each

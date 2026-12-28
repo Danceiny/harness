@@ -7,7 +7,7 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#195](https://github.com/Danceiny/harness/issues/195), [#271](https://github.com/Danceiny/harness/issues/271) |
-| Read against | `f3548a0` with #195, 2026-12-26 |
+| Read against | `f3548a0` with #195, 2026-12-26; a gate in parts timed 2026-12-28 |
 
 **The mode now sets three limits that harness keeps itself: background lanes, waiting for a human, and time for further
 checks.** A project can change them. When a wait runs out the next hook says so, and no answer is never a yes. Whether the
@@ -51,7 +51,9 @@ accepted waits for the human's yes.
   stop at 30% of the time left or at the limit above, whichever is lower. The rest is listed as `NOT RUN` in the
   verdict, at the close and in the message to the human.
 - **Too little time for the least.** If the checks that are owed usually take longer than what is left, the human hears it
-  once per deadline: cut scope or move the deadline.
+  once per deadline: cut scope or move the deadline. A gate in parts is timed by the parts this tree leaves to run,
+  chosen as the gate chooses them (`gate_due`): nothing when it passed here as a whole, those parts when some are left,
+  the whole command when all are.
 - **The score** of `harness economics score` reads the spans of the same modes.
 
 ### Target
@@ -88,7 +90,7 @@ As built. What is missing is evidence from real work.
 | The project's numbers | [config.rs](../../rust/src/config.rs), [contract.rs](../../rust/src/contract.rs) | `TimeLimits`, `limits_of` |
 | The end of a wait | [waits.rs](../../rust/src/waits.rs) | `advice`, `left`, `ran_out` |
 | Waiting for an answer | [auth.rs](../../rust/src/auth.rs) | `wait`, `withdraw` |
-| Further checks | [tasks.rs](../../rust/src/tasks.rs) | `further_item`, `least_over` |
+| Further checks | [tasks.rs](../../rust/src/tasks.rs) | `further_item`, `least_over`, `gate_due` |
 | Time in every prompt | [brief.rs](../../rust/src/brief.rs) | `prompt_line_for`, `announce_mode` |
 | The score | [economics.rs](../../rust/src/economics.rs) | `mode_wall_budget`, `clock_ok` |
 | The method | [time-sense.md](../../rust/data/playbooks/time-sense.md) | `harness clock` |
@@ -96,7 +98,6 @@ As built. What is missing is evidence from real work.
 ### What is left
 
 1. The measures below from real tasks. Done when overlong waits and late warnings of a month are on this page.
-2. The time of a gate that runs in parts. Today no warning is given for one, as nobody knows which parts will run.
 
 ## Evaluation
 
@@ -125,6 +126,12 @@ As built. What is missing is evidence from real work.
 On 2026-12-26 on Linux, through the real binary with a pinned clock ([time_limits.rs](../../rust/tests/time_limits.rs)): all
 the cases above, the first one twice with the same output, and a deadline moved in both directions. Also a project's own
 numbers, a check that was to become optional without a yes, and one at the level a high-risk change owes.
+
+On 2026-12-28 on Linux, `a_gate_in_parts_is_timed_by_the_parts_this_tree_leaves_to_run` (same file) gives a gate two
+parts, one taking 2 s and one none, and lets the slow one learn its time alone. With 1 s left, a tree where only the
+fast part is left to run brings no warning, though the whole gate would take 2 s; a tree where only the slow part is
+left brings the warning with 2 s. Run against the code before this change, the last step fails: no warning was given
+for any gate in parts. `make verify` passed with every Rust test.
 
 ### What this cannot show
 

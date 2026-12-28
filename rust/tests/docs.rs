@@ -1836,3 +1836,24 @@ fn both_changelogs_carry_the_same_entries() {
         );
     }
 }
+
+/// The share `M2` quotes is the constant that caps further checks. The page now carries a measured
+/// basis for that figure ([`experiments/m2-checks-share`]), and every number beside it -- where the
+/// share binds, what it admits -- was derived from this constant. If `CHECKS_SHARE` moves and the
+/// pages do not, the basis is quietly describing a share the code no longer uses.
+#[test]
+fn both_editions_of_m2_quote_the_share_the_code_caps_further_checks_with() {
+    let share = format!("{}%", harness::clock::CHECKS_SHARE);
+    for page in [
+        "M2-verification-depth.md",
+        "M2-verification-depth.zh-CN.md",
+        "A9-time-sense.md",
+        "A9-time-sense.zh-CN.md",
+    ] {
+        let text = read(&requirements().join(page));
+        assert!(
+            text.contains(&share),
+            "{page}: names no {share}, the share `clock::CHECKS_SHARE` caps further checks with"
+        );
+    }
+}

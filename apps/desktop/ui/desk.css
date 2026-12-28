@@ -276,3 +276,38 @@
 .outcome p,.outcome details,.outcome button { margin:6px 0 0; }
 .first-paint { display:grid; justify-items:center; align-content:center; gap:12px; min-height:62vh; color:var(--dim); font:13px system-ui; }
 .first-paint strong { color:var(--text); font-size:21px; }
+
+/* Local agent conversations stay outside board redraws, including during IME input. */
+.desktop .orca-open { background:var(--tint);border-color:var(--edge);color:var(--accent);font-weight:560;white-space:nowrap }
+.desktop dialog.orca { width:min(560px,96vw);height:min(720px,92vh);max-height:95vh;max-width:96vw;padding:0;border:1px solid var(--line);border-radius:16px;box-shadow:0 20px 90px #101b2440;background:var(--paper);color:var(--text);overflow:hidden; }
+.orca[open] {display:flex;flex-direction:column}
+.orca::backdrop {background:#15222b45}
+.orca header,.chat-target,.chat-tools,.chat-quick{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.orca header{padding:14px 20px 6px;font-size:16px}
+.orca header button,.chat-tools button{border:0;padding:4px}
+.orca-task{color:var(--dim);padding:0 20px 13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:none}
+.chats,.chat-history{min-height:0;overflow:auto;flex:1;padding:0 20px 10px;overflow-wrap:anywhere}
+.chat-target{border-top:1px solid var(--line);background:var(--soft);padding:11px 20px;flex:none}
+.chat-target button,.chat-tools button{flex:none}
+.chat-target>div,.chat-option strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.orca small{display:block;font-size:12px;color:var(--dim)}
+.chat-tools{padding:10px 20px;font-size:12px;color:var(--dim)}
+.orca .chats summary{color:var(--accent);padding:10px 0}
+.orca button.chat-option{flex-direction:column;align-items:start;width:100%;margin:4px 0;padding:12px 14px;gap:3px;text-align:left}
+.bubble{margin:0 0 12px;white-space:pre-wrap;font-size:13px;line-height:1.65}
+.bubble.user{background:var(--tint);padding:10px 12px;border-radius:10px}
+.bubble small{color:var(--accent);font-weight:550;margin-bottom:5px}
+.orca footer{border-top:1px solid var(--line);padding:12px 20px 16px;overflow:auto;max-height:49%;flex:none}
+.chat-quick{justify-content:flex-start;flex-wrap:wrap;font-size:12px}
+.orca textarea{display:block;width:100%;font:inherit;color:var(--text);background:var(--ground);border:1px solid var(--line);resize:vertical;border-radius:9px;padding:10px;margin:10px 0 0;min-height:70px}
+.orca .orca-status{font-size:12px;color:var(--dim);margin:10px 0;overflow-wrap:anywhere}
+.orca>.orca-status{margin:10px 20px}
+.orca .orca-status.warn{color:var(--warn)}
+.orca .orca-status.bad{color:var(--bad)}
+.orca footer .primary{float:right;background:var(--accent);color:var(--paper);padding:7px 15px;font-weight:590}
+.desktop .orca footer .primary:hover:not(:disabled){background:var(--accent);filter:brightness(1.1)}
+.desktop .range.task-filter{display:flex;flex:none;align-self:stretch;margin:0 14px 9px}
+.desktop .range.task-filter button{flex:1;white-space:nowrap;padding:5px 3px;font-size:12px}
+.desktop .queue .task-filter button[aria-pressed=true]{background:var(--paper)}
+.desktop .orca .chat-target strong{font-size:13px}
+@media(max-width:540px){.desktop .actions{padding:0 10px;gap:5px}.desktop .orca-open{padding:5px 7px;font-size:12px}.orca .chat-quick{gap:3px}.orca .chat-quick button{padding:5px 7px}}

@@ -180,8 +180,20 @@ pub fn impact(binary: &Path, days: u32, usage: bool) -> Result<Value, Problem> {
     Ok(value)
 }
 
+/// Same bounded child process and pipe handling as the bundled CLI.
+pub fn local_json(binary: &Path, args: &[&str]) -> Result<Value, Problem> {
+    let out = run(binary, ANYWHERE, args, None, None, None)?;
+    if !out.success { return Err(failed("Orca command failed")); }
+    serde_json::from_str(&out.stdout).map_err(|_| failed("Invalid Orca reply"))
+}
+
 fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Option<&str>, revision: Option<&str>) -> Result<Said, Problem> {
     let mut command = Command::new(binary);
+    if args.first() == Some(&"agent") {
+        command.env_remove("ORCA_CLI_COMMAND");
+        command.env_remove("ORCA_PAIRING_CODE");
+        command.env_remove("ORCA_ENVIRONMENT");
+    }
     command.env_remove("HARNESS_HUMAN_CHANNEL");
     command.env_remove("HARNESS_DESKTOP_CONTINUE");
     if let Some(shown) = revision {

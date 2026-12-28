@@ -73,6 +73,7 @@ plutil -create xml1 "$info"
 field() { plutil -insert "$1" -string "$2" "$info"; }
 field CFBundleIdentifier "$id"
 field CFBundleName Harness
+plutil -insert CFBundleURLTypes -json '[{"CFBundleURLName":"local.harness.desk.task","CFBundleURLSchemes":["harness-desk"]}]' "$info"
 field CFBundleExecutable harness-desktop
 field CFBundlePackageType APPL
 field CFBundleIconFile Harness.icns

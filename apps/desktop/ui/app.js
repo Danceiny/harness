@@ -498,18 +498,18 @@ const txt = (value, cls = '') => el('span', { class: cls }, value)
 const cut = value => el('span', { class: 'cut', title: value }, value)
 const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
 const captions = () => ({
-  impact: tr('效能看板','Impact'), all: tr('全部事项', 'All work'), waiting: tr('待我处理', 'Inbox'), open: tr('进行中', 'In progress'),
+  impact: tr('效能复盘','Impact'), all: tr('任务追踪', 'Tasks'), waiting: tr('工作台', 'Inbox'), open: tr('进行中', 'In progress'),
   closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
   blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
 })
 const reports = new Map()
 let impact, period = 7
-let showResults=false, priorBlocks=false
+let showResults=false
 let picked = new Map(), onlyLate = false, batch = null
 function resetDesk() {
   picked.clear()
   onlyLate = false
-  showResults = priorBlocks = false
+  showResults = false
   section = 'all'; project = ''; query = ''; order = 'default'
   selected = ''; tab = 'checks'; expanded = drawer = narrowDetail = false
 }
@@ -535,9 +535,9 @@ function sidebar(data) {
   const c = captions()
   const navigate = (key, glyph, amount) => button('nav-' + key,
     [icon(glyph), cut(c[key]), amount > 0 && txt(amount, 'num')], () => select(key),
-    { 'aria-current': section === key && state.page !== PHONES ? 'page' : undefined })
+    { 'aria-current': (section === key || (!state.demo && key==='all' && ['blocked','asks','closed'].includes(section) && !project)) && state.page !== PHONES ? 'page' : undefined })
   const projects = new Map()
-  for (const row of queue(data, 'all', '', '', 'default')) {
+  for (const row of queue(data, state.demo?'all':'tracking', '', '', 'default')) {
     if (row.name) projects.set(row.name, (projects.get(row.name) || 0) + 1)
   }
   const name = data?.engineer.name || tr('本机', 'Local')
@@ -547,10 +547,13 @@ function sidebar(data) {
     el('div', { class: 'brand' }, el('img', { src:'mark.svg', width:32, height:32, alt:'' }), 'Harness',
       small.matches && tool('close-menu','close',tr('收起导航','Close navigation'), () => { drawer = false; draw() })),
     el('div', { class:'side-scroll' },
-      el('nav', {}, !state.demo && tauri && navigate('impact','chart'),
+      el('nav', {}, state.demo ? [
         navigate('all','layers'), navigate('waiting','inbox',data && waiting(data)),
-        !state.demo && navigate('blocked','blocked',data?.open.filter(t=>t.blocked).length),
-        navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')),
+        navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')
+      ] : [
+        navigate('waiting','inbox',data && queue(data,'attention','','').length),
+        navigate('all','layers'), tauri && navigate('impact','chart')
+      ]),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
           button('project-' + name, [txt('', 'dot tone-' + [...name].reduce((n,ch) => (n*31+ch.codePointAt(0))%6, 0)),cut(name),txt(total,'num')],
@@ -675,9 +678,10 @@ function blockFooter() {
         (n&&!eligible ? tr('检查原因','Check blockers') : tr('检查并继续','Check and continue'))+' ('+n+')',continueSelected,
         {class:'primary',disabled:!n || refreshing || !!state.problem || !!batch?.running})))
 }
-async function continueSelected() {
-  if (state.demo || onPhone || !tauri || state.problem || refreshing || batch?.running || section !== 'blocked') return
-  const rows = selectableBlocks(visible,picked)
+async function continueSelected(one) {
+  const direct=!!one?.previous_block && one?.block_revision && one.key===selected && !one.closed
+  if (state.demo || onPhone || !tauri || state.problem || refreshing || batch?.running || (!direct && section !== 'blocked')) return
+  const rows = direct?[one]:selectableBlocks(visible,picked)
   if (!rows.length) return
   const run = batch = {running:true,done:0,items:rows.map(task=>({task,result:{status:task.next_action==='check'?'planned':task.next_action}}))}
   picked.clear()
@@ -743,11 +747,10 @@ function queuePane() {
         oncompositionend:event => { composing = false; search(event.target.value) },
         oninput:event => { if (!event.isComposing && !composing) search(event.target.value) } }),
       query ? tool('clear','close',tr('清空搜索','Clear search'),clear) : el('kbd', {}, '⌘ K')),
-    section === 'blocked' && (priorBlocks || board()?.open.some(t=>t.previous_block)) &&
-      el('div',{class:'range block-range'},[false,true].map(prior=>button('prior-'+prior,
-        prior ? tr('之前移出的','Previously removed') : tr('仍然受阻','Blocked'),
-        ()=>{priorBlocks=prior;showResults=onlyLate=false;picked.clear();selected=query='';draw()},
-        {'aria-pressed':String(priorBlocks===prior)}))),
+    !state.demo && section!=='waiting' && el('div',{class:'range task-filter'},
+      [['all',tr('未结束','Open')],['blocked',tr('受阻','Blocked')],['asks',tr('等回复','Questions')],['closed',tr('已结束','Closed')]]
+        .map(([key,label])=>button('filter-'+key,label,()=>select(key==='all'&&project?'project':key,project),
+          {'aria-pressed':String(section===key||key==='all'&&section==='project')}))),
     section === 'blocked' && blockTools(),
     el('div', { class:'feed', 'data-scope':JSON.stringify([section, project, query, order]) },
       items.length ? items : el('div',{class:'no-results'},icon(query ? 'search' : 'inbox',26),
@@ -796,7 +799,10 @@ function taskBody(task) {
   const blocked = task.blocked || task.previous_block
   const isLate = task.deadline && !task.closed && minutesBetween(now(),task.deadline) < 0
   return [
-    task.previous_block && el('p',{class:'dim'},tr('上次仅从受阻列表移出，没有启动 Agent。','Previously removed from the list without starting an agent.')),
+    task.previous_block && el('p',{class:'dim'},tr('以下是上次记录的问题，当前进展待核实。','The last issue may need a fresh check.')),
+    task.previous_block && task.block_revision && !state.demo && button('check-again',
+      task.next_action==='check'?tr('检查并继续','Check and continue'):tr('检查原因','Check blockers'),
+      ()=>continueSelected(task),{disabled:refreshing||!!state.problem||!!batch?.running}),
     task.next_action && receipt(task,{status:task.next_action}),
     task.last_attempt && el('details',{'data-key':'last-run'},el('summary',{},tr('上次处理结果','Previous result'),' · ',clock(task.last_attempt.at)),receipt(task,task.last_attempt)),
     blocked && el('div',{class:'issue'},fields([[w.needs,task.next_action==='approval' ? '' : blocked.need],[w.reason,blocked.reason],[w.recommends,blocked.recommend]])),
@@ -838,6 +844,7 @@ function backToList() {
 }
 function openTask(id) {
   resetDesk()
+  if (board()?.closed.some(t=>t.id===id)) section='closed'
   if (id) selected = (board()?.closed.some(t=>t.id === id) ? 'closed' : board()?.open.find(t=>t.id === id)?.blocked ? 'blocked' : 'open') + ':' + id
   state.page = null
   choose(selected)
@@ -847,7 +854,7 @@ function inspector(row) {
   const pos = visible.indexOf(row)
   const kind = statusOf(row)
   const labels = { ...captions(), paused:tr('已暂停','Paused'),closed:row.state==='cancelled' ? tr('已取消','Cancelled') : tr('已结束','Closed'),
-    blocked:row.previous_block ? tr('之前移出','Previously removed') : tr('受阻','Blocked'), request:tr('待审批','Approval') }
+    blocked:tr('受阻','Blocked'), request:tr('待审批','Approval') }
   const isTask = ['open','closed','blocked'].includes(row.kind)
   const id = row.id
   const focusLabel = expanded ? tr('退出专注阅读','Leave focus mode') : tr('专注阅读','Focus mode')
@@ -855,6 +862,7 @@ function inspector(row) {
     el('div',{class:'actions'},
       narrow.matches && tool('back','back',words().back,backToList),
       txt(kind === 'request' ? tr('审批详情','Approval') : kind === 'ask' ? tr('请求详情','Question') : tr('任务详情','Task details'),'context'),
+      isTask && !state.demo && orca && button('contact-orca',[icon('ask',15),tr('联系 Orca','Message Orca')],()=>orca.open(row),{class:'orca-open',disabled:!!state.problem}),
       el('div',{class:'tools'},
         tool('previous','up',tr('上一项','Previous'),()=>move(-1),{disabled:pos===0}),
         tool('next-item','down',tr('下一项','Next'),()=>move(1),{disabled:pos===visible.length-1}),
@@ -890,7 +898,8 @@ function paintDesk(view) {
   const feed = view.querySelector('.feed')
   const paper = view.querySelector('.paper, .impact-page')
   const previous = selected
-  visible = queue(data,section==='blocked' && priorBlocks ? 'previous' : section,project,query,order)
+  const source = state.demo ? section : section==='waiting'?'attention': ['all','project'].includes(section)?'tracking':section
+  visible = queue(data,source,project,query,order)
   if (section === 'blocked') {
     if (onlyLate) visible = visible.filter(t => t.deadline && minutesBetween(now(),t.deadline)<0)
     picked = new Map(selectableBlocks(visible,picked).map(t=>[t.id,t.block_revision]))
@@ -915,7 +924,7 @@ function paintDesk(view) {
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
     !state.demo && state.problem && !single && el('div',{class:'stale',role:'alert'},words().stale,button('retry',words().refresh,refresh,{disabled:refreshing})),
-    full || [queuePane(),showResults && batch && section==='blocked' ? resultPane() : inspector(row)],
+    full || [queuePane(),showResults && batch ? resultPane() : inspector(row)],
   ]))
   const list = view.querySelector('.feed')
   if (list && feed?.dataset.scope===list.dataset.scope) list.scrollTop=feed.scrollTop
@@ -932,6 +941,7 @@ function switchLanguage() {
   draw()
 }
 function handleKey(event) {
+  if (orca?.active()) return
   if (onPhone) {
     if (event.key === 'Escape' && state.page) go(null)
     return
@@ -1020,6 +1030,20 @@ function draw() {
   if (typeof caret === 'number') find(held)?.setSelectionRange?.(caret, caret)
 }
 
+const orca = tauri && !onPhone ? (await import('./orca.js')).orcaPanel({
+  el,button,tr,icon,invoke:(cmd,args)=>tauri.core.invoke(cmd,args)
+}) : null
+async function followLink() {
+  const id=await tauri.core.invoke('take_task_link')
+  if (!id || orca?.active()) return
+  if (state.demo) { forget(); state.demo=null }
+  if (!state.board) await refresh()
+  const task=[...(state.board?.open||[]),...(state.board?.closed||[])].find(t=>t.id===id)
+  if (!task) return say(tr('当前任务列表里找不到这项工作。','Task is not on this board.'))
+  openTask(id)
+  if (!state.problem) orca.open(task)
+}
+
 document.addEventListener('keydown', handleKey)
 if (!onPhone) {
   narrow.addEventListener('change', () => { expanded = narrowDetail = false; draw() })
@@ -1031,7 +1055,9 @@ if (tauri) {
   await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
   await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })
   draw()
+  if (orca) await tauri.event.listen('open-task-link',followLink)
   await refresh()
+  if (orca) await followLink()
   // Time left goes on while nothing else changes; not under a selection the person is making.
   setInterval(() => {
     if (state.page === PHONES) phones() // A code runs out by itself.

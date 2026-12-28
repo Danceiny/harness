@@ -136,15 +136,14 @@ test('batch unblock excludes requests, hidden tasks and changed records', async 
   assert.deepEqual(eligible(''),['one'])
 })
 
-test('previously removed items can be reviewed without duplicating the inbox', async () => {
-  const {queue, selectableBlocks} = await import('./model.js')
+test('historical blockers stay in their actual task, not a second queue', async () => {
+  const {queue} = await import('./model.js')
   const task = {id:'old', state:'queued', previous_block:{need:'reply'}, block_revision:'r1'}
-  const data = {open:[task],closed:[],requests:[],asks:[]}
-  assert.deepEqual(queue(data,'blocked','',''),[])
-  assert.equal(queue(data,'all','','').length,1)
-  const previous = queue(data,'previous','','')
-  assert.deepEqual(selectableBlocks(previous,new Map([['old','r1']])).map(t=>t.id),['old'])
-  assert.equal(selectableBlocks(previous,new Map([['old','r0']])).length,0)
+  const data = {open:[task,{id:'live',blocked:{}}],closed:[],requests:[{id:'req'}],asks:[{who:'用户',task:'old',id:'decision'},{who:'provider',id:'external'}]}
+  const ids=scope=>queue(data,scope,'','').map(r=>r.id)
+  assert.deepEqual(ids('tracking'),['old','live'])
+  assert.deepEqual(ids('blocked'),['live'])
+  assert.deepEqual(ids('attention'),['req','decision'])
 })
 
 test('pull request checks ignore bare issues and ambiguous references', async () => {

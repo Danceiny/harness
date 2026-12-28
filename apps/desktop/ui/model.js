@@ -82,8 +82,12 @@ export function queue(data, scope, project, query, order) {
   if (['all', 'waiting', 'project'].includes(scope)) {
     for (const r of data.requests) add('request', r, tasks.get(r.task))
   }
-  if (scope === 'previous') {
-    for (const t of data.open) if (t.previous_block && !t.blocked) add('blocked',t,t)
+  if (scope === 'attention') {
+    for (const r of data.requests) add('request',r,tasks.get(r.task))
+    for (const a of data.asks) if (/^(用户|本人|user|you)$/i.test(a.who?.trim()||'')) add('ask',a,tasks.get(a.task))
+  }
+  if (scope === 'tracking') {
+    for (const t of data.open) add(t.blocked?'blocked':'open',t,t)
   }
   if (['all', 'waiting', 'project', 'blocked'].includes(scope)) {
     for (const t of data.open) if (t.blocked) add('blocked', t, t)

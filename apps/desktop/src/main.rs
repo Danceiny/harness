@@ -5,6 +5,7 @@
 
 mod harness;
 mod merge;
+mod orca;
 mod phone;
 
 use std::sync::{Mutex, MutexGuard};
@@ -293,12 +294,57 @@ fn watch(app: AppHandle) {
     }
 }
 
+// A deep link may select an existing item. It cannot select a chat or send text.
+#[derive(Default)]
+struct TaskLink(Mutex<Option<String>>);
+
+#[tauri::command]
+fn take_task_link(app: AppHandle) -> Option<String> {
+    app.state::<TaskLink>().0.lock().ok()?.take()
+}
+
+fn on_board(app:&AppHandle, id:&str) -> Result<String,String> {
+    let desk=app.state::<Desk>();
+    let shown=desk.lock();
+    if shown.recent.as_ref().is_none_or(|(_,r)|r.problem.is_some()) {
+        return Err("stale".into());
+    }
+    ["open","closed"].into_iter()
+        .flat_map(|k|shown.board[k].as_array().into_iter().flatten())
+        .find(|t|t["id"]==id)
+        .and_then(|t|t["root"].as_str()).map(str::to_owned)
+        .ok_or_else(||"stale".into())
+}
+
+#[tauri::command(async)]
+fn orca_chats(app: AppHandle, id:String) -> Result<Value,String> {
+    orca::list(&on_board(&app,&id)?)
+}
+
+#[tauri::command(async)]
+fn orca_read(app: AppHandle, id:String, session:String, tree:String) -> Result<Value,String> {
+    on_board(&app,&id)?;
+    orca::read(&session,&tree)
+}
+
+#[tauri::command(async)]
+fn orca_send(app: AppHandle, id:String, session:String, tree:String, text:String) -> Result<(),String> {
+    on_board(&app,&id)?;
+    orca::send(&session,&tree,&text)
+}
+
+
 fn main() {
     tauri::Builder::default()
         .manage(Desk::default())
+        .manage(TaskLink::default())
         .invoke_handler(tauri::generate_handler![
             board,
             impact,
+            orca_chats,
+            orca_read,
+            orca_send,
+            take_task_link,
             continue_task,
             check_merge,
             setup_approvals,
@@ -351,6 +397,21 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("the window could not be opened")
         .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { ref urls } = _event {
+                for url in urls {
+                    if url.scheme() != "harness-desk" || url.host_str() != Some("task") { continue; }
+                    let id=url.path().trim_start_matches('/');
+                    if id.starts_with("T-") && id.len()<=256 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
+                        if let Ok(mut pending) = _app.state::<TaskLink>().0.lock() {
+                            *pending=Some(id.to_owned());
+                        }
+                        open(_app, None);
+                        let _ = _app.emit("open-task-link", ());
+                        break;
+                    }
+                }
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
                 open(_app, None);

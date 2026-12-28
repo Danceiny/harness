@@ -30,7 +30,9 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 
 **Projects** groups issues, branches and checkouts by the project recorded when the task was created. Expand Project in a task to see its checkout path.
 
-In **Blocked**, select the work to revisit. Search or filter by **Overdue** first to limit Select visible. **Previously removed** brings back tasks whose reminders were dismissed in the earlier version. Browsing starts no agent.
+In **Tasks**, filter by Open, Blocked, Questions or Closed. Tasks whose reminders were cleared by an older version remain under Open with the last issue in their details. In Blocked, search or filter by Overdue before selecting visible tasks. Browsing starts no agent.
+
+**Message Orca** (Mac desktop) is at the top of task details. With Orca installed and running, the desktop app uses its local CLI to find chats by exact workspace path. Choose a chat manually if there is no unique match. Review the recipient and recent messages, then type or edit a suggested draft. Only **Send to Orca** sends the text in the editor. This can start work and consume tokens. Refresh the conversation to see replies. If delivery is uncertain, check Orca before sending again. Messaging does not approve requests, change task states or type into a terminal.
 
 - **Check blockers** shows what is missing, who needs to reply and which decisions you can make. Use **Review request** for pending approvals. For explicit PR numbers with an identifiable local GitHub origin, the app checks merge status through your signed-in GitHub CLI. A merge may still need verification.
 - **Check and continue** gives each eligible task to your configured agent for up to ten minutes, using tokens. The agent receives task context, the obstacle and any linked reply. It is asked to verify the obstacle first and take one reversible local step with tests only if clear. Select only trusted projects. A busy or missing folder, branch mismatch or changed task stops that item.
@@ -38,7 +40,7 @@ In **Blocked**, select the work to revisit. Search or filter by **Overdue** firs
 
 **Impact** shows the last 7 or 30 days of local activity. Each standing grant hit counts as one avoided decision. Reusing a one-time approval adds nothing. Time saved uses an adjustable 30 seconds per decision. Estimated prompt tokens cover only the omitted question at roughly one token per four ASCII characters or one other character. Recorded usage loads separately and includes input, output, cache writes and cache reads. Missing usage shows a dash. Cache reads are reported separately from savings.
 
-Open **Inbox** to review approvals and blocked tasks, or choose a project in the sidebar. Group the list by status or sort it by last update or deadline. Select a task to see its checks alongside the list, then switch to **Handoff** to read the latest notes. In narrow windows, use the top-left menu to change projects.
+Open **Inbox** to see approvals and direct questions. Select a task for its checks and handoff notes. In narrow windows, use the top-left menu to change projects.
 
 | Action | Shortcut |
 |---|---|

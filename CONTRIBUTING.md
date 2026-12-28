@@ -88,6 +88,9 @@ clean and drifted.
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended
   up, too: the merge can put it *inside* the dated section, where it reads as something that version shipped.
+  And check that it is still there at all: a resolution that takes one side whole drops the other side's
+  entries, and loses no other trace — nothing is listed twice, nothing sits where it should not, and if both
+  languages lose the same line the two files still agree with each other.
 - The same trap waits in any table a merge conflicts in. `docs/cli.md` has one row per command and
   `docs/design-brief.md` one per requirement, with a count table summarising them: keeping both sides
   copies a row both branches edited, and the counts then disagree with the rows they count. Resolve a
@@ -96,14 +99,21 @@ clean and drifted.
   command legitimately appears in more than one table, so a repeated row is not by itself a duplicate.
   `every_requirement_of_the_brief_has_a_page_that_agrees_with_it` (`rust/tests/docs.rs`) catches the
   brief's, and prints both the counts and the rows, which is the fastest way to see what you did.
-- Three checks hold that: `no_changelog_entry_is_listed_twice` (`rust/tests/docs.rs`) catches the same entry
-  twice in one section and a released entry copied back under `[Unreleased]`, both from the file alone; and
+- Four checks hold that: `no_changelog_entry_is_listed_twice` (`rust/tests/docs.rs`) catches the same entry
+  twice in one section and a released entry copied back under `[Unreleased]`, both from the file alone;
   `nothing_was_added_to_the_newest_release_after_it_was_dated` (`rust/tests/changelog.rs`) catches a line
-  merged into the newest dated section, by reading what that release commit wrote there. The last one needs
-  the repository's history and refuses to answer from a shallow clone. It re-checks only the newest dated
-  section, which is the one an open branch conflicts against, and it reads the commits this working tree is
-  built on — `HEAD`, and `MERGE_HEAD` while a merge is still being resolved — so you get the answer at the
-  moment described above, before the merge is committed.
+  merged into the newest dated section, by reading what that release commit wrote there; and
+  `nothing_a_merge_joined_is_lost_from_the_changelog` (`rust/tests/changelog.rs`) catches a line the merge
+  dropped, by reading what stood under `[Unreleased]` on each side of it. The last two need the repository's
+  history and refuse to answer from a shallow clone. Both read the commits this working tree is built on —
+  `HEAD`, and `MERGE_HEAD` while a merge is still being resolved — so you get the answer at the moment
+  described above, before the merge is committed.
+- The dropped-entry check knows an entry by the **bold title** the line opens with, and reports one only if
+  it was not already in the file at the merge base: an entry both sides had and the merge no longer has was
+  taken out by an edit somebody wrote, not lost by the resolution. So it cannot tell a *new* entry you drop
+  on purpose from one you drop by accident, and a reword during the resolution reads as a drop too. If that
+  is what you meant, commit the merge with the line in it and make the removal or the reword a commit of its
+  own on top, where it is a decision a reader can see.
 
 ## Adding an integration
 

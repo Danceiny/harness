@@ -270,6 +270,12 @@ fn main() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("the window could not be opened");
+        .build(tauri::generate_context!())
+        .expect("the window could not be opened")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                open(_app, None);
+            }
+        });
 }

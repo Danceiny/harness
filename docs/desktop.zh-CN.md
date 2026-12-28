@@ -2,7 +2,7 @@
 
 [English](desktop.md)
 
-预览版，需从源码构建。目前没有下载包、签名和安装程序，名字也可能改。
+预览版。macOS 可从源码安装到个人应用程序目录，暂无经过 Apple 公证的下载包。
 
 这个 app 是验收台，跨你的所有项目回答三个问题：
 
@@ -12,7 +12,24 @@
 
 它不启动 Agent，不看 diff，不编辑任何东西，也没有账号。
 
-## 构建与运行
+## 在 Mac 上安装
+
+准备好 [稳定版 Rust](https://rustup.rs/) 和 Xcode 命令行工具（如未安装，运行 `xcode-select --install`）。
+在访达里双击仓库中的 `apps/desktop/Install.command`，或在仓库根目录运行下面的命令。首次编译需要联网下载依赖。
+
+```bash
+./apps/desktop/Install.command
+```
+
+脚本会构建桌面端和同版本源码的 CLI，做本机临时签名，安装到 `~/Applications/Harness.app` 并打开。
+加 `--no-open` 只安装。无需 sudo，也不会修改终端里的 CLI、配置 Agent 或开启审批。
+
+- **日常使用** 在 Spotlight 搜索 Harness，或在访达中按 ⇧⌘G 输入 `~/Applications`。关闭窗口后，点 Dock 图标或从菜单栏重新打开。按 ⌘Q 完全退出。
+- **更新** 按 ⌘Q 退出，更新仓库后重跑安装命令。构建和签名通过后才替换旧版。
+- **卸载** 退出后把这个应用移到废纸篓。任务记录和单独安装的 CLI 会保留。
+- **没有单独安装 CLI** 如需开启下文的审批按钮，在自己的终端用 `~/Applications/Harness.app/Contents/MacOS/harness` 代替命令开头的 `harness`。
+
+## 从源码直接运行
 
 需要当前稳定版 Rust，以及本仓库 `main` 的 harness CLI。Debian 或 Ubuntu 先安装 WebView：
 
@@ -26,7 +43,7 @@ sudo apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2
 cargo run --release --manifest-path apps/desktop/Cargo.toml
 ```
 
-app 依次在 `$HARNESS_BIN`、安装脚本的位置、`PATH`、`~/.local/bin` 里找 CLI。没有 CLI 也能点**看一个示例**：
+app 依次在 `$HARNESS_BIN`、Mac 应用内置的 CLI、安装脚本的位置、`PATH`、`~/.local/bin` 里找 CLI。没有 CLI 也能点**看一个示例**：
 一个脚本编排的支付任务，先被拦下，修好，再验收通过。其中的判定和文档由 `apps/desktop/record-demo.py` 录自真实二进制。
 
 ## 显示什么

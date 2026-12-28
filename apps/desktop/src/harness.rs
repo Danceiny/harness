@@ -39,16 +39,38 @@ pub fn failed(text: impl Into<String>) -> Problem {
     }
 }
 
-/// The binary, in the order the plugin's launcher uses. An app opened from the Dock or a menu does not
-/// have the shell's PATH, so the installer's own place comes before it.
+/// Finder does not inherit the shell PATH. Prefer the matching bundled CLI after an explicit override.
+#[cfg(target_os = "macos")]
+fn bundled(exe: &Path) -> Option<PathBuf> {
+    let dir = exe.parent()?;
+    dir.ends_with("Contents/MacOS").then(|| dir.join("harness"))
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn only_use_a_sibling_in_an_app_bundle() {
+    assert_eq!(
+        bundled(Path::new("/tmp/target/release/harness-desktop")),
+        None
+    );
+    assert_eq!(
+        bundled(Path::new(
+            "/My Apps/Harness.app/Contents/MacOS/harness-desktop"
+        )),
+        Some(PathBuf::from("/My Apps/Harness.app/Contents/MacOS/harness"))
+    );
+}
+
 pub fn find() -> Option<PathBuf> {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_default();
     let named = std::env::var_os("HARNESS_BIN").map(PathBuf::from);
     let path = std::env::var_os("PATH").unwrap_or_default();
-    named
-        .into_iter()
+    let candidates = named.into_iter();
+    #[cfg(target_os = "macos")]
+    let candidates = candidates.chain(std::env::current_exe().ok().as_deref().and_then(bundled));
+    candidates
         .chain([home.join(".local/share/harness/bin/harness")])
         .chain(std::env::split_paths(&path).map(|dir| dir.join("harness")))
         .chain([home.join(".local/bin/harness")])

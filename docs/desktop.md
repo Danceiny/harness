@@ -2,7 +2,7 @@
 
 [简体中文](desktop.zh-CN.md)
 
-A preview, built from source. There is no download, no signature and no installer yet, and the name may change.
+Preview. Install from source on macOS. No Apple-notarized download is available yet.
 
 The app is an acceptance desk. It answers three questions across all your projects:
 
@@ -13,7 +13,27 @@ The app is an acceptance desk. It answers three questions across all your projec
 
 It does not start agents, show diffs, edit anything or hold an account.
 
-## Build and run
+## Install on macOS
+
+Install [stable Rust](https://rustup.rs/) and the Xcode Command Line Tools (`xcode-select --install`).
+In Finder, double-click `apps/desktop/Install.command` in your checkout, or run the following from the repository root. The first build needs internet access.
+
+```bash
+./apps/desktop/Install.command
+```
+
+The script builds the app and CLI from the same checkout, signs locally with an ad hoc signature,
+installs `~/Applications/Harness.app` and opens it. Add `--no-open` to skip launch.
+It needs no sudo and leaves your shell CLI, agent configuration and approval settings alone.
+
+- **Open** Harness from Spotlight or use ⇧⌘G in Finder to visit `~/Applications`. After closing the window,
+  click the Dock icon or use the menu bar to reopen it. Press ⌘Q to quit.
+- **Update** Quit with ⌘Q, update the checkout and run the installer again. Build and signing finish before replacement.
+- **Uninstall** Quit and move the app to the Trash. Task records and separately installed CLIs stay in place.
+- **No separate CLI** To enable decisions below, use `~/Applications/Harness.app/Contents/MacOS/harness`
+  in place of the initial `harness` in your own terminal.
+
+## Run directly from source
 
 You need a current stable Rust and a harness CLI from this repository's `main`. On Debian or Ubuntu, install the web view first:
 
@@ -27,7 +47,7 @@ Then, from a checkout:
 cargo run --release --manifest-path apps/desktop/Cargo.toml
 ```
 
-The app looks for the CLI in `$HARNESS_BIN`, the installer's place, `PATH`, then `~/.local/bin`. **See an example**
+The app looks for the CLI in `$HARNESS_BIN`, the bundled Mac CLI, the installer's place, `PATH`, then `~/.local/bin`. **See an example**
 works without one: a scripted payment task that is stopped, fixed and accepted. Its verdicts and documents were
 recorded from the real binary by `apps/desktop/record-demo.py`.
 

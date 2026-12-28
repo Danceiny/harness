@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **发版说明只列出相对上一版本的变更。** 发版流程打的 tag 位于 `main` 旁边，GitHub 判断不出上一个版本是谁，每次都从 v0.2.6 开始生成说明。现在流程直接指定低于本版本的最高已发布版本作为起点。
+
 - **`harness rsi reverify`只为它度量的东西付钱，不再重建它已经知道的结论（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   先量后改，4 核机器：一次 reverify 共 115 秒，其中金样本语料重放 71 秒、两次 cargo 构建 39 秒，而结论真正依赖的那一折只有 1.3 秒。
   改了两处，结论强度都没有下降。编译结果与 base 逐字节相同的候选（`base_binary_sha256 == candidate_binary_sha256`）不可能改变任何一条

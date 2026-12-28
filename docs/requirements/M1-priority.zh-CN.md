@@ -127,8 +127,14 @@
 `harm_under_way_is_first_and_the_prompt_gives_its_fact`、
 `the_order_is_named_only_when_it_actually_holds_a_task_back`、`a_question_moves_nothing_and_says_nothing`。
 旧表的第三到第六条从来没有真跑过：其中两条写的结果是产品不会也不该给的（见待决问题），还有一条暴露了这里修掉的「错怪顺序」。
-那个修复的反面探针，确认过改之前失败、改之后通过，且只动了那一个判定条件。`make verify`：
-`unit tests: 1977 of 1977; parts: 113, 0 failed`。
+那个修复的反面探针，改之前失败、改之后通过，且只动了那一个判定条件：`E-20261228-61528e` FAIL(101)，
+然后 `E-20261228-4e8303` PASS。门禁：`E-20261228-eaef3d` PASS，
+`unit tests: 1977 of 1977; parts: 113, 0 failed`；对照核对基准那个提交上的 `E-20261228-4999b8` PASS，
+`unit tests: 1971 of 1971; parts: 113, 0 failed`。
+同一个提交上更早的一次门禁 `E-20261228-3718ba` 是红的，红在
+`upkeep::tests::a_look_that_ran_out_of_time_is_not_counted_as_the_days_look`——它和这里的改动没有关系，
+单独跑 10 次全过（`E-20261228-7b4a4f`）：那个测试考的正是「预算在争用下耗尽时，一次 look 会怎么做」（issue #371），
+而完整门禁正是争用最重的地方。
 
 ### 说明不了什么
 

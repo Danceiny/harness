@@ -135,8 +135,14 @@ On 2026-12-28, at `d77bcd5` on Linux (4 cores): every case of the table above is
 `the_order_is_named_only_when_it_actually_holds_a_task_back` and `a_question_moves_nothing_and_says_nothing`.
 Rows three to six of the old table had never been run: two of them stated an outcome the product does not and
 should not give (see the open questions), and one found the false blame fixed here. The negative probe for that
-fix was seen to fail before the change and pass after it, with only the one predicate moved. `make verify`:
-`unit tests: 1977 of 1977; parts: 113, 0 failed`.
+fix failed before the change and passed after it, with only the one predicate moved: `E-20261228-61528e`
+FAIL(101), then `E-20261228-4e8303` PASS. The gate: `E-20261228-eaef3d` PASS,
+`unit tests: 1977 of 1977; parts: 113, 0 failed`, against `E-20261228-4999b8` PASS,
+`unit tests: 1971 of 1971; parts: 113, 0 failed`, on the commit this was read against.
+One earlier run of the same gate on that commit, `E-20261228-3718ba`, was red on
+`upkeep::tests::a_look_that_ran_out_of_time_is_not_counted_as_the_days_look`, which touches nothing here and
+passed 10 times out of 10 on its own (`E-20261228-7b4a4f`): that test is about what a look does when its budget
+runs out under contention (issue #371), and the full gate is where the contention is.
 
 ### What this cannot show
 

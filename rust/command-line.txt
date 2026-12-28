@@ -161,6 +161,8 @@ loopx show
 loopx status	--task -t
 loopx unbind	
 loopx version-ok	
+mcp	
+mcp serve	
 memory	
 memory add	--everywhere --from --name --type
 memory auto	

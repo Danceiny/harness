@@ -289,6 +289,23 @@ that tool's own documentation — it differs per tool and version, and harness d
 ZCode can load Claude-format plugins, which may bring the hooks with it — that route is `experimental`:
 nobody has verified it end to end.
 
+## Memory over MCP
+
+`harness mcp serve` is built into the binary, for a tool that speaks MCP and has no hook. It offers three tools:
+`harness_brief`, `harness_search` and `harness_remember`. The last adds a
+[candidate](concepts.md#memory-and-lessons), only once the human has switched that on, and saying a thing twice this
+way does not confirm it. It confirms nothing, approves nothing and changes no setting. The model has to choose to call
+it, so nothing here is enforced.
+
+harness does not register it for you. Most tools take this entry in their MCP settings:
+
+```json
+{"mcpServers": {"harness": {"command": "harness", "args": ["mcp", "serve"]}}}
+```
+
+Where the tool starts servers outside your project, the model passes `directory`. Tested through the binary and with
+the official Python client library (`mcp` 1.30.0). **Not run in any live agent tool.**
+
 ## Local MCP servers (A4)
 
 Two local MCP servers ship in this repository. Neither is a gate: an agent calls a tool only when it

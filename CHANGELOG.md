@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
+  memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
 - **The 30% that caps further checks was measured, and this repository cannot validate it (Refs #14).** `clock::CHECKS_SHARE`
   is read only by `checks_cap` and changes behaviour in one place, `tasks::further_item`: the wall clock a `further = true`
   check may take, `min(the mode's limit, 30% of the time left plus what is spent)`. It is a time budget, not a share of

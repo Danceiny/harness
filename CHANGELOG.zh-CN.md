@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **没有 hook 的工具可以通过 MCP 读写记忆。** 内置在二进制里的 `harness mcp serve` 提供简报、记忆与教训的检索，以及添加候选。它不确认、不审批。
+  还没有在真实的 agent 工具里运行过。
 - **把限制额外检查的 30% 拿去测了，结论是本仓库验证不了它（Refs #14）。** `clock::CHECKS_SHARE` 只被 `checks_cap` 读，
   只在 `tasks::further_item` 一处改变行为：标了 `further = true` 的检查能占用多少挂钟时间，
   `min(模式限值, 剩余时间加已花时间的 30%)`。它是时间预算，不是测试、代码或闸门分段的比例。本仓库没有声明任何这类检查，

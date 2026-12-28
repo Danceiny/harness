@@ -14,6 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 pub const BASE_TIME: &str = "2026-12-18T10:00:00Z";
 pub const GIT_DATES: &str = "2026-12-18T10:00:00+00:00";
@@ -1305,38 +1306,101 @@ pub fn replay_corpus_with(
             golden.display()
         ));
     }
-    let mut outcomes = Vec::new();
+    // Read every area first, in area order, and settle the cases that need no run: an area with no
+    // recording file did not run, whatever its cases hold. What is left is the work, in corpus
+    // order, and each piece carries the place its outcome belongs in.
+    let mut outcomes: Vec<Option<CaseOutcome>> = Vec::new();
+    let mut work: Vec<(usize, &Case, &serde_json::Map<String, Value>)> = Vec::new();
+    let mut recordings: Vec<serde_json::Map<String, Value>> = Vec::new();
+    let mut areas_cases: Vec<Vec<Case>> = Vec::new();
     for area in &areas {
         let cases_path = golden.join("cases").join(format!("{area}.json"));
         let expected_path = golden.join("expected").join(format!("{area}.json"));
         let cases = load_cases(&cases_path, area)?;
-        let expected = match fs::read_to_string(&expected_path) {
-            Ok(text) => parse_expected(&text, area)?,
+        match fs::read_to_string(&expected_path) {
+            Ok(text) => {
+                recordings.push(parse_expected(&text, area)?);
+                areas_cases.push(cases);
+            }
             Err(error) => {
                 for case in cases {
-                    outcomes.push(CaseOutcome {
+                    outcomes.push(Some(CaseOutcome {
                         id: case.id,
                         area: area.clone(),
                         status: CaseStatus::NotRun,
                         detail: format!("no recording file {}: {error}", expected_path.display()),
-                    });
+                    }));
                 }
-                continue;
+                recordings.push(serde_json::Map::new());
+                areas_cases.push(Vec::new());
             }
-        };
-        for case in &cases {
-            let judged = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                judge_case(template, bin, repo, case, &expected)
-            }));
-            outcomes.push(judged.unwrap_or_else(|_| CaseOutcome {
-                id: case.id.clone(),
-                area: case.id.split('/').next().unwrap_or("").to_string(),
-                status: CaseStatus::NotRun,
-                detail: "the replay panicked on this case".to_string(),
-            }));
         }
     }
+    let settled = outcomes.len();
+    for (index, cases) in areas_cases.iter().enumerate() {
+        for case in cases {
+            work.push((settled + work.len(), case, &recordings[index]));
+        }
+    }
+    outcomes.resize_with(settled + work.len(), || None);
+
+    // The cases are independent: each copies the template into a scratch root of its own
+    // (`private_seat_root`) and removes it when it ends, so several run at once without sharing a
+    // directory. One core judges 500-odd cases in over a minute, and the work is mostly copying
+    // that seat and starting the binary, so it spreads well over the cores the machine has. The
+    // outcomes keep the corpus's order whichever worker judged which case.
+    let workers = replay_workers().min(work.len().max(1));
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, CaseOutcome)>> = Mutex::new(Vec::with_capacity(work.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let which = next.fetch_add(1, Ordering::Relaxed);
+                let Some((at, case, expected)) = work.get(which) else {
+                    return;
+                };
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    judge_case(template, bin, repo, case, expected)
+                }))
+                .unwrap_or_else(|_| CaseOutcome {
+                    id: case.id.clone(),
+                    area: case.id.split('/').next().unwrap_or("").to_string(),
+                    status: CaseStatus::NotRun,
+                    detail: "the replay panicked on this case".to_string(),
+                });
+                done.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push((*at, outcome));
+            });
+        }
+    });
+    for (at, outcome) in done
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    {
+        outcomes[at] = Some(outcome);
+    }
+    let outcomes: Vec<CaseOutcome> = outcomes.into_iter().flatten().collect();
     Ok(CorpusRun { areas, outcomes })
+}
+
+/// How many cases a corpus replay judges at once: the machine's cores, at most 8.
+///
+/// `HARNESS_GOLDEN_JOBS=1` puts it back to one case at a time, which reads better under a
+/// debugger. Under `harness resource run` the budget it was given is the budget, the same way
+/// `scripts/rust-test.sh` reads it, so a replay inside a host budget does not take the machine.
+fn replay_workers() -> usize {
+    for name in ["HARNESS_GOLDEN_JOBS", "HARNESS_RESOURCE_JOBS"] {
+        if let Ok(jobs) = std::env::var(name) {
+            if let Ok(jobs) = jobs.trim().parse::<usize>() {
+                return jobs.max(1);
+            }
+        }
+    }
+    std::thread::available_parallelism()
+        .map(|cores| cores.get())
+        .unwrap_or(1)
+        .clamp(1, 8)
 }
 
 /// [`replay_corpus_with`], building the scratch seat from `bin` first.

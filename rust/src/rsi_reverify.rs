@@ -559,6 +559,7 @@ pub struct CorpusReport {
 
 /// Replay the base commit's golden corpus against `candidate_bin` (or `external_bin`, when given)
 /// and compare what changed with `declared` (the candidate's `source.expected_changes`).
+#[allow(clippy::too_many_arguments)]
 fn replay_golden(
     base_sha: &str,
     declared: &[String],
@@ -566,6 +567,7 @@ fn replay_golden(
     external_bin: Option<&Path>,
     corpus: Option<&Path>,
     repo: &Path,
+    base_binary_sha256: &str,
 ) -> CorpusReport {
     let binary = external_bin.unwrap_or(candidate_bin);
     let binary_text = binary.to_string_lossy().into_owned();
@@ -600,6 +602,35 @@ fn replay_golden(
         }
         return report;
     };
+    // A corpus case runs the binary in a scratch seat built from that binary and nothing else:
+    // its outcome is a function of the binary alone. So a candidate that compiles to the very
+    // bytes the base compiles to cannot change a recorded case, and replaying hundreds of them
+    // would only re-measure the base against its own recording. Say that, and keep the shas that
+    // say it. (`--candidate-bin` names a binary from outside, which is never the base's.)
+    if external_bin.is_none()
+        && !base_binary_sha256.is_empty()
+        && base_binary_sha256 == report.binary_sha256
+    {
+        report.status = "same-binary".to_string();
+        if declared.is_empty() {
+            report.decision = "pass".to_string();
+            report.reasons.push(format!(
+                "the candidate compiles to the base's own binary ({}), so no recorded case can change",
+                &base_binary_sha256[..base_binary_sha256.len().min(12)]
+            ));
+        } else {
+            // Declaring a case change that the binary cannot produce is a contradiction, the same
+            // way declaring one the corpus does not hold is.
+            report.unknown_declared = declared.to_vec();
+            report.decision = "reject".to_string();
+            report.reasons.push(format!(
+                "the candidate declares {} expected case change(s) but compiles to the base's own binary ({}), which cannot change any case",
+                declared.len(),
+                &base_binary_sha256[..base_binary_sha256.len().min(12)]
+            ));
+        }
+        return report;
+    }
     let started = Instant::now();
     let run = match crate::golden::replay_corpus(corpus, &binary_text, &repo.to_string_lossy()) {
         Ok(run) => run,
@@ -835,12 +866,53 @@ struct WorldEnv {
 /// A short temporary root for scratch worlds. The brief prints the path of the handoff file, so
 /// a long path (macOS's per-user temp directory is ~90 characters) would eat the very budget the
 /// checks measure; `/tmp` keeps the world paths short. Falls back to the system temp dir.
+///
+/// Picking the root also clears what earlier runs left there: a reverify that was killed between
+/// making a world and dropping it leaves the whole world behind — an exported tree and a target
+/// directory, gigabytes of it — and a disk that fills up fails later runs for no reason of their
+/// own. Only roots whose process is gone are removed, so runs beside each other keep theirs.
 fn short_temp_root() -> PathBuf {
     let short = PathBuf::from("/tmp");
-    if short.is_dir() && fs::create_dir_all(short.join(format!("rsi-rv-{}", std::process::id()))).is_ok() {
-        return short;
+    // The probe writes a world-shaped name and removes it again: a root that cannot be written is
+    // no use, and a probe left behind is one more directory for the next run to clear.
+    let probe = short.join(format!("rsi-rv-{}-probe", std::process::id()));
+    let writable = short.is_dir() && fs::create_dir_all(&probe).is_ok();
+    let _ = fs::remove_dir(&probe);
+    let root = if writable { short } else { std::env::temp_dir() };
+    sweep_stale_worlds_in(&root);
+    root
+}
+
+/// Removes the scratch worlds of reverify runs whose process is gone. Only names a reverify writes
+/// (`rsi-rv-<digits>-<rest>`) directly under `base` are candidates, and a name whose process still
+/// answers is left alone.
+fn sweep_stale_worlds_in(base: &Path) -> Vec<PathBuf> {
+    let mut removed = Vec::new();
+    let Ok(entries) = fs::read_dir(base) else {
+        return removed;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix("rsi-rv-") else {
+            continue;
+        };
+        let pid = rest.split('-').next().unwrap_or("");
+        if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = pid.parse::<u32>() else { continue };
+        if pid == std::process::id() || crate::lineage::alive(pid) {
+            continue;
+        }
+        if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let path = entry.path();
+        if fs::remove_dir_all(&path).is_ok() {
+            removed.push(path);
+        }
     }
-    std::env::temp_dir()
+    removed
 }
 
 impl WorldEnv {
@@ -2046,6 +2118,7 @@ pub fn reverify(
             candidate_override.as_deref(),
             corpus.as_deref(),
             &repo,
+            &base_binary_sha256,
         ),
         Err(error) => {
             remove_tree(&base_tree, &base_lease);
@@ -3738,6 +3811,37 @@ mod tests {
             .expect_err("an empty evidence list must be refused")
             .message;
         assert!(error.contains("leaves out"), "{error}");
+    }
+
+    /// A reverify that was killed leaves its world behind; the next run clears it, and leaves the
+    /// worlds of runs that are still going.
+    #[test]
+    fn stale_worlds_are_swept_and_live_ones_are_kept() {
+        let tmp = TempDir::new("rsi-rv-sweep-").unwrap();
+        let base = tmp.path();
+        let mine = base.join(format!("rsi-rv-{}-wabc", std::process::id()));
+        // pid 1 is always on the table; a very high pid is not this machine's.
+        let live = base.join("rsi-rv-1-wdef");
+        let dead = base.join("rsi-rv-4294967294-wghi");
+        let other = base.join("harness-rust-test.XYZ");
+        for dir in [&mine, &live, &dead, &other] {
+            fs::create_dir_all(dir.join("home")).unwrap();
+        }
+        let removed = sweep_stale_worlds_in(base);
+        assert_eq!(removed, vec![dead.clone()], "only the dead run's world is removed");
+        assert!(!dead.exists(), "the dead run's world is gone");
+        assert!(mine.is_dir(), "this run's own world is kept");
+        assert!(live.is_dir(), "a running reverify's world is kept");
+        assert!(other.is_dir(), "a directory that is not a reverify world is left alone");
+    }
+
+    /// Picking the scratch root leaves no probe directory behind.
+    #[test]
+    fn choosing_the_temp_root_leaves_no_probe_directory() {
+        let root = short_temp_root();
+        assert!(root.is_dir(), "{} is not a directory", root.display());
+        let probe = root.join(format!("rsi-rv-{}-probe", std::process::id()));
+        assert!(!probe.exists(), "{} was left behind", probe.display());
     }
 
     #[test]

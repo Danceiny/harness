@@ -5,6 +5,17 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness rsi reverify`只为它度量的东西付钱，不再重建它已经知道的结论（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  先量后改，4 核机器：一次 reverify 共 115 秒，其中金样本语料重放 71 秒、两次 cargo 构建 39 秒，而结论真正依赖的那一折只有 1.3 秒。
+  改了两处，结论强度都没有下降。编译结果与 base 逐字节相同的候选（`base_binary_sha256 == candidate_binary_sha256`）不可能改变任何一条
+  已记录的用例——用例在由该二进制搭起的座位里运行它，除此之外什么都不读，也不读候选的工作树——所以不再对它重放语料：报告写
+  `status: "same-binary"` 并给出所比较的 sha；而声明了这种构建根本做不到的用例变更的候选，现在会被拒绝，此前重放会放它过去。
+  确实需要重放时，用例会并发判定（先看 `HARNESS_GOLDEN_JOBS`，再看 `HARNESS_RESOURCE_JOBS`，否则取机器核数，最多 8）；每条用例本来
+  就把座位复制到各自独立的临时根下，并发之间不共享任何东西。528 条用例从 71 秒降到 17 秒，仍是 528/528、同一个结论。`make verify`
+  里最慢的 `rsi012` part，在同一棵树、同一台机器上从 248 秒降到 113 秒。被杀掉的运行不再让下一次运行买单：挑选临时根时会清掉已经
+  消失的 reverify 进程留下的 world（一个 world 装着导出的树和一个 target 目录，盘满会让后来的运行莫名其妙地报 `cargo build failed`），
+  也清掉以前每次运行都会在 `/tmp` 留下的探测目录。
+
 - **追问原回答中的某一项（[#529](https://github.com/Danceiny/harness/pull/529)）。** 即使列表顺序已经变化，也能按[原回答的顺序展开依据](docs/followup.zh-CN.md)。配置适配器后，追问现状可触发后台核实。[投递说明](docs/followup-worker.zh-CN.md)区分了渠道接收和用户可见两种状态。
 
 - **开启之后，harness 会自己记下你纠正过的事。** 在你自己的终端运行 `harness memory auto on`，默认关闭。归类为个人反馈的消息，以及

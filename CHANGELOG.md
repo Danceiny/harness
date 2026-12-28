@@ -82,18 +82,6 @@ All notable changes to this project are recorded here. The format follows
   `git push` from 8.1 and 11.1 ms to 5.0 and 8.0 ms, on a four-core Linux machine. A built-in rule whose pattern needs a word the command does not have is ruled out before the
   pattern is compiled, and a few small expressions every hook compiled are plain code now. 2,518 commands and 261 tool names got the same
   answer from the old binary and the new one ([record](experiments/81-moonbit-ceiling/skipped.txt)).
-- **Independent reverification replays the base commit's golden corpus against the candidate, and rejects undeclared changes (Refs #259).**
-  `harness rsi reverify` now exports `rust/tests/golden/` (`cases/` and `expected/`) from `source.base_sha` with `git archive` — never
-  from the candidate's tree — and runs all 527 cases against the candidate binary once per candidate. The candidate declares the cases
-  it means to change in `source.expected_changes` (ids or globs); a changed case not declared, a declared case that did not change, or
-  a declaration matching no case is a `reject` naming the case ids, and any case that did not run makes the verdict
-  `insufficient-evidence`, never `accept`. The report carries a `golden` block with the counts (`same`, `declared_changed`,
-  `undeclared_changed`, `declared_unchanged`, `not_run`, `total`), the id lists and the decision; the proposer summary carries the
-  counts only. `--candidate-bin <path>` replays the corpus against an external binary instead of the one built from the tree. The
-  corpus engine moved into the library (`rust/src/golden.rs`, `replay_corpus`), and `rust/tests/golden.rs` is now a shim over it, so
-  the test binary and the product run the same implementation. Keeping a contract check with `harness evolve keep` now requires at
-  least one `--quiet` commit where the check stays silent, or `--no-quiet "<why>"` saying why none exists; the reason is journaled
-  with the keep.
 - **A toolchain that fails twice is learned as a declaration, and the stop gate wants the two runs (Refs #262, M14).**
   Two recorded runs whose output says a command was not found (`sh: protoc: command not found`, exit 127) or that a
   toolchain's version is too low (`go: go.mod requires go >= 1.22 …`, `requires rustc 1.85 or newer`, …) now become a

@@ -62,15 +62,6 @@
 - **每次工具调用的钩子再省约 2 毫秒（Refs #81）。** 在四核 Linux 机器上，`ls -la` 的 `pre-tool` 钩子从 7.2 毫秒降到 5.0 毫秒，`git status` 从 8.1 降到 5.0，`git push` 从 11.1 降到 8.0。
   自带规则的正则如果必需某个词，而命令里没有，就在编译之前排除；每次钩子都要编译的几条小正则改成了普通代码。
   2,518 条命令和 261 个工具名，新旧两版的答复全部相同（[记录](experiments/81-moonbit-ceiling/skipped.txt)）。
-- **独立复验会用基线提交的 golden 语料回放候选，并拒绝没有声明的行为变化（Refs #259）。**
-  `harness rsi reverify` 现在用 `git archive` 从 `source.base_sha` 导出 `rust/tests/golden/`（`cases/` 与 `expected/`）——
-  绝不读候选树——并把全部 527 个用例对候选二进制跑一次。候选在 `source.expected_changes`（用例 id 或 glob）里声明预期会变的用例；
-  变了却没声明、声明了却没变、或声明对不上任何用例，都判 `reject` 并列出用例 id；有用例没跑到，结论是 `insufficient-evidence`，
-  绝不会是 `accept`。报告新增 `golden` 块，带计数（`same`、`declared_changed`、`undeclared_changed`、`declared_unchanged`、
-  `not_run`、`total`）、id 列表和该步骤的判定；提案方摘要只带计数。`--candidate-bin <path>` 让语料对这个外部程序回放，而不是从候选树
-  构建出的二进制。语料引擎移入库里（`rust/src/golden.rs`，`replay_corpus`），`rust/tests/golden.rs` 变成它的垫片，测试二进制与产品
-  共用同一份实现。`harness evolve keep` 保留合约检查时，现在要求至少一个检查应保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"`
-  说明为什么没有；这个原因随保留一起记入 journal。
 - **失败两次的工具链会被学成一条声明，停止闸门要那两次运行（Refs #262，M14）。**
   两次有记录的运行输出里写着命令找不到（`sh: protoc: command not found`，退出码 127），或工具链报告版本过低
   （`go: go.mod requires go >= 1.22 …`、`requires rustc 1.85 or newer`……），现在会在 `harness evolve list`

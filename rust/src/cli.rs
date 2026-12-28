@@ -2046,6 +2046,14 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![words_required("query", "")],
         );
 
+        entry(&mut all, "peer", "Your own machines on the local network.", true, vec![], vec![]);
+        entry(&mut all, "peer pair", "Show a one-time code for another machine of yours; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "peer join", "Pair with the machine that shows this code; the human's to run.", false, vec![opt("at", "its address, when it is not found by itself").with_value_name("HOST[:PORT]")], vec![text("code", "")]);
+        entry(&mut all, "peer serve", "Listen, and keep memory and lessons the same as on your paired machines; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "peer sync", "Sync once with your paired machines.", false, vec![opt("at", "one machine's address").with_value_name("HOST[:PORT]")], vec![]);
+        entry(&mut all, "peer list", "The paired machines, and when each last synced.", false, vec![], vec![]);
+        entry(&mut all, "peer remove", "Stop syncing with a machine; the human's to run.", false, vec![], vec![text("id", "")]);
+
         entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
         entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
 
@@ -3945,6 +3953,7 @@ Remember
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
+  peer         your own machines on the local network: pair · join · serve · sync · list · remove
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened

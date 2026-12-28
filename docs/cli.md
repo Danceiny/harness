@@ -258,6 +258,9 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness exchange sync` | Take in what others pass on, hand over what you pass on, and what came of theirs |
 | `harness exchange list` | Who is in the repository, when each last synced, and which harness runs there |
 | `harness exchange leave` | Leave it: what others passed on goes from here, and yours from there |
+| `harness peer pair` · `join <code>` | Pair two machines of yours, once; the human's to run; `--at` names the other → [your own machines](concepts.md#your-own-machines) |
+| `harness peer serve` | Listen, and keep memory and lessons the same as on paired machines, while it runs; the human's to run |
+| `harness peer sync` · `list` · `remove <id>` | Sync once (`--at` for one address); the paired machines; stop syncing with one, the human's to run |
 | `harness lesson rm` | Remove a lesson |
 | `harness retro` | What the journal says about how work has gone, the share of time spent on checks included; `-t` looks back on [one task](fundamentals.md#looking-back); `--hygiene` runs a Day-1 anti-bureaucracy and maintenance-tax audit |
 | `harness growth` | For you alone: a draft of what you did, each line with its source; `--gaps` holds the record against a layer, without a score → [engineering basics](fundamentals.md#what-you-did-for-you-alone) |

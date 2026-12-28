@@ -1705,7 +1705,7 @@ const AUTHORITY_FILES: [&str; 8] = [
     "phones.json",
     "exchange.json",
 ];
-const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
+const AUTHORITY_DIRS: [&str; 5] = ["journal", "evidence", "contracts", "audit", "peers"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
     ("auth", "channel"),
@@ -2139,6 +2139,9 @@ fn human_only(segment: &Segment) -> Option<String> {
         || (first == "auth" && second == "policy" && in_words(&words, "--edit"))
     {
         return Some(ONLY_HUMAN.to_string());
+    }
+    if first == "peer" && matches!(second, "pair" | "join" | "serve" | "remove") {
+        return Some("Which machines share what you know, and opening a port for them, is the human's to do.".to_string());
     }
     if first == "memory" && second == "auto" && verbs.len() > 2 {
         return Some(ONLY_HUMAN.to_string());

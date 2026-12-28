@@ -146,7 +146,7 @@ repository can say about it ([m2-checks-share](../../experiments/m2-checks-share
 - **What the share governs.** `CHECKS_SHARE` is read only by `checks_cap` and changes behaviour in one place,
   `further_item`: the wall clock a `further = true` item may take, `min(the mode's limit, 30% of the time left plus
   what is already spent)`. It is not a share of tests, of code, or of the parts of the gate.
-- **It governs nothing in this repository.** No `further = true` item is declared here, no `[risk.*]` path, no
+- **It has never capped a check here.** No `further = true` item is declared in this repository, no `[risk.*]` path, no
   `[time.*]` number, and no task record with a deadline is committed. The constant has never bound a run of this
   gate, so this history can neither confirm 30% nor measure a figure to put in its place. It stays as it is: a
   number with no basis is no better for being new.

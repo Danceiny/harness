@@ -566,7 +566,8 @@ harness gc                                  # everything expired or orphaned, pl
 **hook 只登记能证明归属的东西。** 每条命令返回后，以及每个回合结束时，harness 会把会话留下的东西登记到手头任务名下，并在命令返回后告诉 Agent：
 
 - 进程：环境里带有本会话的 `HARNESS_SESSION`，并且仍在 Agent 之下运行，或由它的 shell 留下。自行转为守护进程的（构建服务、`tmux`）可能还在为别人服务，`harness lease list` 把它列为未知（`unknown`），harness 不去动它；
-- 容器：`docker run -d` 打印了 ID，并且这行命令里没有别的东西可能打印它。Compose、Podman 和远程引擎启动的，会说明没有登记；
+- 容器：`docker run -d` 打印了 ID，并且这行命令里没有别的东西可能打印它；或者由 `docker compose up -d` 启动：compose 在命令运行目录的项目里列出了它，
+  引擎也说明它是在会话开始之后、在那个目录创建的（开始时间只记到秒，所以要晚一秒以上）。项目里更早的容器不动。Podman 和远程引擎启动的，会说明没有登记；
 - 工作树：本会话用 `git worktree add` 新建的。
 
 **会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。**仓库让 git 忽略的内容不会拦住工作树，会随它一起删除**：`.gitignore` 点名的 `target/`、`node_modules/` 或 `.env` 都随其余部分一起删除，归还时会说明有多少条这样的路径一并没了（`worktree removed (2.0 KB, with 1 path git ignores)`）。这是有意的决定，不是疏漏。若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西；而仅从被忽略路径的形态上，也分不出陈旧的构建目录和手写的 `.env`——所以 harness 听你自己的 `.gitignore`，不去猜，但会说明删掉了什么。想保留的被忽略内容，就提交它、把它挪出工作树，或者给这个工作树单独登记一条租约。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。

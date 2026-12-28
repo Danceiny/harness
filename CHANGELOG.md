@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What `docker compose up -d` starts in a session is given back (H3).** It prints no ids, so it used to be named as not registered. Now
+  compose is asked which containers the project of the command's directory has, and the engine when and where each was made: those made there
+  after the session began are registered and given back with it, and the project's older containers stay, named. Against real docker compose this
+  first removed a container made in the same second as the session's start but before it; the start is written to the second, so a container now
+  has to be a second younger.
+- **What a session starts is reclaimed with real docker, a real browser and real node processes, in CI (H3).** `experiments/h3-live/` runs a
+  session under a stand-in for the agent that starts a detached container and a server, then ends or is killed; and one that starts a headless
+  browser, `node --watch` and a dev server that forks a worker. Everything the session started is gone afterwards, the browser's 14 processes
+  included, and a container and a dev server started outside it still run. CI runs the three on its Linux runner after `make verify`. No live
+  agent tool session has been run; `live-claude.sh` is ready for one. No product behaviour changed (→ [h3-live](experiments/h3-live/README.md)).
 - **Hooks take about 2 ms less on every tool call (Refs #81).** A `pre-tool` hook for `ls -la` goes from 7.2 ms to 5.0 ms, one for `git status` or
   `git push` from 8.1 and 11.1 ms to 5.0 and 8.0 ms, on a four-core Linux machine. A built-in rule whose pattern needs a word the command does not have is ruled out before the
   pattern is compiled, and a few small expressions every hook compiled are plain code now. 2,518 commands and 261 tool names got the same

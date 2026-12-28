@@ -46,6 +46,13 @@ jobs:
       - name: Check cross-worktree admission and identical frontend output
         run: |
           python3 scripts/resource-bench.py target/debug/harness --agents 4 --rounds 2 --packages 2
+      # H3 with real things instead of stand-ins for them: the runner's docker daemon, Chrome and node.
+      # The agent is still a stand-in; experiments/h3-live/README.md says what that leaves out.
+      - name: Environments reclaimed with a real container engine and a real browser (H3)
+        run: |
+          sh experiments/h3-live/stand-in-docker.sh target/debug/harness "$RUNNER_TEMP/h3-docker"
+          CRASH=1 sh experiments/h3-live/stand-in-docker.sh target/debug/harness "$RUNNER_TEMP/h3-crash"
+          sh experiments/h3-live/stand-in-frontend.sh target/debug/harness "$RUNNER_TEMP/h3-frontend"
 
   # The read MCP server (integrations/chatgpt/server.py) against a pinned MCP Python SDK, in a
   # throwaway HOME, HARNESS_HOME and project: it is not a gate and no job ran its test before #273.

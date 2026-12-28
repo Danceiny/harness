@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **会话里 `docker compose up -d` 启动的东西会归还（H3）。** 它不打印 id，以前只会说明没有登记。现在会问 compose 命令所在目录的项目里有哪些容器，再问引擎
+  每个容器是何时、在哪创建的：会话开始后在那里创建的登记下来，随会话归还；项目里更早的容器不动，并点名说明。用真实 docker compose 验证时，起初删掉了一个在
+  会话开始的同一秒、但早于会话创建的容器；开始时间只记到秒，所以现在容器要晚一秒以上才算。
+- **会话启动的东西，用真实 docker、真实浏览器和真实 node 进程验证能回收，并进了 CI（H3）。** `experiments/h3-live/` 在 Agent 替身下跑会话：一个会话启动
+  后台容器和服务，然后正常结束或 Agent 被杀；另一个启动无头浏览器、`node --watch` 和会派生 worker 的开发服务器。会话启动的东西事后全部消失，浏览器的
+  14 个进程也在内；会话外启动的容器和开发服务器照常运行。CI 在 Linux runner 上 `make verify` 之后跑这三个脚本。还没有跑过真实的 Agent 工具会话，
+  `live-claude.sh` 已经备好。产品行为未变（→ [h3-live](experiments/h3-live/README.md)）。
 - **每次工具调用的钩子再省约 2 毫秒（Refs #81）。** 在四核 Linux 机器上，`ls -la` 的 `pre-tool` 钩子从 7.2 毫秒降到 5.0 毫秒，`git status` 从 8.1 降到 5.0，`git push` 从 11.1 降到 8.0。
   自带规则的正则如果必需某个词，而命令里没有，就在编译之前排除；每次钩子都要编译的几条小正则改成了普通代码。
   2,518 条命令和 261 个工具名，新旧两版的答复全部相同（[记录](experiments/81-moonbit-ceiling/skipped.txt)）。

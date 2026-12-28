@@ -933,8 +933,10 @@ session left running, for the task in hand, and tells the agent after the comman
 - a process whose environment carries the session's `HARNESS_SESSION` and that still runs under the agent or was
   left behind by its shell. One that made itself a daemon (a build server, `tmux`) may serve others: `harness lease
   list` shows it as unknown, and harness leaves it alone;
-- a container, when `docker run -d` printed its id and nothing else on the line could have. Compose, Podman and
-  remote engines are named as not registered;
+- a container, when `docker run -d` printed its id and nothing else on the line could have, or when `docker compose
+  up -d` started it: compose lists it in the project of the directory the command ran in, and the engine says it
+  was made there after the session began (a second after, since the start is written to the second). The
+  project's older containers stay. Podman and remote engines are named as not registered;
 - a worktree made by `git worktree add` in this session.
 
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes

@@ -7,6 +7,30 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The RSI-012 pilots copy the build directory under the lock cargo itself takes (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `experiments/rsi-012/pilot.py` and `round2/round2.py` each copied the repository's whole `target/` into a scratch tree
+  and ran `harness rsi reverify` against the copy. That directory is shared: `scripts/rust-test.sh` runs the gate's parts
+  four at a time, one of them (`rest`) runs `cargo test --workspace`, which writes here, and the script's own comment
+  records that a `cargo test -p harness` removes `target/debug/harness` and puts it back. A copy taken while cargo writes
+  is neither tree, and says nothing about it: what comes out, two minutes later, is a verifier verdict that reads as a
+  finding about the candidate. Cargo guards the directory with `debug/.cargo-lock`; a plain `shutil.copytree` ignores that
+  lock, which a probe shows directly — with the lock held, the old call copies and the new one refuses. The copy now takes
+  the lock, waits up to ten minutes, says out loud when it waited, and refuses with the condition named rather than copying
+  a tree that is being written.
+  **This is not a claim that it explains any particular red.** A `the_rsi012_tests_hold` and `the_rsi012_round2_tests_hold`
+  that failed on a verifier verdict of `reject`, then passed on the next run of the same tree, is what sent us looking;
+  nobody has reproduced a torn copy producing that verdict, and this change does not show that it did.
+  What is measured and written on the RSI-012 page: cargo 1.100.1 holds `debug/.cargo-lock`, `.cargo-build-lock` and
+  `.cargo-artifact-lock` for 99% of a 32.6 s rebuild, so the lock this takes does serialise the copy; truncating the
+  largest `debug/**/*.rlib` in the copy right after it is taken does not flip the verdict; and the copy is worth keeping,
+  because the same single test takes 91 s with it and 136 s without. **Nine attempts to make the verdict flip all
+  ended in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was
+  still running when the copy finished; three more with a build alongside but the overlap not forced; and three
+  deterministic damages (largest `debug/**/*.rlib` truncated by half, `debug/build` removed, `debug/incremental`
+  removed). A torn copy is not what turned that verdict on this machine, and part of the reason is in the same runs:
+  the copy takes 0.7–0.9 s, a window under a second in a 90 s part. The lock stays anyway — it costs nothing when
+  nothing else is building. What stays untried is on the RSI-012 page.
+
 - **One target directory, whichever directory cargo is run from (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   The crate lives in `rust/` and `rust/.cargo/config.toml` sends its artefacts to `<root>/target`, where the `Makefile`,
   `scripts/rust-test.sh`, the shell tests and every experiment run `target/debug/harness`. But cargo reads

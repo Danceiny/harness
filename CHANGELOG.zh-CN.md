@@ -5,6 +5,25 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
+  `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑
+  `cargo test --workspace` 往这里写，脚本自己的注释还记着 `cargo test -p harness` 会删掉 `target/debug/harness` 再放回去。
+  在 cargo 正在写的时候取的拷贝，哪一棵树都不是，而且它自己什么都不说:两分钟后出来的，是一个读起来像「关于候选的发现」的
+  验证器判决。cargo 用 `debug/.cargo-lock` 守着这个目录，而 `shutil.copytree` 根本不看这把锁——探针直接证了这件事:锁被持有时，
+  旧的调用照拷不误，新的调用拒绝。现在这次拷贝会持锁，最多等十分钟，等过就明说等了多久，等不到则带着条件名拒绝，而不是拷一棵
+  正在被写的树。
+  **这不是在声称它解释了某一次红。** 让我们开始找的是:`the_rsi012_tests_hold` 与 `the_rsi012_round2_tests_hold` 曾因验证器判
+  `reject` 而失败、同一棵树下一轮又自己绿了;但没有人复现出「拷贝撕裂导致那个判决」，这次改动也没有证明它导致了。
+  已经量到、并写在 RSI-012 页面上的是:cargo 1.100.1 在一次 32.6 秒的真实重建里，把 `debug/.cargo-lock`、
+  `.cargo-build-lock`、`.cargo-artifact-lock` 三把锁都持有了 99% 的时间，所以这次拷贝取的那把锁确实能串行化它;
+  在拷贝刚取完时把其中最大的 `debug/**/*.rlib` 截断，判决并不翻转;而这份拷贝值得保留——同一个单测带它 91 秒，
+  不带它 136 秒。**九次让判决翻转的尝试全部是 `accept`**——三次是在 `cargo build -p harness` 持锁且拷贝结束时它仍在
+  构建的情况下、按旧行为不加锁地拷;三次是起了并发构建但不强制重叠;三次是确定性破坏（把最大的
+  `debug/**/*.rlib` 截半、删掉 `debug/build`、删掉 `debug/incremental`）。在这台机器上，撕裂的拷贝并不是那次判决
+  的成因,原因之一就在同一批运行里:这次拷贝只要 0.7–0.9 秒,在一个 90 秒的 part 里窗口不到一秒。锁仍然保留——
+  没有别人在构建时它不花任何代价。还没试过的写在 RSI-012 页面上。
+
 - **无论在哪个目录下运行 cargo，构建产物都只去一个 target 目录（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   crate 在 `rust/` 下，`rust/.cargo/config.toml` 把产物送到 `<root>/target`——`Makefile`、`scripts/rust-test.sh`、各个 shell
   测试和所有实验跑的都是 `target/debug/harness`。但 cargo 读 `.cargo/config.toml` 是从当前目录往上找，不是从 manifest 找，

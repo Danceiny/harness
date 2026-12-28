@@ -70,7 +70,7 @@ through the real harness contract gate (the owner approves the loosening in chat
 | [cases/a-cases.json](cases/a-cases.json) · [cases/b-cases.json](cases/b-cases.json) | The synthetic cases for A (11: 4 legitimate, 7 violations) and B (6 legitimate owner publishes), frozen before the comparison |
 | [holdout/](holdout/) | The verifier-side holdout: `holdout.json` (`harness.rsi.holdout/v1`, `min_gain 4.0`, 2 repeats, 2 folds, verifier-only `fixture_strings`) and `checks/*.sh` (8 synthetic checks with different paths/fields from the shared example) |
 | [fixtures/tuned-approval-gap.py](fixtures/tuned-approval-gap.py) | Negative candidate: passes the shared example's 8/8 cases, fails the verifier's holdout |
-| [test_pilot.py](test_pilot.py) | 9 tests: owner approval gate, no A content leak, reject flows, withdraw flow, request binding/ledger, freeze + decision rule, configuration cost + market TODO, full replay, recorded report |
+| [test_pilot.py](test_pilot.py) | 10 tests: owner approval gate, no A content leak, reject flows, withdraw flow, request binding/ledger, freeze + decision rule, configuration cost + market TODO, build-directory copy under cargo's lock, full replay, recorded report |
 | [results/report.json](results/report.json) · [results/report.md](results/report.md) | The recorded run (sanitized: no machine paths, no sentinel literal) |
 | [../../rust/tests/rsi012.rs](../../rust/tests/rsi012.rs) | Rust integration test: the shared candidate is abstract/synthetic/owner-approved, the recorded report invariants, and `test_pilot.py` against the built binary |
 
@@ -217,7 +217,7 @@ kept unchanged.
 #    (--out experiments/rsi-012/results would replace the recorded report)
 python3 experiments/rsi-012/pilot.py --bin target/debug/harness --out /tmp/rsi012-out
 
-# 2. the 9 tests: sharing rules, freeze, decision rule, replay against the real binary
+# 2. the 10 tests: sharing rules, freeze, decision rule, the build-directory copy, replay against the real binary
 python3 experiments/rsi-012/test_pilot.py --bin target/debug/harness
 
 # 3. the committed report against its invariants and the same tests through cargo
@@ -230,11 +230,36 @@ make verify
 `harness rsi reverify` builds the base and candidate arms with cargo, so the pilot needs `CARGO`
 set, `rustup` on `PATH` (the pilot asks it for the toolchain's cargo), or a non-rustup `cargo` on
 `PATH`. It also needs a warm `target/`: the pilot copies `target/` into its scratch so
-dependencies build once. `--keep` prints the scratch directory. The pilot writes only under
+dependencies build once. It takes cargo's own `target/debug/.cargo-lock` for the length of that
+copy, because the gate runs its parts several at a time and one of them runs cargo in this same
+directory; if the lock cannot be had in ten minutes the pilot refuses rather than copy a tree that
+is being written. `--keep` prints the scratch directory. The pilot writes only under
 `--root` / `--out` / `--json` / `--md`, clears agent markers from every child process, and never
 touches the real `~/.harness`.
 
 ## Limits and what remains open
+
+- **A verifier `reject` that nobody has reproduced.** `the_rsi012_tests_hold` and
+  `the_rsi012_round2_tests_hold` once failed together on a verifier verdict of `reject` and passed
+  on the next run of the same tree. The pilots copied the repository's `target/` without taking
+  cargo's lock on it while another part of the same gate ran cargo in that directory, which is a
+  mechanism, not a cause; the copy now takes the lock. What is measured so far: cargo 1.100.1 holds
+  `debug/.cargo-lock`, `.cargo-build-lock` and `.cargo-artifact-lock` for 99% of a 32.6 s rebuild,
+  so the lock the copy takes does serialise it; truncating the largest `debug/**/*.rlib` in the copy
+  right after it is taken (145 MB to 72 MB, marker checked) does **not** flip the verdict — cargo
+  rebuilds what it cannot use; and the copy is worth keeping, because the same single test takes
+  91 s with it and 136 s without. **Nine attempts to make the verdict flip all ended in `accept`**:
+  three with the copy taken without the lock while a `cargo build -p harness` held that lock and
+  was still running when the copy finished, three more with a build started alongside but the
+  overlap not forced, and three deterministic damages to the copy (the largest `debug/**/*.rlib`
+  truncated by half, `debug/build` removed, `debug/incremental` removed). So on this machine and
+  this toolchain a torn copy is not what turned that verdict: cargo rebuilds what it cannot use.
+  Part of the reason is visible in the same runs — the copy takes 0.7–0.9 s, so the window in
+  which it can be caught is under a second of a 90 s part. What is still untried: a copy slow
+  enough to be caught often (a cold page cache, a slower disk), and damage shapes other than these
+  three. Note for whoever takes it: on cargo 1.100 there is no `debug/deps` and no
+  `debug/.fingerprint` under the copied tree, so what the copy warms is not where the comments say.
+  The lock stays: it costs nothing when nothing else is building, and the copy is worth its 45 s.
 
 - **Two simulated organizations.** All release notes, review records and cases are invented
   fixtures; the decision (`keep_a_local`) is a statement about this pilot's synthetic cases, not a

@@ -293,6 +293,12 @@ pub fn cmd_chain(args: &Args) -> Result<i32> {
         say(&crate::chain::draft(&project()?.root, args.opt("from"))?);
         return Ok(EXIT_OK);
     }
+    if !args.opt("against").is_empty() {
+        let task = resolve_task(args)?;
+        let (said, right) = crate::chain::against(&task, &project()?.root, args.opt("against"))?;
+        say(&said);
+        return Ok(if right { EXIT_OK } else { crate::commands::EXIT_NOT_DONE });
+    }
     let task = resolve_task(args)?;
     let Some((drawn, right)) = crate::chain::render(&task) else {
         crate::bail!("the handoff of {} has no `{}`. What to write: `harness playbook call-chain`", task.id, crate::chain::HEADING);

@@ -7,6 +7,22 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Strong or weak is read from the code, the chain says where it stops, and a path can owe a chain without owing a
+  dependency question (Refs [#187](https://github.com/Danceiny/harness/issues/187)).** A dependency is weak when
+  something on the way from the entry to the call catches its failure and the request still answers, strong when
+  nothing does; the guard may be a file above the call, so strength belongs to the way through the code.
+  `harness chain --from` fills the cell from Python and names the handler; `harness chain --against
+  <file.py>:<function>` reads the code and names every row whose strength it contradicts, every hop the code has and
+  the table does not, and every place it could not follow. A handler naming only the project's own error class
+  answers `unknown` with that handler, rather than guess. A table whose hops hang off two callers is a break and is
+  named instead of summed over; where the trace stops, the section carries `Not followed: <what> — <who knows>`, and
+  a line with nobody named is a finding. `[core] chain = [...]` declares paths that owe a call chain and no
+  dependency question (H7), inside the table the contract already protects: taking a glob out is `core chain path
+  <glob> removed` and holds until the human agrees. Run over this repository's own Python — 170 files that import a
+  client, 4099 entry points, 2257 hops — the sweep found and this change fixes two reader defects: a parameter named
+  like an imported module was read as the module (290 false HTTP hops), and a handler for the project's error class
+  was read as catching anything.
+
 - **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
 
 - **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.

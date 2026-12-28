@@ -57,6 +57,8 @@ const LINE: usize = 200;
 pub struct Rule {
     /// Globs against a file's path from the root of the project whose contract this is.
     pub paths: Vec<String>,
+    /// Globs of paths that owe a call chain and no dependency question (`[core] chain`).
+    pub chain: Vec<String>,
     /// Each pattern, and what evaluates it. `None` when it does not compile, or sets a flag that ends before the
     /// pattern does and so may see less than it was written to see — and then every line
     /// counts, because a wire that cannot be evaluated must not wave a change on.
@@ -65,7 +67,7 @@ pub struct Rule {
 
 impl Rule {
     pub fn load(config: &CoreConfig) -> Rule {
-        Rule::from(&config.path, &config.dependency)
+        Rule::from(&config.path, &config.dependency, &config.chain)
     }
 
     /// The rule the gates use: what the contract says now, on top of everything the contract this
@@ -85,16 +87,16 @@ impl Rule {
                 })
                 .unwrap_or_default()
         };
-        Rule::from(&list("paths"), &list("patterns"))
+        Rule::from(&list("paths"), &list("patterns"), &list("chain"))
     }
 
-    fn from(paths: &[String], patterns: &[String]) -> Rule {
+    fn from(paths: &[String], patterns: &[String], chain: &[String]) -> Rule {
+        let globs = |globs: &[String]| -> Vec<String> {
+            globs.iter().map(|glob| glob.trim().to_string()).filter(|glob| !glob.is_empty()).collect()
+        };
         Rule {
-            paths: paths
-                .iter()
-                .map(|glob| glob.trim().to_string())
-                .filter(|glob| !glob.is_empty())
-                .collect(),
+            paths: globs(paths),
+            chain: globs(chain),
             dependencies: patterns
                 .iter()
                 .filter_map(|pattern| {
@@ -114,9 +116,16 @@ impl Rule {
         !self.paths.is_empty() && !self.dependencies.is_empty()
     }
 
-    /// Whether `file` — a path from the project's root — is under a core path.
+    /// Whether `file` — a path from the project's root — is under a core path: the paths whose
+    /// dependencies are the human's decision. `[core] chain` is deliberately not here, so a path
+    /// that owes only a chain never puts a dependency line to a person.
     pub fn is_core(&self, file: &str) -> bool {
         self.paths.iter().any(|glob| util::glob_match(file, glob))
+    }
+
+    /// Whether `file` is on a declared request path at all: a core path, or one of `[core] chain`.
+    pub fn is_request_path(&self, file: &str) -> bool {
+        self.is_core(file) || self.chain.iter().any(|glob| util::glob_match(file, glob))
     }
 
     /// The pattern that makes `line` a dependency of a core path, when one does.
@@ -514,8 +523,10 @@ pub fn unapproved(task: &Task) -> Result<Vec<Owed>, util::HarnessError> {
     Ok(out)
 }
 
-/// The code under a core path that the task changed, each file from the root of its project. Its tests
-/// and its prose are not on the path a request takes.
+/// The code on a declared request path that the task changed, each file from the root of its project:
+/// the `[core]` paths and the paths of `[core] chain`. Its tests and its prose are not on the path a
+/// request takes. This is what the call chain is owed for (M6); the dependency question (H7) reads
+/// `[core] path` alone.
 pub fn touched(task: &Task) -> Vec<String> {
     let mut out = Vec::new();
     for one in governed(task) {
@@ -526,7 +537,7 @@ pub fn touched(task: &Task) -> Vec<String> {
             files
                 .iter()
                 .map(|file| join(&one.prefix, file))
-                .filter(|file| one.rule.is_core(file))
+                .filter(|file| one.rule.is_request_path(file))
                 .filter(|file| !crate::loosened::is_test(file) && !crate::fundamentals::is_prose(file)),
         );
     }
@@ -553,7 +564,7 @@ fn governed(task: &Task) -> Vec<Governed> {
         // What the contract says now and what the accepted one still demands. A file that cannot be
         // read leaves the accepted rule in force; the stop's own reasons name the file.
         let rule = Rule::in_force(&crate::contract::in_force(&project));
-        if rule.paths.is_empty() {
+        if rule.paths.is_empty() && rule.chain.is_empty() {
             continue;
         }
         let prefix = project.relative(&repo);

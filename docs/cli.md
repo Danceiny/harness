@@ -315,8 +315,12 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness rsi seeds` | Validate the replay-seed catalog and split; `--blind`, `--verify`, `--report`, `--json` |
 | `harness rsi compare` | Run two harness binaries on the same task in isolation; itemized JSON diff, A/A noise, 待复验 for unstable results, never adopted |
 | `harness rsi reverify` | Independent reverification of a source candidate on a verifier-side frozen holdout fold |
-| `harness comments scan` | List comments that only repeat the line below, in a file. `--changed`: only those the task in hand added, in every file |
-| `harness comments apply` | Delete whole-line restatements from a file |
+| `harness comments scan` | List comments that only repeat the code below, in a file. `--changed`: only those the task in hand added, in every file. A comment is judged whole; strings, here-documents, block scalars and Markdown headings are skipped |
+| `harness comments apply` | Delete whole-line restatements from a file. Refuses the session that wrote the comments (exit 4); another session or the human runs it, and every deleted comment's text is recorded |
+| `harness comments keep` | Record that a suspect comment stays, with `--because "<why>"` |
+| `harness comments replace` | Record that a comment was replaced by a name, type, assertion or lint; `--check "<cmd with {path}>" --bad <file> --good <file>` proves the check fails on the bad sample and passes on the good one first |
+| `harness comments report` | Every recorded outcome: deleted, kept with a reason, or replaced; `--json` |
+| `harness comments score` | Precision and recall of the scanner on a labelled sample (`restatement: true|false`); `--json` |
 | `harness formal init` | Write a TLA+ skeleton under `.harness/formal/<name>/` |
 | `harness formal check` | Run `tlc` against a formal skeleton when present |
 | `harness channel` | Deliver one notify event (JSON on stdin) to a chat; used by `[notify] command` |

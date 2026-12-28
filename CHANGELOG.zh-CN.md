@@ -6,6 +6,7 @@
 
 ## [Unreleased]
 
+- **注释扫描按整条注释和下面整条语句判断，`comments apply` 变成一次评审（Refs #263）。** `harness comments scan` 把一条注释当作整体读（续行不论缩进都并入，空注释行不拆开），并和下面的整条语句比较（括号未闭合、续行符），不再删掉两行原因注释的第一行；跳过字符串、here-document、YAML 块标量、三引号和 Markdown 标题。`harness comments apply` 拒绝写这些注释的会话（退出码 4）——由另一个 Agent 会话或人执行——并把每条删掉的注释原文和摘要记进项目的注释台账。新增 `harness comments keep <file> <line> --because`、`harness comments replace <file> <line> --check "<带 {path} 的命令>" --bad <坏样例> --good <好样例>`（检查在坏样例上失败、在好样例上通过才记录）、`harness comments report` 和 `harness comments score <samples.json>`。在 55 条标注样本（`rust/tests/fixtures/comments/labelled.json`）上准确率 1.000、召回率 0.368（19 条中 7 条）。`rust/tests/poteto_smoke.sh` 现在通过 `rust/tests/poteto_smoke.rs` 在 `make verify` 里运行。
 - 脚本对照测试为繁忙机器上的整套验收留出时间（#495）。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
 - **跨任务阻塞接到了承载它的请示，以及到期该做的那次复查（Refs #422）。**
   `experiments/rec-04/` 离线、只读、固定时钟地判定一条阻塞欠着什么：宿主声明谁挡住了任务、缺什么材料、什么时候到期、到期找谁，

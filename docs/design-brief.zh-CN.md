@@ -81,7 +81,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [M12](requirements/M12-long-memory.zh-CN.md) | 长期记忆 | **部分**——事实存成文件，跨会话保留，会话开始时最多显示四条。项目规则先写进仓库（[ORG-X0](#org-x0-收到要求时优先落实项目规范)）。OpenViking 只在主动搜索时用到，简报召回的函数写好了但没有调用 | 把召回接进会话简报并设时限，真实服务器探测改为写入再取回，并测量需要的记忆有没有显示 | [#260](https://github.com/Danceiny/harness/issues/260) | 未排期 |
 | [M13](requirements/M13-long-tasks.zh-CN.md) | 长任务 | **部分**——单个任务可跨会话、跨机器继续（交接、导出、`harness drive`、LoopX 桥）。分叉有自己的验收，但没有先后关系，未完成时父任务也能关闭 | 分叉写明依赖哪几块，只推荐就绪的块。父任务等全部了结后再整体检查；每一块在自己的工作树里检查 | [#261](https://github.com/Danceiny/harness/issues/261) | 0.5 |
 | [M14](requirements/M14-learned-toolchain.zh-CN.md) | 仓库如何构建、测试和部署被学习一次——之后由 harness 生成和维护工具 | **部分**——由清单生成脚本和技能。手工修复没有交代，停止会被拒，但只要写过工具文件也算交代。没人修的失败学不到 | 从两次有记录的失败里认出缺少或过旧的工具链，只建议声明，不负责安装。交代必须写明是哪两次运行 | [#262](https://github.com/Danceiny/harness/issues/262) | 0.3 |
-| [M15](requirements/M15-comment-sicko.zh-CN.md) | Comment Sicko：复述性注释变成类型或 lint | **部分**——`harness comments scan` 把整条注释和下一行比较，可以看一个文件，也可以只看任务新增的；大约每八条错一条。`harness comments apply` 删除，作者自己也能执行 | 和下面整段代码比较；由另一个会话执行删除；事实换成命名、类型或经过证明的 lint | [#190](https://github.com/Danceiny/harness/issues/190)、[#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |
+| [M15](requirements/M15-comment-sicko.zh-CN.md) | Comment Sicko：复述性注释变成类型或 lint | **部分**——`harness comments scan` 把整条注释和下面整条语句比较，跳过字符串和 Markdown 标题，可以看一个文件，也可以只看任务新增的；在 55 条标注样本上准确率 100%、召回率 37%。`harness comments apply` 拒绝作者的会话（退出码 4），由另一个会话或人执行并记录删掉的原文；每条结果记为删除、保留（附理由）或替换（换成一坏一好样例证明过的 lint） | 在更大的、两位读者标注的样本上把召回率提到 60% 以上；可选的 `comments.clean` 检查项 | [#190](https://github.com/Danceiny/harness/issues/190)、[#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |
 | [M16](requirements/M16-formal-checks.zh-CN.md) | 并发和状态机的形式化检查 | **部分**——`harness formal check` 调用 PATH 上的 TLC。生成的起始文件只有名为 `spec` 时才能解析，没写性质的模型也会通过 | 起始模型能解析，旁边附一个改坏的版本，后者确实违反性质，通过才算数。用 `[[dod.item]]` 和 `when` 接入 | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |
 
 ## 2. Harness 与授权
@@ -196,7 +196,7 @@ hook 在每个会话的每个工具调用上运行，在每台机器上，只要
 |---|---|---|
 | 只给目标、完成和证据就能派发 | `harness intake` | 暂无已知缺口 |
 | 每个改动保留或丢弃，早上给一页评审 | `harness decision show` | 暂无已知缺口 |
-| 删除只复述代码的注释 | `harness comments` | 大约每八条错一条，作者自己也能删除（M15） |
+| 删除只复述代码的注释 | `harness comments` | 在规则作者标注的小样本上召回率 37%（M15） |
 | 并发用 TLA+/TLC，默认关闭 | `harness formal` | 起始文件多数情况下无法解析（M16） |
 | Cursor 支持 | — | 不做 |
 

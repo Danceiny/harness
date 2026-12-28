@@ -554,15 +554,18 @@ mod tests {
         command.spawn().expect("spawn the test child")
     }
 
-    fn wait_for(path: &Path) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if path.is_file() {
-                return;
-            }
+    /// Waits for what must come in the end. The minute keeps a test from waiting for ever and says nothing about
+    /// the product: a gate starts git before it joins the line, and on a busy machine that alone can take seconds.
+    fn until(what: &str, ready: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while !ready() {
+            assert!(Instant::now() < deadline, "not within a minute: {what}");
             std::thread::sleep(Duration::from_millis(20));
         }
-        panic!("{} did not appear", path.display());
+    }
+
+    fn wait_for(path: &Path) {
+        until(&path.display().to_string(), || path.is_file());
     }
 
     #[test]
@@ -576,7 +579,6 @@ mod tests {
                 wait_for(&dir.join("release"));
                 return;
             }
-            fs::write(dir.join("waiting"), b"1").unwrap();
             let _guard = admit(&root, "wait", "").unwrap();
             fs::write(dir.join("got"), b"1").unwrap();
             return;
@@ -608,7 +610,8 @@ mod tests {
                 ("HARNESS_SLOT_DIR", dir.to_str().unwrap()),
             ],
         );
-        wait_for(&dir.join("waiting"));
+        until("the second gate is in line", || status_text(&root).unwrap().contains("1 waiting"));
+        // Long enough for it to look again: the slot is taken, so it stays in line.
         std::thread::sleep(Duration::from_millis(400));
         let status = status_text(&root).unwrap();
         assert!(status.contains("1 waiting"), "{status}");
@@ -616,11 +619,7 @@ mod tests {
         assert!(!dir.join("got").is_file(), "the waiter ran before the slot was free");
         fs::write(dir.join("release"), b"1").unwrap();
         assert!(holder.wait().unwrap().success());
-        let deadline = Instant::now() + Duration::from_secs(8);
-        while Instant::now() < deadline && !dir.join("got").is_file() {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert!(dir.join("got").is_file(), "the waiter never took the free slot");
+        until("the waiter takes the free slot", || dir.join("got").is_file());
         assert!(waiter.wait().unwrap().success());
     }
 

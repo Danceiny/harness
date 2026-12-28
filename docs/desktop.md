@@ -2,7 +2,18 @@
 
 [简体中文](desktop.zh-CN.md)
 
-Preview. Install from source on macOS. No Apple-notarized download is available yet.
+## Install on macOS
+
+Sign in to GitHub to download the preview. These links expire March 28, 2027.
+
+1. Check Apple menu  → About This Mac. Download **[Apple silicon](https://github.com/Danceiny/harness/actions/runs/52244663028/artifacts/18028939301)** (M series) or **[Intel](https://github.com/Danceiny/harness/actions/runs/52244663028/artifacts/18029494306)**.
+2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
+3. Press ⌘ Space, type Harness and press Return. Choose **See an example** if you have no tasks yet.
+
+The preview includes its CLI. No terminal or developer tools are needed. It is not notarized by Apple.
+If macOS cannot verify the developer, confirm the download source and follow [Apple’s guidance](https://support.apple.com/en-us/102445).
+
+After closing the window, reopen it from the Dock or menu bar. Quit with ⌘Q before dragging in a new version and choosing Replace. Moving the app to the Trash leaves your tasks intact.
 
 The app is an acceptance desk. It answers three questions across all your projects:
 
@@ -13,27 +24,10 @@ The app is an acceptance desk. It answers three questions across all your projec
 
 It does not start agents, show diffs, edit anything or hold an account.
 
-## Install on macOS
+<details>
+<summary>Developer option — build from source</summary>
 
-Install [stable Rust](https://rustup.rs/) and the Xcode Command Line Tools (`xcode-select --install`).
-In Finder, double-click `apps/desktop/Install.command` in your checkout, or run the following from the repository root. The first build needs internet access.
-
-```bash
-./apps/desktop/Install.command
-```
-
-The script builds the app and CLI from the same checkout, signs locally with an ad hoc signature,
-installs `~/Applications/Harness.app` and opens it. Add `--no-open` to skip launch.
-It needs no sudo and leaves your shell CLI, agent configuration and approval settings alone.
-
-- **Open** Harness from Spotlight or use ⇧⌘G in Finder to visit `~/Applications`. After closing the window,
-  click the Dock icon or use the menu bar to reopen it. Press ⌘Q to quit.
-- **Update** Quit with ⌘Q, update the checkout and run the installer again. Build and signing finish before replacement.
-- **Uninstall** Quit and move the app to the Trash. Task records and separately installed CLIs stay in place.
-- **No separate CLI** To enable decisions below, use `~/Applications/Harness.app/Contents/MacOS/harness`
-  in place of the initial `harness` in your own terminal.
-
-## Run directly from source
+On macOS, install stable Rust and Xcode Command Line Tools. From the repository root run `./apps/desktop/Install.command` for a user-local build or `./apps/desktop/package-macos.sh` for a DMG for your architecture.
 
 You need a current stable Rust and a harness CLI from this repository's `main`. On Debian or Ubuntu, install the web view first:
 
@@ -50,6 +44,8 @@ cargo run --release --manifest-path apps/desktop/Cargo.toml
 The app looks for the CLI in `$HARNESS_BIN`, the bundled Mac CLI, the installer's place, `PATH`, then `~/.local/bin`. **See an example**
 works without one: a scripted payment task that is stopped, fixed and accepted. Its verdicts and documents were
 recorded from the real binary by `apps/desktop/record-demo.py`.
+
+</details>
 
 ## What it shows
 
@@ -69,6 +65,8 @@ is slow. On macOS, closing the window leaves the menu bar item; on Linux it ends
 ## Allow the buttons
 
 Run this once, in your own terminal and not through an agent:
+
+With only the DMG installed, replace the leading `harness` below with `/Applications/Harness.app/Contents/MacOS/harness`.
 
 ```bash
 harness auth channel desktop
@@ -98,5 +96,5 @@ control of your screen, leave this off.
 | Where | What was run |
 |---|---|
 | Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, approving a red line, denying, the refusal of an app started by an agent, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
-| macOS | Not run |
+| macOS | Native Apple silicon and Intel builds. Mounted the DMG, copied the app, verified signatures and ran the bundled CLI. |
 | Windows | Not supported |

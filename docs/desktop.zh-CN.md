@@ -2,7 +2,17 @@
 
 [English](desktop.md)
 
-预览版。macOS 可从源码安装到个人应用程序目录，暂无经过 Apple 公证的下载包。
+## 在 Mac 上安装
+
+预览包需登录 GitHub 下载，链接有效至 2027 年 3 月 28 日。
+
+1. 从苹果菜单  →「关于本机」查看芯片，下载 **[Apple 芯片版](https://github.com/Danceiny/harness/actions/runs/52244663028/artifacts/18028939301)**（M 系列）或 **[Intel 版](https://github.com/Danceiny/harness/actions/runs/52244663028/artifacts/18029494306)**。
+2. 解压下载的 ZIP，打开里面的 DMG，把 **Harness** 拖到 **Applications（应用程序）**，然后推出磁盘映像。
+3. 按 ⌘ 空格，输入 Harness，按回车打开。还没有任务时，可以点「看一个示例」。
+
+预览版内置 CLI，无需终端或开发工具。尚未经过 Apple 公证。若系统提示无法验证开发者，请先确认下载来源，再参考 [Apple 的安全打开说明](https://support.apple.com/zh-cn/102445)。
+
+关闭窗口后，点 Dock 图标或从菜单栏重新打开。按 ⌘Q 完全退出。更新时先退出，再拖入新版并选择「替换」。卸载时将应用移到废纸篓，任务记录会保留。
 
 这个 app 是验收台，跨你的所有项目回答三个问题：
 
@@ -12,24 +22,10 @@
 
 它不启动 Agent，不看 diff，不编辑任何东西，也没有账号。
 
-## 在 Mac 上安装
+<details>
+<summary>开发者选项：从源码构建</summary>
 
-准备好 [稳定版 Rust](https://rustup.rs/) 和 Xcode 命令行工具（如未安装，运行 `xcode-select --install`）。
-在访达里双击仓库中的 `apps/desktop/Install.command`，或在仓库根目录运行下面的命令。首次编译需要联网下载依赖。
-
-```bash
-./apps/desktop/Install.command
-```
-
-脚本会构建桌面端和同版本源码的 CLI，做本机临时签名，安装到 `~/Applications/Harness.app` 并打开。
-加 `--no-open` 只安装。无需 sudo，也不会修改终端里的 CLI、配置 Agent 或开启审批。
-
-- **日常使用** 在 Spotlight 搜索 Harness，或在访达中按 ⇧⌘G 输入 `~/Applications`。关闭窗口后，点 Dock 图标或从菜单栏重新打开。按 ⌘Q 完全退出。
-- **更新** 按 ⌘Q 退出，更新仓库后重跑安装命令。构建和签名通过后才替换旧版。
-- **卸载** 退出后把这个应用移到废纸篓。任务记录和单独安装的 CLI 会保留。
-- **没有单独安装 CLI** 如需开启下文的审批按钮，在自己的终端用 `~/Applications/Harness.app/Contents/MacOS/harness` 代替命令开头的 `harness`。
-
-## 从源码直接运行
+在 Mac 上安装稳定版 Rust 和 Xcode 命令行工具，在仓库根目录运行 `./apps/desktop/Install.command` 安装到 `~/Applications`，或运行 `./apps/desktop/package-macos.sh` 生成当前架构的 DMG。
 
 需要当前稳定版 Rust，以及本仓库 `main` 的 harness CLI。Debian 或 Ubuntu 先安装 WebView：
 
@@ -46,6 +42,8 @@ cargo run --release --manifest-path apps/desktop/Cargo.toml
 app 依次在 `$HARNESS_BIN`、Mac 应用内置的 CLI、安装脚本的位置、`PATH`、`~/.local/bin` 里找 CLI。没有 CLI 也能点**看一个示例**：
 一个脚本编排的支付任务，先被拦下，修好，再验收通过。其中的判定和文档由 `apps/desktop/record-demo.py` 录自真实二进制。
 
+</details>
+
 ## 显示什么
 
 - **仍然有效的通过才算通过。** 检查之后代码改过，或 git 无法判断时，该项显示"改动前通过"，不算通过。豁免项从不显示为
@@ -61,6 +59,8 @@ app 依次在 `$HARNESS_BIN`、Mac 应用内置的 CLI、安装脚本的位置�
 ## 开启按钮
 
 在你自己的终端运行一次，不要让 Agent 代劳：
+
+仅安装了 DMG 时，把下面命令开头的 `harness` 换成 `/Applications/Harness.app/Contents/MacOS/harness`。
 
 ```bash
 harness auth channel desktop
@@ -88,5 +88,5 @@ harness auth channel desktop
 | 平台 | 实际运行过的内容 |
 |---|---|
 | Linux（Ubuntu 24.04，虚拟显示） | 窗口对着真实 CLI 和临时主目录运行：总览、任务、证据、复制、批准红线、拒绝、拒收由 Agent 启动的 app、外部改动后的刷新、示例、被改动的证据记录，以及来源缺失、过旧和损坏。托盘数字和菜单通过 D-Bus 读取，没有在桌面环境里看过 |
-| macOS | 未运行 |
+| macOS | Apple 芯片和 Intel 原生构建，挂载 DMG、复制应用、校验签名并运行内置 CLI。 |
 | Windows | 不支持 |

@@ -14,6 +14,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 pub const BASE_TIME: &str = "2026-12-18T10:00:00Z";
 pub const GIT_DATES: &str = "2026-12-18T10:00:00+00:00";
@@ -1305,39 +1306,120 @@ pub fn replay_corpus_with(
             golden.display()
         ));
     }
-    let mut outcomes = Vec::new();
+    // Read every area first, in area order: the cases, and either that area's recording or the
+    // reason there is none. Reading them all before any runs is what lets the outcomes keep the
+    // corpus's order no matter which worker judges which case.
+    type Recording = Result<serde_json::Map<String, Value>, String>;
+    let mut loaded: Vec<(&String, Vec<Case>, Recording)> = Vec::new();
     for area in &areas {
         let cases_path = golden.join("cases").join(format!("{area}.json"));
         let expected_path = golden.join("expected").join(format!("{area}.json"));
         let cases = load_cases(&cases_path, area)?;
-        let expected = match fs::read_to_string(&expected_path) {
-            Ok(text) => parse_expected(&text, area)?,
-            Err(error) => {
-                for case in cases {
-                    outcomes.push(CaseOutcome {
-                        id: case.id,
-                        area: area.clone(),
-                        status: CaseStatus::NotRun,
-                        detail: format!("no recording file {}: {error}", expected_path.display()),
-                    });
-                }
-                continue;
-            }
+        let recording = match fs::read_to_string(&expected_path) {
+            Ok(text) => Ok(parse_expected(&text, area)?),
+            Err(error) => Err(format!(
+                "no recording file {}: {error}",
+                expected_path.display()
+            )),
         };
-        for case in &cases {
-            let judged = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                judge_case(template, bin, repo, case, &expected)
-            }));
-            outcomes.push(judged.unwrap_or_else(|_| CaseOutcome {
-                id: case.id.clone(),
-                area: case.id.split('/').next().unwrap_or("").to_string(),
-                status: CaseStatus::NotRun,
-                detail: "the replay panicked on this case".to_string(),
-            }));
+        loaded.push((area, cases, recording));
+    }
+
+    // One slot per case, in that order. A case whose area has no recording did not run and needs
+    // no worker, so it is settled in its own slot here rather than ahead of the rest.
+    let mut outcomes: Vec<Option<CaseOutcome>> = Vec::new();
+    let mut work: Vec<(usize, &Case, &serde_json::Map<String, Value>)> = Vec::new();
+    for (area, cases, recording) in &loaded {
+        for case in cases {
+            let at = outcomes.len();
+            match recording {
+                Ok(expected) => {
+                    outcomes.push(None);
+                    work.push((at, case, expected));
+                }
+                Err(detail) => outcomes.push(Some(CaseOutcome {
+                    id: case.id.clone(),
+                    area: (*area).clone(),
+                    status: CaseStatus::NotRun,
+                    detail: detail.clone(),
+                })),
+            }
         }
     }
+
+    // The cases are independent: each copies the template into a scratch root of its own
+    // (`private_seat_root`) and removes it when it ends, so several run at once without sharing a
+    // directory. One core judges 500-odd cases in over a minute, and the work is mostly copying
+    // that seat and starting the binary, so it spreads well over the cores the machine has. The
+    // outcomes keep the corpus's order whichever worker judged which case.
+    let workers = replay_workers().min(work.len().max(1));
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, CaseOutcome)>> = Mutex::new(Vec::with_capacity(work.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            scope.spawn(|| loop {
+                let which = next.fetch_add(1, Ordering::Relaxed);
+                let Some((at, case, expected)) = work.get(which) else {
+                    return;
+                };
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    judge_case(template, bin, repo, case, expected)
+                }))
+                .unwrap_or_else(|_| CaseOutcome {
+                    id: case.id.clone(),
+                    area: case.id.split('/').next().unwrap_or("").to_string(),
+                    status: CaseStatus::NotRun,
+                    detail: "the replay panicked on this case".to_string(),
+                });
+                done.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push((*at, outcome));
+            });
+        }
+    });
+    for (at, outcome) in done
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    {
+        outcomes[at] = Some(outcome);
+    }
+    let outcomes: Vec<CaseOutcome> = outcomes.into_iter().flatten().collect();
     Ok(CorpusRun { areas, outcomes })
 }
+
+/// How many cases a corpus replay judges at once: the machine's cores, at most 8.
+///
+/// `HARNESS_GOLDEN_JOBS=1` puts it back to one case at a time, which reads better under a
+/// debugger; that name is the knob, so it is taken as given. Under `harness resource run` the
+/// budget it was given is the budget, the same way `scripts/rust-test.sh` reads it, so a replay
+/// inside a host budget does not take the machine — but a budget is a ceiling on what may be used,
+/// not an instruction to use it, and every case costs a copied seat and a child process, so it is
+/// held to the same 8 the machine's own core count is.
+fn replay_workers() -> usize {
+    workers_from(
+        std::env::var("HARNESS_GOLDEN_JOBS").ok().as_deref(),
+        std::env::var("HARNESS_RESOURCE_JOBS").ok().as_deref(),
+        std::thread::available_parallelism()
+            .map(|cores| cores.get())
+            .unwrap_or(1),
+    )
+}
+
+/// The decision behind `replay_workers`, with the three things it reads passed in so that a test
+/// can ask what a given budget comes to without setting a variable for the whole process.
+fn workers_from(golden_jobs: Option<&str>, resource_jobs: Option<&str>, cores: usize) -> usize {
+    if let Some(jobs) = golden_jobs.and_then(|jobs| jobs.trim().parse::<usize>().ok()) {
+        return jobs.max(1);
+    }
+    if let Some(jobs) = resource_jobs.and_then(|jobs| jobs.trim().parse::<usize>().ok()) {
+        return jobs.clamp(1, MOST_WORKERS);
+    }
+    cores.clamp(1, MOST_WORKERS)
+}
+
+/// The most cases a replay judges at once when nobody names a number: past this, each extra worker
+/// buys less than the seat it copies costs.
+const MOST_WORKERS: usize = 8;
 
 /// [`replay_corpus_with`], building the scratch seat from `bin` first.
 pub fn replay_corpus(golden: &Path, bin: &str, repo: &str) -> Result<CorpusRun, String> {
@@ -1800,6 +1882,58 @@ mod recording {
         assert_eq!(
             written,
             "{\n  \"area\": \"one\",\n  \"cases\": {\n    \"one/a\": {\n      \"expect\": [\n        {\n          \"step\": 0,\n          \"exit\": 2,\n          \"out\": \"new\",\n          \"err\": \"\"\n        }\n      ],\n      \"after\": {}\n    },\n    \"one/b\": {\n      \"expect\": [],\n      \"after\": {\n        \"x/y.json\": \"{}\"\n      }\n    },\n    \"one/c\": {\n      \"expect\": [],\n      \"after\": {\n        \"p\": \"\\u2014\"\n      }\n    }\n  }\n}\n"
+        );
+    }
+}
+
+#[cfg(test)]
+mod workers {
+    use super::{workers_from, MOST_WORKERS};
+
+    /// A budget is a ceiling on what may be used, not an instruction to use it: a host that offers
+    /// 64 jobs must not put 64 copied seats and 64 child processes on a four-core box. Asking for
+    /// the replay's own number is the one way past that ceiling, because it names the replay.
+    #[test]
+    fn a_host_budget_cannot_raise_the_number_of_seats_past_the_ceiling() {
+        assert_eq!(
+            workers_from(None, None, 4),
+            4,
+            "the machine's own cores are taken as they are"
+        );
+        assert_eq!(
+            workers_from(None, None, 64),
+            MOST_WORKERS,
+            "up to the ceiling"
+        );
+        assert_eq!(
+            workers_from(None, Some("64"), 4),
+            MOST_WORKERS,
+            "a host budget is held to it"
+        );
+        assert_eq!(
+            workers_from(None, Some("2"), 64),
+            2,
+            "a host budget below it is kept"
+        );
+        assert_eq!(
+            workers_from(None, Some("0"), 4),
+            1,
+            "nobody judges zero cases at a time"
+        );
+        assert_eq!(
+            workers_from(Some("16"), Some("2"), 4),
+            16,
+            "the replay's own number is final"
+        );
+        assert_eq!(
+            workers_from(Some("1"), None, 64),
+            1,
+            "and one of them means one at a time"
+        );
+        assert_eq!(
+            workers_from(Some("x"), Some("y"), 4),
+            4,
+            "what does not parse is not a number"
         );
     }
 }

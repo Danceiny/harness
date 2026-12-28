@@ -431,6 +431,7 @@ message = "chore(harness): {action} {task} — {summary}"
 [core]
 path = ["src/trade/service/**/*.go"]                  # the paths whose dependencies are the human's to decide
 dependency = ['^\s*import\s+".*/supplier', "client\\.New\\("]   # a line of a core path that matches one is a dependency
+chain = ["src/report/**/*.go"]                        # paths that owe a call chain and no dependency question
 
 # Problem domains and stacks this repo participates in (see docs/skills-and-levels.md).
 [domains]
@@ -479,7 +480,7 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意只为这一行生成长期授权，范围是 `core-path:<文件>#<摘要>`，所以三个不同的行不会累加成覆盖整个项目的授权。shell 写入的行在每次停止和 `harness done` 时判定，认可的范围与编辑时相同：批准、长期授权，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）。`[[freeze]]` 窗口内，编辑不认长期授权，会重新询问；停止检查仍然认，这样封网前开始的工作可以收尾。只要还有依赖行没有被覆盖，完成标准里就有 `core-deps` 项，任务无法关闭。要回答某一行，用 `harness auth request owner-decision "<文件>: <行>" --scope core-path:<文件>`；也可以自己写更宽的授权：`harness auth grant owner-decision --scope core-path`（所有核心路径）或 `--scope core-path:<文件>`（一个文件）。旧版本靠计数得到的、范围写 `core-path@<项目>` 的项目级授权保留记录但不再生效，`harness doctor` 会点名。什么都没声明的仓库什么都不会被问。
 
-改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
+改动了 `[core] path` 下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关；改动了 `[core] chain` 的 glob 下的代码也一样，这类路径只欠调用链、别的都不欠——它们的依赖行不会拿去问人。从任一份清单里去掉一条 glob 都是一次放宽，由人来回答，在人同意之前已接受的规则继续生效。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。`strength` 在"从入口到这次调用的路上没有任何地方接住它的失败"时写 `strong`，有地方接住时写 `weak`，读不出来时写 `unknown: <谁知道>`。每一跳都挂在请求唯一的起点下面；链条停下来的地方，这一节里每个洞写一行：`Not followed: <什么> — <谁知道>`。有空格、调用可能超过时限、多层都在重试、某个调用方没人到达、或某个洞没有点名时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格连同它的洞画成依赖图；`harness chain --against <file.py>:<函数>` 读 Python 代码，指出代码和表格不一致的地方。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
 
 `[[owners.area]]` 说明哪个团队拥有哪个目录树（`owner = "payments"`、`path = ["payments/**"]`，单个 glob 或列表）。当改动触及两个及以上 owner 时，任务的完成标准会增加 `owners` 项：交接记录需要 `## Owner map` 小节，每个被触及的 owner 一行（`behavior | owner | consumers | decider | evidence`——见 `business-architecture` 手册），每一格都要填：还不清楚的写 `unknown:` 加上怎么查清。只有表格才算对照表，标题下的列表不会被读取。空格、只写 `unknown`、写了 `unknown:` 后面没有内容、或负责人一格为空，都不通过并指出第几行哪一列；`unknown: ask finance` 算填了。没有区域覆盖的改动文件只列出，不拦截。没有声明区域的项目什么都不会被问，`[dod] disable = ["owners"]` 可关闭该项。`harness bootstrap --boundaries` 从 CODEOWNERS 起草区域，由你核对后写入；它自己不写任何文件。
 `[evidence] artifacts` 列出这样的路径：闸门或检查运行后，匹配的文件不用人点名就会随记录保留。每项是

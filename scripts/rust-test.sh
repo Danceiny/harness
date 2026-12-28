@@ -52,6 +52,26 @@ dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 130' INT TERM
 
+# Resolve Apple's launcher once. Repeated developer-tool selection can consume
+# the entire remote lookup deadline before Git runs. Respect custom Git paths.
+if [ "$(uname -s)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ]; then
+    selected=$(/usr/bin/xcrun --find git 2>/dev/null || :)
+    case "$selected" in
+        /usr/bin/git) ;;
+        /*) if [ -x "$selected" ]; then
+                mkdir "$dir/tools"
+                # A symlink changes Git's runtime prefix and breaks git-submodule.
+                # Pass the actual executable as argv[0] without shadowing Python.
+                # Child tests may clear everything except PATH.
+                quoted=$(printf '%s' "$selected" | sed "s/'/'\\\\''/g")
+                printf "#!/bin/sh\nexec '%s' \"\$@\"\n" "$quoted" >"$dir/tools/git"
+                chmod +x "$dir/tools/git"
+                export PATH="$dir/tools:$PATH"
+                [ "$(git --exec-path)" = "$("$selected" --exec-path)" ] || exit 1
+            fi ;;
+    esac
+fi
+
 # Built once, then run as programs. On macOS every `cargo test -p harness` removes target/debug/harness and
 # copies it back, and a test beside it that starts the binary just then does not find it.
 cargo test -p harness --all-targets --no-run >"$dir/build" 2>&1 || { cat "$dir/build" >&2; exit 1; }

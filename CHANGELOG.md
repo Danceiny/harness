@@ -7,6 +7,20 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The RSI-012 pilots copy the build directory under the lock cargo itself takes (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `experiments/rsi-012/pilot.py` and `round2/round2.py` each copied the repository's whole `target/` into a scratch tree
+  and ran `harness rsi reverify` against the copy. That directory is shared: `scripts/rust-test.sh` runs the gate's parts
+  four at a time, one of them (`rest`) runs `cargo test --workspace`, which writes here, and the script's own comment
+  records that a `cargo test -p harness` removes `target/debug/harness` and puts it back. A copy taken while cargo writes
+  is neither tree, and says nothing about it: what comes out, two minutes later, is a verifier verdict that reads as a
+  finding about the candidate. Cargo guards the directory with `debug/.cargo-lock`; a plain `shutil.copytree` ignores that
+  lock, which a probe shows directly — with the lock held, the old call copies and the new one refuses. The copy now takes
+  the lock, waits up to ten minutes, says out loud when it waited, and refuses with the condition named rather than copying
+  a tree that is being written.
+  **This is not a claim that it explains any particular red.** A `the_rsi012_tests_hold` and `the_rsi012_round2_tests_hold`
+  that failed on a verifier verdict of `reject`, then passed on the next run of the same tree, is what sent us looking;
+  nobody has reproduced a torn copy producing that verdict, and this change does not show that it did.
+
 - **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
   above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above

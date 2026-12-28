@@ -230,7 +230,10 @@ make verify
 `harness rsi reverify` builds the base and candidate arms with cargo, so the pilot needs `CARGO`
 set, `rustup` on `PATH` (the pilot asks it for the toolchain's cargo), or a non-rustup `cargo` on
 `PATH`. It also needs a warm `target/`: the pilot copies `target/` into its scratch so
-dependencies build once. `--keep` prints the scratch directory. The pilot writes only under
+dependencies build once. It takes cargo's own `target/debug/.cargo-lock` for the length of that
+copy, because the gate runs its parts several at a time and one of them runs cargo in this same
+directory; if the lock cannot be had in ten minutes the pilot refuses rather than copy a tree that
+is being written. `--keep` prints the scratch directory. The pilot writes only under
 `--root` / `--out` / `--json` / `--md`, clears agent markers from every child process, and never
 touches the real `~/.harness`.
 

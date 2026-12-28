@@ -5,6 +5,17 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
+  `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑
+  `cargo test --workspace` 往这里写，脚本自己的注释还记着 `cargo test -p harness` 会删掉 `target/debug/harness` 再放回去。
+  在 cargo 正在写的时候取的拷贝，哪一棵树都不是，而且它自己什么都不说:两分钟后出来的，是一个读起来像「关于候选的发现」的
+  验证器判决。cargo 用 `debug/.cargo-lock` 守着这个目录，而 `shutil.copytree` 根本不看这把锁——探针直接证了这件事:锁被持有时，
+  旧的调用照拷不误，新的调用拒绝。现在这次拷贝会持锁，最多等十分钟，等过就明说等了多久，等不到则带着条件名拒绝，而不是拷一棵
+  正在被写的树。
+  **这不是在声称它解释了某一次红。** 让我们开始找的是:`the_rsi012_tests_hold` 与 `the_rsi012_round2_tests_hold` 曾因验证器判
+  `reject` 而失败、同一棵树下一轮又自己绿了;但没有人复现出「拷贝撕裂导致那个判决」，这次改动也没有证明它导致了。
+
 - **一整段语句上方的小标题不再被当作复述删掉，误报也可以一次性答复（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `harness comments scan` 在本仓库自己的 1,115 个源文件上给出 3 条命中，其中 2 条是错的——`# build flags` 写在一次调用上方，
   唯一对上的词在 `"--build-flag"` 里；`// export refusals` 写在 `let approval_refusal = &report["approval_refusal"];` 上方——

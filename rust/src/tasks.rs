@@ -8291,10 +8291,12 @@ mod tests {
     }
 
     /// A verdict that may run checks can wait for a place in the queue, or for another process that runs the same
-    /// one. The repository changes meanwhile, so what git said before that is not said again.
+    /// one. The repository changes meanwhile, so what git said before that is not said again: here, which files
+    /// changed, which the risk levels go by.
     #[test]
     fn a_verdict_asks_git_once_and_again_when_it_may_have_waited_for_a_check() {
         let (home, root) = sandbox("task-asks-");
+        add_contract(&root, "\n[risk.low]\npath = [\"docs/**\"]\nrun = \"true\"\n");
         let task = new_task(&root, "Ask once", NewTask::default());
         std::fs::write(root.join("app.txt"), "changed\n").unwrap();
         evaluate(&root, &task, true).unwrap(); // from here on the gate is remembered: nothing runs below

@@ -7,6 +7,27 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The release-section check reads both sides of a merge that is not committed yet (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` (`rust/tests/changelog.rs`) finds the commit that
+  dated the newest changelog section and compares that section with what the release wrote. It searched `HEAD`
+  alone. CONTRIBUTING.md tells a contributor whose branch is open across a release to merge `main`, resolve both
+  changelogs by hand and run the gate — and in that state the release commit is reachable from `MERGE_HEAD`, not
+  from `HEAD`, so the search found nothing and the check reported that "the section was never committed, or the
+  file was renamed", neither of which was true. Worse, that red was the same red a correct resolution and a wrong
+  one both got: the one state in which the entry it hunts is still cheap to move was the one state in which the
+  check could not tell them apart. It now searches the commits the working tree is built on, `MERGE_HEAD`
+  included, and when it still cannot answer it names the tips it read instead of guessing why. It does not search
+  `--all`: a changelog read out of a branch this tree does not reach says what that line of work released, not
+  this one.
+  **This is not a claim that this red was ever mistaken for a real finding on `main`**, that any release notes
+  were wrong because of it, or that the gate has no other state it mis-answers in. What was measured, on Linux on
+  2026-12-28: the gate was run with this repository stopped in exactly that state — `main` merged into a branch
+  that predated v0.2.16, both changelogs resolved as CONTRIBUTING.md says, nothing committed — and 1 of 113 parts
+  went red, this one; `git log -S'## [0.2.16] - 2026-12-28' HEAD` finds nothing where `HEAD MERGE_HEAD` finds the
+  release commit. Two new scratch-repository tests stop a repository in that state and run the check itself: with
+  `HEAD` alone both fail, the second of them because the check answers "cannot read history" where the entry is
+  in fact inside the dated section.
+
 - **M1: the prompt names the human's stated order only when that order is what holds a task back (Refs [#185](https://github.com/Danceiny/harness/issues/185), [#14](https://github.com/Danceiny/harness/issues/14)).**
   `order::moved` said "the human's order of <when> keeps it at N of M" whenever a task named in that order became
   more pressing and had not passed anything — whether or not the order was the reason. With an outage ahead of it,

@@ -1,0 +1,44 @@
+{
+  "name": "counter-concurrency",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "a host that starts a third unit while two run is not refused — refusing would leave the scheduler believing the unit is still free — but the report says over_limit and dispatches nothing until the count is back under the limit"
+  },
+  "policy": {"max_concurrent": 2},
+  "events": [
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}},
+    {"seq": 2, "at": "2026-01-05T08:01:00Z", "id": "e2", "kind": "request", "origin": "synthetic", "task": "T-2", "what": "b", "scope": {"item": "2"}},
+    {"seq": 3, "at": "2026-01-05T08:02:00Z", "id": "e3", "kind": "request", "origin": "synthetic", "task": "T-3", "what": "c", "scope": {"item": "3"}},
+    {"seq": 4, "at": "2026-01-05T08:03:00Z", "id": "e4", "kind": "request", "origin": "synthetic", "task": "T-4", "what": "d", "scope": {"item": "4"}},
+    {"seq": 5, "at": "2026-01-05T08:10:00Z", "id": "e5", "kind": "start", "origin": "synthetic", "key": "a:item=1"},
+    {"seq": 6, "at": "2026-01-05T08:11:00Z", "id": "e6", "kind": "start", "origin": "synthetic", "key": "b:item=2"},
+    {"seq": 7, "at": "2026-01-05T08:12:00Z", "id": "e7", "kind": "start", "origin": "synthetic", "key": "c:item=3"},
+    {"seq": 8, "at": "2026-01-05T08:20:00Z", "id": "e8", "kind": "done", "origin": "synthetic", "key": "c:item=3"},
+    {"seq": 9, "at": "2026-01-05T08:30:00Z", "id": "e9", "kind": "done", "origin": "synthetic", "key": "a:item=1"},
+    {"seq": 10, "at": "2026-01-05T08:40:00Z", "id": "e10", "kind": "start", "origin": "synthetic", "key": "d:item=4"},
+    {"seq": 11, "at": "2026-01-05T08:50:00Z", "id": "e11", "kind": "done", "origin": "synthetic", "key": "d:item=4"},
+    {"seq": 12, "at": "2026-01-05T08:50:00Z", "id": "e12", "kind": "done", "origin": "synthetic", "key": "b:item=2"}
+  ],
+  "steps": [
+    {"after": 6, "expect": {"running": ["a:item=1", "b:item=2"], "dispatch": [], "deferred": ["c:item=3", "d:item=4"], "over_limit": false}},
+    {"after": 7, "expect": {"running": ["a:item=1", "b:item=2", "c:item=3"], "dispatch": [], "deferred": ["d:item=4"], "over_limit": true}},
+    {"after": 8, "expect": {"running": ["a:item=1", "b:item=2"], "dispatch": [], "deferred": ["d:item=4"], "over_limit": false}},
+    {"after": 9, "expect": {"running": ["b:item=2"], "dispatch": [{"key": "d:item=4", "rank": 1, "damage": 0, "waiting": 1620}], "deferred": [], "over_limit": false}}
+  ],
+  "expect": {
+    "counts": {"events": 12, "accepted": 12, "rejected": 0, "units": 4, "ready": 0, "running": 0, "done": 4, "merged": 0, "dispatch": 0, "deferred": 0},
+    "dispatch": [],
+    "running": [],
+    "over_limit": false,
+    "rejected": [],
+    "audit": {
+      "7": {"id": "e7", "outcome": "accepted", "effects": [{"effect": "started", "key": "c:item=3", "running": 3, "over_limit": true}]}
+    },
+    "units": {
+      "a:item=1": {"state": "done", "starts": [{"seq": 5, "at": "2026-01-05T08:10:00Z", "ready_since": "2026-01-05T08:00:00Z", "over_limit": false}]},
+      "b:item=2": {"state": "done", "starts": [{"seq": 6, "at": "2026-01-05T08:11:00Z", "ready_since": "2026-01-05T08:01:00Z", "over_limit": false}]},
+      "c:item=3": {"state": "done", "starts": [{"seq": 7, "at": "2026-01-05T08:12:00Z", "ready_since": "2026-01-05T08:02:00Z", "over_limit": true}]},
+      "d:item=4": {"state": "done", "starts": [{"seq": 10, "at": "2026-01-05T08:40:00Z", "ready_since": "2026-01-05T08:03:00Z", "over_limit": false}]}
+    }
+  }
+}

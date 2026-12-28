@@ -6,7 +6,7 @@
 
 The preview includes its CLI. No terminal or developer tools are needed.
 
-1. Check Apple menu  → About This Mac. Sign in to GitHub and open the [0.3.0 preview downloads](https://github.com/Danceiny/harness/actions/runs/52283871520). Under **Artifacts**, download the ZIP for your Mac.
+1. Check Apple menu  → About This Mac. Sign in to GitHub and open the [0.4.0 preview downloads](https://github.com/Danceiny/harness/actions/runs/52288006929). Under **Artifacts**, download the ZIP for your Mac.
    - **Apple silicon (M series)** — `Harness-aarch64-apple-darwin`
    - **Intel** — `Harness-x86_64-apple-darwin`
 2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
@@ -30,7 +30,11 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 
 **Projects** groups issues, branches and checkouts by the project recorded when the task was created. Expand Project in a task to see its checkout path.
 
-In **Blocked**, filter by **Overdue** or search, select tasks and choose **Unblock**. Select visible applies to the current filter. Changed blocks need a new selection. Expand failures for details. Tasks resume in an idle checkout or queue when it is busy or missing. This action leaves approvals, questions and deadlines alone. It neither closes tasks nor starts agents.
+In **Blocked**, select the work to revisit. Search or filter by **Overdue** first to limit Select visible. **Previously removed** brings back tasks whose reminders were dismissed in the earlier version. Browsing starts no agent.
+
+- **Check blockers** shows what is missing, who needs to reply and which decisions you can make. Use **Review request** for pending approvals. For explicit PR numbers with an identifiable local GitHub origin, the app checks merge status through your signed-in GitHub CLI. A merge may still need verification.
+- **Check and continue** gives each eligible task to your configured agent for up to ten minutes, using tokens. The agent receives task context, the obstacle and any linked reply. It is asked to verify the obstacle first and take one reversible local step with tests only if clear. Select only trusted projects. A busy or missing folder, branch mismatch or changed task stops that item.
+- **View results** lists reported changes, checks and remaining needs by task name. Unconfirmed progress leaves the task in place. Review the report before accepting the work. The check does not grant approval, answer questions or close tasks.
 
 **Impact** shows the last 7 or 30 days of local activity. Each standing grant hit counts as one avoided decision. Reusing a one-time approval adds nothing. Time saved uses an adjustable 30 seconds per decision. Estimated prompt tokens cover only the omitted question at roughly one token per four ASCII characters or one other character. Recorded usage loads separately and includes input, output, cache writes and cache reads. Missing usage shows a dash. Cache reads are reported separately from savings.
 
@@ -54,7 +58,7 @@ The app is an acceptance desk. It answers three questions across all your projec
   commit.
 - Where does the next agent start? The last checkpoint, and the whole handoff.
 
-The app can unblock selected tasks and submit decisions. It does not start agents or edit project code.
+An agent launched with **Check and continue** can edit local project files. Approvals are separate.
 
 <details>
 <summary>Developer option — build from source</summary>

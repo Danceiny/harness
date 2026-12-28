@@ -847,10 +847,13 @@ fn write_contract_item(project: &Project, candidate: &Candidate, check: &str) ->
 /// Check the quiet-commit rule for a check about to be kept: a kept contract check must have at
 /// least one `quiet` run (a tree where it may not fire), or a reason why no such commit exists.
 /// Returns the normalized reason (empty when a quiet run was given). A hand fix is measured on
-/// this machine and has no quiet tree, so it passes untouched.
+/// this machine and has no quiet tree, so it passes untouched; so does a toolchain declaration,
+/// which has no check to measure.
 pub fn quiet_requirement(candidate: &Candidate, has_quiet: bool, no_quiet: &str) -> Result<String> {
     let no_quiet = util::one_line(no_quiet.trim(), 500);
-    if candidate.kind == Kind::HandFix {
+    // A hand fix is measured on this machine and has no quiet tree. A toolchain declaration has no
+    // check to measure at all — its evidence is the two runs — so it has no quiet tree either.
+    if candidate.kind == Kind::HandFix || candidate.kind == Kind::Toolchain {
         return Ok(no_quiet);
     }
     if !has_quiet && no_quiet.is_empty() {

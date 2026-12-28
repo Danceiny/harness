@@ -1550,6 +1550,10 @@ pub fn board(project: &Project) -> Result<String> {
                 clock::due_phrase(&state),
                 extra
             ));
+            let waiting = tasks::waiting_for(task, &everything);
+            if !waiting.is_empty() {
+                lines.push(format!("    waiting for: {}", waiting.join(", ")));
+            }
             let why = tasks::why_text(task, Some(moment));
             if !why.is_empty() {
                 lines.push(format!("    {why}"));

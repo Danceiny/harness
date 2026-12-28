@@ -896,7 +896,9 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
     let mut parent = tasks::resolve(args.opt("task"))?;
     let title = args.first("");
     let carries = crate::breakdown::known_items(&parent, &args.list("carries"))?;
-    let mut child = tasks::fork(
+    let after: Vec<String> = args.list("after");
+    let after_refs: Vec<&str> = after.iter().map(String::as_str).collect();
+    let mut child = tasks::fork_after(
         &mut parent,
         &title,
         args.opt("goal"),
@@ -918,6 +920,7 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
         } else {
             None
         },
+        &after_refs,
     )?;
     if !carries.is_empty() {
         crate::breakdown::carry(&mut child, &parent, &carries)?;
@@ -926,6 +929,28 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
         "fork {} ({}) (parent {} ({}))",
         child.title, child.id, parent.title, parent.id
     ));
+    if !child.needs.is_empty() {
+        let all = tasks::all_tasks()?;
+        let names: Vec<String> = child
+            .needs
+            .iter()
+            .map(|id| {
+                all.iter()
+                    .find(|task| task.id == *id)
+                    .map_or_else(|| id.clone(), |task| task.named())
+            })
+            .collect();
+        say(&format!("  waits for: {}", names.join(", ")));
+        if let Some(wait) = tasks::waiting_for(&child, &all).first() {
+            say(&format!("  not ready yet: waiting for {wait}"));
+        }
+    }
+    if !child.root.is_empty() && child.root != parent.root {
+        say(&format!(
+            "  checkout: {} (fork bound here, not the parent's {})",
+            child.root, parent.root
+        ));
+    }
     say(&format!(
         "  handoff: {}",
         project.relative(&handoff::path_for(&child))
@@ -1014,6 +1039,24 @@ pub fn cmd_task_needs(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let other = tasks::resolve(&args.first(""))?;
     let drop = args.flag("drop");
+    if tasks::is_fork(&task) {
+        if drop {
+            tasks::drop_dependency(&mut task, &other)?;
+        } else {
+            tasks::add_dependency(&mut task, &other)?;
+        }
+        say(&format!(
+            "{} {} {}.",
+            task.named(),
+            if drop {
+                "no longer waits for"
+            } else {
+                "waits for"
+            },
+            other.named()
+        ));
+        return Ok(EXIT_OK);
+    }
     let against = crate::breakdown::need(&mut task, &other, drop)?;
     say(&format!("{} {} {}.", task.named(), if drop { "no longer waits for" } else { "waits for" }, other.named()));
     if let Some(against) = against {
@@ -1277,6 +1320,7 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
     let options = bundle::ExportOptions {
         with_logs: args.flag("with_logs"),
         allow_sensitive: args.list("allow_sensitive"),
+        with_forks: args.flag("with_forks"),
     };
     let prepared = bundle::prepare_export(reference.trim(), &options)?;
     let out = args.opt("out").trim();
@@ -1319,7 +1363,7 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
     // private, like the evidence store.
     util::atomic_write(&path, &text, util::PRIVATE_MODE)?;
     say(&format!(
-        "wrote {} — task {}: {} evidence record(s){}",
+        "wrote {} — task {}: {} evidence record(s){}{}",
         path.display(),
         exported.bundle.task_id,
         exported.bundle.evidence.len(),
@@ -1327,6 +1371,21 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
             ", asks included"
         } else {
             ""
+        },
+        if exported.bundle.forks.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ", {} fork(s): {}",
+                exported.bundle.forks.len(),
+                exported
+                    .bundle
+                    .forks
+                    .iter()
+                    .map(|fork| fork.task_id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         }
     ));
     let logs = exported
@@ -1401,6 +1460,23 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
             imported.evidence_omitted.len(),
             imported.evidence_omitted.join(", ")
         ));
+    }
+    if !imported.forks.is_empty() {
+        let all = tasks::all_tasks().unwrap_or_default();
+        say(&format!(
+            "  forks: {} (open parts carried with the parent)",
+            imported.forks.join(", ")
+        ));
+        let ready: Vec<String> = all
+            .iter()
+            .filter(|task| imported.forks.contains(&task.id))
+            .filter(|task| !tasks::fork_settled(task))
+            .filter(|task| tasks::is_ready(task, &all))
+            .map(|task| task.id.clone())
+            .collect();
+        if let Some(next) = ready.first() {
+            say(&format!("  next ready part: `harness task focus {}`", next));
+        }
     }
     for missing in &imported.evidence_not_carried {
         say(&format!("  {}", missing.line()));
@@ -1552,6 +1628,21 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     }
     if !task.forks.is_empty() {
         say(&format!("Forks: {}", task.forks.join(", ")));
+    }
+    if !task.checkout.is_empty() {
+        say(&format!("Checkout: {} ({})", task.checkout, task.root));
+    }
+    if !task.needs.is_empty() {
+        let all = tasks::all_tasks().unwrap_or_default();
+        let waiting = tasks::waiting_for(&task, &all);
+        if waiting.is_empty() {
+            say(&format!("Waits for: {} (all done)", task.needs.join(", ")));
+        } else {
+            say(&format!("Waits for: {}", waiting.join(", ")));
+        }
+    }
+    if !task.cancel_reason.is_empty() {
+        say(&format!("Cancelled: {}", task.cancel_reason));
     }
     if let Some(at) = &task.writeback_at {
         say(&format!("Writeback: {at}"));
@@ -1940,8 +2031,25 @@ pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
         bail!("{} is already {}", task.id, task.state);
     }
     let why = args.opt("why").to_string();
-    let word = release(&project, &task, args, "Cancelling a task", true)?;
+    let word = if tasks::is_fork(&task) {
+        // A fork is a part of its parent: an agent may decide a part is not needed. A written
+        // reason is what lets the parent close; without one the parent stays held.
+        util::object(vec![(
+            "by",
+            Value::String(if commands::is_agent() {
+                "agent".into()
+            } else {
+                "human".into()
+            }),
+        )])
+    } else {
+        release(&project, &task, args, "Cancelling a task", true)?
+    };
     tasks::set_state(&mut task, "cancelled", &why, None)?;
+    if tasks::is_fork(&task) && task.parent.is_some() && !why.trim().is_empty() {
+        // The parent's handoff shows the reason the part did not finish.
+        let _ = tasks::writeback_to_parent(&mut task);
+    }
     tell_parked(&project, &task, &word, "Cancelled", &why);
     say(&format!("Cancelled {}: {}", task.named(), why));
     Ok(EXIT_OK)
@@ -2895,12 +3003,15 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     let moment = util::now();
     let root = tasks::cwd_root();
-    let mut following: Vec<Task> = tasks::all_tasks()?
-        .into_iter()
+    let all = tasks::all_tasks()?;
+    let mut following: Vec<Task> = all
+        .iter()
         .filter(|other| {
             tasks::in_checkout(other, &root)
                 && (other.state == "queued" || other.state == "paused")
+                && tasks::is_ready(other, &all)
         })
+        .cloned()
         .collect();
     crate::order::sort(&mut following, moment);
     if let Some(next) = following.first() {

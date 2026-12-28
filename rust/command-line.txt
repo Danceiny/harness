@@ -234,9 +234,9 @@ task detach	--session
 task due	--said --task --why -t
 task edit	--for --from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
-task export	--allow-sensitive --out --with-logs
+task export	--allow-sensitive --out --with-forks --with-logs
 task focus	--from
-task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
+task fork	--after --carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
 task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t

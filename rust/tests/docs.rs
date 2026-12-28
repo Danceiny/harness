@@ -831,6 +831,10 @@ fn brief_problems(
     // carries its own tail, so equality finds nothing. No word of the text is named, since each edition
     // writes it in its own language. Table rows, headings, list items and quotes are left out: they
     // repeat an opening for good reasons, and they are not what a merge duplicates. A list marker is
+    // A paragraph is long enough to compare once it HAS the 40 characters compared, not once it has
+    // more: at exactly 40 the opening is the whole line, which is as true a duplicate as any. A probe
+    // of exactly 40 characters passed against `> 40` and was read as the check failing, until the
+    // probe itself was counted. A list marker is
     // the bullet and the space after it: `*` alone would exclude every bold paragraph, which is the
     // one shape this check exists for -- as a probe against the three copies showed, by reporting the
     // prose and not the sentence above it.
@@ -843,7 +847,7 @@ fn brief_problems(
             || line.starts_with("- ")
             || line.starts_with("* ")
             || line.chars().next().is_some_and(|c| c.is_ascii_digit());
-        if line.chars().count() > 40 && !structural {
+        if line.chars().count() >= 40 && !structural {
             let opening: String = line.chars().take(40).collect();
             if openings.contains(&opening) {
                 problems.push(format!(

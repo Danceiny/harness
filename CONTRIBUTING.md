@@ -78,15 +78,21 @@ clean and drifted.
   Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
 - `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
   the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
-  completed macOS answer. That lag is accepted — Apple Silicon runners are few, and the alternative
-  measured worse (24 of 60 runs never got one). Two things follow. A `cancelled` macOS check is neither a
+  completed macOS answer. That lag is accepted — Apple Silicon runners are few. Measured on 2026-12-28:
+  of the last 100 completed CI runs on main, 46 were `cancelled`, 29 failed and 25 passed. Two things
+  follow. A `cancelled` macOS check is neither a
   pass nor a red: it means nobody looked. And **read a pull request's completed checks before merging it**,
   because a gate you ran on Linux cannot see a defect that only macOS has — on 2026-12-28 a path
   comparison that macOS resolves two ways went in 369 seconds after its macOS check had finished red.
-- A pull request's macOS check is the one you can actually get: pull requests have a waiting place each,
-  main has one for all of them. On 2026-12-28 two pull request heads finished green on macOS while the
-  last ten commits of main finished none. So reading it before you merge is not hygiene, it is the only
-  chance to see that platform at all.
+- A pull request has a waiting place of its own; every commit on main shares one. So a pull request's
+  macOS answer arrives sooner and is the one to read before merging. It is not the only one there is:
+  measured on 2026-12-28, of the last fifteen commits on main seven had a completed green macOS check,
+  four were `cancelled`, one failed, one had no run and two were still going.
+- That last sentence replaced a wrong one, and the way it was wrong is worth more than the number. It
+  had said the last ten commits of main *finished none* — written from a reading taken while several of
+  those runs were still in flight. A count of what has finished at this moment is not a count of what
+  finishes. Say which you measured, and re-read before you write a number down as a property of the
+  system rather than a state of it.
 - Which is why you do not touch a pull request's head branch to "update" it. Pushing `main` into the head
   makes a new commit, and GitHub starts a new run and cancels the one you were waiting for: the answer you
   wanted arrives, if it arrives, on a head you are no longer merging. Merging needs nothing pushed — the

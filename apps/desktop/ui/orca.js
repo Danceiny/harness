@@ -21,11 +21,15 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     modal.replaceChildren(
       el('header',{},el('strong',{id:'orca-title'},tr('联系 Orca','Message Orca')),
         button('orca-close',icon('close'),()=>modal.close(),{'aria-label':tr('关闭','Close')})),
-      el('div',{class:'orca-task'},task.title),...body)
+      el('div',{class:'orca-task'},task.title),...body.filter(Boolean))
     if(!modal.open)modal.showModal()
   }
   async function open(task){
-    if(modal.open||sending.size)return
+    if(modal.open)return
+    if(sending.size){
+      frame(task,status(tr('另一条消息还在发送，请稍后再试。','Another message is being sent. Try again shortly.')))
+      return
+    }
     const token=++turn
     frame(task,status(tr('查找本机聊天会话…','Finding local chats…')))
     const retry=button('orca-retry',tr('刷新','Refresh'),()=>{modal.close();open(task)})

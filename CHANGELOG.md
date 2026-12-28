@@ -9,8 +9,7 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
   parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.
-## [0.2.16] - 2026-12-28
-- New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)
+
 - **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
   memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
 

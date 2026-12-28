@@ -172,12 +172,7 @@ impl<'a> Context<'a> {
         if let Some(found) = self.git_cache.borrow().get(&key) {
             return found.clone();
         }
-        let mut argv = util::strings(&[
-            "git",
-            "-C",
-            if directory.is_empty() { "." } else { directory },
-        ]);
-        argv.extend(args.iter().map(|arg| arg.to_string()));
+        let argv = util::git_argv(Path::new(if directory.is_empty() { "." } else { directory }), args);
         let captured = util::capture_raw(&argv, Path::new("."), Duration::from_secs(3), &[]);
         let value = if captured.code == 0 {
             String::from_utf8_lossy(&captured.out).trim().to_string()

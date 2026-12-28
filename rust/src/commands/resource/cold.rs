@@ -111,7 +111,7 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, mode: &str) -> Re
     if guarded && !tests_only::retired(root) {
         return Ok(skip("not_retired"));
     }
-    let ignored = Command::new("git")
+    let ignored = Command::new(crate::util::git_program())
         .current_dir(root)
         .args(["check-ignore", "-q", "--"])
         .arg(&deps)

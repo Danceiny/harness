@@ -1590,7 +1590,7 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
                 "expected a local Cargo target and manifest",
             ));
         }
-        let tracked = Command::new("git")
+        let tracked = Command::new(util::git_program())
             .current_dir(&root)
             .args(["ls-files", "--", &path])
             .output()?;

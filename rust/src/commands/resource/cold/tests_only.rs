@@ -8,7 +8,7 @@ pub(super) fn retired(root: &Path) -> bool {
         return false;
     }
     let git = |args: &[&str]| {
-        Command::new("git")
+        Command::new(crate::util::git_program())
             .current_dir(root)
             .arg("--no-optional-locks")
             .args(args)

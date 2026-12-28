@@ -2530,7 +2530,7 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     ));
     if !reference.is_empty() {
         let output = if extract.is_empty() { file } else { extract };
-        let diff = std::process::Command::new("git")
+        let diff = std::process::Command::new(util::git_program())
             .current_dir(&task.root)
             .args([
                 "diff",

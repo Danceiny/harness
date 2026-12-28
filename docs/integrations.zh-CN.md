@@ -172,6 +172,22 @@ harness drive          # runs the agent on the task in hand until the Definition
 
 harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
 
+## 通过 MCP 使用记忆
+
+`harness mcp serve` 内置在二进制里，给支持 MCP、但没有 hook 的工具用。它提供三个工具：`harness_brief`、
+`harness_search` 和 `harness_remember`。最后一个添加一条[候选](concepts.zh-CN.md)，前提是人类已经开启，
+而且用这种方式把同一件事说两遍不会让它被确认。它不确认、不审批，也不改任何设置。调不调用由模型决定，
+所以这里没有任何强制。
+
+harness 不会替你注册。大多数工具在 MCP 设置里接受这样一项：
+
+```json
+{"mcpServers": {"harness": {"command": "harness", "args": ["mcp", "serve"]}}}
+```
+
+如果工具在项目目录之外启动服务，由模型传 `directory`。已通过二进制和官方 Python 客户端库（`mcp` 1.30.0）
+测试。**没有在任何真实的 agent 工具里运行过。**
+
 ## 本地 MCP 服务器（A4）
 
 本仓库自带两个本地 MCP 服务器。两者都不是闸门：Agent 自己决定何时调用工具，没有发生的调用什么也拦不住。

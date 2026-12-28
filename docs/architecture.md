@@ -82,6 +82,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
+| `comments` | Scans comments that restate the code below (whole comment, whole statement, strings and Markdown skipped); another session or the human applies deletions and the text is recorded; kept and replaced outcomes; precision and recall on a labelled sample |
 | `review` | The facts of somebody else's change on one page, from git and the record; runs nothing, signs nothing |
 | `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
 | `judge` | The question at a fork of the work, by layer (`data/judgement/`), with the facts on record, and the calls taken, only ever added to |

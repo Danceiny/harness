@@ -326,8 +326,12 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness rsi seeds` | 验证回放种子目录与拆分；`--blind`、`--verify`、`--report`、`--json` |
 | `harness rsi compare` | 在隔离环境中用同一任务运行两个 harness 二进制；逐项 JSON diff、A/A 噪声、不稳定结果标为待复验、永不采用 |
 | `harness rsi reverify` | 在验证方一侧的冻结 holdout 折上独立复验源码候选 |
-| `harness comments scan` | 列出文件中只复述下一行代码的注释。`--changed`：只看手头任务在各文件里新增的 |
-| `harness comments apply` | 删除文件中整行的复述性注释 |
+| `harness comments scan` | 列出文件中只复述下面代码的注释。`--changed`：只看手头任务在各文件里新增的。注释整条判断；字符串、here-document、块标量和 Markdown 标题不读 |
+| `harness comments apply` | 删除文件中整行的复述性注释。写这些注释的会话不能执行（退出码 4），由另一个会话或人执行，并记录每条删掉的注释原文 |
+| `harness comments keep` | 记录一条可疑注释保留，用 `--because "<理由>"` 写明原因 |
+| `harness comments replace` | 记录一条注释换成了命名、类型、断言或 lint；`--check "<带 {path} 的命令>" --bad <文件> --good <文件>` 先证明检查在坏样例上失败、在好样例上通过 |
+| `harness comments report` | 已记录的每条结果：删除、保留（附理由）或替换；`--json` |
+| `harness comments score` | 在标注样本上算扫描器的准确率和召回率（每条 `restatement: true|false`）；`--json` |
 | `harness formal init` | 在 `.harness/formal/<name>/` 下写 TLA+ 骨架 |
 | `harness formal check` | 存在时对形式化骨架运行 `tlc` |
 | `harness channel` | 把一个通知事件（stdin JSON）投递到聊天；供 `[notify] command` 使用 |

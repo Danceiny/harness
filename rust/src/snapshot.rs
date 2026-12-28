@@ -59,7 +59,7 @@ pub fn board() -> Result<Value> {
         "at": util::iso(moment),
         "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role, "home": crate::paths::home()},
         "channels": config.auth.channels,
-        "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
+        "requests": questions(auth::pending(None)?),
         "asks": waiting,
         "open": open.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
         "closed": closed.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
@@ -88,6 +88,19 @@ pub fn handoff(task: &Task) -> Result<Value> {
     }))
 }
 
+/// What waits for the human, one entry per question: a request, with the ids of those that ask the same in
+/// `also`. How many ask is left out of the digest: another one is no news, and one answer settles them all.
+pub fn questions(waiting: Vec<Value>) -> Vec<Value> {
+    let entry = |(first, also): (Value, Vec<String>)| {
+        let mut card = request(&first);
+        if !also.is_empty() {
+            card["also"] = json!(also);
+        }
+        card
+    };
+    auth::questions(waiting).into_iter().map(entry).collect()
+}
+
 /// One authorization request as a reader sees it: the fields a decision needs, and none of the
 /// matching state (fingerprint, session) the gate keeps beside them.
 pub fn request(record: &Value) -> Value {
@@ -99,6 +112,7 @@ pub fn request(record: &Value) -> Value {
     ] {
         out[key] = json!(record.get(key).and_then(Value::as_str).unwrap_or(""));
     }
+    out["reason"] = json!(auth::reason_of(record));
     // Who answered, from the channel that carried it; a record from before approvers were kept
     // (answered, yet no `by`) reads as unverified, never guessed (#234).
     if out["by"].as_str().unwrap_or("").is_empty() && !out["via"].as_str().unwrap_or("").is_empty() {

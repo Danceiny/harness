@@ -146,9 +146,14 @@ fn decide(
 // --- authorization ----------------------------------------------------------------------------
 
 fn request_line(request: &Value) -> String {
+    request_within(request, 90)
+}
+
+/// One request on a line, with as much of what it asks as fits in `width` characters.
+fn request_within(request: &Value, width: usize) -> String {
     let base = format!(
         "{} ({}) [{}] {}/{}",
-        util::one_line(&text_of(request, "what"), 90),
+        util::one_line(&text_of(request, "what"), width),
         text_of(request, "id"),
         text_of(request, "state"),
         text_of(request, "scenario"),
@@ -196,8 +201,10 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
         },
         states,
     )?;
+    // What waits is a list of questions; everything asked is a record, and a record leaves nothing out.
     if args.flag("json") {
-        let requests = listed.iter().map(snapshot::request).collect();
+        let requests =
+            if args.flag("all") { listed.iter().map(snapshot::request).collect() } else { snapshot::questions(listed) };
         return say_json(snapshot::REQUESTS, vec![("requests", Value::Array(requests))]);
     }
     if listed.is_empty() {
@@ -206,11 +213,17 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
             if args.flag("all") { "" } else { "pending " }
         ));
     }
-    for request in &listed {
+    let shown = if args.flag("all") {
+        listed.into_iter().map(|request| (request, Vec::new())).collect()
+    } else {
+        auth::questions(listed)
+    };
+    for (request, also) in &shown {
         say(&format!(
-            "{} — covers {}",
+            "{} — covers {}{}",
             request_line(request),
-            auth::scope_reach(&text_of(request, "scenario"), &text_of(request, "scope"))
+            auth::request_reach(request),
+            auth::asked_by(also)
         ));
     }
     Ok(EXIT_OK)
@@ -466,7 +479,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         say_json(snapshot::REQUEST, vec![("request", snapshot::request(&request))])?;
         return Ok(auth::exit_code(&text_of(&request, "state")));
     }
-    say(&request_line(&request));
+    say(&request_within(&request, usize::MAX));
     let task = text_of(&request, "task");
     say(&format!(
         "Project: {}{}",
@@ -477,7 +490,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
             format!("  task: {}", tasks::named_reference(&task))
         }
     ));
-    let reason = text_of(&request, "reason");
+    let reason = auth::reason_of(&request);
     if !reason.is_empty() {
         say(&format!("Why it asks: {}", reason));
     }
@@ -485,7 +498,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     if !command.is_empty() {
         say(&format!("Command: {}", command));
     }
-    for line in auth::plan_lines(&request) {
+    for line in auth::plan_lines(&request).into_iter().chain(auth::in_full(&request)) {
         say(&line);
     }
     say(&format!(
@@ -756,6 +769,9 @@ fn announce(outcome: &Outcome) {
             freeze, emergency
         ));
     }
+    if !outcome.also.is_empty() {
+        say(&outcome.also_text());
+    }
     if outcome.grant.is_object() {
         let grant = &outcome.grant;
         say(&format!(
@@ -883,14 +899,10 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&outcome.request, "what"), 100),
         args.first("")
     ));
-    let (scenario, scope) = (
-        text_of(&outcome.request, "scenario"),
-        text_of(&outcome.request, "scope"),
-    );
     say(&format!(
         "It covers {} (scope {}).",
-        auth::scope_reach(&scenario, &scope),
-        scope
+        auth::request_reach(&outcome.request),
+        text_of(&outcome.request, "scope")
     ));
     announce(&outcome);
     Ok(EXIT_OK)
@@ -915,6 +927,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&outcome.request, "what"), 100),
         args.first("")
     ));
+    if !outcome.also.is_empty() {
+        say(&outcome.also_text());
+    }
     Ok(EXIT_OK)
 }
 
@@ -5888,6 +5903,71 @@ mod command_tests {
             main_card["binding"],
             util::digest(&main_card["action"].to_string(), 64)
         );
+    }
+
+    #[test]
+    fn a_question_from_several_checkouts_is_shown_once_and_answered_once() {
+        let mut s = Sandbox::new("same-question-");
+        let gate = |root: &Path, verify: &str| {
+            fs::create_dir_all(root.join(".harness")).unwrap();
+            let text = format!("[project]\nid = \"demo\"\n\n[gates]\nverify = \"{verify}\"\n");
+            fs::write(root.join(".harness/project.toml"), text).unwrap();
+            crate::contract::review(&Project::new(root), "", "").unwrap()["request"].as_str().unwrap().to_string()
+        };
+        let mut roots = vec![s.repo.clone()];
+        for name in ["second", "third"] {
+            let root = s.repo.parent().unwrap().join(name);
+            testutil::git(&s.repo, &["git", "worktree", "add", "-q", root.to_str().unwrap(), "-b", name]);
+            roots.push(root);
+        }
+        for root in &roots {
+            gate(root, "make test");
+        }
+        let mut asked = vec![gate(&roots[0], "true"), gate(&roots[1], "true")];
+        let early = snapshot::board().unwrap()["requests"][0].clone();
+        asked.push(gate(&roots[2], "true"));
+        let once = "; asked by 3 checkouts, one answer settles it";
+        let reach = "only this change to the contract, in every checkout that waits with this question";
+
+        // One request is shown with every word it asks, and with what a yes reaches.
+        s.run("auth show", &[&asked[0]], &[])
+            .ends_with("auth show", auth::EXIT_ASK)
+            .says("Weaken the project contract in .harness/project.toml: verification gate `make test` -> `true` (R-")
+            .says("one answer settles it for every checkout that waits with this same question");
+        let list = s.run("auth list", &[], &[]);
+        assert_eq!(list.out.matches("R-").count(), 1, "{}", list.out);
+        assert!(list.out.contains(&format!("covers {reach}{once}")), "{}", list.out);
+        let every = s.run("auth list", &["--all"], &[]);
+        assert!(asked.iter().all(|id| every.out.contains(id)) && !every.out.contains(once), "{}", every.out);
+        let project = s.project();
+        let brief = crate::brief::session_brief(&project, "startup").unwrap();
+        assert!(brief.contains(&format!("({}) [owner-decision{once}]", asked[0])), "{brief}");
+        assert!(!brief.contains(&asked[1]), "{brief}");
+        let line = crate::brief::prompt_line(&project, None, &[], false, "").unwrap();
+        assert!(line.contains(once) && !line.contains(&asked[1]), "{line}");
+        // The panel takes this project's questions from the board's to say how many wait elsewhere.
+        let listed = |s: &mut Sandbox, args: &[&str]| -> Vec<Value> {
+            let out = s.run("auth list", args, &[]).out;
+            serde_json::from_str::<Value>(&out).unwrap()["requests"].as_array().unwrap().clone()
+        };
+        let cards = snapshot::board().unwrap()["requests"].as_array().unwrap().clone();
+        assert_eq!((cards.len(), cards[0]["also"].as_array().unwrap().len()), (1, 2));
+        assert_eq!(listed(&mut s, &["--json"]), cards);
+        assert_eq!(listed(&mut s, &["--all", "--json"]).len(), 3);
+
+        // A screen that was read when two asked still counts: a third with the same question is no news.
+        let (digest, desk) = (early["digest"].as_str().unwrap(), [("HARNESS_HUMAN_CHANNEL", "desktop")]);
+        assert!(early["reason"].as_str().unwrap().contains("one answer settles it for every checkout that waits"));
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["test", "desktop"])).unwrap();
+        s.run("auth approve", &[&asked[0], "--once", "--shown", digest], &desk)
+            .ends_with("auth approve", EXIT_OK)
+            .says(&format!("It covers {reach} (scope contract#"))
+            .says("The same question from 2 other checkouts is settled with it.");
+        assert!(auth::pending(None).unwrap().is_empty());
+        for (root, id) in roots.iter().zip(&asked) {
+            assert_eq!(gate(root, "true"), "", "nothing is open any more");
+            assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+        }
     }
 
     #[test]

@@ -177,7 +177,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth wait` | agent | Block until a request is answered; an agent waits no longer than its [time mode](concepts.md#the-clock) allows |
 | `harness auth plan` | agent | Say what a red line affects (`--impact`) and how it is undone (`--rollback`, or `--no-rollback` and why); only then is the human asked. A change [on another machine](authorization.md#on-another-machine) also takes `--rehearsal <run>`, or `--no-rehearsal` and why |
 | `harness auth withdraw` | agent | Take a request back after taking a route that can be undone |
-| `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked); `--json` |
+| `harness auth list` | anyone | Requests waiting for the human (every checkout of this project; a pending request holds only the checkout that asked, and [the same question](authorization.md#answering) from several is one line); `--all` for everything asked; `--json` |
 | `harness auth show` | anyone | One request (`--json`). Exit 0 approved, 3 waiting, 4 denied or gone |
 | `harness auth policy` | anyone | The scenarios and tripwires in force; `--edit` is the human's |
 | `harness auth audit` | anyone | What ran without a question, by reason (`--task`, `--reason`, `--json`), where the project [keeps an audit](authorization.md#what-ran-without-a-question). `on`, `off` or `auto` switches it; less needs the human's message: `--from M-n` |
@@ -477,6 +477,9 @@ A panel or an app reads harness through these, never through the files:
 They run no check and write nothing, in the repository or in the engineer home. `harness dod check` is not
 one of them: even with `--no-run` it journals, and it files the follow-up of an expired waiver. New fields may
 appear under the same schema; a field that goes away or changes meaning gets a new version.
+
+[The same question](authorization.md#answering) from several worktrees is one entry of `requests`, with the other ids
+in `also`; `harness auth list --all --json` lists every request by itself.
 
 The board covers this engineer's work in every project: `requests` waiting for the human, open `asks`, `open`
 tasks by priority and the last twenty `closed`. Each task carries the last verdict of every item:

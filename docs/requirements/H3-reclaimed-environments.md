@@ -7,7 +7,7 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#182](https://github.com/Danceiny/harness/issues/182), [#104](https://github.com/Danceiny/harness/issues/104) |
-| Read against | `b32b4359`, 2026-12-28 |
+| Read against | `d77bcd5a`, 2026-12-28 |
 
 **In Claude Code, what a session provably started is registered by hooks and given back when it ends or crashes.** In
 other agent tools no process can be tied to its session, so an agent leases it by hand. It holds with a real docker
@@ -36,6 +36,15 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   `git worktree remove`, which keeps one with uncommitted changes. Content `.gitignore` names does not hold a
   worktree back and goes with it; the release says how many such paths went. Keeping on ignored content would
   free nothing on a checkout that has built, and its shape does not tell a build directory from a `.env`.
+- `harness gc` also **names, without touching, the worktrees of the checkout it stands in that no lease covers**
+  — what each holds, and, when its directory is gone, that `git worktree prune` clears the record. Leases,
+  expired evidence and stale session records are the three books `gc` reclaims from; a worktree an engineer or
+  an agent tool made by hand is in none of them, and `gc` said "Nothing to reclaim" beside fifteen of them. git
+  keeps a book of its own, and `gc` reads it. It only reads: a worktree `gc` did not register carries no proof
+  that it is not another session's checkout, so "register only on proof" keeps harness's hands off it as surely
+  as it puts a registered one in reach. The checkout is the project's root, or, with no adopted project, the
+  repository the current directory is in. The background `harness gc --auto` a hook starts does not survey, so
+  a hook stays quiet.
 - Hooks register and reclaim without anybody asking, as the table shows. The work runs in the background as
   `harness gc --auto`; `[resources] auto_reclaim = false` turns it off.
 
@@ -82,6 +91,7 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | Process ancestry | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`, `proc_stat`, `alive` |
 | The item that holds a task | [tasks.rs](../../rust/src/tasks.rs) | `held_for`, `forget_gone` |
 | The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `stale_sessions` |
+| Naming what no lease covers | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`, `standing_checkout`, `say_unleased` |
 | After a command, at a stop and at the end of a session | [hooks.rs](../../rust/src/hooks.rs) | `note_started`, `note_left`, `session_end` |
 
 ### What is left

@@ -9,6 +9,26 @@
   最后一条回复以「TODO」「Remaining」或「待办」清单收尾时会被拒绝，直到这些工作做完，不论有没有声称成功。
   留下的每一项都要在同一行引用阻塞任务或待批的授权请求。没有新结果就删掉清单，检查不会结束。
 
+- **`harness gc` 开始读它自己三本账以外的那本账:本检出的 git worktree（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  [#558](https://github.com/Danceiny/harness/pull/558) 让 `gc` 说出它回收的那三样——租约、过期证据、陈旧会话记录——因为
+  「Nothing to reclaim.」被当成了一句关于机器的话。措辞改好了，看不见这件事没有改。就在它合入那天，一个会话留下两个可 prune 的
+  worktree，另一个留下十五个、六个 GB，`gc` 对两边都打印了同一句话。`CLAUDE.md` 要求 agent 用 `harness lease add` 登记自己启动的
+  东西，而没有人给 worktree 登记，所以 `gc` 永远不可能知道它们。
+  现在 `gc` 会对自己所站的检出跑 `git worktree list --porcelain`，点名每一个没有租约覆盖的 worktree:它占了多少，
+  以及在目录已经不在时说明 `git worktree prune` 能清掉那条记录。它只点名，到此为止。一个 `gc` 没有登记过的 worktree，
+  拿不出「它不是另一个会话的检出、也不是某人正在工作的那一个」的证据；纲要里「只在有证据时登记」正是 harness 从不凭猜测
+  动手的理由。它打印的那行就是这么说的，并把 `harness lease add worktree <path>` 和 `git worktree remove <path>`
+  留给工程师决定，而不是替他决定。
+  **这不是在声称 `gc` 一安静机器就干净了。** `gc` 仍然看不见没有人登记的进程、容器、临时目录和其它任何东西，它也照直这么说。
+  这也不是在声称 worktree 被回收了:没有任何此前不会被删的东西被删，这里也没有任何测量说明那能腾出多少磁盘。
+  这份清点在 `harness gc` 里；由 hook 启动的后台 `harness gc --auto` 没有改动，所以 hook 仍然安静。
+  证据:两个反面探针，在改动前的产品上失败、在改动后的产品上通过——一个单测
+  （`gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none`，它同时断言事后那个 worktree 还在、
+  且带租约的那个没有被点名），和一个用真实二进制回放的 golden 用例（`leases/gc-names-a-worktree-no-lease-covers`）。
+  这份清点的第一版在那个 golden 世界里是**沉默的**:它要一个已 adopt 的 project，而语料库里没有；现在没有 project 时它从 git
+  读出检出，而发现这件事的正是那个 golden 用例。本机实测开销:一个两万零一个文件的 worktree 让一次 `gc` 多花约 37 毫秒。
+  几十万个小文件的 `node_modules/` 量级目录**没有**测过。
+
 - **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
   `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑

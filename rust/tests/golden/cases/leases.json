@@ -264,6 +264,19 @@
       ]
     },
     {
+      "id": "leases/gc-names-a-worktree-no-lease-covers",
+      "steps": [
+        {
+          "sh": "mkdir -p $ROOT/tmp && git worktree add -q $ROOT/tmp/left -b left && rm -rf $ROOT/tmp/left"
+        },
+        {
+          "argv": [
+            "gc"
+          ]
+        }
+      ]
+    },
+    {
       "id": "leases/gc-dry-run-expired",
       "steps": [
         {

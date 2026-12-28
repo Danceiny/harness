@@ -26,6 +26,39 @@
   和那些会钉住时钟的测试放在一起 100 次、在完整的八分片门禁压力下 15 次），一次都没红。也就是说，
   这次 CI 失败除了最后一步，每一步都有实测支撑。`HARNESS_NOW` 在 26 个文件里共 98 处被钉住，所以这对任何读真实
   时钟的测试都是隐患，不只是 `peer`；这一点本次没有修。
+
+- **把任务之前的运行摆到一边的那条拒绝会说出理由，这条规则也有了测试（见 [#435](https://github.com/Danceiny/harness/issues/435)）。**
+  `claims::attestation` 在 `meta.started` 早于 `task.created` 时把被引用的运行摆到一边，理由写的是
+  `ran before this task existed`。这个理由读者在哪里都找不到：`docs/` 里没有，`rust/data/` 里没有，
+  `attestation` 的文档注释里也没有——而它两边的规则都解释过：Agent 自己说的不算依据，没过的运行什么都支撑不了，
+  跟在红运行后面的拒绝要点名那次运行而不是引文（#435）。于是这条拒绝只告诉读者被摆到一边的是什么，
+  至于为什么值得付出重跑的代价，要他自己猜。2026-12-28 就付了一次：一个会话在与头一次运行完全相同的树上
+  重跑了 294.8 秒的 `make verify`，只因为头一次运行开始时还没有建任务记录。两次返回的都是
+  `unit tests: 2003 of 2003; parts: 113, 0 failed`。规则本身没改。拒绝现在写的是
+  `ran before this task existed: its result was already in hand when the item was written, so the item could have been
+  written to fit it`；同一个理由也写进了 `attestation` 的文档注释，和 `docs/fundamentals.md`
+  「签收」那张表里，就挺在代码中紧挨着它的那条失败运行规则旁边。规则也有了测试：
+  `claims::tests::a_run_that_started_before_the_task_existed_is_set_aside_and_says_why` 先录一次绿的、并非「不管干什么都会过」的运行，
+  隔一秒再建第二个任务，然后守住：拿前一次运行去给后一个任务签收会被拒绝，并且拒绝里带着理由——
+  不带引文时是如此，引用运行自己输出里的原话时也是如此（该点名的是运行，不是引文）。两条必须站着的腿也守住了：
+  记录建立之后跑的同一条命令照收，而那次更早的运行仍然能给它当时所属的任务签收。
+  **这不是在声称这条规则是对的。** 带来这个改动的 PR 把这个问题提给了 owner，没有用代码替他回答。
+  已经查清的：一次运行会记下 `head` 和 `dirty`，所以「同一棵树」是能表达的——`upkeep::comparable`
+  已经把它写成 `dirty == Some(false) && !head.is_empty()`——但只对干净且已提交的树成立，而任务进行中的树通常不是；
+  另外，Definition of Done 的条目自己没有时间（`at` 在签收之前一直是空的，`dod add` 也不写 history），
+  所以今天记录里能做锚点的只有 `task.created`。没有查清的：这条规则在真实使用中多久触发一次，
+  其中多少次摆到一边的其实是立得住的运行，以及改成同一棵树的规则后会多收下什么。2026-12-28 在 Linux 上测得：
+  `make verify` 是 `unit tests: 2005 of 2005; parts: 113, 0 failed`，单元测试比之前多一个。在浅克隆上不是这个结果——
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` 在那种状态下宁可报错也不愿意没看就放行，
+  那是该检查在工作，不是关于本改动的发现；先跑 `git fetch --unshallow`。
+
+- **工作树探针断言 git 记的那条路径，而不是它解析后的形式（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` 原本检查 `harness gc` 打印的是未登记
+  工作树解析后的路径。`gc` 打印的是 git 记下的那条——也正是 `git worktree remove` 接受的那条；而在 macOS 上临时树位于被
+  符号链接的 `/var` 下，两者并不相同，于是这个探针会在一个本来工作正常的产品上报红。现在它向 git 要每个工作树的那条路径，
+  并对它断言。验证方式:把这段写法的探针拿去对改动前的 main（`d77bcd57`）跑——在那边红，在这边绿；改测试也得保证它还是个探针。
+  基线按提交号指名，而不是写成 `origin/main`——后者此后已经前进。
+
 - **会话简报按手头任务挑选要显示哪几条记忆（Refs [#14](https://github.com/Danceiny/harness/issues/14)、[#260](https://github.com/Danceiny/harness/issues/260)）。**
   简报给记忆留了四个位置，过去只按类型排——反馈最先，然后项目，然后日期——手头任务完全不参与。M12 自己的用例表早就写下了
   代价：五条反馈加一条写有任务名的线索，这条线索永远不会显示。到了该用的时候没有任何机制把它取回来的东西，是文件，不是记忆。
@@ -113,9 +146,10 @@
   已经量到、并写在 RSI-012 页面上的是:cargo 1.100.1 在一次 32.6 秒的真实重建里，把 `debug/.cargo-lock`、
   `.cargo-build-lock`、`.cargo-artifact-lock` 三把锁都持有了 99% 的时间，所以这次拷贝取的那把锁确实能串行化它;
   在拷贝刚取完时把其中最大的 `debug/**/*.rlib` 截断，判决并不翻转;而这份拷贝值得保留——同一个单测带它 91 秒，
-  不带它 136 秒。**九次让判决翻转的尝试全部是 `accept`**——三次是在 `cargo build -p harness` 持锁且拷贝结束时它仍在
-  构建的情况下、按旧行为不加锁地拷;三次是起了并发构建但不强制重叠;三次是确定性破坏（把最大的
-  `debug/**/*.rlib` 截半、删掉 `debug/build`、删掉 `debug/incremental`）。这是九次「撕裂的拷贝没有让判决翻转」,不是「没有任何撕裂能让它翻转」的证明;
+  不带它 136 秒。**与问题相关的六次运行全部是 `accept`**——三次是在 `cargo build -p harness` 持锁、并且记录下
+  「拷贝结束时它仍在构建」的情况下,按旧行为不加锁地拷;三次是故意破坏拷贝（把最大的 `debug/**/*.rlib` 截半、
+  删掉 `debug/build`、删掉 `debug/incremental`）。另有三次起了并发构建但没有强制重叠,也没有记录它当时是否还在写,
+  不计入。六次「撕裂的拷贝没有让判决翻转」不是「没有任何撕裂能让它翻转」的证明;
   这些运行真正说明的是 cargo 会重建它用不了的东西。原因之一就在同一批运行里:这次拷贝只要 0.7–0.9 秒,在一个
   90 秒的 part 里窗口不到一秒。锁仍然保留——
   没有别人在构建时它不花任何代价。还没试过的写在 RSI-012 页面上。
@@ -225,6 +259,12 @@
   状态文件的锁只在改动它时才拿：在一台繁忙的 14 核 Mac 上，4 个同步一起运行、每次 git 调用多加半秒，它被占用的时间从
   99% 降到 1.5%；以前 4 个里有 2 到 3 个失败，现在都能完成。发现另一个同步正在进行时，会说明自己在等；等满十分钟才停下，
   并指明是哪把锁（→ [架构](docs/architecture.zh-CN.md#exchange-的检出目录和状态文件各有一把锁)）。
+- **在 `harness resource run` 里排队的任务不再因为锁忙而失败。** 以前每个排队的任务每秒最多要拿五十次队列的锁，只为看看轮到
+  自己没有；还要等正在采样主机压力的那个进程，在繁忙的 Mac 上采样一次要一两秒。两把锁里有一把 15 秒拿不到，任务就以
+  `another harness process holds …pressure.json.lock` 结束，命令根本没有运行。现在排队时看队列不加锁，别人采样时沿用上一次的
+  结果：在一台繁忙的 14 核 Mac 上，12 个任务排队、每次采样多加一秒，以前有 10 个失败，现在全部跑完；队列的锁被占用的时间
+  从 11%～19% 降到 0。锁忙只意味着多等一会儿；连续 90 秒都拿不到，任务才停下，并指明是哪把锁
+  （→ [架构](docs/architecture.zh-CN.md#排队等主机槽位的任务看队列时不加锁)）。
 - **在 Mac 上，harness 等 git 的时间缩短到约四分之一。** 那里的 `/usr/bin/git` 只是苹果的转发程序：先查出真正的 git，
   再启动它，每次调用都要启动两个程序，而每个 hook 要调用两三次。现在 harness 直接启动 `xcrun --find git` 给出的那个
   git；如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，仍然用它。任务改动过的文件现在也由一个 git 进程一次读完，以前

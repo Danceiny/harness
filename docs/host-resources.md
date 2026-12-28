@@ -58,8 +58,10 @@ Cargo, Go and Rust test environment overrides win. Child defaults are CARGO_BUIL
 GOMAXPROCS and RUST_TEST_THREADS. A Node build must map HARNESS_RESOURCE_JOBS to its own
 worker setting. There is no universal Node worker switch. Neither CPU nor memory is hard-capped.
 
-* **Admission.** Probe numbered local files with nonblocking exclusive flock and retry after
-  20 ms. Keep the descriptor in the supervisor and across exec in the child. The kernel releases
+* **Admission.** Whoever has the exclusive flock on a numbered local file has the slot. A job in line
+  looks every 20 ms and takes the queue's lock only to write
+  ([why](architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)). Keep the
+  descriptor in the supervisor and across exec in the child. The kernel releases
   it at last close. Descendants retaining it can prolong a slot. A child closing inherited fds
   loses backup protection if its supervisor dies. Cancel the foreground process group together.
   A nested wrapper in the same home is rejected. Heavy waiters are queued by priority and wait age
@@ -122,7 +124,8 @@ stored in `$HARNESS_HOME/resources-v1/pressure.json` with `changed_at`, `changed
 and the current `pending` target, so a replay can assert that a single spike did not flip the
 level. `HARNESS_RESOURCE_PRESSURE_INTERVAL_MS` (default 250 ms) throttles re-sampling: admission
 probes and `harness resource status` reuse a fresh sample. Status samples once per call when the
-state file is missing. Pressure **only reduces heavy admission**; it never kills or pauses a
+state file is missing. One process samples at a time. On a busy machine that can take seconds, and
+the jobs in line go by the last recorded level meanwhile. Pressure **only reduces heavy admission**; it never kills or pauses a
 running job.
 
 ### Interactive reserve, priority and aging

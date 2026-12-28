@@ -5549,19 +5549,34 @@ mod command_tests {
         leases::add(Some(&project), "worktree", held.to_str().unwrap(), "30d", "", "", "").unwrap();
         // One whose directory is gone and whose record git still keeps: `git worktree prune`.
         let stale = sandbox.sibling_worktree("stale");
+        // The path each one goes by in git's own book, which is the path `gc` prints and the one
+        // `git worktree remove` takes. Asked of git rather than built here: on macOS the scratch
+        // tree sits under a symlinked `/var`, so git's path and its resolved form differ, and a
+        // test that asserted the resolved one would fail there on a product that works.
+        let listed = |name: &str| -> String {
+            let (code, out, _) = util::git(&project.root, &["worktree", "list", "--porcelain"]);
+            assert_eq!(code, 0, "git would not list the worktrees");
+            out.lines()
+                .filter_map(|line| line.strip_prefix("worktree "))
+                .find(|path| Path::new(path).file_name().is_some_and(|last| last == name))
+                .unwrap_or_else(|| panic!("git does not list a worktree {name}:\n{out}"))
+                .to_string()
+        };
+        let (shown_forgotten, shown_held, shown_stale) =
+            (listed("forgotten"), listed("held"), listed("stale"));
         fs::remove_dir_all(&stale).unwrap();
 
         let out = sandbox.ok("gc", &["gc"]).out;
         assert!(
-            out.contains(&forgotten.to_string_lossy().to_string()),
+            out.contains(&shown_forgotten),
             "gc did not name the worktree no lease covers:\n{out}"
         );
         assert!(
-            out.contains(&stale.to_string_lossy().to_string()) && out.contains("git worktree prune"),
+            out.contains(&shown_stale) && out.contains("git worktree prune"),
             "gc did not name the record whose directory is gone, or how to clear it:\n{out}"
         );
         assert!(
-            !out.contains(&held.to_string_lossy().to_string()),
+            !out.contains(&shown_held),
             "gc named a worktree that is under a lease as unaccounted for:\n{out}"
         );
         assert!(

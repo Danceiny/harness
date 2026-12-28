@@ -34,7 +34,9 @@ fn stated(text: &str) -> String {
 /// Whether the message reports that something does not do what it should.
 pub(crate) fn defect(text: &str) -> bool {
     static CANNOT: LazyLock<Regex> = LazyLock::new(|| {
-        words(r"(?i)\b(?:does|do|did)(?:n['’]t| not) work\b|\bno longer works?\b|\bstopped working\b|不能用了|用不了|打不开|没反应|不工作|不生效|不对(?:[，。！,.!]|$|了)")
+        words(
+            r"(?i)\b(?:does|do|did)(?:n['’]t| not) work\b|\bno longer works?\b|\bstopped working\b|不能用了|用不了|打不开|没反应|不工作|不生效|不对(?:[，。！,.!]|$|了)",
+        )
     });
     static WRONG: LazyLock<Regex> = LazyLock::new(|| {
         words(concat!(
@@ -42,7 +44,9 @@ pub(crate) fn defect(text: &str) -> bool {
             r"报错|出错|崩溃|崩了|挂了|算错|错了|有问题|修复|修一下|缺陷|故障"
         ))
     });
-    text.chars().count() <= SHORT && !fundamentals::says_small(text) && (CANNOT.is_match(text) || WRONG.is_match(&stated(text)))
+    text.chars().count() <= SHORT
+        && !fundamentals::says_small(text)
+        && (CANNOT.is_match(text) || WRONG.is_match(&stated(text)))
 }
 
 /// Whether the message sounds as if people are harmed while it is read.
@@ -86,7 +90,11 @@ pub fn hear(task: &mut Task, message: &Message) -> Result<Option<String>> {
 
 /// What a defect is asked first, while it can still be seen.
 pub fn first(task: &Task) -> String {
-    let who = if task.defect.is_empty() { "This fixes a defect" } else { &format!("{} reports a defect", task.defect) };
+    let who = if task.defect.is_empty() {
+        "This fixes a defect"
+    } else {
+        &format!("{} reports a defect", task.defect)
+    };
     format!("{who}. Before you change it, run what shows it: `harness prove -- <the command that fails>`, and the same command after the fix")
 }
 
@@ -111,7 +119,10 @@ mod tests {
         ] {
             assert!(!defect(text), "{text}");
         }
-        assert!(!defect(&format!("{} it is broken", "a long specification ".repeat(40))));
+        assert!(!defect(&format!(
+            "{} it is broken",
+            "a long specification ".repeat(40)
+        )));
     }
 
     #[test]
@@ -123,8 +134,13 @@ mod tests {
             assert!(harm_now(text), "{text}");
         }
         for text in [
-            "The count is wrong for customers typed with capitals", "Write it down in the README", "Break it down into parts", "if the server is down, retry",
-            "Add a page that says the service is not down", "People can order by date in the list?", "登录页的颜色不对",
+            "The count is wrong for customers typed with capitals",
+            "Write it down in the README",
+            "Break it down into parts",
+            "if the server is down, retry",
+            "Add a page that says the service is not down",
+            "People can order by date in the list?",
+            "登录页的颜色不对",
         ] {
             assert!(!harm_now(text), "{text}");
         }

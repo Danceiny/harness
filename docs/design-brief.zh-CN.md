@@ -33,8 +33,6 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | 板块 | 需求数 | 已建成 | 部分 | 建议 | 待建 | 目标版本 |
 |---|---|---|---|---|---|---|
 | 1. 工程方法 | 16 | 1 | 14 | 1 | 0 | 0.4 |
-| 2. Harness 与授权 | 8 | 4 | 4 | 0 | 0 | 0.3 |
-| 1. 工程方法 | 16 | 0 | 15 | 1 | 0 | 0.4 |
 | 2. Harness 与授权 | 8 | 5 | 3 | 0 | 0 | 0.3 |
 | 3. 如何表达 | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. 模型需要的补充 | 11 | 6 | 5 | 0 | 0 | 0.3 |
@@ -82,8 +80,6 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [M11](requirements/M11-recursive-self-improvement.zh-CN.md) | 递归自我改进 | **部分**——从记录中找出信号并排序，回放测量后经人批准保留，或回退。改 harness 自身另有独立复验，但复验不跑 golden 语料 | 复验用基线提交的 golden 语料回放候选。出现未声明的差异就拒绝，有用例没跑到则判证据不足 | [#259](https://github.com/Danceiny/harness/issues/259)、[#14](https://github.com/Danceiny/harness/issues/14) | 0.2（循环），0.5（把 golden 语料作为测量之一） |
 | [M12](requirements/M12-long-memory.zh-CN.md) | 长期记忆 | **部分**——事实存成文件，跨会话保留，会话开始时最多显示四条。项目规则先写进仓库（[ORG-X0](#org-x0-收到要求时优先落实项目规范)）。OpenViking 只在主动搜索时用到，简报召回的函数写好了但没有调用 | 把召回接进会话简报并设时限，真实服务器探测改为写入再取回，并测量需要的记忆有没有显示 | [#260](https://github.com/Danceiny/harness/issues/260) | 未排期 |
 | [M13](requirements/M13-long-tasks.zh-CN.md) | 长任务 | **已建成**——单个任务可跨会话、跨机器继续（交接、导出、`harness drive`、LoopX 桥）。分叉有自己的验收，可按兄弟分叉的依赖排序（拒绝循环），未了结时扣住父任务（完成或写明理由取消才放行），绑定到接手它的检出并在那里检查，还能随父任务导出（`--with-forks`） | 分叉写明依赖哪几块，只推荐就绪的块。父任务等全部了结后再整体检查；每一块在自己的工作树里检查 | [#261](https://github.com/Danceiny/harness/issues/261) | 0.5 |
-| [M14](requirements/M14-learned-toolchain.zh-CN.md) | 仓库如何构建、测试和部署被学习一次——之后由 harness 生成和维护工具 | **部分**——由清单生成脚本和技能。手工修复没有交代，停止会被拒，但只要写过工具文件也算交代。没人修的失败学不到 | 从两次有记录的失败里认出缺少或过旧的工具链，只建议声明，不负责安装。交代必须写明是哪两次运行 | [#262](https://github.com/Danceiny/harness/issues/262) | 0.3 |
-| [M13](requirements/M13-long-tasks.zh-CN.md) | 长任务 | **部分**——单个任务可跨会话、跨机器继续（交接、导出、`harness drive`、LoopX 桥）。分叉有自己的验收，但没有先后关系，未完成时父任务也能关闭 | 分叉写明依赖哪几块，只推荐就绪的块。父任务等全部了结后再整体检查；每一块在自己的工作树里检查 | [#261](https://github.com/Danceiny/harness/issues/261) | 0.5 |
 | [M14](requirements/M14-learned-toolchain.zh-CN.md) | 仓库如何构建、测试和部署被学习一次——之后由 harness 生成和维护工具 | **部分**——由清单生成脚本和技能。两次有记录的运行显示工具链缺少或过旧，会提出 `[[toolchain]]` 声明（不安装），像其他候选一样保留或回退；停止闸门只接受写明两次运行的交代，或文件在失败运行之后写过的工具改动记录。固定规则只覆盖它列出的那些报错 | 从两次有记录的失败里认出缺少或过旧的工具链，只建议声明，不负责安装。交代必须写明是哪两次运行。测量固定规则能认出多少真实失败 | [#262](https://github.com/Danceiny/harness/issues/262) | 0.3 |
 | [M15](requirements/M15-comment-sicko.zh-CN.md) | Comment Sicko：复述性注释变成类型或 lint | **部分**——`harness comments scan` 把整条注释和下一行比较，可以看一个文件，也可以只看任务新增的；大约每八条错一条。`harness comments apply` 删除，作者自己也能执行 | 和下面整段代码比较；由另一个会话执行删除；事实换成命名、类型或经过证明的 lint | [#190](https://github.com/Danceiny/harness/issues/190)、[#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |
 | [M16](requirements/M16-formal-checks.zh-CN.md) | 并发和状态机的形式化检查 | **部分**——`harness formal check` 调用 PATH 上的 TLC。生成的起始文件只有名为 `spec` 时才能解析，没写性质的模型也会通过 | 起始模型能解析，旁边附一个改坏的版本，后者确实违反性质，通过才算数。用 `[[dod.item]]` 和 `when` 接入 | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |

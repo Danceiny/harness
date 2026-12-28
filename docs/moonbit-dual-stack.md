@@ -344,7 +344,7 @@ builds it at every start. The lead on a repeated check and on a large document i
 they are rewritten by hand. This is an estimate: no hook was built in MoonBit.
 
 **Rust has had those 2 ms since 2026-12-28**, by not building the patterns at all: one that needs a word the command does not have is ruled
-out from its text. The hook went from 7.4 ms to 5.1 ms in one run of both
+out from its text. The hook went from 7.2 ms to 5.0 ms in one run of both
 ([record](../experiments/81-moonbit-ceiling/skipped.txt)). Patterns that may match are still built, and there MoonBit would keep its lead.
 
 **Where it is not:**

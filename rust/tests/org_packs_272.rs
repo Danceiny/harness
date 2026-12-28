@@ -246,18 +246,31 @@ fn sync_materializes_the_pinned_rev_read_only_and_reuses_the_cache_offline() {
         0o555,
         "cache dir is read-only"
     );
+    let before = fs::read(cache.join("manifest.toml")).expect("the cached file is there to read");
     let file_mode = fs::metadata(cache.join("manifest.toml"))
         .unwrap()
         .permissions()
         .mode()
         & 0o777;
     assert_eq!(file_mode, 0o444, "cached files are read-only");
-    // A write into the pinned copy is refused by the filesystem.
+    // Mode bits bind everyone but the superuser. The mode above is what `packs sync` decides and is
+    // asserted either way; whether a write is refused is the filesystem's answer to *this* process,
+    // so it holds under both: a CI runner is not root, and a container's shell often is.
     let write = fs::write(cache.join("manifest.toml"), "tampered");
-    assert!(
-        write.is_err(),
-        "a read-only cached file must not be writable"
-    );
+    if write.is_ok() {
+        eprintln!(
+            "uid {} can write a 0444 file, so the refusal cannot be measured here: asserting the \
+             mode the sync wrote instead (run the suite as an ordinary user to measure it)",
+            unsafe { libc::geteuid() }
+        );
+        fs::write(cache.join("manifest.toml"), &before).expect("put the cached file back");
+        let again = fs::metadata(cache.join("manifest.toml"))
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(again, 0o444, "the sync's mode survives a superuser's write");
+    }
 
     // A second sync does not touch the network and says the copy is reused.
     let (code, out, err) = world.run(&project, &["packs", "sync"]);

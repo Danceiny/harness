@@ -16,7 +16,10 @@ All notable changes to this project are recorded here. The format follows
   re-opens as a failure, `harness done` is refused naming the expiry, and one follow-up task exists. Renewal is no longer free: moving
   an expiry later is counted on the item (pulling it in stays free), the first renewal needs nobody's word, from the second the human
   decides (`harness dod waive --said M-…`), and from the third `harness retro --hygiene` asks for the decision by name rather than
-  letting a waiver be renewed without end. The M10 page keeps its status, `partial`: no real waiver of this repository has been renewed.
+  letting a waiver be renewed without end. All of it is covered through the real binary, the human's word included: a test can now
+  speak as the human by driving the agent tool's prompt hook, which logs the message under the source `prompt` — the source
+  `--said` accepts, where a summary an agent wrote (`manual`) is refused. The M10 page keeps its status, `partial`: no real
+  waiver of this repository has been renewed.
 
 - **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
 

@@ -149,8 +149,9 @@ the first renewal, the refused second renewal, the expiry refusing `harness done
 real binary (`rust/tests/debt.rs`, `a_waiver_above_hygiene_needs_a_date_renewals_are_counted_and_the_expiry_blocks_the_stop`),
 with the clock moved. The inherited class, the renewal record itself, the journal fields and the hygiene finding are unit
 tests of `tasks` and `retro`. The whole gate ran: `make verify`. Nothing was run against a real `~/.harness` or a real agent
-tool. A waiver renewed with `--said` is covered by unit tests only: no integration test in this repository can make a message
-the human's own, so the end-to-end path of that one flag is unproven.
+tool. The human's word is proven end to end too: the test speaks as the human through the agent tool's prompt hook, which logs
+the message under the source `prompt`, and the case shows a summary an agent wrote (`manual`) refused in its place, the
+renewal allowed on their own words, and the hygiene finding at the third.
 
 ### What this cannot show
 

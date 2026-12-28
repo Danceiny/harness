@@ -134,8 +134,9 @@
 到期后 `harness done` 被拒绝并留下有且只有一个后续任务，这些都通过编译好的程序拨动时钟跑过
 （`rust/tests/debt.rs`，`a_waiver_above_hygiene_needs_a_date_renewals_are_counted_and_the_expiry_blocks_the_stop`）。
 继承来的类别、续期记录本身、日志字段和卫生审计的那条发现，是 `tasks` 与 `retro` 的单元测试。整轮门禁跑过：`make verify`。
-没有对真实的 `~/.harness` 或真实的 agent 工具配置跑过任何东西。带 `--said` 的续期只有单元测试覆盖：本仓库没有办法在集成测试里
-造出一条「人自己说的」消息，所以这一个参数的端到端路径没有被证明。
+没有对真实的 `~/.harness` 或真实的 agent 工具配置跑过任何东西。人的话也是端到端证明过的：测试通过 agent 工具的 prompt 钩子
+以人的身份说话，这条消息被记为 `prompt` 来源；用例里还包含了用 agent 自己写的摘要（`manual`）冒充时被拒绝、用人自己的话续期
+被允许、以及第三次续期时卫生审计给出发现。
 
 ### 说明不了什么
 

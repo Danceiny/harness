@@ -306,9 +306,11 @@ fn refresh(home: &Path, index: &mut BTreeMap<String, Stamp>, now: i64) -> Vec<It
                 },
                 gone: false,
             },
+            // First sight of it: when it says it was written, but a record claiming the future must not
+            // sit here as a time nothing later can beat — `apply` bounds what a peer sends the same way.
             None => Stamp {
                 rev: item.stamp.rev.clone(),
-                at: *written,
+                at: (*written).min(now),
                 gone: false,
             },
         };

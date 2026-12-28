@@ -367,3 +367,34 @@ fn a_removal_made_while_the_clock_reads_early_still_reaches_the_other_side() {
         "a removal dated by a clock that reads early still reaches the other side"
     );
 }
+
+#[test]
+fn a_clock_far_ahead_does_not_win_for_ever() {
+    let (a, b) = (Machine::new("a9"), Machine::new("b9"));
+    let now = util::now();
+    // a's record claims the year 3000 — a machine with a wild clock wrote it.
+    a.remembered_at(
+        "tabs",
+        "from the wild clock",
+        chrono::DateTime::parse_from_rfc3339("3000-01-01T00:00:00Z")
+            .unwrap()
+            .into(),
+    );
+    paired(&a, &b);
+    sync(&a, &b).unwrap();
+    assert_eq!(
+        b.knows(),
+        [("tabs".to_string(), "from the wild clock".to_string())],
+        "it wins once: nothing here says the clock there is wrong"
+    );
+
+    // b writes its own, by a clock that is right. It is later, and it has to win.
+    b.remembered_at("tabs", "b's own later edit", now);
+    sync(&b, &a).unwrap();
+    assert_eq!(
+        a.knows(),
+        [("tabs".to_string(), "b's own later edit".to_string())],
+        "and not again: the year 3000 does not sit in the index beating everything after it"
+    );
+    assert_eq!(b.knows(), a.knows());
+}

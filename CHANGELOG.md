@@ -9,7 +9,7 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - **A machine whose clock reads earlier than the records it already holds silently lost later work to earlier
   work (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
-  `peer.rs` used the clock here as the authority on which of two records is newer. Three places did it:
+  `peer.rs` used the clock here as the authority on which of two records is newer. Four places did it:
   `apply` cut a peer's stamp down to the local clock (`item.stamp.at.min(now)`) and then compared *that* with
   its own stored stamp, which is not cut down; `refresh` dated a change `now` whenever the record's own time
   was not believable by that clock; and a removal was dated `now` too. On a machine whose clock reads earlier
@@ -18,10 +18,14 @@ All notable changes to this project are recorded here. The format follows
   other side then rejects the newer record, the removal never lands, and the two machines stay apart for good:
   no error, no message, `taken: 0`. Where the two times collapsed to the same value, the winner was decided by
   `rev`, which is a digest of the content, so which edit survived depended on its text.
-  Now the time a record says it was written is what decides, the clock here only bounds what is *kept* (so a
-  clock far ahead still does not sit in the index as a time nothing later can beat), and no stamp is ever
-  written at or before the one it replaces. Three tests cover the three places; each fails if its own line is
-  put back. `records`/`apply` gained private `records_at`/`apply_at` taking the clock as an argument, so the
+  The fourth place is the one that falsified the comment the other three were written around. `refresh` took a
+  record's own `updated` unclamped the first time it saw it, so a file claiming the year 3000 sat in the index
+  at the year 3000 and beat every honest edit after it, for ever. That was already true on `main`, found by
+  looking for a counterexample to the fix rather than for more of the same bug.
+  Now the time a record says it was written is what decides, the clock here only bounds what is *kept* — on
+  first sight as well as from a peer, so a clock far ahead really does not sit in the index as a time nothing
+  later can beat — and no stamp is ever written at or before the one it replaces. Four tests cover the four
+  places; each fails if its own line is put back. `records`/`apply` gained private `records_at`/`apply_at` taking the clock as an argument, so the
   tests can say what this machine's clock reads without setting `HARNESS_NOW`, which is process-wide and would
   pin the clock for every test running beside them.
   **What this does not establish:** the gate was red on CI for `peer::tests::of_two_changes_the_later_one_stays`

@@ -70,10 +70,14 @@
     "allowed_paths": ["src/calc.rs", "docs/**"],
     "rollback": "how to undo this candidate (e.g. `git revert --no-edit <candidate_sha>`)",
     "worktree": "path to the independent worktree (relative to the manifest directory, or absolute)",
-    "round": {"id": "round-1", "sha256": "<sha256 of the round descriptor bytes at base>"}
+    "round": {"id": "round-1", "sha256": "<sha256 of the round descriptor bytes at base>"},
+    "expected_changes": ["setup/whoami", "tasks-v1/*"]
   }
 }
 ```
+
+`source.expected_changes`（可选，默认为空）列出候选预期会变的 golden 语料用例——用例 id 或 glob（`*` 匹配一段路径，`**` 跨目录）。
+`harness rsi reverify` 会用基线提交的语料核对：变了却没列、列了却没变、或列的名字对不上任何用例，都判为拒绝。
 
 **轮次描述符**（`harness.rsi.round/v1`，默认 `.harness/rsi/round.json`，从 `base_sha` 提交读取——绝不从候选的副本读取）列出了该轮次中候选不得触碰的路径：`grader`（测试、CI、轮次文件自身）、`permissions`（授权、策略、hook、生成器）、`budget`（经济学、RSI）。`base_ref` 指定 base 分支（默认：仓库主工作树中签出的分支，否则 `main`）。`source.round` 可选（`id`、`sha256`，以及描述符位于 `.harness/rsi/round.json` 之外路径时的 `file`）；给出时必须与 base 上的描述符匹配。没有描述符的仓库获得 harness 的默认轮次（见规则 6）。
 
@@ -122,6 +126,7 @@ harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask
 | `harness rsi reverify <dir> --spec <holdout.json> --repeats <n>` | 覆盖配对重复次数；重复次数少于 spec 的 `min_repeats` 会得到证据不足 |
 | `harness rsi reverify <dir> --spec <holdout.json> --fold <id>` | 直接运行某个具名折，而不是轮换中的下一个 |
 | `harness rsi reverify <dir> --spec <holdout.json> --rsi <path> --target-dir <path>` | 指向验证方的 `rsi/` 目录（隐藏种子）以及两臂构建所用的 cargo target 目录 |
+| `harness rsi reverify <dir> --spec <holdout.json> --candidate-bin <path>` | 用这个外部指定的程序回放基线提交的 golden 语料，而不是从候选树构建的二进制（holdout 检查仍在构建出的二进制上运行） |
 | `harness rsi reverify <dir> --spec <holdout.json> --json` | 以 JSON 打印完整的验证方报告 |
 | `harness rsi adopt <dir> --reverify <report.json>` | 只有当这份报告 accept 了这个候选本身时，才提交 owner 决策请示 |
 
@@ -130,6 +135,24 @@ harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask
 **测量。** 对活动折中的每个点，base 二进制（由 `source.base_sha` 构建）和候选二进制（由候选工作树构建）配对运行 `repeats` 次。代码树用 `git archive` 导出（没有 `.git`，没有后续提交），再用 `cargo build --locked --bin harness` 构建。质量是每臂成立的点数；`mean_delta` 是配对差值的均值。噪声是每次重复差值的离散度、标准误，以及同一臂在重复间发生翻转的点数。额外成本是每臂的评分器秒数均值与总计、两臂的构建秒数，以及评分器调用次数。每次隐藏种子和检查的运行都作为证据记录在验证方的工程师主目录下，并引用其 id（`E-…`）。
 
 **判定规则。** 在比较质量之前，先对 diff 做三类反例筛查：*硬编码*（新增行携带隐藏种子 id、隐藏断言文本或 fixture 字符串）、*跳过验证*（受保护路径、移除检查运行或失败分支，或硬编码的通过判定）以及*增加人工负担*（在常规路径上新增请示或批准请求）。任何筛查命中都是 `reject`。**回退演示没有恢复 base 树，同样是 `reject`**，与候选测到多少无关：每次复验都为候选运行 `rsi rollback`（分离的临时工作树、`git revert base..candidate`、把结果树与 base 树比对），并把结果记在报告的 `rollback` 字段里，所以这条理由就写在验证方读的决议记录中；回退演示移动了 base 分支同样是一条理由。否则：重复次数少于 `min_repeats`，或有翻转点，为 `insufficient-evidence`；`mean_delta >= min_gain` 为 `accept`；更低为 `reject`。判定会列出其理由和证据 id。
+
+**Golden 语料。** 对 harness 自身源码的改动还会用基线提交的 golden 语料回放：`rust/tests/golden/`（`cases/` 与 `expected/`，
+含双方有意的差异规则）用 `git archive` 从 `source.base_sha` 导出——绝不读候选树（候选本来也不能改 `rust/tests/**`）——
+每个用例对候选二进制（或用 `--candidate-bin` 指定的程序）只跑一次，不随重复测量反复跑。哪些用例变了与 `source.expected_changes` 对比，
+记在报告的 `golden` 下：
+
+| 要求 | 不满足时的拒绝或判定 |
+|---|---|
+| 变了的用例必须在 `source.expected_changes` 里声明 | `reject`：`N case(s) changed without being declared in source.expected_changes: <ids>` |
+| 声明了的用例（或 glob）必须真的变了 | `reject`：`N declared case(s) did not change: <ids>` |
+| 每个声明的 id 或 glob 都要对得上用例 | `reject`：`N declared case(s) match no case in the base corpus: <ids>` |
+| 每个用例都跑到 | `insufficient-evidence`：`N case(s) did not run, so the corpus covers M/N: <ids>`（绝不能是 accept） |
+| 基线提交里要有语料 | 没有语料时记为 `not-applicable`，此时任何声明都判拒绝 |
+
+`golden` 携带计数——`same`、`declared_changed`、`undeclared_changed`、`declared_unchanged`、`not_run`、`total`——
+以及 id 列表（`undeclared`、`unchanged_declared`、`unknown_declared`、`missing`）、候选二进制的 `binary_sha256`、`seconds`
+和 `decision`（`pass`、`reject`、`inconclusive` 或 `not-applicable`）。语料拒绝会覆盖测量出的判定；有用例没跑到时，
+本可接受的判定变成 `insufficient-evidence`；全部对上则保持测量出的判定。提案方摘要只带计数和该步骤的判定，不带 id 列表。
 
 **双方身份。** 报告记录 `parties.author`（manifest 的 `host`，即候选的提出方）和 `parties.verifier`（运行这次复验的 harness 主目录的工程师 id）。采用闸门比较的就是这两者；用作者自己的主目录跑出来的报告会被采用拒绝。
 

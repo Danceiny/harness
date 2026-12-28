@@ -2417,7 +2417,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi reverify",
-            "Independent reverification of a source candidate: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, accept/reject/insufficient verdict with evidence, proposer summary, rotation after repeated use.",
+            "Independent reverification of a source candidate: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, the base commit's golden corpus replayed against the candidate binary (undeclared changes reject; missing cases are insufficient evidence), accept/reject/insufficient verdict with evidence, proposer summary, rotation after repeated use.",
             false,
             vec![
                 opt("manifest", "filename inside the candidate directory (default: manifest.json)")
@@ -2428,6 +2428,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("fold", "run one named fold instead of the next in rotation").with_value_name("ID"),
                 opt("rsi", "the rsi/ replay-seed directory (default: rsi/)").with_value_name("PATH"),
                 opt("target_dir", "cargo target dir for the arm builds").with_long("target-dir").with_value_name("PATH"),
+                opt("candidate_bin", "an external harness binary to replay the base commit's golden corpus against, instead of the binary built from the candidate tree").with_long("candidate-bin").with_value_name("PATH"),
                 opt("out", "directory for the report and proposer summary (default: under the harness home)").with_value_name("DIR"),
                 flag("json", "print the verifier report as JSON"),
             ],
@@ -2966,7 +2967,13 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("run", "for a hand fix: the fix"),
                 opt("bad", "the run whose tree the check must fail on"),
                 opt("good", "the run whose tree the check must pass on"),
-                append("quiet", "RUN", "a run whose tree the check must leave alone"),
+                append("quiet", "RUN", "a run whose tree the check must leave alone (at least one is required when a contract check is kept, unless --no-quiet says why none exists)"),
+                opt(
+                    "no_quiet",
+                    "why no commit can be named where the check must stay silent (kept contract checks need --quiet or this reason)",
+                )
+                .with_long("no-quiet")
+                .with_value_name("WHY"),
                 opt(
                     "baseline",
                     "economics Score JSON from before the change; refuse keep if reward indicators regressed",

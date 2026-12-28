@@ -844,6 +844,32 @@ fn write_contract_item(project: &Project, candidate: &Candidate, check: &str) ->
     Ok(id)
 }
 
+/// Check the quiet-commit rule for a check about to be kept: a kept contract check must have at
+/// least one `quiet` run (a tree where it may not fire), or a reason why no such commit exists.
+/// Returns the normalized reason (empty when a quiet run was given). A hand fix is measured on
+/// this machine and has no quiet tree, so it passes untouched.
+pub fn quiet_requirement(candidate: &Candidate, has_quiet: bool, no_quiet: &str) -> Result<String> {
+    let no_quiet = util::one_line(no_quiet.trim(), 500);
+    if candidate.kind == Kind::HandFix {
+        return Ok(no_quiet);
+    }
+    if !has_quiet && no_quiet.is_empty() {
+        bail!(
+            "a kept contract check needs a commit where it must stay silent: add \
+             `--quiet <run>` naming a run whose tree it must leave alone, or \
+             `--no-quiet \"<why no such commit exists>\"` — a check that fails on every \
+             tree except its one good commit is a false alarm"
+        );
+    }
+    if has_quiet && !no_quiet.is_empty() {
+        bail!("give --quiet <run> or --no-quiet \"<why no such commit exists>\", not both");
+    }
+    if !no_quiet.is_empty() && no_quiet.chars().filter(|c| c.is_alphanumeric()).count() < 4 {
+        bail!("say why no quiet commit exists in a sentence the human can act on");
+    }
+    Ok(no_quiet)
+}
+
 /// Keep a verified check where it lives. A hand fix becomes a step of the repository's tool; a
 /// toolchain failure becomes a `[[toolchain]]` declaration naming the two runs (declaration only,
 /// nothing is installed); any other candidate becomes a `[[dod.item]]` with that `run` in the
@@ -855,6 +881,22 @@ pub fn keep(
     candidate: &Candidate,
     check: &str,
     measurement: &Measurement,
+) -> Result<kept::What> {
+    keep_with_quiet_note(task, root, candidate, check, measurement, "")
+}
+
+/// [`keep`], with the reason recorded when a kept contract check names no quiet commit: a check
+/// that fails everywhere except on its one good commit is a false alarm, so a contract check is
+/// kept from a measurement that includes at least one `quiet` run where it stays silent — or the
+/// reason none exists is written down with the keep. A hand fix is measured on this machine and
+/// has no quiet tree.
+pub fn keep_with_quiet_note(
+    task: &mut Task,
+    root: &Path,
+    candidate: &Candidate,
+    check: &str,
+    measurement: &Measurement,
+    no_quiet: &str,
 ) -> Result<kept::What> {
     let project = Project::new(root);
     if candidate.kind == Kind::Toolchain {
@@ -893,6 +935,7 @@ pub fn keep(
             measurement.runs.len(),
         );
     }
+    let no_quiet = quiet_requirement(candidate, measurement.runs.iter().any(|run| run.role == Role::Quiet), no_quiet)?;
     match candidate.kind {
         Kind::HandFix => {
             // A hand fix is measured on this machine, never on trees: its two runs share a
@@ -934,6 +977,7 @@ pub fn keep(
                     ("check", Value::String(done.command.clone())),
                     ("item", Value::String(step.name.clone())),
                     ("measurement", measurement.json()),
+                    ("no_quiet", Value::String(no_quiet.clone())),
                 ],
             );
             Ok(kept::What::ToolStep(step.name))
@@ -950,6 +994,7 @@ pub fn keep(
                     ("check", Value::String(check.to_string())),
                     ("item", Value::String(item.clone())),
                     ("measurement", measurement.json()),
+                    ("no_quiet", Value::String(no_quiet.clone())),
                 ],
             );
             Ok(kept::What::ContractItem(item))
@@ -1433,7 +1478,7 @@ mod tests {
 
     #[test]
     fn keep_writes_the_check_only_when_it_is_verified() {
-        let (world, bad, good, _quiet_failing, _quiet_passing) = replay_world("evolve-keep-");
+        let (world, bad, good, _quiet_failing, quiet_passing) = replay_world("evolve-keep-");
         std::fs::create_dir_all(world.repo.join(".harness")).unwrap();
         let original = "[project]\nid = \"demo\"\n\n[[dod.item]]\nid = \"first\"\ntext = \"first\"\nrun = \"true\"\n".to_string();
         std::fs::write(world.repo.join(".harness/project.toml"), &original).unwrap();
@@ -1449,8 +1494,29 @@ mod tests {
             toolchain: None,
         };
         let mut task = tasks::load(&world.task.id).unwrap();
-        let measured = replay(&world.repo, "test -f ready", &bad.id, &good.id, &[]).unwrap();
+        let measured = replay(&world.repo, "test -f ready", &bad.id, &good.id, &[quiet_passing.id.clone()]).unwrap();
         assert!(measured.verified());
+
+        // A contract check with no quiet commit and no reason is not kept: it could be a false alarm.
+        let no_quiet = replay(&world.repo, "test -f ready", &bad.id, &good.id, &[]).unwrap();
+        let error = keep(
+            &mut task,
+            &world.repo,
+            &candidate,
+            "test -f ready",
+            &no_quiet,
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("--quiet") && error.message.contains("--no-quiet"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            std::fs::read_to_string(world.repo.join(".harness/project.toml")).unwrap(),
+            original,
+            "no quiet commit and no reason keeps nothing"
+        );
 
         let kept::What::ContractItem(item) = keep(
             &mut task,
@@ -1512,12 +1578,41 @@ mod tests {
         );
 
         // The same signal is already a check: keeping it again is refused.
-        let again = replay(&world.repo, "test -f ready", &bad.id, &good.id, &[]).unwrap();
+        let again = replay(&world.repo, "test -f ready", &bad.id, &good.id, &[quiet_passing.id.clone()]).unwrap();
         let error = keep(&mut task, &world.repo, &candidate, "test -f ready", &again).unwrap_err();
         assert!(
             error.message.contains("already has a DoD item"),
             "{}",
             error.message
+        );
+
+        // And a contract check with no quiet tree is kept when the reason none exists is written down.
+        let other = Candidate {
+            kind: Kind::Stall,
+            task: world.task.id.clone(),
+            evidence: vec!["gap:three".to_string()],
+            times: vec![
+                "2026-01-01T00:00:00Z".to_string(),
+                "2026-01-01T00:05:00Z".to_string(),
+            ],
+        };
+        let kept::What::ContractItem(_) = keep_with_quiet_note(
+            &mut task,
+            &world.repo,
+            &other,
+            "test -f ready",
+            &no_quiet,
+            "the check only applies after the feature commit exists",
+        )
+        .unwrap() else {
+            panic!("a reason why no quiet commit exists lets a contract check be kept");
+        };
+        let records = journal::tail(10, &["evolve.keep"], "");
+        assert!(
+            records.iter().any(|record| {
+                record["no_quiet"] == "the check only applies after the feature commit exists"
+            }),
+            "the reason why no quiet commit exists is journaled with the keep: {records:?}"
         );
     }
 

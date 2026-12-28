@@ -98,6 +98,7 @@ pub mod retro;
 mod review;
 pub mod risk;
 pub mod route;
+pub mod golden;
 pub mod rsi;
 pub mod rsi_compare;
 pub mod rsi_reverify;

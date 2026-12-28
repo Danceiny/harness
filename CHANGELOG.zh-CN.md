@@ -7,6 +7,15 @@
 ## [Unreleased]
 - **实验：验收条件跟着交付里实际有什么走，不跟着它自称是什么走（Refs #424）。** `experiments/rec-06/` 离线、只读、固定时钟地判定一次交付要被验收得满足哪些条件：研究与审查凭可复算产物验收（报告的字节就是某条可再跑的命令的输出，并写明期望退出码与输出摘要）；存在代码变更时仍走策略钉住的完整工程门禁；生产恢复要有一次晚于恢复、在同一环境、在恢复到的修订上通过的验证。内容类别只从产物和宿主自己的事实里来，不从声明的类型里来：自称研究却带着代码变更的，按代码变更判；只有宿主 `git diff` 才看得见的未申报变更，同样按代码变更判；声明代码变更却只给报告的，拒绝；类型缺省或未知的，点名拒绝。25 条样本（5 条验收、19 条拒绝、1 条不判）钉住 20 条失败反例；126 项测试覆盖全部分支、复算命令的筛查（shell 字符串、内联代码、什么都证明不了的程序、把产物读回来都不算）、门禁与恢复证据、固定时钟、只读，以及在真实 git 仓库上观察事实；`rust/tests/rec_06.rs` 把它接进 `make verify`。产品行为未变（→ [REC-06](experiments/rec-06/README.md)）。
 
+- **独立复验会用基线提交的 golden 语料回放候选，并拒绝没有声明的行为变化（Refs #259）。**
+  `harness rsi reverify` 现在用 `git archive` 从 `source.base_sha` 导出 `rust/tests/golden/`（`cases/` 与 `expected/`）——
+  绝不读候选树——并把全部 527 个用例对候选二进制跑一次。候选在 `source.expected_changes`（用例 id 或 glob）里声明预期会变的用例；
+  变了却没声明、声明了却没变、或声明对不上任何用例，都判 `reject` 并列出用例 id；有用例没跑到，结论是 `insufficient-evidence`，
+  绝不会是 `accept`。报告新增 `golden` 块，带计数（`same`、`declared_changed`、`undeclared_changed`、`declared_unchanged`、
+  `not_run`、`total`）、id 列表和该步骤的判定；提案方摘要只带计数。`--candidate-bin <path>` 让语料对这个外部程序回放，而不是从候选树
+  构建出的二进制。语料引擎移入库里（`rust/src/golden.rs`，`replay_corpus`），`rust/tests/golden.rs` 变成它的垫片，测试二进制与产品
+  共用同一份实现。`harness evolve keep` 保留合约检查时，现在要求至少一个检查应保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"`
+  说明为什么没有；这个原因随保留一起记入 journal。
 - **失败两次的工具链会被学成一条声明，停止闸门要那两次运行（Refs #262，M14）。**
   两次有记录的运行输出里写着命令找不到（`sh: protoc: command not found`，退出码 127），或工具链报告版本过低
   （`go: go.mod requires go >= 1.22 …`、`requires rustc 1.85 or newer`……），现在会在 `harness evolve list`

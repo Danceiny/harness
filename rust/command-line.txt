@@ -267,7 +267,9 @@ testbed serve	--baseline --cluster --context --docker --kubectl --project-dir --
 testbed unclaim	--task -t
 timeline	--import --match --since --skew --until --zone
 tool	
+tool change	--failed --file --passed --task --what -t
 tool check	
+tool declare	--check --name --need --runs
 tool generate	
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t

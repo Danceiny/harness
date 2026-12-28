@@ -7,6 +7,17 @@
 ## [Unreleased]
 - **实验：验收条件跟着交付里实际有什么走，不跟着它自称是什么走（Refs #424）。** `experiments/rec-06/` 离线、只读、固定时钟地判定一次交付要被验收得满足哪些条件：研究与审查凭可复算产物验收（报告的字节就是某条可再跑的命令的输出，并写明期望退出码与输出摘要）；存在代码变更时仍走策略钉住的完整工程门禁；生产恢复要有一次晚于恢复、在同一环境、在恢复到的修订上通过的验证。内容类别只从产物和宿主自己的事实里来，不从声明的类型里来：自称研究却带着代码变更的，按代码变更判；只有宿主 `git diff` 才看得见的未申报变更，同样按代码变更判；声明代码变更却只给报告的，拒绝；类型缺省或未知的，点名拒绝。25 条样本（5 条验收、19 条拒绝、1 条不判）钉住 20 条失败反例；126 项测试覆盖全部分支、复算命令的筛查（shell 字符串、内联代码、什么都证明不了的程序、把产物读回来都不算）、门禁与恢复证据、固定时钟、只读，以及在真实 git 仓库上观察事实；`rust/tests/rec_06.rs` 把它接进 `make verify`。产品行为未变（→ [REC-06](experiments/rec-06/README.md)）。
 
+- **失败两次的工具链会被学成一条声明，停止闸门要那两次运行（Refs #262，M14）。**
+  两次有记录的运行输出里写着命令找不到（`sh: protoc: command not found`，退出码 127），或工具链报告版本过低
+  （`go: go.mod requires go >= 1.22 …`、`requires rustc 1.85 or newer`……），现在会在 `harness evolve list`
+  （`--kind toolchain`）和调研队列里成为 `[[toolchain]]` 候选，写明工具链、版本约束和两次运行的 id。
+  `harness evolve keep`（先经人同意）写入带 `learned_from` 的条目，`harness evolve revert` 放下它且同样的证据不再
+  提出；`harness tool declare --name … [--need …] --runs … --runs …` 直接声明。它只声明、不安装，之后简报、
+  `harness doctor` 和生成的 `check` 脚本会说明这台机器缺什么。停止闸门不再接受只写一下 `.harness/tools.toml`：
+  工具改动必须写明两次运行（`harness tool change --failed … --passed … --what … [--file …]`，且点名的文件在失败
+  运行之后写过）、学进工具（`learned_from`），或一条说明。本仓库现在有自己的 `.harness/tools.toml`，CI 在
+  `make verify` 之前运行生成的 `.harness/tools/check` 脚本（→ [M14](docs/requirements/M14-learned-toolchain.zh-CN.md)、
+  [配置](docs/configuration.zh-CN.md)）。
 - **执行者失联先告警，确认旧进程结束后才按代次接管；`experiments/rec-08/` 给出分类器与看门狗（Refs #503）。** 只用真实信号——pid 存活、lane 记录的 standing 与更新时间、Claude Code 的 `result.is_error`、退出码、最近进展时刻——把一个执行实例判成正常完成、明确报错、进程死亡、长时间无进展或仍在运行。交付证明只来自通过的检查、已记录的交付或 lane 的 `done` standing，所以只会调用工具的 worker 不算完成，退出 0 但没有交付算失联。每个失联执行实例只告警一次（重复观测去重，加载持久事件日志重启后也不重复），随后等本代次的退避；只有旧进程确认结束且代次预算尚有余量，才把同一工作项交给下一代次，并携带脱敏、按字段白名单的上轮记录。进程仍存活、退出未确认、人工停止或预算耗尽都只升级、不抢占；任何时刻最多一个代次可写。提示词与凭据从不进入告警、事件、携带记录或 notify 载荷。33 个合成反例、11 个真实历史故障工作项的两种读法回放（只读评论：11 次升级、0 次接管；按宿主确认退出：11 个工作项共 16 次接管）、10 项隔离真实子进程检查、88 项测试，以及 `rust/src/liveness.rs` 里与 Python 模型对拍的纯 Rust 镜像（`cargo test --test rec_08`）；未改任何产品命令（→ [REC-08](experiments/rec-08/README.md)）。
 - 脚本对照测试为繁忙机器上的整套验收留出时间（#495）。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
 - **跨任务阻塞接到了承载它的请示，以及到期该做的那次复查（Refs #422）。**

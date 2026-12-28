@@ -268,7 +268,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness evolve list` | 记录中的每个信号：手工修复、遇到两次的停滞、听到两次的纠正、被退回的断言 |
+| `harness evolve list` | 记录中的每个信号：手工修复、失败两次的工具链、遇到两次的停滞、听到两次的纠正、被退回的断言。`--kind hand-fix\|toolchain\|stall\|correction\|claim` |
 | `harness evolve queue --timing FILE` | 从指定时点的文件生成只读排期建议。见 [RSI-013](rsi-adapter.zh-CN.md#何时开工rsi-013)。 |
 | `harness evolve queue` | 调研队列：每个候选带来源、假设、预期影响、预算和证伪条件，附理由排序；未知估计标为 unknown。`--slots`、`--explore`、`--no-explore`、`--manual ID=SCORE`、`--all`、`--json` |
 | `harness evolve reject` | 拒绝一个假设：它离开队列，只有出现新证据才回来；`--reason`、`--undo` |
@@ -276,8 +276,20 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness evolve order` | 让 Agent 为候选措辞其检查的工单 |
 | `harness evolve replay` | 在两次录制运行的树上测量一个检查；不保留任何东西 |
 | `harness evolve settle` | 在本机测量手工修复的步骤；不保留任何东西 |
-| `harness evolve keep` | 再次测量、询问人，并把验证过的内容写到它所在的位置 |
+| `harness evolve keep` | 再次测量、询问人，并把验证过的内容写到它所在的位置——工具步骤、`[[toolchain]]` 声明（M14，只声明）或完成标准条目 |
 | `harness evolve revert` | 永久放下一个检查：记入日志，且不会为该证据再次提出 |
+
+### 工具清单（M14）
+
+| 命令 | 做什么 |
+|---|---|
+| `harness bootstrap` | 检测本仓库的工具链并打印清单（`--write` 写出 `.harness/tools.toml` 和生成的脚本；`--boundaries`、`--linters`、`--environments` 起草其他内容） |
+| `harness tool learn` | 把一次手工修复学成仓库工具里的步骤，并写明两次运行：`--failed`、`--passed`、`--what`、`--run`、`--check`、`--name` |
+| `harness tool note` | 说明手工修复其实是代码的问题：`--because`、`--task` |
+| `harness tool change` | 记录一次写明两次运行的工具改动：`--failed`、`--passed`、`--what`、`--file`、`--task`；只有点名的文件在失败运行之后写过，停止闸门才认 |
+| `harness tool declare` | 从两次有记录的运行声明一条 `[[toolchain]]`：`--name`、`--need`、`--check`、`--runs`（可重复）。只声明，从不安装 |
+| `harness tool generate` | 按 `.harness/tools.toml` 重新写出脚本、技能和 README |
+| `harness tool check` | 指出被手工改过或缺失的生成文件（以 2 退出） |
 
 ## 保持机器干净
 

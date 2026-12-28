@@ -54,6 +54,8 @@ pub struct Toolchain {
     pub need: String,
     /// The command whose output says the version; empty is `<name> --version`.
     pub check: String,
+    /// The two evidence ids whose output showed this machine lacked the toolchain (M14).
+    pub learned_from: Vec<String>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -435,6 +437,18 @@ impl Manifest {
                     "check",
                     (!toolchain.check.is_empty()).then(|| Value::String(toolchain.check.clone())),
                 ),
+                (
+                    "learned_from",
+                    (!toolchain.learned_from.is_empty()).then(|| {
+                        Value::Array(
+                            toolchain
+                                .learned_from
+                                .iter()
+                                .map(|id| Value::String(id.clone()))
+                                .collect(),
+                        )
+                    }),
+                ),
             ] {
                 if let Some(value) = value {
                     out.push_str(&format!(
@@ -526,6 +540,7 @@ fn toolchains_in(root: &Path) -> Vec<Toolchain> {
         name: name.to_string(),
         need,
         check: check.to_string(),
+        learned_from: Vec::new(),
         rest: Map::new(),
     };
     let go = read("go.mod");
@@ -742,13 +757,6 @@ fn written_at(path: &Option<PathBuf>) -> Option<SystemTime> {
     std::fs::metadata(path.as_ref()?).ok()?.modified().ok()
 }
 
-/// Whether the tool of the repository at `root` was written after `moment`.
-fn tool_changed_since(root: &Path, moment: SystemTime) -> bool {
-    let mut visits = 20_000usize;
-    newest(&root.join(MANIFEST), &mut visits).is_some_and(|written| written > moment)
-        || newest(&root.join(SCRIPTS), &mut visits).is_some_and(|written| written > moment)
-}
-
 /// The notes that say a hand fix was a change of code: `task.tool_notes`.
 fn notes(task: &Task) -> &[Value] {
     task.rest
@@ -756,6 +764,81 @@ fn notes(task: &Task) -> &[Value] {
         .and_then(Value::as_array)
         .map(Vec::as_slice)
         .unwrap_or(&[])
+}
+
+/// The notes that say a hand fix was answered by a change to the tool, naming the two runs.
+fn tool_changes(task: &Task) -> &[Value] {
+    task.rest
+        .get("tool_changes")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+/// Say that a hand fix was answered by a change to the tool, naming the two runs it answers:
+/// `failed` and `passed` must be one of the task's hand fixes. Kept on the task like a note.
+pub fn change(
+    task: &mut Task,
+    failed: &str,
+    passed: &str,
+    what: &str,
+    files: &[String],
+) -> Result<()> {
+    let what = util::one_line(what, 300);
+    if what.chars().count() < 8 {
+        bail!(
+            "say what changed in the tool between the two runs: `harness tool change --failed \
+             {failed} --passed {passed} --what \"<the change to the tool>\"`"
+        );
+    }
+    let pair = hand_fixes(task)
+        .into_iter()
+        .find(|fix| fix.failed == failed && fix.passed == passed)
+        .ok_or_else(|| {
+            HarnessError::new(format!(
+                "no run {failed} failed and then passed as {passed} on the same commit in this task (`harness evidence list`)"
+            ))
+        })?;
+    let mut files: Vec<Value> = files
+        .iter()
+        .map(|path| Value::String(path.clone()))
+        .collect();
+    if files.is_empty() {
+        files.push(Value::String(MANIFEST.to_string()));
+    }
+    let entry = util::object(vec![
+        ("failed", Value::String(pair.failed.clone())),
+        ("passed", Value::String(pair.passed.clone())),
+        ("what", Value::String(what)),
+        ("files", Value::Array(files)),
+        ("at", Value::String(util::iso(util::now()))),
+    ]);
+    let mut list = tool_changes(task).to_vec();
+    list.push(entry);
+    task.rest
+        .insert("tool_changes".to_string(), Value::Array(list));
+    tasks::save(task)
+}
+
+/// Whether a tool change on the task answers this hand fix: it names both runs, and every file
+/// it names under the tool was written since the failing run — a manifest that only changed its
+/// time stamp is not a change of the tool.
+fn tool_change_answers(task: &Task, fix: &HandFix, since: SystemTime) -> bool {
+    tool_changes(task).iter().any(|change| {
+        change.get("failed").and_then(Value::as_str) == Some(fix.failed.as_str())
+            && change.get("passed").and_then(Value::as_str) == Some(fix.passed.as_str())
+            && {
+                let files: Vec<&str> = change
+                    .get("files")
+                    .and_then(Value::as_array)
+                    .map(|items| items.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                !files.is_empty()
+                    && files
+                        .iter()
+                        .all(|path| newest(&fix.repo.join(path), &mut 20_000usize).is_some_and(|written| written > since))
+            }
+    })
 }
 
 /// Say that a hand fix was the code after all, and what changed. Kept on the task like an
@@ -788,14 +871,20 @@ pub fn note(task: &mut Task, failed: &str, passed: &str, because: &str) -> Resul
     tasks::save(task)
 }
 
-/// Whether some manifest of the task's repositories learned this pair: a step whose `learned_from`
-/// names both runs is the answer, in the tool itself.
+/// Whether some manifest of the task's repositories learned this pair: a step or a toolchain
+/// whose `learned_from` names both runs is the answer, in the tool itself.
 fn learned(task: &Task, fix: &HandFix) -> bool {
+    let names_both = |ids: &[String]| {
+        ids.iter().any(|id| id == &fix.failed) && ids.iter().any(|id| id == &fix.passed)
+    };
     repos(task).iter().any(|repo| match Manifest::load(repo) {
-        Ok(Some(manifest)) => manifest.steps.iter().any(|step| {
-            step.learned_from.iter().any(|id| id == &fix.failed)
-                && step.learned_from.iter().any(|id| id == &fix.passed)
-        }),
+        Ok(Some(manifest)) => {
+            manifest.steps.iter().any(|step| names_both(&step.learned_from))
+                || manifest
+                    .toolchains
+                    .iter()
+                    .any(|toolchain| names_both(&toolchain.learned_from))
+        }
         _ => false,
     })
 }
@@ -915,9 +1004,9 @@ pub fn learn(
     Ok(step)
 }
 
-/// What the stop gate asks of a task's hand fixes: each is answered by a step learned into the
-/// tool, by a change to the repository's tool since the failing run, or by a note that says it was
-/// the code.
+/// What the stop gate asks of a task's hand fixes: each is answered by a step or toolchain
+/// learned into the tool, by a recorded tool change that names both runs, or by a note that says
+/// it was the code. Touching the manifest alone is not an answer.
 pub fn problems(task: &Task) -> Vec<String> {
     let mut out = Vec::new();
     for fix in hand_fixes(task) {
@@ -935,11 +1024,11 @@ pub fn problems(task: &Task) -> Vec<String> {
         else {
             continue; // the failing run's record is gone: nothing can be asked in its name
         };
-        if tool_changed_since(&fix.repo, since) {
+        if tool_change_answers(task, &fix, since) {
             continue;
         }
         out.push(format!(
-            "`{command}` failed at {at} ({failed}) and passed later ({passed}) on the same commit {head}: what changed was the machine, not the code. A fix made by hand is learned again by the next session — put it in the tool: `harness tool learn --failed {failed} --passed {passed} --what \"<what was done to the machine>\" --run \"<the command that does it>\" [--check \"<true when already done>\"] [--name <step>]`, which writes the step into `{manifest}` and generates the scripts under `{scripts}/`. If it was the code after all, say what changed: `harness tool note {failed} {passed} --because \"<the change, in a sentence>\"`.",
+            "`{command}` failed at {at} ({failed}) and passed later ({passed}) on the same commit {head}: what changed was the machine, not the code. Touching {manifest} alone is not an answer — say which two runs the change answers: `harness tool learn --failed {failed} --passed {passed} --what \"<what was done to the machine>\" --run \"<the command that does it>\" [--check \"<true when already done>\"] [--name <step>]` writes a step into {manifest} and generates the scripts under {scripts}/; `harness tool change --failed {failed} --passed {passed} --what \"<what changed in the tool>\" [--file <path>]` records a change to the tool that names both runs; or `harness tool note {failed} {passed} --because \"<the change, in a sentence>\"` if it was the code after all.",
             command = fix.command,
             at = fix.at,
             failed = fix.failed,
@@ -950,6 +1039,478 @@ pub fn problems(task: &Task) -> Vec<String> {
         ));
     }
     out
+}
+
+// --- toolchain failures read from recorded runs (M14) ------------------------------------------
+
+/// One toolchain problem read from the output of a failed run: a command the shell could not
+/// find, or a version the toolchain itself says is too low.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The toolchain's name: `protoc`, `go`, `rustc`, `node`, `python3`, ...
+    pub toolchain: String,
+    /// `not-found` (exit 127, the shell's own message) or `too-old` (the toolchain's own message).
+    pub kind: String,
+    /// The version constraint the output asks for, e.g. `>=1.27`; empty when the output says none.
+    pub need: String,
+    /// The version the output says is in use; empty when it says none.
+    pub have: String,
+    /// The line of output that matched.
+    pub line: String,
+}
+
+/// The first match of `pattern` in `text`: its captured groups (missing ones as empty strings)
+/// and the whole match.
+fn matched(text: &str, pattern: &str) -> Option<(Vec<String>, String)> {
+    let re = regex::Regex::new(pattern).ok()?;
+    let caps = re.captures(text)?;
+    let groups = (1..caps.len())
+        .map(|i| {
+            caps.get(i)
+                .map(|found| found.as_str().trim().to_string())
+                .unwrap_or_default()
+        })
+        .collect();
+    let whole = caps.get(0).map(|found| found.as_str().to_string()).unwrap_or_default();
+    Some((groups, whole))
+}
+
+/// A `command not found` the shell itself printed. A test's "file not found" does not match: the
+/// message must name the command the shell tried to run, in the shape bash, dash or zsh prints.
+fn not_found_finding(output: &str) -> Option<Finding> {
+    const PATTERNS: [&str; 3] = [
+        // bash / sh: `sh: protoc: command not found`, `bash: line 1: protoc: command not found`
+        r"(?m)^(?:[^\n:]*:\s*)?(?:line \d+:\s*)?([A-Za-z0-9_][A-Za-z0-9._+-]*): command not found\s*$",
+        // zsh: `zsh:1: command not found: protoc`, `zsh: command not found: protoc`
+        r"(?m)^(?:[^\n:]*:)?(?:\d+:)?\s*command not found: ([A-Za-z0-9_][A-Za-z0-9._+-]*)\s*$",
+        // dash / ash: `/bin/sh: 1: protoc: not found`
+        r"(?m)^(?:/\S*/)?sh:\s*(?:\d+:\s*)?([A-Za-z0-9_][A-Za-z0-9._+-]*): not found\s*$",
+    ];
+    for pattern in PATTERNS {
+        if let Some((groups, line)) = matched(output, pattern) {
+            if !groups[0].is_empty() {
+                return Some(Finding {
+                    toolchain: groups[0].clone(),
+                    kind: "not-found".to_string(),
+                    need: String::new(),
+                    have: String::new(),
+                    line: util::one_line(&line, 160),
+                });
+            }
+        }
+    }
+    None
+}
+
+/// A version constraint as the manifest writes it: `>=3.9`, or `=1.2.3` for an exact one. A range
+/// the manifest cannot say (`<18`) gives no constraint.
+fn constraint_of(text: &str) -> String {
+    let text = text.trim();
+    if let Some(found) = regex::Regex::new(r">=\s*(\d+(?:\.\d+){0,2})")
+        .ok()
+        .and_then(|re| re.captures(text))
+        .and_then(|caps| caps.get(1))
+    {
+        return format!(">={}", found.as_str());
+    }
+    if text.starts_with('<') || text.starts_with('!') {
+        return String::new();
+    }
+    let Some(number) = regex::Regex::new(r"\d+(?:\.\d+){0,2}")
+        .ok()
+        .and_then(|re| re.find(text))
+        .map(|found| found.as_str().to_string())
+    else {
+        return String::new();
+    };
+    if text.starts_with('=') {
+        format!("={number}")
+    } else {
+        format!(">={number}")
+    }
+}
+
+/// A version the toolchain itself calls too old: a small fixed list of the messages real tools
+/// print. The result is the same every time — no model reads the log.
+fn too_old_finding(output: &str) -> Option<Finding> {
+    let finding = |toolchain: &str, need: String, have: String, line: &str| Finding {
+        toolchain: toolchain.to_string(),
+        kind: "too-old".to_string(),
+        need,
+        have,
+        line: util::one_line(line, 160),
+    };
+    // go: `go: go.mod requires go >= 1.22 (running go 1.20.14; GOTOOLCHAIN=local)`
+    if let Some((groups, line)) = matched(
+        output,
+        r"(?m)^go: go\.mod requires go >= ?(\d+\.\d+(?:\.\d+)?)(?: \(running go (\d+\.\d+(?:\.\d+)?))?",
+    ) {
+        return Some(finding("go", format!(">={}", groups[0]), groups[1].clone(), &line));
+    }
+    // cargo / rustc: `... requires rustc 1.85 or newer, while the currently active rustc version is 1.80.0`
+    if let Some((groups, line)) = matched(
+        output,
+        r"(?m)requires rustc (\d+\.\d+(?:\.\d+)?) or newer(?:, while the currently active rustc version is (\d+\.\d+(?:\.\d+)?))?",
+    ) {
+        let mut have = groups[1].clone();
+        if have.is_empty() {
+            have = matched(output, r"rustc (\d+\.\d+(?:\.\d+)?) is not supported")
+                .map(|(found, _)| found[0].clone())
+                .unwrap_or_default();
+        }
+        return Some(finding("rustc", format!(">={}", groups[0]), have, &line));
+    }
+    // yarn: `The engine "node" is incompatible with this module. Expected version ">=18". Got "16.20.0"`
+    if let Some((groups, line)) = matched(
+        output,
+        r#"(?m)The engine "node" is incompatible with this module\. Expected version "([^"]+)"\. Got "([^"]+)""#,
+    ) {
+        return Some(finding("node", constraint_of(&groups[0]), groups[1].clone(), &line));
+    }
+    // npm: `Unsupported engine ... required: { node: '>=18' } ... actual: { node: '16.20.0' }`
+    if let Some((groups, line)) = matched(
+        output,
+        r"(?s)Unsupported engine.*?required: \{ node: '([^']+)' \}.*?actual: \{ node: '([^']+)' \}",
+    ) {
+        return Some(finding("node", constraint_of(&groups[0]), groups[1].clone(), &line));
+    }
+    // pip: `ERROR: Package 'x' requires a different Python: 3.8.0 not in '>=3.9'`
+    if let Some((groups, line)) = matched(
+        output,
+        r"(?m)ERROR: Package '[^']+' requires a different Python: (\d+\.\d+(?:\.\d+)?) not in '([^']+)'",
+    ) {
+        return Some(finding("python3", constraint_of(&groups[1]), groups[0].clone(), &line));
+    }
+    // generic: `requires protoc 3.21 or newer`, `needs node >= 18 or later`
+    if let Some((groups, line)) = matched(
+        output,
+        r"(?mi)\brequires ([a-z][a-z0-9+_.-]*) (?:version )?(?:>= ?|v)?(\d+\.\d+(?:\.\d+)?) or (?:newer|later|higher|above)\b",
+    ) {
+        return Some(finding(&groups[0].to_lowercase(), format!(">={}", groups[1]), String::new(), &line));
+    }
+    // generic: `protoc 3.12.0 is too old`, `node version 14 is not supported`
+    if let Some((groups, line)) = matched(
+        output,
+        r"(?mi)\b([a-z][a-z0-9+_.-]*) (?:version )?v?(\d+\.\d+(?:\.\d+)?) is (?:too old|older than required|not supported)\b",
+    ) {
+        return Some(finding(&groups[0].to_lowercase(), String::new(), groups[1].clone(), &line));
+    }
+    None
+}
+
+/// The command a recorded run named, as the toolchain's name: its first word, without a path.
+fn command_word(command: &str) -> String {
+    for word in command.split_whitespace() {
+        if word.contains('=') && !word.starts_with('.') && !word.starts_with('/') {
+            continue; // an environment assignment
+        }
+        let word = word.trim_matches(|ch| ch == '\'' || ch == '"');
+        let base = word.rsplit('/').next().unwrap_or(word);
+        if !base.is_empty() {
+            return base.to_string();
+        }
+    }
+    String::new()
+}
+
+/// Read one failed run's output for a toolchain the machine lacks or has too old. `command` is the
+/// run's command line, used only when harness itself could not start the program (exit 127).
+pub fn finding_in(output: &str, command: &str) -> Option<Finding> {
+    if let Some(found) = not_found_finding(output) {
+        return Some(found);
+    }
+    if output.contains("harness: cannot start:") && output.contains("No such file or directory") {
+        let toolchain = command_word(command);
+        if !toolchain.is_empty() {
+            let line = output
+                .lines()
+                .find(|line| line.contains("harness: cannot start:"))
+                .unwrap_or_default();
+            return Some(Finding {
+                toolchain,
+                kind: "not-found".to_string(),
+                need: String::new(),
+                have: String::new(),
+                line: util::one_line(line, 160),
+            });
+        }
+    }
+    too_old_finding(output)
+}
+
+/// One recorded failure whose output shows a toolchain problem.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub repo: PathBuf,
+    pub task: String,
+    pub run: String,
+    pub at: String,
+    pub command: String,
+    pub finding: Finding,
+}
+
+/// Every recorded failure of a task's runs whose output shows a toolchain the machine lacks or has
+/// too old, oldest first. Only runs with a non-zero exit code are read, and only the last lines of
+/// their log — the failure is at the end. Harness's own replay and settle runs are skipped.
+pub fn toolchain_failures(task: &Task) -> Vec<Failure> {
+    let mut out = Vec::new();
+    for repo in repos(task) {
+        let project = Project::new(&repo);
+        for row in evidence::entries(&project, 0, &task.id) {
+            let code = row.get("exit_code").and_then(Value::as_i64).unwrap_or(0);
+            if code == 0 {
+                continue;
+            }
+            let label = row.get("label").and_then(Value::as_str).unwrap_or("");
+            if label.starts_with("evolve-") {
+                continue;
+            }
+            let Some(id) = row.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(directory) = evidence::locate(&project, id) else {
+                continue;
+            };
+            let log = directory.join("output.log");
+            if !log.is_file() {
+                continue;
+            }
+            let command = row.get("command").and_then(Value::as_str).unwrap_or("");
+            let Some(finding) = finding_in(&evidence::tail(&log, 400), command) else {
+                continue;
+            };
+            out.push(Failure {
+                repo: repo.clone(),
+                task: task.id.clone(),
+                run: id.to_string(),
+                at: row
+                    .get("at")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+                command: command.to_string(),
+                finding,
+            });
+        }
+    }
+    // A stable sort on the start time keeps the record's own order for runs recorded in the same
+    // second: the index is oldest first, so the "first" sighting stays first.
+    out.sort_by(|a, b| a.at.cmp(&b.at));
+    out.dedup_by(|a, b| a.run == b.run && a.finding.toolchain == b.finding.toolchain);
+    out
+}
+
+/// A toolchain seen failing in two recorded runs: the candidate for a `[[toolchain]]` entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolchainCandidate {
+    pub repo: PathBuf,
+    pub task: String,
+    pub toolchain: String,
+    /// `not-found` or `too-old`.
+    pub kind: String,
+    /// What the output says the toolchain needs, e.g. `>=1.27`; empty when it says none.
+    pub need: String,
+    /// What the output says is in use; empty when it says none.
+    pub have: String,
+    /// The two runs that showed it, oldest first.
+    pub runs: Vec<String>,
+    /// When those runs started.
+    pub times: Vec<String>,
+    /// The line of output that matched.
+    pub line: String,
+}
+
+impl ToolchainCandidate {
+    /// One line for `harness evolve list`: what the two runs showed.
+    pub fn describe(&self) -> String {
+        match self.kind.as_str() {
+            "not-found" => format!("`{}` is not found", self.toolchain),
+            _ => {
+                let mut said = format!("`{}` is too old", self.toolchain);
+                if !self.need.is_empty() {
+                    said += &format!(" (needs {})", self.need);
+                }
+                if !self.have.is_empty() {
+                    said += &format!(", has {}", self.have);
+                }
+                said
+            }
+        }
+    }
+}
+
+/// Whether the manifest at `repo` already declares `name` at a version that covers `need` (or at
+/// all, when the failure names no version): then there is nothing left to propose.
+fn declared_covers(repo: &Path, name: &str, need: &str) -> bool {
+    let Ok(Some(manifest)) = Manifest::load(repo) else {
+        return false;
+    };
+    manifest.toolchains.iter().any(|toolchain| {
+        toolchain.name == name
+            && if need.is_empty() {
+                true
+            } else {
+                version_in(&toolchain.need).is_some_and(|declared| {
+                    declared >= version_in(need).unwrap_or((0, 0, 0))
+                })
+            }
+    })
+}
+
+/// Every toolchain that failed the same way in two or more recorded runs, one candidate per
+/// repository, toolchain and kind — unless the manifest already declares it. The two runs need not
+/// belong to the same task; the candidate belongs to the task of the first sighting. Declaration
+/// only: nothing is installed.
+pub fn toolchain_candidates() -> Vec<ToolchainCandidate> {
+    let mut out = Vec::new();
+    let Ok(tasks) = tasks::all_tasks() else {
+        return out;
+    };
+    let mut groups: BTreeMap<(PathBuf, String, String), Vec<Failure>> = BTreeMap::new();
+    for task in tasks {
+        if task.state == "cancelled" {
+            continue;
+        }
+        for failure in toolchain_failures(&task) {
+            groups
+                .entry((
+                    failure.repo.clone(),
+                    failure.finding.toolchain.clone(),
+                    failure.finding.kind.clone(),
+                ))
+                .or_default()
+                .push(failure);
+        }
+    }
+    for ((repo, toolchain, kind), mut failures) in groups {
+        failures.sort_by(|a, b| a.at.cmp(&b.at));
+        let mut runs: Vec<String> = Vec::new();
+        let mut times: Vec<String> = Vec::new();
+        let mut need = String::new();
+        let mut have = String::new();
+        let mut line = String::new();
+        let mut task = String::new();
+        for failure in &failures {
+            if runs.len() < 2 && !runs.contains(&failure.run) {
+                runs.push(failure.run.clone());
+                times.push(failure.at.clone());
+                if line.is_empty() {
+                    line = failure.finding.line.clone();
+                }
+            }
+            if task.is_empty() {
+                task = failure.task.clone();
+            }
+            let wanted = failure.finding.need.clone();
+            if !wanted.is_empty()
+                && (need.is_empty() || version_in(&wanted) > version_in(&need))
+            {
+                need = wanted;
+            }
+            if !failure.finding.have.is_empty() {
+                have = failure.finding.have.clone();
+            }
+        }
+        if runs.len() < 2 || declared_covers(&repo, &toolchain, &need) {
+            continue;
+        }
+        out.push(ToolchainCandidate {
+            repo,
+            task,
+            toolchain,
+            kind,
+            need,
+            have,
+            runs,
+            times,
+            line,
+        });
+    }
+    out
+}
+
+/// Declare a toolchain in the manifest (M14): a `[[toolchain]]` entry naming `name`, the `need`
+/// constraint (empty when none is known), the `check` command (default `<name> --version`), and
+/// the runs as `learned_from`. Declaration only — nothing is installed. A repository without a
+/// manifest gets one; what is written reads back, and the set under [`SCRIPTS`] is generated again.
+pub fn declare(
+    root: &Path,
+    name: &str,
+    need: &str,
+    check: Option<&str>,
+    runs: &[String],
+) -> Result<Toolchain> {
+    let name = name.trim();
+    if name.is_empty() {
+        bail!("a toolchain declaration needs a name");
+    }
+    if runs.len() < 2 {
+        bail!(
+            "a toolchain declaration names the two runs that showed it: {} given",
+            runs.len()
+        );
+    }
+    let mut manifest = Manifest::load(root)?.unwrap_or(Manifest {
+        version: 1,
+        toolchains: Vec::new(),
+        steps: Vec::new(),
+        rest: Map::new(),
+    });
+    let need = need.trim().to_string();
+    let check = check
+        .map(str::trim)
+        .filter(|check| !check.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{name} --version"));
+    if let Some(existing) = manifest
+        .toolchains
+        .iter_mut()
+        .find(|toolchain| toolchain.name == name)
+    {
+        if existing.learned_from.iter().any(|id| runs.contains(id)) {
+            bail!("{MANIFEST} already declares `{name}` with these runs");
+        }
+        if !need.is_empty()
+            && (existing.need.is_empty() || version_in(&need) > version_in(&existing.need))
+        {
+            existing.need = need.clone();
+        }
+        if existing.check.trim().is_empty() {
+            existing.check = check.clone();
+        }
+        for run in runs {
+            if !existing.learned_from.contains(run) {
+                existing.learned_from.push(run.clone());
+            }
+        }
+    } else {
+        manifest.toolchains.push(Toolchain {
+            name: name.to_string(),
+            need: need.clone(),
+            check: check.clone(),
+            learned_from: runs.to_vec(),
+            rest: Map::new(),
+        });
+    }
+    let text = manifest.to_text()?;
+    Manifest::parse(&text)?; // what is written is what is read
+    util::atomic_write(&root.join(MANIFEST), &text, util::DEFAULT_MODE)?;
+    generate(root)?;
+    journal::log(
+        "tool.declare",
+        Some(&Project::new(root)),
+        vec![
+            ("toolchain", Value::String(name.to_string())),
+            ("need", Value::String(need.clone())),
+            ("runs", Value::Array(runs.iter().map(|id| Value::String(id.clone())).collect())),
+        ],
+    );
+    Ok(manifest
+        .toolchains
+        .iter()
+        .find(|toolchain| toolchain.name == name)
+        .cloned()
+        .expect("just written"))
 }
 
 #[cfg(test)]
@@ -1009,6 +1570,13 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    /// A recorded failing run whose output is `text`: a command that prints it and exits 1.
+    fn prove_printing(world: &World, text: &str) -> evidence::Evidence {
+        let path = world.repo.join("fail-output.txt");
+        std::fs::write(&path, text).unwrap();
+        prove(world, "cat fail-output.txt; exit 1")
     }
 
     const TOOL: &str = r#"
@@ -1302,14 +1870,29 @@ after = ["build"]
         );
         assert!(asked[0].contains(MANIFEST), "{}", asked[0]);
 
-        // The fix written into the tool: the question is answered.
+        // Touching the tool's files alone no longer answers the question: the change must name
+        // the two runs.
         std::fs::create_dir_all(world.repo.join(SCRIPTS)).unwrap();
         std::fs::write(
             world.repo.join(SCRIPTS).join("setup.sh"),
             "#!/bin/sh\ntouch ready\n",
         )
         .unwrap();
-        assert!(problems(&world.task).is_empty());
+        assert_eq!(
+            problems(&world.task).len(),
+            1,
+            "a touched file without the two runs is not an answer"
+        );
+        let mut task = tasks::load(&world.task.id).unwrap();
+        assert!(change(
+            &mut task,
+            &failed.id,
+            &passed.id,
+            "the setup script now creates the marker",
+            &[".harness/tools/setup.sh".to_string()],
+        )
+        .is_ok());
+        assert!(problems(&task).is_empty(), "{:?}", problems(&task));
 
         // A failure answered by a commit is the code's own business: the two runs are on different
         // commits, and nobody asks.
@@ -1338,7 +1921,8 @@ after = ["build"]
             1,
             "only the pair on one commit"
         );
-        assert!(problems(&world.task).is_empty());
+        let kept = tasks::load(&world.task.id).unwrap();
+        assert!(problems(&kept).is_empty(), "{:?}", problems(&kept));
     }
 
     #[test]
@@ -1859,5 +2443,299 @@ run = "echo built > build.stamp"
         assert!(text.contains("never edited by hand"), "{text}");
         assert!(text.contains("Needs go >=1.27."), "{text}");
         assert_eq!(text.lines().count(), 1, "one line for the brief: {text}");
+    }
+
+    // --- toolchain failures read from recorded runs (M14) ------------------------------------------
+
+    #[test]
+    fn a_missing_or_outdated_toolchain_is_read_from_the_output_not_guessed() {
+        // Shell messages for a command that is not there.
+        let sh = finding_in("sh: protoc: command not found\n", "make test").unwrap();
+        assert_eq!((sh.toolchain.as_str(), sh.kind.as_str()), ("protoc", "not-found"));
+        let bash = finding_in("bash: line 1: node: command not found\n", "").unwrap();
+        assert_eq!((bash.toolchain.as_str(), bash.kind.as_str()), ("node", "not-found"));
+        let zsh = finding_in("zsh:1: command not found: go\n", "").unwrap();
+        assert_eq!((zsh.toolchain.as_str(), zsh.kind.as_str()), ("go", "not-found"));
+        let dash = finding_in("/bin/sh: 1: protoc: not found\n", "").unwrap();
+        assert_eq!((dash.toolchain.as_str(), dash.kind.as_str()), ("protoc", "not-found"));
+        // A test that reports a missing file is not a missing toolchain: only the shell's own
+        // message for a command it tried to run counts.
+        assert_eq!(
+            finding_in("test failed: fixture.json: not found\n", "make test"),
+            None
+        );
+        assert_eq!(
+            finding_in("cat: no-such-file: No such file or directory\n", "cat no-such-file"),
+            None
+        );
+        // harness could not start the program at all: the command names it.
+        let start = finding_in(
+            "harness: cannot start: No such file or directory (os error 2)\n",
+            "protoc --version",
+        )
+        .unwrap();
+        assert_eq!((start.toolchain.as_str(), start.kind.as_str()), ("protoc", "not-found"));
+
+        // The toolchain's own message for a version that is too low.
+        let go = finding_in(
+            "go: go.mod requires go >= 1.22 (running go 1.20.14; GOTOOLCHAIN=local)\n",
+            "go test ./...",
+        )
+        .unwrap();
+        assert_eq!(go.toolchain, "go");
+        assert_eq!(go.kind, "too-old");
+        assert_eq!(go.need, ">=1.22");
+        assert_eq!(go.have, "1.20.14");
+        let rust = finding_in(
+            "error: package `x` cannot be built because it requires rustc 1.85 or newer, while the currently active rustc version is 1.80.0\n",
+            "cargo test",
+        )
+        .unwrap();
+        assert_eq!((rust.toolchain.as_str(), rust.need.as_str(), rust.have.as_str()), ("rustc", ">=1.85", "1.80.0"));
+        let node = finding_in(
+            "error Some-pkg@1.0.0: The engine \"node\" is incompatible with this module. Expected version \">=18\". Got \"16.20.0\"\n",
+            "yarn install",
+        )
+        .unwrap();
+        assert_eq!((node.toolchain.as_str(), node.need.as_str(), node.have.as_str()), ("node", ">=18", "16.20.0"));
+        let py = finding_in(
+            "ERROR: Package 'demo' requires a different Python: 3.8.0 not in '>=3.9'\n",
+            "pip install .",
+        )
+        .unwrap();
+        assert_eq!((py.toolchain.as_str(), py.need.as_str(), py.have.as_str()), ("python3", ">=3.9", "3.8.0"));
+        let generic = finding_in("protoc 3.12.0 is too old\n", "").unwrap();
+        assert_eq!((generic.toolchain.as_str(), generic.kind.as_str(), generic.have.as_str()), ("protoc", "too-old", "3.12.0"));
+        let generic_need = finding_in("requires protoc 3.21 or newer\n", "").unwrap();
+        assert_eq!((generic_need.toolchain.as_str(), generic_need.need.as_str()), ("protoc", ">=3.21"));
+    }
+
+    #[test]
+    fn two_recorded_failures_propose_a_toolchain_declaration_and_never_install_anything() {
+        let world = world("tools-toolchain-");
+        // One failure alone proposes nothing: a single "not found" is often a typo.
+        let first = prove(&world, "harness-no-such-command-xyz --version");
+        assert_eq!(first.exit_code, 127);
+        assert_eq!(
+            toolchain_failures(&world.task).len(),
+            1,
+            "the shell's own message was recorded"
+        );
+        assert!(
+            toolchain_candidates().is_empty(),
+            "one sighting is not a proposal"
+        );
+        // The second recorded failure of the same kind proposes one declaration.
+        let second = prove(&world, "harness-no-such-command-xyz --version");
+        let candidates = toolchain_candidates();
+        assert_eq!(candidates.len(), 1, "{candidates:#?}");
+        let candidate = &candidates[0];
+        assert_eq!(candidate.toolchain, "harness-no-such-command-xyz");
+        assert_eq!(candidate.kind, "not-found");
+        assert_eq!(candidate.runs, vec![first.id.clone(), second.id.clone()]);
+        assert!(candidate.describe().contains("not found"), "{}", candidate.describe());
+
+        // Declaring writes a [[toolchain]] entry naming both runs; nothing is installed.
+        let before = Manifest::load(&world.repo).unwrap();
+        assert!(before.is_none(), "no manifest before the declaration");
+        let toolchain = declare(
+            &world.repo,
+            &candidate.toolchain,
+            &candidate.need,
+            None,
+            &candidate.runs,
+        )
+        .unwrap();
+        assert_eq!(toolchain.name, "harness-no-such-command-xyz");
+        assert_eq!(toolchain.learned_from, vec![first.id.clone(), second.id.clone()]);
+        let manifest = Manifest::load(&world.repo).unwrap().unwrap();
+        assert_eq!(manifest.toolchains.len(), 1);
+        assert!(world.repo.join(MANIFEST).is_file());
+        assert!(
+            world.repo.join(SCRIPTS).join("check").is_file(),
+            "the check script was generated from the new manifest"
+        );
+        let text = std::fs::read_to_string(world.repo.join(MANIFEST)).unwrap();
+        assert!(text.contains("name = \"harness-no-such-command-xyz\""), "{text}");
+        assert!(
+            text.contains(&format!("learned_from = [\"{}\", \"{}\"]", first.id, second.id)),
+            "{text}"
+        );
+        assert!(
+            text.contains("check = \"harness-no-such-command-xyz --version\""),
+            "the default check is <name> --version: {text}"
+        );
+        // The same evidence is not proposed again once declared.
+        assert!(
+            toolchain_candidates().is_empty(),
+            "a declared toolchain is no longer a candidate"
+        );
+        // Declaring the same runs again is refused; a different pair is added to the entry.
+        assert!(declare(&world.repo, &candidate.toolchain, "", None, &candidate.runs).is_err());
+        let kept = journal::tail(20, &["tool.declare"], "");
+        assert_eq!(kept.len(), 1, "{kept:#?}");
+        assert_eq!(kept[0]["toolchain"], Value::String(candidate.toolchain.clone()));
+
+        // A version that is too low carries the constraint and the version in use.
+        let old_go = prove_printing(
+            &world,
+            "go: go.mod requires go >= 1.27 (running go 1.20.14; GOTOOLCHAIN=local)\n",
+        );
+        let old_go_again = prove_printing(
+            &world,
+            "go: go.mod requires go >= 1.27 (running go 1.20.14; GOTOOLCHAIN=local)\n",
+        );
+        assert_eq!((old_go.exit_code, old_go_again.exit_code), (1, 1));
+        let candidates = toolchain_candidates();
+        let go = candidates
+            .iter()
+            .find(|candidate| candidate.toolchain == "go")
+            .unwrap_or_else(|| panic!("no go candidate: {candidates:#?}"));
+        assert_eq!(go.kind, "too-old");
+        assert_eq!(go.need, ">=1.27");
+        assert_eq!(go.have, "1.20.14");
+        assert_eq!(go.runs, vec![old_go.id.clone(), old_go_again.id.clone()]);
+        let declared = declare(&world.repo, "go", &go.need, Some("go version"), &go.runs).unwrap();
+        assert_eq!(declared.need, ">=1.27");
+        assert_eq!(declared.check, "go version");
+        let manifest = Manifest::load(&world.repo).unwrap().unwrap();
+        assert_eq!(manifest.toolchains.len(), 2, "the second toolchain is added beside the first");
+        assert!(
+            toolchain_candidates().is_empty(),
+            "both declared: nothing left to propose"
+        );
+    }
+
+    #[test]
+    fn a_touched_manifest_time_stamp_does_not_answer_the_gate() {
+        let world = world("tools-gate-");
+        write_tool(
+            &world.repo,
+            "version = 1\n\n[[step]]\nname = \"test\"\nrun = \"test -f ready\"\n",
+        );
+        let failed = prove(&world, "test -f ready");
+        std::fs::write(world.repo.join("ready"), "").unwrap();
+        let passed = prove(&world, "test -f ready");
+        assert_eq!(hand_fixes(&world.task).len(), 1);
+
+        // Touching the manifest's time stamp alone is not an answer: the gate still asks.
+        let manifest = world.repo.join(MANIFEST);
+        let now = SystemTime::now() + Duration::from_secs(2);
+        let file = std::fs::File::options().write(true).open(&manifest).unwrap();
+        file.set_modified(now).unwrap();
+        drop(file);
+        let asked = problems(&world.task);
+        assert_eq!(asked.len(), 1, "{asked:#?}");
+        assert!(
+            asked[0].contains(&failed.id) && asked[0].contains(&passed.id),
+            "the gate names the two runs: {}",
+            asked[0]
+        );
+        assert!(
+            asked[0].contains("tool change"),
+            "the gate names how to answer with the two runs: {}",
+            asked[0]
+        );
+
+        // A recorded tool change that names both runs answers it, provided the file it names was
+        // written since the failing run.
+        let mut task = tasks::load(&world.task.id).unwrap();
+        assert!(change(
+            &mut task,
+            &failed.id,
+            &passed.id,
+            "the test step now waits for the marker",
+            &[MANIFEST.to_string()],
+        )
+        .is_ok());
+        assert!(problems(&task).is_empty(), "{:?}", problems(&task));
+
+        // A change naming the wrong pair is not an answer.
+        let other = prove(&world, "test -f nope");
+        let mut task2 = tasks::load(&world.task.id).unwrap();
+        task2.rest.remove("tool_changes");
+        assert!(change(
+            &mut task2,
+            &passed.id,
+            &failed.id,
+            "the order is the other way round",
+            &[MANIFEST.to_string()],
+        )
+        .is_err());
+        assert_eq!(other.exit_code, 1);
+
+        // A change naming a file that was not written since the failing run is not an answer.
+        let mut task3 = tasks::load(&world.task.id).unwrap();
+        task3.rest.insert(
+            "tool_changes".to_string(),
+            Value::Array(vec![util::object(vec![
+                ("failed", Value::String(failed.id.clone())),
+                ("passed", Value::String(passed.id.clone())),
+                ("what", Value::String("said so without touching the file".to_string())),
+                ("files", Value::Array(vec![Value::String(".harness/tools/setup.sh".to_string())])),
+                ("at", Value::String(util::iso(util::now()))),
+            ])]),
+        );
+        assert_eq!(
+            problems(&task3).len(),
+            1,
+            "a recorded change whose file did not move after the failing run is not an answer"
+        );
+    }
+
+    #[test]
+    fn a_declared_toolchain_answers_a_hand_fix_pair_and_says_what_the_machine_lacks() {
+        let world = world("tools-declared-");
+        write_tool(
+            &world.repo,
+            "version = 1\n\n[[step]]\nname = \"test\"\nrun = \"test -f ready\"\n",
+        );
+        let failed = prove(&world, "test -f ready");
+        std::fs::write(world.repo.join("ready"), "").unwrap();
+        let passed = prove(&world, "test -f ready");
+        assert_eq!(problems(&world.task).len(), 1);
+        // A declared toolchain naming both runs answers the pair.
+        let declared = declare(
+            &world.repo,
+            "harness-no-such-command-xyz",
+            "",
+            None,
+            &[failed.id.clone(), passed.id.clone()],
+        )
+        .unwrap();
+        assert_eq!(declared.learned_from, vec![failed.id.clone(), passed.id.clone()]);
+        assert!(
+            problems(&world.task).is_empty(),
+            "the manifest names both runs: {:?}",
+            problems(&world.task)
+        );
+        // The brief says what this machine lacks before the next session runs into it.
+        let brief = line(&world.repo).unwrap();
+        assert!(
+            brief.contains("harness-no-such-command-xyz") && brief.contains("did not run"),
+            "{brief}"
+        );
+    }
+
+    #[test]
+    fn a_declaration_that_the_machine_lacks_is_reported_by_doctor_and_the_brief() {
+        let scratch = TempDir::new("tools-doctor-").expect("a scratch directory");
+        let root = scratch.path().join("repo");
+        std::fs::create_dir_all(&root).unwrap();
+        declare(
+            &root,
+            "harness-no-such-command-xyz",
+            ">=1",
+            None,
+            &["E-20261218-aaaaaa".to_string(), "E-20261218-bbbbbb".to_string()],
+        )
+        .unwrap();
+        let manifest = Manifest::load(&root).unwrap().unwrap();
+        let problems = manifest.environment_problems();
+        assert_eq!(problems.len(), 1, "{problems:#?}");
+        assert!(problems[0].contains("harness-no-such-command-xyz"), "{}", problems[0]);
+        let brief = line(&root).unwrap();
+        assert!(brief.contains("This machine is not ready"), "{brief}");
+        assert!(brief.contains("harness-no-such-command-xyz"), "{brief}");
     }
 }

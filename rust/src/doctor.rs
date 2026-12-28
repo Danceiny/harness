@@ -548,6 +548,42 @@ pub fn run(project: Option<&Project>) -> Report {
                     }
                     let ladder = tasks::ladder_for(project);
                     report.add(OK, format!("priority ladder: {}", ladder.join(" > ")), "");
+                    // The tool manifest (M14): what this repository needs installed, and whether
+                    // this machine has it. A declared toolchain the machine lacks is named here
+                    // before the next session runs into it.
+                    match crate::tools::Manifest::load(&project.root) {
+                        Ok(Some(tool)) => {
+                            let problems = tool.environment_problems();
+                            if problems.is_empty() {
+                                report.add(
+                                    OK,
+                                    format!(
+                                        "{}: {} toolchain(s) declared, this machine is ready",
+                                        crate::tools::MANIFEST,
+                                        tool.toolchains.len()
+                                    ),
+                                    "",
+                                );
+                            } else {
+                                for problem in problems {
+                                    report.add(
+                                        FAIL,
+                                        problem.clone(),
+                                        format!(
+                                            "install it, or write a `setup` step in {}",
+                                            crate::tools::MANIFEST
+                                        ),
+                                    );
+                                }
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(error) => report.add(
+                            FAIL,
+                            error.message,
+                            format!("fix {}", crate::tools::MANIFEST),
+                        ),
+                    }
                     let (code, _, _) =
                         util::git(&project.root, &["check-ignore", "-q", ".harness/local/x"]);
                     if util::git_toplevel(&project.root).is_some() && code != 0 {
@@ -1233,6 +1269,37 @@ mod tests {
                 .any(|line| line.contains("0 open task(s)")),
             "{:?}",
             lines(&report)
+        );
+    }
+
+    #[test]
+    fn a_declared_toolchain_this_machine_lacks_is_a_failure_in_doctor() {
+        let home = Home::new("doctor-");
+        let root = home.dir.path().join("repo");
+        crate::testutil::repository(&root);
+        fs::write(root.join("Makefile"), "test:\n\tcc\n").unwrap();
+        crate::bootstrap::init(&root, "", "", "", false, false).unwrap();
+        let project = Project::new(&root);
+        // A declared toolchain the machine has: OK.
+        fs::create_dir_all(root.join(".harness")).unwrap();
+        fs::write(
+            root.join(crate::tools::MANIFEST),
+            "version = 1\n\n[[toolchain]]\nname = \"sh\"\nneed = \">=1\"\ncheck = \"echo sh 5.0\"\n\n[[toolchain]]\nname = \"harness-no-such-command-xyz\"\nneed = \">=1\"\n",
+        )
+        .unwrap();
+        let report = run(Some(&project));
+        let failures = failing(&report);
+        assert!(
+            failures
+                .iter()
+                .any(|line| line.contains("harness-no-such-command-xyz")
+                    && line.contains("did not run")),
+            "{failures:?}"
+        );
+        // The one the machine has is not a failure.
+        assert!(
+            !failures.iter().any(|line| line.contains("sh:")),
+            "{failures:?}"
         );
     }
 

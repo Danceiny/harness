@@ -431,6 +431,7 @@ fn a_reverted_check_is_not_proposed_again() {
         task: world.task.id.clone(),
         evidence: vec!["D1".to_string()],
         times: vec!["2026-12-21T01:00:00Z".to_string()],
+        toolchain: None,
     };
     super::super::revert(&candidate, "test -f nope", &super::super::Measurement { runs: Vec::new() }).unwrap();
     let after = queue().unwrap();
@@ -469,6 +470,27 @@ fn a_legacy_zero_duration_record_is_still_a_measured_run() {
         .expect("the wall is a candidate");
     assert_eq!(entry.plan.budget_seconds, Estimate::known(0.01), "{:#?}", entry.reasons);
     assert!(entry.score.is_some(), "a zero-duration record still gives a known score: {:#?}", entry.reasons);
+}
+
+#[test]
+fn a_toolchain_failure_seen_twice_is_a_queue_candidate_with_its_two_runs() {
+    let world = world("queue-toolchain-");
+    // One failing run is not a candidate yet.
+    let first = prove(&world, "printf 'sh: protoc: command not found\\n'; exit 127");
+    assert!(queue().unwrap().ranked.iter().all(|e| e.plan.source_kind != "toolchain"));
+    // The second failing run of the same kind proposes one declaration candidate.
+    let second = prove(&world, "printf 'sh: protoc: command not found\\n'; exit 127");
+    let queue = queue().unwrap();
+    let entries: Vec<&Entry> = queue.ranked.iter().chain(queue.exploration.iter()).filter(|e| e.plan.source_kind == "toolchain").collect();
+    assert_eq!(entries.len(), 1, "{queue:#?}");
+    let entry = entries[0];
+    assert_eq!(entry.plan.task, world.task.id);
+    assert_eq!(entry.plan.marks, vec!["toolchain:protoc".to_string()]);
+    assert_eq!(entry.plan.source, vec![first.id.clone(), second.id.clone()]);
+    assert!(entry.plan.hypothesis.contains("`[[toolchain]]` declaration for `protoc`"), "{}", entry.plan.hypothesis);
+    assert!(entry.plan.falsification.contains("declaration is reverted"), "{}", entry.plan.falsification);
+    assert!(entry.reasons.iter().any(|r| r.contains("both showed `protoc` is not found")), "{:#?}", entry.reasons);
+    assert!(!entry.evolve_id.is_empty(), "it names the evolve list candidate");
 }
 
 #[test]

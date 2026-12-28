@@ -4225,6 +4225,39 @@ pub fn cmd_tool_learn(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_tool_declare(args: &Args) -> Result<i32> {
+    let project = project()?;
+    let name = args.opt("name");
+    let need = args.opt("need");
+    let check = Some(args.opt("check")).filter(|check| !check.is_empty());
+    let runs = args.list("runs");
+    let toolchain = tools::declare(&project.root, name, need, check, &runs)?;
+    say(&format!(
+        "Declared the toolchain `{}` in {} — a [[toolchain]] entry naming {} and {}. Nothing is installed: the check only says what this machine lacks.",
+        toolchain.name,
+        tools::MANIFEST,
+        runs.first().map(String::as_str).unwrap_or("?"),
+        runs.get(1).map(String::as_str).unwrap_or("?"),
+    ));
+    say("The scripts and skills under .harness/tools are written again: commit them with your change.");
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_tool_change(args: &Args) -> Result<i32> {
+    let mut task = task_ref(args)?;
+    let failed = args.opt("failed");
+    let passed = args.opt("passed");
+    let what = args.opt("what");
+    let files = args.list("file");
+    tools::change(&mut task, failed, passed, what, &files)?;
+    say(&format!(
+        "Recorded the tool change on {}: {} → {} — {}",
+        task.id, failed, passed, what
+    ));
+    say("The stop gate takes this change for that pair: it names both runs.");
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_tool_generate(_args: &Args) -> Result<i32> {
     let project = project()?;
     let written = tools::generate(&project.root)?;
@@ -4369,6 +4402,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "ask board" => cmd_ask_board,
         "tool note" => cmd_tool_note,
         "tool learn" => cmd_tool_learn,
+        "tool declare" => cmd_tool_declare,
+        "tool change" => cmd_tool_change,
         "tool generate" => cmd_tool_generate,
         "tool check" => cmd_tool_check,
         "bootstrap" => cmd_bootstrap,
@@ -6495,6 +6530,117 @@ mod command_tests {
             Vec::<String>::new(),
             "the note answers the stop gate's question"
         );
+    }
+
+    #[test]
+    fn tool_change_and_declare_need_the_two_runs_and_are_recorded_on_the_task() {
+        let mut sandbox = Sandbox::new("gates-tool-change-");
+        let task = sandbox.new_task("Fix the flaky build", &["x"]);
+        // The same command fails and then passes on the same commit: the machine changed.
+        sandbox
+            .run(
+                "prove",
+                &["prove", "--", "sh", "-c", "test -f machine-ready"],
+                &[],
+            )
+            .ends_with("the failing run", 1);
+        fs::write(sandbox.repo.join("machine-ready"), "ready\n").unwrap();
+        sandbox.ok("prove", &["prove", "--", "sh", "-c", "test -f machine-ready"]);
+        let fix = &tools::hand_fixes(&task)[0];
+
+        // Touching the manifest alone does not answer the gate; a tool change naming both runs does.
+        fs::write(sandbox.repo.join(".harness/tools.toml"), "version = 1\n").unwrap();
+        assert_eq!(
+            tools::problems(&task).len(),
+            1,
+            "a touched manifest alone is not an answer"
+        );
+        let missing = sandbox
+            .run(
+                "tool change",
+                &[
+                    "tool",
+                    "change",
+                    "--failed",
+                    &fix.failed,
+                    "--passed",
+                    &fix.passed,
+                    "--what",
+                    "the manifest now names the toolchain",
+                    "--task",
+                    &task.id,
+                ],
+                &[],
+            );
+        assert_eq!(missing.code, EXIT_OK, "{}", missing.err);
+        let task = tasks::load(&task.id).unwrap();
+        assert_eq!(
+            tools::problems(&task),
+            Vec::<String>::new(),
+            "the tool change names both runs"
+        );
+        // A change without a reason is refused; a change without the pair is a usage error.
+        let bare = sandbox.run(
+            "tool change",
+            &[
+                "tool",
+                "change",
+                "--failed",
+                &fix.failed,
+                "--passed",
+                &fix.passed,
+                "--task",
+                &task.id,
+            ],
+            &[],
+        );
+        assert_eq!(bare.code, 2, "a missing --what is a usage error");
+        let without = Args::new("tool change");
+        let error = cmd_tool_change(&without).unwrap_err();
+        assert_eq!(error.exit_code, EXIT_ERROR);
+
+        // `tool declare` writes a [[toolchain]] entry naming the two runs — never installs.
+        let declared = sandbox.run(
+            "tool declare",
+            &[
+                "tool",
+                "declare",
+                "--name",
+                "harness-no-such-command-xyz",
+                "--need",
+                ">=1.0",
+                "--runs",
+                &fix.failed,
+                "--runs",
+                &fix.passed,
+            ],
+            &[],
+        );
+        assert_eq!(declared.code, EXIT_OK, "{}", declared.err);
+        assert!(
+            declared.out.contains("Declared the toolchain `harness-no-such-command-xyz` in .harness/tools.toml"),
+            "{}",
+            declared.out
+        );
+        let manifest = fs::read_to_string(sandbox.repo.join(".harness/tools.toml")).unwrap();
+        assert!(manifest.contains("name = \"harness-no-such-command-xyz\""), "{manifest}");
+        assert!(
+            manifest.contains(&format!("learned_from = [\"{}\", \"{}\"]", fix.failed, fix.passed)),
+            "{manifest}"
+        );
+        // The generated check script names what the machine lacks.
+        let check = fs::read_to_string(sandbox.repo.join(".harness/tools/check")).unwrap();
+        assert!(
+            check.contains("harness-no-such-command-xyz --version | tool_ok '>=1.0'"),
+            "{check}"
+        );
+        // Declaring with one run is refused.
+        let one = sandbox.run(
+            "tool declare",
+            &["tool", "declare", "--name", "ghost", "--runs", &fix.failed],
+            &[],
+        );
+        assert_ne!(one.code, EXIT_OK, "{}", one.out);
     }
 
     #[test]

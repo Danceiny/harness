@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.14] - 2026-12-28
+
+- **Reclaim older project libraries and test executables separately in idle merged worktrees.** Keep the newest libraries, top-level outputs and application binaries.
+
 - **Experiments: acceptance conditions follow what a delivery contains, not what it calls itself (Refs #424).** `experiments/rec-06/` decides, offline, read-only and on a fixed clock, which conditions a delivery must meet to be accepted: research and review are accepted on recomputable artifacts (a report whose bytes are the output of a command that can be run again, with the expected exit code and output digest), a code change still goes through the full engineering gate the policy names, and a production recovery needs a verification that ran after it, on the same environment and on the restored revision. The content classes come from the artifacts and from the host's own facts, never from the declared type: a delivery that calls itself research and carries a code change is judged as a code change, one whose undeclared change only the host's `git diff` shows is judged as one too, a code change that delivers only a report is refused, and a missing or unknown type is refused by name. 25 samples (5 accepted, 19 refused, 1 not judged) pin 20 failing counterexamples, and 126 tests cover every branch, the screen of recompute commands (no shell strings, no inline code, no programs that prove nothing, no reading the artifact back), the gate and recovery evidence, the fixed clock, read-only, and a real git repository observed for the facts; `rust/tests/rec_06.rs` runs it in `make verify`. No product behaviour changed (→ [REC-06](experiments/rec-06/README.md)).
 
 - **A lost executor alerts first and is taken over only after its exit is confirmed; `experiments/rec-08/` holds the classifier and watchdog (Refs #503).** One execution instance is classified from real signals — pid liveness, the lane record's standing and update time, Claude Code's `result.is_error`, the exit code, the last progress moment — as normal completion, explicit error, process dead, long no progress, or still running. Delivery is proven only by a passed check, a recorded delivery or a `done` lane standing, so a worker that only makes tool calls is never called done, and exit 0 without delivery is lost work. Each lost execution instance alerts once (deduplicated across repeats and across a restarted watchdog loading its persistent event log), then waits the backoff for its generation; only when the old process is confirmed ended and the generation budget has room is the same work item handed to the next generation, carrying a redacted allow-listed record of the previous round. A live pid, an unconfirmed exit, a human stop or an exhausted budget escalates and never preempts; at most one generation may write. Prompt text and credentials never reach an alert, event, carried record or notify payload. 33 synthetic counterexamples, 11 real historical failure episodes replayed in two readings (comments only: 11 escalations, 0 takeovers; host-confirmed exits: 16 takeovers across 11 items), 10 isolated real child-process checks, 88 tests and the pure Rust mirror in `rust/src/liveness.rs` held to the Python model by `cargo test --test rec_08`; no product command changed (→ [REC-08](experiments/rec-08/README.md)).
@@ -1950,7 +1955,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.13...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.14...HEAD
+[0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/Danceiny/harness/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/Danceiny/harness/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11

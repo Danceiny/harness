@@ -49,7 +49,10 @@ pub(super) fn retired(root: &Path) -> bool {
         return false;
     }
     // A supervising process may refer to a checkout while its cwd is elsewhere.
-    let Ok(ps) = Command::new("ps").args(["-axo", "command="]).output() else {
+    let Ok(ps) = Command::new("ps")
+        .args(["-ww", "-axo", "command="])
+        .output()
+    else {
         return false;
     };
     let Some(name) = root.to_str() else {
@@ -63,14 +66,18 @@ pub(super) fn retired(root: &Path) -> bool {
 
 type Catalog = HashMap<String, SystemTime>;
 
-pub(super) fn catalog(base: &Path) -> Result<Catalog> {
+pub(super) fn catalog(base: &Path, project: bool) -> Result<Catalog> {
     let mut result = Catalog::new();
     let fp = base.join(".fingerprint");
     if fp.canonicalize().ok().as_ref() != Some(&fp) {
         return Ok(result);
     }
-    let pattern =
-        regex::Regex::new(r"^test-(?:integration-test|lib|bin)-([a-zA-Z0-9_]+)$").unwrap();
+    let pattern = regex::Regex::new(if project {
+        r"^lib-([a-zA-Z0-9_]+)$"
+    } else {
+        r"^test-(?:integration-test|lib|bin)-([a-zA-Z0-9_]+)$"
+    })
+    .unwrap();
     for entry in fs::read_dir(&fp)? {
         let entry = entry?;
         if !entry.file_type()?.is_dir() {
@@ -187,13 +194,13 @@ mod tests {
                 .to_string()
         };
         fs::write(marker.with_extension("json"), fingerprint("wrong")).unwrap();
-        assert!(catalog(&base).unwrap().is_empty());
+        assert!(catalog(&base, false).unwrap().is_empty());
         fs::write(
             marker.with_extension("json"),
             fingerprint(&format!("debug/.fingerprint/{dir}/dep-{tag}")),
         )
         .unwrap();
-        let candidates = catalog(&base).unwrap();
+        let candidates = catalog(&base, false).unwrap();
         assert!(matches(&exe, name, &candidates));
         assert!(!matches(&exe, "demo-0123456789abcdef", &candidates));
         fs::write(&info, "other: tests/check.rs").unwrap();

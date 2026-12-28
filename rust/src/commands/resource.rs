@@ -1599,11 +1599,12 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
                 "refusing tracked outputs or unknown git state",
             ));
         }
-        if args.flag("cold-deps") && args.flag("cold-tests") {
-            return Err(HarnessError::new("choose either --cold-deps or --cold-tests"));
-        }
-        if args.flag("cold-deps") || args.flag("cold-tests") {
-            entries.push(cold::inspect(&root, &target, args.flag("apply"), args.flag("cold-tests"))?);
+        let mut modes = ["cold-deps", "cold-tests", "cold-project"].into_iter().filter(|mode| args.flag(mode));
+        if let Some(mode) = modes.next() {
+            if modes.next().is_some() {
+                return Err(HarnessError::new("select only one cold cleanup mode"));
+            }
+            entries.push(cold::inspect(&root, &target, args.flag("apply"), mode)?);
             continue;
         }
         for profile in ["debug", "release"] {

@@ -93,19 +93,22 @@ fn library(path: &Path, kind: &str) -> bool {
     }
 }
 
+mod project;
 mod tests_only;
-pub(super) fn inspect(root: &Path, target: &Path, apply: bool, tests: bool) -> Result<Value> {
+pub(super) fn inspect(root: &Path, target: &Path, apply: bool, mode: &str) -> Result<Value> {
+    let guarded = mode != "cold-deps";
+    let project = mode == "cold-project";
     let base = target.join("debug");
     let deps = base.join("deps");
     let skip = |why: &str| json!({"path":deps,"action":why,"logical_bytes":0});
     if deps.canonicalize().as_ref().ok() != Some(&deps)
         || !deps.is_dir()
         || deps.metadata()?.dev() != root.metadata()?.dev()
-        || (!tests && !cold(&deps.metadata()?))
+        || (!guarded && !cold(&deps.metadata()?))
     {
         return Ok(skip("recent_or_unknown"));
     }
-    if tests && !tests_only::retired(root) {
+    if guarded && !tests_only::retired(root) {
         return Ok(skip("not_retired"));
     }
     let ignored = Command::new("git")
@@ -119,12 +122,13 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, tests: bool) -> R
     let directory = File::open(&deps)?;
     let pin = directory.metadata()?;
     let re = regex::Regex::new(r"^lib([A-Za-z0-9_]+)-([a-f0-9]{16})\.(rlib|rmeta)$").unwrap();
-    let catalog = if tests {
-        Some(tests_only::catalog(&base)?)
+    let catalog = if guarded {
+        Some(tests_only::catalog(&base, project)?)
     } else {
         None
     };
     let mut candidates = Vec::new();
+    let mut versions = Vec::new();
     for item in fs::read_dir(&deps)? {
         let path = item?.path();
         let m = path.symlink_metadata()?;
@@ -135,6 +139,16 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, tests: bool) -> R
             continue;
         };
         if let Some(catalog) = &catalog {
+            if project {
+                if let Some(c) = re.captures(name) {
+                    if &c[3] == "rlib" {
+                        if let Some(pair) = project::pair(&base, &c[1], &c[2], catalog, pin.dev()) {
+                            versions.push(pair);
+                        }
+                    }
+                }
+                continue;
+            }
             if m.dev() == pin.dev()
                 && m.nlink() == 1
                 && m.mode() & 0o111 != 0
@@ -165,8 +179,11 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, tests: bool) -> R
         }
         candidates.push((name.to_owned(), m));
     }
+    if project {
+        candidates = project::superseded(versions);
+    }
     // Scan without holding Cargo up. Recheck activity immediately before taking locks.
-    if apply && ((tests && !tests_only::retired(root)) || !unused(root)) {
+    if apply && ((guarded && !tests_only::retired(root)) || !unused(root)) {
         return Ok(skip("busy_or_unknown"));
     }
     let mut locks = Vec::new();
@@ -184,7 +201,7 @@ pub(super) fn inspect(root: &Path, target: &Path, apply: bool, tests: bool) -> R
     if now.ino() != pin.ino()
         || now.dev() != pin.dev()
         || now.modified()? != pin.modified()?
-        || (!tests && !cold(&now))
+        || (!guarded && !cold(&now))
         || deps.canonicalize()? != deps
     {
         return Ok(skip("changed"));

@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness gc` says what it looked at (Refs #14).** It knows about leases, evidence and sessions and
+  nothing else, but it said "Nothing to reclaim." -- a sentence about the machine. An engineer read it that
+  way and left prunable git worktrees behind believing the opposite. It now names the three things it
+  checked and says that anything started without a lease is invisible to it.
+
 - **The gate's load-sensitive tests read what they test, not the wall clock (Refs #499).** A stop of a leased process is read from the naps its poll
   takes (`lease release` hands the sleep to the test); the time two long-line authorization tests take is read as the CPU time of the thread that
   does the work, which a busy machine cannot stretch; and the waits in the lanes tests count their own looks instead of seconds, so a loaded

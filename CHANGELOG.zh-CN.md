@@ -8,6 +8,9 @@
 - **组织的操作随 pack 一起分发（H1）。** 项目固定的组织 pack 根目录下的 `tools.toml` 从同步副本读取，`harness tools` 把它标为 `organization pack`。
   `harness packs sync` 会复核契约：新版本加的审批立刻生效，去掉的或换了预演方式的交给人决定，在那之前仍然有效。`harness packs check` 会检查这个文件。
 
+- **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，
+  并说明怎么写：`harness checkpoint -m "<state>" --next "<the first thing to do>"`。`harness done` 不变。有七个测试部分没写下一步就暂停或阻塞，现在都先写了。
+
 - **同一命令反复失败、或很久没写检查点后，提示写一行路线检查点（Refs #257）。** 每次工具失败现在记录 `command_digest`：先对密钥形状脱敏，再对按空白规范化的命令取 SHA-256 前 16 位十六进制（从不写命令原文或密钥），于是同一命令失败三次在日志里归为一组。`post-tool-failure` hook 以上下文提示（从不拦截）要求用 `harness checkpoint -m` 写一行——目标、当前分支走到哪、其他路线、`continue` 或 `park`：同一命令连续失败 3 次且中间没有编辑文件时，或距上次检查点的时间超过当时剩余时间的 0.25（下限 30 分钟）时触发，数值在 `engineer.toml` 的 `[route]` 下配置。命令通过或写了检查点都会清零计数；每次连续失败提示一次，每个检查点提示一次。Claude Code 的 `PostToolUseFailure` hook 已接入 `hooks/hooks.json` 和 `harness integrate claude`。M3 页面从「建议」上调为「部分」：还没有带标注的真实会话回放，对 337 份 Claude Code 会话记录（只计去重后的工具调用）的第一次回放没有触发重复命令提示。
 
 - **重新拿起任务时，会列出人对它说过的话（A8）。** `harness task focus` 列出任务的消息：先列对整个任务有效的（用 `--scope task` 或

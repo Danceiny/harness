@@ -1895,8 +1895,13 @@ pub fn cmd_task_detach(args: &Args) -> Result<i32> {
 /// What the handoff still owes before the work is put down (A5). Printed and refused: putting a
 /// task down is the moment the next reader inherits it, and a note about earlier code is what
 /// makes a takeover start with questions.
-fn handoff_put_down_refusal(task: &Task, what: &str) -> Option<i32> {
-    let problems = handoff::put_down_problems(Path::new(&task.root), task);
+/// `left` is true when the task is left for someone else to take up (paused, blocked): then the handoff
+/// must also name the next step (A5).
+fn handoff_put_down_refusal(task: &Task, what: &str, left: bool) -> Option<i32> {
+    let mut problems = handoff::put_down_problems(Path::new(&task.root), task);
+    if left {
+        problems.extend(handoff::missing_next_step(task));
+    }
     if problems.is_empty() {
         return None;
     }
@@ -1919,7 +1924,7 @@ pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     }
     let why = args.opt("why").to_string();
     let word = release(&project, &task, args, "Pausing a task", true)?;
-    if let Some(code) = handoff_put_down_refusal(&task, "Not paused") {
+    if let Some(code) = handoff_put_down_refusal(&task, "Not paused", true) {
         return Ok(code);
     }
     tasks::set_state(
@@ -1955,7 +1960,7 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
              add --recommend \"<your recommended option or default>\""
         );
     }
-    if let Some(code) = handoff_put_down_refusal(&task, "Not blocked") {
+    if let Some(code) = handoff_put_down_refusal(&task, "Not blocked", true) {
         return Ok(code);
     }
     tasks::block_with_ask(&mut task, &reason, &need, &recommend, &tried, &why_human, &ask)?;
@@ -2859,7 +2864,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         ));
         return Ok(EXIT_NOT_DONE);
     }
-    if let Some(code) = handoff_put_down_refusal(&task, "Not done") {
+    if let Some(code) = handoff_put_down_refusal(&task, "Not done", false) {
         say("Nothing was closed.");
         return Ok(code);
     }
@@ -3607,6 +3612,14 @@ mod tests {
             .next()
             .unwrap_or("")
             .to_string()
+    }
+
+    /// A5: a task left for someone else names the step they take first. A checkpoint that writes it.
+    fn next_step(root: &Path, next: &str) {
+        let (result, _cell) = run_in(root, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("state noted")), ("next", word(next))], &[]))
+        });
+        assert_ok(&result);
     }
 
     /// Create a task through the command; returns its id.
@@ -4735,16 +4748,24 @@ mod tests {
         setup_engineer(&mut home, false);
         let root = working_repo(&home, "repo");
         let task = new_task(&root, &[("dod", word("x"))], "Rotate the key");
-        let (result, _cell) = run_in(&root, || {
-            cmd_task_block(&args(
+        let block = || {
+            args(
                 "task block",
                 &[
                     ("reason", word("The vendor console wants a login")),
                     ("need", word("the vendor login")),
                 ],
                 &[],
-            ))
-        });
+            )
+        };
+        // A5: whoever takes it up needs the step they start with; the placeholder is not one.
+        let (result, cell) = run_in(&root, || cmd_task_block(&block()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(said.contains("names no next step") && said.contains("--next"), "{said}");
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        next_step(&root, "rotate the key in the vendor console once the login arrives");
+        let (result, _cell) = run_in(&root, || cmd_task_block(&block()));
         assert_ok(&result);
         let record = tasks::load(&task).unwrap();
         assert_eq!(record.state, "blocked");
@@ -4775,6 +4796,7 @@ mod tests {
             ],
             "Rotate the leaked key",
         );
+        next_step(&root, "rotate the key once the vault owner answers");
         let block = |values: &[(&str, Value)]| {
             run_in(&root, || {
                 cmd_task_block(&args("task block", values, &[]))
@@ -4845,6 +4867,7 @@ mod tests {
         assert!(shown.contains("why-human: only the release owner can approve the prod key"), "{shown}");
         // A hygiene task (the ladder's lowest class) blocks with the old call, no new flags needed.
         let plain = new_task(&root, &[("dod", word("x")), ("severity", word("hygiene"))], "Tidy docs");
+        next_step(&root, "tidy the docs once the login arrives");
         let (result, _cell) = block(&[
             ("reason", word("The vendor console wants a login")),
             ("need", word("the vendor login")),
@@ -4858,6 +4881,7 @@ mod tests {
         assert!(!raw.contains("\"tried\"") && !raw.contains("\"why_human\""), "{raw}");
         // A task with no severity at all blocks the same way.
         let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
+        next_step(&root, "bump the version once the login arrives");
         let (result, _cell) = block(&[
             ("reason", word("The vendor console wants a login")),
             ("need", word("the vendor login")),
@@ -4874,6 +4898,7 @@ mod tests {
         setup_engineer(&mut home, false);
         let root = working_repo(&home, "repo");
         let task = new_task(&root, &[("dod", word("x"))], "Rotate the key");
+        next_step(&root, "rotate the key once the route is there");
         let block = |values: &[(&str, Value)]| {
             run_in(&root, || cmd_task_block(&args("task block", values, &[])))
         };
@@ -4932,6 +4957,7 @@ mod tests {
         assert!(error.message.contains("harness task unblock"), "{}", error.message);
         // A block with no --ask stores no ask key: old records keep their shape.
         let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
+        next_step(&root, "bump the version once the login arrives");
         let (result, _cell) = block(&[
             ("reason", word("The vendor console wants a login")),
             ("need", word("the vendor login")),
@@ -6952,10 +6978,15 @@ mod tests {
             said.contains("other content than the work stands on now"),
             "{said}"
         );
+        assert!(said.contains("names no next step"), "{said}");
         assert_eq!(tasks::load(&id).unwrap().state, "active", "{said}");
-        // A note on the code as it now stands lets it pause.
+        // A note on the code as it now stands, with the next step, lets it pause.
         let (result, _cell) = run_in(&root, || {
-            cmd_checkpoint(&args("checkpoint", &[("message", word("retry helper written"))], &[]))
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry helper written")), ("next", word("ask the gateway owner for the limits"))],
+                &[],
+            ))
         });
         assert_ok(&result);
         let (result, cell) = run_in(&root, || cmd_task_pause(&pause()));
@@ -7030,7 +7061,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_checkpoint(&args(
                 "checkpoint",
-                &[("message", word("retry helper written, budget unknown"))],
+                &[("message", word("retry helper written, budget unknown")), ("next", word("set the retry budget once it is known"))],
                 &[],
             ))
         });

@@ -376,8 +376,11 @@ fn silent_passed(passed: &[Evidence]) -> String {
 /// the message or the run that show the item; from `module` up, and for a task that names no layer,
 /// a run is cited with them, so that a green run about something else does not pass for this. A run
 /// that did not pass supports nothing, so a refusal that follows one names the run, what it ran and
-/// how it ended — never the quote, which can be in that run's own output (#435). Returns the text to
-/// keep, with the words.
+/// how it ended — never the quote, which can be in that run's own output (#435). A run that started
+/// before the task record was created is set aside too: its result was already in hand when the item
+/// was written, so the item could have been written to fit the result instead of the result
+/// answering the item. That rule costs whoever meets it a re-run, so the refusal gives the reason
+/// and not only the verdict. Returns the text to keep, with the words.
 pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
     let mut passed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
@@ -393,7 +396,9 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
         } else if crate::seal::omitted(&meta) {
             "arrived without its raw output (omitted, not verified)".to_string()
         } else if util::parse_iso(&meta.started)? < util::parse_iso(&task.created)? {
-            "ran before this task existed".to_string()
+            "ran before this task existed: its result was already in hand when the item was written, so the \
+             item could have been written to fit it"
+                .to_string()
         } else if proves_nothing(&meta.command) {
             format!("is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60))
         } else {
@@ -1407,6 +1412,76 @@ mod tests {
         // Words that are in nothing cited are still answered for the words.
         let nowhere = rests(&format!("ran it, {}", red.id), "marker_that_was_never_printed").unwrap_err();
         assert!(nowhere.contains("none of what is cited"), "{nowhere}");
+    }
+
+    /// The rule that had no test: a run whose `started` is before the task record's `created` is set
+    /// aside, whatever it printed. Its result was already in hand when the item was written, so the
+    /// item could have been written to fit the result rather than the result answering the item.
+    /// Time is the only anchor there is for that — a Definition-of-Done item records no moment
+    /// of its own (the item's `at` stays empty until it is attested), so `task.created` is what a
+    /// cited run is held against.
+    #[test]
+    fn a_run_that_started_before_the_task_existed_is_set_aside_and_says_why() {
+        let world = world("attestation-predates-");
+        let item = "the limit holds";
+
+        // A run that passed, that is not a command which passes whatever the work is, and that
+        // prints words an attestation could quote.
+        let earlier = prove(&world, "printf 'the limit holds at %s a minute' 60 && test -d .");
+        assert_eq!((earlier.exit_code, earlier.timed_out), (0, false), "it passed");
+        assert!(!proves_nothing(&earlier.command), "and it ran something");
+        assert!(shows(&earlier, "the limit holds at 60 a minute"), "the words are in its output");
+
+        // A second task in the same repository, created after that run. `started` and `created` are
+        // ISO seconds, so a second has to pass between them for the comparison to mean anything.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let later =
+            tasks::create(&world.repo, None, "Hold the limit", "", "", None, true, &[], &[], &[], None).unwrap();
+        assert!(
+            util::parse_iso(&earlier.started).unwrap() < util::parse_iso(&later.created).unwrap(),
+            "the run started before the task record was created: {} < {}",
+            earlier.started,
+            later.created
+        );
+
+        let rests = |task: &Task, text: &str, quote: &str| {
+            attestation(text, quote, item, task, &world.project).map_err(|error| error.message)
+        };
+
+        // Cited against the later task it is set aside, and the refusal gives the reason, not only
+        // the verdict: the reader pays for this one with a re-run.
+        let refused = rests(&later, &earlier.id, "").unwrap_err();
+        assert!(refused.contains(&earlier.id), "{refused}");
+        assert!(refused.contains("ran before this task existed"), "{refused}");
+        assert!(refused.contains("already in hand when the item was written"), "{refused}");
+        assert!(refused.contains("could have been written to fit it"), "{refused}");
+        assert!(refused.contains("nothing here can be checked"), "{refused}");
+
+        // Quoted from its own output, the run is still what is wrong, not the words (#435's shape).
+        let quoted = rests(&later, &earlier.id, "the limit holds at 60 a minute").unwrap_err();
+        assert!(quoted.contains(&format!("is in the output of {}", earlier.id)), "{quoted}");
+        assert!(quoted.contains("ran before this task existed"), "{quoted}");
+        assert!(quoted.contains("already in hand when the item was written"), "{quoted}");
+        assert!(!quoted.contains("is in none of what is cited"), "{quoted}");
+
+        // The legs that have to stay standing. The same command, run once the task exists, is taken:
+        // the rule turns on when the run started, not on what it ran.
+        let again = evidence::run_recorded(
+            &world.project,
+            &CommandSpec::Shell("printf 'the limit holds at %s a minute' 60 && test -d .".to_string()),
+            "",
+            &later.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(rests(&later, &again.id, "the limit holds at 60 a minute").is_ok());
+
+        // And the earlier run still attests the task it was run under. The anchor is this task's own
+        // record, not the clock: nothing about the run changed.
+        assert!(rests(&world.task, &earlier.id, "the limit holds at 60 a minute").is_ok());
     }
 
     #[test]

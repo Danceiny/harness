@@ -451,6 +451,12 @@ remote = ""                  # git remote of the org-packs repo
 rev = ""                     # tag or commit on the org-packs repo
 ```
 
+`harness packs sync` fetches `remote` at `rev` into the engineer home read-only
+(`packs/org/<project-id>/<rev>/`); `harness doctor` reports whether the pinned copy is synced and
+its `manifest.toml` valid, and `harness brief` loads the packs named by `[domains].ids` and
+`[stacks].ids` inside its character budget. An org pack is content only: a manifest that declares
+rules, tools or grants is refused. → [data organization](data-organization.md#org-pack-commands)
+
 
 `when` limits an item to tasks that changed a matching path. "Changed" means everything that differs —
 committed or not — from where the branch left the default branch, or, on the default branch itself where that

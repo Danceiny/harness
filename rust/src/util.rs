@@ -1036,8 +1036,8 @@ pub fn git_timed(
 /// verdict asks for the same change a dozen times, and starting git is most of what it waits for.
 ///
 /// `HEAD`, the index and the files change. So nothing is remembered outside one, and inside one everything is
-/// forgotten as soon as this thread runs a command that is not a question. What harness writes to a repository by
-/// itself is not noticed: end the reading before that.
+/// forgotten as soon as this thread runs a check, or anything else through [`capture_raw`] or [`git`]. What harness
+/// writes or starts in another way is not noticed: end the reading before that.
 #[must_use = "it lasts for as long as it is held"]
 pub struct Reading {
     outermost: bool,
@@ -1186,6 +1186,21 @@ struct InGit {
     dirs: Option<(PathBuf, PathBuf)>,
 }
 
+impl InGit {
+    /// What git answered in `dir` to the question [`in_git`] puts to it.
+    fn read(dir: &Path, code: i32, out: &str) -> Self {
+        let mut answers = out.split("\n--then").map(|answer| answer.trim_start_matches('\n'));
+        let (Some(common), Some(own)) = (answers.next(), answers.next()) else {
+            return Self::default();
+        };
+        Self {
+            // Before 2.25, a git without a working tree gave an empty line and no failure.
+            top: answers.next().filter(|top| code == 0 && !top.is_empty()).map(PathBuf::from),
+            dirs: Some((realpath(&dir.join(common)), realpath(&dir.join(own)))),
+        }
+    }
+}
+
 /// Where ``dir`` is in git, asked once for each directory and all in one question: a command wants to know it up to
 /// ten times.
 ///
@@ -1204,20 +1219,8 @@ fn in_git(dir: &Path) -> InGit {
     // Without a working tree git gives the two directories, and then fails.
     let words = ["rev-parse", "--git-common-dir", "--then", "--absolute-git-dir", "--then", "--show-toplevel"];
     let (code, out, _) = git_raw(&dir, &words, GIT_TIMEOUT, &[]).text();
-    let mut answers = out.split("\n--then").map(|answer| answer.trim_start_matches('\n'));
-    let found = match (answers.next(), answers.next()) {
-        (Some(common), Some(own)) => InGit {
-            top: answers.next().filter(|_| code == 0).map(PathBuf::from),
-            dirs: Some((realpath(&dir.join(common)), realpath(&dir.join(own)))),
-        },
-        _ => InGit::default(),
-    };
-    let borne_out = match &nearest {
-        Some(nearest) => found.top.as_ref() == Some(&nearest.dir),
-        // 128: git looked, and there is none.
-        None => code == 128 && dir.is_absolute(),
-    };
-    if borne_out {
+    let found = InGit::read(&dir, code, &out);
+    if found.top.as_ref() == nearest.as_ref().map(|nearest| &nearest.dir) {
         // From the top of the working tree it is the same.
         for dir in found.top.iter().cloned().chain([dir]) {
             known().insert(dir, (nearest.clone(), found.clone()));
@@ -1836,6 +1839,8 @@ mod tests {
         for inside in [&bare, &place.join(".git")] {
             assert_eq!((git_toplevel(inside), git_dirs(inside)), (None, Some((inside.clone(), inside.clone()))));
         }
+        let old = InGit::read(&bare, 0, &format!(".\n--then\n{}\n--then", bare.display()));
+        assert_eq!((old.top, old.dirs), (None, Some((bare.clone(), bare.clone()))), "as git before 2.25 says it");
         let strange = place.join("two\nlines --then");
         testutil::repository(&strange);
         assert_eq!(git_toplevel(&strange), Some(strange.clone()));

@@ -6789,7 +6789,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
     results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
-    // From here on a check may run, and write to any of the repositories.
+    // From here on a check may wait for its turn, run, and write to any of the repositories.
     let _reading = (!run).then_some(reading);
 
     // verify, committed and pushed are per repository: one pass per repository that left its
@@ -8290,7 +8290,25 @@ mod tests {
             })
     }
 
-    /// One pass asks git once, but only until a check runs: that may write to the repository.
+    /// A verdict that may run checks can wait for a place in the queue, or for another process that runs the same
+    /// one. The repository changes meanwhile, so what git said before that is not said again.
+    #[test]
+    fn a_verdict_asks_git_once_and_again_when_it_may_have_waited_for_a_check() {
+        let (home, root) = sandbox("task-asks-");
+        let task = new_task(&root, "Ask once", NewTask::default());
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        evaluate(&root, &task, true).unwrap(); // from here on the gate is remembered: nothing runs below
+        let repeated = |run| {
+            let mut asked = testutil::asked_of_git(home.env(), &root, || drop(evaluate(&root, &task, run).unwrap()));
+            let all = asked.len();
+            asked.sort();
+            asked.dedup();
+            all - asked.len()
+        };
+        assert_eq!(repeated(false), 0);
+        assert!(repeated(true) > 0);
+    }
+
     #[test]
     fn a_check_that_commits_is_on_record_with_the_commit_it_made() {
         for held in [false, true] {

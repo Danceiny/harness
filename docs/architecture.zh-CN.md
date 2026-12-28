@@ -116,7 +116,9 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 
 **为什么。** 「一条命令安装，多年可用」经不起依赖树的折腾，也经不起一个必须存在的解释器。它还让 hook 启动很快：每个工具调用都会触发 hook，编译后的二进制约 4 ms 启动，而 Python 内核要 77–132 ms。
 
-hook 的另一项开销是 git，每次要启动两三回。在 Mac 上，`/usr/bin/git` 只是苹果的转发程序：它先查出当前使用的开发者工具，再启动其中的 git，每次都多启动一个程序。harness 直接启动那个 git，也就是 `xcrun --find git` 给出的那个。如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，用的仍然是它。
+hook 的另一项开销是 git：机器忙的时候，启动 git 花的时间远远超过它真正干活的时间。所以工具调用之前的 hook、简报和判定，都只把同一个问题问 git 一次；它们各启动几次 git，由 `rust/tests/git_starts.rs` 锁住。一个目录在 git 里的位置（仓库顶层、公共目录、这个检出自己的 git 目录）合成一个问题来问，只要从那里找到的仍是同一个仓库，答案就一直有效：运行很久的命令也能看到仓库被新建、删除或替换。`HEAD`、索引和文件会变，git 对它们的回答只在不写任何仓库的一段工作里保留（判定只保留到检查可能开始运行为止），harness 一旦运行别的命令就作废。
+
+在 Mac 上，`/usr/bin/git` 只是苹果的转发程序：它先查出当前使用的开发者工具，再启动其中的 git，每次都多启动一个程序。harness 直接启动那个 git，也就是 `xcrun --find git` 给出的那个。如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，用的仍然是它。
 
 **代价。** 每个平台都要单独构建发布（`.github/workflows/release.yml`），其他平台需要带 Rust 工具链从源码构建。
 

@@ -69,6 +69,8 @@ impl Place {
         place.write("src/trade/tests.rs", "#[test]\nfn buys() {}\n");
         place.commit();
         place.harness(&["verify"]);
+        // And a repository without harness.
+        place.git(&["init", "-q", "-b", "main", "../plain"]);
         place
     }
 
@@ -121,10 +123,10 @@ impl Place {
         ]);
     }
 
-    /// The hook that runs before this shell command, in a directory of the project: how it ended, and what it
-    /// asked git.
+    /// The hook that runs before this shell command, in a directory of this place: how it ended, and what it asked
+    /// git.
     fn before(&self, shell: &str, within: &str) -> (i32, BTreeMap<String, usize>) {
-        let cwd = self.0.join("repo").join(within);
+        let cwd = self.0.join(within);
         let input = serde_json::json!({"command": shell});
         let call = serde_json::json!({"session_id": "s1", "cwd": cwd, "tool_name": "Bash", "tool_input": input});
         self.asked(
@@ -188,22 +190,43 @@ fn a_command_asks_git_each_question_once() {
         place.git(&["rev-parse", "HEAD"])
     );
     // How each ends, and the most times it may start git. A new question may raise that; an old one asked again
-    // may not.
-    for (what, (code, asked), ends, most) in [
-        ("brief", place.asked(&["brief"], ""), 0, 20),
+    // may not. The last word is whether it waits for a verdict on the work, which takes most of the questions.
+    for (what, (code, asked), ends, most, judges) in [
+        ("brief", place.asked(&["brief"], ""), 0, 20, true),
         (
             "dod check --no-run",
             place.asked(&["dod", "check", "--no-run"], ""),
             2,
             19,
+            true,
         ),
-        ("the hook before git push", place.before(&push, ""), 0, 16),
-        ("the hook before ls", place.before("ls -la", ""), 0, 1),
         (
-            "the hook before ls, further down",
-            place.before("ls -la", "src/trade"),
+            "the hook before git push",
+            place.before(&push, "repo"),
+            0,
+            16,
+            true,
+        ),
+        (
+            "the hook before ls",
+            place.before("ls -la", "repo"),
             0,
             1,
+            false,
+        ),
+        (
+            "the hook before ls, further down",
+            place.before("ls -la", "repo/src/trade"),
+            0,
+            1,
+            false,
+        ),
+        (
+            "the hook before git push, without harness",
+            place.before("git push origin main", "plain"),
+            2,
+            3,
+            false,
         ),
     ] {
         assert_eq!(code, ends, "{what}: {asked:#?}");
@@ -214,8 +237,8 @@ fn a_command_asks_git_each_question_once() {
             "{what} starts git {} times: {asked:#?}",
             asked.len()
         );
-        // All but `ls` wait for a judgement of the work as it stands now, and that takes the tree it makes.
+        // A verdict names the tree of the work as it stands.
         let judged = asked.keys().any(|words| words.ends_with(" write-tree"));
-        assert_eq!(judged, most > 1, "{what}: {asked:#?}");
+        assert_eq!(judged, judges, "{what}: {asked:#?}");
     }
 }

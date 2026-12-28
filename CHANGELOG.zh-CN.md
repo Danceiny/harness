@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness retro --hygiene` 按路径的写法匹配项目，于是 macOS 上丢掉了它自己的发现（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `retro.rs` 里有两处用 `task.root != project.root.to_string_lossy()` 挑出某个项目的任务。而在 macOS 上，
+  `/var/folders` 下的目录同时也能以 `/private/var/folders` 到达，于是项目和它自己对不上，它的任务被跳过:
+  你问的那个项目既不会报「豁免被反复续期」，也不会报「人的注意力过载」。门禁的 macOS 作业抓到了它，而本地每一次
+  `make verify` 都是绿的。现在两处都按项目 id 比较——`debt.rs` 本来就是这么做的——测试则通过一个符号链接去问同一个
+  项目，没有这个修复它就失败。
+
 - **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
   `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑

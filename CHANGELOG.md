@@ -7,6 +7,27 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **M1: the prompt names the human's stated order only when that order is what holds a task back (Refs [#185](https://github.com/Danceiny/harness/issues/185), [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `order::moved` said "the human's order of <when> keeps it at N of M" whenever a task named in that order became
+  more pressing and had not passed anything — whether or not the order was the reason. With an outage ahead of it,
+  a task the order holds in exactly the place its own key gives it was told the human was holding it: a line that
+  invites the agent to ask the human to take back an order that is changing nothing. The board is now compared with
+  the board the sort alone would give, and the line is kept for a task that really does stand lower because of what
+  was said. The tasks are read once and sorted twice, so the hook does no extra file read.
+  Three of the six cases on the M1 page had never been run, and two of them stated an outcome the product does not
+  give: a stated order was written there as putting the named tasks ahead of everything, where the code,
+  `docs/concepts.md` and `order.rs` all put them in the places they already hold; and a quadrant crossing was
+  written as always announced, where `moved` reports what moved, so a task already at the top stays silent. Those
+  two cases were corrected to the code and the disagreement is written down as an open question for the owner.
+  Every case on that page is now a test of `order.rs`.
+  **This is not a claim that M1 is nearer to built.** Nothing yet makes an agent state a reason or a harm; the row
+  stays partial for the reason the brief's legend gives. It is not a claim that the "needless announcements"
+  measure is 0: one false line was removed, from one cause, and no line count was taken from a real session. The
+  held-back line still fires only on a quadrant that improves and not on a severity class that rises, and that gap
+  is untested either way; `hooks.rs` still keeps three move lines and drops the rest after the board has been
+  recorded as seen, so a fourth move is never reported. The cases were run as tests against scratch homes, not
+  replayed through the built binary.
+
 - **`harness retro --hygiene` matched a project by the spelling of its path, so macOS lost its own findings (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   Two places in `retro.rs` picked out a project's tasks with `task.root != project.root.to_string_lossy()`. On macOS a
   directory under `/var/folders` is reached as `/private/var/folders` as well, so a project failed to match itself and

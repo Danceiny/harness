@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: python3 scripts/check-patch.py HEAD desktop
       - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$CARGO_BUILD_TARGET"
       - run: apps/desktop/package-macos.sh
       - uses: actions/upload-artifact@v4

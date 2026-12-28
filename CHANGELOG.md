@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Desktop checks GitHub before closing linked tasks.** A merged pull request and completed issue can now be reconciled with local acceptance. <!-- desktop fix sync-closed-tasks -->
+- **Acceptance checks make fewer Git calls.** This reduces timeouts on busy Macs. <!-- cli fix acceptance-git-calls -->
 - **Hooks take about 2 ms less on every tool call (Refs #81).** A `pre-tool` hook for `ls -la` goes from 7.2 ms to 5.0 ms, one for `git status` or
   `git push` from 8.1 and 11.1 ms to 5.0 and 8.0 ms, on a four-core Linux machine. A built-in rule whose pattern needs a word the command does not have is ruled out before the
   pattern is compiled, and a few small expressions every hook compiled are plain code now. 2,518 commands and 261 tool names got the same

@@ -53,6 +53,7 @@ jobs:
             [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ] || fail "$tag exists"
             publish=true
           fi
+          if [ "$publish" = true ]; then python3 scripts/check-patch.py "$commit" cli; fi
           printf 'commit=%s\ntag=%s\npublish=%s\n' "$commit" "$tag" "$publish" | tee -a "$GITHUB_OUTPUT"
 
   build:

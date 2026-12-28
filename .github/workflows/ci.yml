@@ -27,6 +27,10 @@ jobs:
       # rather than compare the file with itself.
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Check patch increments
+        run: |
+          sh tests/check-patch.sh
+          python3 scripts/check-patch.py HEAD
       - name: Check the Orca release tree and concurrent installs
         run: |
           sh tests/orca-release-tree.sh

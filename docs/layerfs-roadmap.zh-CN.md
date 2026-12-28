@@ -53,7 +53,7 @@ Git worktree 保持默认。LayerFS 由用户显式选择，负责共享已提�
 
 ## 双端实验与决策标准
 
-在 Mac 和 Linux VPS 本机执行，独立报告机型类别、可用资源、文件系统、后端及工具版本。实验入口和脱敏结果放在 `experiments/layerfs-frontend/README.md`。保留本地复现清单，对外仅提供匿名样本、工作负载说明和汇总数据，去掉私有地址、路径、提交标识、源码、原始日志及环境值。
+在 Mac 和 Linux VPS 本机执行，独立报告机型类别、可用资源、文件系统、后端及工具版本。实验入口见下方固定版本链接，脱敏记录位于 `experiments/layerfs-frontend/`。保留本地复现清单，对外仅提供匿名样本、工作负载说明和汇总数据，去掉私有地址、路径、提交标识、源码、原始日志及环境值。
 
 | 组 | 工作区与准备方式 | 主要比较 |
 | --- | --- | --- |
@@ -77,16 +77,16 @@ Git worktree 保持默认。LayerFS 由用户显式选择，负责共享已提�
 
 ## 首次实验与决策
 
-[实验入口](../experiments/layerfs-frontend/README.md)提供可独立运行的脚本，暂不改默认工作区和调度。将下列六组作为增量工单，每组引用上表已有工作，不重新打开已关闭的基建工单。
+[实验入口](https://github.com/Danceiny/harness/blob/9e011776bc0a73e527e47b98725d842f26a7275c/experiments/layerfs-frontend/README.md)提供可独立运行的脚本，暂不改默认工作区和调度。将下列六组作为增量工单，每组引用上表已有工作，不重新打开已关闭的基建工单。
 
 | 优先级 | 缺口 | 依赖 |
 | --- | --- | --- |
-| P0-A | R01–03 真实子模块对照与计量 | 复用已有 demo 和预算采样 |
-| P0-B | R08–11 预备环境与失效 | A 提供对照，C 提供写隔离检查 |
-| P0-C | R04–07 归属与恢复 | A 的双端挂载 |
-| P1 | R12–15 跨工作区验证与缓存 | B、C |
-| P1 | R16–19 预算与服务租约 | A、C |
-| P2 | R20–22 远端执行与证据 | R11、R15、R16 |
+| P0-A [#534](https://github.com/Danceiny/harness/issues/534) | R01–03 真实子模块对照与计量 | 复用已有 demo 和预算采样 |
+| P0-B [#535](https://github.com/Danceiny/harness/issues/535) | R08–11 预备环境与失效 | A 提供对照，C 提供写隔离检查 |
+| P0-C [#536](https://github.com/Danceiny/harness/issues/536) | R04–07 归属与恢复 | A 的双端挂载 |
+| P1 [#537](https://github.com/Danceiny/harness/issues/537) | R12–15 跨工作区验证与缓存 | B、C |
+| P1 [#538](https://github.com/Danceiny/harness/issues/538) | R16–19 预算与服务租约 | A、C |
+| P2 [#539](https://github.com/Danceiny/harness/issues/539) | R20–22 远端执行与证据 | R11、R15、R16 |
 
 ### 样本与计时
 

@@ -53,7 +53,7 @@ Under a local per-key lock, the producer installs in a temporary directory, veri
 
 ## Two-platform experiment and decision criteria
 
-Run locally on a Mac and Linux VPS, separately reporting machine class, available resources, filesystem, backend and tool versions. Keep the entry point and sanitized results in `experiments/layerfs-frontend/README.md`. Retain the reproduction manifest locally. Share anonymous samples, workload descriptions and aggregates only, removing private addresses, paths, commit identifiers, source, raw logs and environment values.
+Run locally on a Mac and Linux VPS, separately reporting machine class, available resources, filesystem, backend and tool versions. Use the pinned experiment link below and keep sanitized results in `experiments/layerfs-frontend/`. Retain the reproduction manifest locally. Share anonymous samples, workload descriptions and aggregates only, removing private addresses, paths, commit identifiers, source, raw logs and environment values.
 
 | Group | Workspace and preparation | Main comparison |
 | --- | --- | --- |
@@ -77,16 +77,16 @@ Pin R01–R03 inputs and controls in week 1, validate R04–R07 in parallel in w
 
 ## First experiment and decision
 
-The [experiment](../experiments/layerfs-frontend/README.md) provides standalone scripts. Workspace and scheduling defaults stay unchanged. Track six incremental groups, referencing the prior work above and leaving closed infrastructure issues closed.
+The [experiment](https://github.com/Danceiny/harness/blob/9e011776bc0a73e527e47b98725d842f26a7275c/experiments/layerfs-frontend/README.md) provides standalone scripts. Workspace and scheduling defaults stay unchanged. Track six incremental groups, referencing the prior work above and leaving closed infrastructure issues closed.
 
 | Priority | Gap | Dependencies |
 | --- | --- | --- |
-| P0-A | R01–03 Real submodule controls and measurement | Existing demo and budget sampling |
-| P0-B | R08–11 Prepared environments and invalidation | A for controls, C for write isolation checks |
-| P0-C | R04–07 Ownership and recovery | A's mounts on both platforms |
-| P1 | R12–15 Cross-workspace verification and caching | B, C |
-| P1 | R16–19 Budgets and service leases | A, C |
-| P2 | R20–22 Remote execution and evidence | R11, R15, R16 |
+| P0-A [#534](https://github.com/Danceiny/harness/issues/534) | R01–03 Real submodule controls and measurement | Existing demo and budget sampling |
+| P0-B [#535](https://github.com/Danceiny/harness/issues/535) | R08–11 Prepared environments and invalidation | A for controls, C for write isolation checks |
+| P0-C [#536](https://github.com/Danceiny/harness/issues/536) | R04–07 Ownership and recovery | A's mounts on both platforms |
+| P1 [#537](https://github.com/Danceiny/harness/issues/537) | R12–15 Cross-workspace verification and caching | B, C |
+| P1 [#538](https://github.com/Danceiny/harness/issues/538) | R16–19 Budgets and service leases | A, C |
+| P2 [#539](https://github.com/Danceiny/harness/issues/539) | R20–22 Remote execution and evidence | R11, R15, R16 |
 
 ### Sample and timing
 

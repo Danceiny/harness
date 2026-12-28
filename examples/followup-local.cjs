@@ -26,18 +26,41 @@ function handle(e) {
   if (e.action === 'verify') return {status:'verified', major:observation.major};
   if (e.action === 'deliver') write('message-' + e.id, e);
   if (fs.existsSync(file('shown-' + e.id))) return {status:'shown'};
+  if (fs.existsSync(file('merged-' + e.id))) return {status:'merged'};
   return {status:fs.existsSync(file('message-' + e.id)) ? 'accepted' : 'absent'};
 }
-if (process.argv[2] === '--read') {
+function read(session) {
+  // Delivery into a host queue is not display. Coalesce again at the
+  // terminal, including any later revision that was already displayed.
+  const groups = new Map();
   for (const name of fs.readdirSync(base).filter(n => /^message-[0-9a-f]{48}$/.test(n))) {
     const e = data(name);
-    if (e.session !== process.argv[3] || name !== 'message-' + e.id) continue;
-    const obs = authorized(e);
-    if (!obs || fs.existsSync(file('shown-' + e.id))) continue;
-    fs.writeSync(1, JSON.stringify({question:e.question, revision:e.revision,
-      changes:e.changes, major:e.major, text:obs.text}) + '\n');
-    write('shown-' + e.id, {shown:true});
+    if (e.host !== 'local' || e.session !== session || name !== 'message-' + e.id) continue;
+    if (fs.existsSync(file('merged-' + e.id))) continue;
+    const observation = authorized(e);
+    if (!observation || observation.major !== e.major) continue;
+    const key = JSON.stringify([e.question, e.major ? e.id : null]);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(e);
   }
+  for (const entries of groups.values()) {
+    entries.sort((a, b) => b.revision - a.revision);
+    const [latest, ...older] = entries;
+    const pending = older.filter(e => !fs.existsSync(file('shown-' + e.id)) && authorized(e));
+    const obs = authorized(latest);
+    if (!obs) continue;
+    if (!fs.existsSync(file('shown-' + latest.id))) {
+      const changes = pending.reduce((n, e) => n + e.changes, latest.changes);
+      fs.writeSync(1, JSON.stringify({question:latest.question, revision:latest.revision,
+        changes, major:latest.major, text:obs.text}) + '\n');
+      write('shown-' + latest.id, {shown:true});
+    }
+    // An interrupted read can finish these receipts without reprinting.
+    for (const e of pending) write('merged-' + e.id, {into:latest.id});
+  }
+}
+if (process.argv[2] === '--read') {
+  read(process.argv[3]);
 } else {
   console.log(JSON.stringify(handle(JSON.parse(process.env.HARNESS_FOLLOWUP))));
 }

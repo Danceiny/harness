@@ -72,6 +72,14 @@ observations represented. Critical observations have independent delivery
 IDs. A claim expires after 60 seconds. Network calls run outside the lock.
 The adapter must deduplicate by ID even across restarts.
 
+The host must also coalesce ordinary updates that were accepted but have
+not yet been displayed. At display time recheck access and show only the
+newest revision per host, session and question, summing the represented
+counts. Return `merged` for a superseded delivery and `shown` only for an
+actual display. A late, older revision cannot supersede a displayed one.
+Never merge critical events. The demo assumes one terminal reader per
+session. Run `node --test examples/followup-local.test.cjs` to exercise it.
+
 ## Recovery
 
 Pass `{"op":"worker.schedule"}` to `harness followup request` from the project.

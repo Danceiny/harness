@@ -1482,9 +1482,9 @@ fn prompt(run: &mut Run) -> Result<()> {
         &run.session,
     )?;
     run.say(&line);
-    if !own && !run.session.is_empty() {
+    if !own && !refused && !run.session.is_empty() {
         if let Some(note) = run.project.as_ref().and_then(|project| {
-            crate::followup::hint(project, &run.agent, &run.session, &text)
+            crate::followup::hint(project, &run.agent, &run.session, &state.turn_task, &text)
         }) {
             run.say(&format!("{MARK} {note}"));
         }

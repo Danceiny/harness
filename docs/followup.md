@@ -13,6 +13,8 @@ Use `harness followup request` in an initialized project. Send one JSON object o
 {"op":"ask","intent":"current","host":"demo","session":"A","position":1,"question":"q","revision":1,"source":"latency"}
 ```
 
+When binding an item, set its optional source for a current check and complete_source for a full decision check. With an adapter, “现在呢” can refresh a single bound item and “第二项现在怎么样” targets the original second item. A task mismatch or ambiguous question needs clarification.
+
 ## Read the original evidence
 
 Record facts as work proceeds. Use an immutable version and an observation time in Unix seconds. Bind every claim to the displayed position and the precise fact versions. A session resolves the most recent bound answer. A task and answer ID resolve an earlier one. A project lookup returns the most recently observed version for that environment, unless a version is supplied. All three return historical observations. A newer observation marks affected claims as superseded.

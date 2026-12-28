@@ -7,7 +7,7 @@ import tempfile
 import time
 
 root = Path(__file__).resolve().parents[1]
-binary = root / "target/debug/harness"
+binary = Path(os.environ.get("HARNESS_BIN", root / "target/debug/harness")).resolve()
 examples = (root / "docs/followup.md").read_text().split("```json\n")[1].split("```")[0]
 with tempfile.TemporaryDirectory(prefix="followup-local-") as temp:
     home = Path(temp)

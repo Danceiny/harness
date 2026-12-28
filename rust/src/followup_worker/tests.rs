@@ -118,3 +118,30 @@ esac
         .unwrap()
         .contains("OnUnitInactiveSec=60s"));
 }
+
+#[test]
+fn merged_receipt_retires_only_ordinary_deliveries() {
+    let home = Home::new("followup-merged-");
+    let dir = home.dir.path();
+    for revision in [1, 2] {
+        enqueue(dir, &request(revision)).unwrap();
+        run_one(dir, 1, |_| json!({"status":"verified","major":revision==2})).unwrap();
+        run_one(dir, 2, |_| json!({"status":"accepted"})).unwrap();
+    }
+    for _ in 0..2 {
+        run_one(dir, 33, |e| {
+            assert_eq!(e["action"], "receipt");
+            json!({"status":"merged"})
+        })
+        .unwrap();
+    }
+    let jobs = load(dir).unwrap();
+    assert!(jobs[0].state == State::Merged);
+    assert!(jobs[1].state == State::Accepted);
+    run_one(dir, 64, |e| {
+        assert_eq!(e["revision"], 2);
+        json!({"status":"shown"})
+    })
+    .unwrap();
+    assert!(!run_one(dir, 100, |_| unreachable!()).unwrap());
+}

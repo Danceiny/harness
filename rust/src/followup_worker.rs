@@ -193,6 +193,7 @@ fn run_one(dir: &Path, now: i64, adapter: impl FnOnce(&Value) -> Value) -> Resul
                 item.state = State::Saved;
                 item.due = 0;
             }
+            ("deliver" | "receipt", "merged") if !item.major => item.state = State::Merged,
             ("deliver" | "receipt", "shown") => item.state = State::Shown,
             ("deliver" | "receipt", "accepted") => item.state = State::Accepted,
             ("deliver", "offline") | ("receipt", "absent") => item.state = State::Saved,

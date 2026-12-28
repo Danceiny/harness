@@ -12,6 +12,20 @@ All notable changes to this project are recorded here. The format follows
   way and left prunable git worktrees behind believing the opposite. It now names the three things it
   checked and says that anything started without a lease is invisible to it.
 
+- **`harness rsi reverify` pays for what it measures, not for rebuilding what it already knows (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  Measured first, on a 4-core machine: of the 115 s one reverify took, the golden corpus replay was 71 s, the two cargo builds 39 s,
+  and the fold the verdict actually rests on 1.3 s. Two things changed, neither of them a weaker conclusion. A candidate that compiles
+  to the base's own bytes (`base_binary_sha256 == candidate_binary_sha256`) cannot change a recorded case — a case runs the binary in a
+  seat built from that binary and reads nothing else, not the candidate's tree — so the corpus is no longer replayed against it: the
+  report says `status: "same-binary"` and names the sha it compared, and a candidate that declares an expected case change such a build
+  cannot make is now refused, where the replay used to pass it. When the corpus *is* replayed, its cases run several at a time
+  (`HARNESS_GOLDEN_JOBS`, else `HARNESS_RESOURCE_JOBS`, else the machine's cores, at most 8); each case already copied the seat into a
+  scratch root of its own, so the workers share nothing. 528 cases fell from 71 s to 17 s, the same 528 of 528 and the same verdict.
+  The `rsi012` part, the slowest in `make verify`, fell from 248 s to 113 s on the same tree and machine. A killed run no longer costs
+  the next one: choosing the scratch root now removes the worlds of reverify processes that are gone — a world holds an exported tree
+  and a target directory, and a full disk failed later runs as `cargo build failed` for no reason of their own — and removes the probe
+  directory that every run used to leave behind in `/tmp`.
+
 - **A defect or an outage is seen in your words, not only in the title an agent gives it.** In real sessions "the count is
   wrong, please fix it" became "Count orders regardless of capitals", and "the page is down for the whole office" became
   "Restore the page": nothing asked to see the defect fail first, and the outage closed with no timeline. Now the message a

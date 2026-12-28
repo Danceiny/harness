@@ -864,6 +864,45 @@ struct StopState {
     rest: Map<String, Value>,
 }
 
+/// Route checkpoint hint counters (M3, #257), kept per session and task. A note only: nothing here
+/// refuses a tool call or a stop.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct RouteState {
+    /// Task id these counters belong to; a new task starts fresh.
+    task: String,
+    /// Digest of the last failing normalized command in the current run, and how many times in a
+    /// row it failed with no tree change in between.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    command: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    count: i64,
+    /// Already noted this run of failures: one note per run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    noted: bool,
+    /// The tree changed since the last failure (an edit ran): the next failure starts a run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    dirty: bool,
+    /// Baseline for the time trigger: the moment (last checkpoint, or task start when none yet),
+    /// the time left to the deadline at that moment, and the deadline itself.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    since: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    left: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    deadline: String,
+    /// Already noted for this baseline: one time note per checkpoint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    time_noted: bool,
+    /// The last checkpoint moment already observed: a new checkpoint resets the failure run too.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    checkpoint: String,
+}
+
+fn is_zero(value: &i64) -> bool {
+    *value == 0
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct SessionState {
@@ -887,6 +926,9 @@ struct SessionState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kept_subagents: Vec<String>,
     stop: StopState,
+    /// Route checkpoint hint counters (M3, #257). Kept out of the JSON until a failure is recorded.
+    #[serde(default, skip_serializing_if = "route_is_empty")]
+    route: RouteState,
     mode: String,
     agent: String,
     started: String,
@@ -910,6 +952,19 @@ impl SessionState {
     fn is_detached(&self, task_id: &str) -> bool {
         self.detached.iter().any(|id| id == "*" || id == task_id)
     }
+}
+
+fn route_is_empty(route: &RouteState) -> bool {
+    route.task.is_empty()
+        && route.command.is_empty()
+        && route.count == 0
+        && !route.noted
+        && !route.dirty
+        && route.since.is_empty()
+        && route.left == 0
+        && route.deadline.is_empty()
+        && !route.time_noted
+        && route.checkpoint.is_empty()
 }
 
 fn read_session_state(project: &Project, session: &str) -> SessionState {
@@ -1984,6 +2039,21 @@ fn post_tool(run: &mut Run) -> Result<()> {
     let mut state = load_session(run);
     state.tools += 1;
     let tool = run.text("tool_name");
+    if !run.delegated() {
+        if let Some(told) = quiet("route", || {
+            let cfg = config::load_engineer()?.route;
+            if !cfg.enabled {
+                return Ok(None);
+            }
+            let task = session_task(run, &state)?;
+            note_route_success(&mut state, &tool, run.payload.get("tool_input"), task.as_ref());
+            Ok(route_after_success(run, &cfg, &mut state, task.as_ref()))
+        })
+        .flatten()
+        {
+            run.say(&format!("{MARK} {told}"));
+        }
+    }
     if !run.delegated() {
         if let Some(project) = run.project.as_ref() {
             let policies = &project.config()?.delivery;
@@ -3335,6 +3405,324 @@ fn permission_request(run: &mut Run) -> Result<()> {
     Ok(())
 }
 
+// --- route checkpoint hint (M3, #257) -------------------------------------------------------
+
+/// Credential shapes taken out of a command before it is digested or labelled: the mirror's
+/// patterns, then the secrets held in this process's environment (`harness secret run`).
+fn redact_command(command: &str) -> String {
+    let (clean, _) = crate::mirror::redact("command", command.as_bytes());
+    let mut redactor = crate::secrets::Redactor::inherited();
+    let mut out = redactor.push(&clean);
+    out.extend(redactor.finish());
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The command of a tool call as a normalized string: the tool name, a NUL, then the command with
+/// credential shapes redacted and its whitespace collapsed. Empty when the call has no command (an
+/// Edit, a Read). The full raw text is never written to the journal or the session file, and the
+/// digest is over the redacted text so a secret never enters it.
+fn normalized_command(tool: &str, tool_input: Option<&Value>) -> String {
+    let (command, _) = acted(tool, tool_input);
+    let redacted = redact_command(&command);
+    let words: Vec<&str> = redacted.split_whitespace().collect();
+    if words.is_empty() {
+        return String::new();
+    }
+    format!("{}\0{}", tool, words.join(" "))
+}
+
+/// SHA-256 over the normalized command, 16 hex characters: equal commands group together and the
+/// text itself — which may hold a credential — is not stored.
+fn command_digest(normalized: &str) -> String {
+    util::digest(normalized, 16)
+}
+
+/// The first words of a command for a note, from the already-redacted normalized command. If any
+/// sensitive shape is still found by the scanner, the label is withheld altogether.
+fn command_label(normalized: &str) -> String {
+    let command = normalized.split_once('\0').map(|(_, rest)| rest).unwrap_or(normalized);
+    let mut findings = Vec::new();
+    crate::sensitive::scan_text("command", command, &mut findings);
+    if !findings.is_empty() {
+        return "[redacted]".to_string();
+    }
+    util::truncate(&util::one_line(command, 60), 60)
+}
+
+/// The tool whose successful call is a write to the tree: a change between two failures starts a
+/// new run, so a test that fails and is edited and rerun is work, not a loop.
+fn is_edit_tool(tool: &str) -> bool {
+    matches!(
+        tool,
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "write_file" | "edit_file" | "apply_patch"
+    )
+}
+
+/// The last checkpoint written in the task's handoff: `(moment, note)`, skipping the template's
+/// `created` line and any entry that is not dated. `None` when there is none yet.
+fn last_checkpoint_of(task: &Task) -> Option<(util::Moment, String)> {
+    let text = fs::read_to_string(crate::handoff::path_for(task)).ok()?;
+    for line in crate::handoff::log_entries(&text).iter().rev() {
+        let Some(rest) = line.strip_prefix("- ") else { continue };
+        let Some((at, note)) = rest.split_once(' ') else { continue };
+        let Ok(moment) = util::parse_iso(at) else { continue };
+        if note.trim().is_empty() || note.trim() == "created" {
+            continue;
+        }
+        return Some((moment, note.trim().to_string()));
+    }
+    None
+}
+
+/// The interval that must pass after a baseline with `left_seconds` left: a share of that time,
+/// with a floor. Zero when the hint is off or no time is left.
+fn checkpoint_interval(cfg: &config::RouteConfig, left_seconds: i64) -> i64 {
+    if !cfg.enabled || left_seconds <= 0 {
+        return 0;
+    }
+    let share = (left_seconds as f64 * cfg.checkpoint_fraction.clamp(0.0, 1.0)) as i64;
+    share.max(cfg.min_minutes.max(0) * 60)
+}
+
+/// The baseline the time trigger measures from: the last checkpoint, or the task's start (created
+/// when it never started) when no checkpoint was written yet. `None` without a deadline, or when
+/// neither time parses.
+fn time_baseline(task: &Task) -> Option<(util::Moment, i64, String)> {
+    let deadline_text = task.deadline.as_deref().filter(|text| !text.trim().is_empty())?;
+    let deadline = util::parse_iso(deadline_text).ok()?;
+    let (at, _) = match last_checkpoint_of(task) {
+        Some(found) => found,
+        None => {
+            let start = task
+                .started
+                .as_deref()
+                .filter(|text| !text.is_empty())
+                .unwrap_or(task.created.as_str());
+            (util::parse_iso(start).ok()?, String::new())
+        }
+    };
+    let left = (deadline - at).num_seconds();
+    if left <= 0 {
+        return None;
+    }
+    Some((at, left, util::iso(deadline)))
+}
+
+/// The route checkpoint note for a stretch of work with no checkpoint, if one is due. One note
+/// per checkpoint (or task start when no checkpoint exists yet); a checkpoint resets it.
+fn time_hint(cfg: &config::RouteConfig, state: &mut SessionState, task: &Task, now: util::Moment) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let (at, left, deadline) = time_baseline(task)?;
+    let since_text = util::iso(at);
+    if state.route.since != since_text || state.route.left != left || state.route.deadline != deadline {
+        state.route.since = since_text;
+        state.route.left = left;
+        state.route.deadline = deadline;
+        state.route.time_noted = false;
+    }
+    if state.route.time_noted {
+        return None;
+    }
+    let interval = checkpoint_interval(cfg, left);
+    if interval <= 0 {
+        return None;
+    }
+    let elapsed = (now - at).num_seconds();
+    if elapsed < interval {
+        return None;
+    }
+    state.route.time_noted = true;
+    let left_now = task
+        .deadline
+        .as_deref()
+        .and_then(|text| util::parse_iso(text).ok())
+        .map(|deadline| (deadline - now).num_seconds().max(0))
+        .unwrap_or(0);
+    Some(format!(
+        "{} since the last checkpoint (or the task started), {} left; a checkpoint is due after {}. \
+         Before spending more time on this branch, write one line: `harness checkpoint -m \
+         \"continue|park <branch>: <goal> · <where this stands> · <other routes>\"`.",
+        util::human_delta(util::time_delta(elapsed.max(0)).unwrap_or_default()),
+        util::human_delta(util::time_delta(left_now).unwrap_or_default()),
+        util::human_delta(util::time_delta(interval).unwrap_or_default()),
+    ))
+}
+
+/// The route checkpoint note for repeated failures of one command, if one is due. Never a block.
+fn failure_hint(cfg: &config::RouteConfig, route: &RouteState, label: &str) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let limit = cfg.same_command_failures.max(1);
+    if route.count < limit || route.noted {
+        return None;
+    }
+    let named = if label.is_empty() { "a command".to_string() } else { format!("`{}`", label) };
+    Some(format!(
+        "{named} failed {} times in a row with no file edit in between. Before trying it again, \
+         write one line: `harness checkpoint -m \"continue|park <branch>: <goal> · <where this \
+         stands> · <other routes>\"`.",
+        route.count
+    ))
+}
+
+/// The last checkpoint's ISO moment for `task`, or empty when there is none yet.
+fn checkpoint_text(task: Option<&Task>) -> String {
+    task.and_then(last_checkpoint_of)
+        .map(|(at, _)| util::iso(at))
+        .unwrap_or_default()
+}
+
+/// Record a successful tool call: a checkpoint written since the last failure clears the failure
+/// run; an edit marks the tree changed; a pass of the same command clears its run. Leaves the
+/// state untouched when there is no run to track.
+fn note_route_success(state: &mut SessionState, tool: &str, tool_input: Option<&Value>, task: Option<&Task>) {
+    let task_id = task.map(|task| task.id.as_str()).unwrap_or("");
+    let has_run = !state.route.command.is_empty() || state.route.dirty || state.route.count > 0;
+    if !has_run {
+        return;
+    }
+    if state.route.task != task_id {
+        state.route = RouteState { task: task_id.to_string(), ..RouteState::default() };
+        return;
+    }
+    let cp = checkpoint_text(task);
+    if !cp.is_empty() && state.route.checkpoint != cp {
+        state.route.command.clear();
+        state.route.count = 0;
+        state.route.noted = false;
+        state.route.dirty = false;
+        state.route.checkpoint = cp;
+        return;
+    }
+    if is_edit_tool(tool) {
+        state.route.dirty = true;
+        return;
+    }
+    let normalized = normalized_command(tool, tool_input);
+    if !normalized.is_empty() && state.route.command == command_digest(&normalized) {
+        state.route.command.clear();
+        state.route.count = 0;
+        state.route.noted = false;
+    }
+}
+
+/// Record a failure of a command for this session and task, returning the updated run. A file
+/// edit since the last failure starts a new run; the same command failing again adds to the run;
+/// any other command starts a run of its own. No tree read, no subprocess: the edit tools report
+/// themselves through the post-tool event.
+fn note_route_failure(
+    state: &mut SessionState,
+    task_id: &str,
+    normalized: &str,
+    label: &str,
+) -> RouteState {
+    if state.route.task != task_id {
+        state.route = RouteState { task: task_id.to_string(), ..RouteState::default() };
+    }
+    let route = &mut state.route;
+    if normalized.is_empty() {
+        return route.clone();
+    }
+    if route.dirty {
+        route.command.clear();
+        route.count = 0;
+        route.noted = false;
+        route.dirty = false;
+    }
+    let digest = command_digest(normalized);
+    if route.command == digest {
+        route.count += 1;
+    } else {
+        route.command = digest;
+        route.count = 1;
+        route.noted = false;
+    }
+    let _ = label;
+    route.clone()
+}
+
+/// The route note a failure may produce: the repeated-command trigger and the time trigger, at
+/// most one of each. Records what was noted in the state; the caller saves it.
+fn route_after_failure(
+    run: &mut Run,
+    cfg: &config::RouteConfig,
+    state: &mut SessionState,
+    task: Option<&Task>,
+    normalized: &str,
+) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let now = util::now();
+    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    // A checkpoint written since the last failure resets the failure run as well as the time trigger.
+    let cp = checkpoint_text(task);
+    if state.route.task != task_id {
+        state.route = RouteState { task: task_id.clone(), ..RouteState::default() };
+    }
+    if !cp.is_empty() && state.route.checkpoint != cp {
+        state.route.command.clear();
+        state.route.count = 0;
+        state.route.noted = false;
+        state.route.dirty = false;
+        state.route.checkpoint = cp;
+    }
+    let label = command_label(normalized);
+    let route = note_route_failure(state, &task_id, normalized, &label);
+    let mut parts: Vec<String> = Vec::new();
+    let mut reason = String::new();
+    if let Some(hint) = failure_hint(cfg, &route, &label) {
+        state.route.noted = true;
+        parts.push(hint);
+        reason = "same-command".to_string();
+    }
+    if let Some(task) = task.as_ref() {
+        if let Some(hint) = time_hint(cfg, state, task, now) {
+            parts.push(hint);
+            if reason.is_empty() {
+                reason = "no-checkpoint".to_string();
+            }
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    journal::log(
+        "route.hint",
+        run.project.as_ref(),
+        vec![
+            ("task", Value::String(task_id)),
+            ("command_digest", Value::String(state.route.command.clone())),
+            ("count", Value::from(state.route.count)),
+            ("reason", Value::String(reason)),
+        ],
+    );
+    Some(parts.join(" "))
+}
+
+/// The time note a successful post-tool call may produce. One per checkpoint.
+fn route_after_success(run: &Run, cfg: &config::RouteConfig, state: &mut SessionState, task: Option<&Task>) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let task = task?;
+    let hint = time_hint(cfg, state, task, util::now())?;
+    journal::log(
+        "route.hint",
+        run.project.as_ref(),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            ("command_digest", Value::String(String::new())),
+            ("count", Value::from(0)),
+            ("reason", Value::String("no-checkpoint".to_string())),
+        ],
+    );
+    Some(hint)
+}
+
 /// A tool call failed: remember it, and return no decision.
 fn post_tool_failure(run: &mut Run) -> Result<()> {
     let project = adopted(run);
@@ -3349,18 +3737,38 @@ fn post_tool_failure(run: &mut Run) -> Result<()> {
             other => util::one_line(&auth::python_json(other, false, true, None), 200),
         })
         .unwrap_or_default();
-    journal::log(
-        "tool.failure",
-        run.project.as_ref(),
-        vec![
-            ("tool", Value::String(tool)),
-            ("error", Value::String(error_text)),
-        ],
-    );
-    if let Some(told) = quiet("far", || ran_far(run)).flatten() {
+    let tool_input = run.payload.get("tool_input").cloned();
+    let normalized = normalized_command(&tool, tool_input.as_ref());
+    let mut fields = vec![
+        ("tool", Value::String(tool.clone())),
+        ("error", Value::String(error_text)),
+    ];
+    if !normalized.is_empty() {
+        // A digest groups equal commands; the raw command (which may hold a secret) is not stored.
+        fields.push(("command_digest", Value::String(command_digest(&normalized))));
+    }
+    journal::log("tool.failure", run.project.as_ref(), fields);
+    let mut told: Vec<String> = Vec::new();
+    if let Some(message) = quiet("far", || ran_far(run)).flatten() {
+        told.push(message);
+    }
+    if is_adopted(run) && !run.delegated() && !normalized.is_empty() {
+        let cfg = config::load_engineer()?.route;
+        if cfg.enabled {
+            let mut state = load_session(run);
+            let task = session_task(run, &state)?;
+            let hint = route_after_failure(run, &cfg, &mut state, task.as_ref(), &normalized);
+            save_session(run, &mut state)?;
+            if let Some(hint) = hint {
+                told.push(format!("{MARK} {hint}"));
+            }
+        }
+    }
+    if !told.is_empty() {
+        // One JSON object per event: ZCode and Claude Code both read a single object's context.
         run.say_json(json!({"hookSpecificOutput": {
             "hookEventName": "PostToolUseFailure",
-            "additionalContext": told,
+            "additionalContext": told.join("\n"),
         }}));
     }
     Ok(())
@@ -6424,6 +6832,194 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("tests broke"));
+    }
+
+    // --- route checkpoint hint (M3, #257) ---------------------------------------------------------------
+
+    /// Three failures of one command, no edit between: one note, naming the command.
+    #[test]
+    fn the_same_command_failing_three_times_without_an_edit_gets_one_route_note() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let payload = json!({"tool_name": "Bash", "tool_input": {"command": "make   test"}, "error": "exit 2"});
+        assert_eq!(world.hook("post-tool-failure", payload.clone()).stdout, "");
+        assert_eq!(world.hook("post-tool-failure", payload.clone()).stdout, "");
+        let third = world.hook("post-tool-failure", payload.clone());
+        assert_eq!(third.code, 0, "a note never refuses: {}", third.stderr);
+        assert!(third.stdout.contains("harness checkpoint -m"), "{}", third.stdout);
+        assert!(third.stdout.contains("make test"), "names the command: {}", third.stdout);
+        assert!(third.stdout.contains("3 times in a row"), "{}", third.stdout);
+        assert!(third.stdout.contains("PostToolUseFailure"), "one JSON object: {}", third.stdout);
+        let _ = &task;
+        // One note per run: the fourth failure says nothing new.
+        let fourth = world.hook("post-tool-failure", payload.clone());
+        assert_eq!(fourth.stdout, "", "one note per run: {}", fourth.stdout);
+        let hints = journal::tail(20, &["route.hint"], "");
+        assert_eq!(hints.len(), 1, "{hints:?}");
+        assert_eq!(hints[0]["reason"], "same-command");
+        assert_eq!(hints[0]["count"], 3);
+    }
+
+    /// The same test fails three times, each run after a file edit: no note.
+    #[test]
+    fn a_failing_test_with_an_edit_before_each_run_gets_no_route_note() {
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "cargo test"}, "error": "exit 101"});
+        let edit = json!({"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}, "tool_response": {}});
+        for _ in 0..4 {
+            world.hook("post-tool", edit.clone());
+            let outcome = world.hook("post-tool-failure", fail.clone());
+            assert!(!outcome.stdout.contains("harness checkpoint"), "no note after an edit: {}", outcome.stdout);
+        }
+        assert!(journal::tail(20, &["route.hint"], "").is_empty());
+    }
+
+    /// A pass of the same command clears the run; a checkpoint clears it too.
+    #[test]
+    fn a_pass_or_a_checkpoint_resets_the_failure_run() {
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
+        let pass = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "tool_response": {"stdout": "ok"}});
+        world.hook("post-tool-failure", fail.clone());
+        world.hook("post-tool-failure", fail.clone());
+        world.hook("post-tool", pass.clone());
+        assert_eq!(world.hook("post-tool-failure", fail.clone()).stdout, "", "a pass resets");
+        // Two more failures, then a checkpoint resets the count again.
+        world.hook("post-tool-failure", fail.clone());
+        let mut task = tasks::load(&tasks::focused_in(&world.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: widened to the retry path").unwrap();
+        let after = world.hook("post-tool-failure", fail.clone());
+        assert!(!after.stdout.contains("harness checkpoint"), "a checkpoint resets: {}", after.stdout);
+    }
+
+    /// The failure event records a normalized command digest, never the command text; equal
+    /// commands share a digest and a secret never appears in the journal.
+    #[test]
+    fn a_failure_records_a_command_digest_and_never_the_secret_command() {
+        let mut world = world();
+        let secret = "sk-abcdefghijklmnop1234567890";
+        let payload = json!({"tool_name": "Bash", "tool_input": {"command": format!("curl -H 'Authorization: Bearer {secret}' https://example.test")}, "error": "exit 7"});
+        world.hook("post-tool-failure", payload.clone());
+        world.hook("post-tool-failure", json!({"tool_name": "Bash", "tool_input": {"command": "curl   -H   'Authorization:   Bearer sk-abcdefghijklmnop1234567890'   https://example.test"}, "error": "exit 7"}));
+        let records = journal::tail(20, &["tool.failure"], "");
+        assert_eq!(records.len(), 2);
+        let first = records[0]["command_digest"].as_str().unwrap_or("");
+        let second = records[1]["command_digest"].as_str().unwrap_or("");
+        assert_eq!(first.len(), 16, "{first}");
+        assert_eq!(first, second, "whitespace-normalized equal commands share one digest");
+        let whole = serde_json::to_string(&records).unwrap();
+        assert!(!whole.contains(secret), "no secret in the journal: {whole}");
+        assert!(!whole.contains("Bearer"), "no command text in the journal: {whole}");
+    }
+
+    /// 40 minutes on one branch with 2 hours left at the last checkpoint: one note, and a
+    /// checkpoint resets the timer.
+    #[test]
+    fn time_since_the_last_checkpoint_against_the_time_left_gets_a_note_when_it_is_due() {
+        let mut short = world();
+        short.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        let mut task = tasks::load(&tasks::focused_in(&short.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: start of the retry path").unwrap();
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        // 20 minutes in: nothing yet (a quarter of 2h is 30m, the floor).
+        short.advance("2026-12-18T10:20:00Z");
+        assert_eq!(short.hook("post-tool", ok.clone()).stdout, "");
+        // 40 minutes in: a note, once.
+        short.advance("2026-12-18T10:40:00Z");
+        let due = short.hook("post-tool", ok.clone());
+        assert!(due.stdout.contains("harness checkpoint -m"), "{}", due.stdout);
+        assert!(due.stdout.contains("since the last checkpoint"), "{}", due.stdout);
+        let again = short.hook("post-tool", ok.clone());
+        assert_eq!(again.stdout, "", "one note per checkpoint: {}", again.stdout);
+        // A checkpoint resets the timer: 20 minutes later nothing new fires.
+        short.advance("2026-12-18T10:41:00Z");
+        let mut task = tasks::load(&tasks::focused_in(&short.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: retry written, testing").unwrap();
+        short.advance("2026-12-18T11:00:00Z");
+        assert_eq!(short.hook("post-tool", ok).stdout, "", "a checkpoint resets the timer");
+    }
+
+    /// 40 minutes on one branch with 3 days left at the checkpoint: no note.
+    #[test]
+    fn forty_minutes_with_three_days_left_gets_no_time_note() {
+        let mut long = world();
+        let id = long.make_task("Long job", "3d", &["Done"], &[]);
+        let mut task = tasks::load(&id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: long branch").unwrap();
+        long.advance("2026-12-18T10:40:00Z");
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        assert_eq!(long.hook("post-tool", ok).stdout, "");
+    }
+
+    /// No deadline: no time note ever, even after a day.
+    #[test]
+    fn no_deadline_never_gets_a_time_note() {
+        let mut open = world();
+        open.make_task("Open ended", "", &["Done"], &[]);
+        let mut task = tasks::load(&tasks::focused_in(&open.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: no deadline").unwrap();
+        open.advance("2026-12-19T10:00:00Z");
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        assert_eq!(open.hook("post-tool", ok).stdout, "");
+    }
+
+    /// No task in hand: repeated failures still note; the time trigger never fires alone.
+    #[test]
+    fn without_a_task_repeated_failures_still_note_and_time_never_fires_alone() {
+        let mut world = world();
+        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
+        world.hook("post-tool-failure", fail.clone());
+        world.hook("post-tool-failure", fail.clone());
+        world.advance("2026-12-20T10:00:00Z");
+        let third = world.hook("post-tool-failure", fail);
+        assert!(third.stdout.contains("harness checkpoint -m"), "{}", third.stdout);
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        world.advance("2026-12-21T10:00:00Z");
+        assert_eq!(world.hook("post-tool", ok).stdout, "");
+    }
+
+    /// The route counter adds little time to the post-tool-failure hook: p95 of the CPU time the
+    /// hook spends with the counter on, minus p95 with it off, stays under 50 ms (M3: hook time
+    /// added, cap 50 ms). CPU time is used because wall time on a busy machine measures the other
+    /// processes as much as the hook.
+    #[test]
+    fn the_route_counter_adds_less_than_fifty_milliseconds_to_the_failure_hook() {
+        let cpu_ms = || -> f64 {
+            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            // SAFETY: `ts` is a valid out-pointer for the call.
+            unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) };
+            ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6
+        };
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let payload = json!({"cwd": world.repo(), "session_id": "S1", "tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"}).to_string();
+        let mut timed = |on: bool| -> Vec<f64> {
+            let text = format!(
+                "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n[auth]\nchannels = [\"test\"]\n\n[route]\nenabled = {}\n",
+                on
+            );
+            fs::write(world.engineer_toml(), text).unwrap();
+            config::forget();
+            let project = Project::new(world.repo());
+            let _ = fs::remove_file(session_file(&project, "S1"));
+            main_outcome("post-tool-failure", "claude", &payload); // warm caches, create the file
+            let mut samples = Vec::new();
+            for _ in 0..25 {
+                let began = cpu_ms();
+                let outcome = main_outcome("post-tool-failure", "claude", &payload);
+                samples.push(cpu_ms() - began);
+                assert_eq!(outcome.code, 0);
+            }
+            samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            samples
+        };
+        let on = timed(true);
+        let off = timed(false);
+        let p95 = |samples: &[f64]| samples[(samples.len() * 95 / 100).min(samples.len() - 1)];
+        let added = (p95(&on) - p95(&off)).max(0.0);
+        assert!(added < 50.0, "route counter added {added:.2} ms of CPU at p95 (on {:.2} ms, off {:.2} ms)", p95(&on), p95(&off));
     }
 
     // --- compaction and the end of a session -------------------------------------------------------------

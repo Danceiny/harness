@@ -102,6 +102,16 @@ max_blocks_same_gaps = 10          # refusals against the same open items even w
 max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
 advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
 
+# --- 路线检查点提示（M3，#257）------------------------------------------------------------------
+# 只提示，从不拦截：同一规范化命令连续失败达到这个次数且中间没有编辑文件，或距上次检查点的时间
+# 超过上次检查点时剩余时间的这个比例（且不少于 min_minutes），post-tool-failure hook 就要求写一行
+# `harness checkpoint -m`。写了检查点会同时清零两个计数；每次连续失败提示一次，每个检查点提示一次。
+[route]
+enabled = true
+same_command_failures = 3    # 同一命令连续失败次数（按空白规范化，取摘要前对密钥形状脱敏）
+checkpoint_fraction = 0.25   # 距上次检查点超过当时剩余时间的这个比例时触发时间提示
+min_minutes = 30             # 该间隔的下限，单位分钟
+
 # --- the human's messages --------------------------------------------------------------------
 [inbox]
 require_triage = true

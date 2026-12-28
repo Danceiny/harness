@@ -203,6 +203,31 @@ fn a_moved_marker_and_a_deleted_file_ask_for_another_look() {
 }
 
 #[test]
+fn a_waiver_above_hygiene_needs_a_date_renewals_are_counted_and_the_expiry_blocks_the_stop() {
+    let mut place = Place::new("expiry");
+    // Above the ladder's lowest class a waiver with no date is refused, and both roads are named.
+    let refused = place.refused(&["dod", "waive", "D1", "--why", "the sandbox is down", "--because", "gate"]);
+    has(&refused, &["a `gate` waiver needs --until", "deleted with nobody saying so", "Only `hygiene` may stand", "harness dod rm D1 --why"]);
+    // The lowest class still stands on --why alone.
+    place.run(&["dod", "waive", "D1", "--why", "cosmetic", "--because", "hygiene"]);
+    // With a date it goes through, and the date is shown back.
+    has(&place.run(&["dod", "waive", "D1", "--why", "the sandbox is down", "--until", "2h", "--because", "gate"]),
+        &["waived until 2026-03-01T11:00:00Z (because gate)"]);
+    // The first renewal is free; the second is the human's call, and the alternative is named.
+    place.run(&["dod", "waive", "D1", "--why", "still down", "--until", "5h", "--because", "gate"]);
+    let again = place.refused(&["dod", "waive", "D1", "--why", "still down", "--until", "9h", "--because", "gate"]);
+    has(&again, &["renewed once already", "from the second time the human decides", "--said M-", "harness dod rm D1 --why"]);
+    // A refused renewal leaves the standing expiry alone.
+    has(&place.any(&["dod", "check"]).1, &["waived until 2026-03-01T14:00:00Z"]);
+    // Once it runs out the item is open again and the stop is refused — it re-blocks, not reminds.
+    place.run(&["checkpoint", "-m", "The sandbox is down; the call is written"]);
+    place.at("2026-03-01T15:00:00Z");
+    has(&place.refused(&["done", "--summary", "The payment is retried"]), &["waiver expired 2026-03-01T14:00:00Z"]);
+    // And the re-check follow-up is on the board, once.
+    assert_eq!(place.run(&["board"]).matches("Re-check waiver D1").count(), 1);
+}
+
+#[test]
 fn a_waiver_that_runs_out_after_the_task_closed_leaves_one_follow_up() {
     let mut place = Place::new("waiver");
     place.run(&["dod", "waive", "D1", "--why", "the sandbox is down", "--until", "2h"]);

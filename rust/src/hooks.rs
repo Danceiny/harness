@@ -5817,6 +5817,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         // Before the expiry the waiver stands: the stop is not refused for the item.

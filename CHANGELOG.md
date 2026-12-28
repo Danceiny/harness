@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A waiver above the ladder's lowest class must say when the item comes back (M10, Refs #14).** `harness dod waive` refused only an
+  expiry in the past; one left out was a waiver forever, which is the requirement deleted with nobody saying so. Above the project's
+  `[priority] ladder` lowest class (`hygiene` by default) `--until` is now required, and leaving `--because` out does not buy the date
+  off: the task's own severity answers for the waiver when the flag does not, without being written onto the item, so a plain waiver's
+  record and its lines in the brief and the handoff are byte for byte what they were. The refusal names both roads — a date, or
+  `harness dod rm` for a requirement that does not apply here at all. What happens at the expiry is unchanged and now stated: the item
+  re-opens as a failure, `harness done` is refused naming the expiry, and one follow-up task exists. Renewal is no longer free: moving
+  an expiry later is counted on the item (pulling it in stays free), the first renewal needs nobody's word, from the second the human
+  decides (`harness dod waive --said M-…`), and from the third `harness retro --hygiene` asks for the decision by name rather than
+  letting a waiver be renewed without end. The M10 page keeps its status, `partial`: no real waiver of this repository has been renewed.
+
 - **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
 
 - **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.

@@ -236,6 +236,11 @@ fn only_the_human_has_less_written_down() {
         world.home().join("audit-switch.json").display()
     )));
     assert!(!world.tries(&format!("rm -r {}", world.home().join("audit").display())));
+    // Nor the keys of the paired machines.
+    assert!(!world.tries(&format!(
+        "echo x > {}",
+        world.home().join("peers/paired.json").display()
+    )));
 
     let other = World::new("switch-on", "");
     other.ok(&["auth", "audit", "on"]);

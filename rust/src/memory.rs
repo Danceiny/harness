@@ -473,6 +473,57 @@ pub fn lessons_in(home: &Path) -> Vec<Lesson> {
     lessons
 }
 
+fn peer_known(home: &Path, project: &str, digest: &str) -> Option<Lesson> {
+    lessons_in(home).into_iter().find(|lesson| lesson.project == project && lesson.digest == digest)
+}
+
+/// A lesson of this engineer's from another of their machines ([`crate::peer`]), under a number of this one's.
+pub(crate) fn peer_lesson(home: &Path, text: &str, project: &str, digest: &str, created: &str) -> Result<()> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    if peer_known(home, project, digest).is_some() {
+        return Ok(());
+    }
+    let fresh = next_lesson(&path, &lessons_in(home));
+    util::append_jsonl(
+        &path,
+        &util::object(vec![
+            ("ev", Value::from("add")),
+            ("id", Value::from(fresh.as_str())),
+            ("at", Value::from(created)),
+            ("text", Value::from(util::one_line(text, LESSON_CHARS))),
+            ("project", Value::from(project)),
+            ("digest", Value::from(digest)),
+        ]),
+    )
+}
+
+/// Count it as having come back as often as on the other machine.
+pub(crate) fn peer_lesson_count(home: &Path, project: &str, digest: &str, count: i64) -> Result<()> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let Some(found) = peer_known(home, project, digest) else {
+        return Ok(());
+    };
+    for _ in found.count..count {
+        util::append_jsonl(
+            &path,
+            &util::object(vec![("ev", Value::from("again")), ("id", Value::from(found.id.as_str())), ("at", Value::from(util::iso(util::now())))]),
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn peer_lesson_rm(home: &Path, project: &str, digest: &str) -> Result<bool> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let Some(found) = peer_known(home, project, digest) else {
+        return Ok(false);
+    };
+    util::append_jsonl(&path, &util::object(vec![("ev", Value::from("rm")), ("id", Value::from(found.id.as_str()))]))?;
+    Ok(true)
+}
+
 /// What a lesson is kept to, in characters — counted the way `util::truncate` counts, not in bytes.
 pub const LESSON_CHARS: usize = 400;
 

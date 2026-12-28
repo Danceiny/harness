@@ -9,6 +9,13 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - **Release notes list only what changed since the previous release.** The tags the release workflow makes sit beside `main`, so GitHub could not tell which release came before and started the notes at v0.2.6 each time. The workflow now names the highest published version below the new one.
 
+- **The brief says once that its rows were read against the code (Refs #14).** `main` carried that
+  attestation three times with three different date lists, one the union of the other two: two branches
+  each appended their own date to their own copy and git merged both without a conflict, which no test
+  caught. The surviving line is that union, and no two of the brief's prose paragraphs may now open
+  alike — compared by their opening, which is what such copies share, and naming no word of the
+  sentence, since each edition writes it in its own language.
+
 - **`harness rsi reverify` pays for what it measures, not for rebuilding what it already knows (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   Measured first, on a 4-core machine: of the 115 s one reverify took, the golden corpus replay was 71 s, the two cargo builds 39 s,
   and the fold the verdict actually rests on 1.3 s. Two things changed, neither of them a weaker conclusion. A candidate that compiles
@@ -82,6 +89,9 @@ All notable changes to this project are recorded here. The format follows
   294 merged pull requests and 89.8% of the 498 commits since `03637275` make every part stale and run the whole gate, so
   the parts spare 3.3-10.2% of changes. Method, scripts, sample and results: `experiments/m2-checks-share/`. Both M2 pages
   carry the basis and the two open questions it leaves, and a documentation test now holds both editions to the constant.
+- **Two machines of yours keep the same memory and lessons over the local network.** `harness peer pair` and `harness peer join`,
+  once, in your own terminals; then `harness peer serve`, or `harness peer sync`. No server, the link is encrypted, and an
+  unpaired machine is given nothing. Tested between two homes on one machine, not yet between two real ones.
 
 ## [0.2.16] - 2026-12-28
 - New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)

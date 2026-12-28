@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness timeline` 原样读取访问日志和旧式 syslog（M7）。** nginx 和 Apache 的 `[10/Jan/2027:09:41:00 +0800]` 不用改就能导入。
+  BSD syslog 的 `Jan 10 09:41:00` 和其他没写时区的时间一样需要 `--zone`，年份取文件最后写入的那一年，表格下方会写明。
+
 - **强弱依赖从代码里读出来，链条会说自己在哪里停下，路径可以只欠调用链而不欠依赖问询（Refs [#187](https://github.com/Danceiny/harness/issues/187)）。**
   一个依赖是弱依赖，意思是从入口到这次调用的路上有地方接住了它的失败、请求照样答得出来；强依赖就是没有任何地方接住。
   处理分支可以在调用的上一层文件里，所以强弱属于穿过代码的那条路。`harness chain --from` 从 Python 填好这一格并点名处理分支；

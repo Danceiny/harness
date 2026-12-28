@@ -103,6 +103,52 @@ jobs:
           mkdir -p "$HOME" "$CODEX_HOME" "$HARNESS_HOME"
           PATH="$RUNNER_TEMP/codex/node_modules/.bin:$PATH" python3 integrations/chatgpt/test_install.py
 
+  # TLC is not installed on the machine that runs `make verify`, so this job installs a pinned
+  # `tla2tools.jar` (SHA-256 checked) and runs `harness formal check` on a real state machine of
+  # harness: the authorization request lifecycle in `.harness/formal/authorization-request/`.
+  # It is a separate job so the verify matrix keeps its short list of needs.
+  formal:
+    name: formal (TLC, Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      TLA2TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install pinned TLC (tla2tools.jar) and check its checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/tla"
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/tla/tla2tools.jar" "$TLA2TOOLS_URL"
+          echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla/tla2tools.jar" | sha256sum --check --strict
+          printf '%s\n' '#!/bin/sh' 'exec java -cp "$TLA2TOOLS_JAR" tlc2.TLC "$@"' > "$RUNNER_TEMP/tla/tlc"
+          chmod +x "$RUNNER_TEMP/tla/tlc"
+          echo "TLA2TOOLS_JAR=$RUNNER_TEMP/tla/tla2tools.jar" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/tla" >> "$GITHUB_PATH"
+          TLA2TOOLS_JAR="$RUNNER_TEMP/tla/tla2tools.jar" "$RUNNER_TEMP/tla/tlc" -help 2>&1 | grep -q "TLC"
+      - name: Build the harness binary
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo build --locked --quiet
+        working-directory: rust
+      - name: The authorization request state machine holds and its broken variant violates a property
+        run: |
+          export HARNESS_HOME="$RUNNER_TEMP/harness-home"
+          mkdir -p "$HARNESS_HOME"
+          target/debug/harness formal check authorization-request
+      - name: A fresh model parses under TLC for a hyphenated name
+        run: |
+          export HARNESS_HOME="$RUNNER_TEMP/harness-home"
+          scratch="$RUNNER_TEMP/formal-init"
+          mkdir -p "$scratch"
+          cd "$scratch"
+          "$GITHUB_WORKSPACE/target/debug/harness" formal init retry-queue
+          "$GITHUB_WORKSPACE/target/debug/harness" formal check retry-queue
+
   # The installer, run for real: a release made here and verified, a tampered one refused, the
   # engineer created, the agent tools wired, the uninstall — and the binary built from source.
   installer:

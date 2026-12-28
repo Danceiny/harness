@@ -1977,6 +1977,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         let line = "Waived: D1 waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)";

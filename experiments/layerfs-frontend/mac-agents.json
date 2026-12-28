@@ -1,0 +1,30 @@
+[
+  {
+    "backend": "git",
+    "agent": 0,
+    "start_s": 0.0,
+    "end_s": 150.09005479200277,
+    "equivalent": true
+  },
+  {
+    "backend": "git",
+    "agent": 1,
+    "start_s": 0.08529779201489873,
+    "end_s": 146.9584060840134,
+    "equivalent": true
+  },
+  {
+    "backend": "layer",
+    "agent": 0,
+    "start_s": 0.10109029200975783,
+    "end_s": 69.47817212500377,
+    "equivalent": true
+  },
+  {
+    "backend": "layer",
+    "agent": 1,
+    "start_s": 0.0,
+    "end_s": 89.28994316700846,
+    "equivalent": true
+  }
+]

@@ -7,7 +7,7 @@
 | 状态 | **部分** |
 | 版本 | 0.3 |
 | 跟踪 | [#182](https://github.com/Danceiny/harness/issues/182)、[#104](https://github.com/Danceiny/harness/issues/104) |
-| 核对基准 | `b32b4359`，2026-12-28 |
+| 核对基准 | `d77bcd5a`，2026-12-28 |
 
 **在 Claude Code 里，能证明由会话启动的东西由 hook 登记，会话结束或崩溃后归还。** 其他 Agent 工具里无法把进程对应到会话，仍靠手工登记。
 在 Agent 替身下，用真实的 docker 守护进程、真实浏览器和真实 node 进程验证过；还没有跑过真实的 Agent 工具会话（[h3-live](../../experiments/h3-live/README.md)）。
@@ -29,6 +29,12 @@
   工作树通过 `git worktree remove` 删除，有未提交改动时 git 会保留。`.gitignore` 点名的内容不会拦住工作树，
   会随它一起删除，归还时说明有多少条这样的路径一并没了。若让被忽略的内容拦住工作树，构建过的检出就再也回收不到任何东西；
   而仅从路径形态上也分不出构建目录和 `.env`。
+- `harness gc` 还会**点名、但不碰**自己所站检出里没有任何租约覆盖的工作树——各占多少，以及目录已经不在时说明
+  `git worktree prune` 能清掉那条记录。租约、过期证据、陈旧会话记录是 `gc` 回收的那三本账；工程师或 Agent 工具手工
+  建的工作树哪一本都不在，于是 `gc` 曾在十五个这样的工作树旁边说「Nothing to reclaim」。git 自己有一本账，`gc` 现在读它。
+  也只是读：`gc` 没有登记过的工作树，拿不出「它不是另一个会话的检出」的证据，「只在有证据时登记」既让登记过的可以被回收，
+  也同样让没登记的不被碰。这里的检出是项目根目录；没有已 adopt 的项目时，是当前目录所在的那个仓库。由 hook 启动的后台
+  `harness gc --auto` 不做这份清点，所以 hook 仍然安静。
 - hook 会自动登记和回收，时机见下表。回收在后台以 `harness gc --auto` 运行，`[resources] auto_reclaim = false` 可以关闭。
 
 | 时机 | 做什么 | 需要什么证明 |
@@ -73,6 +79,7 @@
 | 进程祖先关系 | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`、`proc_stat`、`alive` |
 | 拦住任务关闭的检查项 | [tasks.rs](../../rust/src/tasks.rs) | `held_for`、`forget_gone` |
 | 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`、`stale_sessions` |
+| 点名没有租约覆盖的东西 | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`、`standing_checkout`、`say_unleased` |
 | 命令执行后、停止时和会话结束时 | [hooks.rs](../../rust/src/hooks.rs) | `note_started`、`note_left`、`session_end` |
 
 ### 剩余工作

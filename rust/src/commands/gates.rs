@@ -3783,6 +3783,146 @@ pub fn cmd_queue_run(args: &Args) -> Result<i32> {
     crate::place_slots::run_command(&project.root, &label, &command)
 }
 
+/// The checkout `gc` is standing in: the project's root when there is one, else the repository the
+/// current directory belongs to.
+///
+/// Not the project alone. `gc` runs, and reclaims leases, outside an adopted project — the whole
+/// golden corpus is such a world, and the first draft of this survey was silent there because it
+/// asked for a `Project` and got `None`. A checkout nobody has run `harness init` in still collects
+/// worktrees, and is still the checkout whose worktrees the engineer wants named.
+fn standing_checkout(project: Option<&Project>) -> Option<PathBuf> {
+    match project {
+        Some(project) => Some(project.root.clone()),
+        None => util::git_toplevel(&std::env::current_dir().ok()?),
+    }
+}
+
+/// A worktree of this checkout's repository that no lease covers.
+struct Unleased {
+    /// The path as git records it: the word `git worktree remove` takes.
+    shown: String,
+    /// What it occupies, or `None` when the directory is no longer there.
+    size: Option<u64>,
+    /// Why git says the record is stale, when it says so.
+    prunable: String,
+    /// Why somebody locked it, when they did; `locked` alone when they gave no reason.
+    locked: Option<String>,
+}
+
+/// The worktrees of this checkout's repository that no lease covers.
+///
+/// `gc` reclaims three books — leases, expired evidence, stale session records — and knew of
+/// nothing outside them. A worktree an engineer or an agent tool made by hand is in none of them,
+/// so `gc` printed "Nothing to reclaim" beside two prunable worktrees in one session and fifteen,
+/// six gigabytes, in another. #558 made `gc` say which books it reads; saying it does not make the
+/// worktrees visible. git keeps a book of its own, and that one `gc` can read.
+///
+/// Reading is the whole of it. `gc` removes a worktree only through a lease, where the session is
+/// known to have made it and `release_worktree` has shown nothing uncommitted would go with it. A
+/// worktree nobody registered carries neither proof: it may be another session's checkout, or the
+/// one somebody is working in right now. The brief's "register only on proof" is why `gc` names
+/// these and stops there — a sweeper that guessed would eventually take the wrong one, and that
+/// costs more than every worktree it would ever collect.
+///
+/// Whether the directory is gone is read from the filesystem, not from git's `prunable` line,
+/// which older gits do not print; the line is used for its reason when git offers one.
+fn unleased_worktrees(root: &Path) -> Vec<Unleased> {
+    let (code, listing, _) = util::git(root, &["worktree", "list", "--porcelain"]);
+    if code != 0 {
+        return Vec::new();
+    }
+    let held: Vec<PathBuf> = leases::all_leases(None, "")
+        .unwrap_or_default()
+        .iter()
+        .filter(|lease| matches!(lease.kind.as_str(), "worktree" | "path"))
+        .map(|lease| util::realpath(Path::new(&lease.reference)))
+        .collect();
+    let here = util::realpath(root);
+    let mut records: Vec<(String, Vec<String>)> = Vec::new();
+    for line in listing.lines() {
+        match line.strip_prefix("worktree ") {
+            Some(path) => records.push((path.to_string(), Vec::new())),
+            None if line.trim().is_empty() => {}
+            None => {
+                if let Some(last) = records.last_mut() {
+                    last.1.push(line.to_string());
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    // git prints the main worktree first: that is the repository, not something left behind.
+    for (shown, flags) in records.into_iter().skip(1) {
+        let path = PathBuf::from(&shown);
+        let real = util::realpath(&path);
+        if real == here || held.contains(&real) {
+            continue;
+        }
+        let gone = !path.is_dir();
+        found.push(Unleased {
+            size: if gone { None } else { Some(util::dir_size(&path)) },
+            // The common case says so in harness's own words. git's `prunable` reason is taken only
+            // for a record it calls stale while the directory is still there, which is rare and has
+            // no other explanation to give; its wording is git's, and changes between gits.
+            prunable: if gone {
+                "its directory is gone".to_string()
+            } else {
+                flags
+                    .iter()
+                    .find_map(|flag| flag.strip_prefix("prunable "))
+                    .unwrap_or_default()
+                    .to_string()
+            },
+            locked: flags.iter().find_map(|flag| match flag.as_str() {
+                "locked" => Some(String::new()),
+                rest => rest.strip_prefix("locked ").map(str::to_string),
+            }),
+            shown,
+        });
+    }
+    found
+}
+
+/// Name them, and say plainly that naming is all `gc` does with them.
+fn say_unleased(found: &[Unleased]) {
+    if found.is_empty() {
+        return;
+    }
+    let total: u64 = found.iter().filter_map(|tree| tree.size).sum();
+    say(&format!(
+        "{} {} of this repository {} outside every lease{}. gc does not touch {}:",
+        found.len(),
+        if found.len() == 1 { "worktree" } else { "worktrees" },
+        if found.len() == 1 { "is" } else { "are" },
+        // A stale record holds nothing; a "0 B" on the headline would read as a measurement.
+        if total == 0 {
+            String::new()
+        } else {
+            format!(", {}", util::human_size(total))
+        },
+        if found.len() == 1 { "it" } else { "them" },
+    ));
+    for tree in found {
+        let mut notes = Vec::new();
+        if let Some(size) = tree.size {
+            notes.push(util::human_size(size));
+        }
+        if !tree.prunable.is_empty() {
+            notes.push(format!(
+                "{}, so `git worktree prune` clears the record",
+                tree.prunable
+            ));
+        }
+        match tree.locked.as_deref() {
+            Some("") => notes.push("locked".to_string()),
+            Some(reason) => notes.push(format!("locked: {reason}")),
+            None => {}
+        }
+        say(&format!("  {} ({})", tree.shown, notes.join("; ")));
+    }
+    say("Hold one with `harness lease add worktree <path>`, or remove it yourself with `git worktree remove <path>`.");
+}
+
 pub fn cmd_gc(args: &Args) -> Result<i32> {
     if args.flag("auto") {
         if args.flag("dry_run") || args.flag("release_all") || !args.opt("task").is_empty() {
@@ -3814,13 +3954,27 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         Some(project) if task.is_empty() => stale_sessions(project),
         _ => Vec::new(),
     };
+    // The survey is about the checkout gc stands in, which `--all` widens the leases of but does
+    // not move. `--task` narrows what is reclaimed, not what the repository holds.
+    let elsewhere = if args.flag("all") { maybe_project() } else { None };
+    let unleased = match standing_checkout(project.as_ref().or(elsewhere.as_ref())) {
+        Some(root) => unleased_worktrees(&root),
+        None => Vec::new(),
+    };
     if due.is_empty() && expired.is_empty() && sessions.is_empty() {
-        // Say what was looked at, not that the machine is clean. `gc` knows about leases, evidence and
-        // sessions, and nothing else: a git worktree, a temp tree, a process nobody registered are all
-        // invisible to it. A bare "Nothing to reclaim." was read by an engineer as a statement about
-        // the machine, and they left prunable worktrees behind believing the opposite.
+        // Say what was looked at, not that the machine is clean. `gc` reclaims leases, evidence and
+        // session records, and nothing else: a temp tree or a process nobody registered is invisible
+        // to it. A bare "Nothing to reclaim." was read by an engineer as a statement about the
+        // machine, and they left prunable worktrees behind believing the opposite. Worktrees it now
+        // reads from git and names below, without touching them; the rest it still cannot see.
         say("Nothing to reclaim: no lease is due, no evidence has expired, no session is stale.");
-        say("That is what gc looks at. Anything started without a lease it cannot see.");
+        if unleased.is_empty() {
+            say("That is what gc reclaims, and this repository's worktree list holds nothing outside a lease either.");
+        } else {
+            say("That is what gc reclaims.");
+        }
+        say("A process, a container or a scratch tree nobody registered it still cannot see.");
+        say_unleased(&unleased);
         return Ok(EXIT_OK);
     }
     let mut freed = 0u64;
@@ -3885,9 +4039,12 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
                 ("freed", json!(freed)),
                 ("leases", json!(due.len())),
                 ("failures", json!(failures)),
+                ("unleased_worktrees", json!(unleased.len())),
             ],
         );
     }
+    // Last, so that what gc did and what it only looked at are never read as one list.
+    say_unleased(&unleased);
     Ok(if failures != 0 { EXIT_ERROR } else { EXIT_OK })
 }
 
@@ -5372,6 +5529,49 @@ mod command_tests {
         assert_eq!(status(), "pass");
         leases::add(Some(&project), "container", &id, "", &made.id, "", "").unwrap();
         assert_eq!(status(), "fail", "one held on purpose does");
+    }
+
+    /// The capability gap #558 only described in words: `gc` knows leases, evidence and sessions,
+    /// so a worktree nobody leased was invisible to it. Two sessions left prunable worktrees and a
+    /// third left fifteen of them, 6 GB, and `gc` printed "Nothing to reclaim" at all three.
+    ///
+    /// `gc` now reads the checkout's own worktree list and names what no lease covers. It names
+    /// them; it does not remove them, because a worktree it did not register may be somebody
+    /// else's work in progress — the brief's "register only on proof" cuts both ways.
+    #[test]
+    fn gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none() {
+        let mut sandbox = Sandbox::new("gates-gc-unleased-");
+        let project = sandbox.project();
+        // What a session leaves behind: a worktree nobody registered.
+        let forgotten = sandbox.sibling_worktree("forgotten");
+        // One held on purpose. A registered worktree is accounted for and must not be named again.
+        let held = sandbox.sibling_worktree("held");
+        leases::add(Some(&project), "worktree", held.to_str().unwrap(), "30d", "", "", "").unwrap();
+        // One whose directory is gone and whose record git still keeps: `git worktree prune`.
+        let stale = sandbox.sibling_worktree("stale");
+        fs::remove_dir_all(&stale).unwrap();
+
+        let out = sandbox.ok("gc", &["gc"]).out;
+        assert!(
+            out.contains(&forgotten.to_string_lossy().to_string()),
+            "gc did not name the worktree no lease covers:\n{out}"
+        );
+        assert!(
+            out.contains(&stale.to_string_lossy().to_string()) && out.contains("git worktree prune"),
+            "gc did not name the record whose directory is gone, or how to clear it:\n{out}"
+        );
+        assert!(
+            !out.contains(&held.to_string_lossy().to_string()),
+            "gc named a worktree that is under a lease as unaccounted for:\n{out}"
+        );
+        assert!(
+            forgotten.is_dir(),
+            "gc removed a worktree it does not hold: it may be somebody else's work"
+        );
+        assert!(
+            leases::all_leases(None, "").unwrap().len() == 1,
+            "gc invented a lease for what it only looked at"
+        );
     }
 
     #[test]

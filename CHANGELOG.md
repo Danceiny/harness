@@ -184,6 +184,13 @@ All notable changes to this project are recorded here. The format follows
 - **Two machines of yours keep the same memory and lessons over the local network.** `harness peer pair` and `harness peer join`,
   once, in your own terminals; then `harness peer serve`, or `harness peer sync`. No server, the link is encrypted, and an
   unpaired machine is given nothing. Tested between two homes on one machine, not yet between two real ones.
+- **A gate waiting in line no longer fights for the queue's lock, or fails because of it.** Every waiting `make verify` or
+  `harness verify` used to rewrite the queue file under its lock five times a second, and one that could not get the
+  lock for 15 seconds ended with `another harness process holds …gate-slots.json.lock` before a single test ran. A
+  waiting gate now looks without the lock and writes a heartbeat every 20 seconds: on a busy 14-core Mac the lock was
+  taken 1% of the time instead of 85% with three gates in line, and 4% instead of 94% with twelve. A busy lock means
+  waiting longer; after 90 seconds of it the gate stops and names the lock
+  (→ [architecture](docs/architecture.md#heavy-gates-take-a-place-slot)).
 
 ## [0.2.16] - 2026-12-28
 - New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)

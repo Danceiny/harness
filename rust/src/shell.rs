@@ -125,8 +125,7 @@ fn with_name(name: &str, rest: &[String]) -> Vec<String> {
     words
 }
 
-
-/// Whether a program's name is Python's, with a version or without: `python3.12`.
+/// Whether a program's name is Python's, with a version or without: `python3.12`. Any numeral will do.
 pub fn is_python(name: &str) -> bool {
     name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_numeric() || c == '.'))
 }
@@ -1120,7 +1119,6 @@ const SCRIPT_FLAGS: [(&str, &[&str]); 5] = [
     ("nix-shell", &["--run", "--command"]),
 ];
 
-
 #[allow(clippy::too_many_arguments)]
 fn command(
     mut values: Vec<String>,
@@ -1957,6 +1955,7 @@ mod tests {
         for word in &words {
             assert_eq!(quote(word) == *word, plain.is_match(word), "{word:?}");
         }
+        assert!(is_python("python²") && !python.is_match("python²"), "the one difference: more is taken for Python");
         for name in ["python", "python3", "python3.12", "python\u{663}", "python3-x", "python3\n", "xpython", "pythonw", "Python", ""] {
             assert_eq!(is_python(name), python.is_match(name), "{name:?}");
         }

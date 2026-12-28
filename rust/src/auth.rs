@@ -265,9 +265,8 @@ struct Pattern {
     compiled: OnceLock<std::result::Result<FancyRegex, String>>,
     /// [`openings`], read once: a long line asks for them thousands of times.
     openings: OnceLock<Option<Vec<String>>>,
-    /// The expression as it is written, read once and shared: what [`possible`] looks at. Reading it takes a tenth of
-    /// what compiling it does.
-    tree: OnceLock<Option<std::sync::Arc<Expr>>>,
+    /// [`Needs`], read once and shared. Reading the expression takes a tenth of what compiling it does.
+    needs: OnceLock<Option<std::sync::Arc<Needs>>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -283,7 +282,7 @@ impl Pattern {
         let openings = OnceLock::new();
         let program = text.split_whitespace().next().unwrap_or_default().to_string();
         let _ = openings.set((!program.is_empty()).then(|| vec![program]));
-        Self { text, literal: Some(kind), compiled: OnceLock::new(), openings, tree: OnceLock::new() }
+        Self { text, literal: Some(kind), compiled: OnceLock::new(), openings, needs: OnceLock::new() }
     }
 
     fn is(&self, kind: Literal, text: &str) -> bool {
@@ -312,12 +311,14 @@ impl Pattern {
                 }
             }
         }
-        // A pattern that cannot be read is not ruled out here: compiling it fails too, and then it trips.
+        // Only for the built-in ones: this answers before the pattern is known to compile, and that they all do is
+        // tested. One that cannot even be read is not ruled out here, and trips below.
         if built_in {
-            let tree = self.tree.get_or_init(|| {
-                Expr::parse_tree(&whole(&self.text)).ok().map(|tree| std::sync::Arc::new(tree.expr))
+            let needs = self.needs.get_or_init(|| {
+                let tree = Expr::parse_tree(&whole(&self.text)).ok()?;
+                Some(std::sync::Arc::new(Needs::of(&tree.expr, false)))
             });
-            if tree.as_ref().is_some_and(|expr| !possible(expr, text, false)) {
+            if needs.as_ref().is_some_and(|needs| !needs.met(text)) {
                 return false;
             }
         }
@@ -507,7 +508,7 @@ fn pattern(
         literal: None,
         compiled: OnceLock::new(),
         openings: OnceLock::new(),
-        tree: OnceLock::new(),
+        needs: OnceLock::new(),
     };
     if !lazy {
         let compiled = compile(text)?;
@@ -664,50 +665,64 @@ const BUILT_IN: &str = "built-in";
 /// The source of the rules a declared operation makes.
 const OPERATION: &str = "operation";
 
-/// Reject an impossible built-in match before compiling the pattern or running the backtracking VM. A
-/// concatenation needs all its literal parts, an alternative needs any branch, and literals side by side
-/// are needed as one word. Unknown constructs (including repetitions and lookarounds) impose no filter.
-/// Only the original regex can confirm a match.
-fn possible(expr: &Expr, text: &str, anchored: bool) -> bool {
-    match expr {
-        Expr::Alt(branches) => branches
-            .iter()
-            .any(|branch| possible(branch, text, anchored)),
-        Expr::Concat(parts) => {
-            let (parts, anchored) = match parts.as_slice() {
-                [Expr::Assertion(Assertion::StartText), rest @ ..] => (rest, true),
-                rest => (rest, anchored),
-            };
-            let mut at = 0;
-            while at < parts.len() {
-                let anchored = anchored && at == 0;
-                let (word, casei) = match &parts[at] {
-                    Expr::Literal { val, casei } => (val.as_str(), *casei),
-                    part => {
-                        if !possible(part, text, anchored) {
-                            return false;
-                        }
-                        at += 1;
-                        continue;
-                    }
-                };
-                let mut word = word.to_string();
-                at += 1;
-                while let Some(Expr::Literal { val, casei: same }) = parts.get(at) {
-                    if *same != casei {
-                        break;
-                    }
-                    word.push_str(val);
-                    at += 1;
-                }
-                if !holds(text, &word, casei, anchored) {
-                    return false;
-                }
+/// What a text has to hold for a pattern to match it, read once from the parsed pattern: a built-in rule whose words
+/// are not there is answered without compiling it or running the backtracking VM. Only the pattern itself confirms a
+/// match.
+#[derive(Debug)]
+enum Needs {
+    /// Nothing that is known here: repetitions, lookarounds and whatever else is not read.
+    Nothing,
+    /// This word, somewhere or at the start.
+    Word { word: String, casei: bool, anchored: bool },
+    All(Vec<Needs>),
+    Any(Vec<Needs>),
+}
+
+impl Needs {
+    /// A concatenation needs all its literal parts, those side by side as one word; an alternative needs any branch.
+    fn of(expr: &Expr, anchored: bool) -> Needs {
+        match expr {
+            Expr::Alt(branches) => {
+                let any: Vec<Needs> = branches.iter().map(|branch| Needs::of(branch, anchored)).collect();
+                if any.iter().any(|needs| matches!(needs, Needs::Nothing)) { Needs::Nothing } else { Needs::Any(any) }
             }
-            true
+            Expr::Concat(parts) => {
+                let (parts, anchored) = match parts.as_slice() {
+                    [Expr::Assertion(Assertion::StartText), rest @ ..] => (rest, true),
+                    rest => (rest, anchored),
+                };
+                let mut all = Vec::new();
+                let mut beside = false; // whether the part before this one was a literal
+                for (at, part) in parts.iter().enumerate() {
+                    let literal = matches!(part, Expr::Literal { .. });
+                    if let (true, Expr::Literal { val, casei }, Some(Needs::Word { word, casei: same, .. })) =
+                        (beside, part, all.last_mut())
+                    {
+                        if casei == same {
+                            word.push_str(val);
+                            continue;
+                        }
+                    }
+                    beside = literal;
+                    match Needs::of(part, anchored && at == 0) {
+                        Needs::Nothing => {}
+                        needs => all.push(needs),
+                    }
+                }
+                if all.is_empty() { Needs::Nothing } else { Needs::All(all) }
+            }
+            Expr::Literal { val, casei } => Needs::Word { word: val.clone(), casei: *casei, anchored },
+            _ => Needs::Nothing,
         }
-        Expr::Literal { val, casei } => holds(text, val, *casei, anchored),
-        _ => true,
+    }
+
+    fn met(&self, text: &str) -> bool {
+        match self {
+            Needs::Nothing => true,
+            Needs::Word { word, casei, anchored } => holds(text, word, *casei, *anchored),
+            Needs::All(all) => all.iter().all(|needs| needs.met(text)),
+            Needs::Any(any) => any.iter().any(|needs| needs.met(text)),
+        }
     }
 }
 
@@ -6229,7 +6244,7 @@ mod tests {
         for raw in &rules {
             let rule = Rule::from_raw(raw, BUILT_IN).unwrap();
             for pattern in rule.command.iter().chain(&rule.tool) {
-                let tree = Expr::parse_tree(&whole(&pattern.text)).unwrap().expr;
+                let needs = Needs::of(&Expr::parse_tree(&whole(&pattern.text)).unwrap().expr, false);
                 let regex = pattern.get().unwrap();
                 let words = pattern.text.replace("{options}", " ");
                 let words: Vec<&str> = words.split(|c: char| !plain(c)).filter(|word| word.len() > 1).collect();
@@ -6237,7 +6252,7 @@ mod tests {
                 for text in texts.iter().cloned().chain(with_words).chain(tools.map(str::to_string)) {
                     let hit = trips(regex, &text);
                     tripped += usize::from(hit);
-                    if !possible(&tree, &text, false) {
+                    if !needs.met(&text) {
                         skipped += 1;
                         assert!(!hit, "{} matches {text:?}, which it was said to lack a word for", rule.id);
                     }
@@ -6263,11 +6278,13 @@ mod tests {
 
     #[test]
     fn a_word_is_looked_for_without_regard_to_case_only_where_that_is_plain() {
-        let lacks = |pattern: &str, text: &str| !possible(&Expr::parse_tree(pattern).unwrap().expr, text, false);
+        let lacks = |pattern: &str, text: &str| !Needs::of(&Expr::parse_tree(pattern).unwrap().expr, false).met(text);
         assert!(lacks("(?i)^mcp__", "Bash") && lacks("(?i)^mcp__", "x mcp__") && lacks("(?i)mcp_x", "mcp x_"));
         assert!(!lacks("(?i)^mcp__", "MCP__x") && !lacks("(?i)send", "x SeNd"));
         assert!(!lacks("(?i)k", "\u{212A}"), "the Kelvin sign is a k without regard to case");
         assert!(lacks("publish", "hsilbup") && lacks("ab(?:c|d)", "a b c") && !lacks("ab?c", "ac"));
+        assert!(lacks(r"ab\s?cd", "abdc") && !lacks(r"ab\s?cd", "ab cd"), "words apart stay apart");
+        assert!(!lacks("(?:a|b?)c|d*", "x") && lacks("a|bc", "b c"));
         assert!(lacks("^a(?i)b", "ba") && !lacks("^a(?i)b", "aB") && !lacks("(?:x|y)?a", "a"));
     }
 
@@ -7631,7 +7648,7 @@ mod tests {
                     if trips(pattern.get().unwrap(), text) {
                         matched = true;
                         assert!(
-                            possible(&Expr::parse_tree(pattern.get().unwrap().as_str()).unwrap().expr, text, false),
+                            Needs::of(&Expr::parse_tree(pattern.get().unwrap().as_str()).unwrap().expr, false).met(text),
                             "{} filtered out {text}",
                             rule.id
                         );

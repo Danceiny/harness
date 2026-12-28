@@ -13,6 +13,8 @@ All notable changes to this project are recorded here. The format follows
 - **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
   parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.
 
+- Documentation checks now cover examples and integration guides and flag one-sided edits in pull requests.
+
 - **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
   memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
 - **The 30% that caps further checks was measured, and this repository cannot validate it (Refs #14).** `clock::CHECKS_SHARE`

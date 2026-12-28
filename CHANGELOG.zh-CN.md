@@ -20,6 +20,15 @@
 - **`harness retro --hygiene` 能发现没人答复的审批。** 至少提出五条、得到答复的不到五分之一时，它会说明多少条过期、多少条被撤回、
   多少条还在等，以及哪个问题被一字不差地提得最多。以前审批队列空转时，这项审计什么也不报（→ [原则](docs/principles.zh-CN.md)）。
 
+- **独立复验会用基线提交的 golden 语料回放候选，并拒绝没有声明的行为变化（Refs #259）。**
+  `harness rsi reverify` 现在用 `git archive` 从 `source.base_sha` 导出 `rust/tests/golden/`（`cases/` 与 `expected/`）——
+  绝不读候选树——并把全部 527 个用例对候选二进制跑一次。候选在 `source.expected_changes`（用例 id 或 glob）里声明预期会变的用例；
+  变了却没声明、声明了却没变、或声明对不上任何用例，都判 `reject` 并列出用例 id；有用例没跑到，结论是 `insufficient-evidence`，
+  绝不会是 `accept`。报告新增 `golden` 块，带计数（`same`、`declared_changed`、`undeclared_changed`、`declared_unchanged`、
+  `not_run`、`total`）、id 列表和该步骤的判定；提案方摘要只带计数。`--candidate-bin <path>` 让语料对这个外部程序回放，而不是从候选树
+  构建出的二进制。语料引擎移入库里（`rust/src/golden.rs`，`replay_corpus`），`rust/tests/golden.rs` 变成它的垫片，测试二进制与产品
+  共用同一份实现。`harness evolve keep` 保留合约检查时，现在要求至少一个检查应保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"`
+  说明为什么没有；这个原因随保留一起记入 journal。
 - **实验：方法包跨两个组织、两个模拟执行端复用，由目标组织决定是否启用（Refs #160）。** `experiments/org-x2/` 从组织 A（发布前必须二审）导出版本化、带摘要校验的方法包，导入组织 B（负责人直接发布）。包内的规则默认关闭、`auto_applied_on_import` 为空；A 的硬编码特例只留在 `source-specials/` 留档，永不安装、永不暂存，启用规则必须用目标组织自己的本地策略。两个脚本化的 agent 运行器替身（`alpha` 走 `harness x publish`，`beta` 走 `harness prove -- sh scripts/publish.sh`）执行同一份工作，第二真实执行端标注 `unverified`。与从零手写配置相比，导入的人时估算在两家组织都更低（A 30 → 20，B 25 → 15）；A 原版漏掉全部 9 条违规，冷配置与导入臂 0 漏验 0 误拦，B 的三种臂都 0 漏验 0 误拦，而把 A 的特例原样套到 B 会误拦 6/6 条合法交付。一次留用、一次拒绝与一次回滚保留了 B 的本地规则与既有常设授权；回滚恢复导入前的状态摘要，放宽契约会请负责人决定，批准后旧行为恢复。仅离线实验，不改产品 Rust 行为，0 次模型调用（→ [ORG-X2](experiments/org-x2/README.md)）。
 - **按实际损害和就绪状态调度全局任务（Refs #423）。** `experiments/rec-05/` 离线、只读、固定时钟地决定现在该启动哪些工作单元、按什么顺序：
 - **归属区域是合约条款，负责人对照表整行逐格检查并指出位置（#258）。** 删除或修改 `[[owners.area]]`（负责人或 glob）时，已接受的区域与新区域并存并继续有效，并产生一条合约请求；新增区域立即生效、不产生请求；同一个负责人由两个区域命名只算一次，改动仍然只跨一次。`owners` 项在空格、只写 `unknown`、或负责人一格为空时不通过，并指出第几行（表头下方从 1 数起）、哪一列；`unknown: ask finance` 算填了。只有表格才算对照表，代码注释不再说列表会读取。没有声明区域的项目不变。测试：`rust/tests/owners.rs`、`handoff::tests::every_open_owner_map_cell_is_named_with_its_row_and_a_bare_unknown_is_open`、`contract::tests::every_change_to_an_area_or_its_removal_keeps_the_old_one_and_asks_once`。

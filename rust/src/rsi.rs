@@ -92,6 +92,11 @@ pub struct Source {
     /// The round descriptor this candidate was built against: id + SHA-256 of the file.
     #[serde(default)]
     pub round: RoundBinding,
+    /// Golden-corpus case ids (or globs over them) whose recorded output this candidate means to
+    /// change. A candidate that changes a case without naming it, or names one it does not change,
+    /// is rejected by `harness rsi reverify`.
+    #[serde(default)]
+    pub expected_changes: Vec<String>,
     /// Unknown fields — inspected for forbidden auto-adopt/auto-merge requests only.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
@@ -149,6 +154,8 @@ pub struct SourceReport {
     pub round_file: String,
     pub base_ref: String,
     pub base_ref_sha: String,
+    /// Golden-corpus case ids (or globs) the candidate declares it means to change.
+    pub expected_changes: Vec<String>,
 }
 
 /// What a rollback demonstration in a detached scratch worktree did.
@@ -428,6 +435,11 @@ fn validate_source_manifest(candidate: &Candidate) -> Result<()> {
     };
     forbid_auto_adopt(&source.rest)?;
     forbid_auto_adopt(&source.round.rest)?;
+    for (index, pattern) in source.expected_changes.iter().enumerate() {
+        if pattern.trim().is_empty() {
+            bail!("source.expected_changes[{index}] is empty: name a golden case id or glob");
+        }
+    }
     if !source.round.rest.is_empty() {
         let keys: Vec<&str> = source.round.rest.keys().map(String::as_str).collect();
         bail!(
@@ -928,6 +940,7 @@ pub fn validate_source(dir: &Path, manifest: &Path, candidate: &Candidate) -> Re
         round_file,
         base_ref,
         base_ref_sha,
+        expected_changes: source.expected_changes.clone(),
     })
 }
 

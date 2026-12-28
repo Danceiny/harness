@@ -32,12 +32,16 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 
 | 板块 | 需求数 | 已建成 | 部分 | 建议 | 待建 | 目标版本 |
 |---|---|---|---|---|---|---|
+| 1. 工程方法 | 16 | 1 | 14 | 1 | 0 | 0.4 |
 | 1. 工程方法 | 16 | 2 | 13 | 1 | 0 | 0.4 |
 | 2. Harness 与授权 | 8 | 5 | 3 | 0 | 0 | 0.3 |
 | 3. 如何表达 | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. 模型需要的补充 | 11 | 6 | 5 | 0 | 0 | 0.3 |
 | **总计** | **37** | **13** | **23** | **1** | **0** | |
 
+**2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行；H7 于 2026-12-25 随 #266 再次核对；M11 于 2026-12-28 随 #259 再次核对。** 三行下调为「部分」：
+长期记忆（M12）、核心路径依赖（H7）和交接（A5），现有检查都没有做到需求要求的程度；#266 补上缺口后，H7 重新标为「已建成」；
+#259 把 golden 语料纳入独立复验后，M11 上调为「已建成」。
 **2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行；H7 于 2026-12-25 随 #266 再次核对，H2 于 2026-12-28 随 #265 再次核对。** 三行下调为「部分」：
 长期记忆（M12）、核心路径依赖（H7）和交接（A5），现有检查都没有做到需求要求的程度；#266 补上缺口后，H7 重新标为「已建成」。
 四行从「建议」上调为「部分」：归属对照表（M4）、架构检查（M5）、评审（M9）和技术债（M10）。
@@ -77,7 +81,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | [M8](requirements/M8-test-ladder.zh-CN.md) | 测试：单元 → 集成 → API → 端到端 | **部分**——`harness init` 起草找到的测试级别，并列出缺失的。检查项写明级别；高风险改动要等一项达到要求级别的检查通过，或由你豁免，才算完成。级别只是标签，没人核实，也还没有团队用过 | 用 20 个标注过的仓库衡量识别率；由一个团队用在自己的高风险路径上 | [#189](https://github.com/Danceiny/harness/issues/189) | 0.4 |
 | [M9](requirements/M9-readable-code.zh-CN.md) | 编码：可读优先；性能是习惯 | **部分**——有风险的改动由另一个会话签字，没人运行的 linter 会被点名并起草成检查项，承诺变快的任务要有两次可比的运行。误报只在本仓库统计过 | 公布其他仓库的误报；统计每次评审发现的问题；能发现最终消息里的性能结论 | [#190](https://github.com/Danceiny/harness/issues/190)、[#185](https://github.com/Danceiny/harness/issues/185) | 0.4 |
 | [M10](requirements/M10-long-term.zh-CN.md) | 长期优于短期：债务、短期支撑 | **部分**——债是一个任务：有代价、负责人、日期或触发条件，与代码里的标记对应；到期会点名，延期要写原因，有提交去掉标记才能关闭。还没有用它还过真实的债 | 把本仓库的捷径放进清单用一个版本周期，看到期时还了多少 | [#191](https://github.com/Danceiny/harness/issues/191) | 0.4 |
-| [M11](requirements/M11-recursive-self-improvement.zh-CN.md) | 递归自我改进 | **部分**——从记录中找出信号并排序，回放测量后经人批准保留，或回退。改 harness 自身另有独立复验，但复验不跑 golden 语料 | 复验用基线提交的 golden 语料回放候选。出现未声明的差异就拒绝，有用例没跑到则判证据不足 | [#259](https://github.com/Danceiny/harness/issues/259)、[#14](https://github.com/Danceiny/harness/issues/14) | 0.2（循环），0.5（把 golden 语料作为测量之一） |
+| [M11](requirements/M11-recursive-self-improvement.zh-CN.md) | 递归自我改进 | **已建成**——从记录中找出信号并排序，回放测量后经人批准保留，或回退。改 harness 自身另有独立复验，用基线提交的 golden 语料回放候选并拒绝未声明的差异；保留合约检查要有一个安静提交或说明没有的原因 | — | [#259](https://github.com/Danceiny/harness/issues/259)、[#14](https://github.com/Danceiny/harness/issues/14) | 0.2（循环），0.5（把 golden 语料作为测量之一） |
 | [M12](requirements/M12-long-memory.zh-CN.md) | 长期记忆 | **部分**——事实存成文件，跨会话保留，会话开始时最多显示四条。项目规则先写进仓库（[ORG-X0](#org-x0-收到要求时优先落实项目规范)）。OpenViking 只在主动搜索时用到，简报召回的函数写好了但没有调用 | 把召回接进会话简报并设时限，真实服务器探测改为写入再取回，并测量需要的记忆有没有显示 | [#260](https://github.com/Danceiny/harness/issues/260) | 未排期 |
 | [M16](requirements/M16-formal-checks.zh-CN.md) | 并发和状态机的形式化检查 | **已建成**——`harness formal init` 为任意合法名称写出模块名与文件名一致的模型、一个必须违反性质的改坏版本和一份配置；`harness formal check` 拒绝没有不变式或性质的配置，把解析错误算作失败，只有模型成立且改坏的版本确实违反性质时才通过。建议按整词匹配。一个真实状态机（授权申请）放在 `.harness/formal/authorization-request/`，由 CI 用 TLC 运行 | — | [#264](https://github.com/Danceiny/harness/issues/264) | 0.4 |
 | [M15](requirements/M15-comment-sicko.zh-CN.md) | Comment Sicko：复述性注释变成类型或 lint | **部分**——`harness comments scan` 把整条注释和下面整条语句比较，跳过字符串和 Markdown 标题，可以看一个文件，也可以只看任务新增的；在 55 条标注样本上准确率 100%、召回率 37%。`harness comments apply` 拒绝作者的会话（退出码 4），由另一个会话或人执行并记录删掉的原文；每条结果记为删除、保留（附理由）或替换（换成一坏一好样例证明过的 lint） | 在更大的、两位读者标注的样本上把召回率提到 60% 以上；可选的 `comments.clean` 检查项 | [#190](https://github.com/Danceiny/harness/issues/190)、[#263](https://github.com/Danceiny/harness/issues/263) | 0.4 |

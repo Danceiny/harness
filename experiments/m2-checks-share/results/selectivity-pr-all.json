@@ -1,0 +1,38 @@
+{
+  "contract": ".harness/project.toml",
+  "head": "cd33b7f8",
+  "unit": "pr",
+  "since": null,
+  "parts": [
+    {
+      "id": "docs",
+      "run": "make docs-check",
+      "reads": [
+        "**"
+      ]
+    },
+    {
+      "id": "code",
+      "run": "make verify",
+      "reads": [
+        "**",
+        "!docs/**",
+        "!*.md"
+      ]
+    }
+  ],
+  "changes": 294,
+  "whole_gate": 282,
+  "whole_gate_share": 0.9592,
+  "part_only": 12,
+  "part_only_share": 0.0408,
+  "by_stale_set": {
+    "docs+code": 282,
+    "docs": 12
+  },
+  "unread_files": 0,
+  "whole_gate_for_markdown_only": {
+    "candidate": 4,
+    "embedded": 4
+  }
+}

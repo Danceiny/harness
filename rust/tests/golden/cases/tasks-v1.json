@@ -601,6 +601,15 @@
         },
         {
           "argv": [
+            "checkpoint",
+            "-m",
+            "state noted",
+            "--next",
+            "add the retry once the vendor has decided"
+          ]
+        },
+        {
+          "argv": [
             "task",
             "pause",
             "--why",
@@ -640,6 +649,18 @@
             "--check",
             "Retry file :: test -f retry.txt"
           ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "state noted",
+            "--next",
+            "add the retry once the vendor has decided"
+          ],
+          "env": {
+            "HARNESS_HUMAN_CHANNEL": "test"
+          }
         },
         {
           "argv": [
@@ -734,6 +755,57 @@
         },
         {
           "argv": [
+            "checkpoint",
+            "-m",
+            "state noted",
+            "--next",
+            "rotate the key in the vendor console once the login arrives"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "block",
+            "--reason",
+            "The vendor console needs a login",
+            "--need",
+            "the vendor login"
+          ]
+        },
+        {
+          "argv": [
+            "task",
+            "list"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tasks-v1/block-without-a-next-step",
+      "steps": [
+        {
+          "argv": [
+            "init",
+            "--verify",
+            "test -f app.txt",
+            "--id",
+            "demo"
+          ]
+        },
+        {
+          "sh": "git add -A && git commit -q -m 'adopt harness'"
+        },
+        {
+          "argv": [
+            "task",
+            "new",
+            "Rotate key",
+            "--dod",
+            "Key rotated"
+          ]
+        },
+        {
+          "argv": [
             "task",
             "block",
             "--reason",
@@ -772,6 +844,15 @@
             "Rotate key",
             "--dod",
             "Key rotated"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "state noted",
+            "--next",
+            "rotate the key in the vendor console once the login arrives"
           ]
         },
         {
@@ -852,6 +933,15 @@
             "Rotate key",
             "--dod",
             "Key rotated"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "state noted",
+            "--next",
+            "rotate the key in the vendor console once the login arrives"
           ]
         },
         {

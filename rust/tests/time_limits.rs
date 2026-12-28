@@ -223,7 +223,7 @@ fn without_a_way_round_the_task_is_blocked_and_the_request_stays() {
     place.mail();
     let id = place.requests()[0]["id"].as_str().unwrap().to_string();
     place.at(20).tool();
-    place.ok(&["checkpoint", "-m", "The message is written; sending it is what is left"]);
+    place.ok(&["checkpoint", "-m", "The message is written; sending it is what is left", "--next", "send it once approved"]);
     let out = place.run(&["task", "block", "--reason", "Only a sent message proves it", "--need", &format!("approve {id}")]);
     assert!(out.status.success(), "{}", said(&out));
     assert_eq!(place.at(60).requests()[0]["state"], "pending");

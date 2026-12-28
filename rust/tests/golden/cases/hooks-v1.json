@@ -1333,6 +1333,15 @@
         },
         {
           "argv": [
+            "checkpoint",
+            "-m",
+            "state noted",
+            "--next",
+            "rotate the key in the vendor console once the login arrives"
+          ]
+        },
+        {
+          "argv": [
             "task",
             "block",
             "--reason",
@@ -1524,6 +1533,15 @@
             "--dod",
             "x",
             "--no-focus"
+          ]
+        },
+        {
+          "argv": [
+            "checkpoint",
+            "-m",
+            "state noted",
+            "--next",
+            "rotate the key in the vendor console once the login arrives"
           ]
         },
         {

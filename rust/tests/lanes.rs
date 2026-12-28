@@ -23,7 +23,8 @@ case "$1" in
   *"make beta"*) work beta.txt; finish ;;
   *"make shared one"*|*"make shared two"*) work shared.txt; finish ;;
   *"only claim"*) echo "All done, every check passes." ;;
-  *"ask first"*) "$HARNESS" task block --task "$id" --reason "no key" --need "the API key" ;;
+  *"ask first"*) "$HARNESS" checkpoint --task "$id" -m "no key here" --next "call the API with the key"
+                 "$HARNESS" task block --task "$id" --reason "no key" --need "the API key" ;;
   *"take long"*) echo half > half.txt; echo $$ > "$HOME/worker.pid"; exec sleep 120 ;;
   *"wait for go"*) while [ ! -e "$HOME/go" ]; do sleep 0.1; done; work "$id.txt"; finish ;;
 esac

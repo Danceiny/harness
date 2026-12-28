@@ -1216,6 +1216,22 @@ pub fn put_down_problems(root: &Path, task: &Task) -> Vec<String> {
     )]
 }
 
+/// What a handoff must answer when the work is left for someone else — a task paused or blocked, not
+/// done: the step the next agent takes first. Empty when there is one, or when there is no handoff at
+/// all (`check` says that).
+pub fn missing_next_step(task: &Task) -> Option<String> {
+    let path = path_for(task);
+    let text = std::fs::read_to_string(&path).ok()?;
+    if !next_step_text(&text).is_empty() {
+        return None;
+    }
+    Some(format!(
+        "the handoff names no next step for whoever takes the task up: run `harness checkpoint -m \"<state>\" \
+         --next \"<the first thing to do>\"` ({})",
+        home_relative(&path),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

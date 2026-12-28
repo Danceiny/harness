@@ -168,6 +168,7 @@ fn a_recommendation_and_the_humans_answer_to_it_are_kept_without_another_command
         let asked = world.ok(START, &["ask", "add", "All orders, or the unpaid ones?", "--who", "human", "-t", &id]);
         let ask = asked.split_whitespace().find(|word| word.starts_with("Q-")).unwrap().trim_end_matches([':', ',', '.']).to_string();
         world.ok(START, &["ask", "send", &ask, "--channel", "human", "-t", &id]);
+        world.ok(START, &["checkpoint", "-t", &id, "-m", "asked", "--next", "export what the answer names"]);
         world.ok(START, &["task", "block", "-t", &id, "--reason", "waiting for a word", "--need", "which orders", "--recommend", "every order", "--ask", &ask, "--tried", "README.md", "--why-human", "only they know what the office needs"]);
         world.ok(START, &[&["ask", "answer", &ask, "-t", &id], answer].concat());
         id

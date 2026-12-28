@@ -141,7 +141,15 @@ fn receipt(task: &Task, (issue, pr): (u64, u64)) -> Option<Value> {
         return None;
     }
     let repo = origin(&remote)?;
-    let p=view(&repo,"pr",pr,"number,state,mergedAt,headRefName,headRefOid,isCrossRepository,mergeCommit,closingIssuesReferences,commits")?;
+    let p = view(
+        &repo,
+        "pr",
+        pr,
+        concat!(
+            "number,state,mergedAt,headRefName,headRefOid,isCrossRepository,",
+            "mergeCommit,closingIssuesReferences,commits"
+        ),
+    )?;
     if p["number"] != pr || p["state"] != "MERGED" {
         return None;
     }
@@ -199,7 +207,12 @@ fn receipt(task: &Task, (issue, pr): (u64, u64)) -> Option<Value> {
 pub(crate) fn sync(id: &str) -> Result<Value> {
     let mut integrated = Vec::new();
     let mut skipped = Vec::new();
-    for mut task in tasks::all_tasks()? {
+    let candidates = if id.is_empty() {
+        tasks::all_tasks()?
+    } else {
+        vec![tasks::resolve(id)?]
+    };
+    for mut task in candidates {
         if !id.is_empty() && task.id != id {
             continue;
         }

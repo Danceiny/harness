@@ -1722,6 +1722,15 @@ pub fn resolve(reference: &str) -> Result<Task> {
             )
         });
     }
+    // An exact id already names the record. Reading hundreds of unrelated tasks to show
+    // one archived verdict can take longer than the check itself on a busy machine.
+    if reference.starts_with("T-") && !reference.contains(['/', '\\']) {
+        if let Ok(task) = load(reference) {
+            if task.id == reference {
+                return Ok(task);
+            }
+        }
+    }
     let everything = all_tasks()?;
     for task in &everything {
         if task.id == reference {

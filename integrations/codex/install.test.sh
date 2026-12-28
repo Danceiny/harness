@@ -49,8 +49,11 @@ SH
 chmod +x "$T/bin/"*
 
 run_install() {
-  HOME="$T/home" PATH="$T/bin:$PATH" CODEX_LOG="$T/codex.log" CODEX_ADD_LOG="$T/add.log" \
-    sh "$HERE/install.sh" --root "$T/repo" --binary "$T/bin/fakeharness" "$@"
+  # HARNESS_HOME as well as HOME: install.sh reads engineer.toml from HARNESS_HOME when the caller
+  # sets it, ahead of HOME. CONTRIBUTING tells you to export one, and a gate run under `harness
+  # prove` sets one too, so without this line the test reads the caller's home, not its scratch one.
+  HOME="$T/home" HARNESS_HOME="$T/home/.harness" PATH="$T/bin:$PATH" CODEX_LOG="$T/codex.log" \
+    CODEX_ADD_LOG="$T/add.log" sh "$HERE/install.sh" --root "$T/repo" --binary "$T/bin/fakeharness" "$@"
 }
 
 # 1. Without the codex channel the installer refuses, names the line to add, and edits nothing.

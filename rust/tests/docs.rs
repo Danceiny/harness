@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 fn pattern(text: &'static str) -> &'static Regex {
     static LOCK: OnceLock<std::sync::Mutex<Vec<&'static Regex>>> = OnceLock::new();
@@ -780,7 +781,7 @@ fn missing_symbols(text: &str, source: &dyn Fn(&str) -> Option<String>) -> (usiz
         let [_, file, symbols] = cells.as_slice() else {
             continue;
         };
-        let Ok(Some(found)) = link.captures(file) else {
+        let Ok(Some(found)) = link.captures(*file) else {
             continue;
         };
         rows += 1;
@@ -789,7 +790,7 @@ fn missing_symbols(text: &str, source: &dyn Fn(&str) -> Option<String>) -> (usiz
             problems.push(format!("{file} does not exist"));
             continue;
         };
-        for found in symbol.captures_iter(symbols).flatten() {
+        for found in symbol.captures_iter(*symbols).flatten() {
             if !source.contains(&found[1]) {
                 problems.push(format!("{file} has no `{}`", &found[1]));
             }
@@ -1133,7 +1134,7 @@ fn the_contract_names_only_what_the_skill_explains() {
     let skill = read(&root().join("rust/data/skill/SKILL.md"));
     let named = pattern(r"`harness ([a-z]+)");
     let mut unexplained = BTreeSet::new();
-    for found in named.captures_iter(&contract).flatten() {
+    for found in named.captures_iter(contract.as_str()).flatten() {
         let name = &found[1];
         let spelled = Regex::new(&format!(r"harness {name}\b")).expect("a command name");
         if !spelled.is_match(&skill).unwrap_or(false) {
@@ -1146,32 +1147,251 @@ fn the_contract_names_only_what_the_skill_explains() {
     );
 }
 
-#[test]
-fn no_machine_specific_paths_or_personal_addresses_are_shipped() {
+/// What an address may name and still ship: the placeholders the documentation uses.
+const ADDRESS_EXCEPTIONS: [&str; 5] = [
+    "users.noreply.github.com",
+    "example.com",
+    "example.org",
+    "example.invalid",
+    "github.com",
+];
+
+/// The address pattern as it stood before #482, kept as the reference the scan is held to.
+const ADDRESS_WITH_LOOKAHEAD: &str = r"[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org|invalid)|github\.com)[\w-]+\.(?:com|org|net|io|cn)\b";
+
+/// Every address in `text` that is not one of the exceptions, with the byte offset it starts at.
+///
+/// The exceptions used to be a negative lookahead inside the pattern. A lookahead sends fancy-regex
+/// to its backtracking engine, which walks a run of word characters again from every position in
+/// it: on a sample dense in digests it counted a million backtracks, gave up, and the scan read
+/// that as "no address here" (#482). Without the lookahead the pattern runs on the linear engine,
+/// and the exceptions are applied here, to the text after the `@`, where the lookahead stood.
+fn personal_addresses(text: &str) -> Vec<(usize, &str)> {
+    static ANY_ADDRESS: OnceLock<regex::Regex> = OnceLock::new();
+    let any_address = ANY_ADDRESS.get_or_init(|| {
+        regex::Regex::new(r"[\w.+-]+@[\w-]+\.(?:com|org|net|io|cn)\b").expect("a static pattern")
+    });
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(m) = any_address.find_at(text, from) {
+        let at = m.start() + m.as_str().find('@').expect("the pattern's one @");
+        if ADDRESS_EXCEPTIONS
+            .iter()
+            .any(|exception| text[at + 1..].starts_with(exception))
+        {
+            // The lookahead refused this address as it refused every start in the word run before
+            // the `@`, and the next one may begin inside what was matched here: move one character
+            // on, not past the match.
+            from = m.start() + 1;
+            while !text.is_char_boundary(from) {
+                from += 1;
+            }
+        } else {
+            found.push((m.start(), m.as_str()));
+            from = m.end();
+        }
+    }
+    found
+}
+
+/// Every path in `text` that names a machine's home directory, with the byte offset it starts at.
+///
+/// This one still runs on fancy-regex: its lookbehind and lookahead have no syntax on the linear
+/// engine. That engine counts backtracks and gives up at a million, which a text of 900 kilobytes
+/// reaches with nothing but the search moving from one start to the next — and a scan that gave up
+/// is not a scan that found nothing, so the error fails the test.
+fn home_paths(text: &str) -> Vec<(usize, &str)> {
     let home_path = pattern(
         r"(?<![\w.])/(?:Users|home)/(?!you\b|me\b|user\b|alice\b|\.\.\.|<)[A-Za-z0-9._-]+/",
     );
-    let address = pattern(
-        r"[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org|invalid)|github\.com)[\w-]+\.(?:com|org|net|io|cn)\b",
-    );
+    home_path
+        .find_iter(text)
+        .map(|found| {
+            let found = found.unwrap_or_else(|e| panic!("the home path scan gave up: {e}"));
+            (found.start(), found.as_str())
+        })
+        .collect()
+}
+
+#[test]
+fn no_machine_specific_paths_or_personal_addresses_are_shipped() {
     let mut problems = Vec::new();
     for path in shipped_files() {
         let text = read(&path);
-        for (found, what) in [
-            (home_path.find_iter(&text), "a home directory path"),
-            (address.find_iter(&text), "an e-mail address"),
-        ] {
-            for found in found.flatten() {
-                problems.push(format!(
-                    "{}:{} {what}: {}",
-                    relative(&path),
-                    line_of(&text, found.start()),
-                    found.as_str()
-                ));
-            }
+        for (at, found) in home_paths(&text) {
+            problems.push(format!(
+                "{}:{} a home directory path: {found}",
+                relative(&path),
+                line_of(&text, at)
+            ));
+        }
+        for (at, found) in personal_addresses(&text) {
+            problems.push(format!(
+                "{}:{} an e-mail address: {found}",
+                relative(&path),
+                line_of(&text, at)
+            ));
         }
     }
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn the_scan_reports_a_home_path_and_an_address_where_it_finds_them() {
+    // The shipped tree holds neither, so a scan that matched nothing at all would pass the test
+    // above: hold it to text that has both, and to what may ship.
+    let text = "\
+- write to /Users/pat/work/harness and /home/pat/notes
+- placeholders: /Users/you/, /home/me/, /home/user/, /home/alice/, /Users/.../, /Users/<name>/
+- ask someone@gmail.com or first.last+tag@corp.net
+- may ship: a@users.noreply.github.com, b@example.com, c@example.org, d@example.invalid, e@github.com
+- not an address: a@x.comx, a@x.invalid, a@example.community, a@x.co
+";
+    let paths: Vec<&str> = home_paths(text)
+        .into_iter()
+        .map(|(_, found)| found)
+        .collect();
+    assert_eq!(paths, ["/Users/pat/", "/home/pat/"]);
+    let addresses: Vec<&str> = personal_addresses(text)
+        .into_iter()
+        .map(|(_, found)| found)
+        .collect();
+    assert_eq!(addresses, ["someone@gmail.com", "first.last+tag@corp.net"]);
+}
+
+#[test]
+fn address_scan_agrees_with_the_lookahead_it_replaces() {
+    let lookahead = pattern(ADDRESS_WITH_LOOKAHEAD);
+    let mut texts: Vec<String> = [
+        // An address, and the ones that may ship.
+        "someone@gmail.com",
+        "first.last+tag@sub.example.org",
+        "a@users.noreply.github.com",
+        "a@example.com",
+        "a@example.org",
+        "a@example.invalid",
+        "a@github.com",
+        // The exceptions are prefixes of what follows the @: a longer domain is refused as well.
+        "a@example.community",
+        "a@example.com.cn",
+        "a@example.com-",
+        "a@github.com.cn",
+        "a@github.community",
+        "a@users.noreply.github.com.cn",
+        "a@example.invalid.com",
+        // …and the domain has to end at a word boundary.
+        "a@x.comx",
+        "a@x.comm",
+        "a@x.com_",
+        "a@x.com1",
+        "a@x.com.",
+        "a@x.com-",
+        "a@x.com ",
+        "a@x.com\n",
+        // Only these five top-level domains count.
+        "a@x.net",
+        "a@x.io",
+        "a@x.cn",
+        "a@x.org",
+        "a@x.invalid",
+        "a@x.co",
+        "a@x.dev",
+        // A pattern that knows case.
+        "A@X.COM",
+        "a@Example.com",
+        "a@GITHUB.com",
+        // One match per @, and the local part is the whole run of word characters before it.
+        "a@b@c.com",
+        "xa@x.com",
+        "a.b+c-d@x.io",
+        "@x.com",
+        "a@",
+        "a",
+        "@",
+        // A refused address hides nothing: the next one may begin inside it.
+        "a@example.com@b.com",
+        "a@github.comx@y.com",
+        "x.example.com@a.com",
+        "a@example.com a@b.com",
+        "a@example.com@a.example.org",
+        // Not ASCII.
+        "é@x.com",
+        "a@é.com",
+        "中@x.cn",
+        "a@x.cöm",
+    ]
+    .iter()
+    .map(|text| text.to_string())
+    .collect();
+    // Every string of up to five pieces from a set that holds the shapes.
+    let pieces = [
+        "a", "x", ".", "-", "+", "@", " ", "com", "example", "github",
+    ];
+    let mut shorter = vec![String::new()];
+    for _ in 0..5 {
+        let mut longer = Vec::new();
+        for text in &shorter {
+            for piece in pieces {
+                longer.push(format!("{text}{piece}"));
+            }
+        }
+        texts.extend(longer.iter().cloned());
+        shorter = longer;
+    }
+    // And strings drawn from a wider set, from a fixed seed so that a failure can be read back.
+    let words = [
+        "a", "b", "x", ".", "-", "+", "_", "@", " ", "\"", "\n", "com", "org", "net", "io", "cn",
+        "invalid", "example", "github", "users", "noreply", "é",
+    ];
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..20_000 {
+        let mut text = String::new();
+        for _ in 0..1 + next() % 10 {
+            text.push_str(words[(next() % words.len() as u64) as usize]);
+        }
+        texts.push(text);
+    }
+
+    for text in &texts {
+        let want: Vec<(usize, &str)> = lookahead
+            .find_iter(text)
+            .flatten()
+            .map(|found| (found.start(), found.as_str()))
+            .collect();
+        assert_eq!(personal_addresses(text), want, "on {text:?}");
+    }
+}
+
+#[test]
+fn the_address_scan_reads_a_file_dense_in_word_characters_to_its_end() {
+    // The shape of experiments/rec-02/samples/real-harness-history.json before #481 cut its digests
+    // to 16 digits: lines of a 64-digit digest. The lookahead pattern gave up part of the way
+    // through such a file, and the scan read the error as "no address here" (#482). The address at
+    // the end is the one it missed.
+    let digest = "0123456789abcdef".repeat(5);
+    let mut text = String::new();
+    for line in 0..2000 {
+        text.push_str("      \"gap-");
+        text.push_str(&digest[line % 16..line % 16 + 64]);
+        text.push_str("\": \"inbox\",\n");
+    }
+    text.push_str("  \"contact\": \"someone@gmail.com\"\n");
+    let at = text.find("someone@gmail.com").expect("the address");
+    let began = Instant::now();
+    let found = personal_addresses(&text);
+    let took = began.elapsed();
+    assert_eq!(found, [(at, "someone@gmail.com")]);
+    assert!(
+        took < Duration::from_secs(20),
+        "the address scan of {} bytes took {took:?}",
+        text.len()
+    );
 }
 
 #[test]
@@ -1186,7 +1406,7 @@ fn links_between_documents_resolve() {
         let without_blocks = pattern(r"(?s)```.*?```")
             .replace_all(&text, "")
             .into_owned();
-        for found in link.captures_iter(&without_blocks).flatten() {
+        for found in link.captures_iter(without_blocks.as_str()).flatten() {
             let target = &found[1];
             let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
             let elsewhere = pattern(r"^[a-z][a-z0-9+.-]*:");
@@ -1359,7 +1579,7 @@ fn the_examples_are_what_their_readme_lists_and_they_load() {
     let link = pattern(r"\]\(([\w.-]+)\)");
     let readme = read(&examples.join("README.md"));
     let listed: BTreeSet<String> = link
-        .captures_iter(&readme)
+        .captures_iter(readme.as_str())
         .flatten()
         .map(|found| found[1].to_string())
         .collect();

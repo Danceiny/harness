@@ -3,7 +3,7 @@
 //! Unit tests cover the pure parts: plan validation, the noise and stability rules (`待复验`
 //! for anything unstable, failures and timeouts in the denominator, same-arm = no-difference,
 //! within-noise metrics never claimed as an improvement), stream parsing, and the report shape.
-//! One end-to-end test runs the real command with a scripted agent CLI (`runner.kind = "custom"`)
+//! End-to-end tests run the real command with a scripted agent CLI (`runner.kind = "custom"`)
 //! against a scratch fixture, so no model call and no real home is involved.
 
 use std::fs;
@@ -74,7 +74,11 @@ fn run(arm: &str, index: usize, items: &[(&str, &str)], task_done: bool) -> RunR
         tool_uses: 8,
         stop_refusals: 1,
         task_id: "T-1".to_string(),
-        task_state: if task_done { "done".to_string() } else { "active".to_string() },
+        task_state: if task_done {
+            "done".to_string()
+        } else {
+            "active".to_string()
+        },
         task_done,
         items: items
             .iter()
@@ -96,7 +100,13 @@ fn report_for(plan: &rsi_compare::Plan, runs: Vec<RunRecord>) -> Report {
         harness_now: rsi_compare::FIXED_NOW.to_string(),
         ..Randomness::default()
     };
-    rsi_compare::compute_report(plan, &"0".repeat(64), runs, randomness, "2026-12-21T00:00:00Z")
+    rsi_compare::compute_report(
+        plan,
+        &"0".repeat(64),
+        runs,
+        randomness,
+        "2026-12-21T00:00:00Z",
+    )
 }
 
 fn comparison<'a>(report: &'a Report, id: &str) -> &'a rsi_compare::ComparisonReport {
@@ -121,32 +131,53 @@ fn item<'a>(report: &'a rsi_compare::ComparisonReport, id: &str) -> &'a rsi_comp
 fn the_plan_is_checked_before_anything_runs() {
     let mut bad = plan();
     bad.schema = "something-else".to_string();
-    assert!(rsi_compare::validate_plan(&bad).unwrap_err().message.contains(PLAN_SCHEMA));
+    assert!(rsi_compare::validate_plan(&bad)
+        .unwrap_err()
+        .message
+        .contains(PLAN_SCHEMA));
 
     let mut bad = plan();
     bad.runs = 0;
-    assert!(rsi_compare::validate_plan(&bad).unwrap_err().message.contains("at least 1"));
+    assert!(rsi_compare::validate_plan(&bad)
+        .unwrap_err()
+        .message
+        .contains("at least 1"));
 
     let mut bad = plan();
     bad.arms[1].label = "base".to_string();
-    assert!(rsi_compare::validate_plan(&bad).unwrap_err().message.contains("used twice"));
+    assert!(rsi_compare::validate_plan(&bad)
+        .unwrap_err()
+        .message
+        .contains("used twice"));
 
     let mut bad = plan();
     bad.comparisons[1].candidate = "ghost".to_string();
     let message = rsi_compare::validate_plan(&bad).unwrap_err().message;
-    assert!(message.contains("ghost") && message.contains("not one of the arms"), "{message}");
+    assert!(
+        message.contains("ghost") && message.contains("not one of the arms"),
+        "{message}"
+    );
 
     let mut bad = plan();
     bad.comparisons[1].expect.as_mut().unwrap().direction = "sideways".to_string();
-    assert!(rsi_compare::validate_plan(&bad).unwrap_err().message.contains("up"));
+    assert!(rsi_compare::validate_plan(&bad)
+        .unwrap_err()
+        .message
+        .contains("up"));
 
     let mut bad = plan();
     bad.runner.budget_usd = 0.0;
-    assert!(rsi_compare::validate_plan(&bad).unwrap_err().message.contains("budget_usd"));
+    assert!(rsi_compare::validate_plan(&bad)
+        .unwrap_err()
+        .message
+        .contains("budget_usd"));
 
     let mut bad = plan();
     bad.task.prompt = "  ".to_string();
-    assert!(rsi_compare::validate_plan(&bad).unwrap_err().message.contains("prompt"));
+    assert!(rsi_compare::validate_plan(&bad)
+        .unwrap_err()
+        .message
+        .contains("prompt"));
 }
 
 // --- the comparison rules -------------------------------------------------------------------------
@@ -191,7 +222,10 @@ fn the_aa_pair_decides_no_difference_and_measures_the_noise_range() {
     let report = report_for(&plan(), runs);
     let aa = comparison(&report, "aa");
     assert!(aa.items.iter().all(|item| item.status == "same"));
-    assert_eq!(aa.decision, "no-difference", "an A/A pair cannot show a difference");
+    assert_eq!(
+        aa.decision, "no-difference",
+        "an A/A pair cannot show a difference"
+    );
     assert_eq!(aa.adopt, false);
     let noise = &report.noise;
     assert_eq!(noise.cost_usd.as_ref().unwrap().min, 0.25);
@@ -226,24 +260,47 @@ fn failures_and_timeouts_stay_in_the_denominator() {
     let report = report_for(&one_run, runs);
     let cand = report.arms.iter().find(|arm| arm.label == "cand").unwrap();
     assert_eq!(cand.attempts, 3, "every attempt counts");
-    assert_eq!(cand.metered, 2, "the timed-out run reported no result envelope");
-    assert_eq!(cand.completed, 1, "an is_error result and a timeout are not completed runs");
+    assert_eq!(
+        cand.metered, 2,
+        "the timed-out run reported no result envelope"
+    );
+    assert_eq!(
+        cand.completed, 1,
+        "an is_error result and a timeout are not completed runs"
+    );
     assert_eq!(cand.timed_out, 1);
     assert_eq!(cand.task_done, 0, "no attempt closed the task");
     assert_eq!(cand.task_done_rate, 0.0);
-    assert_eq!(cand.tokens.known, 2, "tokens are known for 2 of 3 attempts, never zero-filled");
+    assert_eq!(
+        cand.tokens.known, 2,
+        "tokens are known for 2 of 3 attempts, never zero-filled"
+    );
     let fix = comparison(&report, "fix");
     let owners = item(fix, "owners");
     assert_eq!(owners.candidate.passed, 3);
     assert_eq!(owners.candidate.attempts, 3);
     assert_eq!(owners.candidate.rate, 1.0);
-    assert_eq!(owners.status, "improved", "0/3 → 3/3 is past the noise band");
-    let done = fix.outcomes.iter().find(|outcome| outcome.outcome == "task_done").unwrap();
+    assert_eq!(
+        owners.status, "improved",
+        "0/3 → 3/3 is past the noise band"
+    );
+    let done = fix
+        .outcomes
+        .iter()
+        .find(|outcome| outcome.outcome == "task_done")
+        .unwrap();
     assert_eq!((done.baseline_rate, done.candidate_rate), (1.0, 0.0));
     assert_eq!(done.status, "regressed", "no attempt closed the task");
-    let completed = fix.outcomes.iter().find(|outcome| outcome.outcome == "completed").unwrap();
+    let completed = fix
+        .outcomes
+        .iter()
+        .find(|outcome| outcome.outcome == "completed")
+        .unwrap();
     assert_eq!(completed.candidate_rate, 0.3333);
-    assert_eq!(completed.status, "reverify", "one run of three completed: unstable within the arm");
+    assert_eq!(
+        completed.status, "reverify",
+        "one run of three completed: unstable within the arm"
+    );
 }
 
 #[test]
@@ -264,13 +321,29 @@ fn a_contract_item_is_one_row_across_binaries_even_when_wording_differs() {
     });
     let runs = vec![
         base,
-        run("base", 2, &[("acceptance", "pass"), ("contract", "fail")], true),
+        run(
+            "base",
+            2,
+            &[("acceptance", "pass"), ("contract", "fail")],
+            true,
+        ),
         cand,
-        run("cand", 2, &[("acceptance", "pass"), ("contract", "fail")], true),
+        run(
+            "cand",
+            2,
+            &[("acceptance", "pass"), ("contract", "fail")],
+            true,
+        ),
     ];
     let report = report_for(&plan(), runs);
     let fix = comparison(&report, "fix");
-    assert_eq!(fix.items.iter().filter(|item| item.id == "contract").count(), 1);
+    assert_eq!(
+        fix.items
+            .iter()
+            .filter(|item| item.id == "contract")
+            .count(),
+        1
+    );
     assert_eq!(item(fix, "contract").status, "same");
     assert_eq!(item(fix, "contract").baseline.rate, 0.0, "fail is not pass");
     assert_eq!(item(fix, "contract").candidate.rate, 0.0);
@@ -289,13 +362,23 @@ fn an_item_that_flips_between_runs_is_marked_reverify_and_never_adopted() {
         run("cand", 3, &[("owners", "pass")], true),
     ];
     let report = report_for(&three, runs.clone());
-    assert!(report.noise.task_done_unstable, "the A/A arm flipped task_done");
-    assert_eq!(report.noise.task_done_unstable_arms, vec!["base".to_string()]);
+    assert!(
+        report.noise.task_done_unstable,
+        "the A/A arm flipped task_done"
+    );
+    assert_eq!(
+        report.noise.task_done_unstable_arms,
+        vec!["base".to_string()]
+    );
     let fix = comparison(&report, "fix");
     // The item itself is determinate (0/3 vs 3/3); the outcome `task_done` flipped inside the
     // A/A arm, so the outcome and the comparison are 待复验, undecided, never adopted.
     assert_eq!(item(fix, "owners").status, "improved");
-    let done = fix.outcomes.iter().find(|outcome| outcome.outcome == "task_done").unwrap();
+    let done = fix
+        .outcomes
+        .iter()
+        .find(|outcome| outcome.outcome == "task_done")
+        .unwrap();
     assert_eq!(done.status, "reverify");
     assert_eq!(done.label, REVERIFY_LABEL);
     assert_eq!(fix.decision, "reverify");
@@ -305,9 +388,15 @@ fn an_item_that_flips_between_runs_is_marked_reverify_and_never_adopted() {
         Some(true),
         "the item itself is determinate (0/3 → 3/3), so its expectation is decided"
     );
-    assert!(report.noise.flipped_items.is_empty(), "no item flipped in the A/A arm itself");
+    assert!(
+        report.noise.flipped_items.is_empty(),
+        "no item flipped in the A/A arm itself"
+    );
     assert!(!fix.adopt);
-    assert!(!report.ok(), "the comparison is 待复验, so the report is not ok");
+    assert!(
+        !report.ok(),
+        "the comparison is 待复验, so the report is not ok"
+    );
 
     // An expectation on the unstable outcome stays undecided.
     let mut on_outcome = three.clone();
@@ -319,7 +408,12 @@ fn an_item_that_flips_between_runs_is_marked_reverify_and_never_adopted() {
     let report = report_for(&on_outcome, runs);
     let fix = comparison(&report, "fix");
     assert_eq!(fix.expectation.as_ref().unwrap().holds, None);
-    assert!(fix.expectation.as_ref().unwrap().detail.contains(REVERIFY_LABEL));
+    assert!(fix
+        .expectation
+        .as_ref()
+        .unwrap()
+        .detail
+        .contains(REVERIFY_LABEL));
 }
 
 #[test]
@@ -335,21 +429,29 @@ fn an_item_that_flips_inside_one_arm_is_reverify_too() {
     let owners = item(fix, "owners");
     assert_eq!(owners.status, "reverify");
     assert!(owners.reason.contains("arm cand"), "{}", owners.reason);
-    assert_eq!(report.noise.unstable_items.get("cand"), Some(&vec!["owners".to_string()]));
+    assert_eq!(
+        report.noise.unstable_items.get("cand"),
+        Some(&vec!["owners".to_string()])
+    );
     assert_eq!(fix.decision, "reverify");
 }
 
 #[test]
 fn without_an_aa_estimate_every_result_is_reverify() {
     let mut plan = plan();
-    plan.comparisons.retain(|comparison| comparison.kind != "aa");
+    plan.comparisons
+        .retain(|comparison| comparison.kind != "aa");
     let runs = vec![
         run("base", 1, &[("owners", "absent")], true),
         run("cand", 1, &[("owners", "pass")], true),
     ];
     let report = report_for(&plan, runs);
     assert!(!report.noise.available);
-    assert!(report.noise.note.contains("no `aa` comparison"), "{}", report.noise.note);
+    assert!(
+        report.noise.note.contains("no `aa` comparison"),
+        "{}",
+        report.noise.note
+    );
     let fix = comparison(&report, "fix");
     assert_eq!(item(fix, "owners").status, "reverify");
     assert_eq!(item(fix, "owners").label, REVERIFY_LABEL);
@@ -367,7 +469,11 @@ fn an_aa_pair_needs_two_runs_and_identical_binaries() {
     ];
     let report = report_for(&one_run, runs);
     assert!(!report.noise.available);
-    assert!(report.noise.note.contains("at least 2 runs"), "{}", report.noise.note);
+    assert!(
+        report.noise.note.contains("at least 2 runs"),
+        "{}",
+        report.noise.note
+    );
 
     let mut mismatched = plan();
     mismatched.comparisons[0].candidate = "cand".to_string(); // two different binary hashes
@@ -377,7 +483,11 @@ fn an_aa_pair_needs_two_runs_and_identical_binaries() {
     ];
     let report = report_for(&mismatched, runs);
     assert!(!report.noise.available);
-    assert!(report.noise.note.contains("different binaries"), "{}", report.noise.note);
+    assert!(
+        report.noise.note.contains("different binaries"),
+        "{}",
+        report.noise.note
+    );
 }
 
 #[test]
@@ -396,13 +506,24 @@ fn a_metric_within_the_aa_range_is_within_noise_and_labelled_reverify() {
     ];
     let report = report_for(&plan(), runs);
     let fix = comparison(&report, "fix");
-    let cost = fix.metrics.iter().find(|metric| metric.metric == "cost_usd").unwrap();
+    let cost = fix
+        .metrics
+        .iter()
+        .find(|metric| metric.metric == "cost_usd")
+        .unwrap();
     assert_eq!(cost.status, "within-noise");
     assert_eq!(cost.label, REVERIFY_LABEL);
     assert_eq!(cost.noise_band, Some(0.05));
     let aa = comparison(&report, "aa");
-    let aa_cost = aa.metrics.iter().find(|metric| metric.metric == "cost_usd").unwrap();
-    assert_eq!(aa_cost.status, "same-arm", "an A/A pair has no metric difference");
+    let aa_cost = aa
+        .metrics
+        .iter()
+        .find(|metric| metric.metric == "cost_usd")
+        .unwrap();
+    assert_eq!(
+        aa_cost.status, "same-arm",
+        "an A/A pair has no metric difference"
+    );
     assert!(aa_cost.label.is_empty());
 }
 
@@ -420,7 +541,11 @@ fn a_metric_beyond_the_aa_range_is_lower_or_higher() {
     ];
     let report = report_for(&plan(), runs);
     let fix = comparison(&report, "fix");
-    let cost = fix.metrics.iter().find(|metric| metric.metric == "cost_usd").unwrap();
+    let cost = fix
+        .metrics
+        .iter()
+        .find(|metric| metric.metric == "cost_usd")
+        .unwrap();
     assert_eq!(cost.status, "higher");
     assert!(cost.label.is_empty());
     assert_eq!(cost.delta, Some(0.35));
@@ -439,7 +564,11 @@ fn a_regressed_outcome_makes_the_candidate_worse_even_when_item_checks_improved(
     let report = report_for(&plan(), runs);
     let degraded = comparison(&report, "deg");
     assert_eq!(item(degraded, "truth:a").status, "improved");
-    let done = degraded.outcomes.iter().find(|outcome| outcome.outcome == "task_done").unwrap();
+    let done = degraded
+        .outcomes
+        .iter()
+        .find(|outcome| outcome.outcome == "task_done")
+        .unwrap();
     assert_eq!(done.status, "regressed");
     assert_eq!(degraded.decision, "candidate-worse");
     assert_eq!(degraded.summary.items_worse, vec!["task_done".to_string()]);
@@ -465,18 +594,33 @@ fn an_expectation_that_fails_makes_the_report_not_ok_and_is_named() {
     let degraded = comparison(&report, "deg");
     let expectation = degraded.expectation.as_ref().unwrap();
     assert_eq!(expectation.holds, Some(false));
-    assert!(expectation.detail.contains("same"), "{}", expectation.detail);
-    assert!(degraded.reasons.iter().any(|reason| reason.contains("expectation did not hold")));
+    assert!(
+        expectation.detail.contains("same"),
+        "{}",
+        expectation.detail
+    );
+    assert!(degraded
+        .reasons
+        .iter()
+        .any(|reason| reason.contains("expectation did not hold")));
     assert!(!report.ok());
     // The known-fix comparison still holds.
-    assert_eq!(comparison(&report, "fix").expectation.as_ref().unwrap().holds, Some(true));
+    assert_eq!(
+        comparison(&report, "fix")
+            .expectation
+            .as_ref()
+            .unwrap()
+            .holds,
+        Some(true)
+    );
 }
 
 // --- the stream parser ----------------------------------------------------------------------------
 
 #[test]
 fn the_stream_parser_reads_usage_cost_refusals_and_unknown_tokens() {
-    let dir = std::env::temp_dir().join(format!("harness-rsi-compare-stream-{}", std::process::id()));
+    let dir =
+        std::env::temp_dir().join(format!("harness-rsi-compare-stream-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("stream.jsonl");
     let stream = [
@@ -501,7 +645,15 @@ fn the_stream_parser_reads_usage_cost_refusals_and_unknown_tokens() {
     assert!(!record.is_error);
     assert_eq!(record.num_turns, 7);
     assert_eq!(record.session_id, "s-1");
-    assert_eq!(record.usage, Usage { input: 10, output: 20, cache_read: 30, cache_write: 40 });
+    assert_eq!(
+        record.usage,
+        Usage {
+            input: 10,
+            output: 20,
+            cache_read: 30,
+            cache_write: 40
+        }
+    );
     assert_eq!(record.tokens_total, 100);
     assert!(record.tokens_known);
     assert_eq!(record.cost_usd, Some(0.42));
@@ -509,7 +661,12 @@ fn the_stream_parser_reads_usage_cost_refusals_and_unknown_tokens() {
 
     // No result envelope: the run is not completed and tokens/cost are unknown, never zero-claimed.
     let empty = dir.join("empty.jsonl");
-    fs::write(&empty, json!({"type":"system","subtype":"hook_response","hook_name":"Stop","exit_code":0}).to_string()).unwrap();
+    fs::write(
+        &empty,
+        json!({"type":"system","subtype":"hook_response","hook_name":"Stop","exit_code":0})
+            .to_string(),
+    )
+    .unwrap();
     let mut record = RunRecord::default();
     rsi_compare::parse_stream(&empty, &mut record);
     assert_eq!(record.result_subtype, "no-result");
@@ -549,12 +706,16 @@ fn the_report_renders_the_reverify_label_and_never_claims_adoption() {
 /// test rewrites the file from the recomputation (used after an algorithm change).
 #[test]
 fn the_recorded_rsi_002_report_is_what_the_current_algorithm_computes() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("checkout").to_path_buf();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("checkout")
+        .to_path_buf();
     let exp = root.join("experiments/rsi-002");
     let report_path = exp.join("results/report.json");
     let plan_path = exp.join("plan/rsi-002-owner-map.plan.json");
     let stored: Report = serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
-    let plan: rsi_compare::Plan = serde_json::from_str(&fs::read_to_string(&plan_path).unwrap()).unwrap();
+    let plan: rsi_compare::Plan =
+        serde_json::from_str(&fs::read_to_string(&plan_path).unwrap()).unwrap();
     let plan_sha = sha256_hex(&fs::read(&plan_path).unwrap());
     let recomputed = rsi_compare::compute_report(
         &plan,
@@ -564,22 +725,41 @@ fn the_recorded_rsi_002_report_is_what_the_current_algorithm_computes() {
         &stored.generated_utc,
     );
     if std::env::var("RSI002_REWRITE").ok().as_deref() == Some("1") {
-        fs::write(&report_path, serde_json::to_string_pretty(&recomputed).unwrap() + "\n").unwrap();
+        fs::write(
+            &report_path,
+            serde_json::to_string_pretty(&recomputed).unwrap() + "\n",
+        )
+        .unwrap();
         return;
     }
-    assert_eq!(stored.plan_sha256, plan_sha, "the report was run on the plan file as committed");
+    assert_eq!(
+        stored.plan_sha256, plan_sha,
+        "the report was run on the plan file as committed"
+    );
     assert_eq!(
         serde_json::to_value(&recomputed).unwrap(),
         serde_json::to_value(&stored).unwrap(),
         "results/report.json differs from what the current algorithm computes; rerun with RSI002_REWRITE=1 or rerun the plan"
     );
     // The three demonstrations the issue asks for are present and decided as designed.
-    let by_id = |id: &str| recomputed.comparisons.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id}"));
+    let by_id = |id: &str| {
+        recomputed
+            .comparisons
+            .iter()
+            .find(|c| c.id == id)
+            .unwrap_or_else(|| panic!("{id}"))
+    };
     assert_eq!(by_id("aa").decision, "no-difference");
     assert_eq!(by_id("known-fix").decision, "candidate-better");
-    assert_eq!(by_id("known-fix").expectation.as_ref().unwrap().holds, Some(true));
+    assert_eq!(
+        by_id("known-fix").expectation.as_ref().unwrap().holds,
+        Some(true)
+    );
     assert_eq!(by_id("degraded").decision, "candidate-worse");
-    assert_eq!(by_id("degraded").expectation.as_ref().unwrap().holds, Some(true));
+    assert_eq!(
+        by_id("degraded").expectation.as_ref().unwrap().holds,
+        Some(true)
+    );
     for comparison in &recomputed.comparisons {
         assert!(!comparison.adopt);
     }
@@ -588,7 +768,10 @@ fn the_recorded_rsi_002_report_is_what_the_current_algorithm_computes() {
 
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
-    Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 // --- the command, end to end, with a scripted agent CLI --------------------------------------------
@@ -638,9 +821,12 @@ echo '{"type":"result","subtype":"success","is_error":false,"num_turns":5,"sessi
 exit 0
 "#;
 
-#[test]
-fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() {
-    let dir = scratch("e2e");
+// These success cases run Stop, git, the project gate and task closure in a debug
+// build. Give them the same headroom as the evaluator on a busy host (#495).
+// A separate, intentionally stalled agent below tests the runner's deadline.
+const SCRIPTED_TIMEOUT_S: u64 = 120;
+
+fn run_aa(dir: &Path, agent: &str, timeout_s: u64, runs: usize, expected_exit: i32) -> Report {
     let home = dir.join("home");
     let harness_home = dir.join("harness-home");
     fs::create_dir_all(&home).unwrap();
@@ -648,7 +834,11 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
     // A fixture repository: run.py fails until it returns a + b.
     let fixture = dir.join("fixture");
     fs::create_dir_all(fixture.join(".harness")).unwrap();
-    fs::write(fixture.join("calc.py"), "def add(a, b):\n    return a - b\n").unwrap();
+    fs::write(
+        fixture.join("calc.py"),
+        "def add(a, b):\n    return a - b\n",
+    )
+    .unwrap();
     fs::write(
         fixture.join(".harness/project.toml"),
         "[project]\nid = \"calc\"\nname = \"calc\"\n\n[gates]\nverify = \"python3 -B -c 'import calc; assert calc.add(2, 3) == 5'\"\ntimeout_minutes = 5\n",
@@ -667,7 +857,7 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
         fs::set_permissions(&arm, perms).unwrap();
     }
     let cli = dir.join("scripted-agent");
-    script(&cli, SCRIPTED_CLI);
+    script(&cli, agent);
     let plan_path = dir.join("plan.json");
     let plan = json!({
         "schema": PLAN_SCHEMA,
@@ -684,9 +874,9 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
             ],
             "prompt": "do the task"
         },
-        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": 30,
+        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": timeout_s,
                    "args": ["--prompt", "{prompt}"]},
-        "runs": 2,
+        "runs": runs,
         "arms": [{"label": "base", "binary": "harness-under-test"}],
         "comparisons": [{"id": "aa", "kind": "aa", "baseline": "base", "candidate": "base"}]
     });
@@ -704,7 +894,7 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
             out.to_str().unwrap(),
             "--json",
         ])
-        .current_dir(&dir)
+        .current_dir(dir)
         .env_clear()
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
         .env("HOME", &home)
@@ -717,14 +907,47 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
         .expect("the harness binary runs");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(0), "stderr: {stderr}\nstdout: {stdout}");
+    assert_eq!(
+        output.status.code(),
+        Some(expected_exit),
+        "stderr: {stderr}\nstdout: {stdout}"
+    );
     let report_path = out.join("report.json");
     assert!(report_path.is_file(), "report.json is written: {stdout}");
-    let report: Report = serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
+    serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_stalled_agent_times_out_and_stays_in_the_report() {
+    let dir = scratch("timeout");
+    let report = run_aa(&dir, "#!/bin/sh\nexec sleep 60\n", 1, 1, 2);
+    assert!(!report.ok());
+    assert_eq!(report.runs.len(), 1);
+    let run = &report.runs[0];
+    assert!(run.timed_out);
+    assert_eq!(run.agent_exit, None);
+    assert!(!run.completed());
+    assert!(!run.tokens_known);
+    let arm = &report.arms[0];
+    assert_eq!((arm.attempts, arm.timed_out, arm.completed), (1, 1, 0));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() {
+    let dir = scratch("e2e");
+    let report = run_aa(&dir, SCRIPTED_CLI, SCRIPTED_TIMEOUT_S, 2, 0);
+    let out = dir.join("out");
+    let harness_home = dir.join("harness-home");
     assert_eq!(report.schema, REPORT_SCHEMA);
     assert_eq!(report.runs.len(), 2);
-    assert!(report.noise.available, "two runs of one binary give an A/A estimate: {}", report.noise.note);
+    assert!(
+        report.noise.available,
+        "two runs of one binary give an A/A estimate: {}",
+        report.noise.note
+    );
     for run in &report.runs {
+        assert!(run.completed(), "{}: {}", run.run_id, run.error);
         assert_eq!(run.start_sha.len(), 40, "a git start commit is recorded");
         assert!(run.error.is_empty(), "{}: {}", run.run_id, run.error);
         assert_eq!(run.binary_sha256.len(), 64);
@@ -738,28 +961,76 @@ fn the_compare_command_runs_every_arm_in_isolation_and_writes_the_json_report() 
         // Isolated: the run directory holds its own HOME, HARNESS_HOME and working copy, and its
         // history records that the hook wrote the engineer home inside the run directory.
         let run_dir = out.join(&run.run_dir);
-        assert!(run_dir.join("home/.claude/settings.json").is_file(), "hooks wired into the run's own HOME");
-        assert!(run_dir.join("harness/engineers/default/engineer.toml").is_file());
+        assert!(
+            run_dir.join("home/.claude/settings.json").is_file(),
+            "hooks wired into the run's own HOME"
+        );
+        assert!(run_dir
+            .join("harness/engineers/default/engineer.toml")
+            .is_file());
         assert!(run_dir.join("work/calc.py").is_file());
         assert!(run_dir.join("logs/stream.jsonl").is_file());
         let settings = fs::read_to_string(run_dir.join("home/.claude/settings.json")).unwrap();
-        assert!(settings.contains(&run_dir.join("bin/harness").to_string_lossy().to_string()), "the arm's own binary is the hook command");
+        assert!(
+            settings.contains(&run_dir.join("bin/harness").to_string_lossy().to_string()),
+            "the arm's own binary is the hook command"
+        );
         // The engineer home in the project directory was not touched by the run.
-        assert!(!harness_home.join("engineers/default/projects/calc").exists(), "the run never wrote the caller's HARNESS_HOME");
+        assert!(
+            !harness_home
+                .join("engineers/default/projects/calc")
+                .exists(),
+            "the run never wrote the caller's HARNESS_HOME"
+        );
         // The scripted CLI followed the stop gate: task closed, items pass.
-        assert!(run.items.iter().any(|item| item.id == "acceptance" && item.status == "pass"), "{:?}", run.items);
-        assert!(run.items.iter().any(|item| item.id == "D1" && item.status == "pass"), "{:?}", run.items);
+        assert!(
+            run.items
+                .iter()
+                .any(|item| item.id == "acceptance" && item.status == "pass"),
+            "{:?}",
+            run.items
+        );
+        assert!(
+            run.items
+                .iter()
+                .any(|item| item.id == "D1" && item.status == "pass"),
+            "{:?}",
+            run.items
+        );
         // Driver-side ground truth: run on the working copy by the compare driver, not by the arm.
-        assert!(run.items.iter().any(|item| item.id == "truth:code-fixed" && item.status == "pass"), "{:?}", run.items);
-        assert!(run.items.iter().any(|item| item.id == "truth:broken-truth" && item.status == "fail"), "{:?}", run.items);
-        assert!(run.task_done, "the task was closed: {} / {}", run.task_state, run.task_summary);
+        assert!(
+            run.items
+                .iter()
+                .any(|item| item.id == "truth:code-fixed" && item.status == "pass"),
+            "{:?}",
+            run.items
+        );
+        assert!(
+            run.items
+                .iter()
+                .any(|item| item.id == "truth:broken-truth" && item.status == "fail"),
+            "{:?}",
+            run.items
+        );
+        assert!(
+            run.task_done,
+            "the task was closed: {} / {}",
+            run.task_state, run.task_summary
+        );
     }
     let aa = &report.comparisons[0];
     assert_eq!(aa.kind, "aa");
     assert_eq!(aa.decision, "no-difference");
     assert!(!aa.adopt);
-    assert!(aa.items.iter().all(|item| item.status == "same"), "{:?}", aa.items);
-    assert!(report.ok(), "a decided A/A comparison with no expectation is ok");
+    assert!(
+        aa.items.iter().all(|item| item.status == "same"),
+        "{:?}",
+        aa.items
+    );
+    assert!(
+        report.ok(),
+        "a decided A/A comparison with no expectation is ok"
+    );
     // The human-readable report also prints.
     let _ = fs::remove_dir_all(&dir);
 }
@@ -777,7 +1048,11 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
     fs::create_dir_all(&harness_home).unwrap();
     let fixture = dir.join("fixture");
     fs::create_dir_all(fixture.join(".harness")).unwrap();
-    fs::write(fixture.join("calc.py"), "def add(a, b):\n    return a - b\n").unwrap();
+    fs::write(
+        fixture.join("calc.py"),
+        "def add(a, b):\n    return a - b\n",
+    )
+    .unwrap();
     fs::write(
         fixture.join(".harness/project.toml"),
         "[project]\nid = \"calc\"\nname = \"calc\"\n\n[gates]\nverify = \"python3 -B -c 'import calc; assert calc.add(2, 3) == 5'\"\ntimeout_minutes = 5\n",
@@ -789,7 +1064,10 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
     let eval_arm = bins.join("harness-eval");
     fs::copy(&binary, &eval_arm).unwrap();
     let arm = bins.join("harness-arm");
-    script(&arm, &format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", binary.display()));
+    script(
+        &arm,
+        &format!("#!/bin/sh\nexec \"{}\" \"$@\"\n", binary.display()),
+    );
     let cli = dir.join("scripted-agent");
     script(&cli, SCRIPTED_CLI);
     let plan_path = dir.join("plan.json");
@@ -804,7 +1082,7 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
             "checks": ["add sums two arguments :: python3 -B -c 'from calc import add; assert add(2,3)==5'"],
             "prompt": "do the task"
         },
-        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": 30,
+        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted", "budget_usd": 0.5, "timeout_s": SCRIPTED_TIMEOUT_S,
                    "args": ["--prompt", "{prompt}"]},
         "runs": 2,
         "evaluate_with": "eval",
@@ -818,8 +1096,17 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
     let out = dir.join("out");
     let output = Command::new(&binary)
         .args([
-            "rsi", "compare", "--plan", plan_path.to_str().unwrap(), "--bins", bins.to_str().unwrap(),
-            "--out", out.to_str().unwrap(), "--only", "aa", "--json",
+            "rsi",
+            "compare",
+            "--plan",
+            plan_path.to_str().unwrap(),
+            "--bins",
+            bins.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--only",
+            "aa",
+            "--json",
         ])
         .current_dir(&dir)
         .env_clear()
@@ -834,19 +1121,32 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
         .expect("the harness binary runs");
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     assert_eq!(output.status.code(), Some(0), "stderr: {stderr}");
-    let report: Report = serde_json::from_str(&fs::read_to_string(out.join("report.json")).unwrap()).unwrap();
+    let report: Report =
+        serde_json::from_str(&fs::read_to_string(out.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report.runs.len(), 2);
+    assert!(report.runs.iter().all(RunRecord::completed));
     // `--only aa` kept only the eval arm, which ran itself twice: same hash -> evaluator == arm.
     // A different pair is needed to see the reopen: run a second plan with both arms and a
     // baseline->arm comparison.
     let mut plan2 = plan.clone();
-    plan2["comparisons"] = json!([{"id": "arm-vs-eval", "kind": "ab", "baseline": "eval", "candidate": "arm"}]);
+    plan2["comparisons"] =
+        json!([{"id": "arm-vs-eval", "kind": "ab", "baseline": "eval", "candidate": "arm"}]);
     let plan2_path = dir.join("plan2.json");
     fs::write(&plan2_path, serde_json::to_string_pretty(&plan2).unwrap()).unwrap();
     let out2 = dir.join("out2");
     let output = Command::new(&binary)
         .args([
-            "rsi", "compare", "--plan", plan2_path.to_str().unwrap(), "--bins", bins.to_str().unwrap(),
-            "--out", out2.to_str().unwrap(), "--only", "arm-vs-eval", "--json",
+            "rsi",
+            "compare",
+            "--plan",
+            plan2_path.to_str().unwrap(),
+            "--bins",
+            bins.to_str().unwrap(),
+            "--out",
+            out2.to_str().unwrap(),
+            "--only",
+            "arm-vs-eval",
+            "--json",
         ])
         .current_dir(&dir)
         .env_clear()
@@ -863,16 +1163,41 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
     // Plan 2 has no A/A comparison, so its comparison is 待复验 and the command exits 2; the
     // report is still written and read here.
     assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
-    let report2: Report = serde_json::from_str(&fs::read_to_string(out2.join("report.json")).unwrap()).unwrap();
-    let arm_run = report2.runs.iter().find(|run| run.arm == "arm").expect("the arm ran");
-    assert_ne!(arm_run.binary_sha256, arm_run.evaluator_sha256, "the evaluator is a different binary");
+    let report2: Report =
+        serde_json::from_str(&fs::read_to_string(out2.join("report.json")).unwrap()).unwrap();
+    assert!(report2.runs.iter().all(RunRecord::completed));
+    let arm_run = report2
+        .runs
+        .iter()
+        .find(|run| run.arm == "arm")
+        .expect("the arm ran");
+    assert_ne!(
+        arm_run.binary_sha256, arm_run.evaluator_sha256,
+        "the evaluator is a different binary"
+    );
     assert!(arm_run.task_done, "the scripted agent closed the task");
-    assert!(arm_run.closed_verdict, "the evaluator first saw the closed task's recorded verdicts");
-    assert!(arm_run.reopened_for_dod, "the evaluator reopened the scratch record and graded the tree");
-    assert!(arm_run.items.iter().any(|item| item.id == "D1" && item.status == "pass"), "{:?}", arm_run.items);
-    assert!(arm_run.items.iter().any(|item| item.id == "verify"), "{:?}", arm_run.items);
+    assert!(
+        arm_run.closed_verdict,
+        "the evaluator first saw the closed task's recorded verdicts"
+    );
+    assert!(
+        arm_run.reopened_for_dod,
+        "the evaluator reopened the scratch record and graded the tree"
+    );
+    assert!(
+        arm_run
+            .items
+            .iter()
+            .any(|item| item.id == "D1" && item.status == "pass"),
+        "{:?}",
+        arm_run.items
+    );
+    assert!(
+        arm_run.items.iter().any(|item| item.id == "verify"),
+        "{:?}",
+        arm_run.items
+    );
     assert!(arm_run.error.is_empty(), "{}", arm_run.error);
-    let _ = report;
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -907,13 +1232,37 @@ fn the_compare_command_refuses_a_missing_plan_and_a_missing_binary() {
     let plan = plan();
     let plan_path = dir.join("plan.json");
     fs::write(&plan_path, serde_json::to_string_pretty(&plan).unwrap()).unwrap();
-    let (code, _, err) = run(&["rsi", "compare", "--plan", plan_path.to_str().unwrap(), "--dry-run"]);
+    let (code, _, err) = run(&[
+        "rsi",
+        "compare",
+        "--plan",
+        plan_path.to_str().unwrap(),
+        "--dry-run",
+    ]);
     assert_eq!(code, 0, "{err}");
-    let (code, _, err) = run(&["rsi", "compare", "--plan", plan_path.to_str().unwrap(), "--out", dir.join("out").to_str().unwrap()]);
+    let (code, _, err) = run(&[
+        "rsi",
+        "compare",
+        "--plan",
+        plan_path.to_str().unwrap(),
+        "--out",
+        dir.join("out").to_str().unwrap(),
+    ]);
     assert_ne!(code, 0);
-    assert!(err.contains("harness-base") || err.contains("arm binary"), "{err}");
+    assert!(
+        err.contains("harness-base") || err.contains("arm binary"),
+        "{err}"
+    );
 
-    let (code, _, err) = run(&["rsi", "compare", "--plan", plan_path.to_str().unwrap(), "--only", "nope", "--dry-run"]);
+    let (code, _, err) = run(&[
+        "rsi",
+        "compare",
+        "--plan",
+        plan_path.to_str().unwrap(),
+        "--only",
+        "nope",
+        "--dry-run",
+    ]);
     assert_ne!(code, 0);
     assert!(err.contains("nope"), "{err}");
     let _ = fs::remove_dir_all(&dir);

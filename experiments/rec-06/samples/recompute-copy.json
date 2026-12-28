@@ -1,0 +1,45 @@
+{
+  "schema": "harness.rec06.case/v1",
+  "name": "recompute-copy",
+  "counterexample": "CE-14",
+  "about": "复算命令是 cat 产物自己：把产物读回来不是复算。",
+  "delivery": {
+    "schema": "harness.rec06.delivery/v1",
+    "task": "SYNTH-424-19",
+    "artifacts": [
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-19/tally.json",
+        "digest": "sha256:0aa85a613bbc900b",
+        "recompute": {
+          "command": [
+            "cat",
+            "reports/SYNTH-424-19/tally.json"
+          ],
+          "exit_code": 0,
+          "output_digest": "sha256:0aa85a613bbc900b"
+        }
+      }
+    ],
+    "type": "research"
+  },
+  "facts": {
+    "schema": "harness.rec06.facts/v1",
+    "base": "SYNTH-base-a1",
+    "head": "SYNTH-base-a1",
+    "changed_paths": []
+  },
+  "expect": {
+    "verdict": "refuse",
+    "effective_type": "research",
+    "classes": [
+      "report"
+    ],
+    "reasons": [
+      "recompute-is-a-copy"
+    ],
+    "requirements": {
+      "recomputable-report": false
+    }
+  }
+}

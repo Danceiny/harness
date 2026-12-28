@@ -53,15 +53,37 @@ Each requirement of the [design brief](docs/design-brief.md) has a page in `docs
 that moves a requirement updates its row, the counts and its page in the same pull request. The test holds the
 three together, wants an issue on every row that is not built, and checks that the code a page names exists.
 
+## Formatting
+
+The crate is formatted with **rustfmt's defaults**, and `rust/rustfmt.toml` is where that is written down.
+Most of the tree does not meet them yet: `cargo fmt --all --check` rewrites 206 of 249 files, 41,095 lines.
+`scripts/fmt-debt.txt` lists those files, and the `fmt` part of `make verify` (`make fmt-check` on its own,
+about 6 s) is red for any unformatted file that is *not* on the list — a file just added, or one that was
+clean and drifted.
+
+- **Do not run `cargo fmt --all`.** It is the whole-tree rewrite. It conflicts with every open branch at
+  once and with nothing to resolve, because reformatting changes no behaviour and breaks no test.
+- Format the files you touched, one at a time: `rustfmt rust/src/foo.rs`.
+- If that takes a file off the list, delete its line from `scripts/fmt-debt.txt`. The list may only shrink;
+  the part says which files are ready to come off it.
+- Paying the rest down is a coordinated whole-tree change, not a side effect of another pull request.
+
 ## Making a change
 
 - Open an issue first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
+- Keep material measurements under `## Before / After` in the pull request body. Follow the
+  [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
+  Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
 - `make verify` must pass; CI runs it on Linux, and runs the installer's tests.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.
+- Work can land between that release commit and the tag: a release by hand tags a commit of main once every
+  build is there. Those entries belong to the version being tagged, because the tag contains them. Fold them
+  into the dated section and set its date when the tag is taken, not when the release commit was written.
+  Nothing reads the changelog at tag time, so this one is held by whoever tags.
 - If a release lands on `main` while your branch is open, merging it conflicts in both files. Take main's
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended

@@ -1,0 +1,45 @@
+{
+  "name": "counter-malformed",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "A counterexample: five events the fold cannot read — a block that lacks nothing, a material whose party is not a name, a nudge that names no task, a block with no deadline, an event of a kind this experiment does not know. Each is refused with its reason and its detail, and the one sound block is decided exactly as it would be alone. Nothing here is real."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-05-04T09:00:00Z", "id": "b-pay", "kind": "block", "origin": "synthetic",
+     "task": "T-pay", "blocker": "team-dba", "needs": ["db-dump"], "due": "2026-05-04T12:00:00Z",
+     "escalation": ["owner"]},
+    {"seq": 2, "at": "2026-05-04T09:10:00Z", "id": "b-ledger", "kind": "block", "origin": "synthetic",
+     "task": "T-ledger", "blocker": "team-dba", "needs": [], "due": "2026-05-04T12:00:00Z",
+     "escalation": ["owner"]},
+    {"seq": 3, "at": "2026-05-04T09:20:00Z", "id": "m-bad", "kind": "material", "origin": "synthetic",
+     "blocker": "team dba", "material": "db-dump"},
+    {"seq": 4, "at": "2026-05-04T09:30:00Z", "id": "n-bad", "kind": "nudge", "origin": "synthetic",
+     "task": "T pay"},
+    {"seq": 5, "at": "2026-05-04T09:40:00Z", "id": "b-refund", "kind": "block", "origin": "synthetic",
+     "task": "T-refund", "blocker": "team-dba", "needs": ["db-dump"], "escalation": ["owner"]},
+    {"seq": 6, "at": "2026-05-04T09:50:00Z", "id": "x-deploy", "kind": "deploy", "origin": "synthetic",
+     "env": "staging"}
+  ],
+  "expect": {
+    "counts": {"events": 6, "accepted": 1, "rejected": 5},
+    "gaps": [],
+    "actions": [
+      {"key": "ask:team-dba:db-dump", "kind": "ask", "status": "open", "tasks": ["T-pay"]}
+    ],
+    "open": ["ask:team-dba:db-dump"],
+    "rejected": [
+      {"seq": 2, "id": "b-ledger", "kind": "block", "reason": "malformed"},
+      {"seq": 3, "id": "m-bad", "kind": "material", "reason": "malformed"},
+      {"seq": 4, "id": "n-bad", "kind": "nudge", "reason": "malformed"},
+      {"seq": 5, "id": "b-refund", "kind": "block", "reason": "malformed"},
+      {"seq": 6, "id": "x-deploy", "kind": null, "reason": "malformed"}
+    ],
+    "suppressed": [],
+    "revoked": [],
+    "defects": [],
+    "materials": [],
+    "tasks": {
+      "T-pay": {"state": "blocked", "waiting_for": ["db-dump"], "requeue": null}
+    }
+  }
+}

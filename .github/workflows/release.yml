@@ -166,7 +166,7 @@ jobs:
           tree="$(sh scripts/orca-release-tree.sh "$COMMIT")"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          release="$(git commit-tree "$tree" -p "$COMMIT" -m "Package Harness ${TAG#v} without experiment fixtures")"
+          release="$(git commit-tree "$tree" -p "$COMMIT" -m "Package Harness ${TAG#v} without experiments and the Android app")"
           git push origin "$release:refs/tags/$TAG"
       # No checkout, so nothing that needs a git repository: `--verify-tag` would look for the tag
       # locally and fail, and the repository has to be named.

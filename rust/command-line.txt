@@ -1,4 +1,4 @@
-harness	--cwd --help --version -C -V -h
+harness	--cwd --help --project --version -C -P -V -h
 archive	
 archive check	--task -t
 archive publish	--force --strict --task -t
@@ -82,7 +82,7 @@ engineer record	--area --layer
 engineer remove	--yes
 estimate	--days
 evidence	
-evidence list	--json --limit --task -t
+evidence list	--all --json --limit --task -t
 evidence mirror	--flush --json --to --verify
 evidence show	--json --log
 evolve	
@@ -167,12 +167,18 @@ playbook rm
 playbook share	--from --task --to -t
 playbook shared	
 playbook withdraw	
-prove	--artifact --label --on --on-read --task --timeout -t
+project	
+project add	--id --name
+project current	--json
+project list	--json
+project remove	
+project use	--none
+prove	--artifact --check --jobs --label --on --on-read --task --timeout -t
 queue	
 queue run	--label
 queue status	
 record	--json --period --project
-report	--for --task -t
+report	--for --pr --task -t
 resource	
 resource archive	--apply --restore
 resource costs	--json
@@ -267,7 +273,7 @@ tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	--json
 upkeep	
-verify	--publishable --task --whole --workspace -t
+verify	--part --publishable --task --whole --workspace -t
 version	
 whoami	
 worker	

@@ -216,22 +216,6 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
-// The worktree whose checkout digest is `checkout`: the pinned root itself when it matches, else
-// a linked worktree of the same repository, found through git's worktree list from the root.
-fn checkout_root(project: &Project, checkout: &str) -> Option<PathBuf> {
-    if paths::checkout(&project.root) == checkout {
-        return Some(project.root.clone());
-    }
-    let (code, out, _) = util::git(&project.root, &["worktree", "list", "--porcelain"]);
-    if code != 0 {
-        return None;
-    }
-    out.lines()
-        .filter_map(|line| line.strip_prefix("worktree "))
-        .map(PathBuf::from)
-        .find(|root| root.is_dir() && paths::checkout(root) == checkout)
-}
-
 // A binding identifies the displayed action. It is public, never a credential.
 // A reply must arrive independently from the registered human-side host.
 fn codex_card(request: &Value, project: &Project) -> Result<Value> {
@@ -248,7 +232,7 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     // present it only when it is that checkout.
     let checkout = match request.get("checkout") {
         Some(Value::String(checkout)) if !checkout.is_empty() => {
-            if checkout_root(project, checkout).is_none() {
+            if paths::checkout_root(project, checkout).is_none() {
                 return Err(HarnessError::refused(
                     "Codex decision belongs to another checkout",
                 ));
@@ -281,6 +265,19 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     if auth::red(request) || !auth::remote_of(request).is_empty() {
         action["plan"] = json!(auth::plan_lines(request));
     }
+    let contract = request["origin"] == "contract";
+    if contract && matches!(request["state"].as_str(), Some("pending" | "approved" | "denied")) {
+        let root = paths::checkout_root(project, &checkout)
+            .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
+        // The recorded one-line summary may be truncated. Bind the full changes.
+        if let Some(changes) = crate::contract::decision_changes(&root, request) {
+            action["changes"] = json!(changes);
+        } else if request["state"] != "denied" {
+            return Err(HarnessError::refused(
+                "Contract changed or no longer pending. Check the requesting checkout again.",
+            ));
+        }
+    }
     let binding = util::digest(&action.to_string(), 64);
     let config = config::load_engineer()?;
     let pending = request["state"] == "pending";
@@ -288,7 +285,7 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
         None
     } else if !config.auth.chat_approval {
         Some("chat_disabled")
-    } else if request["origin"] != "declared" {
+    } else if request["origin"] != "declared" && !contract {
         Some("unsupported_origin")
     } else if crate::commands::is_agent() {
         Some("program_driven")
@@ -312,11 +309,24 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     } else {
         "no_trusted_host"
     };
-    Ok(json!({
+    let mut card = json!({
         "version":1,"action":action,"binding":binding,"state":request["state"],
         "via":request["via"],"decided":request["decided"],"once":request["once"],
         "next":next,"unavailable":unavailable,"choices":if next=="host_choice" {vec!["approve","deny"]} else {vec![]},
-    }))
+    });
+    // Only the user can submit one of these as a new chat message. A selection on
+    // a model-authored question never becomes a callback or a signed receipt.
+    if contract && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
+        && !auth::red(request)
+    {
+        let id = text_of(request, "id");
+        card["chat"] = json!({
+            "approve":format!("approve {id} once"),
+            "deny":format!("deny {id}"),
+            "instruction":"Show the change in the current client. The human sends one line alone. Read the receipt before retrying.",
+        });
+    }
+    Ok(card)
 }
 
 fn publication_prompt(action: &Value, head: &str) -> Result<String> {
@@ -397,7 +407,7 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
         // The dialog names the HEAD of the checkout that filed the request, never the pinned
         // root's: pushing another worktree's commit would not be the commit shown.
         let checkout = card["action"]["checkout"].as_str().unwrap_or_default();
-        let root = checkout_root(&here, checkout)
+        let root = paths::checkout_root(&here, checkout)
             .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
         if let Some((head, typed)) = desktop_publication(&card["action"], &root)? {
             auth::decide_checked(
@@ -544,7 +554,10 @@ pub(crate) fn approval_help(request: &Value) {
     }
     let id = text_of(request, "id");
     let answer = auth::answer_for(request);
-    if std::env::var_os("CODEX_THREAD_ID").is_some() {
+    if request["origin"] == "contract" {
+        say(&format!("  Use present_request in the current client if available. Otherwise read `harness auth codex {id}` for the chat reply. Verify the receipt before retrying."));
+        return;
+    } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
         say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
     say(&format!(
@@ -1441,6 +1454,10 @@ fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
 }
 
 pub fn cmd_verify(args: &Args) -> Result<i32> {
+    let part = args.given("part");
+    if part.is_some() && (args.flag("whole") || args.flag("publishable") || !args.opt("workspace").is_empty()) {
+        bail!("--part is for local development only, without --whole, --workspace or --publishable");
+    }
     if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
         let task = args.given("task").filter(|task| !task.is_empty());
         let task = task.map(tasks::resolve).transpose()?.map(|task| task.id);
@@ -1465,6 +1482,10 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         task = tasks::resolve(args.given("task").unwrap_or_default()).ok();
     }
     let root = workspace_of(task.as_ref(), &project);
+    if let Some(id) = part {
+        let result = tasks::check_part(&root, task.as_ref(), id)?;
+        return Ok(say_verdict(&result));
+    }
     let result = tasks::run_verify(&root, task.as_ref(), args.flag("whole"))?;
     let mut code = say_verdict(&result);
     if args.flag("publishable") && result.status == "pass" {
@@ -1493,8 +1514,9 @@ fn say_verdict(result: &tasks::ItemResult) -> i32 {
     } else {
         format!("[{}] ", result.evidence)
     };
+    let label = if result.id.starts_with("development:") { "check" } else { "verify" };
     say(&format!(
-        "{} verify {}{}",
+        "{} {label} {}{}",
         mark_of(&result.status),
         evidence,
         result.detail.split('\n').next().unwrap_or("")
@@ -1518,7 +1540,11 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
     if command.first().map(String::as_str) == Some("--") {
         command.remove(0);
     }
-    if command.is_empty() {
+    let checks = args.list("check");
+    if checks.is_empty() && args.given("jobs").is_some() {
+        bail!("--jobs requires --check");
+    }
+    if command.is_empty() && checks.is_empty() {
         bail!("give the command after `--`: harness prove -- <command> [args]");
     }
     let focus = tasks::get_focus_in(&project.root);
@@ -1532,6 +1558,25 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
         .filter(|minutes| *minutes != 0.0)
         .map(|minutes| minutes * 60.0);
     let artifacts = args.list("artifact");
+    if !checks.is_empty() {
+        if !command.is_empty() || !artifacts.is_empty() || !args.list("on_read").is_empty() {
+            bail!("use --check without a trailing command, --artifact or --on-read");
+        }
+        if checks.iter().any(|check| check.trim().is_empty()) {
+            bail!("--check needs a nonempty command");
+        }
+        let Ok(jobs @ 1..=8) = args.given("jobs").unwrap_or("1").parse::<usize>() else {
+            bail!("--jobs must be between 1 and 8");
+        };
+        let under_test = evidence::under_test(&project.root, &args.list("on"), &[])?;
+        let root = &project.root;
+        let label = args.opt("label");
+        return Ok(run_checks(&checks, jobs, |spec| {
+            tasks::prove_with_output(
+                &Project::new(root), spec, label, &task_id, timeout, &[], &under_test, false,
+            )
+        }));
+    }
     let artifact_refs: Vec<&str> = artifacts.iter().map(String::as_str).collect();
     let spec = if command.len() == 1 {
         CommandSpec::Shell(command[0].clone())
@@ -1548,23 +1593,84 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
         &artifact_refs,
         &under_test,
     )?;
+    Ok(say_proof(&meta))
+}
+
+// Only explicitly independent commands enter this pool. Each keeps its own log.
+// Report in declaration order so the exit code never depends on scheduling.
+fn run_checks(
+    checks: &[String],
+    jobs: usize,
+    run: impl Fn(&CommandSpec) -> Result<evidence::Evidence> + Sync,
+) -> i32 {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let next = AtomicUsize::new(0);
+    let (send, results) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.min(checks.len()) {
+            scope.spawn(|| loop {
+                let index = next.fetch_add(1, Ordering::Relaxed);
+                let Some(command) = checks.get(index) else { break };
+                let result = run(&CommandSpec::Shell(command.clone()));
+                send.send((index, result)).expect("receiver lives until all checks finish");
+            });
+        }
+    });
+    drop(send);
+    let mut ordered: Vec<_> = results.into_iter().collect();
+    ordered.sort_by_key(|(index, _)| *index);
+    let mut code = EXIT_OK;
+    for (index, result) in ordered {
+        let status = match result {
+            Ok(meta) => say_proof(&meta),
+            Err(error) => {
+                say(&format!("check {}: {error}", index + 1));
+                EXIT_ERROR
+            }
+        };
+        if code == EXIT_OK {
+            code = status;
+        }
+    }
+    code
+}
+
+fn say_proof(meta: &evidence::Evidence) -> i32 {
     say("");
-    say(&evidence::receipt(&meta));
+    say(&evidence::receipt(meta));
     if let Some(told) = meta.unknown.as_ref() {
         say(told);
     }
-    say_not_kept(&meta);
-    Ok(if (0..=255).contains(&meta.exit_code) {
+    say_not_kept(meta);
+    if (0..=255).contains(&meta.exit_code) {
         meta.exit_code
     } else {
         EXIT_ERROR
-    })
+    }
 }
 
 fn say_not_kept(meta: &evidence::Evidence) {
     for lost in &meta.artifacts_not_kept {
         say(&format!("artifact NOT kept: {} — {}", lost.path, lost.why));
     }
+}
+
+fn say_evidence_row(project: Option<&str>, entry: &Value) {
+    let prefix = project.map(|name| format!("{name} — ")).unwrap_or_default();
+    say(&format!(
+        "{prefix}{} — {} ({}) {} exit={} {}s @{}",
+        text_of(entry, "label"),
+        text_of(entry, "command"),
+        text_of(entry, "id"),
+        text_of(entry, "at"),
+        py_number(&field_or_zero(entry, "exit_code")),
+        py_number(&field_or_zero(entry, "duration_s")),
+        if text_of(entry, "head").is_empty() {
+            "-".to_string()
+        } else {
+            text_of(entry, "head")
+        }
+    ));
 }
 
 /// Show a record whose `meta.json` cannot be read, or whose directory is gone, when the chain says
@@ -1595,45 +1701,132 @@ fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[
 }
 
 pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
-    let project = project()?;
     let limit = match args.number("limit") {
         Some(limit) if limit > 0.0 => limit as usize,
         _ => 20,
     };
-    let listed = evidence::entries(&project, limit, args.given("task").unwrap_or_default());
+    let task = args.given("task").unwrap_or_default();
+    if args.flag("all") {
+        // Every project this engineer has evidence for, across the engineer home.
+        let mut stores: Vec<String> = evidence::store_dirs();
+        stores.sort();
+        let mut rows: Vec<Value> = Vec::new();
+        for project_id in &stores {
+            for mut row in evidence::entries_by_id(project_id, 0, task) {
+                if let Some(object) = row.as_object_mut() {
+                    object.insert("project".to_string(), Value::String(project_id.clone()));
+                }
+                rows.push(row);
+            }
+        }
+        rows.sort_by(|a, b| text_of(a, "at").cmp(&text_of(b, "at")));
+        if limit > 0 && rows.len() > limit {
+            rows.drain(..rows.len() - limit);
+        }
+        if args.flag("json") {
+            return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(rows))]);
+        }
+        if rows.is_empty() {
+            say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
+        }
+        for entry in &rows {
+            say_evidence_row(Some(&text_of(entry, "project")), entry);
+        }
+        return Ok(EXIT_OK);
+    }
+    let resolved = crate::projects::resolution();
+    let Some(project_id) = resolved
+        .project
+        .as_ref()
+        .map(|_| resolved.project_id.clone())
+        .filter(|id| !id.is_empty())
+    else {
+        // No repository in the working directory and no usable current project: say so, list what
+        // there is, and exit 0 with an empty listing.
+        let hint = crate::projects::no_project_hint();
+        if args.flag("json") {
+            return say_json(
+                snapshot::EVIDENCE_LIST,
+                vec![
+                    ("evidence", Value::Array(Vec::new())),
+                    ("project", Value::Null),
+                    ("note", Value::String(hint)),
+                ],
+            );
+        }
+        for line in hint.lines() {
+            say(line);
+        }
+        return Ok(EXIT_OK);
+    };
+    let listed = evidence::entries_by_id(&project_id, limit, task);
     if args.flag("json") {
-        return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(listed))]);
+        return say_json(
+            snapshot::EVIDENCE_LIST,
+            vec![
+                ("evidence", Value::Array(listed)),
+                ("project", Value::String(project_id.clone())),
+            ],
+        );
+    }
+    // The project is named only when it was selected rather than found from the working directory,
+    // so a `-C`/`HARNESS_PROJECT` run prints exactly what it always printed.
+    if matches!(
+        resolved.source,
+        crate::projects::Source::Chosen | crate::projects::Source::Current
+    ) {
+        say(&format!(
+            "Project: {} ({})",
+            project_id,
+            if resolved.source == crate::projects::Source::Chosen {
+                "selected with --project"
+            } else {
+                "current project"
+            }
+        ));
     }
     if listed.is_empty() {
         say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
     }
     for entry in &listed {
-        say(&format!(
-            "{} — {} ({}) {} exit={} {}s @{}",
-            text_of(entry, "label"),
-            text_of(entry, "command"),
-            text_of(entry, "id"),
-            text_of(entry, "at"),
-            py_number(&field_or_zero(entry, "exit_code")),
-            py_number(&field_or_zero(entry, "duration_s")),
-            if text_of(entry, "head").is_empty() {
-                "-".to_string()
-            } else {
-                text_of(entry, "head")
-            }
-        ));
+        say_evidence_row(None, entry);
     }
     Ok(EXIT_OK)
 }
 
 pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
-    let project = project()?;
+    let resolved = crate::projects::resolution();
     let id = args.first("");
-    let found = match evidence::load_anywhere(&project, &id) {
+    // Which store the id is read from: the checkout in hand, the project named by id (`--project`,
+    // the registry's current project), or every project this engineer has when there is none.
+    // `store_id` is that project's id, so a record the chain sealed but cannot be read is still
+    // reported as altered below; it is empty only when no project applies at all.
+    let (loaded, store_id) = match resolved.project.as_ref() {
+        Some(project)
+            if resolved.source == crate::projects::Source::CwdRepo
+                || resolved.source == crate::projects::Source::Env =>
+        {
+            (evidence::load_anywhere(project, &id), project.id())
+        }
+        Some(_) => (
+            evidence::load_anywhere_by_id(&resolved.project_id, &id),
+            resolved.project_id.clone(),
+        ),
+        None => {
+            let prefer = crate::commands::read_project()
+                .map(|(_, id)| id)
+                .unwrap_or_default();
+            (evidence::load_somewhere(&id, &prefer), prefer)
+        }
+    };
+    let found = match loaded {
         Ok(found) => found,
         Err(error) => {
             // An unreadable or missing record that the chain sealed is altered, not unknown.
-            if let Some((directory, engineer)) = evidence::locate_anywhere(&project, &id) {
+            if store_id.is_empty() {
+                return Err(error);
+            }
+            if let Some((directory, engineer)) = evidence::locate_anywhere_by_id(&store_id, &id) {
                 let mut wrong = Vec::new();
                 if let crate::seal::Standing::Altered(more) = seal::standing_at(&directory) {
                     wrong.extend(more);
@@ -1649,8 +1842,8 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 }
                 return say_unreadable(&directory, engineer.as_deref(), &id, &wrong, args.flag("json"));
             }
-            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&project.id()), &id) {
-                return say_unreadable(&paths::evidence_dir(&project.id()).join(&id), None, &id, &[why], args.flag("json"));
+            if let Some(why) = seal::sealed_record(&paths::evidence_dir(&store_id), &id) {
+                return say_unreadable(&paths::evidence_dir(&store_id).join(&id), None, &id, &[why], args.flag("json"));
             }
             return Err(error);
         }
@@ -2269,7 +2462,13 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
     if asked.len() > 1 && asked.len() != files.len() {
         bail!("--for names {} readers for {} file(s): name one for each file, in the same order", asked.len(), files.len());
     }
-    let task = if args.opt("task").is_empty() { crate::tasks::focused() } else { Some(task_ref(args)?) };
+    let task = if args.flag("pr") {
+        None
+    } else if args.opt("task").is_empty() {
+        crate::tasks::focused()
+    } else {
+        Some(task_ref(args)?)
+    };
     let usual = crate::readers::of(task.as_ref(), cfg);
     let mut versions = Vec::new();
     let mut found = Vec::new();
@@ -2281,6 +2480,10 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
         } else {
             std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
         };
+        if args.flag("pr") {
+            found.extend(crate::report::lint_measurements(&text).into_iter().map(|problem| format!("{file}: {problem}")));
+            continue;
+        }
         let addressed = crate::readers::addressed(&text);
         let named = asked.get(at).or(asked.first()).copied().or(addressed.map(|(reader, _)| reader));
         let text = addressed.map_or(text.clone(), |(_, rest)| rest.to_string());
@@ -2312,6 +2515,10 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
         found.iter().for_each(|problem| say(&format!("- {problem}")));
         return Ok(EXIT_NOT_DONE);
     }
+    if args.flag("pr") {
+        say("Before / After fields present. Review comparability and figures separately.");
+        return Ok(EXIT_OK);
+    }
     say("A pyramid: conclusion first, key points marked, inside the budget.");
     if versions.len() > 1 {
         say("The versions agree on their numbers and on what is open, and every run they cite is on record. Whether they mean the same is for you to read.");
@@ -2333,6 +2540,15 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
              checks a draft (got {})",
             repr(&action)
         );
+    }
+    if args.flag("pr") {
+        if !args.opt("audience").is_empty() || !args.opt("task").is_empty() {
+            bail!("use --pr without --for or --task");
+        }
+        if action.is_empty() {
+            say(crate::report::PR_MEASUREMENTS);
+            return Ok(EXIT_OK);
+        }
     }
     let cfg = config::load_engineer()?.report;
     let asked = crate::readers::list(args.opt("audience"))?;
@@ -5321,6 +5537,53 @@ mod command_tests {
     }
 
     #[test]
+    fn codex_contract_is_bound_to_the_filing_checkout_and_live_terms() {
+        let mut s = Sandbox::new("codex-contract-");
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"])).unwrap();
+        let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
+        let sibling = s.sibling_worktree("change");
+        let path = sibling.join(".harness/project.toml");
+        crate::contract::review(&Project::new(&sibling), "", "").unwrap();
+        let base = fs::read_to_string(&path).unwrap();
+        let changed = format!("{base}\n[[gates.part]]\nid = \"docs\"\nrun = \"make docs-check\"\nreads = [\"**\"]\n");
+        fs::write(&path, &changed).unwrap();
+        let verdict = crate::contract::review(&Project::new(&sibling), "", "").unwrap();
+        assert_eq!(verdict["state"], "pending", "{verdict}");
+        let id = verdict["request"].as_str().unwrap();
+        let out = s.run("auth codex", &[id], &host).ends_with("contract card", 3).says("host_choice");
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        let binding = card["binding"].as_str().unwrap();
+        assert_eq!(card["action"]["checkout"], paths::checkout(&sibling));
+        assert!(card["action"]["changes"].to_string().contains("make docs-check"));
+        assert!(card.get("chat").is_none());
+        let chat = s.run("auth codex", &[id], &[]).ends_with("in-chat fallback", 3);
+        let chat: Value = serde_json::from_str(&chat.out).unwrap();
+        assert_eq!(chat["chat"]["approve"], format!("approve {id} once"));
+        assert_eq!(chat["chat"]["deny"], format!("deny {id}"));
+        assert!(publication_prompt(&card["action"], &"a".repeat(40)).is_err());
+        let mut bad = auth::get_request(id).unwrap();
+        bad["command"] = json!("unrelated");
+        assert!(codex_card(&bad, &s.project()).is_err());
+        bad["origin"] = json!("hook");
+        assert_eq!(codex_card(&bad, &s.project()).unwrap()["unavailable"], "unsupported_origin");
+        let yes = [id, "approve", "--binding", binding];
+        assert_ne!(s.run("auth codex-reply", &yes, &[]).code, 0);
+        assert_ne!(s.run("auth codex-reply", &yes, &[host[0], ("HARNESS_DELEGATED", "1")]).code, 0);
+        fs::write(&path, changed.replace("make docs-check", "other gate")).unwrap();
+        assert_ne!(s.run("auth codex-reply", &yes, &host).code, 0);
+        assert_eq!(auth::get_request(id).unwrap()["state"], "pending");
+        fs::write(&path, changed).unwrap();
+        let receipt = s.run("auth codex-reply", &yes, &host).ends_with("contract answer", 0);
+        let receipt: Value = serde_json::from_str(&receipt.out).unwrap();
+        assert_eq!(receipt["binding"], binding);
+        assert_eq!(receipt["via"], "channel:codex");
+        assert_eq!(receipt["once"], true);
+        assert_eq!(crate::contract::review(&Project::new(&sibling), "", "").unwrap()["state"], "ok");
+        assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+        assert!(auth::grants(Some(&s.project())).unwrap().is_empty());
+    }
+
+    #[test]
     fn codex_card_only_a_bound_registered_human_reply_can_decide_once() {
         let mut s = Sandbox::new("codex-card-");
         s.run(
@@ -6456,8 +6719,14 @@ mod command_tests {
             &["prove", "--on-read", "hw=cat rev", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
         );
         let on_a = run_id(&on_a.says("on hw=A").out);
+        // The task names no layer, so the run is cited with the words that show the item (#433);
+        // with them, what is refused here is the hardware, not the missing words.
         sandbox
-            .run("dod attest", &["dod", "attest", "D1", "--evidence", &format!("{on_a}: the board"), "--task", &task.id], &[])
+            .run(
+                "dod attest",
+                &["dod", "attest", "D1", "--evidence", &format!("{on_a}: the board"), "--quote", "grep -q . rev", "--task", &task.id],
+                &[],
+            )
             .ends_with("attest on A", EXIT_ERROR)
             .refuses_with(&format!("hw=B wanted; {on_a} ran on hw=A (read by `cat rev`)"));
 
@@ -6469,7 +6738,7 @@ mod command_tests {
         let on_b = run_id(&on_b.says("on bench=lab-1, hw=B").out);
         sandbox.ok(
             "dod attest",
-            &["dod", "attest", "D1", "--evidence", &format!("{on_b}: the board"), "--task", &task.id],
+            &["dod", "attest", "D1", "--evidence", &format!("{on_b}: the board"), "--quote", "grep -q . rev", "--task", &task.id],
         );
         sandbox
             .ok("evidence show", &["evidence", "show", &on_b])

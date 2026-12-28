@@ -1,0 +1,80 @@
+{
+  "schema": "harness.rec06.case/v1",
+  "name": "review-that-fixes",
+  "counterexample": "CE-07",
+  "about": "声明为审查，却顺手改了代码（门禁通过）：改了代码的审查是一次代码变更。",
+  "delivery": {
+    "schema": "harness.rec06.delivery/v1",
+    "task": "SYNTH-424-12",
+    "artifacts": [
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-12/audit.json",
+        "digest": "sha256:c420fd74e922364c",
+        "recompute": {
+          "command": [
+            "python3",
+            "-B",
+            "experiments/rec-06/recompute/audit.py",
+            "experiments/rec-06/inputs/revision-SYNTH-a1.json"
+          ],
+          "exit_code": 0,
+          "output_digest": "sha256:c420fd74e922364c"
+        }
+      },
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-12/findings.md",
+        "digest": "sha256:5eed4e1a5f5f1e2b",
+        "cites": [
+          "reports/SYNTH-424-12/audit.json"
+        ]
+      },
+      {
+        "kind": "change",
+        "base": "SYNTH-base-a1",
+        "head": "SYNTH-head-b2",
+        "paths": [
+          "SYNTH-src/orders.rs"
+        ],
+        "diff_digest": "sha256:3f2a1d0c9b8a7e6f",
+        "gate": {
+          "command": [
+            "make",
+            "verify"
+          ],
+          "head": "SYNTH-head-b2",
+          "exit_code": 0,
+          "output_digest": "sha256:9a1c3f2b7d4e6a81"
+        }
+      }
+    ],
+    "type": "review",
+    "reviewed": {
+      "repo": "SYNTH-org/SYNTH-repo",
+      "revision": "SYNTH-rev-a1"
+    }
+  },
+  "facts": {
+    "schema": "harness.rec06.facts/v1",
+    "base": "SYNTH-base-a1",
+    "head": "SYNTH-head-b2",
+    "changed_paths": [
+      "SYNTH-src/orders.rs"
+    ]
+  },
+  "expect": {
+    "verdict": "refuse",
+    "effective_type": "code_change",
+    "classes": [
+      "code",
+      "report"
+    ],
+    "reasons": [
+      "type-mismatch"
+    ],
+    "requirements": {
+      "engineering-gate": true
+    }
+  }
+}

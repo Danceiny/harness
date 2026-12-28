@@ -109,6 +109,20 @@ RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任
 
 在仓库拥有这个文件之前，harness 在那里保持沉默：没有 hook 会说什么或阻止什么。
 
+### 项目与工程师主目录
+
+工程师和任务板是机器级的、跨仓库的：任务、记忆、证据和收尾记录都存在工程师主目录（`~/.harness`）里，从不放在仓库里。项目是工程师工作的地方，不是使用 harness 的前提条件。工程师主目录里有一份小注册表，列出这位工程师知道的项目（`projects.json`，schema `harness.projects/v1`：id、名称、绝对根路径、最近一次见到）以及当前项目（`current-project`）。`harness init` 在采用仓库时把它登记进注册表；`harness project add <path>` 手动登记；`harness project list` 列出注册表以及 `projects/` 下未登记的（仅有状态的）目录；`harness project use <id>` 选择当前项目，`harness project use --none` 清除；`harness project current` 显示当前项目。这些命令从不移动、重命名或删除 `projects/<id>/` 下的状态。
+
+一条命令针对哪个项目，按以下顺序确定：
+
+1. `HARNESS_PROJECT`，或用 `-C <dir>` / `--cwd <dir>` 进入的仓库（这两者都是显式指定）；
+2. `--project <id>`，位于子命令之前的全局选项（`harness --project harness evidence list`），通过注册表解析；
+3. 工作目录所在的仓库——已 adopt 的仓库优先于当前项目，所以进入一个仓库就得到那个仓库的上下文；
+4. 当前项目（`harness project use <id>`），当工作目录不在任何仓库中且它记录的根路径仍在磁盘上时（根路径已消失会被报告出来，而不会被使用）；
+5. 否则：没有项目。只读命令（`evidence list`、`lane list`、`brief`、`board`、`task list`、`memory list`、`record`、`retro`、`whoami`、`doctor`）会说明这一点，在列表为空时还会打印已知项目和选择方法，退出码 0。真正作用于代码树的命令（`verify`、`prove`、`delegate`、`drive`、`lane start`、`x`、……）仍会失败，错误信息指向 `harness project use <id>` 和 `--project <id>`。
+
+hook 不属于这一套：它仍然只看工作目录所在的仓库，在未 adopt 的仓库外保持沉默，无论当前项目选了哪个。项目级接线（`harness integrate --scope project|local`）只在显式选择时写入仓库——你所在的仓库、`-C`、`HARNESS_PROJECT` 或 `--project <id>`——绝不会仅因注册表的当前项目就写入。
+
 **只验证改动可能弄坏的部分。** 写明门禁有哪些部分，各自读取什么：
 
 ```toml
@@ -125,6 +139,8 @@ id = "rest"
 run = "make test-rest"
 reads = ["**", "!web/**"]
 ```
+
+开发时可用 `harness verify --part web` 单独检查生效契约中的 `web`，首次全量运行前也能用。输入一致时，可复用门禁或开发检查的通过记录。修改其他部分的专属文件不会触发重跑。没有归属的文件算作每个部分的输入。标为 `live` 的部分每次重跑。无法读取代码树或声明的输入时，回退到整条门禁。即便逐一检查所有部分，开发检查也不能抵扣门禁。需要全量新证据时运行 `harness verify --whole`。`--part` 只供本地使用，不能与 `--whole`、`--publishable` 或 `--workspace` 合用。
 
 一个检出里第一次 `harness verify` 运行 `make verify`，通过后每个部分都算通过。此后，只有当某部分读取的文件与它上次通过时不同，它才会再次运行。`harness verify`、`harness dod check` 和 `harness done` 都这样判断。比较的是内容，不是与某个分支的差异。
 
@@ -403,6 +419,8 @@ harness lane limit 1                    # fewer at once from now on
 - **用你自己建的工作树。** `--worktree <path>` 在已有的工作树里工作，并且从不删除它。
 
 前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
+
+**存活检测、确认退出后接管与告警。** 进程死掉或长时间不动的通道，要等下一次查看才显示为中断——你不在时没有任何告警。 [`experiments/rec-08/`](../experiments/rec-08/README.md) 给出反向的离线分类器与看门狗：只用真实信号——pid 存活、lane 记录的 standing 与更新时间、Claude Code 的 `result.is_error`、退出码与最近进展时刻——把一个执行实例判成正常完成、明确报错、进程死亡、长时间无进展或仍在运行。交付证明只来自通过的检查、已记录的交付或 lane 的 `done` standing，工具调用量不算证明。失联实例只告警一次；只有旧进程确认结束、退避已过、代次预算尚有余量，才把同一工作项交给下一代次，并带上上轮记录，任何时刻最多一个代次可写。退出未确认、进程仍存活、人工停止或预算耗尽都只升级、不抢占。纯 Rust 镜像在 `rust/src/liveness.rs`，由 `cargo test --test rec_08` 与 Python 模型对拍；没有改动任何产品命令。
 
 因为任务、交接和完成标准都是普通文件——位于工程师主目录，以可移植任务包迁移——同一个任务可以在一台笔记本上由一个工具开始，在云端由另一个工具完成。
 

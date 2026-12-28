@@ -348,6 +348,12 @@ pub fn cmd_init(args: &Args) -> Result<i32> {
     )? {
         say(&line);
     }
+    // The project joins the engineer's registry in the engineer home (never in the repository): a
+    // later `harness project use`/`--project` can find its root again. Best effort and silent: the
+    // output of `init` says nothing about the registry, and a registry that cannot be written must
+    // not make adoption fail.
+    let project = Project::new(&root);
+    let _ = commands::project::register_root(&root, &project.id(), "");
     // The engineer takes the contract as written now; from here on, loosening it is the human's call.
     say("");
     say(
@@ -381,8 +387,13 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
 pub fn cmd_integrate(args: &Args) -> Result<i32> {
     let scope = args.opt("scope").to_string();
     // The same refusals the kernel makes, in the Python's order: scope first, then the gate.
+    // Project/local wiring writes into a repository, so it only runs when the working directory is
+    // in one (or `-C`/`HARNESS_PROJECT`/`--project` names one). The registry's current project alone
+    // does not make `integrate` write into that repository: project wiring is for the repository you
+    // are in. An explicit `--scope project|local` with no project keeps the original error.
     if matches!(scope.as_str(), "project" | "local")
-        && paths::find_project(None).is_some_and(|project| !project.initialized())
+        && !crate::projects::explicit_project()
+            .is_some_and(|project| project.initialized())
     {
         bail!(
             "run `harness init` in this repository before a --scope {} integration",
@@ -488,8 +499,14 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
     if args.flag("resume") && !args.opt("mode").is_empty() {
         bail!("choose either --resume or --mode");
     }
-    match commands::maybe_project() {
-        None => {
+    let resolved = crate::projects::resolution();
+    match resolved
+        .project
+        .as_ref()
+        .filter(|project| project.initialized())
+    {
+        None if resolved.project.is_some() && resolved.source != crate::projects::Source::Current => {
+            // The working directory is in a repository that has not adopted harness.
             say(&format!(
                 "{} You are {}.",
                 brief::MARK,
@@ -497,10 +514,40 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
             ));
             say("This directory has not adopted harness: `harness init` in the repository.");
         }
-        Some(project) if args.flag("resume") => say(&brief::resume(&project)),
+        None => {
+            // No adopted project in hand: say who you are and whether a project is current, and
+            // never fail because the shell is outside a repository.
+            say(&format!(
+                "{} You are {}.",
+                brief::MARK,
+                brief::identity_line()?
+            ));
+            let current = if resolved.current_id.is_empty() {
+                "none".to_string()
+            } else {
+                format!("`{}`", resolved.current_id)
+            };
+            let note = if resolved.note.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", resolved.note)
+            };
+            let known = crate::projects::known_ids();
+            if known.is_empty() {
+                say(&format!(
+                    "No project in hand (current project: {current}{note}). `harness init` in a repository, or `harness project add <path>`."
+                ));
+            } else {
+                say(&format!(
+                    "No project in hand (current project: {current}{note}). Known: {} — `harness project use <id>`.",
+                    known.join(", ")
+                ));
+            }
+        }
+        Some(project) if args.flag("resume") => say(&brief::resume(project)),
         Some(project) => {
             say(&brief::session_brief_mode(
-                &project,
+                project,
                 args.opt("source"),
                 args.opt("mode"),
             )?);
@@ -3487,7 +3534,8 @@ mod tests {
         let (result, _cell) = run_in(root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                // The task names no layer, so the run is cited with the words that show the item (#433).
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -3855,7 +3903,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word(&format!("looked at it, {evidence_id}")))],
+                &[("evidence", word(&format!("looked at it, {evidence_id}"))), ("quote", word("phone="))],
                 &["D1"],
             ))
         });
@@ -5202,7 +5250,15 @@ mod tests {
         for prose in ["looks good to me", "see payment_client.py", "the owner agreed in M-99"] {
             assert!(attest(word(prose)).is_err(), "{prose}: nothing there can be checked");
         }
-        let result = attest(proof(&root));
+        // The task names no layer, so the run is cited with the words that show the item (#433).
+        let result = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", proof(&root)), ("quote", word("test -d ."))],
+                &["D1"],
+            ))
+        })
+        .0;
         assert_ok(&result);
         let verdicts = verdict(&root);
         let item = verdicts["results"]
@@ -5212,6 +5268,55 @@ mod tests {
             .find(|item| item["id"] == "D1")
             .unwrap();
         assert_eq!(item["status"], "pass");
+    }
+
+    /// #433: a task that names no layer has not chosen the rung that asks for the least, so
+    /// `harness dod attest` asks it where the run shows the item. The words are asked from `module`
+    /// (P6) up and of a task that names no layer; only a task that says `task` (P5) is not asked.
+    #[test]
+    fn test_attest_asks_an_unlayered_task_for_the_quote_and_a_stated_task_not() {
+        let mut home = Home::new("work-dod-attest-layer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        for layer in ["", "task", "module", "system", "cross_org", "platform", "company"] {
+            let mut given = vec![("dod", word("The limit holds"))];
+            if !layer.is_empty() {
+                given.push(("layer", word(layer)));
+            }
+            let id = new_task(&root, &given, &format!("Limit at {}", if layer.is_empty() { "no layer" } else { layer }));
+            assert_eq!(tasks::load(&id).unwrap().layer, layer, "the record holds the layer that was asked for");
+            // A second task in the same checkout does not take the focus, so each one is named.
+            let shown = proof(&root);
+            let bare = run_in(&root, || {
+                cmd_dod_attest(&args(
+                    "dod attest",
+                    &[("evidence", shown.clone()), ("task", word(&id))],
+                    &["D1"],
+                ))
+            })
+            .0
+            .map_err(|error| error.message);
+            if layer == "task" {
+                assert!(bare.is_ok(), "{layer}: a task that says it is a task's own is not asked: {bare:?}");
+            } else {
+                let asked = bare.unwrap_err();
+                assert!(asked.contains("--quote") && asked.contains("P6"), "{layer}: {asked}");
+                assert_eq!(tasks::load(&id).unwrap().dod[0].status, "open", "{layer}: nothing was attested");
+            }
+            // The words that are in the run's command are kept with the item.
+            let (result, _cell) = run_in(&root, || {
+                cmd_dod_attest(&args(
+                    "dod attest",
+                    &[("evidence", shown.clone()), ("quote", word("test -d .")), ("task", word(&id))],
+                    &["D1"],
+                ))
+            });
+            assert_ok(&result);
+            let item = tasks::load(&id).unwrap().dod[0].clone();
+            assert_eq!(item.status, "attested", "{layer}");
+            assert!(item.evidence.contains("test -d ."), "{layer}: {}", item.evidence);
+        }
     }
 
     #[test]
@@ -5511,7 +5616,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -5786,7 +5891,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -5859,7 +5964,7 @@ mod tests {
         let (_result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown)],
+                &[("evidence", shown), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -6632,7 +6737,7 @@ mod tests {
         push_to(&root);
         let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
-            cmd_dod_attest(&args("dod attest", &[("evidence", shown)], &["D1"]))
+            cmd_dod_attest(&args("dod attest", &[("evidence", shown), ("quote", word("test -d ."))], &["D1"]))
         });
         assert_ok(&result);
         let close = |summary: &str| {

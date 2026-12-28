@@ -120,8 +120,12 @@ Once answered, the report says who decided what, when and in which message.
 
 - A message that says the item is untested or wrong is refused, even when the rest of it is a yes. If the "no" is about
   something else, add `--quote` with the words that confirm this item.
-- From P6 up, a passing run also needs `--quote`: words from its command or output, such as the name of the test. An
-  unrelated green run has none.
+- From P6 up — and of a task that names no layer, which is read as P6 here — a passing run also needs `--quote`: words
+  from its command or output, such as the name of the test. An unrelated green run has none. A task that says
+  `--layer task` (P5) is not asked.
+- A run that failed supports nothing, whatever it printed: citing one is refused with the run, its command and its exit
+  code, not with the quote. Words taken from that run's own output are said to be there; the failure is what has to be
+  fixed. A failed run named beside a passing one that shows the words is accepted, as before.
 - When a message is triaged as `change`, every item attested before it opens again. Items decided by a command simply
   run again.
 
@@ -147,6 +151,14 @@ Both runs must pass, with the same command on the same kind of machine. harness 
 and the platform; it does not judge the numbers. Put the input size in the command, and let the benchmark print its
 spread. A figure measured elsewhere, in production for example, goes under `## Measurements`: before, after, the source,
 the input size and the machine. A gain claimed only in the chat is not noticed.
+
+For a material measurement, put the result in the pull request body under `## Before / After`.
+Print the section with `harness report --pr` and check the filled draft with `harness report lint --pr body.md`.
+Use one metric and unit, actual values, both revisions or sources, the command, workload, environment,
+repetition count and limitations. Keep enough detail to repeat the observation if a temporary log or chat
+disappears. With no comparable baseline, write `Before: unavailable — reason`, report the observed value
+and make no gain claim. The lint checks the fields. Reviewers judge comparability and the numbers.
+Link the PR from the handoff and release notes.
 
 ## Design, review and tests
 

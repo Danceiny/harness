@@ -1,0 +1,38 @@
+{
+  "name": "counter-no-escalation-path",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "A counterexample: a block names no escalation path. It is not refused — refusing it would leave the task looking unblocked — so it holds the task, the report names the defect from the moment the block arrives, and when the deadline passes one recheck still goes out, with nobody to escalate to. Nothing here is real."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-05-04T09:00:00Z", "id": "b-pay", "kind": "block", "origin": "synthetic",
+     "task": "T-pay", "blocker": "team-dba", "needs": ["db-dump"], "due": "2026-05-04T10:00:00Z"},
+    {"seq": 2, "at": "2026-05-04T10:00:00Z", "id": "n-pay", "kind": "nudge", "origin": "synthetic",
+     "task": "T-pay"},
+    {"seq": 3, "at": "2026-05-04T10:30:00Z", "id": "m-dump", "kind": "material", "origin": "synthetic",
+     "blocker": "team-dba", "material": "db-dump"}
+  ],
+  "expect": {
+    "counts": {"events": 3, "accepted": 3, "rejected": 0},
+    "actions": [
+      {"key": "ask:team-dba:db-dump", "kind": "ask", "status": "satisfied"},
+      {"key": "recheck:T-pay", "kind": "recheck", "status": "satisfied", "to": null,
+       "escalation": [], "defect": "no-escalation-path", "trigger": "event"},
+      {"key": "requeue:T-pay", "kind": "requeue", "status": "pending"}
+    ],
+    "open": ["requeue:T-pay"],
+    "rejected": [],
+    "suppressed": [],
+    "revoked": [],
+    "defects": [
+      {"task": "T-pay", "what": "no-escalation-path", "blocker": "team-dba",
+       "needs": ["db-dump"], "due": "2026-05-04T10:00:00Z", "by": "b-pay", "seq": 1}
+    ],
+    "tasks": {
+      "T-pay": {
+        "state": "queued", "defect": "no-escalation-path", "escalation": [],
+        "requeue": "requeue:T-pay"
+      }
+    }
+  }
+}

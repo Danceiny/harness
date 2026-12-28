@@ -793,10 +793,28 @@ fn timed_out(timeout: Duration) -> String {
     }
 }
 
-/// How long the parent sleeps between looks at a running child. It never sleeps past the deadline, so this
-/// is a ceiling on the gap between looks, not a floor under the budget.
+/// How long the parent sleeps between looks at a running child: `FIRST_LOOK`, then what [`next_step`] says, up
+/// to `POLL_STEP`. Most children are a `git` that ends in under 2 ms, and every hook waits
+/// for two or three of them: a flat 5 ms was most of what they cost. It never sleeps past the deadline, so
+/// this is a ceiling on the gap between looks, not a floor under the budget.
+const FIRST_LOOK: Duration = Duration::from_micros(200);
 const POLL_STEP: Duration = Duration::from_millis(5);
 
+/// The sleep after one of `step`: half as long again.
+fn next_step(step: Duration) -> Duration {
+    (step * 3 / 2).min(POLL_STEP)
+}
+
+/// Run `command` to the end, capturing both streams, or give up on it after `timeout`: [`run_timed_napping`]
+/// with the sleep it takes between looks.
+fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
+    run_timed_napping(command, timeout, std::thread::sleep)
+}
+
+/// [`run_timed`] with the sleep between two looks handed to the caller. The loop naps in no other way, so a
+/// test that passes one which notes what it was given reads the poll itself: what a clock says a hung child
+/// cost is mostly what the machine was doing meanwhile, and on a saturated one it is all of that (#478).
+///
 /// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
 /// parent waits, so waiting for a hung child costs no more than the timeout. Starting it, killing it and
 /// reaping it are outside that cap: it is a cap on the wait, not on the whole call.
@@ -806,7 +824,11 @@ const POLL_STEP: Duration = Duration::from_millis(5);
 /// outlives the killed child made a 200 ms budget cost 5 s, and one that never ends never returned. That
 /// join was two thirds of the cost of a hung child on a busy machine; the threads are left to end on their
 /// own, which they do as soon as the dead child's ends of the pipes are closed (#406).
-fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
+fn run_timed_napping(
+    command: &mut Command,
+    timeout: Duration,
+    mut nap: impl FnMut(Duration),
+) -> std::result::Result<Captured, String> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -817,6 +839,7 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
     let out = std::thread::spawn(move || drain(stdout));
     let err = std::thread::spawn(move || drain(stderr));
     let deadline = Instant::now() + timeout;
+    let mut step = FIRST_LOOK; // not a flat POLL_STEP: see there
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -829,7 +852,8 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
                     let _ = child.wait();
                     return Err(timed_out(timeout));
                 }
-                std::thread::sleep(left.min(POLL_STEP));
+                nap(left.min(step));
+                step = next_step(step);
             }
             Err(error) => {
                 let _ = child.kill();
@@ -846,7 +870,21 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
 }
 
 /// Write `bytes` to a child's stdin. A child that ended without reading it is an error here, not our
-/// end: `main` leaves SIGPIPE deadly for `harness … | head`, so it is held back on this thread alone.
+/// end: `main` leaves SIGPIPE deadly for `harness … | head`, so it is held back for this write alone.
+#[cfg(target_vendor = "apple")]
+pub fn feed(pipe: &mut std::process::ChildStdin, bytes: &[u8]) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // Here the signal goes to the process, and any thread that does not hold it back dies of it: the
+    // mask below is one thread's. So this pipe raises none.
+    // SAFETY: the descriptor is open for as long as `pipe` is borrowed.
+    if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETNOSIGPIPE, 1) } == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    pipe.write_all(bytes)
+}
+
+/// The same where the signal goes to the thread that wrote.
+#[cfg(not(target_vendor = "apple"))]
 pub fn feed(pipe: &mut std::process::ChildStdin, bytes: &[u8]) -> std::io::Result<()> {
     // SAFETY: the sets are initialised before use, and this thread's own mask is put back.
     unsafe {
@@ -1420,24 +1458,45 @@ mod tests {
     #[test]
     fn a_hung_child_is_not_waited_for_past_the_deadline() {
         // The poll slept a flat 5 ms and read the deadline only on waking, so no budget under 5 ms could
-        // be honoured at all: a 1 ms budget cost at least one whole sleep. The quickest of twenty runs is
-        // the statistic, because a loaded machine can delay any single one of them — but none of them can
-        // beat that 5 ms floor, so this does not depend on the machine being quiet.
-        let budget = Duration::from_millis(1);
-        let quickest = (0..20)
-            .map(|_| {
-                let start = Instant::now();
-                let (code, _, err) = capture(&strings(&["sleep", "10"]), Path::new("."), budget, &[]);
-                assert_eq!(code, 127, "{}", err);
-                start.elapsed()
-            })
-            .min()
-            .expect("twenty runs");
-        assert!(
-            quickest < Duration::from_millis(5),
-            "the quickest of twenty 1 ms budgets took {:?}",
-            quickest
-        );
+        // be honoured at all: a 1 ms budget cost at least one whole sleep. That is read from the naps the
+        // poll asks for and not from a clock. A clock cannot say it on a busy machine: starting and ending
+        // a child costs milliseconds of its own, 6 on a macOS runner, and one that is ten times
+        // oversubscribed can hold the thread off for longer than that between any two looks — so the
+        // quickest of twenty runs measured the machine and not the poll, and went red on a product that
+        // had not changed (#478). The poll naps in no other way than by handing the sleep to the closure
+        // below, so what that closure is given is every sleep the wait takes: never more than the step
+        // the poll is on, and never past the deadline. A budget of nothing is given none at all.
+        for budget in [Duration::ZERO, Duration::from_millis(1)] {
+            let mut naps: Vec<Duration> = Vec::new();
+            let mut command = Command::new("sleep");
+            command.args(["10"]).stdin(Stdio::null());
+            let outcome = run_timed_napping(&mut command, budget, |nap| {
+                naps.push(nap);
+                std::thread::sleep(nap);
+            });
+            assert_eq!(outcome.unwrap_err(), timed_out(budget));
+            assert!(
+                naps.iter().sum::<Duration>() <= budget,
+                "a {budget:?} budget slept {naps:?}, past its deadline"
+            );
+            let steps = std::iter::successors(Some(FIRST_LOOK), |step| Some(next_step(*step)));
+            assert!(
+                naps.iter().zip(steps).all(|(nap, step)| *nap <= step),
+                "a {budget:?} budget slept {naps:?}, more than the step it was on"
+            );
+        }
+    }
+
+    #[test]
+    fn a_quick_child_is_looked_at_early_and_a_slow_one_rarely() {
+        // Read from the steps and not from a clock: what starting a child costs on a busy machine is more than
+        // the 5 ms this is about. A `git` ends in under 2 ms and is looked at several times by then.
+        let steps: Vec<Duration> = std::iter::successors(Some(FIRST_LOOK), |step| Some(next_step(*step))).take(40).collect();
+        let mut slept = Duration::ZERO;
+        let early = steps.iter().take_while(|step| { slept += **step; slept <= Duration::from_millis(2) }).count();
+        assert!(early >= 4, "only {early} looks in the first 2 ms: {steps:?}");
+        assert!(steps.iter().all(|step| *step <= POLL_STEP));
+        assert_eq!(steps.last(), Some(&POLL_STEP), "a long child is looked at every 5 ms, not more");
     }
 
     #[test]

@@ -142,8 +142,9 @@ pub struct Task {
     pub context_tasks: Vec<String>,
     /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
     /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
-    /// in `brief` and `archive` treat an empty layer as `task`). Kept out of the record when empty so
-    /// older records stay byte for byte as they were.
+    /// in `brief` and `archive` treat an empty layer as `task`; the evidence quote reads it as `module`,
+    /// [`asks_for_quote`]). Kept out of the record when empty so older records stay byte for byte as
+    /// they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layer: String,
     /// The agent session that claimed this task (`HARNESS_SESSION` / hook `session_id`), when one
@@ -282,12 +283,20 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
 }
 
 /// Where a layer sits on the ladder: 0 for `task` (P5) … 5 for `company` (P10); None for an
-/// unknown name. An empty layer is `task`.
+/// unknown name. An empty layer is `task`, except where [`asks_for_quote`] reads it as `module`.
 pub fn layer_rank(layer: &str) -> Option<usize> {
     if layer.is_empty() {
         return Some(0);
     }
     LAYERS.iter().position(|known| *known == layer)
+}
+
+/// Whether an attestation that cites a passing run has to say where the run shows the item: from
+/// `module` (P6) up, and of a task that names no layer. A task with no layer has not chosen the
+/// rung that asks for the least, so it is read as `module` here (#433); only a task that says
+/// `task` (P5) is not asked. An unknown name is not asked, as it is not above anything.
+pub fn asks_for_quote(layer: &str) -> bool {
+    layer_rank(if layer.is_empty() { "module" } else { layer }) >= layer_rank("module")
 }
 
 /// Whether `higher` is strictly above `lower` on the ladder (an unknown name is never above).
@@ -1432,10 +1441,12 @@ pub fn elsewhere(current_root: &Path) -> Result<Vec<IndexEntry>> {
 
 // --- focus (one task in hand per checkout) ---------------------------------------------------------------
 
-/// The workspace root the calling process is in: the project found from the working directory,
-/// else the working directory itself.
+/// The workspace root the calling process is working in: the repository the working directory is
+/// in, `--project <id>`, or the engineer's current project (→ [`crate::projects`]); the working
+/// directory itself when there is none. Hooks never reach this outside an adopted repository: they
+/// pass their own root to [`crate::brief::task_in_hand_in`].
 pub fn cwd_root() -> PathBuf {
-    match paths::find_project(None) {
+    match crate::projects::resolution().project {
         Some(project) => project.root,
         None => util::realpath(&std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))),
     }
@@ -4159,11 +4170,13 @@ fn baseline_record(repo: &Path, relative: &str) -> Baseline {
 }
 
 /// The commit a task's change is measured from in `repo`: where the branch left the default branch,
-/// or where the task began — whichever reaches further back.
+/// or, when that point has no distance left to `HEAD`, where the task began.
 ///
-/// Either alone goes blind. On a feature branch the task may have begun after the first commits.
-/// On the default branch, pushed work has no distance left to the remote, and only the task's own
-/// starting point still shows it.
+/// Either alone goes blind. On the default branch, pushed work leaves the branch point on `HEAD`,
+/// where it shows nothing, and only the task's own starting point still does. Everywhere else the
+/// branch point holds, the task's earlier start included: a branch that merges the default branch
+/// to stay current carries upstream commits after that start, and reading the change from the
+/// start counts every one of them as the task's own work (#443).
 pub fn change_base(repo: &Path, task: &Task) -> String {
     let configured = Project::new(repo)
         .config()
@@ -4192,7 +4205,13 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         &["merge-base", "--is-ancestor", &start, &branch_point],
     );
     // Diverged or unknown start: the branch point still holds.
-    if older == 0 {
+    if older != 0 {
+        return branch_point;
+    }
+    // The start reaches further back than the branch point, so whatever the branch merged in from
+    // the default branch lies between the two. The branch point holds while it has distance from
+    // `HEAD` to show the change over; only where it has none is the start all that is left (#443).
+    if branch_point == util::git_head(repo) {
         start
     } else {
         branch_point
@@ -4552,7 +4571,11 @@ impl<'a> Evaluation<'a> {
     /// when the tree cannot be listed: the whole gate runs.
     fn part_keys(&self, root: &Path, gate: &str, parts: &[config::GatePart]) -> Option<Vec<String>> {
         // More than one repository has no one tree to read the parts from.
-        if parts.is_empty() || self.repos.len() != 1 || !self.repos[0].rel.is_empty() {
+        if self.inputs.unknown
+            || parts.is_empty()
+            || self.repos.len() != 1
+            || !self.repos[0].rel.is_empty()
+        {
             return None;
         }
         let files = util::git_tree_files(root, &self.content)?;
@@ -4566,9 +4589,6 @@ impl<'a> Evaluation<'a> {
                     text.push('\0');
                 }
             }
-        }
-        if self.inputs.unknown {
-            return None;
         }
         Some(
             parts
@@ -5076,6 +5096,12 @@ impl<'a> Evaluation<'a> {
     }
 
     fn disprove(&mut self, key: String) {
+        // A red whole gate also contradicts earlier development runs of its parts.
+        if !key.is_empty() {
+            if let Some(sealed) = self.sealed(&format!("development:{key}")) {
+                self.disproved.push(sealed);
+            }
+        }
         if let Some(sealed) = self.sealed(&key) {
             self.disproved.push(sealed);
         }
@@ -5105,6 +5131,22 @@ impl<'a> Evaluation<'a> {
     ) -> Result<ItemResult> {
         // A live check is never cached, never remembered and never joined in flight: it always runs.
         let key = if live { String::new() } else { self.command_key(command) };
+        self.command_with_key(project, item_id, text, source, command, timeout_minutes, live, force, key)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn command_with_key(
+        &mut self,
+        project: &Project,
+        item_id: &str,
+        text: &str,
+        source: &str,
+        command: &str,
+        timeout_minutes: Option<f64>,
+        live: bool,
+        force: bool,
+        key: String,
+    ) -> Result<ItemResult> {
         if !key.is_empty() {
             self.distrust(project, &key);
         }
@@ -5166,7 +5208,7 @@ impl<'a> Evaluation<'a> {
         };
         // The project's verification gate is the heavy command. Sibling checkouts of one place
         // share a small number of slots; a cached pass never takes one.
-        let slot = if item_id == "verify" {
+        let slot = if item_id == "verify" || item_id.starts_with("development:") {
             Some(crate::place_slots::admit(
                 &project.root,
                 command,
@@ -6754,11 +6796,25 @@ pub fn prove_on(
     artifacts: &[&str],
     under_test: &BTreeMap<String, evidence::UnderTest>,
 ) -> Result<evidence::Evidence> {
+    prove_with_output(project, spec, label, task_id, timeout, artifacts, under_test, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn prove_with_output(
+    project: &Project,
+    spec: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    under_test: &BTreeMap<String, evidence::UnderTest>,
+    stream: bool,
+) -> Result<evidence::Evidence> {
     let root = &project.root;
     let command = gate_for(root).unwrap_or_default();
     if command.is_empty() || evidence::shown_command(spec) != command {
         return evidence::run_recorded_on(
-            project, spec, label, task_id, timeout, artifacts, true, None, &[], None, under_test,
+            project, spec, label, task_id, timeout, artifacts, stream, None, &[], None, under_test,
         );
     }
     let slot = crate::place_slots::admit(root, &command, task_id)?;
@@ -6779,7 +6835,7 @@ pub fn prove_on(
         task_id,
         deadline,
         artifacts,
-        true,
+        stream,
         None,
         &slot.child_env(),
         None,
@@ -6804,6 +6860,54 @@ pub fn prove_on(
         ev.finish(root)?;
     }
     Ok(meta)
+}
+
+/// A focused development run. Read the accepted partition of the entire tree so
+/// that unclaimed files affect every key. Reuse a gate pass in this direction
+/// only: focused checks must never add up to a verification receipt.
+pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<ItemResult> {
+    let project = Project::new(root);
+    let gate = gate_for(root)?;
+    let parts = contract::gate_parts(&project, &gate);
+    let Some(index) = parts.iter().position(|part| part.id.trim() == id) else {
+        bail!("no accepted gate part named `{id}`; use a declared id or run the whole gate");
+    };
+    let part = &parts[index];
+    let stand_in = Task::default();
+    let mut ev = Evaluation::new(root, task.unwrap_or(&stand_in), true)?;
+    let Some(keys) = ev.part_keys(root, &gate, &parts) else {
+        // Keep the original input snapshot. Starting a second evaluation would
+        // repeat the probes and might cache a pass after a transient failure.
+        if gate.is_empty() {
+            bail!("no verification command: set [gates] verify in .harness/project.toml");
+        }
+        ev.whole = true;
+        let minutes = project
+            .config()
+            .map(|config| config.gates.timeout_minutes as f64)
+            .unwrap_or(30.0);
+        let mut result = ev.verify(&project, "verify", &gate, minutes, None)?;
+        ev.finish(root)?;
+        result.detail = format!("part inputs unknown, ran the whole gate: {}", result.detail);
+        return Ok(result);
+    };
+    let key = &keys[index];
+    ev.distrust(&project, key);
+    let selected = if part.live {
+        String::new()
+    } else if ev.receipt(key).is_some() {
+        key.clone()
+    } else {
+        format!("development:{key}")
+    };
+    let minutes = project.config()?.gates.timeout_minutes as f64;
+    let mut outcome = ev.command_with_key(
+        &project, &format!("development:{id}"), "Development check", "generic", &part.run,
+        Some(minutes), part.live, false, selected,
+    )?;
+    outcome.detail = format!("part {id} only (development): {}", outcome.detail);
+    ev.finish(root)?;
+    Ok(outcome)
 }
 
 /// Run the verification gate, recorded as evidence and remembered for this tree. `whole` runs the whole
@@ -10040,6 +10144,68 @@ mod tests {
         assert!(!history.contains("no git repository"), "{}", history);
     }
 
+    /// #443: a branch that merges the default branch to stay current carries upstream commits after
+    /// the task's start. The change is read from the branch point, so none of them is counted as the
+    /// task's own work.
+    #[test]
+    fn upstream_merged_into_the_branch_is_not_the_tasks_own_change() {
+        let (_home, root) = sandbox("tasks-basemerge-");
+        let task = new_task(&root, "My change", NewTask::default());
+        let started = util::git_head(&root);
+        assert_eq!(task.base, started, "the task records the head it began at");
+
+        // The task's own work, on a branch of its own.
+        testutil::git(&root, &["git", "switch", "-q", "-c", "feat"]);
+        std::fs::write(root.join("mine.txt"), "mine\n").unwrap();
+        commit(&root);
+
+        // Somebody else moves the default branch on.
+        testutil::git(&root, &["git", "switch", "-q", "main"]);
+        std::fs::write(root.join("theirs.txt"), "theirs\n").unwrap();
+        commit(&root);
+        let upstream = util::git_head(&root);
+
+        // The branch keeps itself current, which is what the gate asks for when main moves.
+        testutil::git(&root, &["git", "switch", "-q", "feat"]);
+        testutil::git(
+            &root,
+            &["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "merge", "-q", "--no-edit", "main"],
+        );
+        assert_ne!(util::git_head(&root), upstream, "the merge is a commit of its own");
+
+        assert_eq!(
+            change_base(&root, &task),
+            upstream,
+            "the change is measured from the branch point, not from where the task began"
+        );
+        assert_eq!(
+            util::git_changed_files(&root, &change_base(&root, &task)),
+            Some(vec!["mine.txt".to_string()]),
+            "somebody else's file must not be in what this task changed"
+        );
+    }
+
+    /// The other leg of [`change_base`]: on the default branch the branch point sits on `HEAD` and
+    /// shows nothing, so where the task began is all that is left to read the change from.
+    #[test]
+    fn work_on_the_default_branch_is_read_from_where_the_task_began() {
+        let (_home, root) = sandbox("tasks-basemain-");
+        let task = new_task(&root, "My change", NewTask::default());
+        let started = util::git_head(&root);
+        std::fs::write(root.join("mine.txt"), "mine\n").unwrap();
+        commit(&root);
+        assert_eq!(util::git_base(&root, ""), util::git_head(&root), "the branch point has no distance left");
+        assert_eq!(
+            change_base(&root, &task),
+            started,
+            "nothing else marks where the change began"
+        );
+        assert_eq!(
+            util::git_changed_files(&root, &change_base(&root, &task)),
+            Some(vec!["mine.txt".to_string()])
+        );
+    }
+
     #[test]
     fn a_root_outside_any_repository_says_so() {
         let mut home = Home::new("tasks-norepo-");
@@ -11872,6 +12038,16 @@ mod tests {
         assert!(!layer_above("task", "system"));
         assert!(!layer_above("system", "system"));
         assert!(!layer_above("nonsense", "task"));
+    }
+
+    #[test]
+    fn the_quote_is_asked_from_module_up_and_of_a_task_that_names_no_layer() {
+        for layer in LAYERS.iter().skip(1) {
+            assert!(asks_for_quote(layer), "{layer}");
+        }
+        assert!(asks_for_quote(""), "a task that names no layer has not chosen the rung that asks for the least");
+        assert!(!asks_for_quote("task"), "a task that says it is a task's own is not asked");
+        assert!(!asks_for_quote("nonsense"), "an unknown name is not above anything");
     }
 
     #[test]

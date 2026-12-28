@@ -1,0 +1,40 @@
+{
+  "name": "counter-no-release-before-material",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "A counterexample: material arrives, but never the material the block asked for. The same name from another party, another file from the right party, an older file from the right party: each is recorded as a fact and none of them queues the task. The task stays held, and no requeue exists anywhere in the report. Nothing here is real."
+  },
+  "events": [
+    {"seq": 1, "at": "2026-05-04T09:00:00Z", "id": "b-pay", "kind": "block", "origin": "synthetic",
+     "task": "T-pay", "blocker": "team-dba", "needs": ["db-dump"], "due": "2026-05-04T12:00:00Z",
+     "escalation": ["owner"]},
+    {"seq": 2, "at": "2026-05-04T09:30:00Z", "id": "m-wrong-party", "kind": "material",
+     "origin": "synthetic", "blocker": "other-team", "material": "db-dump"},
+    {"seq": 3, "at": "2026-05-04T09:40:00Z", "id": "m-other-file", "kind": "material",
+     "origin": "synthetic", "blocker": "team-dba", "material": "db-dump-backup"},
+    {"seq": 4, "at": "2026-05-04T09:50:00Z", "id": "m-older-file", "kind": "material",
+     "origin": "synthetic", "blocker": "team-dba", "material": "db-dump-old"}
+  ],
+  "expect": {
+    "counts": {"events": 4, "accepted": 4, "rejected": 0},
+    "actions": [
+      {"key": "ask:team-dba:db-dump", "kind": "ask", "status": "open", "tasks": ["T-pay"]}
+    ],
+    "open": ["ask:team-dba:db-dump"],
+    "rejected": [],
+    "suppressed": [],
+    "revoked": [],
+    "defects": [],
+    "materials": [
+      {"blocker": "other-team", "material": "db-dump", "needed_by": [], "event": "m-wrong-party"},
+      {"blocker": "team-dba", "material": "db-dump-backup", "needed_by": [], "event": "m-other-file"},
+      {"blocker": "team-dba", "material": "db-dump-old", "needed_by": [], "event": "m-older-file"}
+    ],
+    "tasks": {
+      "T-pay": {
+        "state": "blocked", "waiting_for": ["db-dump"], "arrived": [],
+        "ask": ["ask:team-dba:db-dump"], "recheck": null, "requeue": null
+      }
+    }
+  }
+}

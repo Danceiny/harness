@@ -55,7 +55,7 @@ Orca counts the entire tagged tree, including directories. Prepare a child commi
 set -eu
 source_commit=$(git rev-parse HEAD)
 tree=$(sh scripts/orca-release-tree.sh "$source_commit")
-release=$(git commit-tree "$tree" -p "$source_commit" -m "Prepare release without experiment fixtures")
+release=$(git commit-tree "$tree" -p "$source_commit" -m "Prepare release without experiments and the Android app")
 dir=$(mktemp -d)
 git worktree add --detach "$dir" "$release"
 (cd "$dir" && orca plugin release-entry .)

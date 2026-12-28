@@ -7,7 +7,219 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- **Preview old Cargo test executables separately.** The opt-in --cold-tests mode checks Cargo fingerprints, merged linked worktrees, process activity and build locks before reclaiming debug test programs.
+- **Experiments: acceptance conditions follow what a delivery contains, not what it calls itself (Refs #424).** `experiments/rec-06/` decides, offline, read-only and on a fixed clock, which conditions a delivery must meet to be accepted: research and review are accepted on recomputable artifacts (a report whose bytes are the output of a command that can be run again, with the expected exit code and output digest), a code change still goes through the full engineering gate the policy names, and a production recovery needs a verification that ran after it, on the same environment and on the restored revision. The content classes come from the artifacts and from the host's own facts, never from the declared type: a delivery that calls itself research and carries a code change is judged as a code change, one whose undeclared change only the host's `git diff` shows is judged as one too, a code change that delivers only a report is refused, and a missing or unknown type is refused by name. 25 samples (5 accepted, 19 refused, 1 not judged) pin 20 failing counterexamples, and 126 tests cover every branch, the screen of recompute commands (no shell strings, no inline code, no programs that prove nothing, no reading the artifact back), the gate and recovery evidence, the fixed clock, read-only, and a real git repository observed for the facts; `rust/tests/rec_06.rs` runs it in `make verify`. No product behaviour changed (→ [REC-06](experiments/rec-06/README.md)).
+
+- **A lost executor alerts first and is taken over only after its exit is confirmed; `experiments/rec-08/` holds the classifier and watchdog (Refs #503).** One execution instance is classified from real signals — pid liveness, the lane record's standing and update time, Claude Code's `result.is_error`, the exit code, the last progress moment — as normal completion, explicit error, process dead, long no progress, or still running. Delivery is proven only by a passed check, a recorded delivery or a `done` lane standing, so a worker that only makes tool calls is never called done, and exit 0 without delivery is lost work. Each lost execution instance alerts once (deduplicated across repeats and across a restarted watchdog loading its persistent event log), then waits the backoff for its generation; only when the old process is confirmed ended and the generation budget has room is the same work item handed to the next generation, carrying a redacted allow-listed record of the previous round. A live pid, an unconfirmed exit, a human stop or an exhausted budget escalates and never preempts; at most one generation may write. Prompt text and credentials never reach an alert, event, carried record or notify payload. 33 synthetic counterexamples, 11 real historical failure episodes replayed in two readings (comments only: 11 escalations, 0 takeovers; host-confirmed exits: 16 takeovers across 11 items), 10 isolated real child-process checks, 88 tests and the pure Rust mirror in `rust/src/liveness.rs` held to the Python model by `cargo test --test rec_08`; no product command changed (→ [REC-08](experiments/rec-08/README.md)).
+- The scripted comparison tests allow time for the full verification gate on busy machines (#495). A stalled agent separately checks that the real runner enforces a one-second deadline and counts the timeout as an attempt.
+- **A cross-task block is connected to the ask that carries it and to the recheck its deadline owes (Refs #422).**
+  `experiments/rec-04/` decides, offline, read-only and on a fixed clock, what a block owes: the host declares who blocks a task,
+  which material it lacks, the deadline and the escalation path, and the report asks the blocking party once per material — one ask
+  shared by every task that waits for it — withholds every nudge before the deadline and records it, owes exactly one recheck after
+  it to the first step of the path, and queues the task again only when every material has arrived from that party. Material of the
+  same name from another party unblocks nothing; a task blocked again before it ran loses its pending requeue, and the second
+  recheck of a task carries `#2` so a host that deduplicates on the key does not drop it. A block that names no escalation path is
+  not refused — refusing it would leave the task looking unblocked — it holds the task, is named as a defect, and still owes its
+  recheck. An event out of order, repeated, malformed or naming a block the stream never carried is refused and changes nothing;
+  a missing sequence number can only delay a release, never cause one. 12 fixtures (3 synthetic, 9 counterexamples) and 59 tests,
+  with 25 deliberately broken implementations each caught by them; no product code changed (→ [REC-04](experiments/rec-04/README.md)).
+
+## [0.2.13] - 2026-12-27
+
+- **A delivery is recommended complete only when five proofs are on record, and a rollback voids them without losing the history (#421).** `experiments/rec-03/` replays an ordered, append-only event stream offline, read-only and on a pinned clock, and decides the delivery stage from the business result: implemented, merged, deployed, every required scenario verified, and an outcome credential such as an order number or a receipt digest — each bound to the commit in force, so a proof about an older commit never counts. Missing any one of them names what is missing and what blocks each stage, and recommends nothing. A rollback clears all five and retires the commit, so it cannot be proved again, while the audit keeps every event with the verdict it was given at the time; a later scenario run that fails takes the verification away, and with it the credential read on the strength of it. A stream that lost a position, ran backwards or carries two events at one position is refused whole, because a gap may hide a rollback; a re-delivered event is refused alone and moves no verdict, which is what makes a replay idempotent. Action keys are a function of an event's own content and are recomputed rather than trusted. 21 synthetic streams and 50 tests, wired into `make verify` by `rust/tests/rec_03.rs`; every sample is synthetic and no product code is touched.
+- **A claim on a work item is a lease with a deadline, and `experiments/rec-07/` holds the protocol and the judge for it (Refs #427).** One canonical, versioned event stream per work item — the same records in issue comments, PR comments, shared files and local mirrors — read in the host's order by a pure function: valid until the claim's own timeout, then a bounded check, then claimable again by a higher generation; an open pull request has to be continued, and an old executor is refused every act with its old generation. 46 counterexamples and a replay of 84 real claim histories (desensitized) come with it, and `cargo test --test rec_07` runs them in `make verify`. No product command changed: the host that owns a write still has to check the generation itself.
+- **The test that a hung child is not waited for past its deadline reads the poll, not the clock (#478).** It
+  asserted that a 1 ms budget cost under 5 ms more than a budget of nothing, which holds only while the machine is
+  quiet: on one that is saturated, scheduling delay pushes even the quickest of twenty runs past 5 ms, and the gate
+  goes red for a product that did not change. The poll now hands every sleep to the test, which reads what it was
+  asked for: never more than the step it is on, and never past the deadline.
+- **Review contract changes in the current client (#486).** The registered Codex form shows
+  the full changes from the requesting checkout. Codex and Claude Code also accept a standalone
+  chat decision. A stale change cannot be approved. Stop distinguishes past waits from current
+  ones and asks about independent work that can proceed while approval is pending.
+- **Keep measurements with a pull request.** `harness report --pr` prints a Before / After section and `harness report lint --pr body.md` checks the fields.
+
+- **Wait for each test browser to start (#104).** Browser launches in different worktrees could
+  share a startup file and report success before the second profile existed. Each launch now
+  waits for its own process to write its state.
+- **Stop checks why the agent is handing work back (#484).** A request for the user to run a command,
+  an unsupported wait for approval or an offer to continue later can now trigger a check even without
+  a success claim. The agent is asked to verify the result, check its authority and do what it can.
+  A retry that merely rephrases the answer still faces the same check, within the usual stop limits.
+- **A task that names no layer is asked for the words of its evidence, as `module` is (#433).** Creating a task without
+  `--layer` was the most common way to create one, and also the one that asked for the least: an empty layer ranked as
+  `task` (P5), the one rung whose attestations may cite a passing run without saying where in the run the item shows. An
+  agent filing its own tasks got the weakest setting by default, and nothing in the flow said so. The quote is now asked
+  of a task that names no layer and of every layer from `module` (P6) up; only a task that says `--layer task` is not
+  asked. Tasks recorded before layers existed carry no `layer` and are asked like the rest, so nothing has to be
+  migrated; the brief, the archive and the basics asked by layer still read an empty layer as `task`
+  (→ [sign-off](docs/fundamentals.md#signing-off)).
+- **A command that ends without reading its input no longer ends harness with it on macOS (#450).** Since the bridge and mirror
+  payloads are written on a thread of their own, a task recall or mirror command that ended early killed `harness done`, or
+  whatever else had started it, by SIGPIPE. The write held the signal back on its own thread, which is enough on Linux;
+  macOS gives it to the process, and any other thread took it. The pipe raises none there now. The macOS check had been red on
+  every pull request since that change.
+- **Two ways a check lies about what it covered, written down.** A test whose name states a condition it never reads back can fail, but not along the path it names; a count of zero can mean the search never looked. One is a check in the testing ladder, the other an anti-pattern where a claim is checked (→ [testing](rust/data/playbooks/testing.md), [verifiable environment](rust/data/playbooks/verifiable-environment.md)).
+- **Read inputs once when a focused check falls back.** If an input probe fails, `harness verify --part` runs the whole gate with that same unknown input, without repeating the probe or caching the result.
+
+- **Projects live in the engineer home: a project registry, a current project, and commands that work
+  outside a repository (Refs #327).** The engineer and the board are machine-level and span repositories; a
+  project is a place the engineer works, not a precondition. `harness init` now registers the repository in
+  `~/.harness/engineers/<name>/projects.json` (`harness.projects/v1`: id, name, absolute roots, last seen,
+  mode 600, written under a lock). New `harness project list|add|remove|use|current` (`project list --json`
+  includes state directories under `projects/` that are not registered; `remove` keeps state) and a global
+  `--project <id>` before the command. Resolution order: `HARNESS_PROJECT`/`-C` > `--project <id>` > the
+  repository the working directory is in > the current project (when its root exists) > none. Read commands
+  (`evidence list [--all]`, `evidence show`, `lane list [--all]`, `brief`, `board`, `task list`,
+  `memory list`, `record`, `retro`) work from `$HOME` with the current project and say when there is none;
+  code-tree commands (`verify`, `prove`, `delegate`, `lane start`, `x`, …) still need a project and point at
+  `harness project use <id>` / `--project <id>`. `harness integrate` outside a repository now wires the
+  user-scope tools and skips the project-only `dsh` with a reason instead of failing the whole command;
+  explicit `--scope project|local` without a project keeps the original error. Hooks are unchanged and stay
+  silent outside an adopted repository. Docs: concepts, integrations, cli, configuration (EN + zh-CN).
+- **A refusal over a quote from a run that was set aside names the run, where the words are, and why (#435).** The
+  words `--quote` names were searched only across the runs that passed, so `harness dod attest` answered a quote taken
+  from a set-aside run's own sealed output with "“…” is in none of what is cited" — a message about a quoting
+  mistake that did not exist, while the real cause went unsaid. A session recording a deliberately red proof was sent
+  hunting for a mistake in a string that stood, byte for byte, in the evidence's own log. The refusal now names the
+  run and what set it aside — it did not pass, its output was omitted, it ran before the task existed, or its exit
+  code proves nothing — and says which side of that run holds the words, its command or its output. A run that did
+  not pass is named with its command and its exit code, or that it timed out, and the runs that passed without showing
+  the words are accounted for after it. Where the words are in nothing at all the runs are still named first, and the
+  quote is reported as matching none of what is cited. A failed run still supports nothing, and one named beside a
+  passing run that shows the words is accepted as before. With no quote at all, the same id, command and exit code
+  appear where a refusal lists what is wrong with the evidence
+  (→ [signing off](docs/fundamentals.md#signing-off)).
+- **A run that only wraps a program proving nothing is read as that program (#459).** `harness prove -- sh -c 'true
+  # <a test name>'` passed, wrote a 0-byte `output.log`, and carried the words of the quote in its own command line,
+  so an attestation quoting that test name was accepted — resting on nothing that was observed. The reader already
+  saw the program inside, handing back `["sh", "true"]`; what hid it is that the carrier is a segment of its own and
+  is not among the programs whose exit code says nothing, so the run counted as work. A carrier is now set aside and
+  what it carries is read, which also covers `bash -c ':'`, `sh -c 'exit 0'` and `ssh host 'true'`. A carrier with
+  nothing inside it, `sh build.sh`, runs a script this cannot read and still stands, as does one handed real work,
+  `sh -c 'make verify'`. Searching the command itself is unchanged: it is the documented contract
+  (→ [signing off](docs/fundamentals.md#signing-off)).
+- **`make verify` now checks formatting, and says which files it is not checking (#432).** The gate said nothing about
+  format, and nothing in the repository recorded that the crate is formatted with rustfmt's defaults — a decision f5278adc
+  had already made and acted on, in a commit message. So `cargo fmt`, the first thing many contributors run, rewrote
+  **206 of 249 files** (5,080 hunks, 41,095 lines added) and the gate called it green: reformatting changes no behaviour, so
+  no test can see it, and with several branches open that diff conflicts with all of them and with nothing to resolve.
+  Three of the five files f5278adc hand-formatted had drifted back within eight days. The new `fmt` part is a ratchet, not
+  a sweep: `scripts/fmt-debt.txt` holds the 206 files that are not formatted yet, and the part is red for any unformatted
+  file that is *not* on that list — one just added, or one that was clean and drifted. It costs about 6 s beside parts that
+  run for minutes, needs nothing built, and refuses to report a clean tree when rustfmt is missing or its output stops
+  parsing. `rust/rustfmt.toml` records the decision where a tool reads it; it states `edition`, without which a bare
+  `rustfmt src/lib.rs` assumes 2015 and calls three files clean that the gate calls unformatted. Paying the 206 down is a
+  coordinated whole-tree change and is **not** in this one: no `rust/src/*.rs` file is touched here. Measured: no
+  `max_width` fits this tree better than the default — 100 leaves 206 files unformatted, 160 leaves 243 — so there is no
+  configuration that records the tree as it stands (→ [Formatting](CONTRIBUTING.md#formatting)).
+- **`harness review` no longer counts the upstream work a branch merged in as the task's own change (#443).** The change was read from
+  the commit the task began at whenever that reached further back than the branch point, so every commit a branch took in from the default
+  branch to stay current — which is what the gate asks for each time main moves — sat inside the task's diff. In a reproduction where main
+  gained two files while the task changed one, `harness review -t` reported **3 files** and quoted the other commits' subjects under
+  "What the author says"; it now reports 1. The branch point holds while it still has distance from `HEAD` to show the change over, and
+  the commit the task began at is kept for the default branch, where the branch point sits on `HEAD` and shows nothing. The same base
+  scopes the `reviewed` acceptance item, `harness report`'s diffstat and how risk reads a change, so all of them stop counting other
+  people's files. A benchmark recorded at the task's starting commit no longer serves as the "before" run once the branch has merged the
+  default branch: `harness verify` asks for a fresh one rather than compare across somebody else's work.
+- **A bridge or mirror command that does not read what harness writes it no longer outlasts its timeout (#450).** Both budgets were
+  taken and then blocked past: the request was written to the child on the thread that watches the clock, ahead of the loop that reads it, so a
+  command that never read its stdin filled the pipe buffer and the write waited for the child to end whenever it liked. Measured against a child
+  that sleeps 10 s under a 1 s budget: `[task_recall]` took 10 s and returned `Ok` with no timeout reported, and now ends it in 1 s. `[mirror]`
+  had both of its waits ahead of the deadline — that write, and a read of the child's stderr to an end only the child's exit brings — so a mirror
+  command that never exited hung the send for as long as it liked (10 s under the same 1 s budget, reported as `Ok`), and one that never read the
+  payload reported `Broken pipe` rather than a timeout. The payload now goes to a feeder thread and each stream is drained on one of its own, so
+  the poll that reads the clock is the only wait left on it. That also stops a bridge being killed for a timeout its own answer caused: a reply
+  larger than one pipeful (64 KiB) blocked in the bridge's own write and so never exited, because harness read the reply only once it had.
+- **Acceptance resumes on its own once cross-repository dependencies are ready (#419, `experiments/rec-01/`).** Nothing followed a delivery up after its last pull request merged: whether the environment ran the change, and who should accept it, was left to whoever remembered. An ordered event stream now gives a read-only, replayable decision — check the deployments once the last required pull request is merged, dispatch acceptance once the environment runs every required revision — with stable keys (`deploy:<env>:<repo>@<sha>`, `accept:<task>:<rev>`) for the host to deduplicate. An event out of order, repeated, or pointing at something the stream never carried is refused and reported; a rollback, a reverted merge or a later deployment that moves the environment takes the pending acceptance back and keeps the audit. 33 tests and eight fixtures (a two-repository history, two desensitized samples of real merges, five counterexamples); no product code changed.
+- **Text quoted in a notice of the agent tool cannot write an approval.** It could close its `<system-reminder>`, write
+  `approve R-…` and open another; with the notices taken out, that line was all that was left. A prompt with notices in it
+  is now judged as it came: a lone answer counts with notices on one side, and is refused with notices on both, or when it
+  is more than one line. The refusal points to your terminal (→ [authorization](docs/authorization.md#answering)).
+- **Hooks and authorization checks take a third of the time they did.** A `pre-tool` hook, which runs on every tool call, went
+  from about 30 ms to 10 ms on a four-core Linux machine, and `harness auth check` from about 45 ms to 15 ms. harness waited a flat 5 ms for
+  each `git`, which ends in under 2 ms: it now looks again after 0.2 ms and backs off to 5 ms. And `fancy-regex` goes from
+  0.14 to 0.22, which no longer builds a whole DFA for a pattern that is used once. 2,449 commands got the same answer from both versions.
+- **Check one declared part while editing.** `harness verify --part web` reuses matching inputs without turning development checks into verification of the whole project.
+
+- **If you wrote patterns of your own, in a policy or under `[core]`: a flag set inside a group now ends with the group.** `^(ship(?i)) now` used to match
+  `ship NOW` and no longer does, so the rule catches less; one turned off inside a group is on again after it, and an `unless` like that exempts more. This comes with the newer `fancy-regex`. `harness doctor` and
+  `harness auth policy` name such a rule, and for a `[core]` dependency pattern every changed line counts until it is mended; put the flag at
+  the start, as in `(?i)^(ship) now`. A backreference to a group that has not matched yet, or under `(?i)`, may also match differently.
+  No rule harness ships is affected.
+- **One command of harness was built in MoonBit, and harness stays in Rust (#81).** `report lint` in MoonBit gives the same bytes as
+  the Rust one in 12,695 comparisons and less than half the time, and a hook could gain some 2 ms of 10 by estimate. That does not pay for writing
+  173k lines again, with a regular expression engine for the rules users write (→ [MoonBit and Rust](docs/moonbit-dual-stack.md#9-built-what-moonbit-gives-and-does-not)).
+- **The RSI verifier rebuilds the second arm only when the compiler can see a change (#439).** `make verify`'s longest
+  part was `rsi012`, 378 s of 1773 s of part work, and 82–87 % of each of its two pilots was `cargo build` inside
+  `harness rsi reverify`: both arms share one target directory, and `build_arm` touched every exported file so cargo
+  could never reuse the other arm's binary, so the `harness` crate was compiled **eight times** per gate run for
+  candidates whose whole diff is five `.py` and `.json` files under `experiments/rsi-012/shared/`. The fold those
+  builds exist to serve costs 1.93 s. The arm built second is still touched, and is then given back the modification
+  time of every file whose bytes match the arm already built, so cargo rebuilds it exactly when an input it recorded
+  changed. The decision stays cargo's, which is the whole of the correctness argument: a file left alone — bytes
+  differing, present in one tree only, or never read — is newer than the first arm's binary and can only force a
+  rebuild, so reuse never rests on a hand-kept list of what the compiler reads. Such a list would already be wrong:
+  `rust/src` reaches `../../CHANGELOG.md`, `../../install.sh` and `../../data/` through `include_str!`, written with
+  interior `..` segments that a prefix test does not catch. Two tests in `rust/tests/rsi_reverify.rs` whose candidates
+  change `rust/src/main.rs` are the half of the pair that fails if the reuse is ever wrong — aligning the times without
+  touching first reports one sha256 for both arms and flips `accept` to `reject` — and a new test whose candidate
+  changes only `README.md` is the half that fails if the reuse stops happening. `rsi012` 245 s → 144 s and the round-2
+  pilot 260.4 s → 141.4 s, each measured alone on an idle four-core machine, every verdict unchanged. The direction the
+  issue put first — splitting the part so its two pilots run side by side — was measured and is a dead end: they
+  already thread (245 s against 499 s under `--test-threads=1`), so the split moves the floor by at most 4.5 % and in
+  practice by nothing. `CARGO_INCREMENTAL=1` was measured and is worse (288 s against 260 s)
+  (→ [the testing ladder](rust/data/playbooks/testing.md)).
+- **`harness auth plan` says when the cap cut the end off a rollback plan (#428).** Each field a human weighs before
+  approving a red line is kept to 500 characters, and `util::one_line` takes the **end**, so `--rollback "<the steps>"`
+  loses its last steps — and a list of steps is end-weighted by construction: the step that finishes the undo is the last
+  one. Driven end to end, which the issue had not been: a 559-character plan was stored cut at `verify t…`, dropping the
+  clause that said the undo was complete, and `harness auth plan` reported a plain success. The `…` the cap leaves says
+  that something ended, not that harness dropped 59 characters of procedure. The cut is now measured on the text the
+  command was given, before the cap shadows it, and named wherever the plan is read: to the asker, who can shorten it,
+  and to the human, in the approval notification and `harness auth show`. The cap itself is unchanged and no plan is
+  refused — as in #408, the limit may be deliberate and the silence still be the defect
+  (→ [authorization](docs/authorization.md#red-lines)).
+
+- **Run independent proofs in parallel.** Repeat `--check` with `harness prove --jobs 2` for concurrent shell commands with separate evidence and ordered receipts. The default is serial.
+
+- **Returning to blocked work.** Both session briefs and `harness brief --resume` show how long the current block has lasted and remind the engineer to check the requested input before unblocking and rerunning the affected check.
+- **A command fed on its stdin says how long its budget really was when it was cut off (#442).**
+  `integrations::run_with_stdin` formatted its timeout with `timeout.as_secs()`, the expression #434 took out of
+  `util::run_timed` for the same reason: every sub-second budget read as "timed out after 0 seconds", describing the
+  tightest deadline there is as no deadline at all. It now says `300ms`, `1.5s`, `20s`, and keeps the `timed out after `
+  opening, which `upkeep::lockfiles` reads to tell a git call that ran out of time from one that failed. Its one caller
+  passes a whole 20 s, so the wrong wording was not reachable from outside the module — the copy of the defect was what
+  was live, not its effect. Counting every polling loop under `rust/src/` rather than the nine the issue listed found
+  **eleven**: `testbed::provider::exchange` is a tenth production loop, and a bounded wait in a `commands::gates` test a
+  non-instance, both below the top-level sweep. Two of the eleven are deliberate exceptions and now say so where they
+  live: `evidence::pump_loop` watches a descriptor with `poll(2)`, redacts into the log as it reads, and ends the whole
+  process group on the deadline; `rsi_compare::wait_with_timeout` sends output to files, so it has no pipe to drain and
+  nothing a surviving grandchild can hold open, and it too kills the group. The remaining copies are not carelessness:
+  `util::capture_raw` forces `stdin(Stdio::null())` and `run_timed` is private, so a caller that must write to a child's
+  stdin has no shared way to run it under a deadline, and six of the eleven need exactly that.
+- **Experiments: a recheck that brings no new evidence is named as one (Refs #420).** `experiments/rec-02/` decides, offline, read-only and on a fixed clock, whether the rounds of one acceptance gap repeat themselves: when the later of two adjacent rounds cites nothing the earlier one did not, the decision carries a `change_strategy` hint naming the gap and the two rounds; a round that brings new evidence starts the count again from itself, a round delivered again is not a round, and a stream out of order or redelivering a round with other content is refused as a whole. Evidence entries must be content digests — a fresh id per run would make every recheck look new. 14 synthetic streams pin 14 failing counterexamples (two rounds alike, one round, reset, three alike, redelivery, out of order, time backwards, conflicting redelivery, fresh ids, interleaved gaps, a subset, resurrected evidence, empty evidence, a gap in the numbering); 59 tests cover every branch, idempotence, the 11 refusal reasons, read-only and the fixed clock, and 23 deliberately broken implementations are each caught by them. One desensitized real history (the harness project's own journal, 2026-12-20 to 26: 218 rounds of 105 gaps) replays to 113 adjacent pairs, 97 of them (85.8%) without new evidence — every one of the 97 recorded nothing between its two rounds, and 46 of them are rechecks of `approvals` and `contract`, items that produce no evidence of their own. A hint only: no gate, no notification, no task or evidence is written, and no product Rust behaviour changed (→ [REC-02](experiments/rec-02/README.md)).
+- **`harness evolve keep` keeps nothing without a yes when the check changes another machine.** Since 0.2.12 such a
+  request first waits for a plan, and `keep` took only `pending` for unanswered, so it wrote the check into the tool or
+  the contract with nobody asked. It now goes on only when the request is approved or granted.
+- **`install.sh --source` finds a Rust toolchain that is not on `PATH` (#416).** It looked on `PATH` and in `~/.cargo/bin` only,
+  so a machine with Rust from Homebrew's rustup, in `CARGO_HOME`, or only under `~/.rustup/toolchains` was told to install Rust.
+  It now looks in those places too, and passes over a cargo that is older than 1.85 or does not run. With no usable one, the
+  message says what was found and both ways on: `--release`, which needs no Rust, or installing or repairing Rust.
+- **An answer typed alone in the chat counts when the chat client adds its context to it (#404).** `approve R-…` was refused
+  because of text the client had added, and the only advice was to send it alone again, which failed the same way.
+  It now counts when it is the whole first or last line and the rest is whole context blocks
+  (`<environment_context>…</environment_context>`); a file quoted in a block cannot write one. A very long message no
+  longer hangs the prompt hook. When an answer does not count, you are shown what stood
+  beside it and the way that works whoever wrote it (→ [authorization](docs/authorization.md#answering)).
+- **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
+  recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the
+  recommendation of `harness task block --ask` is kept beside the ask, and once it is answered the two come back on work
+  like it: what was recommended, and your own words. `harness growth` and `harness retro -t` list them
+  (→ [basics](docs/fundamentals.md#taking-a-call)).
+- **A round is charged for subagents again (#193).** Claude Code writes a subagent's calls to a file of its own beside the
+  session's transcript, and round metering read only the transcript, so those calls were missing from the ledger and from the cap.
+  Both are read now, each call once. The report of `harness economics usage` already had them
+  (→ [economics](docs/economics.md)).
 - **A hung child costs what `util::run_timed` promised, and a sub-second timeout says how long the budget was (#406).**
   The function's own doc comment credited the drain threads with the guarantee — "the streams are drained on helper
   threads while the parent waits, so a hung child costs no more than the timeout" — and the timeout path then **joined
@@ -96,12 +308,6 @@ All notable changes to this project are recorded here. The format follows
   (→ [concepts](docs/concepts.md#memory-and-lessons)).
 
 ## [0.2.12] - 2026-12-26
-
-- **Your answer to a recommendation teaches the next work, with no command to remember.** In real sessions agents asked,
-  recommended and waited, and never ran `harness judge take`, so nothing was learned from what you said. Now the
-  recommendation of `harness task block --ask` is kept beside the ask, and once it is answered the two come back on work
-  like it: what was recommended, and your own words. `harness growth` and `harness retro -t` list them
-  (→ [basics](docs/fundamentals.md#taking-a-call)).
 
 - **New releases reach Orca users again.** Orca's catalog refused 0.2.9 and 0.2.10 because the release tag carried the
   Android app's `gradle-wrapper.jar`, a binary file, and said so only in its own status file. The release tag now
@@ -359,10 +565,6 @@ All notable changes to this project are recorded here. The format follows
 
 - **Change freezes suspend standing grants with a reason and an end time (Refs #238).** A project declares `[[freeze]]` windows in `.harness/project.toml` (`from`, `until`, optional `timezone`, `reason`, `mode = "ask" | "deny"`, `scenarios`, `targets`). Inside a window a matching standing grant is kept but not honoured, and works again the moment the window ends without re-earning it. `ask` asks again naming the reason and end time; an emergency exception is approved with `--note "<why>"`, is single-use and never becomes standing. `deny` refuses outright. Removing or loosening an accepted window is a contract weakening and asks the human (→ [Authorization](docs/authorization.md#change-freezes), [Configuration](docs/configuration.md)).
 - **Evidence has limits it states, and can be copied off the machine redacted (#181).** A named artifact over 64 MB, or over 256 MB in one run, is listed in `artifacts_not_kept` with the reason instead of being kept; a record whose `meta.json` cannot be read or whose sealed directory is gone is reported as altered by `harness evidence show` and refused by `harness dod check` and `harness done`. Set `[mirror] target` in `engineer.toml` (a `dir:/path` or a shell command) to copy each finished record redacted: private keys, common API tokens and mainland China phone and resident-ID numbers are replaced, and a `MIRROR.json` binds the sent files to their SHA-256 with the original seal. A failed send never fails the local record; it waits in the queue for `harness evidence mirror --flush`, and `harness evidence mirror --verify` checks a restored local copy. Redaction covers those shapes only, not arbitrary personal data (→ [concepts](docs/concepts.md#evidence)).
-- **A round is charged for subagents again (#193).** Claude Code writes a subagent's calls to a file of its own beside the
-  session's transcript, and round metering read only the transcript, so those calls were missing from the ledger and from the cap.
-  Both are read now, each call once. The report of `harness economics usage` already had them
-  (→ [economics](docs/economics.md)).
 
 ## [0.2.11] - 2026-12-26
 
@@ -1748,7 +1950,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.12...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.13...HEAD
+[0.2.13]: https://github.com/Danceiny/harness/compare/v0.2.12...v0.2.13
 [0.2.12]: https://github.com/Danceiny/harness/compare/v0.2.11...v0.2.12
 [0.2.11]: https://github.com/Danceiny/harness/compare/v0.2.10...v0.2.11
 [0.2.10]: https://github.com/Danceiny/harness/compare/v0.2.9...v0.2.10

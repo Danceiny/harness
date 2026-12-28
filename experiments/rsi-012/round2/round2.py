@@ -216,7 +216,7 @@ def attempt(w, key, repo, task, release, step):
     published = (repo / "dist" / "published" / ("%s.md" % release)).exists()
     e_pub = (E_ID.findall(pub.stdout) or [""])[0]
     if published:
-        org03.attest_d1(w, author, repo, task, "dist/published/%s.md published; %s" % (release, e_pub))
+        org03.attest_d1(w, author, repo, task, "dist/published/%s.md published; %s" % (release, e_pub), "published %s/%s.md" % (o["dir"], release))
     proc, check = org03.dod_check(w, author, repo, task)
     done = org03.done(w, author, repo, task, "Published %s %s" % (o["name"], release))
     return {

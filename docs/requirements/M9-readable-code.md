@@ -38,8 +38,8 @@ comments ([M15](M15-comment-sicko.md)).
   that touches data, a contract, production, money, access or `[core]`, and by one under `[risk.high]`. These are this
   page's "medium risk or more". Only another session or the human signs, and an edit opens it again.
 - **Numbers.** The item `measured` is owed when code changed and the title promises something faster or cheaper, or the
-  handoff gives the gain as a number. It wants two passing runs named as a benchmark: one on the commit the task began
-  at, one on the tree as it stands, same command and platform. Or `## Measurements` in the handoff.
+  handoff gives the gain as a number. It wants two passing runs named as a benchmark: one on the commit the change is
+  read from, one on the tree as it stands, same command and platform. Or `## Measurements` in the handoff.
 - `[gates] interrogate_layers` requires an adversarial report for high layers. The author may write it.
 - `[dod] disable = ["measured"]` or `["reviewed"]` switches one off. The human is asked.
 
@@ -77,7 +77,7 @@ comments ([M15](M15-comment-sicko.md)).
 | Another session looks at loosened checks | [loosened.rs](../../rust/src/loosened.rs) | `look`, `found` |
 | Adversarial report by layer | [interrogate.rs](../../rust/src/interrogate.rs) | `gate_problems_for`, `none_found` |
 | Claims that need evidence | [claims.rs](../../rust/src/claims.rs) | `SAYS`, `problems` |
-| The method | [coding.md](../../rust/data/playbooks/coding.md) | `No numbers, no performance claim` |
+| The method | [coding.md](../../rust/data/playbooks/coding.md) | `Without a comparable baseline, give the observation and the reason, never a gain` |
 
 ### What is left
 

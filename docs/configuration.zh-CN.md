@@ -447,7 +447,7 @@ rev = ""                     # tag or commit on the org-packs repo
 ```
 
 
-`when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对任务开始时——已提交或未提交——不同的所有内容，或相对分支离开默认分支的位置，取回溯更远的那个。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样。没有 `when` 时，条目适用于每个任务。
+`when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对分支离开默认分支的位置——已提交或未提交——不同的所有内容；在默认分支上那个位置正落在 `HEAD` 上、什么也显不出来，则指相对任务开始时。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样；而一个为了跟上默认分支而合入它的分支，不会被算上它带进来的那些上游文件。没有 `when` 时，条目适用于每个任务。
 
 `[tools]` 是团队为运维操作拿到一个可发现入口的方式——部署、迁移、日志查询、测试账号——而不是一页 shell 片段 wiki。每次运行都记录为证据，不可撤销的操作照常走授权。
 
@@ -634,6 +634,11 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json
+  projects.json                   项目注册表（schema harness.projects/v1，mode 600）：每个已登记项目一条——id、
+                                  名称、roots（绝对路径）、last_seen；由 `harness init` 和
+                                  `harness project add` 在锁内写入
+  current-project                 当前项目的 id，一行（mode 600）；由 `harness project use <id>` 写入，
+                                  `harness project use --none` 删除
   projects/<project>/             per-project engineer state (e.g. the LoopX binding)
   projects/<project>/checkouts/<checkout>/
                                   per-checkout DoD state (git-dir digest, like tasks/focus-<checkout>):

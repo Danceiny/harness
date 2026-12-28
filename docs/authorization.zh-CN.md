@@ -143,7 +143,7 @@ harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 
 不属于红线的，也可以用原生提示。末尾的词是目标名，只有红线需要它。
 
-- **在聊天里**，决定必须是整条消息：`approve R-…`、`deny R-…`，后面可选 `once` 或 `always`（`批准`、`同意`、`拒绝` 等也可用）。「approve R-… 然后部署」不算批准，系统会告诉你。「聊天只答复在它所在项目中提出的请求。没人正在输入的会话——无头运行、另一个 Agent 启动的 worker——永远不算你。`[auth] chat_approval = false` 可关闭聊天批准。
+- **在聊天里**，决定必须是整条消息：`approve R-…`、`deny R-…`，后面可选 `once` 或 `always`（`批准`、`同意`、`拒绝` 等也可用）。「approve R-… 然后部署」不算批准，系统会告诉你。答复独占消息的第一行或最后一行、其余全是完整的上下文块时，聊天客户端附加的内容不影响它；块的标签名要带 `_` 或 `-`，例如 `<environment_context>…</environment_context>`，`<context>` 和 `<pasted_content>` 不算。前后都有这样的块时（包括 Agent 工具自己的 `<system-reminder>` 等通知），答复一律被拒，因为块里引用的文字可以伪造出一模一样的消息。只要旁边有块，就只认一条不带 `--note` 的答复；其他情况请在终端里答复。答复没有生效时，会显示它旁边还有什么，让你判断是不是自己写的。聊天只答复在它所在项目中提出的请求。没人正在输入的会话——无头运行、另一个 Agent 启动的 worker——永远不算你。`[auth] chat_approval = false` 可关闭聊天批准。
 - **在终端里**，命令必须由你运行。当 shell 属于 Agent 工具时 harness 以退出码 4 拒绝——见 [Agent 不能做什么](#agent-不能做什么)。
 - **通过你注册的桥**（`[auth] channels = ["…"]`）：从手机转发消息的聊天桥设置 `HARNESS_HUMAN_CHANNEL=<name>` 后，可以代表你决定。默认不注册任何桥。
 - **在[桌面 app](desktop.zh-CN.md) 里**，先在你自己的终端运行一次 `harness auth channel desktop`，之后按按钮即可批准一次或拒绝。红线仍要输入目标名。
@@ -470,9 +470,16 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 聊天中点击选项和决定写入授权记录是两件事。[宿主适配器](../integrations/codex/approval.mjs)需要可信桌面宿主提供人类操作回调。仅安装命令行工具不能注册桌面扩展。[Codex hook 文档](https://learn.chatgpt.com/docs/hooks)描述了消息提交和工具结果，不能假设异步选择会变成独立的用户消息。聊天记录、引用的批准文本、工具输出和执行成功均不能证明新授权。
 
 1. 在请求所属仓库的固定工作区读取 `harness auth codex <id>`（该仓库的任何工作树——主工作区或链接工作树——都可以展示其请求；来自另一个仓库的请求会被拒绝）。JSON 包含已保存的操作及发起请求的工作区、公开绑定值、状态和后续动作。缺少可信通道、关闭聊天批准、程序驱动会话或来源不受支持时不提供按钮。说明原因并保留原请求，已记录的决定无需用户再答一遍。
-2. 仅由单独登记的人类侧宿主展示待处理的声明式请求。工程师通道列表中的 `codex` 由用户控制。宿主固定二进制、仓库工作区和用户会话；该仓库的所有链接工作树共享同一项目键，卡片中标明发起请求的工作区。隔离环境与回调。将 `codexPresenter(ask)` 作为 `present` 传给 `codexApprovalHost({binary, cwd, present})`。宿主的 ask 函数返回可信调用编号及对应选择 `{callId, response}`，只接收原用户在原会话的真实交互。禁止从聊天文本推导回调或替用户注册通道。
+2. 仅由单独登记的人类侧宿主展示待处理的声明式请求或项目契约变更。工程师通道列表中的 `codex` 由用户控制。宿主固定二进制、仓库工作区和用户会话；该仓库的所有链接工作树共享同一项目键，卡片中标明发起请求的工作区。隔离环境与回调。将 `codexPresenter(ask)` 作为 `present` 传给 `codexApprovalHost({binary, cwd, present})`。宿主的 ask 函数返回可信调用编号及对应选择 `{callId, response}`，只接收原用户在原会话的真实交互。禁止从聊天文本推导回调或替用户注册通道。
 3. 适配器核对调用编号、问题和完整选项。仅宿主可用 `harness auth codex-reply <id> approve --binding <digest>` 或拒绝选项提交一次性决定；属于[红线](#红线)时，用 `--target` 带上人输入的目标名，只有选择不算批准。绑定值只标识展示的操作，不授予权限。并发调用共享一次交互。回执丢失时只回读，不重复提交。
 4. 只有 approved 返回 0。按原参数重试一次，由现有门禁消耗批准。pending 返回 3。拒绝、过期、撤回和已使用返回 4。执行后单独核对外部结果，包括 PR 提交和 CI 任务。
+
+**在当前客户端确认项目契约变更（#486）。** 有已登记的表单时，调用 `present_request`，只传申请编号。
+表单展示项目、工作区和完整变更。取消会保留申请。提交时 CLI 重新读取发起申请的工作区，核对变更和回执。
+没有可用的表单且开启了聊天审批时，在 Codex 或 Claude Code 当前对话中展示变更和 `chat` 返回的两种回复。
+由本人单独发送一行，例如 `approve R-20261227-abc123 once` 或 `deny R-20261227-abc123`。
+聊天钩子和表单都使用 `harness auth approve` 的决策逻辑。普通问答卡的选项不能充当回执。
+用 `harness auth codex <id>` 回读，只有批准后才重试原检查。契约变更无需系统弹窗。
 
 离线集成测试用模拟宿主事件、真实 CLI 和临时工程师目录。构建后运行 `HARNESS_TEST_BINARY=target/debug/harness node --test integrations/codex/approval.test.mjs`。[真实草稿 PR 验收](https://github.com/Danceiny/harness/pull/121)中，用户已在终端批准，随后在 Codex 选择继续。回执仍归属终端。该次验证覆盖恢复执行与 CI，尚未证明桌面端首次点击能独立授权。
 

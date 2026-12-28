@@ -73,6 +73,9 @@ impl Toy {
         )
         .unwrap();
         fs::write(repo.join("rust/src/main.rs"), "fn main() {\n    println!(\"base\");\n}\n").unwrap();
+        // A file the crate does not read, so that a candidate can change the repository without
+        // changing anything the compiler looks at.
+        fs::write(repo.join("README.md"), "the toy repository\n").unwrap();
         git(&repo, &["init", "-q", "-b", "main"]);
         git(&repo, &["add", "-A"]);
         git(&repo, &["commit", "-q", "-m", "base"]);
@@ -110,6 +113,46 @@ impl Toy {
                 "candidate_sha": candidate_sha,
                 "diff_sha256": diff_sha256,
                 "allowed_paths": ["rust/src/main.rs"],
+                "rollback": "git revert --no-edit <candidate_sha>",
+                "worktree": worktree.to_string_lossy(),
+            }
+        });
+        let cdir = self.dir.join(format!("cand-{name}"));
+        fs::create_dir_all(&cdir).unwrap();
+        fs::write(
+            cdir.join("manifest.json"),
+            serde_json::to_string_pretty(&manifest).unwrap() + "\n",
+        )
+        .unwrap();
+        cdir
+    }
+
+    /// A candidate directory whose commit changes only `README.md` — a real change to the
+    /// repository that the compiler never reads.
+    fn candidate_outside_the_crate(&self, name: &str) -> PathBuf {
+        let worktree = self.dir.join(format!("wt-{name}"));
+        git(
+            &self.repo,
+            &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &self.base],
+        );
+        fs::write(worktree.join("README.md"), "the toy repository, said twice\n").unwrap();
+        git(&worktree, &["add", "-A"]);
+        git(&worktree, &["commit", "-q", "-m", &format!("candidate {name}")]);
+        let candidate_sha = git(&worktree, &["rev-parse", "HEAD"]);
+        let diff_sha256 = harness::rsi::diff_sha256(&self.repo, &self.base, &candidate_sha).unwrap();
+        let manifest = serde_json::json!({
+            "schema": "harness.rsi.candidate/v1",
+            "id": format!("cand_toy_{name}"),
+            "host": "test",
+            "hypothesis": "change only a file the compiler does not read",
+            "targets": ["source:README.md"],
+            "bad_evidence": ["external:toy/bad"],
+            "good_evidence": ["external:toy/good"],
+            "source": {
+                "base_sha": self.base,
+                "candidate_sha": candidate_sha,
+                "diff_sha256": diff_sha256,
+                "allowed_paths": ["README.md"],
                 "rollback": "git revert --no-edit <candidate_sha>",
                 "worktree": worktree.to_string_lossy(),
             }
@@ -404,6 +447,31 @@ fn the_cli_accepts_the_fix_rejects_the_three_counterexamples_and_needs_repeats()
         "{}",
         report["verdict"]["reasons"]
     );
+}
+
+/// The second arm is built against the first arm's file times, so cargo rebuilds it only for a
+/// change the compiler can see. This test is one half of a pair and proves nothing alone: here a
+/// candidate that touches only `README.md` must come out as one binary used twice, while
+/// `the_cli_accepts_the_fix_rejects_the_three_counterexamples_and_needs_repeats` and
+/// `only_the_verifiers_accept_report_lets_adopt_file_the_owner_ask` change `rust/src/main.rs` and
+/// must come out as two different binaries. Dropping the touch in `build_arm` and aligning the
+/// times alone passes this test and fails both of those, with one sha256 reported for both arms.
+#[test]
+fn a_candidate_the_compiler_cannot_see_reuses_the_first_arms_build() {
+    let toy = Toy::new("reuse");
+    let spec = toy.spec(2, 2);
+    let readme_only = toy.candidate_outside_the_crate("readme");
+
+    let (code, stdout, stderr) = toy.run("reuse", &readme_only, &spec, &[]);
+    // Rejected, and for the right reason: one binary cannot beat itself by the declared min_gain.
+    assert_eq!(code, 2, "reject exit\nstdout: {stdout}\nstderr: {stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("report JSON on stdout");
+    let base = report["build"]["base_binary_sha256"].as_str().unwrap_or("base");
+    let candidate = report["build"]["candidate_binary_sha256"].as_str().unwrap_or("candidate");
+    assert_eq!(base, candidate, "one build, used for both arms: {}", report["build"]);
+    // And the verdict is still the verdict: a README does not fix the behaviour the fold measures.
+    assert_eq!(report["quality"]["base_mean"], report["quality"]["candidate_mean"], "{report}");
+    assert_ne!(report["verdict"]["decision"], "accept", "{report}");
 }
 
 #[test]

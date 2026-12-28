@@ -31,7 +31,7 @@
 - **独立评审。** `reviewed` 项记录改动代码的摘要。P7 及以上的任务、涉及数据、契约、生产环境、钱、权限或 `[core]` 的改动，以及
   `[risk.high]` 里的路径，都要求它，这就是本页说的「中等以上风险」。只有另一个会话或人能签字，再改动就重新打开。
 - **数据。** 改动了代码，且标题承诺更快或更省，或交接里写了提升多少，就要求 `measured` 项：两次标明是基准的运行都通过，
-  一次在任务开始时的提交上，一次在当前代码上，命令和平台相同。也可以在交接里写 `## Measurements`。
+  一次在改动所从读起的那个提交上，一次在当前代码上，命令和平台相同。也可以在交接里写 `## Measurements`。
 - `[gates] interrogate_layers` 要求高层级任务提交对抗性评审报告，作者自己写也可以。
 - `[dod] disable = ["measured"]` 或 `["reviewed"]` 可以关闭其中一项，会先问人。
 
@@ -68,7 +68,7 @@
 | 放宽检查时由另一个会话查看 | [loosened.rs](../../rust/src/loosened.rs) | `look`、`found` |
 | 按层级要求的对抗性评审报告 | [interrogate.rs](../../rust/src/interrogate.rs) | `gate_problems_for`、`none_found` |
 | 需要证据的结论 | [claims.rs](../../rust/src/claims.rs) | `SAYS`、`problems` |
-| 方法 | [coding.md](../../rust/data/playbooks/coding.md) | `No numbers, no performance claim` |
+| 方法 | [coding.md](../../rust/data/playbooks/coding.md) | `Without a comparable baseline, give the observation and the reason, never a gain` |
 
 ### 剩余工作
 

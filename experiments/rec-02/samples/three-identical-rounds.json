@@ -1,0 +1,33 @@
+{
+  "schema": "harness.rec02.rounds/v1",
+  "note": "合成流：三轮同证据 → 每一对相邻轮次各一条提示（1-2、2-3），连续 2 轮没有新证据。",
+  "rounds": [
+    {
+      "gap": "gap-demo-three-identical",
+      "round": 1,
+      "at": "2026-12-20T10:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      ]
+    },
+    {
+      "gap": "gap-demo-three-identical",
+      "round": 2,
+      "at": "2026-12-20T11:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      ]
+    },
+    {
+      "gap": "gap-demo-three-identical",
+      "round": 3,
+      "at": "2026-12-20T12:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      ]
+    }
+  ]
+}

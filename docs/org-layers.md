@@ -42,6 +42,13 @@ handoff's managed block. Projects can enforce a high quality bar on senior layer
 `.harness/project.toml`, which requires an evidence-backed `harness interrogate` report before
 stopping ([Operating Principles & Leadership](principles.md)).
 
+**Landed (evidence quote, #433):** an attestation that cites a passing run is asked for `--quote` — the words in its
+command or output that show the item — from `module` (P6) up, and of a task that names no layer. Naming no layer is not
+a choice of the rung that asks for the least, so the most common way to create a task no longer asks for the least
+evidence; only a task that says `task` (P5) is not asked. Tasks recorded before layers existed carry no `layer` and are
+asked like the rest. The other readers of the layer — the brief, the archive, the basics asked by layer — still read an
+empty layer as `task`.
+
 **Landed (escalation gate):** `harness task escalate --layer <above> --why "<the root cause>"` records
 that the root cause lives above the task's layer. The task then gains an `escalation` Definition-of-Done
 item: it fails — and the stop gate refuses to close the task — until the task is raised to that layer

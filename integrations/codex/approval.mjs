@@ -22,6 +22,29 @@ export function codexApprovalHost({ binary, cwd, present }) {
   }, present);
 }
 
+// Keep the complete change list on screen. The request summary may be truncated.
+// Quote file-controlled text so it cannot add lines to the host's instructions.
+function presentAction(action) {
+  if (action.origin !== 'contract' || action.level === 'red') {
+    return JSON.stringify(action, null, 2);
+  }
+  if (!Array.isArray(action.changes) || !action.changes.length ||
+      !action.changes.every(line => typeof line === 'string' && line.length)) {
+    throw Error('Missing contract changes');
+  }
+  const quote = value => JSON.stringify(value).replace(/[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu,
+    ch => '\\u' + ch.charCodeAt(0).toString(16));
+  const zh = new Intl.DateTimeFormat().resolvedOptions().locale.startsWith('zh');
+  return [
+    zh ? '接受项目验收规则变更？' : 'Accept changes to project verification rules?',
+    `${quote(action.project)} · ${zh ? '工作区' : 'checkout'} ${quote(action.checkout)}`,
+    '',
+    ...action.changes.map(change => '• ' + quote(change)),
+    '',
+    `${action.id} · ${quote(action.scope)}`,
+  ].join('\n');
+}
+
 // present must be a host-owned UI primitive. It renders plain text, no default
 // selection, and returns the exact selected button object or null on dismissal.
 // For a red line it also gets the target to be typed: it then returns
@@ -43,7 +66,7 @@ export function approvalFlow(call, present) {
     const deny = Object.freeze({ label: 'Deny' });
     const target = card.action.level === 'red' ? card.action.target : undefined;
     const answered = await present({
-      text: JSON.stringify(card.action, null, 2),
+      text: presentAction(card.action),
       buttons: Object.freeze([approve, deny]),
       ...(target === undefined ? {} : { target }),
     });

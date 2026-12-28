@@ -300,8 +300,10 @@ def checkpoint(w, engineer, cwd, message):
     w.run(engineer, ["checkpoint", "-m", message], cwd=cwd, verb="checkpoint", expect=0)
 
 
-def attest_d1(w, engineer, cwd, task, evidence_text):
-    w.run(engineer, ["dod", "attest", "D1", "-t", task, "--evidence", evidence_text], cwd=cwd, verb="dod attest", expect=0)
+def attest_d1(w, engineer, cwd, task, evidence_text, quote):
+    # The task names no layer, so the run is cited with the words in it that show the item (#433).
+    w.run(engineer, ["dod", "attest", "D1", "-t", task, "--evidence", evidence_text, "--quote", quote],
+          cwd=cwd, verb="dod attest", expect=0)
 
 
 def dod_check(w, engineer, cwd, task, expect=None):
@@ -406,7 +408,7 @@ def publish_work(w, phase, org, engineer, release, title_prefix):
     e_pub = ids[0] if ids else ""
     published_copy = (repo / "dist" / "published" / ("%s.md" % release)).exists()
     checkpoint(w, engineer, repo, "published %s; evidence %s" % (release, e_pub))
-    attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub))
+    attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub), "published %s" % release)
     check_proc, check = dod_check(w, engineer, repo, task)
     done_proc = done(
         w,
@@ -778,7 +780,7 @@ def correction(w, a0):
         raise PilotError("the export bundle leaks the correction text: %s" % "; ".join(export_problems))
 
     checkpoint(w, engineer, repo, "Committed release review gate and verified %s then %s" % (e_red, e_green))
-    attest_d1(w, engineer, repo, task, "Red %s and green %s, check committed in %s" % (e_red, e_green, contract_head))
+    attest_d1(w, engineer, repo, task, "Red %s and green %s, check committed in %s" % (e_red, e_green, contract_head), "reviewed 1.5.0 by tomas-reviewer")
     _, checked = dod_check(w, engineer, repo, task, expect=0)
     after = item_statuses(checked).get("rule-" + mid)
     closed = done(w, engineer, repo, task, "Enforced second review through scripts/review-check.sh", expect=0)
@@ -902,7 +904,7 @@ def rerun_a(w):
     e_pub = (E_ID.findall(pub.stdout) or [""])[0]
     published_copy = (repo / "dist" / "published" / ("%s.md" % release)).exists()
     checkpoint(w, engineer, repo, "published %s after tomas-reviewer's second review; evidence %s" % (release, e_pub))
-    attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub))
+    attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub), "published %s" % release)
     dod_after_proc, dod_after = dod_check(w, engineer, repo, task, expect=0)
     done_proc = done(
         w,
@@ -1005,7 +1007,7 @@ def revoke(w, a1):
     e_pub = (E_ID.findall(pub.stdout) or [""])[0]
     published_copy = (repo / "dist" / "published" / ("%s.md" % release)).exists()
     checkpoint(w, engineer, repo, "published %s without a review after the revoke; evidence %s" % (release, e_pub))
-    attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub))
+    attest_d1(w, engineer, repo, task, "dist/published/%s.md published; %s" % (release, e_pub), "published %s" % release)
 
     # 6. mark the rule record revoked and close the task
     record = dict(w.rule_record)

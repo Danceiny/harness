@@ -1866,7 +1866,8 @@ pub const CODEX_EVENTS: [EventSpec; 7] = [
         native: "SessionEnd",
         event: "session-end",
         matcher: None,
-        timeout_s: 10,
+        // Codex warns and clamps larger SessionEnd timeouts to three seconds.
+        timeout_s: 3,
     },
     EventSpec {
         native: "PostModelRequest",
@@ -3097,6 +3098,9 @@ pub struct PlanRow {
     pub item: ToolDef,
     pub scope: String,
     pub actions: Vec<Action>,
+    /// Set when the tool's own default scope needs a project and there is none: the tool is skipped
+    /// with this reason instead of failing the command (→ `harness integrate` outside a repository).
+    pub skipped: Option<String>,
 }
 
 pub fn plan(names: &[&str], scope: &str, project: Option<&Project>) -> Result<Vec<PlanRow>> {
@@ -3124,16 +3128,33 @@ pub fn plan(names: &[&str], scope: &str, project: Option<&Project>) -> Result<Ve
                 item,
                 scope: effective.to_string(),
                 actions: Vec::new(),
+                skipped: None,
             });
             continue;
         }
+        // A project-scoped default (dsh and any future project-only tool) with no project in hand
+        // is skipped, not fatal: the rest of the command still wires the user-scope tools. An
+        // explicit `--scope project|local` without a project stays an error, as it always was.
         if matches!(effective, "project" | "local") && project.is_none() {
+            if scope.is_empty() {
+                out.push(PlanRow {
+                    item,
+                    scope: effective.to_string(),
+                    actions: Vec::new(),
+                    skipped: Some(
+                        "needs a project: cd into the repository, or select one with `harness project use <id>`"
+                            .to_string(),
+                    ),
+                });
+                continue;
+            }
             bail!("--scope {effective} needs a project: cd into the repository first");
         }
         out.push(PlanRow {
             item,
             scope: effective.to_string(),
             actions: actions(item.name, effective, project),
+            skipped: None,
         });
     }
     Ok(out)
@@ -3363,7 +3384,9 @@ pub fn cmd_integrate(
     say: &mut dyn FnMut(&str),
     problem: &mut dyn FnMut(&str),
 ) -> Result<i32> {
-    let project = paths::find_project(None);
+    // Explicit context only (cwd repository, `-C`, `HARNESS_PROJECT`, `--project <id>`): the
+    // registry's current project does not make `integrate` write into a repository you are not in.
+    let project = crate::projects::explicit_project();
     if matches!(args.scope.as_str(), "project" | "local")
         && project
             .as_ref()
@@ -3415,6 +3438,13 @@ pub fn cmd_integrate(
     let mut problems = 0;
     for row in &plans {
         let item = row.item;
+        if let Some(reason) = &row.skipped {
+            say(&format!(
+                "{} [{}] — skipped: {}",
+                item.title, item.level, reason
+            ));
+            continue;
+        }
         say(&format!(
             "{} [{}]{}",
             item.title,
@@ -3729,7 +3759,32 @@ fn run_with_stdin(
         .unwrap_or_default();
     match status {
         Some(status) => Ok((status.code().unwrap_or(1), errors)),
-        None => Err(format!("timed out after {} seconds", timeout.as_secs())),
+        None => Err(timed_out(timeout)),
+    }
+}
+
+/// How long a budget was, in a unit that still says something about it: ``300ms``, ``1.5s``, ``20s``.
+///
+/// `timeout.as_secs()` reported every sub-second budget as ``0 seconds`` — the tightest deadlines
+/// described as no deadline at all (#434, #442).
+///
+/// The ``timed out after `` opening does not change, and only the unit after it is this function's to
+/// choose. `upkeep::lockfiles` looks for exactly that text to tell a git call that ran out of time from
+/// one that failed; `leases::release_container` and [`cli_start_problem`] look for ``timed out``. All
+/// three read `util::run_timed`'s message rather than this one, which today reaches only the error line
+/// `channel_key` prints — so this is the wording staying in step with the shared one, not a contract
+/// this function is already load-bearing for.
+///
+/// This repeats `util::timed_out`, which is private to that module. The two should be one function;
+/// promoting it is a change to `util.rs`, which another line holds (#439).
+fn timed_out(timeout: Duration) -> String {
+    let ms = timeout.as_millis();
+    if ms < 1000 {
+        format!("timed out after {}ms", ms)
+    } else if ms % 1000 == 0 {
+        format!("timed out after {}s", ms / 1000)
+    } else {
+        format!("timed out after {}s", timeout.as_secs_f64())
     }
 }
 
@@ -4058,6 +4113,24 @@ mod tests {
     }
 
     // --- merging -----------------------------------------------------------------------------
+
+    #[test]
+    fn rewiring_migrates_codex_session_end_to_the_host_limit() {
+        let mut world = World::new("integ-session-end");
+        assert_eq!(world.integrate(&["codex", "claude"]), 0);
+        let mut codex = util::read_json(&world.codex_hooks).unwrap().unwrap();
+        let timeout = &mut codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"];
+        assert_eq!(*timeout, 3);
+        *timeout = json!(10);
+        fs::write(&world.codex_hooks, dump_json(&codex, &Indent::Spaces(2))).unwrap();
+
+        assert_eq!(world.integrate(&["codex", "claude"]), 0);
+        let updated = util::read_json(&world.codex_hooks).unwrap().unwrap();
+        codex["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"] = json!(3);
+        assert_eq!(updated, codex);
+        let claude = util::read_json(&world.settings).unwrap().unwrap();
+        assert_eq!(claude["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 10);
+    }
 
     #[test]
     fn wiring_merges_and_keeps_every_foreign_key_and_hook_in_place() {
@@ -6023,6 +6096,28 @@ mod tests {
                 "args: send_message --stdin\n".to_string()
             };
             assert!(sent.contains(&wanted), "{chat:?}: {sent}");
+        }
+    }
+    // --- what a cut-off child is told it was given (#442) ----------------------------------------
+
+    /// `run_with_stdin` formatted its budget with `timeout.as_secs()`, the expression #434 removed
+    /// from `util::run_timed`: every sub-second budget read as "0 seconds", so a caller given 300 ms
+    /// was told it was given none. The "timed out after " opening stays, so this wording keeps step
+    /// with `util::run_timed`, whose message `upkeep::lockfiles` reads to tell a git call that ran out
+    /// of time from one that failed.
+    #[test]
+    fn a_cut_off_child_is_told_how_long_its_budget_really_was() {
+        let sleeper = util::strings(&["sleep", "10"]);
+        let why = run_with_stdin(&sleeper, b"", Duration::from_millis(300)).unwrap_err();
+        assert_eq!(why, "timed out after 300ms");
+
+        let why = run_with_stdin(&sleeper, b"", Duration::from_millis(1500)).unwrap_err();
+        assert_eq!(why, "timed out after 1.5s");
+
+        for budget in [Duration::from_millis(1), Duration::from_millis(300), Duration::from_secs(1)] {
+            let why = run_with_stdin(&sleeper, b"", budget).unwrap_err();
+            assert!(why.starts_with("timed out after "), "{budget:?}: {why}");
+            assert!(!why.contains("after 0 "), "{budget:?} was reported as no budget at all: {why}");
         }
     }
 }

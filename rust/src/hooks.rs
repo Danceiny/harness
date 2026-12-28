@@ -63,6 +63,8 @@ use crate::tasks::{self, Task};
 use crate::tripwires;
 use crate::util::{self, HarnessError, Result};
 
+mod ownership;
+
 /// The events `harness hook` serves; `auto` lets a tool send only its own payload.
 pub const EVENTS: [&str; 10] = [
     "session-start",
@@ -844,6 +846,9 @@ struct StopState {
     waited: String,
     /// Refusals for the shape of the final message: counted for the record, never a free pass.
     lint_blocks: i64,
+    /// A hand-back still missing its answer. Never store the model's sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ownership: Option<ownership::Gap>,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
     /// Refusals for a completion claim with a leftover list and no structured record: one teaches.
@@ -1165,7 +1170,7 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
 }
 
 /// Why a line that looks like the human's decision is not taken as one, or None.
-fn chat_refusal(run: &Run, alone: bool) -> Option<String> {
+fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String> {
     let setting = config::load_engineer()
         .map(|config| config.auth.chat_approval)
         .unwrap_or(true);
@@ -1193,22 +1198,31 @@ fn chat_refusal(run: &Run, alone: bool) -> Option<String> {
             .to_string());
     }
     if !alone {
-        return Some(
+        // The human's words first: long notices would push them out of what is shown.
+        let mut beside = vec![format!("\"{}\"", auth::beside_the_answer(text))];
+        if raw.trim() != text.trim() {
+            beside.retain(|words| words != "\"\"");
+            beside.push("notices the agent tool added".to_string());
+        }
+        return Some(format!(
             "A line in that message looks like an authorization answer, but an answer \
-                     counts only as a message of its own. Nothing changed: ask the human to send \
-                     `approve <request id>` (or `deny ...`) alone."
-                .to_string(),
-        );
+             counts only as a message of its own. Nothing changed. Beside it stood: {}. Show the \
+             human that. If they wrote it, ask them to send `approve <request id>` (or `deny ...`) \
+             alone. If they did not, their chat client adds it and sending it again fails the same \
+             way: they answer with `harness auth approve <request id>` (or `deny`) in their own terminal.",
+            beside.join(" and ")
+        ));
     }
     None
 }
 
-fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool {
-    let (decisions, alone) = auth::chat_decisions(text);
+/// `raw` is the prompt as it came; `text` is it without the notices the agent tool put in.
+fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
+    let (decisions, alone) = auth::prompt_decisions(raw, text);
     if decisions.is_empty() {
         return false;
     }
-    match chat_refusal(run, alone) {
+    match chat_refusal(run, raw, text, alone) {
         Some(refusal) => {
             notes.push(refusal);
             false
@@ -1217,6 +1231,31 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
             let here = auth::project_key(run.project.as_ref());
             for answer in &decisions {
                 let (request_id, approve) = (&answer.id, answer.yes);
+                // A chat reply may arrive after another edit or from a sibling checkout.
+                // Reopen the filing checkout and bind the write to the request we just read.
+                let request = match auth::get_request(request_id) {
+                    Ok(request) => request,
+                    Err(exc) => {
+                        notes.push(format!("{} — nothing changed.", exc));
+                        continue;
+                    }
+                };
+                if approve && request["origin"] == "contract" && request["state"] == auth::PENDING {
+                    let changes = run.project.as_ref().and_then(|project| {
+                        let root = match request["checkout"].as_str() {
+                            Some(id) if !id.is_empty() => paths::checkout_root(project, id)?,
+                            _ if paths::is_main_checkout(&project.root) => project.root.clone(),
+                            _ => return None,
+                        };
+                        contract::decision_changes(&root, &request)
+                    });
+                    if changes.is_none() {
+                        notes.push(format!(
+                            "Cannot confirm the current contract for {request_id}. Check the requesting checkout again. Nothing changed."
+                        ));
+                        continue;
+                    }
+                }
                 let outcome = auth::decide_checked(
                     request_id,
                     approve,
@@ -1226,7 +1265,7 @@ fn apply_chat_decisions(run: &Run, text: &str, notes: &mut Vec<String>) -> bool 
                     answer.mode == "always",
                     &here,
                     &answer.named,
-                    None,
+                    Some(&request),
                 );
                 match outcome {
                     Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
@@ -1287,7 +1326,7 @@ fn prompt(run: &mut Run) -> Result<()> {
         // honor standalone chat approval/denial answers in case pre-tool asked here.
         if !own && !text.is_empty() {
             let mut notes = Vec::new();
-            apply_chat_decisions(run, &text, &mut notes);
+            apply_chat_decisions(run, &raw_text, &text, &mut notes);
             for note in notes {
                 run.say(&format!("{} {}", MARK, note));
             }
@@ -1308,7 +1347,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
-        let applied = apply_chat_decisions(run, &text, &mut notes);
+        let applied = apply_chat_decisions(run, &raw_text, &text, &mut notes);
         if !applied && crate::correction::challenged(&text) {
             notes.push(crate::correction::ADVICE.to_string());
         }
@@ -2318,6 +2357,20 @@ fn stop(run: &mut Run) -> Result<()> {
     let mut reasons: Vec<String> = Vec::new();
     let mut marks: Vec<String> = Vec::new();
 
+    // Even an agent that says nothing about success can give the work back to the
+    // human. Check before the active-task branch, including blocked and taskless turns.
+    let project = run.project.as_ref().expect("adopted above");
+    if let Some(reason) = ownership::challenge(
+        project,
+        &run.session,
+        task.as_ref(),
+        message,
+        &mut state.stop.ownership,
+    ) {
+        marks.push("ownership".to_string());
+        reasons.push(reason);
+    }
+
     // What cannot be read is a reason in itself: a gate that cannot see says so, it does not open.
     for trouble in troubles(run, true) {
         marks.push(format!("unreadable:{}", util::digest(&trouble, 8)));
@@ -2791,6 +2844,7 @@ fn refuse_stop(
         progress,
         waited: previous.waited,
         lint_blocks: previous.lint_blocks,
+        ownership: previous.ownership,
         claims_blocks: previous.claims_blocks,
         leftover_blocks: previous.leftover_blocks,
         no_task_blocks: previous.no_task_blocks,
@@ -4253,8 +4307,58 @@ mod tests {
             "{}",
             said.stdout
         );
+        assert!(
+            said.stdout.contains("\"and after that also rename the service\"")
+                && said.stdout.contains("in their own terminal"),
+            "what stood beside it, and the way that works whoever wrote it: {}",
+            said.stdout
+        );
         let project = Project::new(world.repo());
         assert_eq!(inbox::untriaged(&project, None).len(), 1);
+    }
+
+    #[test]
+    fn an_approval_between_notices_is_refused_with_the_reason_and_the_humans_words() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        let notice = format!("<system-reminder>\n{}\n</system-reminder>", "long ".repeat(200));
+        for (words, shown) in [
+            ("main", "\"main\" and notices the agent tool added"),
+            ("main only if the tests pass", "\"main only if the tests pass\" and notices the agent tool added"),
+        ] {
+            let said = world.hook("prompt", json!({"prompt": format!("{notice}\napprove {request} {words}\n{notice}")}));
+            assert!(said.stdout.contains(shown) && said.stdout.contains("in their own terminal"), "{}", said.stdout);
+            let stored = auth::get_request(&request).unwrap();
+            assert_eq!(stored.get("state").and_then(Value::as_str), Some("pending"));
+        }
+        world.hook("prompt", json!({"prompt": format!("{notice}\napprove {request} main")}));
+        let stored = auth::get_request(&request).unwrap();
+        assert_eq!(stored.get("state").and_then(Value::as_str), Some("approved"));
+    }
+
+    /// #404: the human typed the answer and nothing else; their chat client added its context.
+    #[test]
+    fn an_approval_counts_when_only_the_client_added_to_it() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        let context = "<environment_context>\n<cwd>/work</cwd>\n</environment_context>";
+        world.hook("prompt", json!({"prompt": format!("{context}\n\napprove {request} main")}));
+        let stored = auth::get_request(&request).unwrap();
+        assert_eq!(stored.get("state").and_then(Value::as_str), Some("approved"));
+        let project = Project::new(world.repo());
+        assert_eq!(inbox::untriaged(&project, None).len(), 0);
     }
 
     #[test]
@@ -4352,6 +4456,155 @@ mod tests {
             );
             assert_eq!(tasks::load(&id).unwrap().dod.len(), count);
         }
+    }
+
+    #[test]
+    fn ownership_rechecks_a_handoff_even_without_a_task_or_a_success_claim() {
+        let mut world = world();
+        let handoff = json!({"last_assistant_message": "出于安全考虑，剩下两条命令请你手动执行。"});
+        let first = world.hook("stop", handoff.clone());
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        assert!(first.stderr.contains("问题解决了吗"), "{}", first.stderr);
+        assert!(
+            !first.stderr.contains("剩下两条命令"),
+            "never echo the model's input"
+        );
+        world.hook(
+            "post-tool",
+            json!({"tool_name":"Bash","tool_input":{"command":"ls"}}),
+        );
+        let retry = json!({"stop_hook_active":true,"last_assistant_message":"先这样。"});
+        assert_eq!(world.hook("stop", retry.clone()).code, 2);
+        assert_eq!(world.hook("stop", retry.clone()).code, 2);
+        assert_eq!(
+            world.hook("stop", retry).code,
+            0,
+            "the stall limit still applies"
+        );
+        world.hook("prompt", json!({"prompt":"stop for now"}));
+        inbox::triage(&Project::new(world.repo()), "M-1", "stop", "", "").unwrap();
+        assert_eq!(world.hook("stop", handoff).code, 0);
+    }
+
+    #[test]
+    fn ownership_checks_the_request_in_this_session_without_spending_it() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let (request, _) = auth::file_request(
+            Some(&project),
+            "owner-decision",
+            "scope",
+            "choose a region",
+            "",
+            "",
+            "manual",
+            "",
+            "S1",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let id = request["id"].as_str().unwrap();
+        let waiting = format!("Waiting for your approval ({id}).");
+        let other = world.hook(
+            "stop",
+            json!({"session_id":"S2","last_assistant_message":waiting}),
+        );
+        assert_eq!(other.code, 2, "{}", other.stderr);
+        let stop = json!({"last_assistant_message":waiting});
+        assert_eq!(world.hook("stop", stop.clone()).code, 0);
+        let other_work = world.hook(
+            "stop",
+            json!({"last_assistant_message":format!("{waiting} If you want, I can investigate.")}),
+        );
+        assert_eq!(other_work.code, 2, "a wait only covers the gated step");
+        assert_eq!(world.hook("stop", stop.clone()).code, 0);
+        auth::decide(id, true, "terminal", false, "", false, "").unwrap();
+        let answered = world.hook("stop", stop);
+        assert_eq!(answered.code, 2, "{}", answered.stderr);
+        assert!(answered.stderr.contains("approved"), "{}", answered.stderr);
+        assert_eq!(auth::get_request(id).unwrap()["state"], "approved");
+    }
+
+    #[test]
+    fn ownership_does_not_treat_a_sent_ask_as_proof_of_inability() {
+        let mut world = world();
+        let id = world.make_task("Restore service", "", &["Responds"], &[]);
+        let mut task = tasks::load(&id).unwrap();
+        let ask = crate::asks::add(&id, "sign in", "owner", "service", "", None).unwrap();
+        crate::asks::send(&id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(&mut task, "no login", "sign in", "", &[], "", &ask.id).unwrap();
+        let outcome = world.hook("stop", json!({"last_assistant_message":"I can't access the console. Please run this yourself."}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("What did you try"),
+            "{}",
+            outcome.stderr
+        );
+        // A capability claim can be justified by a real failed check, even though
+        // that same check could never support a claim of success.
+        let project = Project::new(world.repo());
+        for (command, expected) in [("echo denied", 2), ("test -e missing-login", 0)] {
+            let run = crate::evidence::run_recorded(
+                &project,
+                &crate::evidence::CommandSpec::Shell(command.into()),
+                "",
+                &id,
+                None,
+                &[],
+                false,
+                Some(&world.repo()),
+            )
+            .unwrap();
+            tasks::block_with_ask(
+                &mut task,
+                "no login",
+                "sign in",
+                "",
+                &[run.id],
+                "requires a physical key",
+                &ask.id,
+            )
+            .unwrap();
+            let outcome = world.hook(
+                "stop",
+                json!({"last_assistant_message":"I can't access the console. Please sign in."}),
+            );
+            assert_eq!(outcome.code, expected, "{}", outcome.stderr);
+        }
+    }
+
+    #[test]
+    fn ownership_a_retry_can_cite_a_new_result_but_not_an_invented_one() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let first = world.hook(
+            "stop",
+            json!({"last_assistant_message":"如果你愿意，我可以继续排查。"}),
+        );
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        let fake = world.hook(
+            "stop",
+            json!({"last_assistant_message":"检查记录 E-20260101-ffffff"}),
+        );
+        assert_eq!(fake.code, 2);
+        let run = crate::evidence::run_recorded(
+            &project,
+            &crate::evidence::CommandSpec::Shell("test -d .".into()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            Some(&world.repo()),
+        )
+        .unwrap();
+        let result = world.hook(
+            "stop",
+            json!({"last_assistant_message":format!("检查记录 {}",run.id)}),
+        );
+        assert_eq!(result.code, 0, "{}", result.stderr);
     }
 
     #[test]

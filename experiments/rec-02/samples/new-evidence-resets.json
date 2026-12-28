@@ -1,0 +1,31 @@
+{
+  "schema": "harness.rec02.rounds/v1",
+  "note": "合成流：第 1、2 轮同证据触发；第 3 轮带来新证据 → 计数从第 3 轮重新开始，结论回到「继续」。",
+  "rounds": [
+    {
+      "gap": "gap-demo-reset",
+      "round": 1,
+      "at": "2026-12-20T10:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+      ]
+    },
+    {
+      "gap": "gap-demo-reset",
+      "round": 2,
+      "at": "2026-12-20T11:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a"
+      ]
+    },
+    {
+      "gap": "gap-demo-reset",
+      "round": 3,
+      "at": "2026-12-20T12:00:00Z",
+      "evidence": [
+        "sha256:1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a",
+        "sha256:2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b"
+      ]
+    }
+  ]
+}

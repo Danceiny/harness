@@ -132,6 +132,39 @@ A repository joins with `harness init`, which writes `.harness/project.toml` —
 
 Until a repository has this file, harness is silent there: no hook says or blocks anything.
 
+### Projects and the engineer home
+
+The engineer and the board are machine-level and span repositories: tasks, memory, evidence and the
+closure record live in the engineer home (`~/.harness`), never in a repository. A project is a place the
+engineer works, not a precondition for using harness. The engineer home keeps a small registry of the
+projects this engineer knows (`projects.json`, schema `harness.projects/v1`: id, name, absolute roots,
+last seen) and the current project (`current-project`). `harness init` registers a repository when it
+adopts it; `harness project add <path>` registers one by hand; `harness project list` shows the registry
+and any state directory under `projects/` that is not registered; `harness project use <id>` selects the
+current project and `harness project use --none` clears it; `harness project current` shows it. The state
+under `projects/<id>/` is never moved, renamed or deleted by these commands.
+
+Which project a command is about, in order:
+
+1. `HARNESS_PROJECT`, or a repository reached with `-C <dir>` / `--cwd <dir>` (these are explicit);
+2. `--project <id>`, a global option before the command (`harness --project harness evidence list`),
+   resolved through the registry;
+3. the repository the working directory is in — an adopted one wins over the current project, so
+   stepping into a repository gives you that repository's context;
+4. the current project (`harness project use <id>`), when the working directory is in no repository and
+   its recorded root is still on disk (a root that is gone is reported, not used);
+5. otherwise: none. Read commands (`evidence list`, `lane list`, `brief`, `board`, `task list`,
+   `memory list`, `record`, `retro`, `whoami`, `doctor`) say so and, where a listing is empty, print the
+   known projects and how to select one, exit 0. Commands that act on a code tree (`verify`, `prove`,
+   `delegate`, `drive`, `lane start`, `x`, …) fail with an error that points at `harness project use <id>`
+   and `--project <id>`.
+
+Hooks are not part of this: they still use the repository the working directory is in and stay silent
+outside an adopted repository, whatever current project is selected. And project-scope wiring
+(`harness integrate --scope project|local`) writes into a repository only for an explicit choice — the
+repository you are in, `-C`, `HARNESS_PROJECT` or `--project <id>` — never for the registry's current
+project alone.
+
 **Verify only what a change can break.** Name the parts of the gate and what each one reads:
 
 ```toml
@@ -148,6 +181,13 @@ id = "rest"
 run = "make test-rest"
 reads = ["**", "!web/**"]
 ```
+
+While editing, `harness verify --part web` checks just the accepted `web` part, even before the first full run.
+It can reuse a matching gate or development pass. Changes outside its inputs cost no test run, except that
+unclaimed files count as inputs to every part. A live part always runs. When the tree or declared inputs
+cannot be read, the whole gate runs instead. A development pass never verifies the gate, even if you check
+every part this way. Run `harness verify --whole` for fresh full evidence. Use `--part` locally without
+`--whole`, `--publishable` or `--workspace`.
 
 The first `harness verify` in a checkout runs `make verify`; its pass counts for every part. After that a part
 runs again only when a file it reads differs from the tree it last passed on. `harness verify`,
@@ -700,6 +740,19 @@ harness lane limit 1                    # fewer at once from now on
 
 When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
 ([integrations](integrations.md#orca-and-cc-switch--coexist)).
+
+**Liveness, takeover after confirmed exit, alerts.** A lane that died or went quiet is only shown as
+interrupted on the next look; nothing alerts you while you are away. [`experiments/rec-08/`](../experiments/rec-08/README.md)
+holds the offline classifier and watchdog for the opposite: one execution instance is classified from real
+signals — pid liveness, the lane record's standing and update time, Claude Code's `result.is_error`, the exit
+code and the last progress moment — as normal completion, explicit error, process dead, no progress or still
+running. Delivery is proven only by a passed check, a recorded delivery or a `done` lane standing; a count of
+tool calls is not proof. A lost instance alerts once, and is handed to the next generation of the same work
+item only after the old process is confirmed ended, the backoff has elapsed and the generation budget has room;
+the previous round's record travels with it, and at most one generation may write. An unconfirmed exit, a live
+pid, a human stop or an exhausted budget escalates instead of preempting. The pure Rust mirror is
+`rust/src/liveness.rs`, checked against the Python model by `cargo test --test rec_08`; no product command
+changes.
 
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.

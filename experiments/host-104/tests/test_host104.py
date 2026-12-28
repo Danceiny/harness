@@ -350,6 +350,14 @@ class LeaseSandboxTest(unittest.TestCase):
             "other": self.services.profile_dir(task=other_task, checkout="checkout-a", env="dev"),
         }
         self.assertEqual(len({str(path) for path in profiles.values()}), 4, "four distinct profiles")
+        # A sibling uses the same task and environment. Its launch must observe its own
+        # browser's state, even when the first browser has already written a marker.
+        states = [json.loads(path.read_text(encoding="utf-8"))
+                  for path in (self.sandbox.root / "state").glob("browser-*.json")]
+        self.assertEqual(
+            {state["pid"]: Path(state["profile"]) for state in states},
+            {browser.pid: browser.path for browser in (dev, staging, sibling, other)},
+        )
         for key, profile in profiles.items():
             jar = profile / "Cookies"
             self.assertTrue(jar.is_file(), "the %s browser wrote its cookie jar" % key)

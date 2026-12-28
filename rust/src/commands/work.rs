@@ -3365,6 +3365,22 @@ fn in_another_home() -> bool {
     util::realpath(&machine::machine_home()) != util::realpath(&paths::user_home().join(".harness"))
 }
 
+fn cmd_followup_request(args: &Args) -> Result<i32> {
+    crate::followup::request(args)
+}
+
+fn cmd_followup_stream(args: &Args) -> Result<i32> {
+    crate::followup::stream(args)
+}
+
+fn cmd_followup_serve(args: &Args) -> Result<i32> {
+    crate::followup::serve(args)
+}
+
+fn cmd_followup_tick(args: &Args) -> Result<i32> {
+    crate::followup::tick(args)
+}
+
 /// The commands of this file, by the path typed on the command line; `None` when the path is
 /// another file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
@@ -3375,6 +3391,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,
+        "followup request" => cmd_followup_request,
+        "followup serve" => cmd_followup_serve,
+        "followup stream" => cmd_followup_stream,
+        "followup tick" => cmd_followup_tick,
         "brief" => cmd_brief,
         "clock" => cmd_clock,
         "board" => cmd_board,

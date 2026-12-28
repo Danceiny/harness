@@ -1,0 +1,271 @@
+//! A private outbox. The trusted adapter holds the observations and must
+//! authorize each delivery. Never cache a restricted body in the outbox.
+use crate::{paths, util};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{path::Path, time::Duration};
+
+mod schedule;
+
+type Result<T> = std::result::Result<T, String>;
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct Route {
+    host: String,
+    session: String,
+    question: String,
+}
+
+fn field(req: &Value, key: &str) -> Result<String> {
+    req[key]
+        .as_str()
+        .filter(|s| !s.trim().is_empty() && s.len() <= 512 && !s.chars().any(char::is_control))
+        .map(String::from)
+        .ok_or_else(|| format!("invalid followup {key}"))
+}
+
+impl Route {
+    fn read(req: &Value) -> Result<Self> {
+        Ok(Self {
+            host: field(req, "host")?,
+            session: field(req, "session")?,
+            question: field(req, "question")?,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum State {
+    Pending,
+    Saved,
+    // Persisted BEFORE invoking the adapter. If interrupted, check its
+    // receipt store instead of issuing an unconfirmed second delivery.
+    Unconfirmed,
+    Accepted,
+    Shown,
+    Merged,
+    Denied,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Job {
+    id: String,
+    route: Route,
+    revision: u64,
+    source: String,
+    state: State,
+    major: bool,
+    changes: u64,
+    due: i64,
+    claim: u64,
+}
+
+fn load(dir: &Path) -> Result<Vec<Job>> {
+    let state = util::read_json(&dir.join("outbox.json")).map_err(|e| e.to_string())?;
+    state
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|e| e.to_string())
+        .map(Option::unwrap_or_default)
+}
+
+fn edit<T>(dir: &Path, change: impl FnOnce(&mut Vec<Job>) -> Result<T>) -> Result<T> {
+    let path = dir.join("outbox.json");
+    let _lock = util::locked(&path, Duration::from_millis(200)).map_err(|e| e.to_string())?;
+    let mut jobs = load(dir)?;
+    let result = change(&mut jobs)?;
+    let data = serde_json::to_string(&jobs).map_err(|e| e.to_string())?;
+    util::atomic_write(&path, &data, 0o600).map_err(|e| e.to_string())?;
+    Ok(result)
+}
+
+fn enqueue(dir: &Path, req: &Value) -> Result<Value> {
+    let route = Route::read(req)?;
+    let revision = req["revision"]
+        .as_u64()
+        .ok_or("missing followup revision")?;
+    let source = field(req, "source")?;
+    let id = util::digest(&json!([dir, &route, revision]).to_string(), 48);
+    edit(dir, |jobs| {
+        if let Some(job) = jobs.iter().find(|j| j.id == id) {
+            if job.source != source {
+                return Err("conflicting followup revision".into());
+            }
+            return Ok(json!({"id":id,"duplicate":true,"state":job.state}));
+        }
+        jobs.push(Job {
+            id: id.clone(),
+            route,
+            revision,
+            source,
+            state: State::Pending,
+            major: false,
+            changes: 1,
+            due: 0,
+            claim: 0,
+        });
+        Ok(json!({"id":id,"duplicate":false,"state":State::Pending}))
+    })
+}
+
+// Revisions represent source order, never completion order. Keep merged
+// rows for historical lookup and duplicate detection.
+fn merge(jobs: &mut [Job], index: usize) {
+    let current = &jobs[index];
+    if current.major || current.state != State::Saved {
+        return;
+    }
+    let route = current.route.clone();
+    let newest = jobs
+        .iter()
+        .filter(|j| {
+            j.route == route
+                && !j.major
+                && !matches!(j.state, State::Pending | State::Denied | State::Merged)
+        })
+        .map(|j| j.revision)
+        .max()
+        .unwrap_or(current.revision);
+    let mut changes = 0;
+    for job in jobs
+        .iter_mut()
+        .filter(|j| j.route == route && !j.major && j.state == State::Saved && j.revision < newest)
+    {
+        changes += job.changes;
+        job.state = State::Merged;
+    }
+    if let Some(job) = jobs
+        .iter_mut()
+        .find(|j| j.route == route && j.revision == newest)
+    {
+        job.changes += changes;
+    }
+}
+
+fn run_one(dir: &Path, now: i64, adapter: impl FnOnce(&Value) -> Value) -> Result<bool> {
+    let work = edit(dir, |jobs| {
+        let Some(job) = jobs
+            .iter_mut()
+            .filter(|j| {
+                j.due <= now
+                    && matches!(
+                        j.state,
+                        State::Pending | State::Saved | State::Unconfirmed | State::Accepted
+                    )
+            })
+            .min_by_key(|j| (j.state != State::Pending, j.due))
+        else {
+            return Ok(None);
+        };
+        let action = match job.state {
+            State::Pending => "verify",
+            State::Saved => {
+                job.state = State::Unconfirmed;
+                "deliver"
+            }
+            _ => "receipt",
+        };
+        job.due = now + 60;
+        job.claim += 1;
+        Ok(Some((job.clone(), action)))
+    })?;
+    let Some((job, action)) = work else {
+        return Ok(false);
+    };
+    // No IO to a host or evidence provider while holding the outbox lock.
+    let reply = adapter(&json!({"action":action,"id":job.id,"host":job.route.host,
+       "session":job.route.session,"question":job.route.question,"source":job.source,
+       "revision":job.revision,"major":job.major,"changes":job.changes}));
+    edit(dir, |jobs| {
+        let Some(index) = jobs
+            .iter()
+            .position(|j| j.id == job.id && j.claim == job.claim && j.state == job.state)
+        else {
+            return Ok(true);
+        };
+        let item = &mut jobs[index];
+        item.due = now + 30;
+        match (action, reply["status"].as_str().unwrap_or_default()) {
+            (_, "denied") => item.state = State::Denied,
+            ("verify", "verified") if reply["major"].is_boolean() => {
+                item.major = reply["major"].as_bool() == Some(true);
+                item.state = State::Saved;
+                item.due = 0;
+            }
+            ("deliver" | "receipt", "merged") if !item.major => item.state = State::Merged,
+            ("deliver" | "receipt", "shown") => item.state = State::Shown,
+            ("deliver" | "receipt", "accepted") => item.state = State::Accepted,
+            ("deliver", "offline") | ("receipt", "absent") => item.state = State::Saved,
+            _ => {}
+        }
+        merge(jobs, index);
+        Ok(true)
+    })
+}
+
+fn tick(dir: &Path) -> Result<Value> {
+    // A project checkout or the implicit engineer can change between
+    // installation and login. Never consume another queue in that case.
+    if let Some(expected) = std::env::var_os("HARNESS_FOLLOWUP_SCOPE") {
+        if expected.to_str() != Some(schedule::scope(dir)?.as_str()) {
+            return Err("scheduler project or engineer changed".into());
+        }
+    }
+    let adapter = dir.join("adapter");
+    if !adapter.is_file() {
+        return Ok(json!({"processed":0,"adapter":"missing"}));
+    }
+    let argv = [adapter.to_str().ok_or("non-UTF8 adapter path")?.to_owned()];
+    let mut processed = 0;
+    while processed < 64
+        && run_one(dir, util::now().timestamp(), |request| {
+            let result = util::capture_raw(
+                &argv,
+                dir,
+                Duration::from_secs(15),
+                &[("HARNESS_FOLLOWUP".into(), request.to_string())],
+            );
+            if result.code == 0 {
+                serde_json::from_slice(&result.out).unwrap_or(Value::Null)
+            } else {
+                Value::Null
+            }
+        })?
+    {
+        processed += 1;
+    }
+    Ok(json!({"processed":processed}))
+}
+
+pub fn handle(dir: &Path, req: &Value) -> Result<Value> {
+    match req["op"].as_str() {
+        Some("worker.enqueue") => {
+            let mut saved = enqueue(dir, req)?;
+            saved["started"] = json!(dir.join("adapter").is_file() && schedule::wake().is_ok());
+            Ok(saved)
+        }
+        Some("worker.tick") => tick(dir),
+        Some("worker.inbox") => {
+            let route = Route::read(req)?;
+            let mut items = load(dir)?;
+            items.retain(|j| j.route == route);
+            items.sort_by_key(|j| j.revision);
+            Ok(
+                json!({"items":items.iter().map(|j|json!({"id":j.id,"revision":j.revision,
+                "state":j.state,"major":j.major,"changes":j.changes})).collect::<Vec<_>>() }),
+            )
+        }
+        Some("worker.schedule") => {
+            let root = paths::require_project(None, true)
+                .map_err(|e| e.to_string())?
+                .root;
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            schedule::render(&root, &exe, dir)
+        }
+        _ => Err("unknown followup worker operation".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests;

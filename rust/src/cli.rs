@@ -3222,10 +3222,48 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "comments apply",
-            "Delete whole-line restatements from a file.",
+            "Delete whole-line restatements from a file, by another session or the human, and record the removed text.",
             false,
-            vec![],
+            vec![task_opt()],
             vec![text("file", "source file")],
+        );
+        entry(
+            &mut all,
+            "comments keep",
+            "Record that a suspect comment stays, with the reason.",
+            false,
+            vec![opt("because", "why the comment stays").with_value_name("WHY"), task_opt()],
+            vec![text("file", "source file"), text("line", "line the comment starts on")],
+        );
+        entry(
+            &mut all,
+            "comments replace",
+            "Record that a comment was replaced by a name, type, assertion or lint proven on a bad and a good sample.",
+            false,
+            vec![
+                opt("check", "the replacement check, with {path} for the sample").with_value_name("CMD"),
+                opt("bad", "a sample the check must fail on").with_value_name("FILE"),
+                opt("good", "a sample the check must pass on").with_value_name("FILE"),
+                opt("because", "what replaced the comment").with_value_name("TEXT"),
+                task_opt(),
+            ],
+            vec![text("file", "source file"), text("line", "line the comment starts on")],
+        );
+        entry(
+            &mut all,
+            "comments report",
+            "The recorded outcomes of scanned comments: deleted, kept with a reason, or replaced.",
+            false,
+            vec![flag("json", ""), task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "comments score",
+            "Precision and recall of the scanner on a labelled sample of comments.",
+            false,
+            vec![flag("json", "")],
+            vec![text("samples", "labelled sample JSON file")],
         );
         entry(
             &mut all,

@@ -74,6 +74,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 | `handoff` | 交接文档及其可移植性检查 |
 | `inbox` | 人的消息及其归类 |
 | `boundaries` | 起草归属区域和架构检查；让规则先在样例上运行 |
+| `comments` | 扫描复述下面代码的注释（整条注释、整条语句，跳过字符串和 Markdown）；由另一个会话或人执行删除并记录原文；保留与替换的结果；在标注样本上算准确率和召回率 |
 | `review` | 把别人改动的事实放到一页上，来自 git 和记录；不运行，也不签 |
 | `chain`、`chain_python` | 检查交接里的调用链：缺格、时间、重试；画成依赖图，并从 Python 代码起草 |
 | `judge` | 工作岔口上的问题，按层级分（`data/judgement/`），附上已有的事实，以及记下的判断，只追加不修改 |

@@ -42,6 +42,9 @@ All notable changes to this project are recorded here. The format follows
   toolchain (`learned_from`), or a note. This repository now has its own `.harness/tools.toml` and CI runs the
   generated `.harness/tools/check` script before `make verify` (→ [M14](docs/requirements/M14-learned-toolchain.md),
   [configuration](docs/configuration.md)).
+- **Text quoted in a notice of the agent tool cannot keep your words out of the inbox.** It could close its `<system-reminder>` and open a
+  `<task-notification>`; when a real one followed, what you typed between them was taken for part of a notice and never filed. Your words are now
+  kept. A notice that itself quotes such a sequence of tags may be filed in part: that is the smaller loss.
 
 ## [0.2.14] - 2026-12-28
 

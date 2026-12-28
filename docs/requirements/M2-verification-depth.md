@@ -160,9 +160,10 @@ repository can say about it ([m2-checks-share](../../experiments/m2-checks-share
   37% of blitz's range does not have.
 - **What the parts save.** Replayed through the globs the product itself matches with, 95.9% of the 294 merged pull
   requests make every part stale and run the whole gate, and so do 89.8% of the 498 commits since `03637275`. The
-  parts spare between 3.3% and 10.2% of changes, worth about 4% of gate time per pull request. Of the changes that
-  ran the whole gate, 4 pull requests and 52 commits did so for Markdown alone that `!docs/**` and `!*.md` do not
-  claim; 4 more are `rust/data/**` playbooks, which `include_str!` makes real inputs, so the gate is right there.
+  parts spare between 3.3% and 10.2% of changes, worth about 4% of gate time per pull request. Some of that is
+  waste: 4 of the 294 pull requests and 52 of the 769 commits ran the whole gate for Markdown alone that
+  `!docs/**` and `!*.md` do not claim, such as `experiments/**/README.md` and `rust/PORTING.md`. Four more of
+  each are `rust/data/**` playbooks, which `include_str!` makes real inputs of, so the gate is right to run there.
 
 ### What this cannot show
 

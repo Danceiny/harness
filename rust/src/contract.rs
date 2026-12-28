@@ -158,6 +158,11 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         "patterns".to_string(),
         Value::Array(listed(&config.core.dependency)),
     );
+    // Left out when none is declared, for the same reason as the artifacts below: a contract
+    // accepted before chain-only paths existed reads exactly as it did.
+    if !config.core.chain.is_empty() {
+        core.insert("chain".to_string(), Value::Array(listed(&config.core.chain)));
+    }
     terms.insert("core".to_string(), Value::Object(core));
     // Left out when none is declared, for the same reason: a contract written before declared
     // artifacts existed reads as it did, and a question already open stays the same question.
@@ -747,7 +752,7 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     }
     // What a core path may depend on is the human's decision: a path or a pattern taken away
     // takes the question away with it.
-    for (key, what) in [("paths", "core path"), ("patterns", "core dependency pattern")] {
+    for (key, what) in [("paths", "core path"), ("patterns", "core dependency pattern"), ("chain", "core chain path")] {
         let of = |terms: &Value| {
             terms
                 .get("core")
@@ -1013,7 +1018,7 @@ fn strictest(old: &Value, new: &Value) -> Terms {
         .collect();
     disable.sort_by_key(|name| name.as_str().unwrap_or("").to_string());
     let mut core = Map::new();
-    for key in ["paths", "patterns"] {
+    for key in ["paths", "patterns", "chain"] {
         let mut values: Vec<Value> = new
             .get("core")
             .and_then(|core| core.get(key))
@@ -1031,7 +1036,10 @@ fn strictest(old: &Value, new: &Value) -> Terms {
                 values.push(value.clone());
             }
         }
-        core.insert(key.to_string(), Value::Array(values));
+        // The same reason: a contract that never declared chain-only paths keeps the shape it had.
+        if key != "chain" || !values.is_empty() {
+            core.insert(key.to_string(), Value::Array(values));
+        }
     }
     let mut terms = Map::new();
     put(
@@ -2557,6 +2565,29 @@ mod tests {
         assert!(dispute(&project).is_empty());
         let widened = crate::core::Rule::in_force(&in_force(&project));
         assert!(widened.dependency("queue.Publish(e)").is_some());
+        // A chain-only path is weaker than a core path, and dropping it is the same decision: what
+        // a project promised to describe it does not quietly stop describing.
+        fs::write(
+            &path,
+            "[project]\nid = \"owner-repo\"\n\n[core]\npath = [\"src/**/*.go\"]\n\
+             dependency = [\"client\\\\.New\\\\(\", \"queue\\\\.Publish\\\\(\"]\nchain = [\"report/**\"]\n",
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        assert!(dispute(&project).is_empty(), "declaring more is no weakening: {:?}", dispute(&project));
+        accept(&project, "test").unwrap();
+        assert!(crate::core::Rule::in_force(&in_force(&project)).is_request_path("report/daily.go"));
+        fs::write(
+            &path,
+            "[project]\nid = \"owner-repo\"\n\n[core]\npath = [\"src/**/*.go\"]\n\
+             dependency = [\"client\\\\.New\\\\(\", \"queue\\\\.Publish\\\\(\"]\n",
+        )
+        .unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(dispute(&project), vec!["core chain path `report/**` removed".to_string()]);
+        let still = crate::core::Rule::in_force(&in_force(&project));
+        assert!(still.is_request_path("report/daily.go"), "the accepted chain path stays in force");
+        assert!(!still.is_core("report/daily.go"), "a chain path never asks about dependencies");
         // A record the Python wrote has no `core` at all: it declares nothing.
         let bare = serde_json::json!({"verify": "true", "disable": [], "items": {}, "rules": {}});
         assert!(!crate::core::Rule::in_force(&bare).asks());

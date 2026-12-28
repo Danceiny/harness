@@ -31,6 +31,7 @@ struct Desk(Mutex<Shown>);
 
 #[derive(Default)]
 struct Shown {
+    recent: Option<(Instant, Reading)>,
     waiting: Option<Vec<(String, String)>>,
     /// The last board that could be read.
     board: Value,
@@ -54,7 +55,14 @@ fn binary() -> Result<std::path::PathBuf, Problem> {
 fn read(app: &AppHandle) -> Reading {
     let desk = app.state::<Desk>();
     let mut shown = desk.lock();
-    match binary().and_then(|binary| harness::board(&binary)) {
+    // Startup, focus and the webview can all request the same slow read. Join it,
+    // including a failed read, instead of running a queue of identical CLI calls.
+    if let Some((at, reading)) = &shown.recent {
+        if at.elapsed() < Duration::from_secs(1) {
+            return reading.clone();
+        }
+    }
+    let reading = match binary().and_then(|binary| harness::board(&binary)) {
         Ok(board) => {
             let waiting = harness::waiting(&board);
             if shown.waiting.as_ref() != Some(&waiting) {
@@ -75,7 +83,9 @@ fn read(app: &AppHandle) -> Reading {
             board: None,
             problem: Some(problem),
         },
-    }
+    };
+    shown.recent = Some((Instant::now(), reading.clone()));
+    reading
 }
 
 #[tauri::command(async)]
@@ -96,8 +106,16 @@ fn handoff(id: String) -> Result<Value, Problem> {
 /// A button of the window. What it may do is harness's to say: the red line's target, the request as it
 /// was shown, the channel the human registered.
 #[tauri::command(async)]
-fn decide(id: String, digest: String, approve: bool, target: String) -> Result<(), Problem> {
-    harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)
+fn decide(
+    app: AppHandle,
+    id: String,
+    digest: String,
+    approve: bool,
+    target: String,
+) -> Result<(), Problem> {
+    harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)?;
+    app.state::<Desk>().lock().recent = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -200,7 +218,7 @@ fn open(app: &AppHandle, task: Option<&str>) {
 }
 
 /// Read again and again, for the menu bar while the window is closed. A slow board is asked for less
-/// often, so that reading never takes more than a twentieth of the time.
+/// often, but a timeout must not leave the window waiting twenty minutes for a retry.
 fn watch(app: AppHandle) {
     let mut last = None;
     loop {
@@ -215,7 +233,9 @@ fn watch(app: AppHandle) {
             let _ = app.emit("board", &reading);
             last = Some(same);
         }
-        std::thread::sleep(Duration::from_secs(15).max(started.elapsed() * 20));
+        std::thread::sleep(
+            (started.elapsed() * 4).clamp(Duration::from_secs(15), Duration::from_secs(60)),
+        );
     }
 }
 

@@ -582,7 +582,11 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
         if args.flag("team") {
             bail!("--json is this engineer's snapshot; --team has none. Run it once per engineer, with HARNESS_HOME set.");
         }
-        say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+        if std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("overview") {
+            say(&snapshot::board_view(true)?.to_string());
+        } else {
+            say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+        }
         return Ok(EXIT_OK);
     }
     let project = cwd_project();
@@ -2975,12 +2979,22 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
 
 pub fn cmd_handoff(args: &Args) -> Result<i32> {
     let project = cwd_project();
-    let task = task_for(args)?;
+    let detail = args.flag("json") && std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("detail");
+    let id = args.opt("task");
+    let task = if detail && id.starts_with("T-") && !id.contains(['/', '\\']) {
+        tasks::load(id)?
+    } else {
+        task_for(args)?
+    };
     if args.flag("json") {
         if args.flag("check") || args.flag("path") {
             bail!("--json prints the handoff as last written; use it without --check and --path.");
         }
-        say(&auth::python_json(&snapshot::handoff(&task)?, false, false, Some(2)));
+        let mut document = snapshot::handoff(&task)?;
+        if detail && task.closed.is_none() {
+            document["acceptance"] = snapshot::open_acceptance(&task, crate::util::now());
+        }
+        say(&auth::python_json(&document, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
     let path = handoff::refresh(&task)?;

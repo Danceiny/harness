@@ -156,6 +156,12 @@ impl Said {
 fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>) -> Result<Said, Problem> {
     let mut command = Command::new(binary);
     command.env_remove("HARNESS_HUMAN_CHANNEL");
+    command.env("HARNESS_UPDATE", "off");
+    if args[0] == "board" {
+        command.env("HARNESS_DESKTOP_VIEW", "overview");
+    } else if args[0] == "handoff" {
+        command.env("HARNESS_DESKTOP_VIEW", "detail");
+    }
     if let Some(channel) = channel {
         command.env("HARNESS_HUMAN_CHANNEL", channel);
     }

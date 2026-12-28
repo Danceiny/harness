@@ -94,3 +94,68 @@ blockquote { margin: 0; padding: 12px 16px; background: var(--card); border: 1px
   button, input { min-height: 44px; }
   input { font-size: 16px; }
 }
+
+/* Mac workspace. The phone uses the original narrow navigation. */
+.desktop { --ground: #f6f8fb; --line: #dfe5ef; --dim: #5f6d81; --text: #162139; --accent: #315ac7; --active: #e0eafe; --rail: #eef2f8; font: 14px/1.55 -apple-system, system-ui, sans-serif; }
+@media (prefers-color-scheme: dark) {
+  .desktop { --ground: #13171f; --line: #303948; --dim: #aab8cf; --text: #ecf2ff; --accent: #a0bdff; --active: #263958; --rail: #191f2b; --card: #1e2633; }
+}
+.desktop #bar { position: fixed; inset: 0 auto 0 0; width: 194px; background: var(--rail); border: 0; border-right: 1px solid var(--line); padding: 21px 13px; flex-flow: column nowrap; align-items: stretch; overflow: auto; }
+.brand { display: flex; gap: 10px; align-items: center; margin: 0 8px 22px; font-size: 18px; font-weight: 650; letter-spacing: -.4px; }
+.brand b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: #315ac7; color: white; font-size: 19px; }
+.desktop .tabs, .utilities { display: grid; gap: 4px; }
+.desktop #bar button { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; text-align: left; background: transparent; border: 0; border-radius: 8px; min-height: 38px; }
+.desktop #bar button span { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--dim); }
+.desktop #bar button:hover { background: var(--card); }
+.desktop #bar button[aria-current] { color: var(--accent); background: var(--active); }
+.utilities { margin-top: auto; }
+.utilities button { color: var(--dim); }
+.identity { padding: 14px 10px 0; border-top: 1px solid var(--line); display: grid; overflow-wrap: anywhere; }
+.desktop #view { margin: 0 0 0 194px; padding: 0 clamp(20px, 4vw, 64px) 60px; max-width: none; }
+.desktop #view > * { max-width: 1040px; margin-inline: auto; }
+.desktop .toolbar { display: flex; gap: 10px; align-items: center; padding: 23px 0; position: sticky; top: 0; background: var(--ground); z-index: 1; }
+.toolbar > :first-child { margin: 0 auto 0 0; }
+.toolbar input { flex: 0 1 235px; background: var(--card); }
+.toolbar input, .toolbar button { height: 34px; font-size: 13px; border-radius: 8px; }
+.desktop h1 { font-size: 23px; letter-spacing: -.45px; overflow-wrap: anywhere; }
+.desktop h2 { display: flex; align-items: center; gap: 9px; margin: 24px 0 10px; font-size: 15px; }
+.desktop h2 small { color: var(--dim); font-weight: 500; }
+.desktop h2 button { margin-left: auto; font-size: 12px; color: var(--accent); background: transparent; border: none; padding: 0; }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+.metrics button { padding: 13px 17px; border-radius: 12px; display: grid; text-align: left; gap: 4px; }
+.metrics span { color: var(--dim); font-size: 13px; }
+.metrics strong { font-size: 27px; font-variant-numeric: tabular-nums; line-height: 1.25; }
+.metrics button:first-child { background: #284eb4; color: white; border-color: transparent; }
+.metrics button:first-child span { color: #edf3ff; }
+.desktop .card, .tasks, .empty, .loading { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.desktop .card { padding: 17px 20px; }
+.desktop .card.warn { border-left: 4px solid #d99a3d; }
+.desktop .card.bad { border-left: 4px solid var(--bad); }
+.desktop .card footer { gap: 10px; }
+.desktop .card footer .id { flex: 1 1 120px; }
+.desktop .card h3, .desktop .title, .desktop dd { overflow-wrap: anywhere; }
+.desktop .tasks li + li { border-top: 1px solid var(--line); }
+.desktop .row { grid-template-columns: minmax(0,1fr) auto; background: transparent; border: 0; padding: 13px 17px; margin: 0; align-items: center; }
+.desktop .row .dim { grid-column: 1 / -1; font-size: 12px; overflow-wrap: anywhere; }
+.desktop .row .title { font-size: 14px; }
+.desktop .row:hover { background: var(--active); }
+.priority { background: var(--rail); color: var(--dim); padding: 2px 8px; border-radius: 5px; font-size: 12px; }
+.desktop .yes, .loading button, .empty button, .desktop [data-key=retry] { background: #315ac7; border: 0; padding: 7px 14px; color: white; }
+.empty, .loading { padding: 25px; margin-top: 22px; }
+.desktop .empty h2, .desktop .loading h2 { margin: 0 0 7px; font-size: 18px; }
+.empty button, .loading button { margin-top: 12px; }
+.skeleton { margin-top: 26px; background: var(--rail); border-radius: 5px; height: 10px; width: 72%; box-shadow: 0 21px var(--rail), 0 42px var(--rail); margin-bottom: 50px; }
+.desktop #said { z-index: 2; }
+@media (max-width: 740px) {
+  .desktop #bar { position: static; width: auto; gap: 4px; padding: 8px 12px; }
+  .desktop .tabs, .desktop .utilities { display: flex; margin: 0; flex-wrap: wrap; }
+  .desktop #bar button { font-size: 12px; padding: 4px 7px; min-height: 30px; gap: 5px; }
+  .desktop .brand, .desktop .identity { display: none; }
+  .desktop #view { margin: 0; padding: 0 14px 60px; }
+  .desktop .toolbar { padding: 14px 0; flex-wrap: wrap; }
+  .toolbar input { order: 3; flex: 1 0 100%; }
+  .metrics { gap: 6px; }
+  .metrics button { padding: 10px; }
+  .metrics span { font-size: 12px; }
+  .desktop .row { grid-template-columns: 1fr; justify-items: start; }
+}

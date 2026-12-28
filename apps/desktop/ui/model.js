@@ -61,3 +61,13 @@ export function answer(word, id, target = '') {
   if (!/^R-[\w-]+$/.test(id)) throw new Error(`not a request: ${id}`)
   return word === 'approve' ? ['approve', id, target, 'once'].filter(Boolean).join(' ') : `deny ${id}`
 }
+
+/** Match only visible board records. Never include hidden evidence or handoff contents. */
+export function matching(records, query) {
+  const terms = query.toLowerCase().trim().split(/\s+/)
+  if (!terms[0]) return records
+  return records.filter(row => {
+    const text = [row.title, row.id, row.root, row.branch, row.project_name, row.what, row.who, row.task, row.priority].join(' ').toLowerCase()
+    return terms.every(term => text.includes(term))
+  })
+}

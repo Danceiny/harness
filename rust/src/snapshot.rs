@@ -30,6 +30,12 @@ const CLOSED_LIMIT: usize = 20;
 
 /// Everything of this engineer a person may have to look at, across projects.
 pub fn board() -> Result<Value> {
+    board_view(false)
+}
+
+/// The desktop reads many projects at once. Only a selected task needs a live checkout
+/// comparison. Do not read project configuration or compute a tree identity for every row.
+pub fn board_view(overview: bool) -> Result<Value> {
     let moment = util::now();
     let config = config::load_engineer()?;
     let engineer = config.engineer;
@@ -39,7 +45,12 @@ pub fn board() -> Result<Value> {
         .iter()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    crate::order::sort(&mut open, moment);
+    if overview {
+        let ladder = config::default_priority_ladder();
+        open.sort_by_cached_key(|task| tasks::sort_key_in(task, Some(moment), &ladder));
+    } else {
+        crate::order::sort(&mut open, moment);
+    }
 
     let mut closed: Vec<&Task> = everything
         .iter()
@@ -49,10 +60,25 @@ pub fn board() -> Result<Value> {
     closed.truncate(CLOSED_LIMIT);
 
     let mut waiting = Vec::new();
-    for (task, ask) in asks::board()? {
-        let mut entry = serde_json::to_value(&ask).map_err(|error| HarnessError::new(error.to_string()))?;
+    let mut append = |task: &Task, ask: &asks::Ask| -> Result<()> {
+        let mut entry = serde_json::to_value(ask).map_err(|error| HarnessError::new(error.to_string()))?;
         entry["task"] = json!(task.id);
         waiting.push(entry);
+        Ok(())
+    };
+    if overview {
+        let directory = crate::paths::tasks_dir();
+        for task in &open {
+            for ask in asks::load_in(&directory.join(&task.id))? {
+                if matches!(ask.status.as_str(), asks::DRAFT | asks::ASKED) {
+                    append(task, &ask)?;
+                }
+            }
+        }
+    } else {
+        for (task, ask) in asks::board()? {
+            append(&task, &ask)?;
+        }
     }
     Ok(json!({
         "schema": BOARD,
@@ -61,8 +87,8 @@ pub fn board() -> Result<Value> {
         "channels": config.auth.channels,
         "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
         "asks": waiting,
-        "open": open.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
-        "closed": closed.iter().map(|task| task_entry(task, moment)).collect::<Vec<_>>(),
+        "open": open.iter().map(|task| task_entry(task, moment, overview)).collect::<Vec<_>>(),
+        "closed": closed.iter().map(|task| task_entry(task, moment, overview)).collect::<Vec<_>>(),
     }))
 }
 
@@ -113,7 +139,7 @@ pub fn request(record: &Value) -> Value {
     out
 }
 
-fn task_entry(task: &Task, moment: Moment) -> Value {
+fn task_entry(task: &Task, moment: Moment, overview: bool) -> Value {
     let root = Path::new(&task.root);
     json!({
         "id": task.id,
@@ -126,14 +152,14 @@ fn task_entry(task: &Task, moment: Moment) -> Value {
         "why": tasks::why_text(task, Some(moment)),
         "root": task.root,
         "branch": task.branch,
-        "in_hand": !task.root.is_empty() && tasks::get_focus_in(root) == task.id,
+        "in_hand": !overview && !task.root.is_empty() && tasks::get_focus_in(root) == task.id,
         "created": task.created,
         "updated": task.updated,
         "deadline": task.deadline,
         "closed": task.closed,
         "summary": task.summary,
         "blocked": task.blocked,
-        "acceptance": if task.closed.is_some() { closed_acceptance(task) } else { open_acceptance(task, moment) },
+        "acceptance": if task.closed.is_some() { closed_acceptance(task) } else if overview { json!({"tree": "deferred", "items": []}) } else { open_acceptance(task, moment) },
     })
 }
 
@@ -154,7 +180,7 @@ fn closed_acceptance(task: &Task) -> Value {
 /// The last verdicts of an open task. `tree` says what they are worth now: `same` and `changed`
 /// compare the tree they were reached on; `unknown` is git not answering; `unchecked` is no verdict.
 /// An acceptance item no verdict covers is listed as `unchecked`, never left out.
-fn open_acceptance(task: &Task, moment: Moment) -> Value {
+pub fn open_acceptance(task: &Task, moment: Moment) -> Value {
     let root = Path::new(&task.root);
     let last = if task.root.is_empty() { None } else { tasks::last_verdicts(root, task) };
     let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or("").to_string();

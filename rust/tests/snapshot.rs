@@ -265,3 +265,25 @@ fn a_closed_task_keeps_the_verdicts_it_closed_on() {
     assert_eq!(item(task, "D1")["text"], "Tests pass");
     assert_eq!(item(task, "D1")["status"], "pass");
 }
+
+#[test]
+fn desktop_defers_tree_comparison_until_the_selected_task_is_opened() {
+    let world = World::new("desktop");
+    world.ok(&["task", "new", "Review invoice", "--check", "Reviewed :: true"]);
+    world.run(&["dod", "check"]);
+    let read = |view: &str, args: &[&str]| -> Value {
+        let out = world.command(env!("CARGO_BIN_EXE_harness"), args)
+            .env("HARNESS_DESKTOP_VIEW", view).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let board = read("overview", &["board", "--json"]);
+    let task = &board["open"][0];
+    assert_eq!(task["acceptance"]["tree"], "deferred");
+    let id = task["id"].as_str().unwrap();
+    let detail = || read("detail", &["handoff", "--json", "--task", id]);
+    assert_eq!(detail()["acceptance"]["tree"], "same");
+    world.write("code.txt", "new work");
+    assert_eq!(detail()["acceptance"]["tree"], "changed");
+    assert_eq!(world.board()["open"][0]["acceptance"]["tree"], "changed");
+}

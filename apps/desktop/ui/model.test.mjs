@@ -76,3 +76,12 @@ test('the example goes from stopped to accepted, and everything it names is in i
     }
   }
 })
+
+test('desktop search combines project, title and id without searching evidence', async () => {
+  const { matching } = await import('./model.js')
+  const rows = [{ id: 'T-12', title: 'Fix totals', root: '/work/Shop', evidence: 'private' }, { id: 'T-13', title: 'Fix map' }]
+  assert.deepEqual(matching(rows, ' shop FIX 12 '), [rows[0]])
+  assert.deepEqual(matching(rows, 'private'), [])
+  assert.equal(matching(rows, ''), rows)
+  assert.equal(standing(task('deferred', [])), 'unknown')
+})

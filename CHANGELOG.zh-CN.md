@@ -36,6 +36,8 @@
   运行之后写过）、学进工具（`learned_from`），或一条说明。本仓库现在有自己的 `.harness/tools.toml`，CI 在
   `make verify` 之前运行生成的 `.harness/tools/check` 脚本（→ [M14](docs/requirements/M14-learned-toolchain.zh-CN.md)、
   [配置](docs/configuration.zh-CN.md)）。
+- **引用在 Agent 工具通知里的文字不能再让你的话进不了收件箱。** 之前它可以闭合所在的 `<system-reminder>`、再打开一个 `<task-notification>`；后面若还有一个真的通知，
+  你写在中间的话就被当成通知的一部分，从未入箱。现在你的话会保留。通知自己引用了这样一串标签时，可能有一部分被记下来：两害取其轻。
 
 ## [0.2.14] - 2026-12-28
 

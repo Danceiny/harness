@@ -7,7 +7,7 @@
 | 状态 | **部分** |
 | 版本 | 0.3 |
 | 跟踪 | [#195](https://github.com/Danceiny/harness/issues/195)、[#271](https://github.com/Danceiny/harness/issues/271) |
-| 核对基准 | `f3548a0` 加上 #195，2026-12-26 |
+| 核对基准 | `f3548a0` 加上 #195，2026-12-26；分部分运行的门禁于 2026-12-28 计入 |
 
 **时间模式现在规定三个由 harness 自己执行的上限：后台通道数、等人时长、额外检查用时。** 项目可以修改。等待到时后，下一次 hook 会提醒；
 没有答复绝不等于同意。这些上限在真实工作里有没有用，还没有测过。
@@ -45,6 +45,8 @@
 - **检查。** 改动必须过的检查总要运行，而且先运行。项目可以给自己的检查标上 `further = true`；这类检查用到剩余时间的 30%
   或上表限值就停，取较小者。没跑的在检查结果、收尾输出和给人的通知里都写明 `NOT RUN`。
 - **时间不够做最低检查。** 必过检查平时的用时超过剩余时间时，每个截止时间提醒人一次：缩小范围，或推迟截止时间。
+  分部分运行的门禁按这棵树上会跑的部分计时，挑法和门禁自己一样（`gate_due`）：整体通过过的不算，只剩几部分要跑就算那几部分，
+  全部要跑就算整条命令。
 - **打分。** `harness economics score` 用的也是这些模式的时间跨度。
 
 ### 目标方案
@@ -80,7 +82,7 @@
 | 项目自己的数字 | [config.rs](../../rust/src/config.rs)、[contract.rs](../../rust/src/contract.rs) | `TimeLimits`、`limits_of` |
 | 等待结束 | [waits.rs](../../rust/src/waits.rs) | `advice`、`left`、`ran_out` |
 | 等待答复 | [auth.rs](../../rust/src/auth.rs) | `wait`、`withdraw` |
-| 额外检查 | [tasks.rs](../../rust/src/tasks.rs) | `further_item`、`least_over` |
+| 额外检查 | [tasks.rs](../../rust/src/tasks.rs) | `further_item`、`least_over`、`gate_due` |
 | 每次提示里的时间 | [brief.rs](../../rust/src/brief.rs) | `prompt_line_for`、`announce_mode` |
 | 打分 | [economics.rs](../../rust/src/economics.rs) | `mode_wall_budget`、`clock_ok` |
 | 做法 | [time-sense.md](../../rust/data/playbooks/time-sense.md) | `harness clock` |
@@ -88,7 +90,6 @@
 ### 剩余工作
 
 1. 用真实任务得出下面的指标。完成标准：本页写有一个月的等待过久和提醒太晚的数字。
-2. 分部分运行的门禁要多久。现在不知道会跑哪几部分，所以这类门禁不提醒。
 
 ## 评测
 
@@ -116,6 +117,10 @@
 
 2026-12-26 在 Linux 上，用真实二进制和固定时钟（[time_limits.rs](../../rust/tests/time_limits.rs)）跑过上面全部用例，第一个跑了两遍，输出一致；
 截止时间往前往后都改过。还跑过：项目自己的数字，一项检查未经同意就想变成可省，以及高风险改动要求的那一级检查。
+
+2026-12-28 在 Linux 上，同一文件里的 `a_gate_in_parts_is_timed_by_the_parts_this_tree_leaves_to_run` 给门禁两部分，一部分要 2 秒，
+另一部分不花时间，并让慢的那部分单独跑一次、记下用时。剩 1 秒时：只剩快的那部分要跑的树不提醒，尽管整条门禁要 2 秒；只剩慢的那部分
+要跑的树会提醒，报 2 秒。在改动之前的代码上跑，最后一步失败：任何分部分的门禁都不提醒。`make verify` 全部 Rust 测试通过。
 
 ### 说明不了什么
 

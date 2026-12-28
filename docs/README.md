@@ -45,10 +45,10 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 Also: [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) ·
 [Examples](../examples/README.md) · [简体中文](../README.zh-CN.md)
 
-**Bilingual scope.** Every page in `docs/` and the repository-root `README.md`, `CONTRIBUTING.md`,
-`SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md` and `CHANGELOG.md` has an English and a Simplified
-Chinese edition (`<name>.zh-CN.md`); the sync test in `rust/tests/docs.rs` holds each pair to the same
-heading structure, code block count and language switch links. `experiments/` is not translated: its
-notes and drafts are historical records, and translating them would not make the product more
-trustworthy while letting them drift from the frozen runs they describe. Texts compiled into the binary
-(`rust/data/`), `examples/` and `rsi/` are also outside this scope.
+**Bilingual scope.** Keep every Markdown page at the repository root and under `docs/`, `examples/`,
+`integrations/` and `orca/` in English and Simplified Chinese. Add a sibling `<name>.zh-CN.md`
+and link the two editions both ways. Update both in the same pull request. The documentation tests
+check headings, code block counts and language links. PR checks also catch one-sided edits and
+deletions. Review the meaning of both versions, especially commands, limits and examples.
+Agent instructions in `SKILL.md`, compiled text in `rust/data/`, frozen experiment records and
+RSI fixtures are outside this scope.

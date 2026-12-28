@@ -2045,6 +2045,9 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![words_required("query", "")],
         );
 
+        entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
+        entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
+
         entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
         entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
         entry(&mut all, "skill show", "Everything a waiting skill holds.", false, vec![], vec![text("skill", "<engineer>/<skill>@<content>, from `skill list`")]);
@@ -3935,7 +3938,8 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
-  memory       add · list · show · rm · search
+  memory       add · list · show · rm · search · auto · candidates · confirm · drop
+  mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw

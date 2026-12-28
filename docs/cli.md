@@ -49,6 +49,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness whoami` | Who this engineer is |
 | `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution (its session: `HARNESS_SESSION`, else the agent session noted above the command, else none); `deliver` records a content-addressed deliverable under one delivery key and marks that key effective in the worker's round, once; `check` validates it and says, for every deliverable and execution, whether its proof is here, in a store this machine cannot read, or nowhere; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
 | `harness version` | The version |
+| `harness followup request` | [Run one follow-up request](followup.md) |
+| `harness followup stream` | [Process local requests for one project and identity over JSON lines](followup.md) |
+| `harness followup serve` | [Serve one authenticated team request](followup.md) |
+| `harness followup tick` | [Run due refreshes and deliveries](followup.md) |
 | `harness self path` | Where harness is installed |
 | `harness self update` | Update now. An installed release does this by itself while you use it → [updates](updates.md) |
 | `harness self changes` | What the last update changed; `--short` for the few lines it announced |
@@ -237,6 +241,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory shared` | Who holds the memories you passed on, and whether they are still what you know |
 | `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
+| `harness mcp serve` | Serve the brief, memory search and candidate notes to a tool that speaks MCP |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |

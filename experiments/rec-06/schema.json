@@ -1,0 +1,255 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "harness.rec06.schema/v1",
+  "title": "REC-06: acceptance conditions by delivery type (issue #424)",
+  "about": "The shapes the judge reads and writes. The code is the authority; tests/test_rec06.py pins this file to it. `required` lists what makes a document well formed. Proof that is missing is not a malformed document: a change without a gate, a recovery without a verification and a delivery without a type are all well formed and are refused by name in the decision.",
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{16,64}$",
+      "about": "sha256 and the first 16 to 64 lowercase hex digits of SHA-256."
+    },
+    "instant": {
+      "type": "string",
+      "pattern": "^(?P<year>\\d{4})-(?P<month>\\d{2})-(?P<day>\\d{2})T(?P<hour>\\d{2}):(?P<minute>\\d{2}):(?P<second>\\d{2})(?:\\.(?P<fraction>\\d{1,9}))?Z$",
+      "about": "RFC3339 in UTC. No offset, no local time: the same instant is the same string everywhere."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]*$",
+      "about": "A task, a repository, an environment or a revision."
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._][A-Za-z0-9._/-]*$",
+      "about": "A relative path: no leading slash, no empty segment, no `.` or `..` segment."
+    },
+    "argv": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string"},
+      "about": "A command as its arguments. A shell string is refused: it cannot be screened."
+    },
+    "case": {
+      "type": "object",
+      "required": ["delivery", "facts"],
+      "properties": {
+        "schema": {"const": "harness.rec06.case/v1"},
+        "delivery": {"$ref": "#/$defs/delivery"},
+        "facts": {"$ref": "#/$defs/facts"},
+        "observations": {"$ref": "#/$defs/observations"}
+      }
+    },
+    "delivery": {
+      "type": "object",
+      "required": ["schema", "task", "artifacts"],
+      "properties": {
+        "schema": {"const": "harness.rec06.delivery/v1"},
+        "task": {"$ref": "#/$defs/name"},
+        "type": {"enum": ["research", "review", "code_change", "production_recovery"]},
+        "reviewed": {
+          "type": "object",
+          "required": ["repo", "revision"],
+          "properties": {"repo": {"$ref": "#/$defs/name"}, "revision": {"$ref": "#/$defs/name"}},
+          "about": "What a review was written about. A review without it is refused."
+        },
+        "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}}
+      },
+      "about": "What the deliverer says. `type` has no default: a delivery that names none is refused with type-missing."
+    },
+    "artifact": {"oneOf": [{"$ref": "#/$defs/report"}, {"$ref": "#/$defs/change"}, {"$ref": "#/$defs/recovery"}]},
+    "report": {
+      "type": "object",
+      "required": ["kind", "path", "digest"],
+      "properties": {
+        "kind": {"const": "report"},
+        "path": {"$ref": "#/$defs/path"},
+        "digest": {"$ref": "#/$defs/digest"},
+        "recompute": {"$ref": "#/$defs/recompute"},
+        "cites": {"type": "array", "items": {"$ref": "#/$defs/path"}}
+      },
+      "about": "Exactly one of `recompute` (the file is the output of the command) and `cites` (a written report citing recomputed ones)."
+    },
+    "recompute": {
+      "type": "object",
+      "required": ["command", "exit_code", "output_digest"],
+      "properties": {
+        "command": {"$ref": "#/$defs/argv"},
+        "exit_code": {"type": "integer"},
+        "output_digest": {"$ref": "#/$defs/digest"}
+      },
+      "about": "`output_digest` is the digest of what the command prints, and equals the report's own digest."
+    },
+    "change": {
+      "type": "object",
+      "required": ["kind", "base", "head", "paths", "diff_digest"],
+      "properties": {
+        "kind": {"const": "change"},
+        "base": {"$ref": "#/$defs/name"},
+        "head": {"$ref": "#/$defs/name"},
+        "paths": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/path"}},
+        "diff_digest": {"$ref": "#/$defs/digest"},
+        "gate": {"$ref": "#/$defs/gate"}
+      }
+    },
+    "gate": {
+      "type": "object",
+      "required": ["command", "head", "exit_code", "output_digest"],
+      "properties": {
+        "command": {"$ref": "#/$defs/argv"},
+        "head": {"$ref": "#/$defs/name"},
+        "exit_code": {"type": "integer"},
+        "output_digest": {"$ref": "#/$defs/digest"}
+      },
+      "about": "One run of the full engineering gate the policy names, on the delivered revision."
+    },
+    "recovery": {
+      "type": "object",
+      "required": ["kind", "environment", "action", "from_revision", "to_revision", "at"],
+      "properties": {
+        "kind": {"const": "recovery"},
+        "environment": {"$ref": "#/$defs/name"},
+        "action": {"enum": ["rollback", "restore", "failover"]},
+        "from_revision": {"$ref": "#/$defs/name"},
+        "to_revision": {"$ref": "#/$defs/name"},
+        "at": {"$ref": "#/$defs/instant"},
+        "verification": {"$ref": "#/$defs/verification"}
+      }
+    },
+    "verification": {
+      "type": "object",
+      "required": ["command", "environment", "revision", "at", "exit_code", "output_digest"],
+      "properties": {
+        "command": {"$ref": "#/$defs/argv"},
+        "environment": {"$ref": "#/$defs/name"},
+        "revision": {"$ref": "#/$defs/name"},
+        "at": {"$ref": "#/$defs/instant"},
+        "exit_code": {"type": "integer"},
+        "output_digest": {"$ref": "#/$defs/digest"}
+      },
+      "about": "What ran after the recovery, on the same environment and on the restored revision."
+    },
+    "facts": {
+      "type": "object",
+      "required": ["schema", "base", "head", "changed_paths"],
+      "properties": {
+        "schema": {"const": "harness.rec06.facts/v1"},
+        "base": {"$ref": "#/$defs/name"},
+        "head": {"$ref": "#/$defs/name"},
+        "changed_paths": {"type": "array", "items": {"$ref": "#/$defs/path"}},
+        "recoveries": {"type": "array", "items": {"$ref": "#/$defs/fact_recovery"}}
+      },
+      "about": "What the host observed, never what the deliverer says. `recoveries` is there only when the host has a production log to read."
+    },
+    "fact_recovery": {
+      "type": "object",
+      "required": ["environment", "action", "from_revision", "to_revision", "at"],
+      "properties": {
+        "environment": {"$ref": "#/$defs/name"},
+        "action": {"type": "string"},
+        "from_revision": {"$ref": "#/$defs/name"},
+        "to_revision": {"$ref": "#/$defs/name"},
+        "at": {"$ref": "#/$defs/instant"}
+      }
+    },
+    "observations": {
+      "type": "object",
+      "required": ["schema", "recomputed"],
+      "properties": {
+        "schema": {"const": "harness.rec06.observations/v1"},
+        "recomputed": {"type": "array", "items": {"$ref": "#/$defs/observation"}}
+      },
+      "about": "What re-running the recompute commands printed. Null exit code and digest mean the command did not run to completion."
+    },
+    "observation": {
+      "type": "object",
+      "required": ["path", "exit_code", "output_digest"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "exit_code": {"type": ["integer", "null"]},
+        "output_digest": {"oneOf": [{"$ref": "#/$defs/digest"}, {"type": "null"}]}
+      }
+    },
+    "decision": {
+      "type": "object",
+      "required": [
+        "schema", "rule", "task", "declared_type", "effective_type", "classes", "verdict",
+        "requirements", "findings", "recomputed", "evaluated_at", "policy_digest",
+        "delivery_digest", "facts_digest", "read_only"
+      ],
+      "properties": {
+        "schema": {"const": "harness.rec06.decision/v1"},
+        "rule": {"const": "acceptance-by-content"},
+        "task": {"$ref": "#/$defs/name"},
+        "declared_type": {"enum": ["research", "review", "code_change", "production_recovery", null]},
+        "effective_type": {"enum": ["research", "review", "code_change", "production_recovery", null]},
+        "classes": {"type": "array", "items": {"enum": ["code", "recovery", "report"]}},
+        "verdict": {"enum": ["accept", "refuse"]},
+        "requirements": {"type": "array", "items": {"$ref": "#/$defs/requirement"}},
+        "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+        "recomputed": {
+          "type": "object",
+          "required": ["declared", "observed", "reproduced"],
+          "properties": {
+            "declared": {"type": "integer"},
+            "observed": {"type": "integer"},
+            "reproduced": {"type": "integer"}
+          }
+        },
+        "evaluated_at": {"oneOf": [{"$ref": "#/$defs/instant"}, {"type": "null"}]},
+        "policy_digest": {"$ref": "#/$defs/digest"},
+        "delivery_digest": {"$ref": "#/$defs/digest"},
+        "facts_digest": {"$ref": "#/$defs/digest"},
+        "read_only": {"const": true}
+      }
+    },
+    "requirement": {
+      "type": "object",
+      "required": ["id", "met", "because", "unmet"],
+      "properties": {
+        "id": {"enum": ["recomputable-report", "engineering-gate", "recovery-evidence"]},
+        "met": {"type": "boolean"},
+        "because": {"type": "array", "items": {"type": "string"}},
+        "unmet": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["reason", "requirement", "artifact", "path", "detail"],
+      "properties": {
+        "reason": {"enum": [
+          "type-missing", "type-unknown", "type-mismatch", "reviewed-missing", "bad-artifact",
+          "no-recomputable-report", "report-cites-nothing", "recompute-incomplete",
+          "recompute-not-argv", "recompute-no-op", "recompute-program-not-allowed",
+          "recompute-flag-not-allowed", "recompute-is-a-copy", "recompute-failed",
+          "recompute-empty-output", "recompute-digest-mismatch", "recompute-not-reproduced",
+          "unknown-observation", "undeclared-change", "change-not-observed", "change-not-bound",
+          "gate-missing", "gate-incomplete", "gate-not-full", "gate-stale", "gate-failed",
+          "gate-empty-output", "undeclared-recovery", "recovery-not-observed",
+          "verification-missing", "verification-incomplete", "verification-no-op",
+          "verification-not-bound", "verification-too-early", "verification-failed",
+          "verification-empty-output"
+        ]},
+        "requirement": {"oneOf": [{"$ref": "#/$defs/requirement/properties/id"}, {"type": "null"}]},
+        "artifact": {"type": ["integer", "null"]},
+        "path": {"type": ["string", "null"]},
+        "detail": {"type": "string"}
+      }
+    },
+    "refusal": {
+      "type": "object",
+      "required": ["schema", "rule", "reason", "detail", "read_only"],
+      "properties": {
+        "schema": {"const": "harness.rec06.refusal/v1"},
+        "rule": {"const": "acceptance-by-content"},
+        "reason": {"enum": [
+          "not-json", "not-an-object", "schema", "facts-missing", "missing-field", "bad-field",
+          "bad-artifacts"
+        ]},
+        "detail": {"type": "string"},
+        "read_only": {"const": true}
+      },
+      "about": "The case was not judged: its shape cannot be trusted, so there is no verdict."
+    }
+  }
+}

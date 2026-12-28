@@ -1,0 +1,53 @@
+{
+  "schema": "harness.rec06.case/v1",
+  "name": "code-change-report-only",
+  "counterexample": "CE-04",
+  "about": "声明为代码变更，却只有一份报告：报告不是代码变更，没有东西可以走门禁。",
+  "delivery": {
+    "schema": "harness.rec06.delivery/v1",
+    "task": "SYNTH-424-09",
+    "artifacts": [
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-09/tally.json",
+        "digest": "sha256:0aa85a613bbc900b",
+        "recompute": {
+          "command": [
+            "python3",
+            "-B",
+            "experiments/rec-06/recompute/tally.py",
+            "experiments/rec-06/inputs/deliveries.json"
+          ],
+          "exit_code": 0,
+          "output_digest": "sha256:0aa85a613bbc900b"
+        }
+      },
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-09/findings.md",
+        "digest": "sha256:5eed4e1a5f5f1e2b",
+        "cites": [
+          "reports/SYNTH-424-09/tally.json"
+        ]
+      }
+    ],
+    "type": "code_change"
+  },
+  "facts": {
+    "schema": "harness.rec06.facts/v1",
+    "base": "SYNTH-base-a1",
+    "head": "SYNTH-base-a1",
+    "changed_paths": []
+  },
+  "expect": {
+    "verdict": "refuse",
+    "effective_type": null,
+    "classes": [
+      "report"
+    ],
+    "reasons": [
+      "type-mismatch"
+    ],
+    "requirements": {}
+  }
+}

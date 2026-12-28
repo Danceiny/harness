@@ -10,8 +10,8 @@ All notable changes to this project are recorded here. The format follows
 - **The brief says once that its rows were read against the code (Refs #14).** `main` carried that
   attestation three times with three different date lists, one the union of the other two: two branches
   each appended their own date to their own copy and git merged both without a conflict, which no test
-  caught. The surviving line is that union, and no two of the brief's bold standalone paragraphs may now
-  open alike — compared by their opening, which is what such copies share, and naming no word of the
+  caught. The surviving line is that union, and no two of the brief's prose paragraphs may now open
+  alike — compared by their opening, which is what such copies share, and naming no word of the
   sentence, since each edition writes it in its own language.
 
 - **A defect or an outage is seen in your words, not only in the title an agent gives it.** In real sessions "the count is

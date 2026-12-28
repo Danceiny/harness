@@ -820,16 +820,30 @@ fn brief_problems(
         }
         total
     });
-    // No two of the brief's bold standalone paragraphs may open alike. The attestation that every
-    // row was read against the code is such a paragraph, and `main` carried three copies of it with
-    // three different date lists -- one the union of the other two -- because two branches each
-    // appended their own date to their own copy and git merged both without a conflict. The opening
-    // is compared, not the whole line, because that is what the copies share; and no word of it is
-    // named here, since each edition writes it in its own language.
+    // No two of the brief's prose paragraphs may open alike. The attestation that every row was read
+    // against the code is such a paragraph, and `main` carried three copies of it with three different
+    // date lists -- one the union of the other two -- because two branches each appended their own date
+    // to their own copy and git merged both without a conflict. Each copy dragged the paragraph after it
+    // along, so checking only the bold sentence would leave half the duplicate standing: a check written
+    // for one of a pair of lines does not cover the pair.
+    //
+    // The opening is compared, not the whole paragraph, because that is what such copies share -- each
+    // carries its own tail, so equality finds nothing. No word of the text is named, since each edition
+    // writes it in its own language. Table rows, headings, list items and quotes are left out: they
+    // repeat an opening for good reasons, and they are not what a merge duplicates. A list marker is
+    // the bullet and the space after it: `*` alone would exclude every bold paragraph, which is the
+    // one shape this check exists for -- as a probe against the three copies showed, by reporting the
+    // prose and not the sentence above it.
     let mut openings: Vec<String> = Vec::new();
     for line in brief.lines() {
         let line = line.trim();
-        if line.starts_with("**") && line.ends_with("**") && line.chars().count() > 40 {
+        let structural = line.starts_with('|')
+            || line.starts_with('#')
+            || line.starts_with('>')
+            || line.starts_with("- ")
+            || line.starts_with("* ")
+            || line.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if line.chars().count() > 40 && !structural {
             let opening: String = line.chars().take(40).collect();
             if openings.contains(&opening) {
                 problems.push(format!(

@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **每个会话都会加载的文本，不再教人用证据 id 代替运行打印出来的东西（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `rust/data/skill/SKILL.md` 原本这样讲 `harness prove`：*「打印一个证据 id：引用它，而不是贴日志。」*
+  而 id 命名的那条记录只活在产生它的那台机器上。把它引给一个读不到那台机器的人——写进 PR、issue、交接——它就只是
+  一个编号；而在会话结束就归还的机器上，那条记录很快哪里都不在了。今天就有好几个会话正是这么做的，写在 PR 正文里，
+  没有任何读者能取回其中任何一个 id。这句现在是*「引用它，连同那一行结果，而不是用它代替」*——保住了原意（别贴整份
+  日志），去掉了错的那半。有一个检查守着它：必载文本里不得出现 `instead of pasting`、`instead of the log`、
+  `rather than pasting`。这是在预算内改写（改完还剩 48 个字符），不是新增规则，也没有让任何一条原本取不到的记录变得可取。
+
 - **`--cold-tests` 那条被合并弄丢的变更日志，补回来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `resource reclaim --cold-tests` 就在二进制的命令行上（`rust/command-line.txt:215`），并且随 0.2.16 发了出去——
   而 0.2.16 的小节是 2026-12-28 20:01 UTC 才定的日期，远在这项工作落地之后。它的条目从来没到过那里：同一天

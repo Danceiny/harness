@@ -316,6 +316,24 @@ impl GoldenToy {
         GoldenToy { dir, repo, base }
     }
 
+    /// Add an area with cases and no recording of its own, committed on top of the base. Every
+    /// case in it did not run, whatever the binary does. The area name decides where the area
+    /// sorts: `corpus_areas` sorts them, so a name after `demo` puts these cases last.
+    fn add_unrecorded_area(&mut self, area: &str, ids: &[&str]) {
+        let cases: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| serde_json::json!({"id": id, "steps": [{"argv": ["hello"]}]}))
+            .collect();
+        fs::write(
+            self.repo.join(format!("rust/tests/golden/cases/{area}.json")),
+            serde_json::to_string_pretty(&serde_json::json!({"area": area, "cases": cases})).unwrap() + "\n",
+        )
+        .unwrap();
+        git(&self.repo, &["add", "-A"]);
+        git(&self.repo, &["commit", "-q", "-m", &format!("corpus area {area} with no recording")]);
+        self.base = git(&self.repo, &["rev-parse", "HEAD"]);
+    }
+
     /// A candidate whose `main.rs` prints `hello`/`version`/`quiet`/`default` on the matching
     /// argv (and creates the engineer home for `setup`), declaring `expected_changes` in its
     /// manifest.
@@ -1324,8 +1342,34 @@ fn golden_corpus_is_not_replayed_when_the_candidate_is_the_base_binary() {
     assert_eq!(code, 2, "a declaration it cannot keep is rejected\n{err}");
     assert_eq!(report["golden"]["status"], "same-binary", "{report}");
     assert_eq!(report["golden"]["decision"], "reject", "{report}");
-    assert_eq!(report["golden"]["unknown_declared"], serde_json::json!(["demo/hello"]), "{report}");
+    assert_eq!(report["golden"]["unchanged_declared"], serde_json::json!(["demo/hello"]), "{report}");
+    assert_eq!(report["golden"]["declared_unchanged"], 1, "{report}");
+    assert_eq!(
+        report["golden"]["unknown_declared"], serde_json::json!([]),
+        "the corpus holds demo/hello, so it is not an unknown id: {report}"
+    );
     assert_eq!(report["verdict"]["decision"], "reject", "{report}");
+}
+
+/// The outcomes follow the corpus, whichever worker judged which case and whether a case needed a
+/// worker at all. An area with no recording of its own needs none — every case in it did not run —
+/// and its cases still belong where the corpus puts them, not ahead of the rest.
+#[test]
+fn golden_outcomes_keep_the_corpus_order_when_an_area_has_no_recording() {
+    let mut toy = GoldenToy::with_extra_case("golden-order", Some(("demo/never", "$ROOT/never-written.txt")));
+    // `zzz` sorts after `demo`, so its cases come last; `demo/never` does not run either, and comes first.
+    toy.add_unrecorded_area("zzz", &["zzz/one", "zzz/two"]);
+    let candidate = toy.candidate("ordered", "base", "toy 1.0", "quiet", "fixed", &[]);
+    let (_code, report, _out, err) = toy.run("ordered", &candidate, &[]);
+    assert_eq!(report["golden"]["status"], "base", "{report}\n{err}");
+    assert_eq!(
+        report["golden"]["missing"],
+        serde_json::json!(["demo/never", "zzz/one", "zzz/two"]),
+        "the cases that did not run keep the corpus's order: {report}"
+    );
+    assert_eq!(report["golden"]["not_run"], 3, "{report}");
+    assert_eq!(report["golden"]["total"], 6, "{report}");
+    assert_eq!(report["golden"]["decision"], "inconclusive", "{report}");
 }
 
 #[test]

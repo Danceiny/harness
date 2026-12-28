@@ -1306,43 +1306,46 @@ pub fn replay_corpus_with(
             golden.display()
         ));
     }
-    // Read every area first, in area order, and settle the cases that need no run: an area with no
-    // recording file did not run, whatever its cases hold. What is left is the work, in corpus
-    // order, and each piece carries the place its outcome belongs in.
-    let mut outcomes: Vec<Option<CaseOutcome>> = Vec::new();
-    let mut work: Vec<(usize, &Case, &serde_json::Map<String, Value>)> = Vec::new();
-    let mut recordings: Vec<serde_json::Map<String, Value>> = Vec::new();
-    let mut areas_cases: Vec<Vec<Case>> = Vec::new();
+    // Read every area first, in area order: the cases, and either that area's recording or the
+    // reason there is none. Reading them all before any runs is what lets the outcomes keep the
+    // corpus's order no matter which worker judges which case.
+    type Recording = Result<serde_json::Map<String, Value>, String>;
+    let mut loaded: Vec<(&String, Vec<Case>, Recording)> = Vec::new();
     for area in &areas {
         let cases_path = golden.join("cases").join(format!("{area}.json"));
         let expected_path = golden.join("expected").join(format!("{area}.json"));
         let cases = load_cases(&cases_path, area)?;
-        match fs::read_to_string(&expected_path) {
-            Ok(text) => {
-                recordings.push(parse_expected(&text, area)?);
-                areas_cases.push(cases);
-            }
-            Err(error) => {
-                for case in cases {
-                    outcomes.push(Some(CaseOutcome {
-                        id: case.id,
-                        area: area.clone(),
-                        status: CaseStatus::NotRun,
-                        detail: format!("no recording file {}: {error}", expected_path.display()),
-                    }));
-                }
-                recordings.push(serde_json::Map::new());
-                areas_cases.push(Vec::new());
-            }
-        }
+        let recording = match fs::read_to_string(&expected_path) {
+            Ok(text) => Ok(parse_expected(&text, area)?),
+            Err(error) => Err(format!(
+                "no recording file {}: {error}",
+                expected_path.display()
+            )),
+        };
+        loaded.push((area, cases, recording));
     }
-    let settled = outcomes.len();
-    for (index, cases) in areas_cases.iter().enumerate() {
+
+    // One slot per case, in that order. A case whose area has no recording did not run and needs
+    // no worker, so it is settled in its own slot here rather than ahead of the rest.
+    let mut outcomes: Vec<Option<CaseOutcome>> = Vec::new();
+    let mut work: Vec<(usize, &Case, &serde_json::Map<String, Value>)> = Vec::new();
+    for (area, cases, recording) in &loaded {
         for case in cases {
-            work.push((settled + work.len(), case, &recordings[index]));
+            let at = outcomes.len();
+            match recording {
+                Ok(expected) => {
+                    outcomes.push(None);
+                    work.push((at, case, expected));
+                }
+                Err(detail) => outcomes.push(Some(CaseOutcome {
+                    id: case.id.clone(),
+                    area: (*area).clone(),
+                    status: CaseStatus::NotRun,
+                    detail: detail.clone(),
+                })),
+            }
         }
     }
-    outcomes.resize_with(settled + work.len(), || None);
 
     // The cases are independent: each copies the template into a scratch root of its own
     // (`private_seat_root`) and removes it when it ends, so several run at once without sharing a
@@ -1387,21 +1390,36 @@ pub fn replay_corpus_with(
 /// How many cases a corpus replay judges at once: the machine's cores, at most 8.
 ///
 /// `HARNESS_GOLDEN_JOBS=1` puts it back to one case at a time, which reads better under a
-/// debugger. Under `harness resource run` the budget it was given is the budget, the same way
-/// `scripts/rust-test.sh` reads it, so a replay inside a host budget does not take the machine.
+/// debugger; that name is the knob, so it is taken as given. Under `harness resource run` the
+/// budget it was given is the budget, the same way `scripts/rust-test.sh` reads it, so a replay
+/// inside a host budget does not take the machine — but a budget is a ceiling on what may be used,
+/// not an instruction to use it, and every case costs a copied seat and a child process, so it is
+/// held to the same 8 the machine's own core count is.
 fn replay_workers() -> usize {
-    for name in ["HARNESS_GOLDEN_JOBS", "HARNESS_RESOURCE_JOBS"] {
-        if let Ok(jobs) = std::env::var(name) {
-            if let Ok(jobs) = jobs.trim().parse::<usize>() {
-                return jobs.max(1);
-            }
-        }
-    }
-    std::thread::available_parallelism()
-        .map(|cores| cores.get())
-        .unwrap_or(1)
-        .clamp(1, 8)
+    workers_from(
+        std::env::var("HARNESS_GOLDEN_JOBS").ok().as_deref(),
+        std::env::var("HARNESS_RESOURCE_JOBS").ok().as_deref(),
+        std::thread::available_parallelism()
+            .map(|cores| cores.get())
+            .unwrap_or(1),
+    )
 }
+
+/// The decision behind `replay_workers`, with the three things it reads passed in so that a test
+/// can ask what a given budget comes to without setting a variable for the whole process.
+fn workers_from(golden_jobs: Option<&str>, resource_jobs: Option<&str>, cores: usize) -> usize {
+    if let Some(jobs) = golden_jobs.and_then(|jobs| jobs.trim().parse::<usize>().ok()) {
+        return jobs.max(1);
+    }
+    if let Some(jobs) = resource_jobs.and_then(|jobs| jobs.trim().parse::<usize>().ok()) {
+        return jobs.clamp(1, MOST_WORKERS);
+    }
+    cores.clamp(1, MOST_WORKERS)
+}
+
+/// The most cases a replay judges at once when nobody names a number: past this, each extra worker
+/// buys less than the seat it copies costs.
+const MOST_WORKERS: usize = 8;
 
 /// [`replay_corpus_with`], building the scratch seat from `bin` first.
 pub fn replay_corpus(golden: &Path, bin: &str, repo: &str) -> Result<CorpusRun, String> {
@@ -1864,6 +1882,58 @@ mod recording {
         assert_eq!(
             written,
             "{\n  \"area\": \"one\",\n  \"cases\": {\n    \"one/a\": {\n      \"expect\": [\n        {\n          \"step\": 0,\n          \"exit\": 2,\n          \"out\": \"new\",\n          \"err\": \"\"\n        }\n      ],\n      \"after\": {}\n    },\n    \"one/b\": {\n      \"expect\": [],\n      \"after\": {\n        \"x/y.json\": \"{}\"\n      }\n    },\n    \"one/c\": {\n      \"expect\": [],\n      \"after\": {\n        \"p\": \"\\u2014\"\n      }\n    }\n  }\n}\n"
+        );
+    }
+}
+
+#[cfg(test)]
+mod workers {
+    use super::{workers_from, MOST_WORKERS};
+
+    /// A budget is a ceiling on what may be used, not an instruction to use it: a host that offers
+    /// 64 jobs must not put 64 copied seats and 64 child processes on a four-core box. Asking for
+    /// the replay's own number is the one way past that ceiling, because it names the replay.
+    #[test]
+    fn a_host_budget_cannot_raise_the_number_of_seats_past_the_ceiling() {
+        assert_eq!(
+            workers_from(None, None, 4),
+            4,
+            "the machine's own cores are taken as they are"
+        );
+        assert_eq!(
+            workers_from(None, None, 64),
+            MOST_WORKERS,
+            "up to the ceiling"
+        );
+        assert_eq!(
+            workers_from(None, Some("64"), 4),
+            MOST_WORKERS,
+            "a host budget is held to it"
+        );
+        assert_eq!(
+            workers_from(None, Some("2"), 64),
+            2,
+            "a host budget below it is kept"
+        );
+        assert_eq!(
+            workers_from(None, Some("0"), 4),
+            1,
+            "nobody judges zero cases at a time"
+        );
+        assert_eq!(
+            workers_from(Some("16"), Some("2"), 4),
+            16,
+            "the replay's own number is final"
+        );
+        assert_eq!(
+            workers_from(Some("1"), None, 64),
+            1,
+            "and one of them means one at a time"
+        );
+        assert_eq!(
+            workers_from(Some("x"), Some("y"), 4),
+            4,
+            "what does not parse is not a number"
         );
     }
 }

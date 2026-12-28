@@ -619,9 +619,11 @@ fn replay_golden(
                 &base_binary_sha256[..base_binary_sha256.len().min(12)]
             ));
         } else {
-            // Declaring a case change that the binary cannot produce is a contradiction, the same
-            // way declaring one the corpus does not hold is.
-            report.unknown_declared = declared.to_vec();
+            // Declaring a case change that the binary cannot produce is a contradiction. The ids
+            // are not unknown — the corpus is there and may well hold them — so they go where what
+            // is true of them says: declared, and not changed.
+            report.declared_unchanged = declared.len();
+            report.unchanged_declared = declared.to_vec();
             report.decision = "reject".to_string();
             report.reasons.push(format!(
                 "the candidate declares {} expected case change(s) but compiles to the base's own binary ({}), which cannot change any case",
@@ -872,39 +874,57 @@ struct WorldEnv {
 /// directory, gigabytes of it — and a disk that fills up fails later runs for no reason of their
 /// own. Only roots whose process is gone are removed, so runs beside each other keep theirs.
 fn short_temp_root() -> PathBuf {
+    let root = pick_temp_root();
+    // A measurement makes a world per point per arm per repeat, and every one of them asks for
+    // this root. What earlier runs left is the same question each time, so it is asked once.
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| {
+        sweep_stale_worlds_in(&root);
+    });
+    root
+}
+
+/// Picks the root without touching what is already in it, so that a test can ask which directory
+/// a run would use without clearing another run's worlds out of the machine's real `/tmp`.
+fn pick_temp_root() -> PathBuf {
     let short = PathBuf::from("/tmp");
     // The probe writes a world-shaped name and removes it again: a root that cannot be written is
     // no use, and a probe left behind is one more directory for the next run to clear.
     let probe = short.join(format!("rsi-rv-{}-probe", std::process::id()));
     let writable = short.is_dir() && fs::create_dir_all(&probe).is_ok();
     let _ = fs::remove_dir(&probe);
-    let root = if writable { short } else { std::env::temp_dir() };
-    sweep_stale_worlds_in(&root);
-    root
+    if writable { short } else { std::env::temp_dir() }
 }
 
-/// Removes the scratch worlds of reverify runs whose process is gone. Only names a reverify writes
-/// (`rsi-rv-<digits>-<rest>`) directly under `base` are candidates, and a name whose process still
-/// answers is left alone.
+/// Removes the scratch worlds of reverify runs whose process is gone. Only a directory directly
+/// under `base` whose name a reverify writes (`rsi-rv-<pid>` or `rsi-rv-<pid>-<rest>`) is a
+/// candidate, and one whose process still answers is left alone.
+///
+/// The pid has to be one this machine could have given out: `kill` takes a signed pid, where a
+/// value of zero or below asks about a whole process group instead of one process, so a directory
+/// named for something outside `1..=i32::MAX` is left where it is rather than asked about wrongly.
 fn sweep_stale_worlds_in(base: &Path) -> Vec<PathBuf> {
     let mut removed = Vec::new();
     let Ok(entries) = fs::read_dir(base) else {
         return removed;
     };
     for entry in entries.flatten() {
+        if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            continue;
+        }
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some(rest) = name.strip_prefix("rsi-rv-") else {
             continue;
         };
-        let pid = rest.split('-').next().unwrap_or("");
-        if pid.is_empty() || !pid.chars().all(|c| c.is_ascii_digit()) {
+        let digits = rest.split('-').next().unwrap_or("");
+        if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
-        let Ok(pid) = pid.parse::<u32>() else { continue };
+        let Ok(pid) = digits.parse::<u32>() else { continue };
+        if pid == 0 || pid > i32::MAX as u32 {
+            continue;
+        }
         if pid == std::process::id() || crate::lineage::alive(pid) {
-            continue;
-        }
-        if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
             continue;
         }
         let path = entry.path();
@@ -1808,7 +1828,7 @@ pub struct CoveredPoint {
 }
 
 /// Everything `harness rsi reverify` did for one candidate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ReverifyReport {
     pub candidate_id: String,
     /// Who proposed the candidate: the manifest's `host`.
@@ -3010,6 +3030,11 @@ pub fn render_report(report: &ReverifyReport) -> Vec<String> {
             report.golden.not_run,
             report.golden.decision
         ));
+    } else if report.golden.status == "same-binary" {
+        lines.push(format!(
+            "  golden corpus: not replayed — the candidate compiles to the base's own binary, so no recorded case can change ({})",
+            report.golden.decision
+        ));
     } else if report.golden.status == "none" {
         lines.push(format!(
             "  golden corpus: none at the base commit ({})",
@@ -3463,6 +3488,34 @@ mod tests {
         }
     }
 
+    /// Every status the corpus can report gets a line of its own: a reader of the terminal report
+    /// is never left guessing whether the corpus ran.
+    #[test]
+    fn render_report_names_the_corpus_whatever_its_status() {
+        let line_for = |status: &str, decision: &str| -> String {
+            let report = ReverifyReport {
+                golden: CorpusReport {
+                    status: status.to_string(),
+                    decision: decision.to_string(),
+                    ..CorpusReport::default()
+                },
+                rollback: restored_rollback(),
+                ..ReverifyReport::default()
+            };
+            render_report(&report)
+                .into_iter()
+                .find(|line| line.trim_start().starts_with("golden corpus:"))
+                .unwrap_or_else(|| panic!("no golden corpus line for status {status:?}"))
+        };
+        assert!(line_for("base", "pass").contains("case(s) same"));
+        assert!(line_for("none", "not-applicable").contains("none at the base commit"));
+        let same = line_for("same-binary", "pass");
+        assert!(same.contains("not replayed"), "{same}");
+        assert!(same.contains("the base's own binary"), "{same}");
+        // The reject side says so too, rather than dropping the line.
+        assert!(line_for("same-binary", "reject").contains("reject"));
+    }
+
     #[test]
     fn a_check_world_isolates_home_and_harness_home() {
         let tmp = TempDir::new("rsi-rv-world-").unwrap();
@@ -3820,11 +3873,21 @@ mod tests {
         let tmp = TempDir::new("rsi-rv-sweep-").unwrap();
         let base = tmp.path();
         let mine = base.join(format!("rsi-rv-{}-wabc", std::process::id()));
-        // pid 1 is always on the table; a very high pid is not this machine's.
+        // pid 1 is always on the table. For the dead one, ask which pid is free rather than name
+        // one: a pid past the machine's maximum answers "no such process", and searching down from
+        // the largest pid `kill` accepts keeps the fixture inside what the sweep will consider.
         let live = base.join("rsi-rv-1-wdef");
-        let dead = base.join("rsi-rv-4294967294-wghi");
+        let dead_pid = (1..=i32::MAX as u32)
+            .rev()
+            .find(|pid| !crate::lineage::alive(*pid))
+            .expect("no pid on this machine is free");
+        let dead = base.join(format!("rsi-rv-{dead_pid}-wghi"));
+        // `kill` takes a signed pid, so a value past i32::MAX wraps into a question about a whole
+        // process group. A name carrying one is not a pid this machine ever gave out, and asking
+        // about it would be asking about something else entirely, so it is not a candidate.
+        let wrapped = base.join("rsi-rv-4294967294-wxyz");
         let other = base.join("harness-rust-test.XYZ");
-        for dir in [&mine, &live, &dead, &other] {
+        for dir in [&mine, &live, &dead, &wrapped, &other] {
             fs::create_dir_all(dir.join("home")).unwrap();
         }
         let removed = sweep_stale_worlds_in(base);
@@ -3832,13 +3895,14 @@ mod tests {
         assert!(!dead.exists(), "the dead run's world is gone");
         assert!(mine.is_dir(), "this run's own world is kept");
         assert!(live.is_dir(), "a running reverify's world is kept");
+        assert!(wrapped.is_dir(), "a pid past what kill takes is not asked about at all");
         assert!(other.is_dir(), "a directory that is not a reverify world is left alone");
     }
 
     /// Picking the scratch root leaves no probe directory behind.
     #[test]
     fn choosing_the_temp_root_leaves_no_probe_directory() {
-        let root = short_temp_root();
+        let root = pick_temp_root();
         assert!(root.is_dir(), "{} is not a directory", root.display());
         let probe = root.join(format!("rsi-rv-{}-probe", std::process::id()));
         assert!(!probe.exists(), "{} was left behind", probe.display());

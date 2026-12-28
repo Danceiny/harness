@@ -22,6 +22,15 @@ All notable changes to this project are recorded here. The format follows
   while every commit of main shares one. Two pull request heads finished green on macOS that day; the last
   ten commits of main finished none. Reading a pull request's own macOS check is therefore the only chance
   to see that platform, not merely good practice.
+
+- **The worktree probe asserts the path git names, not its resolved form (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` checked that `harness gc` prints the
+  resolved path of an unleased worktree. `gc` prints the path git recorded, which is the one `git worktree remove` takes;
+  on macOS the scratch tree sits under a symlinked `/var`, so the two differ and the probe would have gone red there on a
+  product that works. It now asks git for the path each worktree goes by and asserts on that. Checked by running the
+  probe, with this wording, against main as it stood before the change (`d77bcd57`): red there, green here — a test
+  change has to stay a probe. The baseline is named by commit, not as `origin/main`, which has since moved.
+
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer
@@ -134,12 +143,12 @@ All notable changes to this project are recorded here. The format follows
   What is measured and written on the RSI-012 page: cargo 1.100.1 holds `debug/.cargo-lock`, `.cargo-build-lock` and
   `.cargo-artifact-lock` for 99% of a 32.6 s rebuild, so the lock this takes does serialise the copy; truncating the
   largest `debug/**/*.rlib` in the copy right after it is taken does not flip the verdict; and the copy is worth keeping,
-  because the same single test takes 91 s with it and 136 s without. **Nine attempts to make the verdict flip all
-  ended in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was
-  still running when the copy finished; three more with a build alongside but the overlap not forced; and three
-  deterministic damages (largest `debug/**/*.rlib` truncated by half, `debug/build` removed, `debug/incremental`
-  removed). That is nine runs in which a torn copy did not turn the verdict, not a proof that none can; what they do
-  show is that cargo rebuilds what it cannot use. Part of the reason is in the same runs: the copy takes 0.7–0.9 s, a
+  because the same single test takes 91 s with it and 136 s without. **Six runs that bear on the question all ended
+  in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was recorded
+  as still running when the copy finished, and three with the copy damaged on purpose (largest `debug/**/*.rlib`
+  truncated by half; `debug/build` removed; `debug/incremental` removed). Three further runs started a build alongside
+  without forcing the overlap and recorded nothing about it, so they are not counted. Six runs in which a torn copy
+  did not turn the verdict is not a proof that none can; what they do show is that cargo rebuilds what it cannot use. Part of the reason is in the same runs: the copy takes 0.7–0.9 s, a
   window under a second in a 90 s part. The lock stays anyway — it costs nothing when
   nothing else is building. What stays untried is on the RSI-012 page.
 
@@ -286,6 +295,14 @@ All notable changes to this project are recorded here. The format follows
   instead of 99%, and all four finished where two or three used to fail. A sync that finds another one at work says that
   it waits; after ten minutes it stops and names the lock
   (→ [architecture](docs/architecture.md#the-exchanges-checkout-and-its-state-file-have-a-lock-each)).
+- **A job in line for `harness resource run` no longer fails because a lock is busy.** Every waiting job used to take the
+  queue's lock up to fifty times a second, only to look, and had to wait for whoever was sampling the host's pressure,
+  which takes a second or two on a busy Mac. After 15 seconds without one of the two locks it ended with
+  `another harness process holds …pressure.json.lock`, and its command never ran. A waiting job now looks without a lock,
+  and goes by the last sample while another one is taken. With twelve jobs in line on a busy 14-core Mac, and a second
+  added to every sample, all of them ran where ten used to fail. The queue's lock was taken 0% of the time instead of
+  11% to 19%. A busy lock means waiting longer; after 90 seconds of it the job stops and names the lock
+  (→ [architecture](docs/architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)).
 - **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
   the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
   now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed

@@ -125,14 +125,15 @@ fn with_name(name: &str, rest: &[String]) -> Vec<String> {
     words
 }
 
-static PLAIN: OnceLock<Regex> = OnceLock::new();
+
+/// Whether a program's name is Python's, with a version or without: `python3.12`.
+pub fn is_python(name: &str) -> bool {
+    name.strip_prefix("python").is_some_and(|version| version.chars().all(|c| c.is_numeric() || c == '.'))
+}
 
 /// `'a b'` — the word written the way a shell would have to write it.
 pub fn quote(word: &str) -> String {
-    let plain = PLAIN.get_or_init(|| {
-        Regex::new(r"^[A-Za-z0-9_@%+=:,./~^\[\]{}*?!$-]+$").expect("plain word pattern")
-    });
-    if plain.is_match(word) {
+    if !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./~^[]{}*?!$-".contains(c)) {
         return word.to_string();
     }
     format!("'{}'", word.replace('\'', "'\\''"))
@@ -1119,7 +1120,6 @@ const SCRIPT_FLAGS: [(&str, &[&str]); 5] = [
     ("nix-shell", &["--run", "--command"]),
 ];
 
-static PYTHON_NAME: OnceLock<Regex> = OnceLock::new();
 
 #[allow(clippy::too_many_arguments)]
 fn command(
@@ -1272,9 +1272,7 @@ fn command(
                 continue;
             }
         }
-        let python =
-            PYTHON_NAME.get_or_init(|| Regex::new(r"^python[\d.]*$").expect("python name pattern"));
-        if python.is_match(&name) && rest.iter().any(|word| word == "-m") {
+        if is_python(&name) && rest.iter().any(|word| word == "-m") {
             let at = rest
                 .iter()
                 .position(|word| word == "-m")
@@ -1947,6 +1945,21 @@ mod tests {
             resolve("~/x", home_segment),
             realpath(&format!("{}/x", home))
         );
+    }
+
+    /// Written by hand because every hook asks; the expressions they replace say what is right.
+    #[test]
+    fn plain_words_and_pythons_are_told_as_the_expressions_told_them() {
+        let plain = Regex::new(r"^[A-Za-z0-9_@%+=:,./~^\[\]{}*?!$-]+$").unwrap();
+        let python = Regex::new(r"^python[\d.]*$").unwrap();
+        let mut words: Vec<String> = (0..0x3000).filter_map(char::from_u32).flat_map(|c| [format!("{c}"), format!("a{c}b")]).collect();
+        words.extend(["", "a b", "a\n", "it's", "--x=[1]", "支付"].map(str::to_string));
+        for word in &words {
+            assert_eq!(quote(word) == *word, plain.is_match(word), "{word:?}");
+        }
+        for name in ["python", "python3", "python3.12", "python\u{663}", "python3-x", "python3\n", "xpython", "pythonw", "Python", ""] {
+            assert_eq!(is_python(name), python.is_match(name), "{name:?}");
+        }
     }
 
     #[test]

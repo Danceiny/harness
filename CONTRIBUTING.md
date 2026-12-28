@@ -87,6 +87,12 @@ clean and drifted.
   main has one for all of them. On 2026-12-28 two pull request heads finished green on macOS while the
   last ten commits of main finished none. So reading it before you merge is not hygiene, it is the only
   chance to see that platform at all.
+- Which is why you do not touch a pull request's head branch to "update" it. Pushing `main` into the head
+  makes a new commit, and GitHub starts a new run and cancels the one you were waiting for: the answer you
+  wanted arrives, if it arrives, on a head you are no longer merging. Merging needs nothing pushed — the
+  merge reads the pull request's own head — so push only when GitHub reports a conflict it cannot resolve.
+  This was learnt the second time: a macOS check read as complete and green, then `main` merged into the
+  branch, then merged at `mergeable_state: unstable`, which is GitHub saying a check has not finished.
 - On main, read the **jobs**, not the run. A displaced macOS job makes the whole run read `cancelled`
   even when every Linux job passed: on 2026-12-28 four commits of main read `cancelled` with all five
   Linux jobs green. The run's conclusion on main carries no information; the jobs do.

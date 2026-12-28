@@ -64,6 +64,11 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
 - PR 上那次 macOS 检查，是你真能拿到的那一次：每个 PR 各有一个排队位，而所有 main 提交共用一个。
   2026-12-28 有两个 PR head 在 macOS 上跑完并判绿，而 main 最近十个提交一个都没有跑完。所以合并前读它
   不是讲卫生，而是**看到那个平台的唯一机会**。
+- 也正因如此，不要为了「更新」而去推 PR 的 head 分支。把 `main` 推进 head 会造一个新提交，
+  GitHub 随即开一轮新的、并把你正在等的那一轮取消掉：你要的那个答案就算来了，也落在一个
+  你已经不再合的 head 上。合并本来什么都不用推——它读的是 PR 自己的 head——所以只有在
+  GitHub 报出它解不开的冲突时才推。这一条是第二次才学会的：macOS 检查读到已完成且绿，
+  然后把 `main` 并进分支，然后在 `mergeable_state: unstable`（GitHub 在说还有检查没完成）时合了。
 - main 上要读**作业**，不要读 run。被挤掉的 macOS 作业会让整个 run 的结论变成 `cancelled`，哪怕五个
   Linux 作业全绿：2026-12-28 有四个 main 提交就是这样——run 读作 `cancelled`，Linux 五项全部 success。
   **main 上 run 的结论不携带任何信息，作业才携带。**

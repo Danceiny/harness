@@ -360,12 +360,10 @@ pub const DEFAULT_DIGEST_LENGTH: usize = 12;
 
 /// ``add-retry-to-the-payment-client``: lower case, runs of other characters as one dash.
 pub fn slugify(text: &str, limit: usize) -> String {
-    static NON_ALNUM: OnceLock<Regex> = OnceLock::new();
+    // By hand: every hook asks, and compiling an expression for it costs more than the rest of the call.
     let lower = text.to_lowercase();
-    let dashed = NON_ALNUM
-        .get_or_init(|| Regex::new(r"[^a-z0-9]+").expect("slug pattern"))
-        .replace_all(&lower, "-");
-    let mut slug: String = dashed.trim_matches('-').chars().take(limit).collect();
+    let words = lower.split(|c: char| !matches!(c, 'a'..='z' | '0'..='9')).filter(|word| !word.is_empty());
+    let mut slug: String = words.collect::<Vec<_>>().join("-").chars().take(limit).collect();
     while slug.ends_with('-') {
         slug.pop();
     }
@@ -1307,6 +1305,8 @@ mod tests {
         );
         assert_eq!(slugify("a", 40).len(), 6);
         assert_eq!(slugify("支付", 40), "9a2dba");
+        assert_eq!(slugify("--Ünit  tests -- №5, now__", 40), "nit-tests-5-now");
+        assert_eq!(slugify("one two three", 8), "one-two", "no dash is left where it is cut");
         assert_eq!(digest("abc", 12), "ba7816bf8f01");
         assert_eq!(truncate("abcdef", 4), "abc…");
         assert_eq!(truncate("abc", 4), "abc");

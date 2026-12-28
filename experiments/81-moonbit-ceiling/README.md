@@ -23,4 +23,5 @@ cost of `regex_automata::meta::regex::Builder::build` is 82.6% in `report lint`,
 
 **Limits.** One machine, Linux only. The CPU column counts in steps of 10 ms, so read its mean and not its decimals. B and C
 are the trial. Both changes are in the product since, with `fancy-regex` 0.22 instead of the patched 0.14: `landed.txt` measures that
-one, and `authdiff.py` compares what it decides with what the old one did.
+one, and `authdiff.py` compares what it decides with what the old one did. `skipped.txt` measures the
+step after that: patterns that cannot match are no longer compiled.

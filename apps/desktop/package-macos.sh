@@ -4,9 +4,17 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 work=$(mktemp -d)
+work=$(cd "$work" && pwd -P)
+detach() {
+  for delay in 1 2 3 4 5; do
+    hdiutil detach "$work/mounted" && return 0
+    sleep "$delay"
+  done
+  return 1
+}
 cleanup() {
-  if mount | grep -Fq " on $work/mounted ("; then
-    hdiutil detach "$work/mounted" || return
+  if mount | grep -F " on $work/mounted (" >/dev/null; then
+    detach || return
   fi
   rm -rf "$work"
 }
@@ -24,8 +32,10 @@ app="$work/mounted/Harness.app"
 test "$(readlink "$work/mounted/Applications")" = /Applications
 codesign --verify --deep --strict "$app"
 test -x "$app/Contents/MacOS/harness-desktop"
-"$app/Contents/MacOS/harness" board --json >/dev/null
-hdiutil detach "$work/mounted"
+ditto "$app" "$work/Harness.app"
+detach
+codesign --verify --deep --strict "$work/Harness.app"
+"$work/Harness.app/Contents/MacOS/harness" board --json >/dev/null
 mv "$work/$name" dist/
 cd dist
 shasum -a 256 "$name" > "$name.sha256"

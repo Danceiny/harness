@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.
+  A message triaged as personal feedback, and a check of the task or project that failed before it passed, become candidates
+  (`harness memory candidates`). A session is shown them as unconfirmed. One that comes back, or one you confirm, becomes a memory or a lesson.
 - **A task left for someone else names its next step (A5).** `harness task pause` and `harness task block` are refused while the handoff has
   nothing but the placeholder under "## Next steps", and say how to write it: `harness checkpoint -m "<state>" --next "<the first thing to do>"`.
   `harness done` is unchanged. Seven test parts paused or blocked without a step; each writes one now.

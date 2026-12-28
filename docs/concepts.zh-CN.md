@@ -467,6 +467,18 @@ harness memory search deploy
 
 最相关的记忆会出现在会话简报中。配置了 [OpenViking](integrations.zh-CN.md#openviking--bridge) 时，召回是语义化的，新事实也会发往那里。
 
+**自动记下。** 默认关闭，要人类在自己的终端运行 `harness memory auto on`。开启后，当一条消息被归类为个人反馈（有
+`--note` 就记它，否则记消息本身），或者任务、项目的某个检查先失败后通过时，harness 写下一条**候选**。不调用任何模型。
+
+```sh
+harness memory candidates           # 记下了什么，在哪里见到的
+harness memory confirm C-1          # 人类认可：变成记忆或教训（agent 要用 --from M-n 指明哪句话）
+harness memory drop C-1             # 记错了：不会再提出
+```
+
+候选只是猜测。简报里把最新的两条标为未确认。它不会变成检查项，也不会传给别人。另一条消息或另一个任务里出现同样的事，
+它就自动确认；30 天内没有再出现就不再显示。超过 300 字，或像密钥、个人信息的内容不保存。
+
 **教训**是工程师自己的错误。第一次，教训是一条笔记。第二次（`harness lesson add --same L-1 …`）就证明笔记不管用，应该不再只是文字：
 
 ```sh

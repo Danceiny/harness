@@ -2,7 +2,7 @@
 
 [简体中文](memory-sync-plan.zh-CN.md)
 
-**Status: a plan. Nothing under [Phases](#phases) is built.** It aims at three things: knowledge
+**Status: a plan. Of the [phases](#phases), only the first is built.** It aims at three things: knowledge
 accumulates by itself, every agent tool gets it, and machines on one local network pass it on directly.
 
 ## What exists today
@@ -10,7 +10,7 @@ accumulates by itself, every agent tool gets it, and machines on one local netwo
 | Need | Today | Missing |
 |---|---|---|
 | One store for all tools | Memory and lessons are files in the engineer home; Claude Code and Codex get them at the start of a session ([concepts](concepts.md#memory-and-lessons)) | Tools without hooks only get them when the model follows its instructions |
-| Accumulation | The agent writes with `harness memory add` and `harness lesson add`; personal preferences need permission | Nothing is written unless the agent thinks of it |
+| Accumulation | The agent writes with `harness memory add` and `harness lesson add`; switched on, harness also [writes candidates](concepts.md#memory-and-lessons) | Nothing from a conversation beyond corrections and checks |
 | Another machine | `harness exchange sync` through a private git repository, to give things to other engineers | Nothing runs by itself; no direct connection; not made for one person's two machines |
 
 ## Accumulating by itself
@@ -20,8 +20,8 @@ harness writes **candidates**, without a question each time, after the human has
 | Signal | What harness can see | Candidate |
 |---|---|---|
 | The human corrects the agent | The message is already logged and sorted as personal feedback | A memory, linked to that message |
-| A check fails and later passes on the same task | Both runs are in the evidence | A lesson, linked to both runs |
-| A session ends | Only where the tool has a hook or a readable transcript | Optional extraction by the fast tier; off by default, because it costs money and can be wrong |
+| A check fails and later passes on the same task | Both runs are in the evidence | A lesson, linked to the task |
+| A session ends (not built) | Only where the tool has a hook or a readable transcript | Optional extraction by the fast tier; off by default, because it costs money and can be wrong |
 
 Rules for a candidate:
 
@@ -92,7 +92,7 @@ Each is its own pull request or a few, and is done only when its check has been 
 
 | Phase | Builds | Done when |
 |---|---|---|
-| 1 | Candidates from corrections and from failed-then-passed checks | A correction made in Claude Code is in the next Codex session's brief, and the human typed no command |
+| 1 | Candidates from corrections and from failed-then-passed checks | A correction made in Claude Code is in the next Codex session's brief, and the human typed no command after switching it on (built; tested through the hooks, no live session) |
 | 2 | The MCP server | Three named tools without hooks read and add in a live session |
 | 3 | Pairing and sync between my devices | Two real machines on one network converge after one was offline; a withdrawal arrives; an unpaired machine gets nothing |
 | 4 | Sharing to teammates over the same link | What `harness memory shared` and `harness lesson shared` report is the same as through git |

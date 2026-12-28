@@ -220,6 +220,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness memory add` | 记住一条事实、偏好、反馈或线索 |
+| `harness memory auto` | harness 是否自己记下候选（由人类开关） |
+| `harness memory candidates` | 记下了、还没确认的内容 |
+| `harness memory confirm` | 把候选变成记忆或教训 |
+| `harness memory drop` | 丢弃一条候选 |
 | `harness memory list` | 列出记忆 |
 | `harness memory show` | 显示一条 |
 | `harness memory rm` | 忘掉一条后来发现错误的记忆 |

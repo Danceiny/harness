@@ -60,6 +60,7 @@ contents="$bundle/Contents"
 icons="$stage/Harness.iconset"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$icons"
 cp "target/$out/harness-desktop" "../../rust/target/$out/harness" "$contents/MacOS/"
+cp EnableApprovals.command "$contents/Resources/"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" icons/icon.png --out "$icons/icon_${size}x${size}.png" >/dev/null
   if [[ $size != 512 ]]; then

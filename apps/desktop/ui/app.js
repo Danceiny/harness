@@ -1,7 +1,7 @@
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
 import { icon } from './symbols.js'
-import { matching, queue, answer, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { matching, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -215,22 +215,19 @@ function say(text) {
   if (text) quiet = setTimeout(() => say(''), 12_000)
 }
 
-async function copy(text) {
-  try {
-    await navigator.clipboard.writeText(text)
-    say(words().copied(text))
-  } catch {
-    say(words().notCopied(text))
-  }
-}
-
 function answers(one) {
   const w = words()
   if (!state.demo && !mayAnswer(board(), CHANNEL)) {
-    return [
-      button(`deny-${one.id}`, w.copyDeny, () => copy(answer('deny', one.id))),
-      button(`approve-${one.id}`, w.copyApprove, () => copy(answer('approve', one.id, mustName(one)))),
+    if (!onPhone) return [
+      button('check-access',w.refresh,refresh,{disabled:refreshing}),
+      button('enable-approvals',tr('开启直接审批','Enable decisions'),async () => {
+        try {
+          await tauri.core.invoke('setup_approvals')
+          say(tr('请在终端确认一次，回来后点刷新。','Confirm in Terminal, then refresh.'))
+        } catch (error) { say(wrong(error)) }
+      }),
     ]
+    return []
   }
   const busy = state.deciding !== '' || Boolean(!state.demo && state.problem)
   const typed = () => state.typed[one.digest] ?? ''
@@ -272,7 +269,7 @@ function requestCard(one) {
 function allowBox() {
   const w = words()
   if (state.demo || !board().channels || mayAnswer(board(), CHANNEL)) return null
-  return el('div', { class: 'dim' }, el('p', {}, onPhone ? w.allowPhone : w.allow), el('pre', { tabindex: '0' }, `harness auth channel ${CHANNEL}`), el('p', {}, w.copyFirst))
+  return el('div', { class: 'dim' }, el('p', {}, onPhone ? w.allowPhone : w.allow), el('pre', { tabindex: '0' }, `harness auth channel ${CHANNEL}`))
 }
 
 function blockedCard(task) {
@@ -501,11 +498,17 @@ const txt = (value, cls = '') => el('span', { class: cls }, value)
 const cut = value => el('span', { class: 'cut', title: value }, value)
 const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
 const captions = () => ({
-  all: tr('全部事项', 'All work'), waiting: tr('待我处理', 'Inbox'), open: tr('进行中', 'In progress'),
+  impact: tr('效能看板','Impact'), all: tr('全部事项', 'All work'), waiting: tr('待我处理', 'Inbox'), open: tr('进行中', 'In progress'),
   closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
   blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
 })
+const reports = new Map()
+let impact, period = 7
+let picked = new Map(), onlyLate = false, batch = null
 function resetDesk() {
+  picked.clear()
+  onlyLate = false
+  if (!batch?.running) batch = null
   section = 'all'; project = ''; query = ''; order = 'default'
   selected = ''; tab = 'checks'; expanded = drawer = narrowDetail = false
 }
@@ -514,6 +517,7 @@ function select(name, folder = '') {
   section = name
   project = folder
   state.page = null
+  if (name === 'impact') return loadImpact(period)
   draw()
 }
 function choose(key, reveal = true) {
@@ -541,7 +545,9 @@ function sidebar(data) {
     el('div', { class: 'brand' }, el('img', { src:'mark.svg', width:32, height:32, alt:'' }), 'Harness',
       small.matches && tool('close-menu','close',tr('收起导航','Close navigation'), () => { drawer = false; draw() })),
     el('div', { class:'side-scroll' },
-      el('nav', {}, navigate('all','layers'), navigate('waiting','inbox',data && waiting(data)),
+      el('nav', {}, !state.demo && tauri && navigate('impact','chart'),
+        navigate('all','layers'), navigate('waiting','inbox',data && waiting(data)),
+        !state.demo && navigate('blocked','blocked',data?.open.filter(t=>t.blocked).length),
         navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
@@ -584,13 +590,68 @@ function queueItem(row) {
         date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when'))),
   ], () => choose(row.key, false), { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
 }
+function blockTools() {
+  const eligible = selectableBlocks(visible)
+  const all = eligible.length > 0 && picked.size === eligible.length
+  return el('div',{class:'blocktools'},
+    el('label',{},el('input',{type:'checkbox',checked:all,'data-key':'pick-all',
+      disabled:!eligible.length || !!state.problem || !!batch?.running,
+      onchange:()=>{picked = new Map(all ? [] : eligible.map(t=>[t.id,t.block_revision]));draw()}}),
+      tr('全选当前列表','Select visible')),
+    button('only-late',tr('仅逾期','Overdue'),()=>{onlyLate=!onlyLate;draw()},
+      {'aria-pressed':String(onlyLate),disabled:!!batch?.running}))
+}
+function blockFooter() {
+  const n = picked.size
+  return el('footer',{class:'batchbar'},
+    el('div',{},batch && !batch.running ? tr('已解除 '+batch.ok+' 项','Unblocked '+batch.ok) :
+      tr('不代为审批，不启动 Agent。工作区忙或已移除时排队。','No approvals or agent starts. Busy or missing checkouts queue work.')),
+    batch?.failed.length > 0 && el('details',{'data-key':'failed-blocks'},
+      el('summary',{},tr(batch.failed.length+' 项未成功，查看原因',batch.failed.length+' failures')),
+      batch.failed.map(message=>el('p',{},message))),
+    el('div',{class:'batchactions'},
+      tool('refresh','sync',words().refresh,refresh,{disabled:refreshing || !!batch?.running}),
+      button('unblock',batch?.running ? tr('正在处理 ','Working ')+batch.done+'/'+batch.total :
+        tr('解除阻塞','Unblock')+' ('+n+')',releaseBlocks,
+        {class:'primary',disabled:!n || refreshing || !!state.problem || !!batch?.running})))
+}
+async function releaseBlocks() {
+  if (state.demo || onPhone || !tauri || state.problem || refreshing || batch?.running || section !== 'blocked') return
+  const rows = selectableBlocks(visible,picked)
+  if (!rows.length) return
+  const run = batch = {running:true,done:0,total:rows.length,ok:0,failed:[]}
+  picked.clear()
+  draw()
+  for (const t of rows) {
+    try {
+      if (state.problem) throw Error(words().stale)
+      await tauri.core.invoke('unblock',{id:t.id,revision:t.block_revision})
+      run.ok++
+    } catch (error) { run.failed.push(t.title+' · '+wrong(error)) }
+    run.done++
+    draw()
+  }
+  await refresh()
+  run.running=false
+  say(tr('已解除阻塞 ','Unblocked ')+run.ok+' / '+rows.length)
+  draw()
+}
 function queuePane() {
   const c = captions()
   let group
   const items = visible.map(row => {
     const heading = order === 'default' && group !== row.kind && ['all','project','waiting'].includes(section)
     group = row.kind
-    return [heading && el('h3', {}, c[row.kind]), queueItem(row)]
+    if (section !== 'blocked') return [heading && el('h3', {}, c[row.kind]), queueItem(row)]
+    const checked = picked.get(row.id) === row.block_revision && !!row.block_revision
+    return el('div',{class:'checkrow'},
+      el('input',{type:'checkbox','data-key':'pick-'+row.id,'aria-label':row.title,checked,
+        disabled:!!state.problem || !!batch?.running || !row.block_revision,
+        onchange:event=>{
+          if (event.target.checked) picked.set(row.id,row.block_revision)
+          else picked.delete(row.id)
+          draw()
+        }}),queueItem(row))
   })
   const placeholder = tr('搜索任务、项目、编号','Search tasks, projects, IDs')
   const sort = tr('排序','Sort')
@@ -609,11 +670,12 @@ function queuePane() {
         oncompositionend:event => { composing = false; search(event.target.value) },
         oninput:event => { if (!event.isComposing && !composing) search(event.target.value) } }),
       query ? tool('clear','close',tr('清空搜索','Clear search'),clear) : el('kbd', {}, '⌘ K')),
+    section === 'blocked' && blockTools(),
     el('div', { class:'feed', 'data-scope':JSON.stringify([section, project, query, order]) },
       items.length ? items : el('div',{class:'no-results'},icon(query ? 'search' : 'inbox',26),
         el('strong',{}, query ? tr('没有匹配的事项','No results') : tr('这里暂时没有事项','Nothing here yet')),
         query && button('clear-empty',tr('清空搜索','Clear search'),clear))),
-    el('div', {class:'qfoot'},el('kbd',{},'↑'),el('kbd',{},'↓'),tr('切换','Move'),el('kbd',{},'↵'),tr('专注阅读','Focus'),
+    section === 'blocked' ? blockFooter() : el('div', {class:'qfoot'},el('kbd',{},'↑'),el('kbd',{},'↓'),tr('切换','Move'),el('kbd',{},'↵'),tr('专注阅读','Focus'),
       !state.demo && tauri && tool('refresh','sync',words().refresh,refresh,{disabled:refreshing})))
 }
 function search(value) {
@@ -679,7 +741,8 @@ function requestBody(row) {
     row.kind === 'ask' ? fields([[tr('等待','Waiting on'),row.who],[tr('发起时间','Created'),dateLabel(row.created,true)]]) :
       [fields([[w.why,row.reason],[w.target,row.target],[w.command,row.command && el('pre',{},row.command)],...(row.facts ?? []).map(f=>[w.read,f])]),
        row.plan && el('section',{class:'plan'},el('h3',{},w.unchecked), fields([[w.impact,row.plan.impact],[w.rollback,row.plan.rollback || (row.plan.no_rollback && w.noUndo)],[w.evidence,row.plan.evidence]])),
-       !state.demo && !mayAnswer(board(),CHANNEL) && el('details',{'data-key':'permission'},el('summary',{},tr('如何开启直接审批？','How to enable approvals')),allowBox())],
+       !state.demo && !mayAnswer(board(),CHANNEL) && el('p',{class:'issue'},
+         tr('首次使用请在终端确认开启。之后在这里直接批准或拒绝。开启通道不会批准任何请求。','Confirm in Terminal once to enable direct decisions. Setup does not approve any request.'))],
   ]
 }
 function move(delta) {
@@ -743,9 +806,13 @@ function paintDesk(view) {
   const bar = document.getElementById('bar')
   const railTop = bar.querySelector('.side-scroll')?.scrollTop || 0
   const feed = view.querySelector('.feed')
-  const paper = view.querySelector('.paper')
+  const paper = view.querySelector('.paper, .impact-page')
   const previous = selected
   visible = queue(data,section,project,query,order)
+  if (section === 'blocked') {
+    if (onlyLate) visible = visible.filter(t => t.deadline && minutesBetween(now(),t.deadline)<0)
+    picked = new Map(selectableBlocks(visible,picked).map(t=>[t.id,t.block_revision]))
+  }
   let row = visible.find(item=>item.key===selected)
   if (!row && visible.length) {
     row = visible[0]
@@ -755,12 +822,13 @@ function paintDesk(view) {
   }
   if (!row && data) { selected = ''; expanded = narrowDetail = false }
   const phone = state.page === PHONES
-  const single = phone || !data || !queue(data,'all','','','default').length
+  const dashboard = section === 'impact' && !phone
+  const single = dashboard || phone || !data || !queue(data,'all','','','default').length
   const detailMode = narrow.matches ? narrowDetail : expanded
   document.body.className = ['desktop',drawer && 'drawer',!single && detailMode && 'reading',single && 'single'].filter(Boolean).join(' ')
   bar.replaceChildren(...drawn(sidebar(data)))
   bar.querySelector('.side-scroll').scrollTop = railTop
-  const full = phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
+  const full = dashboard ? impactPage() : phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
   view.replaceChildren(...drawn([
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
@@ -769,7 +837,7 @@ function paintDesk(view) {
   ]))
   const list = view.querySelector('.feed')
   if (list && feed?.dataset.scope===list.dataset.scope) list.scrollTop=feed.scrollTop
-  const next = view.querySelector('.paper')
+  const next = view.querySelector('.paper, .impact-page')
   if (next && paper?.dataset.row===next.dataset.row) next.scrollTop=paper.scrollTop
   const active = !single && row && !['request','ask'].includes(row.kind) && (!narrow.matches || narrowDetail) ? row.id : null
   if (!phone) state.page = active
@@ -787,6 +855,13 @@ function handleKey(event) {
     return
   }
   if (event.isComposing) return
+  if (section === 'impact' && state.page !== PHONES && !drawer) {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k') {
+      event.preventDefault(); select('all'); document.getElementById('lookup')?.select(); return
+    }
+    if (event.key === 'Escape') select('all')
+    return
+  }
   if (event.key === 'Escape') {
     if (drawer) { drawer=false;draw() }
     else if (state.page===PHONES) go(null)
@@ -807,6 +882,7 @@ function handleKey(event) {
     choose(selected)
     return
   }
+  if (event.target.closest('.batchbar,.blocktools')) return
   if (state.page===PHONES || drawer || event.target.closest('input,textarea,select,summary,pre') || event.metaKey || event.ctrlKey || event.altKey) return
   if (['ArrowDown','ArrowUp'].includes(event.key)) {
     event.preventDefault()
@@ -859,7 +935,7 @@ function draw() {
   }
   // A redraw must not take the keyboard away from the person.
   if (held) find(held)?.focus({ preventScroll: true })
-  if (caret !== undefined) find(held)?.setSelectionRange?.(caret, caret)
+  if (typeof caret === 'number') find(held)?.setSelectionRange?.(caret, caret)
 }
 
 document.addEventListener('keydown', handleKey)
@@ -881,4 +957,96 @@ if (tauri) {
   }, 60_000)
 } else {
   await example()
+}
+
+// The journal is small. Model-call accounting may take much longer, so load it separately.
+async function loadImpact(days, force = false) {
+  period = days
+  const cached = reports.get(days)
+  if (!force && cached && (cached.loading || Date.now() - cached.loaded < 60000)) {
+    impact = cached
+    return draw()
+  }
+  const report = impact = {days,loading:true}
+  reports.set(days,report)
+  draw()
+  for (const usage of [false,true]) {
+    try {
+      const result = await tauri.core.invoke('impact',{days,usage})
+      Object.assign(report,result)
+    } catch (error) {
+      report[usage ? 'usageError' : 'error'] = wrong(error)
+    }
+    if (report === impact && section === 'impact') draw()
+    if (report.error) break
+  }
+  report.loading = false
+  if (report.usage) report.loaded = Date.now()
+  if (report === impact && section === 'impact') draw()
+}
+function impactPage() {
+  const r = impact
+  const head = el('header',{class:'impact-head'},
+    small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+    el('h1',{},captions().impact),
+    el('div',{class:'range'},[7,30].map(n=>button('period-'+n,tr('近 '+n+' 天',n+' days'),()=>loadImpact(n),
+      {'aria-pressed':String(n===period)}))),
+    tool('impact-refresh','sync',words().refresh,()=>loadImpact(period,true),{disabled:!!r?.loading}))
+  const page = (...content) => el('section',{class:'impact-page','data-row':'impact-'+period},
+    el('div',{class:'impact-inner'},head,content))
+  if (!r?.counts) return page(r?.error ? el('div',{class:'issue'},r.error,button('retry-report',words().refresh,()=>loadImpact(period))) :
+    el('p',{class:'pending'},txt('','spinner'),tr('正在读取本机记录…','Reading local activity…')))
+  const c=r.counts, usage=r.usage
+  const num=n=>n.toLocaleString(state.lang)
+  const sec=Number(localStorage.getItem('seconds-per-decision')) || 30
+  const saved=sec*c.automatic
+  const time=saved<60 ? tr(saved+' 秒',saved+'s') : tr(Number((saved/60).toFixed(1))+' 分钟',Number((saved/60).toFixed(1))+' min')
+  const metric=(label,value,note,symbol)=>el('div',{class:'metric'},
+    el('div',{},icon(symbol,16),label),el('strong',{},value),el('p',{},note))
+  const events=Object.entries(r.daily).sort(([a],[b])=>a.localeCompare(b))
+  const max=Math.max(1,...events.map(([,v])=>v.requests+v.automatic))
+  const chart=el('div',{class:'trend'},events.map(([day,v],i)=>{
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+    svg.setAttribute('viewBox','0 0 20 100')
+    svg.setAttribute('preserveAspectRatio','none')
+    const height=90/max
+    let y=100
+    for(const [key,color] of [['requests','var(--bars)'],['automatic','var(--accent)']]) {
+      const rect=document.createElementNS(svg.namespaceURI,'rect')
+      y-=v[key]*height
+      for(const [attr,val] of Object.entries({x:0,y,width:20,height:v[key]*height,fill:color}))rect.setAttribute(attr,val)
+      svg.append(rect)
+    }
+    const title=day+' · '+tr('自动放行 ','Automatic ')+v.automatic+' · '+tr('新申请 ','New requests ')+v.requests
+    const label=events.length<10 || i%6===0 ? day.slice(5).replace('-','/') : ''
+    return el('div',{title,role:'img','aria-label':title},svg,el('small',{},label))
+  }))
+  const coverage=usage ? tr('完整记录 '+usage.known+' / '+usage.sources+' 个来源',usage.known+' / '+usage.sources+' complete sources') : ''
+  return page(
+    el('p',{class:'stamp'},tr('本机所有项目','All local projects'),' · ',clock(r.at)),
+    el('div',{class:'metrics'},
+      metric(tr('减少人工审批','Approvals avoided'),num(c.automatic),tr('长期授权自动放行次数','Standing grant hits'),'shield'),
+      metric(tr('节省注意力 · 估算','Attention saved · est.'),time,tr('每次按 '+sec+' 秒计算',sec+' seconds per decision'),'history'),
+      metric(tr('已记录 Token 消耗','Recorded tokens'),usage?.tokens!=null ? num(usage.tokens) : usage || r.usageError ? '—' : '…',
+        usage ? coverage : r.usageError ? tr('读取失败，可刷新','Refresh to retry') : tr('正在汇总用量','Loading usage'),'layers'),
+      metric(tr('少发 Token · 估算','Prompt tokens avoided · est.'),num(c.prompt_estimate),tr('仅计省去的审批提问','Omitted approval questions only'),'ask')),
+    el('section',{class:'report-section'},
+      el('div',{class:'legend'},el('h2',{},tr('审批活动','Approval activity')),
+        txt([el('i'),tr('自动放行 ','Automatic '),num(c.automatic)]),
+        txt([el('i'),tr('新申请 ','New requests '),num(c.requests)])),
+      chart,
+      el('div',{class:'stats-line'},tr('人工决定 ','Manual decisions '),el('b',{},num(c.decisions)),
+        tr('完成任务 ','Tasks completed '),el('b',{},num(c.completed)),
+        tr('缓存读取 Token ','Cache reads '),el('b',{},usage?.tokens!=null ? num(usage.cache_read) : '—'))),
+    el('section',{class:'report-notes'},
+      el('h2',{},tr('统计口径','How this is calculated')),
+      el('label',{},tr('每次人工审批用时','Time per decision'),
+        el('select',{'data-key':'duration',onchange:event=>{localStorage.setItem('seconds-per-decision',event.target.value);draw()}},
+          [10,30,60,120].map(n=>el('option',{value:n,selected:n===sec},tr(n+' 秒',n+'s')))),
+        tr('调整后只影响注意力估算。','Only affects the time estimate.')),
+      el('p',{},tr('每次命中长期授权按少一次人工审批估算。按本机日志统计，图表以 UTC 自然日分组，首尾天可能不完整。','Each standing grant hit counts as one avoided decision. UTC days at the edges may be partial.')),
+      el('p',{},tr('用量只统计可读取的模型记录，含输入、输出和缓存。少发量假设每次自动放行省去一条同内容的提问，按每 4 个 ASCII 字符或每个其他字符约 1 Token 估算，不代表实际账单降幅。','Usage includes recorded input, output and cache tokens. The estimate assumes one omitted question per automatic approval, at one token per four ASCII characters or one other character. It is not measured billing savings.')),
+      usage && usage.tokens==null && el('p',{},tr('当前范围内没有可用的 Token 记录。','No token usage was recorded for this period.')),
+      usage?.failed>0 && el('p',{class:'warn'},tr('部分项目无法汇总。','Some projects could not be included.')),
+      r.usageError && el('p',{class:'bad'},r.usageError)))
 }

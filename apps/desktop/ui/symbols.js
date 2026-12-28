@@ -1,5 +1,6 @@
 // A single stroke grid for the desktop controls. All paths are static.
 const paths = {
+  chart: 'M3 3v18h18 M8 16v-5m5 5V5m5 11V8',
   inbox: 'M3 14 6 5h12l3 9v5H3z M3 14h5l2 3h4l2-3h5',
   layers: 'M2 7l10-5 10 5-10 5z M2 12l10 5 10-5 M2 17l10 5 10-5',
   circle: 'M21 12a9 9 0 1 1-9-9 M16 4l1 .5 M20 8l-.5-1 M12 7v5l3 2',

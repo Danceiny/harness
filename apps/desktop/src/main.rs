@@ -1,5 +1,5 @@
 //! The acceptance desk: a window and a menu bar item over the harness CLI. It is not a service. It
-//! reads, and it passes on one thing: the human's yes or no to a request, once they have allowed that in
+//! reads, unblocks selected tasks and passes on decisions once the human has allowed them in
 //! their own terminal. A paired phone gets the same, through this app. Close it and harness works as before.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -91,6 +91,46 @@ fn read(app: &AppHandle) -> Reading {
 #[tauri::command(async)]
 fn board(app: AppHandle) -> Reading {
     read(&app)
+}
+
+#[tauri::command(async)]
+fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
+    harness::impact(&binary()?, days, usage)
+}
+
+/// Desktop only. Recheck the selected block against the last good board and on disk.
+#[tauri::command(async)]
+fn unblock(app: AppHandle, id: String, revision: String) -> Result<(), Problem> {
+    {
+        let desk = app.state::<Desk>();
+        let shown = desk.lock();
+        if shown.recent.as_ref().is_some_and(|(_, r)| r.problem.is_some())
+            || !shown.board["open"].as_array().into_iter().flatten().any(|row|
+                row["id"] == id && row["state"] == "blocked" && row["block_revision"] == revision)
+        {
+            return Err(harness::failed("Task changed. Refresh and select it again."));
+        }
+    }
+    let result = harness::unblock(&binary()?, &id, &revision);
+    app.state::<Desk>().lock().recent = None;
+    result
+}
+
+/// Present the bundled, fixed opt-in prompt. Only a human at their terminal can register a channel.
+#[tauri::command(async)]
+fn setup_approvals() -> Result<(), Problem> {
+    #[cfg(target_os = "macos")]
+    {
+        let path = std::env::current_exe().map_err(|e| harness::failed(e.to_string()))?;
+        if let Some(contents) = path.parent().and_then(|p| p.parent()) {
+            let script = contents.join("Resources/EnableApprovals.command");
+            if script.is_file() && std::process::Command::new("/usr/bin/open")
+                .arg(&script).status().is_ok_and(|s| s.success()) {
+                return Ok(());
+            }
+        }
+    }
+    Err(harness::failed("Run harness auth channel desktop in your terminal."))
 }
 
 #[tauri::command(async)]
@@ -244,6 +284,9 @@ fn main() {
         .manage(Desk::default())
         .invoke_handler(tauri::generate_handler![
             board,
+            impact,
+            unblock,
+            setup_approvals,
             evidence,
             handoff,
             decide,

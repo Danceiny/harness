@@ -16,6 +16,12 @@ use crate::handoff;
 use crate::tasks::{self, Item, Task, BUILTIN_ITEMS};
 use crate::util::{self, HarnessError, Moment, Result};
 
+pub mod impact;
+
+pub fn block_revision(task: &Task) -> String {
+    util::digest(&json!([task.id, task.root, task.title, task.updated, task.blocked]).to_string(), 32)
+}
+
 pub const BOARD: &str = "harness.board/v1";
 pub const REQUESTS: &str = "harness.auth.requests/v1";
 pub const REQUEST: &str = "harness.auth.request/v1";
@@ -80,6 +86,26 @@ pub fn board_view(overview: bool) -> Result<Value> {
             append(&task, &ask)?;
         }
     }
+    // A worktree is a checkout, not a project. Use the identity recorded at creation,
+    // even after the checkout was removed. Never spawn Git for each row.
+    let mut projects = std::collections::HashMap::new();
+    if overview {
+        for event in crate::journal::tail(usize::MAX, &["task.new"], "") {
+            if let (Some(id), Some(name)) = (event["task"].as_str(), event["project"].as_str()) {
+                projects.insert(id.to_string(), name.to_string());
+            }
+        }
+    }
+    let entry = |task: &&Task| {
+        let mut row = task_entry(task, moment, overview);
+        if let Some(name) = projects.get(&task.id) {
+            row["project_name"] = json!(name);
+        }
+        if overview && task.state == "blocked" && task.blocked.is_some() {
+            row["block_revision"] = json!(block_revision(task));
+        }
+        row
+    };
     Ok(json!({
         "schema": BOARD,
         "at": util::iso(moment),
@@ -87,8 +113,8 @@ pub fn board_view(overview: bool) -> Result<Value> {
         "channels": config.auth.channels,
         "requests": auth::pending(None)?.iter().map(request).collect::<Vec<_>>(),
         "asks": waiting,
-        "open": open.iter().map(|task| task_entry(task, moment, overview)).collect::<Vec<_>>(),
-        "closed": closed.iter().map(|task| task_entry(task, moment, overview)).collect::<Vec<_>>(),
+        "open": open.iter().map(entry).collect::<Vec<_>>(),
+        "closed": closed.iter().map(entry).collect::<Vec<_>>(),
     }))
 }
 

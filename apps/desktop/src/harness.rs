@@ -116,7 +116,7 @@ pub fn decide(
     if approve && !target.is_empty() {
         args.push(target);
     }
-    let said = run(binary, ANYWHERE, &args, Some(channel))?;
+    let said = run(binary, ANYWHERE, &args, Some(channel), None, None)?;
     match said.success {
         true => Ok(()),
         false => Err(said.problem()),
@@ -153,12 +153,39 @@ impl Said {
     }
 }
 
-fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>) -> Result<Said, Problem> {
+pub fn unblock(binary: &Path, id: &str, revision: &str) -> Result<(), Problem> {
+    if !id.starts_with("T-") || id.contains(['/', '\\']) || revision.is_empty() {
+        return Err(failed("Invalid task selection"));
+    }
+    let args = ["task", "unblock", "--task", id, "--note", "Unblocked in Harness Desktop"];
+    let result = run(binary, ANYWHERE, &args, None, None, Some(revision))?;
+    if result.success { Ok(()) } else { Err(result.problem()) }
+}
+
+pub fn impact(binary: &Path, days: u32, usage: bool) -> Result<Value, Problem> {
+    if !matches!(days, 7 | 30) {
+        return Err(failed("Unknown reporting period"));
+    }
+    let view = format!("{}{days}", if usage { "usage" } else { "impact" });
+    let result = run(binary, ANYWHERE, &["board", "--json"], None, Some(&view), None)?;
+    if !result.success { return Err(result.problem()); }
+    let value: Value = serde_json::from_str(&result.stdout).map_err(|e| failed(e.to_string()))?;
+    if value["schema"] != "harness.impact/v1" || value["days"] != days {
+        return Err(failed("Unexpected impact report"));
+    }
+    Ok(value)
+}
+
+fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Option<&str>, revision: Option<&str>) -> Result<Said, Problem> {
     let mut command = Command::new(binary);
     command.env_remove("HARNESS_HUMAN_CHANNEL");
+    command.env_remove("HARNESS_DESKTOP_BLOCK");
+    if let Some(shown) = revision {
+        command.env("HARNESS_DESKTOP_BLOCK", shown);
+    }
     command.env("HARNESS_UPDATE", "off");
     if args[0] == "board" {
-        command.env("HARNESS_DESKTOP_VIEW", "overview");
+        command.env("HARNESS_DESKTOP_VIEW", view.unwrap_or("overview"));
     } else if args[0] == "handoff" {
         command.env("HARNESS_DESKTOP_VIEW", "detail");
     }
@@ -174,7 +201,13 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>) -> Result
         .spawn()
         .map_err(|error| failed(format!("{}: {error}", binary.display())))?;
     let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
-    let deadline = Instant::now() + TIMEOUT;
+    // Large usage reports run independently of the task board.
+    let timeout = if view.is_some_and(|v| v.starts_with("usage")) {
+        Duration::from_secs(180)
+    } else {
+        TIMEOUT
+    };
+    let deadline = Instant::now() + timeout;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -185,7 +218,7 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>) -> Result
                 return Err(failed(format!(
                     "harness {} did not answer in {}s",
                     args[0],
-                    TIMEOUT.as_secs()
+                    timeout.as_secs()
                 )));
             }
         }
@@ -202,7 +235,7 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>) -> Result
 }
 
 fn ask(binary: &Path, cwd: &str, args: &[&str], schema: &str) -> Result<Value, Problem> {
-    let said = run(binary, cwd, args, None)?;
+    let said = run(binary, cwd, args, None, None, None)?;
     // A changed record is answered in full and with a failing exit, so the document is looked at first.
     if !said.success && said.stdout.trim().is_empty() {
         return Err(said.problem());

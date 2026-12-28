@@ -582,6 +582,13 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
         if args.flag("team") {
             bail!("--json is this engineer's snapshot; --team has none. Run it once per engineer, with HARNESS_HOME set.");
         }
+        if let Ok(view) = std::env::var("HARNESS_DESKTOP_VIEW") {
+            if matches!(view.as_str(), "impact7" | "impact30" | "usage7" | "usage30") {
+                let days = if view.ends_with('7') { 7 } else { 30 };
+                say(&snapshot::impact::report(days, view.starts_with("usage"))?.to_string());
+                return Ok(EXIT_OK);
+            }
+        }
         if std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("overview") {
             say(&snapshot::board_view(true)?.to_string());
         } else {
@@ -1909,13 +1916,38 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
-    let mut task = task_for(args)?;
+    let revision = std::env::var("HARNESS_DESKTOP_BLOCK").ok();
+    let mut task = if let Some(shown) = &revision {
+        let id = args.opt("task");
+        if !id.starts_with("T-") || id.contains(['/', '\\']) {
+            bail!("invalid task id");
+        }
+        let task = tasks::load(id)?;
+        if task.id != id || task.blocked.is_none() || task.closed.is_some() || snapshot::block_revision(&task) != *shown {
+            bail!("task changed since it was shown");
+        }
+        task
+    } else {
+        task_for(args)?
+    };
     if task.state != "blocked" {
         bail!("{} is {}, not blocked", task.id, task.state);
     }
     let note = args.opt("note").to_string();
     let note = if note.is_empty() { "unblocked" } else { &note };
-    let root = tasks::cwd_root();
+    let root = if revision.is_some() {
+        let root = PathBuf::from(&task.root);
+        if !root.is_absolute() || !root.is_dir() {
+            // A finished issue's worktree may already have been removed. The task
+            // still belongs to the engineer, but has no live checkout to focus.
+            tasks::set_state(&mut task, "queued", note, None)?;
+            say("Unblocked and queued until the checkout is available.");
+            return Ok(EXIT_OK);
+        }
+        root
+    } else {
+        tasks::cwd_root()
+    };
     let current = tasks::focused_in(&root);
     if let Some(current) = current {
         if current.id != task.id && current.state == "active" {
@@ -4657,6 +4689,27 @@ mod tests {
         });
         assert_ok(&result);
         assert_eq!(tasks::load(&task).unwrap().state, "active");
+    }
+
+    #[test]
+    fn desktop_unblock_is_bound_to_the_shown_record_and_queues_a_missing_checkout() {
+        let mut home = Home::new("desk-block-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let id = new_task(&root, &[("dod", word("x"))], "Resume work");
+        let mut task = tasks::load(&id).unwrap();
+        task.root = root.join("removed").to_string_lossy().into_owned();
+        task.blocked = Some(tasks::Blocked { reason: "waiting".to_string(), ..Default::default() });
+        tasks::set_state(&mut task, "blocked", "waiting", None).unwrap();
+        let call = || cmd_task_unblock(&args("task unblock", &[("task", word(&id))], &[]));
+        home.set_more("HARNESS_DESKTOP_BLOCK", "stale");
+        assert!(call().is_err());
+        assert_eq!(tasks::load(&id).unwrap().state, "blocked");
+        home.set_more("HARNESS_DESKTOP_BLOCK", &snapshot::block_revision(&task));
+        assert_eq!(call().unwrap(), EXIT_OK);
+        assert_eq!(tasks::load(&id).unwrap().state, "queued");
+        assert!(call().is_err());
     }
 
     #[test]

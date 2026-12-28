@@ -1285,6 +1285,10 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let merged = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let merged = match util::read_json(&path)? {
+            disk if baseline.as_ref().is_some_and(|old| old["state"] == "blocked")
+                && task.state != "blocked" && disk != baseline => {
+                bail!("blocked task changed before it could be saved");
+            }
             Some(disk) => merge_task_record(baseline.as_ref(), &ours, &disk),
             None => ours,
         };

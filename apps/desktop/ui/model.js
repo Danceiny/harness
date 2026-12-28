@@ -56,12 +56,6 @@ export const mustName = one => (one.level === 'red' ? one.target : '')
 
 export const named = (one, typed) => !mustName(one) || typed.trim().toLowerCase() === one.target.toLowerCase()
 
-/** The message that answers a request, for the chat. Harness counts it only as a message of its own. */
-export function answer(word, id, target = '') {
-  if (!/^R-[\w-]+$/.test(id)) throw new Error(`not a request: ${id}`)
-  return word === 'approve' ? ['approve', id, target, 'once'].filter(Boolean).join(' ') : `deny ${id}`
-}
-
 /** Match only visible board records. Never include hidden evidence or handoff contents. */
 export function matching(records, query) {
   const terms = query.toLowerCase().trim().split(/\s+/)
@@ -79,13 +73,16 @@ export function queue(data, scope, project, query, order) {
   const tasks = new Map([...data.open, ...data.closed].map(t => [t.id, t]))
   const rows = []
   function add(kind, record, task) {
-    const name = task?.root?.split('/').filter(Boolean).at(-1) || record.project_name || ''
+    const name = task?.project_name || record.project_name || task?.id?.match(/^T-(.+?)-\d{8}-/)?.[1]
+      || task?.root?.split('/').filter(Boolean).at(-1) || ''
     if (project && name !== project) return
     const key = kind + ':' + (record.id || record.what) + (kind === 'ask' ? ':' + record.task : '')
     rows.push({ ...record, kind, key, name, associated: task, project_name: name })
   }
   if (['all', 'waiting', 'project'].includes(scope)) {
     for (const r of data.requests) add('request', r, tasks.get(r.task))
+  }
+  if (['all', 'waiting', 'project', 'blocked'].includes(scope)) {
     for (const t of data.open) if (t.blocked) add('blocked', t, t)
   }
   if (['all', 'open', 'project'].includes(scope))
@@ -98,4 +95,10 @@ export function queue(data, scope, project, query, order) {
   if (order === 'recent') found.sort((a, b) => (b.closed || b.updated || b.created || '').localeCompare(a.closed || a.updated || a.created || ''))
   if (order === 'due') found.sort((a, b) => (Date.parse(a.deadline) || Infinity) - (Date.parse(b.deadline) || Infinity))
   return found
+}
+
+// Only visible, unchanged records are actionable, even after a background refresh.
+export function selectableBlocks(rows, picked) {
+  return rows.filter(row => row.kind === 'blocked' && row.state === 'blocked' && !row.closed &&
+    row.block_revision && (!picked || picked.get(row.id) === row.block_revision))
 }

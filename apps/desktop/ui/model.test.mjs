@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { answer, counts, holds, mayAnswer, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { counts, holds, mayAnswer, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const item = (status, more = {}) => ({ id: status, text: status, source: 'task', status, evidence: '', why: '', waived_until: '', ...more })
@@ -31,13 +31,9 @@ test('nothing but a whole pass is called accepted or ready', () => {
   assert.deepEqual(counts(task('changed', [pass])), { passed: 0, total: 1 })
 })
 
-test('what is open comes first, and a request names one id', () => {
+test('open checks come first and elapsed time is readable', () => {
   const list = [item('pass', { source: 'generic' }), item('fail', { source: 'generic' }), item('pass'), item('fail')]
   assert.deepEqual(sorted(list).map(one => [one.source, one.status]), [['task', 'fail'], ['task', 'pass'], ['generic', 'fail'], ['generic', 'pass']])
-  assert.equal(answer('approve', 'R-20260115-540c54'), 'approve R-20260115-540c54 once')
-  assert.equal(answer('approve', 'R-1', 'main'), 'approve R-1 main once')
-  assert.equal(answer('deny', 'R-20260115-540c54'), 'deny R-20260115-540c54')
-  assert.throws(() => answer('approve', 'R-1\napprove R-2'))
   assert.deepEqual([span(5), span(130), span(-60), span(4320)], ['5m', '2h10m', '1h', '3d'])
 })
 
@@ -113,4 +109,29 @@ test('the packaged webview can display the bundled mark without loading remote i
   const sources = config.app.security.csp.split(';').map(part => part.trim().split(/\s+/))
   assert.deepEqual(sources.find(([key]) => key === 'img-src'), ['img-src', "'self'"])
   assert.match(readFileSync(new URL('./mark.svg', import.meta.url), 'utf8'), /<svg\b/)
+})
+
+test('one project across issue checkouts, including requests and questions', async () => {
+  const {queue} = await import('./model.js')
+  const open = [
+    {id:'T-old', project_name:'harness', root:'/work/issue263'},
+    {id:'T-harness-20260101-next', root:'/work/issue261'},
+    {id:'T-other-20260101-next', root:'/other/issue261'},
+  ]
+  const data = {open, closed:[], requests:[{task:'T-old',id:'R-1'}], asks:[{task:open[1].id,id:'A-1'}]}
+  assert.deepEqual(queue(data,'project','harness','').map(t=>t.id), ['R-1',open[0].id,open[1].id,'A-1'])
+  assert.equal(queue(data,'project','harness','issue261').length,1)
+})
+
+test('batch unblock excludes requests, hidden tasks and changed records', async () => {
+  const {queue, selectableBlocks} = await import('./model.js')
+  const open = ['one','two'].map(id=>({id, state:'blocked', blocked:{}, block_revision:'v1'}))
+  const data = {open,closed:[],asks:[],requests:[{task:'one',id:'R-1'}]}
+  const picked = new Map(open.map(t=>[t.id,t.block_revision]))
+  const eligible = query=>selectableBlocks(queue(data,'blocked','',query),picked).map(t=>t.id)
+  assert.deepEqual(eligible(''),['one','two'])
+  assert.deepEqual(eligible('two'),['two'])
+  open[1].block_revision='v2'
+  assert.deepEqual(eligible('two'),[])
+  assert.deepEqual(eligible(''),['one'])
 })

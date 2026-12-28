@@ -166,9 +166,19 @@ fn number(value: &Value) -> Option<i64> {
 /// the larger figure standing; a line without usage makes the call unknown unless another line of
 /// the same message reports it. Lines stamped before `since` are skipped.
 pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
+    read_claude_stream(text.as_bytes(), since).expect("in-memory transcript")
+}
+
+/// Fold streaming records with the same per-message deduplication as an in-memory
+/// transcript. Keep one line, not several copies of a multi-gigabyte session.
+pub(crate) fn read_claude_stream(mut reader: impl std::io::BufRead, since: Option<Moment>) -> std::io::Result<Vec<Observed>> {
     let mut order: Vec<String> = Vec::new();
     let mut calls: BTreeMap<String, Observed> = BTreeMap::new();
-    for line in text.lines() {
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if reader.read_until(b'\n', &mut bytes)? == 0 { break }
+        let line = String::from_utf8_lossy(&bytes);
         let line = line.trim();
         if line.is_empty() || !line.contains("\"assistant\"") {
             continue;
@@ -255,7 +265,7 @@ pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
             }
         }
     }
-    order.into_iter().filter_map(|id| calls.remove(&id)).collect()
+    Ok(order.into_iter().filter_map(|id| calls.remove(&id)).collect())
 }
 
 /// Read Codex's `PostModelRequest` hook event: one model request that has already been made.

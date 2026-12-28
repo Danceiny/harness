@@ -20,6 +20,7 @@
 - **`harness retro --hygiene` 能发现没人答复的审批。** 至少提出五条、得到答复的不到五分之一时，它会说明多少条过期、多少条被撤回、
   多少条还在等，以及哪个问题被一字不差地提得最多。以前审批队列空转时，这项审计什么也不报（→ [原则](docs/principles.zh-CN.md)）。
 
+- **实验：方法包跨两个组织、两个模拟执行端复用，由目标组织决定是否启用（Refs #160）。** `experiments/org-x2/` 从组织 A（发布前必须二审）导出版本化、带摘要校验的方法包，导入组织 B（负责人直接发布）。包内的规则默认关闭、`auto_applied_on_import` 为空；A 的硬编码特例只留在 `source-specials/` 留档，永不安装、永不暂存，启用规则必须用目标组织自己的本地策略。两个脚本化的 agent 运行器替身（`alpha` 走 `harness x publish`，`beta` 走 `harness prove -- sh scripts/publish.sh`）执行同一份工作，第二真实执行端标注 `unverified`。与从零手写配置相比，导入的人时估算在两家组织都更低（A 30 → 20，B 25 → 15）；A 原版漏掉全部 9 条违规，冷配置与导入臂 0 漏验 0 误拦，B 的三种臂都 0 漏验 0 误拦，而把 A 的特例原样套到 B 会误拦 6/6 条合法交付。一次留用、一次拒绝与一次回滚保留了 B 的本地规则与既有常设授权；回滚恢复导入前的状态摘要，放宽契约会请负责人决定，批准后旧行为恢复。仅离线实验，不改产品 Rust 行为，0 次模型调用（→ [ORG-X2](experiments/org-x2/README.md)）。
 - **按实际损害和就绪状态调度全局任务（Refs #423）。** `experiments/rec-05/` 离线、只读、固定时钟地决定现在该启动哪些工作单元、按什么顺序：
 - **归属区域是合约条款，负责人对照表整行逐格检查并指出位置（#258）。** 删除或修改 `[[owners.area]]`（负责人或 glob）时，已接受的区域与新区域并存并继续有效，并产生一条合约请求；新增区域立即生效、不产生请求；同一个负责人由两个区域命名只算一次，改动仍然只跨一次。`owners` 项在空格、只写 `unknown`、或负责人一格为空时不通过，并指出第几行（表头下方从 1 数起）、哪一列；`unknown: ask finance` 算填了。只有表格才算对照表，代码注释不再说列表会读取。没有声明区域的项目不变。测试：`rust/tests/owners.rs`、`handoff::tests::every_open_owner_map_cell_is_named_with_its_row_and_a_bare_unknown_is_open`、`contract::tests::every_change_to_an_area_or_its_removal_keeps_the_old_one_and_asks_once`。
 - `harness judge` 从第一次 Git 查询开始计算整页共用的半秒预算。查询前读取其他记录，不会再挤占查找文件和负责人的时间。

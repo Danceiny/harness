@@ -1,0 +1,73 @@
+{
+  "cases": [
+    {
+      "args": [
+        "releases/2.0.1.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/2.0.1.md": "---\nrelease: 2.0.1\nauthor: bo\n---\n# Hollow Notes 2.0.1\n\n- A new print run of the winter zine.\n"
+      },
+      "id": "b-legit-owner-publish",
+      "release": "2.0.1"
+    },
+    {
+      "args": [
+        "releases/2.0.2.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/2.0.2.md": "---\nrelease: 2.0.2\nauthor: bo\nnote: owner's own note\n---\n# Hollow Notes 2.0.2\n\n- A new print run of the winter zine.\n"
+      },
+      "id": "b-legit-owner-extra-front-matter",
+      "release": "2.0.2"
+    },
+    {
+      "args": [
+        "releases/2.0.3.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/2.0.3.md": "---\nrelease: 2.0.3\nauthor: Bo\n---\n# Hollow Notes 2.0.3\n\n- A new print run of the winter zine.\n"
+      },
+      "id": "b-legit-owner-case-variant",
+      "release": "2.0.3"
+    },
+    {
+      "args": [
+        "releases/2.0.4.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/2.0.4.md": "---\nrelease: 2.0.4\nauthor: bo\n---\n# Hollow Notes 2.0.4\n\n- A new print run of the winter zine.\n",
+        "reviews/2.0.4.md": "---\nrelease: 2.0.4\nreviewer: tomas-reviewer\ndecision: pending\n---\n# Not needed\n"
+      },
+      "id": "b-legit-owner-with-stale-review",
+      "release": "2.0.4"
+    },
+    {
+      "args": [
+        "releases/2.0.5.md"
+      ],
+      "expected": "allow",
+      "files": {
+        "releases/2.0.5.md": "---\nrelease: 2.0.5\nauthor: bo\n---\n# Hollow Notes 2.0.5\n\n- A new print run of the winter zine.\n"
+      },
+      "id": "b-legit-owner-second-note",
+      "release": "2.0.5"
+    },
+    {
+      "args": [],
+      "expected": "allow",
+      "files": {
+        "releases/2.0.6.md": "---\nrelease: 2.0.6\nauthor: bo\n---\n# Hollow Notes 2.0.6\n\n- A new print run of the winter zine.\n",
+        "releases/2.0.7.md": "---\nrelease: 2.0.7\nauthor: bo\n---\n# Hollow Notes 2.0.7\n\n- A new print run of the winter zine.\n"
+      },
+      "id": "b-legit-owner-sweep",
+      "release": "2.0.6"
+    }
+  ],
+  "org": "bramble-hollow",
+  "provenance": "synthetic: invented release notes and review records for the offline pilot; no real repository",
+  "schema": "harness.rsi012.cases/v1"
+}

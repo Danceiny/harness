@@ -122,7 +122,10 @@ around it, which is what the earlier reading matched.
 2. `replay_one` in `evolve/mod.rs` and `lane start` in `lanes.rs` take the lease after the worktree exists. Done when
    they take it first, as `correct.rs` and `rsi_seeds.rs` do. No test can see the window between the two calls from
    outside the process, so this is an ordering argument, not a measured failure: nothing is known to have been left
-   behind this way.
+   behind this way. A tree left in that window is a linked worktree of the checkout, so `harness gc` run in that
+   checkout names it even with no lease — measured on 2026-12-28 with a worktree under the harness home's scratch
+   directory. That makes the ordering tidiness rather than a hole: what it would cost is a reclaim that needs no
+   person, not a tree nobody can find.
 
 ## Evaluation
 

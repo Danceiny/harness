@@ -107,7 +107,10 @@
    [`live-claude.sh`](../../experiments/h3-live/live-claude.sh) 是 Claude Code 的版本；还没有运行，因为它需要一个不弹权限确认的会话。
 2. `evolve/mod.rs` 的 `replay_one` 和 `lanes.rs` 的 `lane start` 是在工作树已经存在之后才上租约。完成标准：像 `correct.rs`
    和 `rsi_seeds.rs` 那样先上租约再创建。这两次调用之间的窗口，在进程外没有任何测试能看见，所以这是一个关于顺序的论证，
-   不是测出来的失效：目前没有任何已知案例是这样留下残留的。
+   不是测出来的失效：目前没有任何已知案例是这样留下残留的。而且这个窗口里留下的树仍然是当前 checkout 的 linked
+   worktree，所以在那个 checkout 里跑 `harness gc` 就会点名它，哪怕没有租约——2026-12-28 用 harness home 的 scratch
+   目录下的一棵工作树实测过。于是这件事是「整洁」而不是「窟窿」：代价是少了一次不需要人介入的回收，而不是留下一棵没人
+   找得到的树。
 
 ## 评测
 

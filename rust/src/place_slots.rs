@@ -10,6 +10,10 @@
 //! as the other shared records. A holder records its pid and the gate's process group.
 //! A holder whose pid is gone and whose group is gone is an orphan and is reclaimed.
 //! A waiter that stops heartbeating past the TTL is dropped.
+//!
+//! A gate in line looks often and writes seldom. Looking takes no lock: the file is only ever replaced by a
+//! rename, so a reader has one whole version of it. The lock is for joining the line, for a heartbeat and for
+//! taking a slot, and somebody else having it is one more reason to wait, not a reason for the gate to fail.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -27,7 +31,27 @@ use crate::util::{self, Result};
 pub const DEFAULT_SLOTS: usize = 2;
 /// A waiter that has not refreshed its heartbeat for this long is dropped.
 pub const WAITER_TTL: Duration = Duration::from_secs(90);
-const POLL: Duration = Duration::from_millis(200);
+
+/// The times a gate in line keeps.
+struct Pace {
+    /// Between two looks at the queue.
+    look: Duration,
+    /// Between two heartbeats. Each is a write under the lock that every other gate in line needs too: when
+    /// every look was one, twelve gates in line kept the lock taken 94% of the time.
+    heartbeat: Duration,
+    /// How long the lock may be refused before the gate gives up. Past [`WAITER_TTL`] without a heartbeat it
+    /// has lost its place in line anyway.
+    patience: Duration,
+}
+
+const PACE: Pace = Pace {
+    look: Duration::from_millis(200),
+    heartbeat: Duration::from_secs(20),
+    patience: WAITER_TTL,
+};
+// A few heartbeats may come late on a busy machine before the line drops a gate that is still there.
+const _: () = assert!(PACE.heartbeat.as_secs() * 4 < WAITER_TTL.as_secs());
+
 /// Environment a held slot exports so a nested `make verify` does not take a second slot.
 pub const SLOT_PLACE: &str = "HARNESS_PLACE_SLOT";
 pub const SLOT_PID: &str = "HARNESS_PLACE_SLOT_PID";
@@ -239,16 +263,89 @@ pub fn note_group(group: u32) {
     });
 }
 
-fn waiter_record(root: &Path, label: &str, task: &str) -> Value {
-    json!({
-        "pid": pid(),
-        "pgid": pgid(),
-        "checkout": paths::checkout(root),
-        "task": task,
-        "label": label,
-        "since": now_iso(),
-        "heartbeat": now_iso(),
-    })
+/// Who this process is in the queue, as a waiter or a holder.
+struct Entry<'a> {
+    checkout: String,
+    task: &'a str,
+    label: &'a str,
+}
+
+impl Entry<'_> {
+    fn record(&self) -> Value {
+        json!({
+            "pid": pid(),
+            "pgid": pgid(),
+            "checkout": self.checkout,
+            "task": self.task,
+            "label": self.label,
+            "since": now_iso(),
+            "heartbeat": now_iso(),
+        })
+    }
+}
+
+/// Where one process stands in a queue whose dead entries are already gone.
+struct Standing {
+    held: usize,
+    ahead: usize,
+    holds: bool,
+    queued: bool,
+}
+
+impl Standing {
+    fn of(value: &Value, who: u32) -> Self {
+        let holders = holders_of(value);
+        let waiters = waiters_of(value);
+        let mine = waiters.iter().position(|entry| field_u32(entry, "pid") == who);
+        Self {
+            held: holders.len(),
+            ahead: mine.unwrap_or(waiters.len()),
+            holds: holders.iter().any(|entry| field_u32(entry, "pid") == who),
+            queued: mine.is_some(),
+        }
+    }
+
+    /// First in line, with a slot free.
+    fn may_enter(&self, limit: usize) -> bool {
+        self.ahead == 0 && self.held < limit
+    }
+}
+
+/// This process's standing, read without the lock. Nothing when the file is missing or cannot be read: the
+/// step under the lock makes it, or says what is wrong with it.
+fn look(path: &Path) -> Option<Standing> {
+    let mut value = util::read_json(path).ok()??;
+    reclaim(&mut value);
+    Some(Standing::of(&value, pid()))
+}
+
+/// One turn at the state file, for the process that has its lock: join the line or say it is still there, and
+/// take a slot when it is first and one is free.
+fn step(path: &Path, limit: usize, entry: &Entry) -> Result<Standing> {
+    let mut value = util::read_json_or(path, blank())?;
+    reclaim(&mut value);
+    let mut at = Standing::of(&value, pid());
+    if !at.holds {
+        let mut waiters = waiters_of(&value);
+        if at.queued {
+            waiters[at.ahead]["heartbeat"] = json!(now_iso());
+        } else {
+            waiters.push(entry.record());
+            at.queued = true;
+        }
+        if at.may_enter(limit) {
+            waiters.remove(0);
+            let mut holder = entry.record();
+            holder["group"] = json!(0);
+            let mut holders = holders_of(&value);
+            holders.push(holder);
+            value["holders"] = Value::Array(holders);
+            at.holds = true;
+        }
+        value["waiters"] = Value::Array(waiters);
+    }
+    util::write_json(path, &value, util::DEFAULT_MODE)?;
+    Ok(at)
 }
 
 /// Take a slot for `root`'s place, waiting in line when the place is at its limit.
@@ -256,6 +353,18 @@ fn waiter_record(root: &Path, label: &str, task: &str) -> Value {
 /// A nested call — the same process, or a child that inherited a live holder's mark — returns
 /// a guard that does not release the outer slot.
 pub fn admit(root: &Path, label: &str, task: &str) -> Result<Guard> {
+    admit_at(&PACE, root, label, task, &mut std::thread::sleep)
+}
+
+/// [`admit`] at a given pace, with the sleep between two looks handed to the caller. The loop sleeps in no
+/// other way, so a test that passes its own sees every look and needs no clock.
+fn admit_at(
+    pace: &Pace,
+    root: &Path,
+    label: &str,
+    task: &str,
+    nap: &mut dyn FnMut(Duration),
+) -> Result<Guard> {
     if already_held(root) {
         return Ok(Guard {
             root: root.to_path_buf(),
@@ -263,59 +372,48 @@ pub fn admit(root: &Path, label: &str, task: &str) -> Result<Guard> {
         });
     }
     let path = state_path(root);
-    let me = pid();
-    let mut announced = String::new();
+    let limit = slot_limit();
+    let entry = Entry {
+        // Asked of git, so before the lock: nobody waits for a subprocess of this one.
+        checkout: paths::checkout(root),
+        task,
+        label,
+    };
     let started = Instant::now();
+    let mut announced = String::new();
+    let mut written: Option<Instant> = None;
+    let mut refused: Option<Instant> = None;
     loop {
-        let mut taken = false;
-        let mut ahead = 0usize;
-        let mut held = 0usize;
-        let limit = slot_limit();
-        util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
-            reclaim(value);
-            let holders = holders_of(value);
-            let mut waiters = waiters_of(value);
-            held = holders.len();
-            if holders.iter().any(|entry| field_u32(entry, "pid") == me) {
-                taken = true;
-                return Ok(());
-            }
-            let mine = waiters.iter().position(|entry| field_u32(entry, "pid") == me);
-            if mine.is_none() {
-                waiters.push(waiter_record(root, label, task));
-            } else if let Some(index) = mine {
-                waiters[index]["heartbeat"] = json!(now_iso());
-            }
-            let first = waiters
-                .first()
-                .map(|entry| field_u32(entry, "pid"))
-                .unwrap_or(0);
-            if holders.len() < limit && first == me {
-                waiters.retain(|entry| field_u32(entry, "pid") != me);
-                let mut holders = holders;
-                holders.push(json!({
-                    "pid": me,
-                    "pgid": pgid(),
-                    "group": 0,
-                    "checkout": paths::checkout(root),
-                    "task": task,
-                    "label": label,
-                    "since": now_iso(),
-                    "heartbeat": now_iso(),
-                }));
-                value["holders"] = Value::Array(holders);
-                value["waiters"] = Value::Array(waiters);
-                taken = true;
-                return Ok(());
-            }
-            ahead = waiters
-                .iter()
-                .position(|entry| field_u32(entry, "pid") == me)
-                .unwrap_or(0);
-            value["waiters"] = Value::Array(waiters);
-            Ok(())
-        })?;
-        if taken {
+        // Nothing to write while the last heartbeat is fresh, the line still has this process and it is not
+        // its turn.
+        let waiting = written
+            .filter(|at| at.elapsed() < pace.heartbeat)
+            .and_then(|_| look(&path))
+            .filter(|at| at.queued && !at.may_enter(limit));
+        let at = match waiting {
+            Some(at) => at,
+            None => match util::locked_within(&path, Duration::ZERO)? {
+                Some(_guard) => {
+                    let at = step(&path, limit, &entry)?;
+                    written = Some(Instant::now());
+                    at
+                }
+                None => {
+                    let since = *refused.get_or_insert_with(Instant::now);
+                    if since.elapsed() >= pace.patience {
+                        bail!(
+                            "another harness process has kept {}.lock for {}s, so this gate cannot take its turn",
+                            path.display(),
+                            pace.patience.as_secs()
+                        );
+                    }
+                    nap(pace.look);
+                    continue;
+                }
+            },
+        };
+        refused = None;
+        if at.holds {
             HELD.with(|held| held.set(held.get() + 1));
             HELD_PLACE.with(|held| *held.borrow_mut() = paths::place(root));
             if !announced.is_empty() {
@@ -330,13 +428,14 @@ pub fn admit(root: &Path, label: &str, task: &str) -> Result<Guard> {
             });
         }
         let line = format!(
-            "waiting for a place gate slot ({held}/{limit} held, {ahead} ahead)"
+            "waiting for a place gate slot ({}/{limit} held, {} ahead)",
+            at.held, at.ahead
         );
         if line != announced {
             eprintln!("{line}");
             announced = line;
         }
-        std::thread::sleep(POLL);
+        nap(pace.look);
     }
 }
 
@@ -523,6 +622,153 @@ mod tests {
         }
         assert!(dir.join("got").is_file(), "the waiter never took the free slot");
         assert!(waiter.wait().unwrap().success());
+    }
+
+    /// No heartbeat falls due and no patience runs out while a test looks on.
+    const CALM: Pace = Pace {
+        look: Duration::ZERO,
+        heartbeat: Duration::from_secs(3600),
+        patience: Duration::from_secs(3600),
+    };
+
+    /// The only slot is taken by a live process that is not this one.
+    fn occupy(path: &Path) {
+        let mut holder = json!({"pid": 1, "pgid": 1, "group": 0, "label": "another gate"});
+        holder["since"] = json!(now_iso());
+        let state = json!({"limit": 1, "holders": [holder], "waiters": []});
+        util::write_json(path, &state, util::DEFAULT_MODE).unwrap();
+    }
+
+    /// Change the queue the way another process would, between two looks of the gate under test.
+    fn rewrite(path: &Path, change: impl FnOnce(&mut Value)) {
+        let mut value = util::read_json(path).unwrap().unwrap();
+        change(&mut value);
+        util::write_json(path, &value, util::DEFAULT_MODE).unwrap();
+    }
+
+    /// Which version of the file this is: a write puts a new file in its place.
+    fn version(path: &Path) -> (u64, i64, i64) {
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::metadata(path).unwrap();
+        (meta.ino(), meta.mtime(), meta.mtime_nsec())
+    }
+
+    #[test]
+    fn a_gate_in_line_writes_nothing_between_heartbeats() {
+        let (_home, root) = world("place-slot-calm-");
+        let path = state_path(&root);
+        occupy(&path);
+        let mut seen = Vec::new();
+        let guard = admit_at(&CALM, &root, "calm", "", &mut |_| {
+            seen.push(version(&path));
+            if seen.len() == 20 {
+                rewrite(&path, |value| value["holders"] = json!([]));
+            }
+        })
+        .unwrap();
+        assert_eq!(seen.len(), 20, "it takes the slot at the first look that finds it free");
+        seen.dedup();
+        assert_eq!(seen.len(), 1, "20 looks at a queue that did not change wrote it {} times", seen.len() - 1);
+        assert!(status_text(&root).unwrap().contains("1/1 held, 0 waiting"));
+        drop(guard);
+        assert!(status_text(&root).unwrap().contains("0/1 held, 0 waiting"));
+    }
+
+    #[test]
+    fn a_free_slot_goes_to_the_gate_that_is_first_in_line() {
+        let (_home, root) = world("place-slot-order-");
+        let path = state_path(&root);
+        let first = json!({"pid": 1, "pgid": 1, "label": "first", "since": now_iso(), "heartbeat": now_iso()});
+        let state = json!({"limit": 1, "holders": [], "waiters": [first]});
+        util::write_json(&path, &state, util::DEFAULT_MODE).unwrap();
+        let mut looks = 0;
+        let guard = admit_at(&CALM, &root, "second", "", &mut |_| {
+            looks += 1;
+            rewrite(&path, |value| {
+                let line: Vec<u32> = waiters_of(value).iter().map(|entry| field_u32(entry, "pid")).collect();
+                assert_eq!(line, [1, pid()], "look {looks}");
+                assert!(holders_of(value).is_empty(), "it took the slot of the gate ahead of it");
+                if looks == 3 {
+                    value["waiters"].as_array_mut().unwrap().remove(0);
+                }
+            });
+        });
+        assert!(guard.is_ok(), "{}", guard.err().unwrap().message);
+        assert_eq!(looks, 3);
+    }
+
+    #[test]
+    fn a_busy_lock_does_not_end_a_gate_in_line() {
+        let (_home, root) = world("place-slot-busy-");
+        let path = state_path(&root);
+        occupy(&path);
+        let mut looks = 0;
+        let mut busy = None;
+        let guard = admit_at(&CALM, &root, "patient", "", &mut |_| {
+            looks += 1;
+            if looks == 1 {
+                // Its turn comes while another process has the lock.
+                busy = util::locked_within(&path, Duration::ZERO).unwrap();
+                assert!(busy.is_some(), "a gate in line keeps the lock to itself");
+                rewrite(&path, |value| value["holders"] = json!([]));
+            } else if looks == 10 {
+                drop(busy.take());
+            }
+        });
+        assert!(guard.is_ok(), "{}", guard.err().unwrap().message);
+        assert_eq!(looks, 10, "it takes the slot as soon as the lock is given back");
+    }
+
+    #[test]
+    fn a_lock_that_is_never_given_back_is_an_error_that_names_it() {
+        let (_home, root) = world("place-slot-stuck-");
+        let path = state_path(&root);
+        let _stuck = util::locked(&path, Duration::ZERO).unwrap();
+        let pace = Pace { patience: Duration::ZERO, ..CALM };
+        let refused = admit_at(&pace, &root, "stuck", "", &mut |_| {});
+        let why = refused.err().expect("the lock was never free").message;
+        assert!(why.contains("gate-slots.json.lock"), "{why}");
+    }
+
+    #[test]
+    fn a_gate_in_line_says_it_is_still_there_and_joins_again_when_it_was_dropped() {
+        let (_home, root) = world("place-slot-beat-");
+        let path = state_path(&root);
+        let beat = |value: &Value| field_str(&waiters_of(value)[0], "heartbeat").to_string();
+        let old = util::iso(util::now() - chrono::Duration::seconds(60));
+
+        // A heartbeat that is due is written.
+        occupy(&path);
+        let pace = Pace { heartbeat: Duration::ZERO, ..CALM };
+        let mut looks = 0;
+        drop(admit_at(&pace, &root, "beating", "", &mut |_| {
+            looks += 1;
+            rewrite(&path, |value| {
+                if looks == 1 {
+                    value["waiters"][0]["heartbeat"] = json!(old);
+                } else {
+                    assert_ne!(beat(value), old, "the heartbeat was due and nobody wrote it");
+                    value["holders"] = json!([]);
+                }
+            });
+        }));
+        assert_eq!(looks, 2);
+
+        // A line that took it for dead has it back at the next look, not at the next heartbeat.
+        occupy(&path);
+        let mut looks = 0;
+        drop(admit_at(&CALM, &root, "dropped", "", &mut |_| {
+            looks += 1;
+            rewrite(&path, |value| {
+                if looks == 1 {
+                    value["waiters"] = json!([]);
+                } else {
+                    assert_eq!(waiters_of(value).len(), 1, "it is waiting in a line it is not in");
+                    value["holders"] = json!([]);
+                }
+            });
+        }));
+        assert_eq!(looks, 2);
     }
 
     #[test]

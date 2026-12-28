@@ -102,6 +102,13 @@ All notable changes to this project are recorded here. The format follows
 - **Text quoted in a notice of the agent tool cannot keep your words out of the inbox.** It could close its `<system-reminder>` and open a
   `<task-notification>`; when a real one followed, what you typed between them was taken for part of a notice and never filed. Your words are now
   kept. A notice that itself quotes such a sequence of tags may be filed in part: that is the smaller loss.
+- **A gate waiting in line no longer fights for the queue's lock, or fails because of it.** Every waiting `make verify` or
+  `harness verify` used to rewrite the queue file under its lock five times a second, and one that could not get the
+  lock for 15 seconds ended with `another harness process holds …gate-slots.json.lock` before a single test ran. A
+  waiting gate now looks without the lock and writes a heartbeat every 20 seconds: on a busy 14-core Mac the lock was
+  taken 1% of the time instead of 85% with three gates in line, and 4% instead of 94% with twelve. A busy lock means
+  waiting longer; after 90 seconds of it the gate stops and names the lock
+  (→ [architecture](docs/architecture.md#heavy-gates-take-a-place-slot)).
 
 ## [0.2.14] - 2026-12-28
 

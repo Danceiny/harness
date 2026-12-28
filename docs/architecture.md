@@ -305,6 +305,11 @@ it keeps a third heavy gate from piling on, and it does not serialize verify for
 dies and the group is gone, the next status or admission reclaims the slot. A waiter that stops heartbeating
 past the TTL is dropped.
 
+A waiter looks at the queue five times a second without the lock, and takes the lock only to join, to take a slot
+and for a heartbeat every 20 seconds. When every look was a write under the lock, three waiters kept it taken 85%
+of the time and twelve 94%, and a gate that could not get it for 15 seconds failed without running a test. A busy
+lock now means waiting longer. After 90 seconds of it the gate stops and names the lock.
+
 ### Shared records are merged under a lock
 
 **Decision.** Tasks, evidence, memory and the engineer identity stay one copy in the engineer home. Focus and

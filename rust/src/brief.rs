@@ -346,7 +346,7 @@ fn task_tag(task: &Task, moment: Moment) -> String {
 /// What the human said holds for the whole task, in one line: a constraint given fifty messages ago is
 /// still in force, and a new session would not know it (A8).
 fn holds_line(messages: &[Message], task: &str) -> Option<String> {
-    let holds: Vec<&Message> = messages.iter().filter(|m| m.task == task && inbox::lasting(m)).collect();
+    let holds: Vec<&Message> = messages.iter().filter(|m| m.task == task && inbox::lasting(m) && !crate::correction::confirmed(m, task)).collect();
     if holds.is_empty() {
         return None;
     }

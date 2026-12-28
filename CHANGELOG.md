@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
+  and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
+  turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very
+  text. A proposal has to quote its session, or it is dropped. `harness session show <id> --digest` prints what would
+  go out (→ [past sessions](docs/sessions.md#what-they-are-worth-remembering)).
+
 - **A past session becomes a task.** `harness task new "<title>" --from-session <id>` starts one from work an old <!-- cli feature task-from-session -->
   session left behind: the handoff names the session, and without `--goal` its first request is the goal, with what
   looks like a secret taken out. `harness session show` prints the command, `-C` included when the session belongs to

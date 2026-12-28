@@ -74,7 +74,10 @@ For real isolation, combine harness with:
   evidence store. The store is in the engineer home, mode 700, and is never committed.
 - `harness session import` reads the past sessions the agent tools keep on this machine and links their transcripts
   into the engineer home, for as long as evidence is kept. They hold whatever was said in them, secrets included.
-  Nothing of them is sent anywhere, and `harness session forget` drops them (→ [past sessions](docs/sessions.md)).
+  An import sends nothing, and `harness session forget` drops them (→ [past sessions](docs/sessions.md)).
+- `harness session distill` sends digests of past sessions to a model, by way of your own Claude Code or Codex and only
+  after your yes. What looks like a secret is taken out first, by its shape: one that looks like nothing in particular
+  goes out. `--dry-run` sends nothing (→ [what is sent](docs/sessions.md#what-they-are-worth-remembering)).
 - Task records and handoffs **are** committed. Do not put secrets in them; `harness handoff --check` catches
   machine-specific paths, not credentials.
 

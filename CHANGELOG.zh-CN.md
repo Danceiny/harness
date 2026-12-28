@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **从过去的会话里提炼出值得记住的。** `harness session distill` 让 scribe 角色的模型读会话摘录，提出教训和记忆；留不留由你用 `harness session keep` 决定。发出去的是你说的话和每轮的结论，从不发原文，看起来像机密的先去掉，并且只在你同意之后发，同意只对那一份文本有效。每条提议必须引用会话原话，否则丢弃。`harness session show <id> --digest` 显示将要发出的内容（→ [过去的会话](docs/sessions.zh-CN.md#提炼出值得记住的)）。
+
 - **过去的会话可以转成任务。** `harness task new "<标题>" --from-session <id>` 用旧会话里没做完的事建任务：交接写明来自哪个会话；没写 `--goal` 时，目标取会话的第一句需求，并去掉看起来像机密的内容。`harness session show` 会给出这条命令，会话属于别的仓库时连 `-C` 一起写好（→ [过去的会话](docs/sessions.zh-CN.md#转成任务)）。
 
 - **装 harness 之前做过的事，也归到 harness 名下。** `harness session import` 找出本机十个 Agent 工具留下的会话（Claude Code、Codex、Qoder、Trae CLI、WorkBuddy、Cursor、dsh、ZCode、Grok Build、Hermes），归到各自的仓库，并链接原文，工具删掉它那份之后仍然在。`harness session list` 查找，`harness session show` 给出接着做的办法，`harness session forget` 删掉。安装脚本会数出有多少并给出命令：不会自动收进来，内容也不会发往任何地方。`harness gc` 现在让会话记录和原文留得一样久，以前 30 天就删；`harness gc --all` 覆盖所有项目。它报告的回收空间不再计入别处还有链接的文件，例如工具还没删掉的原文（→ [过去的会话](docs/sessions.zh-CN.md)）。

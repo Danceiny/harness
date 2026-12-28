@@ -24,6 +24,8 @@ use crate::tasks;
 use crate::transcript_archive;
 use crate::util::{self, HarnessError, Moment, Result};
 
+pub mod digest;
+pub mod distill;
 pub mod place;
 pub mod redact;
 pub mod sources;
@@ -449,6 +451,12 @@ pub fn filed_under(id: &str) -> BTreeSet<String> {
     let mut names = known.map_or(BTreeSet::new(), |project| names_of(&project));
     names.insert(id.to_string());
     names
+}
+
+/// The id by which the project goes now whose sessions lie under `name`. What is remembered under one that an import
+/// took from the origin, nobody reads once the project has adopted another.
+pub fn adopted_as(name: &str) -> String {
+    checkout_of(name, "").map_or(name.to_string(), |project| project.id())
 }
 
 /// How many past sessions of a project a person opened.
@@ -1047,13 +1055,22 @@ pub fn last_copies(sessions: &[Session]) -> BTreeSet<String> {
     kept.into_keys().map(|(name, _)| name).collect()
 }
 
-/// Drop what harness has of these sessions: their records and the links to their transcripts, in every project they
-/// went on in. The tools' own files are not touched. Returns the bytes this gave back: none while a tool still has
-/// the file.
+/// Drop what harness has of these sessions: their records, the links to their transcripts and what was proposed of them,
+/// in every project they went on in. The tools' own files are not touched. Returns the bytes this gave back: none while
+/// a tool still has the file.
 pub fn forget(sessions: &[Session]) -> Result<u64> {
     let names: BTreeSet<String> = sessions.iter().map(Session::name).collect();
+    // First, because a session without a record cannot be named again, should this be cut short; and once more when the
+    // records are gone, because a model may have answered in between.
+    distill::forget(&names)?;
+    let freed = drop_records(&names);
+    distill::forget(&names)?;
+    freed
+}
+
+fn drop_records(names: &BTreeSet<String>) -> Result<u64> {
     let mut freed = 0;
-    for (project, records) in records_of(&names) {
+    for (project, records) in records_of(names) {
         for (at, some) in records.chunks(AT_ONCE).enumerate() {
             if at > 0 {
                 std::thread::sleep(STAND_BACK);
@@ -1072,6 +1089,23 @@ pub fn forget(sessions: &[Session]) -> Result<u64> {
         }
     }
     Ok(freed)
+}
+
+/// Remove the records whose time is over ([`stale`]), and what was proposed and nobody decided on of the sessions
+/// that are gone with them: one that went on in another repository still has a record there.
+pub fn sweep(stale: &[PathBuf]) -> Result<()> {
+    let mut gone: BTreeSet<String> = stale.iter().map(|path| name_of(path)).collect();
+    for (_, path) in recorded(None) {
+        if !stale.contains(&path) {
+            gone.remove(&name_of(&path));
+        }
+    }
+    // First, for the same reason as in [`forget`].
+    distill::forget(&gone)?;
+    for path in stale {
+        let _ = fs::remove_file(path);
+    }
+    Ok(())
 }
 
 /// Records whose time is over. A record lives as long as the transcript harness keeps of it; one without a

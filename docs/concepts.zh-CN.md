@@ -34,6 +34,7 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `projects/<project>/checkouts/<checkout>/` | 完成标准缓存、最近判定与检测到的门禁，按检出保存 |
 | `memory/*.md` | 长期记忆，每文件一条事实 |
 | `lessons.jsonl` | 记录下来的错误，以及每个错误出现的次数 |
+| `distilled.jsonl` | 模型从过去的会话里提出、等你决定的提议（→ [过去的会话](sessions.zh-CN.md#提炼出值得记住的)） |
 | `playbooks/*.md` | 工程师自己的 playbook，每个一页 |
 | `exchange.json`、`exchange/` | 和其他机器共用的仓库、经它传出和收进的内容，以及它的检出目录 |
 | `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |

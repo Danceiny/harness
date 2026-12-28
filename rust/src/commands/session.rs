@@ -7,12 +7,12 @@ use serde_json::{json, Value};
 use crate::bail;
 use crate::cli::Args;
 use crate::commands::{gates, not_an_agent, read_project, say, EXIT_OK};
-use crate::sessions::{self, sources, Imported, Mode, Session, Tally, UNPLACED};
+use crate::sessions::{self, digest, sources, Imported, Mode, Session, Tally, UNPLACED};
 use crate::shell;
 use crate::util::{self, Result};
 
 /// `12 sessions`, `1 session`.
-fn counted(count: usize, what: &str) -> String {
+pub(crate) fn counted(count: usize, what: &str) -> String {
     format!("{count} {what}{}", if count == 1 { "" } else { "s" })
 }
 
@@ -233,7 +233,7 @@ fn import_as_json(done: &Imported, dry_run: bool) -> Value {
 }
 
 /// When a session was last at work, by this machine's clock.
-fn when(session: &Session) -> String {
+pub(crate) fn when(session: &Session) -> String {
     session
         .seen()
         .map(|seen| {
@@ -245,7 +245,7 @@ fn when(session: &Session) -> String {
 }
 
 /// A session's title for a line of a list.
-fn titled(session: &Session) -> String {
+pub(crate) fn titled(session: &Session) -> String {
     match sources::clean_title(session.text("title")) {
         title if title.is_empty() => "(no title)".to_string(),
         title => title,
@@ -378,6 +378,9 @@ fn continues(session: &Session) -> Option<String> {
 fn cmd_show(args: &Args) -> Result<i32> {
     let mut session = sessions::find(&args.first(""))?;
     session.describe();
+    if args.flag("digest") {
+        return show_digest(&session, args.flag("json"));
+    }
     if args.flag("json") {
         say(util::json_text(&session.as_json())?.trim_end());
         return Ok(EXIT_OK);
@@ -473,6 +476,21 @@ fn cmd_show(args: &Args) -> Result<i32> {
             session.project
         ),
     });
+    Ok(EXIT_OK)
+}
+
+/// The text a model would get of it, and nothing around it.
+fn show_digest(session: &Session, as_json: bool) -> Result<i32> {
+    let name = sessions::short_names().remove(&session.name());
+    let digest = digest::of(session, &name.unwrap_or_else(|| session.name()))?;
+    if as_json {
+        let mut shown = session.as_json();
+        shown["digest"] = json!(digest.text);
+        shown["redacted"] = json!(digest.redacted);
+        say(util::json_text(&shown)?.trim_end());
+    } else {
+        say(digest.text.trim_end());
+    }
     Ok(EXIT_OK)
 }
 

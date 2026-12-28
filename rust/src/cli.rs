@@ -2025,7 +2025,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "session show",
             "One session: where it worked, where its transcript is, how to go on with it.",
             false,
-            vec![flag("json", "")],
+            vec![flag("digest", "what a model would get of it: what you said and how each turn ended"), flag("json", "")],
             vec![text("session", "its id, or enough of the start of it")],
         );
         entry(
@@ -2035,6 +2035,30 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![flag("imported", "every session an import added and nobody went on with since")],
             vec![words("sessions", "their ids, or enough of the start of each")],
+        );
+        entry(
+            &mut all,
+            "session distill",
+            "Have the scribe's model read digests of past sessions and propose what to remember. Asks first.",
+            false,
+            vec![
+                flag("all", "every project's sessions, not only this repository's").with_short('a'),
+                ArgSpec { default: Some("30d"), ..opt("since", "no older than this") }.with_value_name("AGO"),
+                flag("dry_run", "say what would be sent, how much and where to, and send nothing"),
+                flag("keep", "remember what it proposes without asking again"),
+            ],
+            vec![words("sessions", "their ids, or enough of the start of each; else what is new")],
+        );
+        entry(
+            &mut all,
+            "session keep",
+            "What the model proposed: list it, keep some, turn some down.",
+            false,
+            vec![
+                flag("drop", "turn them down instead"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![words("proposals", "K-n, or `all`")],
         );
 
         // --- memory ---

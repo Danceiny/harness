@@ -2290,7 +2290,7 @@ pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], fo
 }
 
 pub(crate) fn ask_for_operation(
-    project: &Project,
+    project: Option<&Project>,
     scenario: &str,
     scope: &str,
     what: &str,
@@ -2299,7 +2299,7 @@ pub(crate) fn ask_for_operation(
     focus: &str,
 ) -> Result<Option<i32>> {
     let (request, status) = file_request(
-        Some(project),
+        project,
         scenario,
         scope,
         what,
@@ -2354,7 +2354,7 @@ pub(crate) fn ask_for_operation(
                     Some(&shown),
                 )?);
                 file_request(
-                    Some(project),
+                    project,
                     &text_of(&request, "scenario"),
                     &text_of(&request, "scope"),
                     &text_of(&request, "what"),
@@ -2446,7 +2446,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
             }
         }
         for (Approval { scenario, scope }, rule) in &requires {
-            if let Some(code) = ask_for_operation(&project, scenario, scope, &what, &command, rule, &focus)? {
+            if let Some(code) = ask_for_operation(Some(&project), scenario, scope, &what, &command, rule, &focus)? {
                 return Ok(code);
             }
         }
@@ -4132,9 +4132,7 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
                 sessions.len()
             ));
         } else {
-            for path in &sessions {
-                let _ = std::fs::remove_file(path);
-            }
+            crate::sessions::sweep(&sessions)?;
             freed.disk += before.saturating_sub(size());
             say(&format!("deleted {} old session record(s)", sessions.len()));
         }

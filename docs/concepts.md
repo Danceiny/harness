@@ -902,6 +902,8 @@ harness exchange leave
 - **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
   `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
 - **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **Syncs on one machine take turns.** The second says that it waits for the first. Passing something on or taking it back
+  waits for neither.
 - **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
 - **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
   after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.

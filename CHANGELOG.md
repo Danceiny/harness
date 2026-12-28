@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The gate's load-sensitive tests read what they test, not the wall clock (Refs #499).** A stop of a leased process is read from the naps its poll
+  takes (`lease release` hands the sleep to the test); the time two long-line authorization tests take is read as the CPU time of the thread that
+  does the work, which a busy machine cannot stretch; and the waits in the lanes tests count their own looks instead of seconds, so a loaded
+  machine gets the same number of them. Each went red under load on a product that had not changed. No test is deleted and no bound is raised:
+  `rsi compare`'s scripted agent keeps the 120 s budget it has had since #495, measured here under load.
+
 - **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
   above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above

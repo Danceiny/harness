@@ -2487,6 +2487,7 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
         args.opt("until"),
         args.opt("compensate"),
         args.opt("because"),
+        &human_word(args)?,
     )?;
     let extra = tasks::waiver_text(&item);
     say(&format!(

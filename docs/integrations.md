@@ -116,7 +116,7 @@ hook does nothing: it says how to install, on stderr, and exits 0 — hooks fail
 
 ## Claude Code — `enforced`
 
-**Installs** (user scope): seven hooks merged into `~/.claude/settings.json`, the contract in a marked block
+**Installs** (user scope): eight hooks merged into `~/.claude/settings.json` (the seven kernel events plus `PostToolUseFailure`, where a failed tool call's command digest is recorded and a route checkpoint note may be added), the contract in a marked block
 of `~/.claude/CLAUDE.md`, the skill at `~/.claude/skills/harness`.
 
 **Or as a plugin**, which brings the same hooks and skill:

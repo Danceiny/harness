@@ -8,6 +8,8 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A route checkpoint note after repeated same-command failures or a long stretch without a checkpoint (Refs #257).** Each failed tool call now records `command_digest`, a 16-hex SHA-256 of the whitespace-normalized command after credential shapes are redacted (never the raw command or a secret), so three failures of one command group together in the journal. The `post-tool-failure` hook asks for one line with `harness checkpoint -m` — goal, where this branch stands, other routes, `continue` or `park` — as context only, never a refusal: when one command fails 3 times in a row with no file edit in between, or when the time since the last checkpoint exceeds 0.25 of the time left at that checkpoint (floor 30 minutes), configured under `[route]` in `engineer.toml`. A pass of the command or a checkpoint resets the counters; one note per run and per checkpoint. Claude Code's `PostToolUseFailure` hook is wired in `hooks/hooks.json` and `harness integrate claude`. The M3 page moves from advice to partial: no labelled replay of real sessions exists yet, and a first replay over 337 Claude Code transcripts (distinct tool calls only) raised no repeated-command notes.
+
 - **Taking a task up again shows what the human said about it (A8).** `harness task focus` prints the task's messages: what holds for the whole
   task first (a `decision` or `feedback` triaged with `--scope task` or `--scope project`), then the other decisions, then the newest ten of the
   rest, with a count of the older ones. The session brief names what holds in one line. A constraint given fifty messages earlier is the first

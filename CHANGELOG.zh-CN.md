@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+- **同一命令反复失败、或很久没写检查点后，提示写一行路线检查点（Refs #257）。** 每次工具失败现在记录 `command_digest`：先对密钥形状脱敏，再对按空白规范化的命令取 SHA-256 前 16 位十六进制（从不写命令原文或密钥），于是同一命令失败三次在日志里归为一组。`post-tool-failure` hook 以上下文提示（从不拦截）要求用 `harness checkpoint -m` 写一行——目标、当前分支走到哪、其他路线、`continue` 或 `park`：同一命令连续失败 3 次且中间没有编辑文件时，或距上次检查点的时间超过当时剩余时间的 0.25（下限 30 分钟）时触发，数值在 `engineer.toml` 的 `[route]` 下配置。命令通过或写了检查点都会清零计数；每次连续失败提示一次，每个检查点提示一次。Claude Code 的 `PostToolUseFailure` hook 已接入 `hooks/hooks.json` 和 `harness integrate claude`。M3 页面从「建议」上调为「部分」：还没有带标注的真实会话回放，对 337 份 Claude Code 会话记录（只计去重后的工具调用）的第一次回放没有触发重复命令提示。
+
 - **重新拿起任务时，会列出人对它说过的话（A8）。** `harness task focus` 列出任务的消息：先列对整个任务有效的（用 `--scope task` 或
   `--scope project` 归类的 `decision` 或 `feedback`），再列其他决定，最后是其余消息中最新的十条，并说明还有多少条更早的。会话简报用一行写出仍然有效的约束。
   五十条消息之前给的约束排在第一行；以前什么都不显示。

@@ -4,9 +4,9 @@
 
 ## Install on macOS
 
-Sign in to GitHub to download the preview. These links expire March 28, 2027.
+Sign in to GitHub to download the 0.1.1 preview. These links expire March 28, 2027.
 
-1. Check Apple menu  → About This Mac. Download **[Apple silicon](https://github.com/Danceiny/harness/actions/runs/52244663028/artifacts/18028939301)** (M series) or **[Intel](https://github.com/Danceiny/harness/actions/runs/52244663028/artifacts/18029494306)**.
+1. Check Apple menu  → About This Mac. Download **[Apple silicon](https://github.com/Danceiny/harness/actions/runs/52253392865/artifacts/18034898626)** (M series) or **[Intel](https://github.com/Danceiny/harness/actions/runs/52253392865/artifacts/18033873443)**.
 2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
 3. Press ⌘ Space, type Harness and press Return. Choose **See an example** if you have no tasks yet.
 
@@ -27,6 +27,12 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 **Stop if macOS says the app will damage your computer, is damaged or contains malware.** These steps do not apply to those warnings. See [Apple’s guidance](https://support.apple.com/en-us/102445).
 
 ## Daily use
+
+**Start with Needs me** for approvals and blocked tasks. In Open or Recently closed, search by title, ID, project path or branch. Select a task for acceptance results and handoff notes.
+
+The workspace lists local tasks using the default priority rules. Only opening a task checks its working tree against the last verdict. The full CLI board also considers custom project priorities and manual ordering, so the order can differ.
+
+**If local tasks time out**, click Retry. You can browse the last successful read if available. Wait for a fresh read before answering requests. See an example uses separate data and cannot change real tasks.
 
 The app is an acceptance desk. It answers three questions across all your projects:
 
@@ -109,5 +115,5 @@ control of your screen, leave this off.
 | Where | What was run |
 |---|---|
 | Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, approving a red line, denying, the refusal of an app started by an agent, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
-| macOS | Native Apple silicon and Intel builds. Mounted the DMG, copied the app, verified signatures and ran the bundled CLI. |
+| macOS | Mounted both DMGs, copied the app and checked signatures. On Apple silicon, tested search, verdicts and handoff in a browser with the bundled CLI and 150 temporary tasks. |
 | Windows | Not supported |

@@ -60,8 +60,14 @@ if [ "$(uname -s)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ]; then
         /usr/bin/git) ;;
         /*) if [ -x "$selected" ]; then
                 mkdir "$dir/tools"
-                ln -s "$selected" "$dir/tools/git"
+                # A symlink changes Git's runtime prefix and breaks git-submodule.
+                # Pass the actual executable as argv[0] without shadowing Python.
+                # Child tests may clear everything except PATH.
+                quoted=$(printf '%s' "$selected" | sed "s/'/'\\\\''/g")
+                printf "#!/bin/sh\nexec '%s' \"\$@\"\n" "$quoted" >"$dir/tools/git"
+                chmod +x "$dir/tools/git"
                 export PATH="$dir/tools:$PATH"
+                [ "$(git --exec-path)" = "$("$selected" --exec-path)" ] || exit 1
             fi ;;
     esac
 fi

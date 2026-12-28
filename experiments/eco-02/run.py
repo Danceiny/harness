@@ -217,7 +217,10 @@ class Rehearsal:
         git = selected_git()
         if git:
             for directory in (self.bin, self.bin_no_adapter):
-                (directory / "git").symlink_to(git)
+                # Symlinks break Git's runtime-relative git-core lookup on macOS.
+                shim = directory / "git"
+                shim.write_text(f'#!/bin/sh\nexec {shlex.quote(git)} "$@"\n')
+                shim.chmod(0o755)
         adapter = self.bin / "agent-hooks"
         adapter.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(self.adapter))} "$@"\n')
         adapter.chmod(0o755)

@@ -634,6 +634,11 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);
         entry(&mut all, "version", "Print the version.", false, vec![], vec![]);
 
+        entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
+        entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
+        entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
+        entry(&mut all, "followup stream", "Serve local requests on one JSON-lines pipe until EOF.", false, vec![], vec![]);
+        entry(&mut all, "followup tick", "Resume due verification and delivery work.", false, vec![], vec![]);
         // --- orientation ---
         entry(
             &mut all,
@@ -1234,15 +1239,16 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
+            "Waive one of the task's own items, on the record: expiry above the ladder's lowest class, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
             false,
             vec![
                 required("why", ""),
                 opt(
                     "until",
-                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...)",
+                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...); required above the ladder's lowest class",
                 )
                 .with_value_name("WHEN"),
+                opt("said", "the human's message that renews the waiver again (M-…)").with_value_name("MESSAGE"),
                 opt(
                     "compensate",
                     "the compensating control that holds while the item is waived",
@@ -1969,6 +1975,17 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![words("text", "")],
         );
+        entry(&mut all, "memory auto", "Whether harness writes candidates down by itself; the human's to say.", false, vec![], vec![text_opt("state", "on or off")]);
+        entry(&mut all, "memory candidates", "What it wrote down and nobody has confirmed.", false, vec![], vec![]);
+        entry(
+            &mut all,
+            "memory confirm",
+            "Make a candidate a memory or a lesson; the human's to say.",
+            false,
+            vec![opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n")],
+            vec![text("id", "C-n")],
+        );
+        entry(&mut all, "memory drop", "Discard a candidate.", false, vec![], vec![text("id", "C-n")]);
         entry(
             &mut all,
             "memory list",
@@ -2028,6 +2045,9 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("limit", "8", "")],
             vec![words_required("query", "")],
         );
+
+        entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
+        entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
 
         entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
         entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
@@ -3301,7 +3321,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "chain",
             "Draw the call chain in the handoff and check its times and retries.",
             false,
-            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![
+                opt("from", "draft the table from Python code instead: <file.py>:<function>"),
+                opt("against", "read the code and say where the handoff's table disagrees: <file.py>:<function>"),
+            ],
             vec![text_opt("task", "task id (default: the task in hand)")],
         );
         entry(
@@ -3861,6 +3884,7 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
+  followup     expand a previous answer or verify a new observation: request · stream · tick · serve
   task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   dod          the Definition of Done: list · add · rm · waive · attest · check
@@ -3915,7 +3939,8 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
-  memory       add · list · show · rm · search
+  memory       add · list · show · rm · search · auto · candidates · confirm · drop
+  mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw

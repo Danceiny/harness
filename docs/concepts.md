@@ -809,6 +809,20 @@ harness memory search deploy
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
 configured, recall is semantic and new facts are sent there too.
 
+**Written down by itself.** Switched off until the human runs `harness memory auto on` in their own terminal. Then
+harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
+message), and when a check of the task or the project fails and later passes. No model is asked.
+
+```sh
+harness memory candidates           # what was written down, and where it was seen
+harness memory confirm C-1          # the human's word: now a memory or a lesson (an agent names it with --from M-n)
+harness memory drop C-1             # wrong: it is not proposed again
+```
+
+A candidate is a guess. The brief shows the two newest as unconfirmed. It never becomes a check and is never passed
+on. The same thing from another message or task confirms it by itself; one that does not come back within 30 days is
+no longer shown. Text over 300 characters, or that looks like a secret or personal data, is not kept.
+
 **Lessons** are the engineer's own mistakes. The first time, a lesson is a note. The second time
 (`harness lesson add --same L-1 …`) it is evidence that notes do not work, and it should stop being prose:
 

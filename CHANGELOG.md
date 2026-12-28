@@ -13,9 +13,87 @@ All notable changes to this project are recorded here. The format follows
   machine gets the same number of them. Each went red under load on a product that had not changed. No test is deleted and no bound is raised:
   `rsi compare`'s scripted agent keeps the 120 s budget it has had since #495, measured here under load.
 
+- **A defect or an outage is seen in your words, not only in the title an agent gives it.** In real sessions "the count is
+  wrong, please fix it" became "Count orders regardless of capitals", and "the page is down for the whole office" became
+  "Restore the page": nothing asked to see the defect fail first, and the outage closed with no timeline. Now the message a
+  task comes from is read too. A defect it reports is kept on the task, and `harness task new` says what to run before the
+  first change. Harm that is going on is pointed at in one line; whoever reads the message decides whether it is an
+  incident (→ [basics](docs/fundamentals.md#fixing-a-defect)).
+
+- **`harness timeline` reads access logs and old syslog as they are (M7).** nginx's and Apache's `[10/Jan/2027:09:41:00 +0800]`
+  imports unchanged. The BSD syslog form `Jan 10 09:41:00` needs `--zone`, as any time without one does, and takes the year the file was
+  last written, which the note under the table names.
+
+- **Strong or weak is read from the code, the chain says where it stops, and a path can owe a chain without owing a
+  dependency question (Refs [#187](https://github.com/Danceiny/harness/issues/187)).** A dependency is weak when
+  something on the way from the entry to the call catches its failure and the request still answers, strong when
+  nothing does; the guard may be a file above the call, so strength belongs to the way through the code.
+  `harness chain --from` fills the cell from Python and names the handler; `harness chain --against
+  <file.py>:<function>` reads the code and names every row whose strength it contradicts, every hop the code has and
+  the table does not, and every place it could not follow. A handler naming only the project's own error class
+  answers `unknown` with that handler, rather than guess. A table whose hops hang off two callers is a break and is
+  named instead of summed over; where the trace stops, the section carries `Not followed: <what> — <who knows>`, and
+  a line with nobody named is a finding. `[core] chain = [...]` declares paths that owe a call chain and no
+  dependency question (H7), inside the table the contract already protects: taking a glob out is `core chain path
+  <glob> removed` and holds until the human agrees. Run over this repository's own Python — 170 files that import a
+  client, 4099 entry points, 2257 hops — the sweep found and this change fixes two reader defects: a parameter named
+  like an imported module was read as the module (290 false HTTP hops), and a handler for the project's error class
+  was read as catching anything.
+
+- **A waiver above the ladder's lowest class must say when the item comes back (M10, Refs #14).** `harness dod waive` refused only an
+  expiry in the past; one left out was a waiver forever, which is the requirement deleted with nobody saying so. Above the project's
+  `[priority] ladder` lowest class (`hygiene` by default) `--until` is now required, and leaving `--because` out does not buy the date
+  off: the task's own severity answers for the waiver when the flag does not, without being written onto the item, so a plain waiver's
+  record and its lines in the brief and the handoff are byte for byte what they were. The refusal names both roads — a date, or
+  `harness dod rm` for a requirement that does not apply here at all. What happens at the expiry is unchanged and now stated: the item
+  re-opens as a failure, `harness done` is refused naming the expiry, and one follow-up task exists. Renewal is no longer free: moving
+  an expiry later is counted on the item (pulling it in stays free), the first renewal needs nobody's word, from the second the human
+  decides (`harness dod waive --said M-…`), and from the third `harness retro --hygiene` asks for the decision by name rather than
+  letting a waiver be renewed without end. All of it is covered through the real binary, the human's word included: a test can now
+  speak as the human by driving the agent tool's prompt hook, which logs the message under the source `prompt` — the source
+  `--said` accepts, where a summary an agent wrote (`manual`) is refused. The M10 page keeps its status, `partial`: no real
+  waiver of this repository has been renewed.
+
+- **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
+  parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.
+
+- Documentation checks now cover examples and integration guides and flag one-sided edits in pull requests.
+
+- **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
+  memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
+- **The 30% that caps further checks was measured, and this repository cannot validate it (Refs #14).** `clock::CHECKS_SHARE`
+  is read only by `checks_cap` and changes behaviour in one place, `tasks::further_item`: the wall clock a `further = true`
+  check may take, `min(the mode's limit, 30% of the time left plus what is spent)`. It is a time budget, not a share of
+  tests, of code, or of the gate's parts. This repository declares no such check, no `[risk.*]` path, no `[time.*]` number
+  and no task record with a deadline, so the constant has never bound a run of this gate: the figure stays the time-sense
+  playbook's rather than being swapped for another with no basis. Measured instead: the share is the binding term on 83% of
+  blitz's range of time left, 50% of sprint's and about none of deep's, and never without a deadline; `make verify` costs
+  396 s of wall clock over 109 parts, whose longest alone is 261 s; and replayed through the product's own globs, 95.9% of
+  294 merged pull requests and 89.8% of the 498 commits since `03637275` make every part stale and run the whole gate, so
+  the parts spare 3.3-10.2% of changes. Method, scripts, sample and results: `experiments/m2-checks-share/`. Both M2 pages
+  carry the basis and the two open questions it leaves, and a documentation test now holds both editions to the constant.
+
+## [0.2.16] - 2026-12-28
+- New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)
+- **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
+
+- **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.
+  A message triaged as personal feedback, and a check of the task or project that failed before it passed, become candidates
+  (`harness memory candidates`). A session is shown them as unconfirmed. One that comes back, or one you confirm, becomes a memory or a lesson.
+- **The organization's operations travel with its pack (H1).** A `tools.toml` at the root of the org pack the project pins is read from the
+  synced copy and listed by `harness tools` as `organization pack`. `harness packs sync` reviews the contract: approvals a new revision
+  adds hold at once, one it drops or rehearses another way is put to the human and holds until then. `harness packs check` checks the file.
 - **A task left for someone else names its next step (A5).** `harness task pause` and `harness task block` are refused while the handoff has
   nothing but the placeholder under "## Next steps", and say how to write it: `harness checkpoint -m "<state>" --next "<the first thing to do>"`.
   `harness done` is unchanged. Seven test parts paused or blocked without a step; each writes one now.
+
+- **The brief's count table is held to its own total (Refs #14).** `every_requirement_of_the_brief_has_a_page_that_agrees_with_it`
+  checked each area's row against the requirement pages and never read the row that sums them, so a merge
+  that left one edition's total behind passed the gate: `0.2.15` shipped with the English table saying 21
+  partial and the Chinese one 20. The total is now found by its shape, a whole row in bold, since each
+  edition writes the word in its own language and a check looking for `All` cannot see `总计`; a total that
+  does not sum, and a table with no total at all, are both named. The checker's own miniature table grew
+  the column and the total row it was missing, so it stands for the document it stands in for.
 
 - **A route checkpoint note after repeated same-command failures or a long stretch without a checkpoint (Refs #257).** Each failed tool call now records `command_digest`, a 16-hex SHA-256 of the whitespace-normalized command after credential shapes are redacted (never the raw command or a secret), so three failures of one command group together in the journal. The `post-tool-failure` hook asks for one line with `harness checkpoint -m` — goal, where this branch stands, other routes, `continue` or `park` — as context only, never a refusal: when one command fails 3 times in a row with no file edit in between, or when the time since the last checkpoint exceeds 0.25 of the time left at that checkpoint (floor 30 minutes), configured under `[route]` in `engineer.toml`. A pass of the command or a checkpoint resets the counters; one note per run and per checkpoint. Claude Code's `PostToolUseFailure` hook is wired in `hooks/hooks.json` and `harness integrate claude`. The M3 page moves from advice to partial: no labelled replay of real sessions exists yet, and a first replay over 337 Claude Code transcripts (distinct tool calls only) raised no repeated-command notes.
 
@@ -2080,7 +2158,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.15...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/Danceiny/harness/compare/v0.2.12...v0.2.13

@@ -470,6 +470,9 @@ pub struct MemoryConfig {
     pub backend: String,
     pub recall_in_brief: bool,
     pub recall_limit: i64,
+    /// Whether harness writes candidates down by itself. The human switches it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
     pub openviking: OpenVikingConfig,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -481,6 +484,7 @@ impl Default for MemoryConfig {
             backend: "auto".to_string(),
             recall_in_brief: true,
             recall_limit: 3,
+            auto: false,
             openviking: OpenVikingConfig::default(),
             rest: Map::new(),
         }
@@ -1066,6 +1070,12 @@ pub struct CoreConfig {
     /// matches one is a dependency of the path: an import of a client package, a call that leaves
     /// the process, a queue it publishes to.
     pub dependency: Vec<String>,
+    /// Globs of request paths that owe a call chain (M6) and nothing else: a change under one
+    /// carries its hop table, and no dependency line of theirs is put to a person (H7). The answer
+    /// to "may a path ask for a chain without asking about dependencies": yes, declared here, in
+    /// the one table the contract already protects — taking a glob out of this list is a weakening
+    /// like any other, so what a project promised to describe it cannot quietly stop describing.
+    pub chain: Vec<String>,
 }
 
 /// The `[evidence]` table: what a recorded gate or check keeps with its record (H2, #265).

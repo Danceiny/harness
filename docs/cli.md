@@ -49,6 +49,10 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness whoami` | Who this engineer is |
 | `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution (its session: `HARNESS_SESSION`, else the agent session noted above the command, else none); `deliver` records a content-addressed deliverable under one delivery key and marks that key effective in the worker's round, once; `check` validates it and says, for every deliverable and execution, whether its proof is here, in a store this machine cannot read, or nowhere; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
 | `harness version` | The version |
+| `harness followup request` | [Run one follow-up request](followup.md) |
+| `harness followup stream` | [Process local requests for one project and identity over JSON lines](followup.md) |
+| `harness followup serve` | [Serve one authenticated team request](followup.md) |
+| `harness followup tick` | [Run due refreshes and deliveries](followup.md) |
 | `harness self path` | Where harness is installed |
 | `harness self update` | Update now. An installed release does this by itself while you use it → [updates](updates.md) |
 | `harness self changes` | What the last update changed; `--short` for the few lines it announced |
@@ -203,10 +207,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness playbook shared` | Who holds the playbooks you passed on, and how often they were opened there |
 | `harness playbook withdraw` | Take a playbook you passed on back from everybody who got it |
 | `harness template` | Task brief, context brief, design, ADR, RCA, test plan, status; **pack-repo**, **pack-domain**, **pack-stack** scaffolds |
-| `harness packs sync` | Fetch the pinned `[packs] remote` + `rev` into the engineer home (`packs/org/<project-id>/<rev>/`), read-only; offline or unreachable remote uses the cached copy and says so; a failed sync never blocks a task. `--rev`/`--remote` fetch one other revision. → [org pack commands](data-organization.md#org-pack-commands) |
+| `harness packs sync` | Fetch the pinned `[packs] remote` + `rev` into the engineer home (`packs/org/<project-id>/<rev>/`), read-only; offline or unreachable remote uses the cached copy and says so; a failed sync never blocks a task. The pack's `tools.toml` (the organization's operations) comes with it: what a new revision adds to the contract is taken at once, what it drops is asked of the human and holds until then. `--rev`/`--remote` fetch one other revision. → [org pack commands](data-organization.md#org-pack-commands) |
 | `harness packs list` | Every pack in the pinned copy — id, kind, scope, path, extends — marking the ids `[domains].ids` and `[stacks].ids` declare; `--dir` for a directory, `--json` |
 | `harness packs show` | One pack's body and bindings by id; with no name, the manifest (`--dir`, `--json`) |
-| `harness packs check` | Validate `manifest.toml` and every body: unique ids, kind/scope/path agree with the content, front matter agrees, bindings 5–9 on custom domains, no orphans, **no authority keys or files**; exit 1 on any error |
+| `harness packs check` | Validate `manifest.toml` and every body: unique ids, kind/scope/path agree with the content, front matter agrees, bindings 5–9 on custom domains, no orphans, **no authority keys or files**, a `tools.toml` of nothing but `[tools.<name>]`; exit 1 on any error |
 | `harness packs new` | Create a minimal pack from the shipped templates, or add one to an existing org pack (`--kind`, `--scope`, `--extends`, `--dir`), and run the same check |
 | `harness route` | Which model tier does what |
 | `harness delegate` | Hand one bounded piece of work to a tier, as a work order |
@@ -226,6 +230,10 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | Command | What it does |
 |---|---|
 | `harness memory add` | Remember a fact, a preference, a piece of feedback or a pointer |
+| `harness memory auto` | Whether harness writes candidates down by itself (the human switches it) |
+| `harness memory candidates` | What it wrote down and nobody confirmed |
+| `harness memory confirm` | Make a candidate a memory or a lesson |
+| `harness memory drop` | Discard a candidate |
 | `harness memory list` | List memories |
 | `harness memory show` | Show one |
 | `harness memory rm` | Forget one that turned out wrong |
@@ -233,6 +241,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory shared` | Who holds the memories you passed on, and whether they are still what you know |
 | `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
+| `harness mcp serve` | Serve the brief, memory search and candidate notes to a tool that speaks MCP |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |

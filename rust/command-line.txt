@@ -39,7 +39,7 @@ bet settle	--held --missed --saw --unclear
 board	--json --team
 bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
-chain	--from
+chain	--against --from
 channel	
 checkpoint	--message --next --sync --task -m -t
 clock	--task -t
@@ -64,7 +64,7 @@ dod check	--json --no-run --task -t
 dod list	--task -t
 dod review	--against --extract --file --task -t
 dod rm	--task --why -t
-dod waive	--because --compensate --task --until --why -t
+dod waive	--because --compensate --said --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
@@ -104,6 +104,11 @@ exchange join	--as --from
 exchange leave	
 exchange list	
 exchange sync	
+followup	
+followup request	
+followup serve	
+followup stream	
+followup tick	
 formal	
 formal check	
 formal init	
@@ -156,8 +161,14 @@ loopx show
 loopx status	--task -t
 loopx unbind	
 loopx version-ok	
+mcp	
+mcp serve	
 memory	
 memory add	--everywhere --from --name --type
+memory auto	
+memory candidates	
+memory confirm	--from
+memory drop	
 memory list	--all --type -a
 memory rm	
 memory search	--limit

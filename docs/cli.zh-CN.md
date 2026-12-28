@@ -43,6 +43,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness whoami` | 这位工程师是谁 |
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
+| `harness followup request` | [发起一次追问请求](followup.zh-CN.md) |
+| `harness followup stream` | [在同一项目和身份下逐行处理本地请求](followup.zh-CN.md) |
+| `harness followup serve` | [处理一次已认证的团队请求](followup.zh-CN.md) |
+| `harness followup tick` | [处理到期刷新和补投](followup.zh-CN.md) |
 | `harness self path` | harness 安装在哪里 |
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
 | `harness self changes` | 上次升级改了什么；`--short` 只看当时提示的那几行 |
@@ -197,10 +201,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness playbook shared` | 你传出的 playbook 在谁手里，那边打开过几次 |
 | `harness playbook withdraw` | 把传出的 playbook 从所有接收方收回 |
 | `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
-| `harness packs sync` | 按 `[packs] remote` 与 `rev` 取到工程师主目录（`packs/org/<project-id>/<rev>/`），只读；离线或远程不可达时用已有副本并说明；同步失败不影响任务。`--rev`/`--remote` 一次性取另一个版本。→ [组织 pack 命令](data-organization.zh-CN.md#组织-pack-命令) |
+| `harness packs sync` | 按 `[packs] remote` 与 `rev` 取到工程师主目录（`packs/org/<project-id>/<rev>/`），只读；离线或远程不可达时用已有副本并说明；同步失败不影响任务。pack 里的 `tools.toml`（组织的操作）随之而来：新版本给契约加的要求立刻生效，删掉的要求交给人决定，在那之前仍然有效。`--rev`/`--remote` 一次性取另一个版本。→ [组织 pack 命令](data-organization.zh-CN.md#组织-pack-命令) |
 | `harness packs list` | 列出固定版本副本里的每个 pack——id、kind、scope、path、extends——标出 `[domains].ids` 与 `[stacks].ids` 声明的 id；`--dir` 指定目录，`--json` |
 | `harness packs show` | 按 id 显示一个 pack 的正文与 bindings；不带名字时显示 manifest（`--dir`、`--json`） |
-| `harness packs check` | 检查 `manifest.toml` 与每个正文：编号唯一、类型/范围/路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录、**不携带授权键或授权文件**；有错误则退出 1 |
+| `harness packs check` | 检查 `manifest.toml` 与每个正文：编号唯一、类型/范围/路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录、**不携带授权键或授权文件**、`tools.toml` 里只有 `[tools.<name>]`；有错误则退出 1 |
 | `harness packs new` | 从随附模板创建最小 pack，或向已有组织 pack 追加一个（`--kind`、`--scope`、`--extends`、`--dir`），并用同一套检查验证 |
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
@@ -220,6 +224,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness memory add` | 记住一条事实、偏好、反馈或线索 |
+| `harness memory auto` | harness 是否自己记下候选（由人类开关） |
+| `harness memory candidates` | 记下了、还没确认的内容 |
+| `harness memory confirm` | 把候选变成记忆或教训 |
+| `harness memory drop` | 丢弃一条候选 |
 | `harness memory list` | 列出记忆 |
 | `harness memory show` | 显示一条 |
 | `harness memory rm` | 忘掉一条后来发现错误的记忆 |
@@ -227,6 +235,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness memory shared` | 你传出的记忆在谁手里，和你现在知道的是否一致 |
 | `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
+| `harness mcp serve` | 通过 MCP 向工具提供简报、记忆检索和候选记录 |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |

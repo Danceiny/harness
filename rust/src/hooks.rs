@@ -1134,6 +1134,9 @@ fn session_start(run: &mut Run) -> Result<()> {
         ));
         return Ok(());
     }
+    if let Some(project) = run.project.as_ref() {
+        crate::followup::resume(project);
+    }
     let mut state = load_session(run);
     state.agent = run.agent.clone();
     if state.started.is_empty() {
@@ -1482,6 +1485,13 @@ fn prompt(run: &mut Run) -> Result<()> {
         &run.session,
     )?;
     run.say(&line);
+    if !own && !refused && !run.session.is_empty() {
+        if let Some(note) = run.project.as_ref().and_then(|project| {
+            crate::followup::hint(project, &run.agent, &run.session, &state.turn_task, &text)
+        }) {
+            run.say(&format!("{MARK} {note}"));
+        }
+    }
     Ok(())
 }
 
@@ -3025,6 +3035,11 @@ fn turn_over(run: &Run) -> Result<()> {
         return Ok(());
     }
     save_session(run, &mut state)?;
+    if let Some(project) = run.project.as_ref() {
+        crate::followup::delivered(
+            project, &run.agent, &run.session, &task, &run.text("last_assistant_message"),
+        );
+    }
     let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
     journal::log("turn", run.project.as_ref(), vec![
         ("duration_s", Value::from(took)),
@@ -5805,6 +5820,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         // Before the expiry the waiver stands: the stop is not refused for the item.

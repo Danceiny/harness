@@ -69,7 +69,7 @@ rust/data/
 
 | 命令 | 做什么 |
 |---|---|
-| `harness packs sync` | 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录（`packs/org/<project-id>/<rev>/`），去掉 `.git`，把整棵树设为只读。`--offline` 用已有副本并说明；`--rev` / `--remote` 可一次性取另一个版本。 |
+| `harness packs sync` | 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录（`packs/org/<project-id>/<rev>/`），去掉 `.git`，把整棵树设为只读。`--offline` 用已有副本并说明；`--rev` / `--remote` 可一次性取另一个版本。pack 根目录的 `tools.toml` 是组织的操作（[H1](requirements/H1-operations-catalogue.zh-CN.md)）：同步固定版本后，它给契约加的要求生效，删掉的要求等人决定。 |
 | `harness packs list` | 列出固定版本副本里的每个 pack（id、kind、scope、path、extends），并标出本项目声明的 id。 |
 | `harness packs show <name>` | 一个 pack 的正文与 bindings；不带名字时显示 manifest。 |
 | `harness packs check <dir>` | 检查 `manifest.toml` 与每个正文：编号唯一、类型、范围和路径与内容一致、front matter 一致、bindings 形态、没有孤儿目录、**不携带授权表或授权文件**（只允许 `[org]`、`[[pack]]` 和五个正文键）。 |

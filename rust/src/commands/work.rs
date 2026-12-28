@@ -844,6 +844,14 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         clock::guidance(state.mode).first().copied().unwrap_or("")
     ));
     say_if_dates_slip(args.opt("due"));
+    let mut told = None;
+    for ident in &origin {
+        told = crate::reported::hear(&mut task, &inbox::get(&project, ident)?)?.or(told);
+    }
+    let told = told.or_else(|| crate::fundamentals::is_fix(&task).then(|| crate::reported::first(&task)));
+    for line in &told {
+        say(&format!("  {line}"));
+    }
     let bet = crate::bets::reminder(&task.title, "");
     let judge = crate::judge::start_line(&task, bet.is_some());
     for line in bet.into_iter().chain(judge) {
@@ -2479,6 +2487,7 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
         args.opt("until"),
         args.opt("compensate"),
         args.opt("because"),
+        &human_word(args)?,
     )?;
     let extra = tasks::waiver_text(&item);
     say(&format!(
@@ -3295,6 +3304,14 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
             }
         ));
     }
+    if kind == "task" && !linked.is_empty() {
+        let mut task = tasks::load(&linked)?;
+        for ident in ids.iter().filter(|ident| !task.origin.contains(ident)).cloned().collect::<Vec<_>>() {
+            if let Some(line) = crate::reported::hear(&mut task, &inbox::get(&project, &ident)?)? {
+                say(&line);
+            }
+        }
+    }
     // A word of the human may be the answer to what an agent proposed; nobody else notices.
     if matches!(kind.as_str(), "decision" | "change" | "feedback") {
         let task = if linked.is_empty() { tasks::focused_in(&root) } else { tasks::load(&linked).ok() };
@@ -3365,6 +3382,22 @@ fn in_another_home() -> bool {
     util::realpath(&machine::machine_home()) != util::realpath(&paths::user_home().join(".harness"))
 }
 
+fn cmd_followup_request(args: &Args) -> Result<i32> {
+    crate::followup::request(args)
+}
+
+fn cmd_followup_stream(args: &Args) -> Result<i32> {
+    crate::followup::stream(args)
+}
+
+fn cmd_followup_serve(args: &Args) -> Result<i32> {
+    crate::followup::serve(args)
+}
+
+fn cmd_followup_tick(args: &Args) -> Result<i32> {
+    crate::followup::tick(args)
+}
+
 /// The commands of this file, by the path typed on the command line; `None` when the path is
 /// another file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
@@ -3375,6 +3408,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,
+        "followup request" => cmd_followup_request,
+        "followup serve" => cmd_followup_serve,
+        "followup stream" => cmd_followup_stream,
+        "followup tick" => cmd_followup_tick,
         "brief" => cmd_brief,
         "clock" => cmd_clock,
         "board" => cmd_board,

@@ -249,7 +249,57 @@ fn current(project: &Project) -> Option<Terms> {
         return None;
     }
     let (items, rules) = raw_tables(project);
-    Some(extract(config, items, rules))
+    let mut terms = extract(config, items, rules);
+    with_pack(project, &mut terms);
+    Some(terms)
+}
+
+/// The keys under which the organization pack's operations stand in the terms (H1): what they ask, and what
+/// rehearses them without asking.
+const PACK_TOOLS: &str = "pack_tools";
+const PACK_REHEARSALS: &str = "pack_rehearsals";
+
+/// Add what the pinned organization pack's operations ask for. A revision that is not synced here says
+/// nothing, so what was accepted stands for it: a pack that cannot be fetched holds no task up, and loosens
+/// nothing either.
+fn with_pack(project: &Project, terms: &mut Terms) {
+    let Some(map) = terms.as_object_mut() else { return };
+    match crate::org_packs::pinned_tools(project) {
+        crate::org_packs::PinnedTools::NoPin => {}
+        crate::org_packs::PinnedTools::Synced(file) => {
+            let read = match file {
+                Some(path) => crate::catalogue::read_file(&path),
+                None => Ok(Default::default()),
+            };
+            let Ok(tools) = read else { return keep_accepted_pack(project, map) };
+            let asks: Map<String, Value> = tools
+                .iter()
+                .filter_map(|(name, tool)| Some((name.clone(), serde_json::json!([tool.approval(name)?]))))
+                .collect();
+            let rehearsals: Map<String, Value> = tools
+                .iter()
+                .filter(|(name, tool)| asks.contains_key(*name) && !tool.dry_run.trim().is_empty())
+                .map(|(name, tool)| (name.clone(), Value::String(tool.dry_run.trim().to_string())))
+                .collect();
+            if !asks.is_empty() {
+                map.insert(PACK_TOOLS.to_string(), Value::Object(asks));
+            }
+            if !rehearsals.is_empty() {
+                map.insert(PACK_REHEARSALS.to_string(), Value::Object(rehearsals));
+            }
+        }
+        crate::org_packs::PinnedTools::Unknown => keep_accepted_pack(project, map),
+    }
+}
+
+fn keep_accepted_pack(project: &Project, map: &mut Map<String, Value>) {
+    let Some(record) = baseline(project, None) else { return };
+    let accepted = accepted(&record);
+    for key in [PACK_TOOLS, PACK_REHEARSALS] {
+        if let Some(value) = accepted.get(key) {
+            map.insert(key.to_string(), value.clone());
+        }
+    }
 }
 
 /// The contract this engineer last accepted for the project's checkout, when the record is a sound one.
@@ -728,25 +778,32 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
         }
     }
     // The whole operation gone counts too: it could come back, or under another name, without asking.
-    let now = approvals_of(new);
-    for (name, needed) in approvals_of(old) {
-        for approval in needed {
-            if !now.get(&name).is_some_and(|kept| kept.contains(&approval)) {
-                out.push(format!(
-                    "operation `{}` no longer needs approval ({} / {})",
-                    name, approval.scenario, approval.scope
-                ));
+    for (tools, rehearsals, what) in OPERATIONS {
+        let now = approvals_at(new, tools);
+        for (name, needed) in approvals_at(old, tools) {
+            for approval in needed {
+                if !now.get(&name).is_some_and(|kept| kept.contains(&approval)) {
+                    out.push(format!(
+                        "{what} `{}` no longer needs approval ({} / {})",
+                        name, approval.scenario, approval.scope
+                    ));
+                }
             }
         }
-    }
-    let (asked, known) = (approvals_of(old), rehearsals_of(old));
-    for (name, command) in rehearsals_of(new) {
-        if asked.contains_key(&name) && known.get(&name) != Some(&command) {
-            out.push(format!("operation `{name}` is rehearsed without approval by `{command}`"));
+        let (asked, known) = (approvals_at(old, tools), rehearsals_at(old, rehearsals));
+        for (name, command) in rehearsals_at(new, rehearsals) {
+            if asked.contains_key(&name) && known.get(&name) != Some(&command) {
+                out.push(format!("{what} `{name}` is rehearsed without approval by `{command}`"));
+            }
         }
     }
     out
 }
+
+/// Where the terms keep the approvals operations need and the rehearsals that need none, and how they are
+/// named to the human: the project's own, and the organization pack's.
+const OPERATIONS: [(&str, &str, &str); 2] =
+    [("tools", "rehearsals", "operation"), (PACK_TOOLS, PACK_REHEARSALS, "the organization pack's operation")];
 
 /// The `[[freeze]]` windows of terms, as written.
 fn freezes_of(terms: &Value) -> Vec<Value> {
@@ -779,10 +836,31 @@ fn freeze_label(window: &Value) -> String {
 }
 
 fn rehearsals_of(terms: &Value) -> BTreeMap<String, String> {
+    rehearsals_at(terms, "rehearsals")
+}
+
+fn rehearsals_at(terms: &Value, key: &str) -> BTreeMap<String, String> {
     terms
-        .get("rehearsals")
+        .get(key)
         .and_then(|commands| serde_json::from_value(commands.clone()).ok())
         .unwrap_or_default()
+}
+
+fn approvals_at(terms: &Value, key: &str) -> BTreeMap<String, Vec<Approval>> {
+    terms
+        .get(key)
+        .and_then(|tools| serde_json::from_value(tools.clone()).ok())
+        .unwrap_or_default()
+}
+
+/// The approvals the organization pack's operations need, as accepted or asked for since (H1).
+pub fn pack_approvals(project: &Project) -> BTreeMap<String, Vec<Approval>> {
+    approvals_at(&in_force(project), PACK_TOOLS)
+}
+
+/// The commands that rehearse the organization pack's operations without an approval, as accepted.
+pub fn pack_rehearsals(project: &Project) -> BTreeMap<String, String> {
+    rehearsals_at(&in_force(project), PACK_REHEARSALS)
 }
 
 /// The commands that rehearse the project's operations without an approval, as accepted.
@@ -792,10 +870,7 @@ pub fn rehearsals(project: &Project) -> BTreeMap<String, String> {
 
 /// The approvals each operation of the project needs, by its name.
 fn approvals_of(terms: &Value) -> BTreeMap<String, Vec<Approval>> {
-    terms
-        .get("tools")
-        .and_then(|tools| serde_json::from_value(tools.clone()).ok())
-        .unwrap_or_default()
+    approvals_at(terms, "tools")
 }
 
 /// The approvals in force for the project's operations: what the file asks for, and what it asked for
@@ -975,24 +1050,26 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     let (was, is) = (parts_of(old), parts_of(new));
     let parts = if old_verify.is_empty() || is.is_empty() { is } else { was };
     put(&mut terms, "parts", Value::Array(parts));
-    let mut tools = approvals_of(old);
-    for (name, needed) in approvals_of(new) {
-        let kept = tools.entry(name).or_default();
-        for approval in needed {
-            if !kept.contains(&approval) {
-                kept.push(approval);
+    for (key, rehearsed, _) in OPERATIONS {
+        let mut tools = approvals_at(old, key);
+        for (name, needed) in approvals_at(new, key) {
+            let kept = tools.entry(name).or_default();
+            for approval in needed {
+                if !kept.contains(&approval) {
+                    kept.push(approval);
+                }
             }
         }
-    }
-    if !tools.is_empty() {
-        put(&mut terms, "tools", serde_json::json!(tools));
-    }
-    let asked = approvals_of(old);
-    let mut rehearsals = rehearsals_of(new);
-    rehearsals.retain(|name, _| !asked.contains_key(name));
-    rehearsals.extend(rehearsals_of(old));
-    if !rehearsals.is_empty() {
-        put(&mut terms, "rehearsals", serde_json::json!(rehearsals));
+        if !tools.is_empty() {
+            put(&mut terms, key, serde_json::json!(tools));
+        }
+        let asked = approvals_at(old, key);
+        let mut rehearsals = rehearsals_at(new, rehearsed);
+        rehearsals.retain(|name, _| !asked.contains_key(name));
+        rehearsals.extend(rehearsals_at(old, rehearsed));
+        if !rehearsals.is_empty() {
+            put(&mut terms, rehearsed, serde_json::json!(rehearsals));
+        }
     }
     let mut areas = owners_of(old);
     for area in owners_of(new) {
@@ -2380,6 +2457,69 @@ mod tests {
         let project = now(base);
         accept(&project, "test").unwrap();
         assert!(operation_approvals(&project).is_empty());
+    }
+
+    #[test]
+    fn what_the_organization_pack_drops_is_asked_and_what_it_adds_holds_at_once() {
+        let _home = Home::new("contract-pack-");
+        let (_dir, repo) = repo_dir("contract-pack-");
+        // A synced copy of a revision, as `harness packs sync` leaves it; `tools` is its operations file.
+        let synced = |rev: &str, tools: &str| {
+            let dir = crate::org_packs::cache_dir("demo", rev);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("manifest.toml"), "[org]\nid = \"acme\"\n").unwrap();
+            fs::write(dir.join("tools.toml"), tools).unwrap();
+        };
+        let pin = |rev: &str| {
+            fs::create_dir_all(repo.join(".harness")).unwrap();
+            let text = format!("[project]\nid = \"demo\"\n\n[packs]\nremote = \"https://example.invalid/acme\"\nrev = \"{rev}\"\n");
+            fs::write(repo.join(".harness/project.toml"), text).unwrap();
+            Project::new(&repo)
+        };
+        let deploy = "[tools.deploy]\nrun = \"acme deploy\"\nscenario = \"shared-change\"\nscope = \"api\"\n";
+        synced("v1", deploy);
+        let project = pin("v1");
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert_eq!(pack_approvals(&project)["deploy"].len(), 1);
+        let (entries, _) = crate::catalogue::entries(Some(&project)).unwrap();
+        assert_eq!(entries["deploy"].source, crate::catalogue::PACK);
+        assert_eq!(entries["deploy"].scenarios(), ["shared-change"]);
+
+        // A revision that adds a requirement: in force at once, no question.
+        synced("v2", &format!("{deploy}\n[tools.wipe]\nrun = \"acme wipe\"\nscenario = \"data-loss\"\nscope = \"db\"\n"));
+        let project = pin("v2");
+        assert_eq!(dispute(&project), Vec::<String>::new());
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert_eq!(pack_approvals(&project)["wipe"].len(), 1);
+
+        // A revision that drops one, or rehearses it with something else: shown before it takes effect.
+        synced("v3", "[tools.deploy]\nrun = \"acme deploy\"\n\n[tools.wipe]\nrun = \"acme wipe\"\nscenario = \"data-loss\"\nscope = \"db\"\ndry_run = \"acme wipe --yes\"\n");
+        let project = pin("v3");
+        assert_eq!(
+            dispute(&project),
+            [
+                "the organization pack's operation `deploy` no longer needs approval (shared-change / api)",
+                "the organization pack's operation `wipe` is rehearsed without approval by `acme wipe --yes`",
+            ]
+        );
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "pending");
+        let (entries, _) = crate::catalogue::entries(Some(&project)).unwrap();
+        assert_eq!(entries["deploy"].scenarios(), ["shared-change"], "still in force until the human answers");
+        let mut problems = Vec::new();
+        let rules = crate::catalogue::rules(Some(&project), &mut problems);
+        let typed = |command: &str| rules.iter().any(|rule| rule["command"] == command && rule.get("unless").is_none());
+        assert!(typed("acme deploy") && typed("acme wipe"), "{rules:#?}");
+
+        // A revision nobody synced here says nothing: what was accepted stands, and nothing is asked.
+        let project = pin("v9");
+        assert_eq!(dispute(&project), Vec::<String>::new());
+        assert_eq!(pack_approvals(&project)["deploy"].len(), 1);
+
+        // The human lets the drop go.
+        let project = pin("v3");
+        accept(&project, "test").unwrap();
+        assert!(!pack_approvals(&project).contains_key("deploy"));
+        assert_eq!(dispute(&project), Vec::<String>::new());
     }
 
     #[test]

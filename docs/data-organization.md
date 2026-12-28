@@ -72,7 +72,7 @@ Org skill bodies live in a **dedicated remote**. Harness is the control plane:
 
 | Command | What it does |
 |---|---|
-| `harness packs sync` | Fetch `[packs] remote` at `[packs] rev` into the engineer home (`packs/org/<project-id>/<rev>/`), drop `.git`, make the tree read-only. `--offline` uses the cached copy and says so; `--rev` / `--remote` fetch another revision once. |
+| `harness packs sync` | Fetch `[packs] remote` at `[packs] rev` into the engineer home (`packs/org/<project-id>/<rev>/`), drop `.git`, make the tree read-only. `--offline` uses the cached copy and says so; `--rev` / `--remote` fetch another revision once. A `tools.toml` at the pack root is the organization's operations ([H1](requirements/H1-operations-catalogue.md)): after a sync of the pin, what it adds to the contract is in force and what it drops waits for the human. |
 | `harness packs list` | Every pack in the pinned copy (id, kind, scope, path, extends), marking the ids the project declares. |
 | `harness packs show <name>` | One pack's body and bindings; with no name, the manifest. |
 | `harness packs check <dir>` | Validate `manifest.toml` and every body: unique ids, kind, scope and path agree with the content, front matter agrees, bindings shape, no orphans, **no authority keys or files** (only `[org]`, `[[pack]]` and the five body keys are allowed). |

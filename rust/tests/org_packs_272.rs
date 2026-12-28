@@ -465,8 +465,18 @@ fn check_validates_manifest_ids_kind_scope_path_and_content_and_refuses_authorit
     let base = copy_dir("clean");
     let (code, _, _) = world.run(&project, &["packs", "check", base.to_str().unwrap()]);
     assert_eq!(code, 0);
+    // The organization's operations travel with its pack (H1): a well-formed `tools.toml` passes.
+    let with_tools = copy_dir("with-tools");
+    fs::write(
+        with_tools.join("tools.toml"),
+        "[tools.deploy]\nrun = \"acme deploy\"\nkind = \"release\"\nscenario = \"shared-change\"\nrollback = \"undo\"\n\n\
+         [tools.undo]\nrun = \"acme undo\"\nkind = \"rollback\"\n",
+    )
+    .unwrap();
+    let (code, out, err) = world.run(&project, &["packs", "check", with_tools.to_str().unwrap()]);
+    assert_eq!(code, 0, "{out}{err}");
 
-    let cases: [(&str, &dyn Fn(&Path)); 9] = [
+    let cases: [(&str, &dyn Fn(&Path)); 11] = [
         ("duplicate id", &|dir: &Path| {
             let path = dir.join("manifest.toml");
             let mut text = fs::read_to_string(&path).unwrap();
@@ -521,6 +531,19 @@ fn check_validates_manifest_ids_kind_scope_path_and_content_and_refuses_authorit
             text.push_str("\n[auth]\nrules = []\n");
             fs::write(&path, text).unwrap();
         }),
+        ("an operations file that does not parse", &|dir: &Path| {
+            fs::write(dir.join("tools.toml"), "[tools.deploy\nrun = 1\n").unwrap();
+        }),
+        (
+            "an operations file that declares something else",
+            &|dir: &Path| {
+                fs::write(
+                    dir.join("tools.toml"),
+                    "[auth]\nrules = []\n\n[tools.logs]\nrun = \"acme logs\"\n",
+                )
+                .unwrap();
+            },
+        ),
         ("authority key in a pack body", &|dir: &Path| {
             let path = dir.join("craft/ticket-reply/ticket-reply.md");
             let text = fs::read_to_string(&path)
@@ -943,4 +966,66 @@ fn both_issue_28_drafts_sync_check_and_load_in_the_brief_end_to_end() {
             "{draft}: {out}"
         );
     }
+}
+
+#[test]
+fn the_organizations_operations_arrive_with_the_pinned_pack_and_a_dropped_approval_waits_for_the_human(
+) {
+    let world = World::new("tools");
+    let project = world.project("site", "demo");
+    let remote = draft_repo(&world, "pinecone-desk", "v1-base");
+    let asks = "[tools.reindex]\nrun = \"pine reindex\"\nabout = \"Rebuild the ticket index\"\n\
+                scenario = \"shared-change\"\nscope = \"tickets\"\n";
+    let tag = |text: &str, rev: &str| {
+        fs::write(remote.join("tools.toml"), text).unwrap();
+        world.git(&remote, &["add", "-A"]);
+        world.git(&remote, &["commit", "-q", "-m", rev]);
+        world.git(&remote, &["tag", rev]);
+    };
+    tag(asks, "v1");
+    tag(
+        "[tools.reindex]\nrun = \"pine reindex\"\nabout = \"Rebuild the ticket index\"\n",
+        "v2",
+    );
+    world.pin(&project, &remote, "v1", &["refund-policy"], &["deskline"]);
+    let config = project.join(".harness/project.toml");
+    let repin = |rev: &str| {
+        let text = fs::read_to_string(&config).unwrap();
+        let line = text
+            .lines()
+            .find(|line| line.starts_with("rev = "))
+            .unwrap()
+            .to_string();
+        fs::write(&config, text.replace(&line, &format!("rev = {rev:?}"))).unwrap();
+    };
+    world.git(&project, &["add", "-A"]);
+    world.git(&project, &["commit", "-q", "-m", "pin"]);
+
+    // Before the pack is synced nothing of it is known, so nothing of it is listed.
+    assert!(!world.ok(&project, &["tools"]).contains("reindex"));
+    world.ok(&project, &["packs", "sync"]);
+    let listed = world.ok(&project, &["tools", "--json"]);
+    let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    let reindex = listed["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["name"] == "reindex")
+        .expect("listed");
+    assert_eq!(reindex["source"], "organization pack", "{reindex}");
+    assert!(reindex.to_string().contains("shared-change"), "{reindex}");
+    // The next revision drops the approval: the sync says so and puts it to the human; until then it holds.
+    repin("v2");
+    let synced = world.ok(&project, &["packs", "sync"]);
+    assert!(
+        synced.contains("the organization pack's operation `reindex` no longer needs approval (shared-change / tickets)"),
+        "{synced}"
+    );
+    let asked = world.ok(&project, &["auth", "list"]);
+    assert!(asked.contains("owner-decision"), "{asked}");
+    let listed = world.ok(&project, &["tools", "--json"]);
+    assert!(
+        listed.contains("shared-change"),
+        "still asked until the human lets it go:\n{listed}"
+    );
 }

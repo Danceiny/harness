@@ -16,7 +16,10 @@ All notable changes to this project are recorded here. The format follows
   re-opens as a failure, `harness done` is refused naming the expiry, and one follow-up task exists. Renewal is no longer free: moving
   an expiry later is counted on the item (pulling it in stays free), the first renewal needs nobody's word, from the second the human
   decides (`harness dod waive --said M-…`), and from the third `harness retro --hygiene` asks for the decision by name rather than
-  letting a waiver be renewed without end. The M10 page keeps its status, `partial`: no real waiver of this repository has been renewed.
+  letting a waiver be renewed without end. All of it is covered through the real binary, the human's word included: a test can now
+  speak as the human by driving the agent tool's prompt hook, which logs the message under the source `prompt` — the source
+  `--said` accepts, where a summary an agent wrote (`manual`) is refused. The M10 page keeps its status, `partial`: no real
+  waiver of this repository has been renewed.
 
 - **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
   parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.

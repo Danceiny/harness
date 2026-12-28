@@ -63,6 +63,32 @@ impl Place {
         (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
     }
 
+    /// Say something as the human: the agent tool's prompt hook logs it to the inbox under the
+    /// source `prompt`, which is the one `--said` accepts (a summary an agent typed is `manual`,
+    /// and is refused). Returns its `M-…` id.
+    fn said(&self, text: &str) -> String {
+        let mut child = self
+            .command(env!("CARGO_BIN_EXE_harness"))
+            .args(["hook", "prompt"])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let payload = serde_json::json!({ "prompt": text }).to_string();
+        std::io::Write::write_all(child.stdin.as_mut().unwrap(), payload.as_bytes()).unwrap();
+        drop(child.stdin.take());
+        let out = child.wait_with_output().unwrap();
+        let said = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+        let at = said.find("This message is M").unwrap_or_else(|| panic!("no message id in:\n{said}"));
+        said[at..]
+            .split_whitespace()
+            .nth(3)
+            .unwrap()
+            .trim_matches(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .to_string()
+    }
+
     fn run(&self, args: &[&str]) -> String {
         let (ok, text) = self.any(args);
         assert!(ok, "{args:?}: {text}");
@@ -219,6 +245,23 @@ fn a_waiver_above_hygiene_needs_a_date_renewals_are_counted_and_the_expiry_block
     has(&again, &["renewed once already", "from the second time the human decides", "--said M-", "harness dod rm D1 --why"]);
     // A refused renewal leaves the standing expiry alone.
     has(&place.any(&["dod", "check"]).1, &["waived until 2026-03-01T14:00:00Z"]);
+    // A summary an agent wrote is not the human speaking, whatever it says.
+    let mine = place.run(&["inbox", "add", "--summary", "the human said to keep the waiver"]);
+    let mine = mine.split_whitespace().next().unwrap().to_string();
+    has(&place.refused(&["dod", "waive", "D1", "--why", "still down", "--until", "9h", "--because", "gate", "--said", &mine]),
+        &["is a summary an agent wrote, not the human's own message"]);
+    // Their own words, through the prompt hook, do let it stand longer.
+    let word = place.said("keep the sandbox waiver until this evening, I approve");
+    has(&place.run(&["dod", "waive", "D1", "--why", "still down", "--until", "9h", "--because", "gate", "--said", &word]),
+        &["waived until 2026-03-01T18:00:00Z"]);
+    // And that renewal is on the record with their message against it.
+    has(&place.run(&["task", "show"]), &["renewed twice"]);
+    // A third renewal is still theirs to allow, and the hygiene audit now asks for the decision.
+    let word = place.said("one more day, I approve");
+    place.run(&["dod", "waive", "D1", "--why", "still down", "--until", "30h", "--because", "gate", "--said", &word]);
+    has(&place.run(&["retro", "--hygiene"]), &["has been waived and renewed 3 times", "harness dod rm D1 --why"]);
+    // Back to one renewal standing, so the rest of the case reads from a known expiry.
+    place.run(&["dod", "waive", "D1", "--why", "the sandbox is down", "--until", "5h", "--because", "gate"]);
     // Once it runs out the item is open again and the stop is refused — it re-blocks, not reminds.
     place.run(&["checkpoint", "-m", "The sandbox is down; the call is written"]);
     place.at("2026-03-01T15:00:00Z");

@@ -572,6 +572,15 @@ impl Drop for LockGuard {
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
+    match locked_within(path, timeout)? {
+        Some(guard) => Ok(guard),
+        None => bail!("another harness process holds {}.lock", path.display()),
+    }
+}
+
+/// [`locked`] for a caller that has something better to do than fail: nothing when somebody else still has the
+/// lock after ``timeout``.
+pub fn locked_within(path: &Path, timeout: Duration) -> Result<Option<LockGuard>> {
     let lock = PathBuf::from(format!("{}.lock", path.display()));
     if let Some(parent) = lock.parent() {
         fs::create_dir_all(parent)?;
@@ -587,14 +596,14 @@ pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
         // SAFETY: `file` is an open descriptor that outlives the call.
         let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
         if taken {
-            return Ok(LockGuard { file });
+            return Ok(Some(LockGuard { file }));
         }
         let error = io::Error::last_os_error();
         if error.kind() != ErrorKind::WouldBlock {
             return Err(HarnessError::new(format!("{}: {}", lock.display(), error)));
         }
         if Instant::now() > deadline {
-            bail!("another harness process holds {}", lock.display());
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -1367,6 +1376,7 @@ mod tests {
         let path = dir.path().join("ledger.json");
         let held = locked(&path, Duration::from_millis(100)).unwrap();
         assert!(locked(&path, Duration::from_millis(100)).is_err());
+        assert!(locked_within(&path, Duration::ZERO).unwrap().is_none());
         drop(held);
         assert!(locked(&path, Duration::from_millis(100)).is_ok());
     }

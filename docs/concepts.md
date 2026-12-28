@@ -741,6 +741,19 @@ harness lane limit 1                    # fewer at once from now on
 When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
 ([integrations](integrations.md#orca-and-cc-switch--coexist)).
 
+**Liveness, takeover after confirmed exit, alerts.** A lane that died or went quiet is only shown as
+interrupted on the next look; nothing alerts you while you are away. [`experiments/rec-08/`](../experiments/rec-08/README.md)
+holds the offline classifier and watchdog for the opposite: one execution instance is classified from real
+signals — pid liveness, the lane record's standing and update time, Claude Code's `result.is_error`, the exit
+code and the last progress moment — as normal completion, explicit error, process dead, no progress or still
+running. Delivery is proven only by a passed check, a recorded delivery or a `done` lane standing; a count of
+tool calls is not proof. A lost instance alerts once, and is handed to the next generation of the same work
+item only after the old process is confirmed ended, the backoff has elapsed and the generation budget has room;
+the previous round's record travels with it, and at most one generation may write. An unconfirmed exit, a live
+pid, a human stop or an exhausted budget escalates instead of preempting. The pure Rust mirror is
+`rust/src/liveness.rs`, checked against the Python model by `cargo test --test rec_08`; no product command
+changes.
+
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.
 

@@ -117,23 +117,42 @@ fn messages(result: &Value, address: &str) -> Result<Value> {
     {
         return Err("changed".into());
     }
-    let mut entries: Vec<_> = result["entries"]
-        .as_array()
-        .ok_or("unavailable")?
-        .iter()
+    let history = result["entries"].as_array().ok_or("unavailable")?;
+    // Only activity after the newest visible message belongs next to it. Do not
+    // forward tool arguments, output, or a stale assistant answer as a new one.
+    let mut tools = 0;
+    let mut running = 0;
+    for entry in history.iter().rev() {
+        if entry["kind"] == "message"
+            && (entry["role"] == "user" || entry["role"] == "assistant")
+            && entry["text"].as_str().is_some_and(|s| !s.trim().is_empty())
+        {
+            break;
+        }
+        if entry["kind"] == "tool" {
+            tools += 1;
+            if entry["state"] == "running" {
+                running += 1;
+            }
+        }
+    }
+    let mut entries: Vec<_> = history.iter()
         .rev()
         .filter(|e| e["kind"] == "message" && (e["role"] == "assistant" || e["role"] == "user"))
-        .filter_map(|e| Some(json!({"role":e["role"],"text":e["text"].as_str()?})))
+        .filter_map(|e| Some(json!({"role":e["role"],"text":e["text"].as_str().filter(|s|!s.trim().is_empty())?})))
         .take(8)
         .collect();
     entries.reverse();
-    Ok(json!({"entries":entries,"state":result["state"]}))
+    Ok(json!({"entries":entries,"state":result["state"],"tools":tools,"running":running}))
 }
 
 pub fn read(session: &str, tree: &str) -> Result<Value> {
-    let bin = &cli()?;
+    read_from(&cli()?, session, tree)
+}
+
+fn read_from(bin: &Path, session: &str, tree: &str) -> Result<Value> {
     let address = check_session(bin, session, tree, None)?;
-    messages(&call(bin, &["read", &address, "--limit", "50"])?, &address)
+    messages(&call(bin, &["read", &address, "--limit", "100"])?, &address)
 }
 
 fn deliver(
@@ -184,6 +203,30 @@ mod tests {
             json!([{"role":"assistant","text":"yes"}])
         );
     }
+    #[test]
+    fn long_running_turn_keeps_previous_reply_separate_and_hides_tool_output() {
+        let mut history = vec![
+            json!({"kind":"tool","state":"completed"}),
+            json!({"kind":"message","role":"assistant","text":"previous"}),
+            json!({"kind":"message","role":"user","text":"pending"}),
+        ];
+        history.extend((0..60).map(|_| json!({"kind":"tool","state":"completed","text":"secret"})));
+        history.push(json!({"kind":"tool","state":"running"}));
+        history.push(json!({"kind":"message","role":"assistant","text":" "}));
+        let data = messages(
+            &json!({"kind":"chat","orcaSessionId":"abc","entries":history,"state":"working"}),
+            "orca_session_id:abc",
+        )
+        .unwrap();
+        assert_eq!(data["tools"], 61);
+        assert_eq!(data["running"], 1);
+        assert_eq!(
+            data["entries"],
+            json!([{"role":"assistant","text":"previous"},{"role":"user","text":"pending"}])
+        );
+        assert!(!data.to_string().contains("secret"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn sends_once_and_only_to_the_chosen_chat() {
@@ -202,6 +245,8 @@ mod tests {
 test "$1" = agent || exit 1
 case "$2" in
 list) echo '{"ok":true,"result":{"agents":[{"kind":"chat","worktreeId":"repo::/work","orcaSessionId":"abc"}]}}' ;;
+read) test "$3" = orca_session_id:abc && test "$4" = --limit && test "$5" = 100 && test "$7" = local || exit 1
+ echo '{"ok":true,"result":{"kind":"chat","orcaSessionId":"abc","entries":[{"kind":"message","role":"assistant","text":"existing"}]}}' ;;
 send) test "$3" = orca_session_id:abc && test "$5" = --environment && test "$6" = local && test "$7" = --json || exit 1
  printf '%s' "$4" >> "$0.log"
  test "$4" != uncertain || exit 2
@@ -212,6 +257,11 @@ esac
         assert!(!executable(&bin));
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert!(executable(&bin));
+        for _ in 0..2 {
+            let data = read_from(&bin, "abc", "repo::/work").unwrap();
+            assert_eq!(data["entries"][0]["text"], "existing");
+        }
+        assert!(!dir.join("orca.log").exists());
         let body = "这项工作怎么样了？\n$(echo test) 'abc'";
         assert!(deliver(&bin, "abc", "repo::/changed", body, None).is_err());
         assert!(deliver(&bin, "xx", "repo::/work", body, None).is_err());

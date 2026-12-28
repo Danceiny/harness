@@ -304,6 +304,9 @@
 .bubble.user{background:var(--tint);padding:10px 12px;border-radius:10px}
 .bubble small{color:var(--accent);font-weight:550;margin-bottom:5px}
 .orca footer{border-top:1px solid var(--line);padding:12px 20px 16px;overflow:auto;max-height:49%;flex:none}
+.chat-activity:not([hidden]){padding:8px 12px;background:var(--tint);border-radius:8px;margin:0 20px 14px;font-size:12px;line-height:1.6;color:var(--accent)}
+.orca .progress-footer{display:flex;gap:10px;align-items:center;justify-content:space-between}
+.orca .progress-footer button{flex:none;color:var(--accent)}
 .chat-quick{justify-content:flex-start;flex-wrap:wrap;font-size:12px}
 .orca textarea{display:block;width:100%;font:inherit;color:var(--text);background:var(--ground);border:1px solid var(--line);resize:vertical;border-radius:9px;padding:10px;margin:10px 0 0;min-height:70px}
 .orca .orca-status{font-size:12px;color:var(--dim);margin:10px 0;overflow-wrap:anywhere}

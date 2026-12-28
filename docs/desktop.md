@@ -6,7 +6,7 @@
 
 The preview includes its CLI. No terminal or developer tools are needed.
 
-1. Check Apple menu  → About This Mac. Sign in to GitHub and open the [0.4.0 preview downloads](https://github.com/Danceiny/harness/actions/runs/52288006929). Under **Artifacts**, download the ZIP for your Mac.
+1. Check Apple menu  → About This Mac. Sign in to GitHub and open the [0.4.1 preview downloads](https://github.com/Danceiny/harness/actions/runs/52290608546). Under **Artifacts**, download the ZIP for your Mac.
    - **Apple silicon (M series)** — `Harness-aarch64-apple-darwin`
    - **Intel** — `Harness-x86_64-apple-darwin`
 2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.

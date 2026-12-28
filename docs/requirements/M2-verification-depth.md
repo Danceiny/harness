@@ -154,10 +154,17 @@ repository can say about it ([m2-checks-share](../../experiments/m2-checks-share
   standard's and about none of deep's; never without a deadline. The corners are already pinned by
   `a_replayed_clock_gives_the_same_modes_limits_and_announcements`: 25 h left in deep is told as `7h30m`, which is
   the share, while 24 h in standard, 4 h in sprint and 1 h in blitz are told as the limit.
-- **What the gate costs.** `make verify` took 396 s of wall clock (6.60 min) over 109 parts and 1123 CPU-seconds;
-  the longest single part took 261 s (4.35 min), the floor no number of cores gets under. The documentation part
-  alone takes 1.6 s. For the cap to admit one further check the size of this gate, 22 minutes must be left, which
-  37% of blitz's range does not have.
+- **What the gate costs.** At `cd33b7f8`, `make verify` took 396 s of wall clock (6.60 min) over 109 parts and
+  1123 CPU-seconds, and its longest single part took 261 s (4.35 min). The documentation part alone takes 1.6 s.
+  For the cap to admit one further check the size of that gate, 22 minutes must be left, which 37% of blitz's
+  range does not have.
+- **The longest part was not a floor.** Most of those 261 s were one command replaying a golden corpus that could
+  not change, and [#544](https://github.com/Danceiny/harness/pull/544) stopped it replaying there; what a part
+  costs is a thing to measure and reduce, not a bound the cores are up against. At `5d07640a` the same gate costs
+  322 s of wall clock (5.37 min) over 110 parts and 1057 CPU-seconds, measured the same way with the build
+  included, and its longest part 143 s (2.38 min) -- 13.5% of the CPU-seconds where `rsi012` was 23.2%. With a
+  warm target the same gate is 273 s. The bound left is the sum of the parts over the cores, not any one part
+  (`results/gate-cost-5d07640a.json`).
 - **What the parts save.** Replayed through the globs the product itself matches with, 95.9% of the 294 merged pull
   requests make every part stale and run the whole gate, and so do 89.8% of the 498 commits since `03637275`. The
   parts spare between 3.3% and 10.2% of changes, worth about 4% of gate time per pull request. Some of that is

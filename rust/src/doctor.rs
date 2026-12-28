@@ -324,6 +324,12 @@ pub fn run(project: Option<&Project>) -> Report {
                         format!("evidence kept {} days", engineer.retention.evidence_days),
                         "",
                     );
+                    if let Some(from) = engineer.retention.raised_from {
+                        report.note(&format!(
+                            "engineer.toml said evidence_days = {from}; raised to {} (three calendar months can last 92 days)",
+                            engineer.retention.evidence_days
+                        ));
+                    }
                 }
             }
         }
@@ -1172,7 +1178,7 @@ mod tests {
         assert!(
             lines(&report)
                 .iter()
-                .any(|line| line.contains("evidence kept 90 days")),
+                .any(|line| line.contains("evidence kept 100 days")),
             "{:?}",
             lines(&report)
         );

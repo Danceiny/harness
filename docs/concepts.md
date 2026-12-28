@@ -509,9 +509,10 @@ harness evidence show E-20260301-9d8892
 ```
 
 Each record holds the command, working directory, exit code, duration, the full output, the commit and
-branch, and any files named with `--artifact`. Records are kept for at least 90 days — the floor cannot be
-configured away — and `harness gc` removes older ones. Session transcripts are kept alongside when the agent
-tool hands them over.
+branch, and any files named with `--artifact` or matched by the project's `[evidence] artifacts`
+declaration and written during the run. Records are kept for at least 100 days — the floor cannot be
+configured away; a smaller number, including one written as 90, is raised to 100 and the file says so —
+and `harness gc` removes older ones. Session transcripts are kept alongside when the agent tool hands them over.
 
 The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
 

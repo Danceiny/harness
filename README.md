@@ -255,7 +255,7 @@ line between what 0.2 enforces today and what is still under research or constru
   current, verification passes, committed, pushed, leases clean) plus project and task items. Items
   close by command exit code, evidence-backed attestation, or reasoned waiver (`harness verify`,
   `harness prove`, `harness dod check`). Passed commands are cached against an unchanged working tree;
-  evidence is retained for at least 90 days. → [docs/concepts.md](docs/concepts.md)
+  evidence is retained for at least 100 days. → [docs/concepts.md](docs/concepts.md)
 - **Reversibility-based authorization.** One question: *can this be undone?* Undoable actions run
   silently. Irreversible actions, and changes to what other people use, map to eight scenarios (`money`,
   `external-message`, `data-loss`, `exposure`, `publish`, `access`, `shared-change`, `owner-decision`) and wait for human approval. Agent process trees cannot

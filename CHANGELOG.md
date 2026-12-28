@@ -7,6 +7,23 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
+  The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
+  task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer
+  that names the task, and the pointer is never shown. A memory nothing brings back when it matters is a file, not a
+  memory. `memory::for_brief` now takes what the task in hand is about — its title and its goal — and a memory whose
+  words the task names sorts ahead of the ones it does not, by how many of those words it carries; the rest keep the
+  old order. Words of three letters or fewer, and words almost every task uses (`make`, `work`, `should`, …), count
+  for nothing. With no task in hand the order is byte-for-byte what it was, which is what
+  `for_brief_keeps_its_old_order_when_there_is_no_task` holds.
+  **This is not a claim that the brief now shows the memory an engineer needed.** What the tests show is narrower: a
+  memory whose words the task names is shown. M12's two measures — how often the needed memory is in the brief, and
+  what share of shown lines a reviewer calls useless — still have no number, before or after. The list of words that
+  count for nothing is a judgement, not a measurement, and matching is containment, as `harness memory search`
+  counts it, so `page` matches `pagination`. Nor does this touch the row's other half: the OpenViking recall written
+  for the brief is still a function nothing calls, and connecting it would not take M12 off **partial** either,
+  because by the brief's own reading a capability that waits on configuration or on the agent choosing it is partial
+  — and whether a fact is written down at all remains the agent's choice.
 - **The RSI-012 pilots copy the build directory under the lock cargo itself takes (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `experiments/rsi-012/pilot.py` and `round2/round2.py` each copied the repository's whole `target/` into a scratch tree
   and ran `harness rsi reverify` against the copy. That directory is shared: `scripts/rust-test.sh` runs the gate's parts

@@ -43,3 +43,42 @@ with tempfile.TemporaryDirectory(prefix="followup-local-") as temp:
     assert send(ask)["verification"]["duplicate"]
     send(dict(ask, intent="decision"), False)
     print("PASS: isolated local CLI. Timings exclude all host and model work.")
+
+    # A second project prevents pending work from the missing-adapter test
+    # above from sharing the outbox with the hook test.
+    (project / ".harness/project.toml").write_text('[project]\nid="live"\nname="live"\n')
+    private = home / "private/engineers/default/projects/live/followup"
+    private.mkdir(parents=True)
+    adapter = private / "adapter"
+    adapter.write_text("""#!/bin/sh
+printf '%s\\n' "$HARNESS_FOLLOWUP" >>actions
+case "$HARNESS_FOLLOWUP" in
+  *verify*) echo '{"status":"verified","major":false}' ;;
+  *) echo '{"status":"accepted"}' ;;
+esac
+""")
+    adapter.chmod(0o700)
+    send(record)
+    bind["host"] = "codex"
+    bind["items"][0]["source"] = "latency"
+    send(bind)
+
+    def prompt(sid):
+        result = subprocess.run(
+            [binary, "hook", "prompt", "--agent", "codex"], env=env, cwd=project,
+            input=json.dumps(dict(session_id=sid, prompt="现在呢？", cwd=str(project))),
+            text=True, capture_output=True, timeout=90, check=True,
+        )
+        return result.stdout
+
+    assert "Live verification queued" in prompt("A")
+    assert "420 ms" not in prompt("B")
+    log = private / "actions"
+    for _ in range(60):
+        if log.exists() and "deliver" in log.read_text():
+            break
+        time.sleep(0.5)
+    events = list(map(json.loads, log.read_text().splitlines()))
+    assert [event["action"] for event in events] == ["verify", "deliver"]
+    assert all(event["session"] == "A" for event in events)
+    print("PASS: prompt to background adapter. Client display still unverified.")

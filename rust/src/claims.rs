@@ -39,7 +39,8 @@ pub struct Claim {
 
 /// "is done", "was fixed", "tests pass", "no errors", a terse "Done." — the words an outcome is
 /// announced with. A line is read sentence by sentence; a hit in any sentence makes the line a claim.
-const SAYS: [&str; 11] = [
+const SAYS: [&str; 12] = [
+    r"已(?:经)?(?:按|对|做了|做过|进行了)?[^，。；]{0,24}回归验证",
     r"(?i)\b(?:is|are|was|were|has been|have been|now|'s|’s)\s+(?:now\s+|all\s+)?(?:done|fixed|complete[d]?|resolved|in place|merged|deployed|published|pushed|verified|tested|covered|green|working|live)\b",
     r"(?i)\b(?:tests?|checks?|build|lint|gates?|suite|ci|e2e|specs?|types?|compil\w+)\b[^.;!?]{0,60}?\b(?:pass(?:es|ed)?|green|succeed(?:s|ed)?|clean)\b",
     r"(?i)\b(?:all|everything|every test|both)\b[^.;!?]{0,40}\b(?:pass(?:es|ed)?|green|clean|covered|done|fixed|working|verified|good)\b",
@@ -231,6 +232,49 @@ fn has_commit(task: &Task, commit: &str) -> bool {
 
 /// A human's message, as the inbox numbers it.
 const MESSAGE_ID: &str = r"\bM-[1-9]\d*\b";
+
+/// Even a real commit or a green run from a sibling task says nothing about this regression.
+/// Stop hooks read receipts only. The check itself runs at DoD time.
+pub(crate) fn correction_gaps(message: &str, task: &Task) -> Vec<String> {
+    static VERIFICATION: OnceLock<Regex> = OnceLock::new();
+    let verification = VERIFICATION.get_or_init(|| Regex::new(
+        r"(?i)回归|验证|测试|单测|用例|检查|\b(?:tests?|checks?|suite|regressions?|tested|verified|ci)\b"
+    ).unwrap());
+    let reports: Vec<_> = claims(message).into_iter().filter(|c| verification.is_match(&c.said)).collect();
+    if reports.is_empty() || task.root.is_empty() {
+        return Vec::new();
+    }
+    let project = Project::new(Path::new(&task.root));
+    let messages = crate::inbox::messages(&project);
+    let required: Vec<_> = task.dod.iter().filter(|item| {
+        crate::correction::origin(item).is_some_and(|id| !crate::correction::withdrawn(&messages, &task.id, id))
+    }).collect();
+    if required.is_empty() && crate::correction::reminder(&messages, &task.id).is_none() {
+        return Vec::new();
+    }
+    let mut gaps = Vec::new();
+    for claim in reports {
+        let runs: Vec<_> = claim.evidence.iter().filter_map(|id| {
+            let (repo, run) = find(task, id)?;
+            (run.task == task.id && repo.root == project.root && run.exit_code == 0 && !run.timed_out
+                && crate::correction::latest(&repo, &task.id, &run.command, id)
+                && !proves_nothing(&run.command) && changed_record(task, id).is_none()
+                && not_standing(id, &run).is_none() && stale(&run, &repo).is_none())
+                .then_some(run.command)
+        }).collect();
+        if required.is_empty() && runs.is_empty() {
+            gaps.push("Verification of corrected behavior needs a current passing run of this task on the same line. Cite its evidence ID or say what remains unverified.".to_string());
+        }
+        for item in &required {
+            if !runs.contains(&item.check) {
+                gaps.push(format!("Correction check {} ({}) needs its current passing receipt on this line. Run the task checks and cite the evidence ID or narrow the claim.", item.id, item.text));
+            }
+        }
+    }
+    gaps.sort();
+    gaps.dedup();
+    gaps
+}
 
 /// Programs whose exit code says nothing about the work.
 const PROVES_NOTHING: [&str; 7] = [":", "true", "echo", "printf", "exit", "sleep", "pwd"];
@@ -1409,6 +1453,31 @@ mod tests {
         assert!(stored.loaded.as_ref().unwrap().get("layer").is_none(), "and holds no key for one");
         let asked = attestation(&run, "", item, &stored, &world.project).unwrap_err().message;
         assert!(asked.contains("--quote"), "{asked}");
+    }
+
+    #[test]
+    fn correction_checks_need_their_own_receipts() {
+        let mut w = world("correction-receipt-");
+        let feedback = crate::inbox::add(&w.project, "Why did you overwrite it?", "s", "codex").unwrap().unwrap();
+        crate::inbox::triage_scoped(&w.project, &feedback.id, "feedback", &w.task.id, "Preserve rows", "task", &[]).unwrap();
+        assert!(!correction_gaps("已按 8 组真值表回归验证。", &w.task).is_empty());
+        assert!(!correction_gaps("Tests pass at deadbee.", &w.task).is_empty());
+        assert!(correction_gaps("回归测试未通过。", &w.task).is_empty());
+        assert!(correction_gaps("> Tests passed.", &w.task).is_empty());
+        let dummy = prove(&w, "true");
+        assert!(!correction_gaps(&format!("Tests pass ({})", dummy.id), &w.task).is_empty());
+        let item = tasks::dod_add_from(&mut w.task, &feedback.id, "Regression", "test -d .", &[], &[], "").unwrap();
+        assert!(tasks::dod_remove(&mut w.task, &item.id, "suggestion").is_err());
+        let wrong = prove(&w, "test -f .git/config");
+        assert!(!correction_gaps(&format!("Tests pass ({})", wrong.id), &w.task).is_empty());
+        let ok = prove(&w, "test -d .");
+        assert!(correction_gaps(&format!("回归通过 ({})", ok.id), &w.task).is_empty());
+        let again = prove(&w, "test -d .");
+        assert!(!correction_gaps(&format!("回归通过 ({})", ok.id), &w.task).is_empty());
+        assert!(correction_gaps(&format!("回归通过 ({})", again.id), &w.task).is_empty());
+        let withdrawal = crate::inbox::add(&w.project, &format!("撤销 {}", feedback.id), "s", "codex").unwrap().unwrap();
+        crate::inbox::triage(&w.project, &withdrawal.id, "decision", &w.task.id, "").unwrap();
+        assert!(tasks::dod_remove(&mut w.task, &item.id, "withdrawn").is_ok());
     }
 
     #[test]

@@ -1,0 +1,263 @@
+//! Two homes and the loopback interface between them: what one holds reaches the other, and nobody else.
+use super::*;
+
+struct Machine(PathBuf);
+
+impl Machine {
+    fn new(name: &str) -> Machine {
+        let at = std::env::temp_dir().join(format!("harness-peer-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).unwrap();
+        Machine(at)
+    }
+
+    fn remember(&self, name: &str, text: &str) {
+        let meta = MemoryMeta {
+            name: name.into(),
+            kind: "user".into(),
+            project: "*".into(),
+            updated: util::iso(util::now()),
+            text: text.into(),
+            ..MemoryMeta::default()
+        };
+        memory::put_in(&self.0, &meta).unwrap();
+    }
+
+    fn knows(&self) -> Vec<(String, String)> {
+        memory::memories_in(&self.0)
+            .into_iter()
+            .map(|meta| (meta.name, meta.text))
+            .collect()
+    }
+
+    fn lessons(&self) -> Vec<(String, i64)> {
+        memory::lessons_in(&self.0)
+            .into_iter()
+            .map(|lesson| (lesson.text, lesson.count))
+            .collect()
+    }
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn listen() -> (TcpListener, SocketAddr) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let at = listener.local_addr().unwrap();
+    (listener, at)
+}
+
+fn paired(a: &Machine, b: &Machine) {
+    let (listener, at) = listen();
+    let home = a.0.clone();
+    let code = new_code().unwrap();
+    let shown = code.clone();
+    let waiting = std::thread::spawn(move || {
+        pair(&listener, &home, &shown, "laptop", Duration::from_secs(20))
+    });
+    // As a human types it.
+    let typed = code.to_lowercase().replace('-', " ");
+    assert_eq!(join(&b.0, at, &typed, "desk").unwrap().name, "laptop");
+    assert_eq!(waiting.join().unwrap().unwrap().name, "desk");
+}
+
+/// One sync, `from` asking `to`.
+fn sync(from: &Machine, to: &Machine) -> Result<Changed> {
+    let (listener, at) = listen();
+    let home = to.0.clone();
+    let answering = std::thread::spawn(move || {
+        answer(listener.accept().unwrap().0, &home, None, "x").map(|_| ())
+    });
+    let asked = sync_with(&from.0, at);
+    let answered = answering.join().unwrap();
+    let changed = asked?.1;
+    answered?;
+    Ok(changed)
+}
+
+fn pause() {
+    std::thread::sleep(Duration::from_millis(1100));
+}
+
+#[test]
+fn two_paired_machines_converge_and_a_removal_arrives() {
+    let (a, b) = (Machine::new("a1"), Machine::new("b1"));
+    a.remember("tabs", "Indent with tabs");
+    b.remember("short", "Answer briefly");
+    memory::peer_lesson(
+        &b.0,
+        "Count orders, not rows",
+        "*",
+        "d1",
+        "2026-01-01T00:00:00+00:00",
+    )
+    .unwrap();
+    memory::peer_lesson_count(&b.0, "*", "d1", 2).unwrap();
+    paired(&a, &b);
+    sync(&a, &b).unwrap();
+    let both = vec![
+        ("short".to_string(), "Answer briefly".to_string()),
+        ("tabs".to_string(), "Indent with tabs".to_string()),
+    ];
+    assert_eq!(a.knows(), both);
+    assert_eq!(b.knows(), both);
+    assert_eq!(a.lessons(), [("Count orders, not rows".to_string(), 2)]);
+    assert_eq!(
+        sync(&a, &b).unwrap(),
+        Changed::default(),
+        "nothing changed, nothing is taken"
+    );
+
+    // One is away: it removes a record and rewrites another, and catches up later, asked from the other side.
+    pause();
+    std::fs::remove_file(a.0.join("memory/short.md")).unwrap();
+    a.remember("tabs", "Indent with four spaces");
+    sync(&b, &a).unwrap();
+    assert_eq!(
+        b.knows(),
+        [("tabs".to_string(), "Indent with four spaces".to_string())]
+    );
+    assert_eq!(a.knows(), b.knows(), "a removal does not come back");
+    let replaced: Vec<_> = std::fs::read_dir(b.0.join("peers/replaced"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert_eq!(
+        std::fs::read_to_string(replaced[0].path()).unwrap(),
+        "Indent with tabs\n",
+        "the other version is kept"
+    );
+}
+
+#[test]
+fn of_two_changes_the_later_one_stays() {
+    let (a, b) = (Machine::new("a2"), Machine::new("b2"));
+    a.remember("tabs", "first");
+    paired(&a, &b);
+    sync(&a, &b).unwrap();
+    pause();
+    b.remember("tabs", "from the desk");
+    pause();
+    a.remember("tabs", "from the laptop, later");
+    // The earlier change is synced last, and still loses.
+    records(&a.0).unwrap();
+    sync(&b, &a).unwrap();
+    assert_eq!(a.knows()[0].1, "from the laptop, later");
+    assert_eq!(b.knows(), a.knows());
+}
+
+#[test]
+fn a_stranger_and_a_wrong_code_get_nothing() {
+    let (a, b) = (Machine::new("a3"), Machine::new("b3"));
+    a.remember("secretive", "Only for my own machines");
+
+    let (listener, at) = listen();
+    let home = a.0.clone();
+    let waiting = std::thread::spawn(move || {
+        pair(
+            &listener,
+            &home,
+            "AAAA-AAAA-AAAA-AAAA",
+            "laptop",
+            Duration::from_secs(3),
+        )
+    });
+    assert!(join(&b.0, at, "BBBB-BBBB-BBBB-BBBB", "desk").is_err());
+    assert!(waiting.join().unwrap().is_err());
+    assert!(peers(&a.0).unwrap().is_empty() && peers(&b.0).unwrap().is_empty());
+
+    assert!(sync(&b, &a).is_err(), "never paired");
+    assert!(b.knows().is_empty());
+
+    paired(&a, &b);
+    remove(&a.0, &peers(&a.0).unwrap()[0].id).unwrap();
+    assert!(sync(&b, &a).is_err(), "removed");
+    assert!(b.knows().is_empty());
+}
+
+#[test]
+fn what_the_other_side_sends_is_checked() {
+    let a = Machine::new("a4");
+    let note = |name: &str, kind: &str, text: &str| Item {
+        key: format!("m:{name}"),
+        stamp: Stamp {
+            rev: "r".into(),
+            at: i64::MAX,
+            gone: false,
+        },
+        note: Some(Note {
+            name: name.into(),
+            kind: kind.into(),
+            project: "*".into(),
+            text: text.into(),
+            ..Note::default()
+        }),
+        lesson: None,
+    };
+    let long = "x".repeat(LONGEST_MEMORY + 1);
+    let bad = [
+        note("../escape", "user", "t"),
+        note("fine", "root", "t"),
+        note("fine", "user", &long),
+        note("fine", "user", " "),
+    ];
+    assert_eq!(apply(&a.0, &bad).unwrap(), Changed::default());
+    assert!(a.knows().is_empty() && !a.0.join("escape.md").exists());
+
+    assert_eq!(apply(&a.0, &[note("fine", "user", "ok")]).unwrap().taken, 1);
+    let index: BTreeMap<String, Stamp> = load(&a.0.join("peers/index.json")).unwrap();
+    assert!(
+        index["m:fine"].at <= util::now().timestamp_millis(),
+        "a clock far ahead does not win for ever"
+    );
+}
+
+#[test]
+fn a_machine_that_serves_answers_who_is_there_without_its_name() {
+    let socket = UdpSocket::bind(("127.0.0.1", 0)).unwrap();
+    let at = socket.local_addr().unwrap();
+    std::thread::spawn(move || announce(&socket, "abc123", 4321));
+    let found = discover(at, Duration::from_millis(600)).unwrap();
+    assert_eq!(
+        found,
+        [(
+            "abc123".to_string(),
+            SocketAddr::from(([127, 0, 0, 1], 4321))
+        )]
+    );
+}
+
+#[test]
+fn two_serving_machines_converge_with_nobody_typing_anything() {
+    let (a, b) = (Machine::new("a5"), Machine::new("b5"));
+    paired(&a, &b);
+    let ((first, at_a), (second, at_b)) = (listen(), listen());
+    for (machine, at) in [(&a, at_b), (&b, at_a)] {
+        update_peers(&machine.0, |all| all[0].at = at.to_string()).unwrap();
+    }
+    a.remember("tabs", "Indent with tabs");
+    b.remember("short", "Answer briefly");
+    // Nobody answers the question here: the addresses above are what they go by.
+    let nobody = SocketAddr::from(([127, 0, 0, 1], 9));
+    for (listener, home) in [(first, a.0.clone()), (second, b.0.clone())] {
+        std::thread::spawn(move || {
+            serve_on(
+                listener,
+                &home,
+                "x",
+                Duration::from_millis(300),
+                nobody,
+                |_| {},
+            )
+        });
+    }
+    let end = Instant::now() + Duration::from_secs(15);
+    while (a.knows().len() < 2 || b.knows().len() < 2) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(a.knows(), b.knows());
+    assert_eq!(a.knows().len(), 2);
+}

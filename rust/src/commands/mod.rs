@@ -12,6 +12,7 @@ pub mod loopx;
 pub mod mcp;
 pub mod memory;
 pub mod packs;
+pub mod peer;
 pub mod poteto;
 pub mod project;
 pub mod route;
@@ -50,6 +51,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| poteto::dispatch(name, args))
         .or_else(|| archive::dispatch(name, args))
         .or_else(|| mcp::dispatch(name, args))
+        .or_else(|| peer::dispatch(name, args))
 }
 
 /// Exit codes, as the Python's were.
@@ -232,7 +234,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 16] = [
+    let sources: [(&str, &str); 17] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
@@ -241,6 +243,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("mcp.rs", include_str!("mcp.rs")),
         ("memory.rs", include_str!("memory.rs")),
         ("packs.rs", include_str!("packs.rs")),
+        ("peer.rs", include_str!("peer.rs")),
         ("poteto.rs", include_str!("poteto.rs")),
         ("project.rs", include_str!("project.rs")),
         ("resource.rs", include_str!("resource.rs")),

@@ -30,6 +30,31 @@ fn slug(url: &str) -> Option<String> {
     Some(name.to_string())
 }
 
+// A checkout has its own gitdir but shares remote configuration with sibling
+// worktrees. Read those pointers locally instead of spawning Git for every task.
+fn shared_dir(root: &Path) -> Option<std::path::PathBuf> {
+    if !root.is_absolute() {
+        return None;
+    }
+    let git = root.join(".git");
+    if git.is_dir() {
+        return git.canonicalize().ok();
+    }
+    if !git.is_file() {
+        return None;
+    }
+    let pointer = std::fs::read_to_string(git).ok()?;
+    let dir = root.join(pointer.trim().strip_prefix("gitdir: ")?);
+    let common = dir.join("commondir");
+    if common.is_file() {
+        dir.join(std::fs::read_to_string(common).ok()?.trim())
+            .canonicalize()
+            .ok()
+    } else {
+        dir.canonicalize().ok()
+    }
+}
+
 fn origin(root: &str) -> Option<String> {
     if !Path::new(root).is_absolute() || !Path::new(root).join(".git").exists() {
         return None;
@@ -62,6 +87,7 @@ pub fn lookup(board: &Value, row: &Value, number: u32) -> Option<Value> {
     } else {
         let mut roots = BTreeSet::new();
         let mut names = BTreeSet::new();
+        let mut seen_dirs = BTreeSet::new();
         for key in ["open", "closed"] {
             for other in board[key]
                 .as_array()?
@@ -71,7 +97,9 @@ pub fn lookup(board: &Value, row: &Value, number: u32) -> Option<Value> {
                 let Some(root) = other["root"].as_str() else {
                     continue;
                 };
-                if roots.insert(root) && Path::new(root).is_dir() {
+                if roots.insert(root)
+                    && shared_dir(Path::new(root)).is_some_and(|dir| seen_dirs.insert(dir))
+                {
                     if let Some(name) = origin(root) {
                         names.insert(name);
                     }
@@ -138,6 +166,29 @@ pub fn lookup(board: &Value, row: &Value, number: u32) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linked_worktrees_share_one_remote_lookup() {
+        let base = std::env::temp_dir().join(format!(
+            "desk-git-dir-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let git = base.join(".git/worktrees/one");
+        let linked = base.join("linked");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::create_dir(&linked).unwrap();
+        std::fs::write(linked.join(".git"), "gitdir: ../.git/worktrees/one\n").unwrap();
+        std::fs::write(git.join("commondir"), "../..\n").unwrap();
+        assert_eq!(
+            shared_dir(&linked),
+            Some(base.join(".git").canonicalize().unwrap())
+        );
+        assert_eq!(shared_dir(&base), shared_dir(&linked));
+        std::fs::remove_dir_all(base).unwrap();
+    }
     #[test]
     fn only_canonical_github_origins_can_be_queried() {
         assert_eq!(

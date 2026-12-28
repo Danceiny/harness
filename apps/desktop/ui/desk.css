@@ -274,3 +274,5 @@
 .outcome { margin:10px 0; padding:12px 14px; border-radius:8px; background:var(--soft); font-size:13px; overflow-wrap:anywhere; }
 .outcome strong { font-weight:540; }
 .outcome p,.outcome details,.outcome button { margin:6px 0 0; }
+.first-paint { display:grid; justify-items:center; align-content:center; gap:12px; min-height:62vh; color:var(--dim); font:13px system-ui; }
+.first-paint strong { color:var(--text); font-size:21px; }

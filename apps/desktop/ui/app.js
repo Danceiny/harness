@@ -705,7 +705,7 @@ async function continueSelected() {
     run.done++
     draw()
   }
-  await refresh()
+  if (rows.some(t=>t.next_action==='check')) await refresh()
   run.running=false
   draw()
 }

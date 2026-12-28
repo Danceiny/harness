@@ -73,6 +73,7 @@ fn serve_lines(
                 "oversized followup frame",
             ));
         }
+        let mut staged = false;
         let result = serde_json::from_slice::<Value>(&line)
             .map_err(|_| "invalid JSON".to_owned())
             .and_then(|q| match q["op"].as_str() {
@@ -83,6 +84,7 @@ fn serve_lines(
                         field(&q, "session")?,
                         q["task"].as_str().unwrap_or(""),
                         field(&q, "text")?,
+                        &mut staged,
                     );
                     Ok(json!({"hint":hint.unwrap_or_default()}))
                 }
@@ -95,6 +97,9 @@ fn serve_lines(
         };
         writeln!(output, "{response}")?;
         output.flush()?;
+        if staged {
+            crate::followup_worker::resume(root, None);
+        }
     }
 }
 
@@ -236,8 +241,11 @@ fn local(d: &Path, q: &Value) -> Reply {
             let mapping = json!({"task":task,"answer":answer,"items":lines});
             let index = json!({"task":task,"answer":answer});
             once(&key, &mapping)?;
-            write(&file(d, "tasks", &[task]), &index)?;
-            write(&current, &index)?;
+            for path in [file(d, "tasks", &[task]), current] {
+                if read(&path).as_ref().ok() != Some(&index) {
+                    write(&path, &index)?;
+                }
+            }
             Ok(index)
         }
         _ => Err("unknown followup operation".into()),
@@ -301,10 +309,31 @@ fn ordinal(text: &str) -> Option<usize> {
 
 // Only an explicit live source on a bound item permits automatic background
 // work. Never infer an adapter command or destination from a human prompt.
-pub fn hint(p: &Project, host: &str, sid: &str, task: &str, text: &str) -> Option<String> {
-    hint_in(&dir(p).ok()?, host, sid, task, text)
+pub fn resume(p: &Project) {
+    if let Ok(d) = dir(p) {
+        if d.join("incoming").is_dir() || d.join("outbox.json").is_file() {
+            crate::followup_worker::resume(&d, Some(&p.root));
+        }
+    }
 }
-fn hint_in(d: &Path, host: &str, sid: &str, task: &str, text: &str) -> Option<String> {
+
+pub fn hint(p: &Project, host: &str, sid: &str, task: &str, text: &str) -> Option<String> {
+    let d = dir(p).ok()?;
+    let mut staged = false;
+    let hint = hint_in(&d, host, sid, task, text, &mut staged);
+    if staged {
+        crate::followup_worker::resume(&d, Some(&p.root));
+    }
+    hint
+}
+fn hint_in(
+    d: &Path,
+    host: &str,
+    sid: &str,
+    task: &str,
+    text: &str,
+    staged: &mut bool,
+) -> Option<String> {
     if text.len() > 240 {
         return None;
     }
@@ -323,7 +352,7 @@ fn hint_in(d: &Path, host: &str, sid: &str, task: &str, text: &str) -> Option<St
         "现在呢" | "现在怎么样" | "what about now" | "and now" | "现在能上线吗"
     );
     let position = if now { 1 } else { ordinal(&prompt)? };
-    let mut query = json!({"op":"expand","task":bound,"answer":answer,"position":position});
+    let query = json!({"op":"expand","task":bound,"answer":answer,"position":position});
     let value = lookup(d, &query).ok()?;
     if value.to_string().len() > 4096 {
         return None;
@@ -350,19 +379,14 @@ fn hint_in(d: &Path, host: &str, sid: &str, task: &str, text: &str) -> Option<St
         };
         status="No live verification confirmed. Check the source directly. A decision requires checking all prerequisites.".into();
         if let Some(source) = item[key].as_str().filter(|_| d.join("adapter").is_file()) {
-            query["intent"] = json!(if decision { "decision" } else { "current" });
-            query["host"] = json!(host);
-            query["session"] = json!(sid);
-            query["question"] = json!(util::digest(
-                &json!([bound, answer, position, key]).to_string(),
-                32
-            ));
-            query["revision"] = json!(util::now().timestamp_millis());
-            query[key] = json!(source);
-            if let Ok(reply) = ask(d, &query) {
-                if reply["verification"]["started"] == true {
-                    status="Live verification queued. Give the dated observation now and label current status unverified.".into();
-                }
+            let job = json!({"host":host,"session":sid,"source":source,
+                "question":util::digest(&json!([bound, answer, position, key]).to_string(),32),
+                "revision":util::now().timestamp_millis()});
+            *staged = crate::followup_worker::stage(d, &job).is_ok();
+            if *staged {
+                status="Live verification queued. Give the dated observation now and label current status unverified.".into();
+            } else {
+                status="Could not save the refresh request. Check the source directly before relying on current status.".into();
             }
         }
     }

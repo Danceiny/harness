@@ -9,8 +9,16 @@ use std::{
     process::{Command, Stdio},
 };
 
-pub(super) fn wake() -> std::io::Result<()> {
-    let mut child = Command::new(std::env::current_exe()?)
+pub(super) fn wake(dir: &Path, root: Option<&Path>) -> std::io::Result<()> {
+    let mut command = Command::new(std::env::current_exe()?);
+    if let Some(root) = root {
+        command.current_dir(root);
+    }
+    let mut child = command
+        .env(
+            "HARNESS_FOLLOWUP_SCOPE",
+            scope(dir).map_err(std::io::Error::other)?,
+        )
         .args(["followup", "tick"])
         .process_group(0)
         .stdin(Stdio::null())

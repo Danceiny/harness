@@ -2,6 +2,8 @@
 
 [简体中文](followup-worker.zh-CN.md)
 
+Host-triggered refreshes are saved individually. The worker waits up to ten seconds for the inbox lock. Pending files survive a failed import. Hosts with the session start hook retry on the next session. Install the scheduler below for recovery between sessions.
+
 A request identifies one observation in one conversation. Use an opaque
 question ID rather than the text of the question. Revisions are increasing
 source sequence numbers within a (host, session, question) tuple. Repeating

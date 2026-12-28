@@ -593,13 +593,12 @@ cite an evidence id that `harness prove -- <command>` or `harness verify` printe
 citation is checked: the run exists, passed, and was made on the tree as it stands. A claim with no run
 behind it is refused once; a second refusal of the same words is counted in the journal, not repeated.
 
-Two more ways of ending a turn are refused the same way:
+Two more ways of ending a turn are refused:
 
-- **"Done, except…"** — a claim paired with a list of what is still left ("遗留", "remaining", "pending",
-  "follow-up", "TODO left", under a label or as a bullet). The leftover has to be structured: blocked on
-  the task with `harness task block --reason "…" --need "…" --ask <id>` (ask first with `harness ask add`
-  and `harness ask send` when somebody else must act), a task of its own with `harness task new`, or no
-  completion claim.
+- **A list of what is left** — open items under a label ("TODO", "遗留", "待办", "remaining", "pending",
+  "follow-up"), or as a bullet beside a claim. The agent is sent back to do them, within the usual stop
+  limits. An item stays only when its line cites a blocked task (`harness task block --reason "…" --need
+  "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending request.
 - **No task in hand** — in an initialized repository a session that never created a task (harness installed
   mid-session, for example) is refused once when it stops after claiming an outcome, and pointed at
   `harness task new`. A session that just closed a task with `harness done` is reporting a verified

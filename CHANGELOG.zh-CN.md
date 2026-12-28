@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **停止门禁让模型回去做完自己列出的待办（Refs [#494](https://github.com/Danceiny/harness/issues/494)）。**
+  最后一条回复以「TODO」「Remaining」或「待办」清单收尾时会被拒绝，直到这些工作做完，不论有没有声称成功。
+  留下的每一项都要在同一行引用阻塞任务或待批的授权请求。没有新结果就删掉清单，检查不会结束。
+
 - **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
   `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑

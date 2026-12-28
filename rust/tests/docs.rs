@@ -820,6 +820,26 @@ fn brief_problems(
         }
         total
     });
+    // No two of the brief's bold standalone paragraphs may open alike. The attestation that every
+    // row was read against the code is such a paragraph, and `main` carried three copies of it with
+    // three different date lists -- one the union of the other two -- because two branches each
+    // appended their own date to their own copy and git merged both without a conflict. The opening
+    // is compared, not the whole line, because that is what the copies share; and no word of it is
+    // named here, since each edition writes it in its own language.
+    let mut openings: Vec<String> = Vec::new();
+    for line in brief.lines() {
+        let line = line.trim();
+        if line.starts_with("**") && line.ends_with("**") && line.chars().count() > 40 {
+            let opening: String = line.chars().take(40).collect();
+            if openings.contains(&opening) {
+                problems.push(format!(
+                    "two paragraphs of the brief open with {opening:?}: a merge copied one of them"
+                ));
+            } else {
+                openings.push(opening);
+            }
+        }
+    }
     match stated.as_slice() {
         [total] if *total == summed => {}
         [total] => problems.push(format!(

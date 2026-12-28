@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::Read,
+    io::{BufRead, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -41,6 +41,63 @@ pub fn serve(_: &Args) -> util::Result<i32> {
 pub fn tick(_: &Args) -> util::Result<i32> {
     run(json!({"op":"worker.tick"}), false)
 }
+// One pipe per project and engineer. EOF ends the process. Flush each frame
+// here because the ordinary command sink buffers until the command exits.
+pub fn stream(_: &Args) -> util::Result<i32> {
+    let project = commands::project()?;
+    if !project.initialized() {
+        return Err(HarnessError::new("initialized project required"));
+    }
+    let root = dir(&project).map_err(HarnessError::new)?;
+    serve_lines(&root, std::io::stdin().lock(), std::io::stdout().lock())?;
+    Ok(0)
+}
+
+fn serve_lines(
+    root: &Path,
+    mut input: impl BufRead,
+    mut output: impl Write,
+) -> std::io::Result<()> {
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if input.by_ref().take(1048578).read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        }
+        if line.len() > 1048576 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "oversized followup frame",
+            ));
+        }
+        let result = serde_json::from_slice::<Value>(&line)
+            .map_err(|_| "invalid JSON".to_owned())
+            .and_then(|q| match q["op"].as_str() {
+                Some("hint") => {
+                    let hint = hint_in(
+                        root,
+                        field(&q, "host")?,
+                        field(&q, "session")?,
+                        q["task"].as_str().unwrap_or(""),
+                        field(&q, "text")?,
+                    );
+                    Ok(json!({"hint":hint.unwrap_or_default()}))
+                }
+                Some("ask") => ask(root, &q),
+                _ => local(root, &q),
+            });
+        let response = match result {
+            Ok(value) => json!({"ok":true,"result":value}),
+            Err(message) => json!({"ok":false,"error":message}),
+        };
+        writeln!(output, "{response}")?;
+        output.flush()?;
+    }
+}
+
 fn run(q: Value, server: bool) -> util::Result<i32> {
     let p = commands::maybe_project().ok_or_else(|| HarnessError::new("project required"))?;
     let d = dir(&p).map_err(HarnessError::new)?;
@@ -245,11 +302,13 @@ fn ordinal(text: &str) -> Option<usize> {
 // Only an explicit live source on a bound item permits automatic background
 // work. Never infer an adapter command or destination from a human prompt.
 pub fn hint(p: &Project, host: &str, sid: &str, task: &str, text: &str) -> Option<String> {
+    hint_in(&dir(p).ok()?, host, sid, task, text)
+}
+fn hint_in(d: &Path, host: &str, sid: &str, task: &str, text: &str) -> Option<String> {
     if text.len() > 240 {
         return None;
     }
-    let d = dir(p).ok()?;
-    let index = read(&file(&d, "sessions", &[host, sid])).ok()?;
+    let index = read(&file(d, "sessions", &[host, sid])).ok()?;
     let bound = field(&index, "task").ok()?;
     if !task.is_empty() && task != bound {
         return None;
@@ -265,7 +324,7 @@ pub fn hint(p: &Project, host: &str, sid: &str, task: &str, text: &str) -> Optio
     );
     let position = if now { 1 } else { ordinal(&prompt)? };
     let mut query = json!({"op":"expand","task":bound,"answer":answer,"position":position});
-    let value = lookup(&d, &query).ok()?;
+    let value = lookup(d, &query).ok()?;
     if value.to_string().len() > 4096 {
         return None;
     }
@@ -278,7 +337,7 @@ pub fn hint(p: &Project, host: &str, sid: &str, task: &str, text: &str) -> Optio
         .ok()?
         .is_match(&prompt);
     if current {
-        let mapping = read(&file(&d, "answers", &[bound, answer])).ok()?;
+        let mapping = read(&file(d, "answers", &[bound, answer])).ok()?;
         let items = mapping["items"].as_array()?;
         if now && items.len() != 1 {
             return None;
@@ -300,7 +359,7 @@ pub fn hint(p: &Project, host: &str, sid: &str, task: &str, text: &str) -> Optio
             ));
             query["revision"] = json!(util::now().timestamp_millis());
             query[key] = json!(source);
-            if let Ok(reply) = ask(&d, &query) {
+            if let Ok(reply) = ask(d, &query) {
                 if reply["verification"]["started"] == true {
                     status="Live verification queued. Give the dated observation now and label current status unverified.".into();
                 }
@@ -313,13 +372,15 @@ pub fn hint(p: &Project, host: &str, sid: &str, task: &str, text: &str) -> Optio
 }
 
 // Capture only the local run metadata, never command output or transcripts.
-pub fn observed(p: &Project, e: &crate::evidence::Evidence) {
-    let Ok(d) = dir(p) else { return };
+fn observed(d: &Path, e: &crate::evidence::Evidence) {
+    let Ok(start) = chrono::DateTime::parse_from_rfc3339(&e.started) else {
+        return;
+    };
     let _ = local(
-        &d,
+        d,
         &json!({"op":"record","env":"local-run","id":e.id,"version":e.id,
  "detail":format!("exit={}, timeout={}, revision={}",e.exit_code,e.timed_out,e.head),
- "evidence":e.id,"observed":util::now().timestamp()}),
+ "evidence":e.id,"observed":start.timestamp()}),
     );
 }
 
@@ -330,9 +391,6 @@ pub fn delivered(p: &Project, host: &str, sid: &str, task: &str, message: &str) 
         return;
     }
     let Ok(d) = dir(p) else { return };
-    if !d.join("facts").is_dir() {
-        return;
-    }
     if !message.contains("E-")
         && !message
             .lines()
@@ -364,6 +422,15 @@ pub fn delivered(p: &Project, host: &str, sid: &str, task: &str, message: &str) 
     if items.is_empty() {
         return;
     }
+    for id in items
+        .iter()
+        .flat_map(|item| item["facts"].as_array().unwrap())
+        .filter_map(|f| f["id"].as_str())
+    {
+        if let Ok(meta) = crate::evidence::load(p, id) {
+            observed(&d, &meta);
+        }
+    }
     let answer = util::digest(message, 32);
     let _ = local(
         &d,
@@ -374,6 +441,27 @@ pub fn delivered(p: &Project, host: &str, sid: &str, task: &str, message: &str) 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn stream_recovers_after_malformed_input_and_refuses_team_ops() {
+        let h = crate::testutil::Home::new("followup-pipe");
+        let mut reply = Vec::new();
+        let requests = br#"bad
+{"op":"team.list","project":"test"}
+{"op":"hint","host":"test","session":"one","text":"item 1"}
+"#;
+        serve_lines(h.dir.path(), &requests[..], &mut reply).unwrap();
+        let results: Vec<Value> = String::from_utf8(reply)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(results.len(), 3);
+        assert_eq!(results[0]["ok"], false);
+        assert_eq!(results[1]["ok"], false);
+        assert_eq!(results[2]["result"]["hint"], "");
+        assert!(serve_lines(h.dir.path(), &vec![b'x'; 1048577][..], Vec::new()).is_err());
+    }
+
     #[test]
     fn current_miss_enqueues_but_cannot_authorize_a_decision() {
         let h = crate::testutil::Home::new("followup-refresh");

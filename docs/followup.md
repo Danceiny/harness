@@ -2,6 +2,8 @@
 
 [简体中文](followup.zh-CN.md)
 
+For repeated requests, start one `harness followup stream` process per engineer and project. Send one local request per line, including `hint` (host, session, task, text). Read ok and result or error per line. Close stdin to exit. Restart when identity or project changes.
+
 Use `harness followup request` in an initialized project. Send one JSON object on standard input per call. Each line below is a separate request. Use non-sensitive facts you are allowed to store locally. Keep restricted material in its source system.
 
 ```json

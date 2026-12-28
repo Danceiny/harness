@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **追问原回答中的某一项（[#529](https://github.com/Danceiny/harness/pull/529)）。** 即使列表顺序已经变化，也能按[原回答的顺序展开依据](docs/followup.zh-CN.md)。配置适配器后，追问现状可触发后台核实。[投递说明](docs/followup-worker.zh-CN.md)区分了渠道接收和用户可见两种状态。
+
 - **组织的操作随 pack 一起分发（H1）。** 项目固定的组织 pack 根目录下的 `tools.toml` 从同步副本读取，`harness tools` 把它标为 `organization pack`。
   `harness packs sync` 会复核契约：新版本加的审批立刻生效，去掉的或换了预演方式的交给人决定，在那之前仍然有效。`harness packs check` 会检查这个文件。
 - **要交给别人接手的任务必须写明下一步（A5）。** 交接里「## Next steps」下只有占位文字时，`harness task pause` 和 `harness task block` 会拒绝，

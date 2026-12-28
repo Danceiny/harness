@@ -2,6 +2,8 @@
 
 [English](followup.md)
 
+长连接宿主可为每个工程师、项目单独启动一个 `harness followup stream` 进程。每行发送一个本地请求，另支持 `hint`（host、session、task、text）。逐行读取 ok 与 result 或 error，关闭输入退出。切换身份或项目须重启进程。
+
 在已初始化的项目中调用 `harness followup request`。每次从标准输入读取一个 JSON 对象。以下每行分别调用一次。只记录允许本地保存的非敏感事实，受限内容留在来源系统。
 
 ```json

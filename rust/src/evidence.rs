@@ -665,7 +665,6 @@ fn run_recorded_full(
     let output = meta.tail.clone().unwrap_or_default();
     // The record stands whatever becomes of this note.
     meta.unknown = crate::far::ended(Some(project), &meta.command, &meta.cwd, exit_code, timed_out, &output).unwrap_or(None);
-    crate::followup::observed(project, &meta);
     Ok(meta)
 }
 

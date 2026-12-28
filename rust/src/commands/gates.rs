@@ -5354,7 +5354,7 @@ mod command_tests {
     }
 
     #[test]
-    fn gc_keeps_evidence_for_ninety_days_whatever_the_configuration_says() {
+    fn gc_keeps_evidence_for_hundred_days_whatever_the_configuration_says() {
         let mut sandbox = Sandbox::new("gates-gc-floor-");
         config::set_value(
             &paths::engineer_config(),
@@ -5370,21 +5370,49 @@ mod command_tests {
             .and_then(|entry| entry.get("id").and_then(Value::as_str))
             .unwrap()
             .to_string();
-        sandbox.at("2026-03-25T00:00:00Z"); // 83 days later
+        sandbox.at("2026-04-05T00:00:00Z"); // 94 days later: inside the 100-day floor
         sandbox
             .ok("gc", &["gc"])
             .says("Nothing to reclaim");
         assert!(
             evidence::locate(&sandbox.project(), &evidence_id).is_some(),
-            "83 days is inside the ninety-day floor"
+            "94 days is inside the hundred-day floor"
         );
-        sandbox.at("2026-04-05T00:00:00Z"); // 94 days later
+        sandbox.at("2026-04-20T00:00:00Z"); // 109 days later
         let outcome = sandbox.ok("gc", &["gc"]);
         assert!(
             evidence::locate(&sandbox.project(), &evidence_id).is_none(),
-            "94 days is past the floor"
+            "109 days is past the floor"
         );
         outcome.says("evidence");
+    }
+
+    #[test]
+    fn a_written_ninety_is_raised_to_one_hundred_on_load() {
+        let mut sandbox = Sandbox::new("gates-gc-raise-");
+        config::set_value(
+            &paths::engineer_config(),
+            "retention",
+            "evidence_days",
+            &json!(90),
+        )
+        .unwrap();
+        config::forget();
+        sandbox.at("2026-01-01T00:00:00Z");
+        sandbox.ok("verify", &["verify"]).says("PASS");
+        let evidence_id = evidence::entries(&sandbox.project(), 0, "")
+            .last()
+            .and_then(|entry| entry.get("id").and_then(Value::as_str))
+            .unwrap()
+            .to_string();
+        // 95 days later: a written 90 would have deleted it; the raised floor keeps it.
+        sandbox.at("2026-04-06T00:00:00Z");
+        sandbox.ok("gc", &["gc"]).says("Nothing to reclaim");
+        assert!(evidence::locate(&sandbox.project(), &evidence_id).is_some());
+        // The file now states 100.
+        assert!(std::fs::read_to_string(paths::engineer_config())
+            .unwrap()
+            .contains("evidence_days = 100"));
     }
 
     #[test]

@@ -13,6 +13,7 @@
   后台容器和服务，然后正常结束或 Agent 被杀；另一个启动无头浏览器、`node --watch` 和会派生 worker 的开发服务器。会话启动的东西事后全部消失，浏览器的
   14 个进程也在内；会话外启动的容器和开发服务器照常运行。CI 在 Linux runner 上 `make verify` 之后跑这三个脚本。还没有跑过真实的 Agent 工具会话，
   `live-claude.sh` 已经备好。产品行为未变（→ [h3-live](experiments/h3-live/README.md)）。
+- **闸门或检查运行会保留项目声明的产物，证据至少保留 100 天（Refs #265）。** `.harness/project.toml` 里的 `[evidence] artifacts` 列出相对仓库根的 glob（`**` 跨目录，`*` 不跨目录，前面加 `!` 表示排除）。闸门或检查运行结束后，匹配且是在本次运行期间写入的文件（修改时间不早于运行开始）不用 `--artifact` 就会复制进记录的 `artifacts/`；运行前就存在的文件不算本次运行的产物，也不会列出。单个声明文件超过 64 MB，或单次运行的声明文件合计超过 256 MB 的，连同原因记入 `artifacts_not_kept`。增加路径立即生效；从列表里删掉路径会放宽已接受的契约并询问人，在人同意之前已接受的路径继续生效。保留下限改为 100 天，因为三个自然月最长 92 天；`engineer.toml` 里写的 `evidence_days = 90`（或任何低于 100 的值）会在原处提高到 100，其余各行保持原样，以 `retention.raised` 记入日志，在 stderr 说明，并由 `harness doctor` 显示（→ [证据](docs/concepts.zh-CN.md#证据)、[配置](docs/configuration.zh-CN.md#projecttoml)）。
 - **组织 pack 按固定版本同步、检查、创建，简报和 doctor 使用它（Refs #272）。**
   `harness packs sync` 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录的
   `packs/org/<project-id>/<rev>/`，去掉 `.git` 并把整棵树设为只读；再次同步或离线运行会复用已有副本并说明，

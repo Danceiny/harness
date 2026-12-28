@@ -33,12 +33,12 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | 板块 | 需求数 | 已建成 | 部分 | 建议 | 待建 | 目标版本 |
 |---|---|---|---|---|---|---|
 | 1. 工程方法 | 16 | 0 | 15 | 1 | 0 | 0.4 |
-| 2. Harness 与授权 | 8 | 4 | 4 | 0 | 0 | 0.3 |
+| 2. Harness 与授权 | 8 | 5 | 3 | 0 | 0 | 0.3 |
 | 3. 如何表达 | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. 模型需要的补充 | 11 | 6 | 5 | 0 | 0 | 0.3 |
-| **总计** | **37** | **12** | **24** | **1** | **0** | |
+| **总计** | **37** | **13** | **23** | **1** | **0** | |
 
-**2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行；H7 于 2026-12-25 随 #266 再次核对。** 三行下调为「部分」：
+**2026-12-24 以 `0491cb0` 为准，对照代码重新核对了每一行；H7 于 2026-12-25 随 #266 再次核对，H2 于 2026-12-28 随 #265 再次核对。** 三行下调为「部分」：
 长期记忆（M12）、核心路径依赖（H7）和交接（A5），现有检查都没有做到需求要求的程度；#266 补上缺口后，H7 重新标为「已建成」。
 四行从「建议」上调为「部分」：归属对照表（M4）、架构检查（M5）、评审（M9）和技术债（M10）。
 现在由测试保证计数、每行状态和对应文档三者一致。
@@ -89,7 +89,7 @@ Harness 是一层很薄的东西，里面只有两样：**架构**——一件�
 | # | 需求 | 今天 | 如何变成机制 | Issue | 版本 |
 |---|---|---|---|---|---|
 | [H1](requirements/H1-operations-catalogue.zh-CN.md) | 组织操作的一条命令行（组织级运维 CLI——联邦而非内嵌） | **部分**——组织、工程师、仓库三级文件合成一份目录。审批要求只增不减，直接输入命令也受约束；条目声明类型、预演和回滚 | 组织文件随 pack 同步并固定版本；接入一个真实组织的命令行 | [#184](https://github.com/Danceiny/harness/issues/184)、[#28](https://github.com/Danceiny/harness/issues/28)、[#159](https://github.com/Danceiny/harness/issues/159) | 0.5 |
-| [H2](requirements/H2-evidence-retention.zh-CN.md) | 所有验证轨迹和产物至少保留三个月 | **部分**——运行记录保留 90 天并有链式摘要，被改过就不再算通过，没留住的产物会列出原因。产物仍要点名才保留，所有记录只在本机。运行可以写明测的是什么（`--on`、`--on-read`），任务和项目检查项都可以要求它 | 按项目声明产物路径并自动保留；下限改为 100 天（三个月最长 92 天）；可选的脱敏镜像存到本机之外；记录被测的环境或设备 | [#181](https://github.com/Danceiny/harness/issues/181)、[#236](https://github.com/Danceiny/harness/issues/236)、[#235](https://github.com/Danceiny/harness/issues/235)、[#265](https://github.com/Danceiny/harness/issues/265) | 0.5 |
+| [H2](requirements/H2-evidence-retention.zh-CN.md) | 所有验证轨迹和产物至少保留三个月 | **已建成**——运行记录保留 100 天并有链式摘要，被改过就不再算通过，没留住的产物会列出原因。项目在 `[evidence] artifacts` 里声明产物路径，闸门或检查运行会保留其中在本次运行期间写入的文件，删掉路径按放宽契约询问。写低于下限的值（包括 90）会在原处提高到 100。`[mirror] target` 会把每条记录脱敏后复制到本机之外，运行也可以写明测的是什么（`--on`、`--on-read`） | —（已随 [#265](https://github.com/Danceiny/harness/issues/265) 关闭） | [#181](https://github.com/Danceiny/harness/issues/181)、[#236](https://github.com/Danceiny/harness/issues/236)、[#235](https://github.com/Danceiny/harness/issues/235)、[#265](https://github.com/Danceiny/harness/issues/265) | 0.5 |
 | [H3](requirements/H3-reclaimed-environments.zh-CN.md) | 环境被回收 | **部分**——在 Claude Code 里，hook 登记能证明由本会话启动的进程、容器和工作树，会话结束或崩溃后归还。过期租约在下一次 hook 回收，证明不了归属的进程只列出、不动。其他工具里进程仍靠手工登记。真实 docker、真实浏览器和 node 进程在 Agent 替身下能回收，CI 里在跑；还没有跑过真实的 Agent 会话 | 每种 Agent 工具跑一次真实会话，结束后什么都不留；用真实容器引擎验证；覆盖前端工作的浏览器、监听进程和开发服务器 | [#182](https://github.com/Danceiny/harness/issues/182)、[#104](https://github.com/Danceiny/harness/issues/104) | 0.3 |
 | [H4](requirements/H4-reversible-allowed.zh-CN.md) | 可撤销操作被允许 | **已建成**——没有规则认出的操作直接执行，不询问。默认也不记录，项目可以开启审计，按任务和原因查看。改动别人正在用的东西和已声明的核心路径，虽能撤销仍会询问，这是有意的 | 在真实使用中看审计：哪些程序总是 `unmatched` | [#183](https://github.com/Danceiny/harness/issues/183) | — |
 | [H5](requirements/H5-irreversible-by-scenario.zh-CN.md) | 不可撤销操作：按场景、被记住、可由人调整 | **已建成**——8 个场景、33 条规则、15 个检测器，按 shell 实际执行方式读命令行。其中 5 个场景是红线，每次都问。人用 `policy.toml` 调整。没有规则认识的操作会直接执行 | 检查连接器工具收到的内容；按领域提供规则包；支持封网期；在 Codex、ZCode 真实会话中验证闸门 | [#250](https://github.com/Danceiny/harness/issues/250)、[#233](https://github.com/Danceiny/harness/issues/233)、[#238](https://github.com/Danceiny/harness/issues/238)、[#196](https://github.com/Danceiny/harness/issues/196) | — |

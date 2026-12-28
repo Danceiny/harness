@@ -159,6 +159,14 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         Value::Array(listed(&config.core.dependency)),
     );
     terms.insert("core".to_string(), Value::Object(core));
+    // Left out when none is declared, for the same reason: a contract written before declared
+    // artifacts existed reads as it did, and a question already open stays the same question.
+    if !config.evidence.artifacts.is_empty() {
+        terms.insert(
+            "artifacts".to_string(),
+            Value::Array(listed(&config.evidence.artifacts)),
+        );
+    }
     // Unusable parts are no parts: the whole gate runs.
     let parts = config.gates.parts().unwrap_or_default();
     terms.insert("parts".to_string(), serde_json::json!(parts));
@@ -672,6 +680,13 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             }
         }
     }
+    // A path taken off the declared artifacts is a promise dropped: what a run keeps is part of
+    // what the human accepted. Adding one only keeps more, and takes effect at once.
+    for value in artifacts_of(old) {
+        if !artifacts_of(new).contains(&value) {
+            out.push(format!("declared artifact `{}` removed", value.as_str().unwrap_or("")));
+        }
+    }
     // A freeze window is a restriction: removing or changing an accepted one lets a grant through
     // again during that time. Any rewrite is asked about; a new window only tightens.
     for window in freezes_of(old) {
@@ -707,6 +722,15 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
 fn freezes_of(terms: &Value) -> Vec<Value> {
     terms
         .get("freeze")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The declared artifact paths of terms, as written.
+fn artifacts_of(terms: &Value) -> Vec<Value> {
+    terms
+        .get("artifacts")
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()
@@ -816,6 +840,15 @@ pub fn gate_parts(project: &Project, command: &str) -> Vec<config::GatePart> {
         .get("parts")
         .and_then(|parts| serde_json::from_value(parts.clone()).ok())
         .unwrap_or_default()
+}
+
+/// The artifact paths the project declares, as accepted: a gate or check run keeps the files there
+/// that were written during it. A path taken off the file is still in force until the human agrees.
+pub fn declared_artifacts(project: &Project) -> Vec<String> {
+    artifacts_of(&in_force(project))
+        .into_iter()
+        .filter_map(|value| value.as_str().map(str::to_string))
+        .collect()
 }
 
 /// `Some(a) == Some(b)` the way Python compares `dict.get` results: None is not "".
@@ -981,6 +1014,17 @@ fn strictest(old: &Value, new: &Value) -> Terms {
     }
     if audit_of(old) || audit_of(new) {
         put(&mut terms, "audit", Value::Bool(true));
+    }
+    // Every accepted path stays; a new one is added on top, so a removal not yet agreed to keeps
+    // keeping what it kept.
+    let mut artifacts = artifacts_of(new);
+    for value in artifacts_of(old) {
+        if !artifacts.contains(&value) {
+            artifacts.push(value);
+        }
+    }
+    if !artifacts.is_empty() {
+        put(&mut terms, "artifacts", Value::Array(artifacts));
     }
     // Every accepted window stays in force; a new one is added on top.
     let mut freeze = freezes_of(old);
@@ -2761,4 +2805,68 @@ scenarios = [\"shared-change\"]\ntargets = [\"pull-request-merge:*\"]\n";
         assert!(policy.freezes.is_empty());
     }
 
+    // --- declared artifacts (#265) -----------------------------------------------------------------
+
+    fn set_artifacts(repo: &Path, artifacts: &[&str]) {
+        let path = repo.join(".harness/project.toml");
+        let base = fs::read_to_string(&path).unwrap();
+        let head = base.split("\n[evidence]").next().unwrap_or(&base).trim_end().to_string();
+        let list: Vec<String> = artifacts.iter().map(|one| format!("{one:?}")).collect();
+        fs::write(&path, format!("{head}\n\n[evidence]\nartifacts = [{}]\n", list.join(", "))).unwrap();
+    }
+
+    #[test]
+    fn removing_a_declared_artifact_path_is_a_weakening_and_adding_one_is_not() {
+        let _home = Home::new("contract-artifacts-");
+        let (_dir, repo) = repo_dir("contract-artifacts-");
+        let project = project_with(&repo, "true");
+        review(&project, "", "").unwrap();
+        // Adding a declared path only keeps more: it takes effect at once.
+        set_artifacts(&repo, &["dist/**", "reports/report.html"]);
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert_eq!(
+            declared_artifacts(&project),
+            vec!["dist/**".to_string(), "reports/report.html".to_string()]
+        );
+        // Taking a path off the declaration is a weakening: it is asked about and stays in force.
+        set_artifacts(&repo, &["dist/**"]);
+        let project = Project::new(&repo);
+        let verdict = review(&project, "", "").unwrap();
+        assert_eq!(state_of(&verdict), "pending");
+        assert_eq!(
+            dispute(&project),
+            vec!["declared artifact `reports/report.html` removed".to_string()]
+        );
+        assert!(
+            declared_artifacts(&project).contains(&"reports/report.html".to_string()),
+            "the accepted path stays in force until the human says yes"
+        );
+        let request = auth::pending(Some(&project)).unwrap();
+        assert_eq!(request.len(), 1);
+        assert!(request[0]["what"].as_str().unwrap().contains("declared artifact"));
+        auth::decide(request_of(&verdict).as_str(), true, "tty", false, "", false, "").unwrap();
+        let project = Project::new(&repo);
+        assert_eq!(state_of(&review(&project, "", "").unwrap()), "ok");
+        assert_eq!(declared_artifacts(&project), vec!["dist/**".to_string()]);
+    }
+
+    #[test]
+    fn declared_artifacts_only_weaken_when_a_path_goes() {
+        let with = |paths: &[&str]| {
+            serde_json::json!({
+                "verify": "true",
+                "artifacts": paths.iter().map(|path| path.to_string()).collect::<Vec<_>>(),
+            })
+        };
+        let some = with(&["dist/**", "reports/report.html"]);
+        let fewer = with(&["dist/**"]);
+        let none = serde_json::json!({"verify": "true"});
+        let asked = weakenings(&some, &fewer);
+        assert_eq!(asked, vec!["declared artifact `reports/report.html` removed".to_string()]);
+        assert!(weakenings(&fewer, &some).is_empty(), "adding a path only keeps more");
+        assert!(weakenings(&some, &some).is_empty());
+        assert!(weakenings(&none, &some).is_empty(), "a contract written before them declared none");
+        assert_eq!(strictest(&fewer, &some)["artifacts"], some["artifacts"], "an unagreed removal keeps the accepted paths");
+    }
 }

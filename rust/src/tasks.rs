@@ -5486,7 +5486,7 @@ impl<'a> Evaluation<'a> {
             };
             let mut child_env = run::cell_env(&cell);
             child_env.extend(slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default());
-            let meta = evidence::run_recorded_testbed(
+            let meta = evidence::run_recorded_declared_testbed(
                 project,
                 &CommandSpec::Shell(command.to_string()),
                 &label,
@@ -5496,7 +5496,6 @@ impl<'a> Evaluation<'a> {
                 false,
                 None,
                 &child_env,
-                None,
                 &under_test,
                 &mut after,
             )?;
@@ -5594,7 +5593,7 @@ impl<'a> Evaluation<'a> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
-        let meta = evidence::run_recorded_on(
+        let meta = evidence::run_recorded_declared(
             project,
             &CommandSpec::Shell(command.to_string()),
             item_id,
@@ -6828,7 +6827,7 @@ pub(crate) fn prove_with_output(
     } else {
         timeout
     };
-    let meta = evidence::run_recorded_on(
+    let meta = evidence::run_recorded_declared(
         project,
         spec,
         label,
@@ -7171,7 +7170,7 @@ fn verify_subject(
     }
     let minutes = project.config()?.gates.timeout_minutes as f64;
     let slot = crate::place_slots::admit(&root, &command, &task_id)?;
-    let meta = evidence::run_recorded_about(
+    let meta = evidence::run_recorded_declared(
         &project,
         &CommandSpec::Args(crate::layerfs::exec(workspace, &command)),
         "verify",
@@ -7182,6 +7181,7 @@ fn verify_subject(
         None,
         &slot.child_env(),
         Some(&subject.record(&terms)),
+        &BTreeMap::new(),
     )?;
     drop(slot);
     if meta.timed_out {
@@ -10847,6 +10847,57 @@ mod tests {
         assert_eq!(outcome.status, "fail");
         let quiet = util::TempDir::new("runverify-").unwrap();
         assert!(run_verify(quiet.path(), None, false).is_err());
+    }
+
+    #[test]
+    fn a_gate_run_keeps_files_written_under_declared_artifact_paths() {
+        let (_home, root) = sandbox("tasks-declared-gate-");
+        // The gate writes a report into a declared directory and touches nothing else.
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"mkdir -p dist && echo built > dist/app.js && test -f app.txt\"\n\n[evidence]\nartifacts = [\"dist/**\"]\n",
+        )
+        .unwrap();
+        commit(&root);
+        // An old file already under the declared path is not this run's artifact.
+        std::fs::create_dir_all(root.join("dist")).unwrap();
+        let old = root.join("dist/old.js");
+        std::fs::write(&old, "from an earlier build\n").unwrap();
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        let outcome = run_verify(&root, None, true).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        let meta = evidence::load(&Project::new(&root), &outcome.evidence).unwrap();
+        assert_eq!(meta.artifacts, vec!["dist/app.js".to_string()]);
+        assert!(meta.artifacts_not_kept.is_empty(), "{:?}", meta.artifacts_not_kept);
+        let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
+        assert!(kept.join("dist/app.js").is_file());
+        assert!(!kept.join("dist/old.js").exists());
+    }
+
+    #[test]
+    fn a_project_check_run_keeps_files_written_under_declared_artifact_paths() {
+        let (home, root) = sandbox("tasks-declared-check-");
+        let _ = &home;
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n[evidence]\nartifacts = [\"reports/**\"]\n\n[[dod.item]]\nid = \"report\"\ntext = \"Report is produced\"\nrun = \"mkdir -p reports && echo r > reports/out.txt\"\n",
+        )
+        .unwrap();
+        commit(&root);
+        let task = new_task(
+            &root,
+            "Produce the report",
+            NewTask {
+                due: "3h",
+                ..NewTask::default()
+            },
+        );
+        let items = evaluate(&root, &task, true).unwrap();
+        let report = items.iter().find(|item| item.id == "report").expect("the project item");
+        assert_eq!(report.status, "pass", "{}", report.detail);
+        let meta = evidence::load(&Project::new(&root), &report.evidence).unwrap();
+        assert_eq!(meta.artifacts, vec!["reports/out.txt".to_string()]);
     }
 
     // --- closing ------------------------------------------------------------------------------------

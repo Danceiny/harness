@@ -252,8 +252,10 @@ touches the real `~/.harness`.
   three with the copy taken without the lock while a `cargo build -p harness` held that lock and
   was still running when the copy finished, three more with a build started alongside but the
   overlap not forced, and three deterministic damages to the copy (the largest `debug/**/*.rlib`
-  truncated by half, `debug/build` removed, `debug/incremental` removed). So on this machine and
-  this toolchain a torn copy is not what turned that verdict: cargo rebuilds what it cannot use.
+  truncated by half, `debug/build` removed, `debug/incremental` removed). That is nine runs in
+  which a torn copy did not turn the verdict; it is not a proof that none can. What the runs do
+  show is that cargo rebuilds what it cannot use, so the simplest version of the story needs more
+  than a damaged copy to stand up.
   Part of the reason is visible in the same runs — the copy takes 0.7–0.9 s, so the window in
   which it can be caught is under a second of a 90 s part. What is still untried: a copy slow
   enough to be caught often (a cold page cache, a slower disk), and damage shapes other than these

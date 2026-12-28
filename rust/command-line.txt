@@ -48,8 +48,8 @@ comments apply	--task -t
 comments keep	--because --task -t
 comments replace	--bad --because --check --good --task -t
 comments report	--json --task -t
-comments scan	--changed
-comments score	--json
+comments scan	--all --changed
+comments score	--json --misses
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict

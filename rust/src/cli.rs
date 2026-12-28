@@ -3251,7 +3251,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "comments scan",
             "List restating comments in a file, or among those the task in hand added.",
             false,
-            vec![flag("changed", "only comments added since the task began (without a task: since the branch point)")],
+            vec![
+                flag("changed", "only comments added since the task began (without a task: since the branch point)"),
+                flag("all", "also the findings a reviewer already kept or replaced in the record"),
+            ],
             vec![text_opt("file", "source file")],
         );
         entry(
@@ -3297,7 +3300,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "comments score",
             "Precision and recall of the scanner on a labelled sample of comments.",
             false,
-            vec![flag("json", "")],
+            vec![flag("json", ""), flag("misses", "each sample the scanner got wrong, and the gate that decided it")],
             vec![text("samples", "labelled sample JSON file")],
         );
         entry(

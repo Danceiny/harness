@@ -73,7 +73,7 @@ pub fn cmd_decision_resolve(args: &Args) -> Result<i32> {
 pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     let path = args.first("");
     if args.flag("changed") {
-        return scan_changed(&path);
+        return scan_changed(&path, args.flag("all"));
     }
     if path.is_empty() {
         bail!("name the file, `harness comments scan <file>`, or `--changed`");
@@ -81,19 +81,30 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     let source = std::fs::read_to_string(&path).map_err(|error| {
         crate::util::HarnessError::new(format!("{path}: {error}"))
     })?;
-    let problems = comments::problems(&path, &source)?;
-    if problems.is_empty() {
+    let found = comments::scan(&path, &source)?;
+    let total = found.len();
+    let found = match args.flag("all") {
+        true => found,
+        false => comments::unsettled(maybe_project().as_ref(), &path, found),
+    };
+    if found.is_empty() {
         say("comments: clean");
+        if total > 0 {
+            say(&format!("{total} already answered in the record; `--all` shows them again."));
+        }
         return Ok(EXIT_OK);
     }
-    for line in problems {
-        say(&line);
+    for finding in &found {
+        say(&comments::shown(&path, finding));
+    }
+    if total > found.len() {
+        say(&format!("{} more already answered in the record; `--all` shows them too.", total - found.len()));
     }
     Ok(EXIT_ERROR)
 }
 
 /// The comments this change added, in every file or in `only`. A file nobody can read as text is left out.
-fn scan_changed(only: &str) -> Result<i32> {
+fn scan_changed(only: &str, all: bool) -> Result<i32> {
     let root = project()?.root;
     let base = crate::paths::Project::new(&root).config().map(|config| config.project.base.clone()).unwrap_or_default();
     let edited = match tasks::focused_in(&root) {
@@ -102,7 +113,12 @@ fn scan_changed(only: &str) -> Result<i32> {
     };
     let mut lines = Vec::new();
     for (path, before, now) in edited.iter().filter(|(path, ..)| only.is_empty() || path == only) {
-        lines.extend(comments::scan_added(path, before.as_deref(), now)?.iter().map(|found| comments::shown(path, found)));
+        let found = comments::scan_added(path, before.as_deref(), now)?;
+        let found = match all {
+            true => found,
+            false => comments::unsettled(maybe_project().as_ref(), path, found),
+        };
+        lines.extend(found.iter().map(|found| comments::shown(path, found)));
     }
     if lines.is_empty() {
         say("comments: clean");
@@ -248,6 +264,28 @@ pub fn cmd_comments_score(args: &Args) -> Result<i32> {
     }
     let samples = comments::load_labelled(&PathBuf::from(&path))?;
     let score = comments::score(&samples)?;
+    if args.flag("misses") {
+        let misses = comments::misses(&samples);
+        if args.flag("json") {
+            let value = serde_json::json!({
+                "score": comments::score_json(&score),
+                "gates": comments::by_gate(&misses).into_iter().map(|(gate, count)| serde_json::json!({"gate": gate, "count": count})).collect::<Vec<_>>(),
+                "missed": misses.iter().filter(|miss| miss.kind == "missed").count(),
+                "stopped_by_overlap": comments::stopped_by_overlap(&misses),
+            });
+            say(&serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string()));
+            return Ok(EXIT_OK);
+        }
+        for miss in &misses {
+            say(&comments::shown_miss(miss));
+        }
+        for (gate, count) in comments::by_gate(&misses) {
+            say(&format!("{count:>3}  {gate}"));
+        }
+        let stopped = comments::stopped_by_overlap(&misses);
+        let missed = misses.iter().filter(|miss| miss.kind == "missed").count();
+        say(&format!("{stopped} of {missed} missed restatements are stopped by word overlap too: a wider gate cannot reach them."));
+    }
     if args.flag("json") {
         say(&serde_json::to_string_pretty(&comments::score_json(&score)).unwrap_or_else(|_| "{}".to_string()));
         return Ok(EXIT_OK);

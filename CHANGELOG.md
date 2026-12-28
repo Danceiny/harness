@@ -7,6 +7,26 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
+  above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above
+  `let approval_refusal = &report["approval_refusal"];` — both headings over a group of assertions, both flagged because the
+  rule gave every verb in the comment a free pass and then matched a single remaining word. Two rules with stated boundaries
+  fix them: the words of a string literal are data the statement carries and are taken out before the comparison, and a comment
+  with no determiner (`the`, `a`, `this`, `its`) must say every part of one of the statement's names, so "refusals" no longer
+  counts as naming `approval_refusal`. Findings on this repository go from 3 to 1, and the 1 is a restatement; the labelled
+  sample is unchanged at precision 1.000 and recall 0.368, because both rules only take findings away.
+  Every comment is now decided by one named rule and the rule is reported, and
+  `harness comments score <samples.json> --misses` prints the rule that decided each labelled comment the scanner got wrong —
+  which answers the page's open question with a count: all 12 missed restatements are stopped by word overlap as well, even
+  when their opening word is counted as a verb the list already knows, so widening the verb list buys no recall.
+  A finding recorded by `harness comments keep` (with a reason) or `harness comments replace` (with a proven check) is no
+  longer reported again, keyed on a digest of the comment's text so the answer follows the comment when lines move; the count
+  of answered findings is still printed and `harness comments scan --all` shows them. A false alarm is annotated once, in the
+  ledger, where it costs a reason and a name — rather than worked around with a magic word in the source.
+  The brief's three contradictory "every row was read against the code again" lines, left behind by a merge in both editions,
+  are resolved to the one that is their union.
+
 - **Release notes list only what changed since the previous release.** The tags the release workflow makes sit beside `main`, so GitHub could not tell which release came before and started the notes at v0.2.6 each time. The workflow now names the highest published version below the new one.
 
 - **The brief says once that its rows were read against the code (Refs #14).** `main` carried that

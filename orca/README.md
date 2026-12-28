@@ -1,5 +1,7 @@
 # Harness for Orca
 
+[简体中文](README.zh-CN.md)
+
 ![Turn AI agents into an engineering team. Three robotic arms assemble one orange cube.](assets/cover.jpg)
 
 ## Two taps. One charge?

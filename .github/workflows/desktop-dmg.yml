@@ -1,0 +1,25 @@
+name: Mac disk images
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, codex/mac-desktop-setup]
+    paths: ["apps/desktop/**", ".github/workflows/desktop-dmg.yml"]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: apps/desktop/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Harness-${{ runner.arch }}
+          path: apps/desktop/dist/*
+          if-no-files-found: error

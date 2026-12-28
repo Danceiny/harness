@@ -449,7 +449,7 @@ fn task_on(root: &Path, tip: &Side) -> Option<Task> {
     let place = crate::paths::place(root);
     let here = |task: &Task| task.baselines.iter().any(|known| known.place == place && known.branch == branch);
     let main = matches!(branch, "main" | "master" | "HEAD");
-    tasks::all_tasks().ok()?.into_iter().find(|task| !main && !matches!(task.state.as_str(), "done" | "cancelled") && here(task)).or_else(in_hand)
+    tasks::all_tasks().ok()?.into_iter().find(|task| !main && !matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && here(task)).or_else(in_hand)
 }
 
 // --- a task ------------------------------------------------------------------------------------------------
@@ -471,7 +471,7 @@ fn runs(task: &Task) -> Vec<String> {
 
 /// `harness review -t <task>`: the same page for a task here, its work not yet committed included, and how to sign.
 pub fn of_task(task: &Task) -> Result<String> {
-    if matches!(task.state.as_str(), "done" | "cancelled") {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is {}: read its commits instead, `harness review <base>..<tip>`", task.id, task.state);
     }
     let root = PathBuf::from(&task.root);
@@ -486,15 +486,15 @@ pub fn of_task(task: &Task) -> Result<String> {
     if changed.is_none() {
         unseen.push("which files changed: git could not tell where the change began".to_string());
     }
-    for repository in tasks::baselines(&root) {
-        let repo = root.join(&repository.path);
+    for relative in tasks::repo_paths(&root) {
+        let repo = root.join(&relative);
         let base = tasks::change_base(&repo, task);
         let Some(mut held) = (!base.is_empty()).then(|| files(&repo, &base, None)).flatten() else { continue };
         hot.extend(worn(&repo, &base, &held));
         said.extend(subjects(&repo, &base, "HEAD").unwrap_or_default().0.into_iter().map(|subject| format!("commit: {subject}")));
-        if !repository.path.is_empty() {
+        if !relative.is_empty() {
             for path in held.iter_mut().flat_map(|file| [&mut file.path, &mut file.from]).filter(|path| !path.is_empty()) {
-                *path = format!("{}/{path}", repository.path);
+                *path = format!("{}/{path}", relative);
             }
         }
         found.extend(held);

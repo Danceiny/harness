@@ -245,6 +245,7 @@ task relate
 task rollout	--task -t
 task show	--json
 task suggest-context	--json --limit
+task sync-github	--task -t
 task transfer	--to
 task unblock	--note --task -t
 task watch	--in --task -t

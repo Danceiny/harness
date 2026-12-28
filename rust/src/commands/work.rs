@@ -706,6 +706,12 @@ fn task_for(args: &Args) -> Result<Task> {
     tasks::resolve(args.opt("task"))
 }
 
+fn cmd_task_sync_github(args: &Args) -> Result<i32> {
+    let result = crate::github_sync::sync(args.opt("task"))?;
+    say(&result.to_string());
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let origin = args.list("origin");
@@ -1417,7 +1423,7 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
         say(&format!("  {}", missing.line()));
     }
     say(&format!("  handoff: {}", imported.handoff.display()));
-    if imported.task.state == "done" || imported.task.state == "cancelled" {
+    if matches!(imported.task.state.as_str(), "done" | "cancelled" | "integrated") {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
     } else {
         say(&format!(
@@ -1701,7 +1707,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
     let root = tasks::cwd_root();
     let current = tasks::focused_in(&root);
     let mut reopen = String::new();
-    if task.state == "cancelled" {
+    if matches!(task.state.as_str(), "cancelled" | "integrated") {
         // Whoever cancelled it, bringing it back is the human's word: what they cancelled stays
         // cancelled unless they say otherwise, and what was cancelled on a misreading of them they
         // can take back.
@@ -1709,7 +1715,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
             &project,
             &task,
             args,
-            &format!("Taking up {} again after it was cancelled", task.id),
+            &format!("Taking up {} again after it was {}", task.id, task.state),
             false,
         )?;
         reopen = if !word_str(&word, "from").is_empty() {
@@ -1830,7 +1836,7 @@ fn handoff_put_down_refusal(task: &Task, what: &str) -> Option<i32> {
 pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
     let why = args.opt("why").to_string();
@@ -1947,7 +1953,7 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
 pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = tasks::resolve(&args.first(""))?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
     let why = args.opt("why").to_string();
@@ -2633,6 +2639,8 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
                 }
             ));
         }
+    } else if task.state == "integrated" {
+        say(&task.summary);
     } else {
         say(&format!("{} was cancelled, not done.", task.named()));
     }
@@ -2640,11 +2648,11 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
 }
 
 pub fn cmd_dod_check(args: &Args) -> Result<i32> {
-    let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         return closed_verdict(args, &task);
     }
+    let project = cwd_project();
     let root = PathBuf::from(&task.root);
     // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
     let _ = tasks::record_expired_waivers(&mut task);
@@ -2703,11 +2711,11 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_done(args: &Args) -> Result<i32> {
-    let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
+    let project = cwd_project();
     let mut files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
     files.extend(crate::expected::files(&task));
     files.sort();
@@ -3299,6 +3307,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task export" => cmd_task_export,
         "task import" => cmd_task_import,
         "task list" => cmd_task_list,
+        "task sync-github" => cmd_task_sync_github,
         "task output" => cmd_task_output,
         "task show" => cmd_task_show,
         "task card" => cmd_task_card,

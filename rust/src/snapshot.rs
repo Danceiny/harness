@@ -57,7 +57,7 @@ pub fn board_view(overview: bool) -> Result<Value> {
 
     let mut closed: Vec<&Task> = everything
         .iter()
-        .filter(|task| (task.state == "done" || task.state == "cancelled") && task.closed.is_some())
+        .filter(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && task.closed.is_some())
         .collect();
     closed.sort_by(|a, b| b.closed.cmp(&a.closed));
     closed.truncate(CLOSED_LIMIT);
@@ -208,6 +208,9 @@ fn task_entry(task: &Task, moment: Moment, overview: bool) -> Value {
 
 /// The verdicts a task was closed on: a record, so no tree is compared.
 fn closed_acceptance(task: &Task) -> Value {
+    if task.state == "integrated" {
+        return json!({"checked_at": null, "tree": "unknown", "head": "", "items": []});
+    }
     let result = task.result.clone().unwrap_or_default();
     let items: Vec<Value> = result
         .items

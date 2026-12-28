@@ -44,6 +44,12 @@ function receive(reading) {
     if (state.board && state.board.at === reading.board.at && JSON.stringify(state.board) === JSON.stringify(reading.board)) return draw()
     const list = one => JSON.stringify(one?.requests.map(({ id, digest }) => [id, digest]))
     if (state.board && list(state.board) !== list(reading.board)) state.movedAt = performance.now()
+    // A refresh may remove the selected task from the open list. Explain where it went
+    // without switching filters or interrupting a draft.
+    if (!onPhone && !state.demo && selected.startsWith('open:')) {
+      const moved = reading.board.closed.find(t => t.state === 'integrated' && selected === 'open:' + t.id)
+      if (moved) say(tr(`「${moved.title}」已合并关单，可在「已结束」查看。`, `${moved.title} merged and closed. See Closed.`))
+    }
     state.board = reading.board
     state.readAt = new Date().toISOString()
     if (!state.demo) {
@@ -281,7 +287,7 @@ function blockedCard(task) {
 }
 
 function taskRow(task) {
-  if (task.acceptance.tree === 'deferred') {
+  if (task.acceptance.tree === 'deferred' && task.state !== 'integrated') {
     return el('li', {}, button('task-' + task.id, [
       el('span', { class: 'title' }, task.title),
       el('span', { class: task.blocked ? 'warn' : 'priority' }, task.blocked ? tr('受阻', 'Blocked') : task.priority),
@@ -375,9 +381,9 @@ function detail(task) {
   const list = some => el('ul', { class: 'items' }, some.map(item => itemRow(item, tree, task.root)))
   return [
     el('h1', {}, task.title),
-    el('p', { class: `stand ${TONES[standing(task)] ?? ''}` }, dot(pending ? task.priority : stands(task), due(task))),
-    task.blocked && blockedCard(task),
-    fields([[w.goal, task.goal], [w.outcome, task.summary]]),
+    el('p', { class: `stand ${TONES[standing(task)] ?? ''}` }, dot(pending && task.state !== 'integrated' ? task.priority : stands(task), due(task))),
+    !task.closed && task.blocked && blockedCard(task),
+    fields([[w.goal, task.goal], [w.outcome, taskSummary(task)]]),
     el('section', {}, el('h2', {}, w.acceptance),
       pending && (loaded?.problem || loaded?.text !== undefined ? button('check-again', w.refresh, () => loadHandoff(task.id)) :
         el('p', { class: 'dim' }, tr('正在核对这项任务的代码状态…', 'Checking this task’s working tree…'))),
@@ -574,7 +580,7 @@ function statusOf(row) {
 }
 function statusIcon(row) {
   const name = statusOf(row)
-  const shape = { request:'shield', blocked:'blocked', paused:'blocked', ask:'ask', closed:row.state === 'cancelled' ? 'stop' : 'done' }[name]
+  const shape = { request:'shield', blocked:'blocked', paused:'blocked', ask:'ask', closed:row.state === 'integrated' ? 'branch' : row.state === 'cancelled' ? 'stop' : 'done' }[name]
   return txt(shape ? icon(shape,16) : el('i'), 'status ' + name)
 }
 function dateLabel(iso, time = false) {
@@ -591,7 +597,8 @@ function queueItem(row) {
     el('div', { class:'summary' },
       el('div', { class:'subject', title:name },name),
       el('div', { class:'minor' },
-        priority && txt(priority,'rank ' + priority), row.name && cut(row.name),
+        row.state === 'integrated' ? txt(tr('已合并','Merged')) : priority && txt(priority,'rank ' + priority),
+        row.name && cut(row.name),
         date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when')),
       section==='blocked' && el('div',{class:'next-hint'},({
         approval:tr('等你审批','Review needed'),waiting:tr('等待回复','Waiting for an answer'),
@@ -787,27 +794,32 @@ function acceptance(task) {
     total > 0 && el('div',{class:'ratio'},
       el('div',{},el('strong',{},tr('验收进度','Checks passed')),txt(passed + ' / ' + total)),
       el('div',{class:'track'},items.filter(i=>i.status !== 'skip').map(i => el('i',{class:verdict(i,tree),title:i.text})))),
-    ['changed','unknown'].includes(tree) && el('p',{class:'issue'},stands(task)),
-    !items.length && el('p',{class:'dim'},tr('还没有验收项','No checks recorded')),
+    task.state !== 'integrated' && ['changed','unknown'].includes(tree) && el('p',{class:'issue'},stands(task)),
+    !items.length && el('p',{class:'dim'},task.state === 'integrated' ? tr('没有本地验收记录','No local checks recorded') : tr('还没有验收项','No checks recorded')),
     own.length > 0 && list(own),
     generic.length > 0 && el('details',{'data-key':'standard',open:!own.length || generic.some(isOpen)},
       el('summary',{},w.standard,' · ',generic.filter(i=>verdict(i,tree)==='pass').length,'/',generic.length),list(generic)),
   ]
 }
+function taskSummary(task) {
+  if (!task.summary || task.state !== 'integrated') return task.summary
+  return el('details',{'data-key':'github-history'},el('summary',{},tr('查看 GitHub 记录','GitHub record')),task.summary)
+}
 function taskBody(task) {
   const w = words()
-  const blocked = task.blocked || task.previous_block
+  const blocked = !task.closed && (task.blocked || task.previous_block)
   const isLate = task.deadline && !task.closed && minutesBetween(now(),task.deadline) < 0
   return [
-    task.previous_block && el('p',{class:'dim'},tr('以下是上次记录的问题，当前进展待核实。','The last issue may need a fresh check.')),
-    task.previous_block && task.block_revision && !state.demo && button('check-again',
+    task.state === 'integrated' && el('p',{class:'goal'},w.standing.integrated()),
+    !task.closed && task.previous_block && el('p',{class:'dim'},tr('以下是上次记录的问题，当前进展待核实。','The last issue may need a fresh check.')),
+    !task.closed && task.previous_block && task.block_revision && !state.demo && button('check-again',
       task.next_action==='check'?tr('检查并继续','Check and continue'):tr('检查原因','Check blockers'),
       ()=>continueSelected(task),{disabled:refreshing||!!state.problem||!!batch?.running}),
-    task.next_action && receipt(task,{status:task.next_action}),
+    !task.closed && task.next_action && receipt(task,{status:task.next_action}),
     task.last_attempt && el('details',{'data-key':'last-run'},el('summary',{},tr('上次处理结果','Previous result'),' · ',clock(task.last_attempt.at)),receipt(task,task.last_attempt)),
     blocked && el('div',{class:'issue'},fields([[w.needs,task.next_action==='approval' ? '' : blocked.need],[w.reason,blocked.reason],[w.recommends,blocked.recommend]])),
     task.goal && el('p',{class:'goal'},task.goal),
-    task.summary && el('p',{class:'goal'},task.summary),
+    task.state === 'integrated' ? taskSummary(task) : task.summary && el('p',{class:'goal'},task.summary),
     el('div',{class:'properties'},
       parts(tr('项目','Project'),'folder',task.root && el('details',{'data-key':'path'},el('summary',{},task.name || task.root),el('code',{},task.root))),
       parts(w.branch,'branch',task.branch && el('code',{},task.branch)),
@@ -853,7 +865,9 @@ function inspector(row) {
   if (!row) return el('section',{class:'inspector quiet'},icon('layers',32),tr('选择左侧事项查看详情','Select an item for details'))
   const pos = visible.indexOf(row)
   const kind = statusOf(row)
-  const labels = { ...captions(), paused:tr('已暂停','Paused'),closed:row.state==='cancelled' ? tr('已取消','Cancelled') : tr('已结束','Closed'),
+  const labels = { ...captions(), paused:tr('已暂停','Paused'),
+    closed:row.state === 'integrated' ? tr('GitHub 已合并','Merged on GitHub') :
+      row.state === 'cancelled' ? tr('已取消','Cancelled') : tr('已结束','Closed'),
     blocked:tr('受阻','Blocked'), request:tr('待审批','Approval') }
   const isTask = ['open','closed','blocked'].includes(row.kind)
   const id = row.id

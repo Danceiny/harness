@@ -523,7 +523,7 @@ pub fn drive(
     let mut stopped: Option<String> = None;
     for iteration in 1..=limit {
         current = tasks::load(&current.id)?;
-        if ["done", "cancelled", "blocked"].contains(&current.state.as_str()) {
+        if ["done", "cancelled", "integrated", "blocked"].contains(&current.state.as_str()) {
             stopped = Some(format!("task is {}", current.state));
             break;
         }

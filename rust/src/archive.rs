@@ -253,7 +253,7 @@ fn publish(
     strict: bool,
     archive: &ArchiveConfig,
 ) -> Result<Option<Record>> {
-    if task.state != "done" && task.state != "cancelled" {
+    if !matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("task {} is not closed ({})", task.id, task.state);
     }
     if !force {

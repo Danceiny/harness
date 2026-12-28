@@ -545,8 +545,8 @@ struct Governed {
 fn governed(task: &Task) -> Vec<Governed> {
     let root = PathBuf::from(&task.root);
     let mut out = Vec::new();
-    for found in tasks::baselines(&root) {
-        let repo = root.join(&found.path);
+    for relative in tasks::repo_paths(&root) {
+        let repo = root.join(&relative);
         let Some(project) = crate::paths::find_project(Some(&repo)) else {
             continue;
         };
@@ -564,12 +564,12 @@ fn governed(task: &Task) -> Vec<Governed> {
         let base = task
             .baselines
             .iter()
-            .find(|record| record.path == found.path)
+            .find(|record| record.path == relative)
             .map(|record| record.head.clone())
             .filter(|head| !head.is_empty())
             .or_else(|| {
                 // The root repository also remembers where the work started.
-                (found.path.is_empty() && !task.base.is_empty()).then(|| task.base.clone())
+                (relative.is_empty() && !task.base.is_empty()).then(|| task.base.clone())
             })
             .filter(|base| !base.is_empty())
             .map(|base| ancestor(&repo, &base))

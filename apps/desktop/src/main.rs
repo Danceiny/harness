@@ -8,7 +8,7 @@ mod merge;
 mod orca;
 mod phone;
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -272,9 +272,19 @@ fn open(app: &AppHandle, task: Option<&str>) {
     }
 }
 
+/// Network work never holds the desk lock. Wait after each run so slow checks cannot overlap.
+fn sync_github(changed: mpsc::Sender<()>) {
+    loop {
+        if harness::find().as_deref().is_some_and(harness::sync_github) && changed.send(()).is_err() {
+            return;
+        }
+        std::thread::sleep(Duration::from_secs(300));
+    }
+}
+
 /// Read again and again, for the menu bar while the window is closed. A slow board is asked for less
 /// often, but a timeout must not leave the window waiting twenty minutes for a retry.
-fn watch(app: AppHandle) {
+fn watch(app: AppHandle, changes: mpsc::Receiver<()>) {
     let mut last = None;
     loop {
         let started = Instant::now();
@@ -288,9 +298,12 @@ fn watch(app: AppHandle) {
             let _ = app.emit("board", &reading);
             last = Some(same);
         }
-        std::thread::sleep(
-            (started.elapsed() * 4).clamp(Duration::from_secs(15), Duration::from_secs(60)),
-        );
+        let delay = (started.elapsed() * 4).clamp(Duration::from_secs(15), Duration::from_secs(60));
+        match changes.recv_timeout(delay) {
+            Ok(()) => app.state::<Desk>().lock().recent = None,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(delay),
+        }
     }
 }
 
@@ -376,7 +389,9 @@ fn main() {
                     other => open(app, other.splitn(3, ' ').nth(2)),
                 })
                 .build(app)?;
-            std::thread::spawn(move || watch(handle));
+            let (changed, changes) = mpsc::channel();
+            std::thread::spawn(move || watch(handle, changes));
+            std::thread::spawn(move || sync_github(changed));
             Ok(())
         })
         .on_window_event(|window, event| match event {

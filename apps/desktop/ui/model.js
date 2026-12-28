@@ -11,6 +11,7 @@ export function verdict(item, tree) {
 /** Where a task stands, as one word: the list, the detail page and the colours all use this one. */
 export function standing(task) {
   const { tree, items } = task.acceptance
+  if (task.state === 'integrated') return 'integrated'
   if (task.state === 'cancelled') return 'cancelled'
   if (task.blocked) return 'blocked'
   if (tree === 'unchecked') return 'unchecked'

@@ -32,6 +32,10 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 
 In **Tasks**, filter by Open, Blocked, Questions or Closed. Tasks whose reminders were cleared by an older version remain under Open with the last issue in their details. In Blocked, search or filter by Overdue before selecting visible tasks. Browsing starts no agent.
 
+**Automatic GitHub reconciliation** runs at launch and five minutes after each check. For active tasks titled `Issue #123 … (PR #456)`, the desktop uses a signed-in GitHub CLI to confirm that the same repository merged the linked PR and closed the issue as completed. The branch must match, the checkout must be clean and the attested local commit must belong to that PR. Multi-repository tasks, pending questions or approvals and outstanding checks are left alone. An offline check retries on the next cycle.
+
+Find these tasks under Closed. GitHub delivery is recorded separately from local acceptance. Sync never runs the gate, sends messages, changes GitHub or cleans up the checkout. Use `harness task focus <id>` to resume work.
+
 **Check progress** (Mac preview 0.5.2 and later). Opening a task detects the local Orca CLI and matches chats by workspace. **Progress** reads existing records without sending a message or starting an agent. If the latest question is unanswered, the last response is labeled **Previous reply**. The window indicates when the latest 100 entries contain no text reply.
 
 **Task progress** and **View chat** update automatically while open. The next read starts about 5 seconds after the previous one finishes while working or waiting for a reply, or about 12 seconds otherwise. Closing the window stops refreshes. If the match is ambiguous, choose and check the recipient first. If the CLI is missing, install and start Orca, then click **Retry**.

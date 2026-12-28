@@ -31,6 +31,24 @@ test('nothing but a whole pass is called accepted or ready', () => {
   assert.deepEqual(counts(task('changed', [pass])), { passed: 0, total: 1 })
 })
 
+test('a merged PR with a closed issue leaves tracking without claiming local acceptance', async () => {
+  const { queue, selectableBlocks } = await import('./model.js')
+  const integrated = task('recorded', [item('pass')], {
+    id:'T-272', title:'Issue #272 (PR #508)', project_name:'harness', state:'integrated',
+    closed:'2026-12-28T00:00:00Z', previous_block:{need:'old'}, block_revision:'old',
+  })
+  const data = { open:[], closed:[integrated], requests:[], asks:[] }
+  assert.equal(standing(integrated), 'integrated')
+  assert.equal(standing({...integrated, acceptance:{tree:'deferred',items:[]}}), 'integrated')
+  assert.equal(waiting(data), 0)
+  assert.deepEqual(queue(data,'tracking','','#272'), [])
+  const rows = queue(data,'closed','harness','#272')
+  assert.deepEqual(rows.map(row=>row.key), ['closed:T-272'])
+  assert.deepEqual(selectableBlocks(rows), [])
+  assert.match(WORDS.zh.standing.integrated(), /PR 已合并.*Issue 已关闭.*本地验收尚未确认/)
+  assert.match(WORDS.en.standing.integrated(), /merged.*closed.*unconfirmed/)
+})
+
 test('open checks come first and elapsed time is readable', () => {
   const list = [item('pass', { source: 'generic' }), item('fail', { source: 'generic' }), item('pass'), item('fail')]
   assert.deepEqual(sorted(list).map(one => [one.source, one.status]), [['task', 'fail'], ['task', 'pass'], ['generic', 'fail'], ['generic', 'pass']])

@@ -1,4 +1,4 @@
-//! Talking to harness: its versioned JSON to read, and one answer to pass on. Nothing else is called.
+//! Talking to harness for the local board, user actions and GitHub delivery checks.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -79,6 +79,19 @@ pub fn find() -> Option<PathBuf> {
 
 pub fn board(binary: &Path) -> Result<Value, Problem> {
     ask(binary, ANYWHERE, &["board", "--json"], "harness.board/v1")
+}
+
+const SYNC_GITHUB: &[&str] = &["task", "sync-github"];
+
+/// Only a confirmed change merits an immediate reread. Offline and older CLIs
+/// leave the local board available as usual.
+pub fn sync_github(binary: &Path) -> bool {
+    let Ok(reply) = run(binary, ANYWHERE, SYNC_GITHUB, None, None, None) else {
+        return false;
+    };
+    reply.success && serde_json::from_str::<Value>(&reply.stdout).is_ok_and(|result| {
+        result["integrated"].as_array().is_some_and(|ids| !ids.is_empty())
+    })
 }
 
 /// Evidence belongs to a project, and the CLI knows the project by where it runs: `root` is the task's.
@@ -198,7 +211,18 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Opt
     command.env_remove("HARNESS_DESKTOP_CONTINUE");
     if let Some(shown) = revision {
         command.env("HARNESS_DESKTOP_CONTINUE", shown);
-        // Finder's PATH normally lacks user-installed agent tools.
+    }
+    let sync = args == SYNC_GITHUB;
+    if sync {
+        command.env("GH_PROMPT_DISABLED", "1");
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+    }
+    if revision.is_some() || sync {
+        // Finder's PATH normally lacks gh and user-installed agent tools.
         let mut dirs = vec![];
         if let Some(home) = std::env::var_os("HOME") {
             dirs.push(PathBuf::from(home).join(".local/bin"));
@@ -228,7 +252,7 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Opt
     // Large usage reports run independently of the task board.
     let timeout = if revision.is_some() {
         Duration::from_secs(720)
-    } else if view.is_some_and(|v| v.starts_with("usage")) {
+    } else if sync || view.is_some_and(|v| v.starts_with("usage")) {
         Duration::from_secs(180)
     } else {
         TIMEOUT
@@ -239,6 +263,12 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Opt
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
             _ => {
+                #[cfg(unix)]
+                if sync {
+                    // SAFETY: the sync child leads its own group and has not been reaped.
+                    // Kill gh descendants too, including those holding a pipe open.
+                    unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+                }
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err(failed(format!(
@@ -330,6 +360,21 @@ mod tests {
             .status();
         assert!(written.unwrap().success());
         path
+    }
+
+    #[test]
+    fn sync_only_requests_a_refresh_for_a_successful_change() {
+        let changed = cli("changed", r#"
+            test "$*" = 'task sync-github' || exit 1
+            test "$GH_PROMPT_DISABLED" = 1 || exit 1
+            test -z "$HARNESS_DESKTOP_CONTINUE$HARNESS_HUMAN_CHANNEL" || exit 1
+            case ":$PATH:" in *:/opt/homebrew/bin:*) ;; *) exit 1;; esac
+            echo '{"integrated":["T-272"]}'
+        "#);
+        assert!(sync_github(&changed));
+        assert!(!sync_github(&cli("unchanged", r#"echo '{"integrated":[]}'"#)));
+        assert!(!sync_github(&cli("broken", "echo bad")));
+        assert!(!sync_github(&cli("partial", r#"echo '{"integrated":["T-272"]}'; exit 1"#)));
     }
 
     #[test]

@@ -91,7 +91,12 @@
 | 最长的单个 part（`rsi012`） | 261 s = **4.35 min**，占全部 CPU 秒数的 23.2% |
 | 轻路径（`make docs-check`，已编译） | **1.6 s** |
 
-最长的那个 part 是挂钟的下界：无论多少核，这条门禁都不可能快过 4.35 min。
+最长的那个 part 是**那一棵树**挂钟的下界，不是这条门禁的下界。那 261 s 里大部分是 `harness rsi reverify`
+在重放一份不可能变化的金样本语料（候选只动了 Python，两边编译出同一个二进制），
+[#544](https://github.com/Danceiny/harness/pull/544) 让它在那种情况下不再重放。在 `5d07640a` 按同样的口径（含 `cargo build`）重测同一条门禁：
+挂钟 322 s = **5.37 min**，110 个 part 共 1057 CPU 秒（并行加速 3.3×），最长的一段 `rsi012` 143 s = **2.38 min**，
+占 CPU 秒数的 13.5%；target 预热后同一条闸门是 273 s。记录在 `results/gate-cost-5d07640a.json`
+和 `results/verify-5d07640a.log`。剩下的下界是各段之和除以核数，不是其中任何一段。
 
 把两张表合起来：按 PR 算，part 机制的**期望节省约为门禁时间的 4%**
 （0.041 × (396 − 1.6) ≈ 16 s/PR）。
@@ -155,4 +160,6 @@ python3 experiments/m2-checks-share/gate_cost.py /tmp/verify.log --wall-seconds 
 `cap_binding.py` 只读 `rust/src/clock.rs`，与历史无关。
 
 `results/` 里是 `cd33b7f8` 上的这一轮：四个 `selectivity-*.json`（摘要；加 `--rows` 可带上每个改动）、
-`gate-cost-cd33b7f8.json`、以及门禁原始日志 `verify-cd33b7f8.log`。
+`gate-cost-cd33b7f8.json`、以及门禁原始日志 `verify-cd33b7f8.log`。门禁耗时在 `5d07640a` 上重测了一次
+（`gate-cost-5d07640a.json`、`verify-5d07640a.log`）：同一台 4 核机器，`HARNESS_HOME` 用临时目录，
+口径与 `cd33b7f8` 那一轮相同（挂钟含 `cargo build`）。`selectivity.py` 的数字没有重测。

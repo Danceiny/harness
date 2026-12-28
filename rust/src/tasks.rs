@@ -7053,13 +7053,18 @@ pub const OWNERS_ITEM: &str = "owners";
 pub const OWNERS_TEXT: &str = "A change across two owners carries an owner map in the handoff";
 
 /// The owners whose areas a changed file belongs to, in the order the project declared them.
+/// One owner with two areas over the same file (an accepted area and its pending edit, say) is
+/// named once.
 pub fn owners_of<'a>(owners: &'a config::OwnersConfig, path: &str) -> Vec<&'a str> {
-    owners
-        .areas
-        .iter()
-        .filter(|area| area.path.iter().any(|glob| util::glob_match(path, glob)))
-        .map(|area| area.owner.as_str())
-        .collect()
+    let mut out: Vec<&'a str> = Vec::new();
+    for area in &owners.areas {
+        if area.path.iter().any(|glob| util::glob_match(path, glob))
+            && !out.contains(&area.owner.as_str())
+        {
+            out.push(area.owner.as_str());
+        }
+    }
+    out
 }
 
 /// The owners touched by a change, and the verdict on its owner map.
@@ -7080,17 +7085,18 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         [first] => format!("; no area covers {first}"),
         [first, rest @ ..] => format!("; no area covers {first} and {} more", rest.len()),
     };
-    // In the order the project declared them, whatever order the files came in.
-    let touched: Vec<&str> = owners
-        .areas
-        .iter()
-        .filter(|area| {
-            changed
-                .iter()
-                .any(|path| owners_of(owners, path).contains(&area.owner.as_str()))
-        })
-        .map(|area| area.owner.as_str())
-        .collect();
+    // In the order the project declared them, whatever order the files came in. One owner named
+    // by two areas — an accepted area and an edit of it still waiting for the human — counts once:
+    // a change that crosses one boundary crosses it once.
+    let mut touched: Vec<&str> = Vec::new();
+    for area in &owners.areas {
+        let hit = changed
+            .iter()
+            .any(|path| owners_of(owners, path).contains(&area.owner.as_str()));
+        if hit && !touched.iter().any(|name| name.eq_ignore_ascii_case(&area.owner)) {
+            touched.push(area.owner.as_str());
+        }
+    }
     if touched.len() < 2 {
         let what = match touched.len() {
             0 => "touches no owner's area".to_string(),
@@ -7111,11 +7117,23 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         .copied()
         .filter(|owner| !named.iter().any(|name| name.eq_ignore_ascii_case(owner)))
         .collect();
-    let gaps: Vec<String> = handoff::owner_map_gaps(task)
+    // Every open cell is named with where it is: the row (counted from 1 below the header) and the
+    // columns. A row with no owner cell at all is shown as such rather than dropped.
+    let gaps: Vec<handoff::OwnerMapGap> = handoff::owner_map_gaps(task)
         .into_iter()
-        .filter(|(owner, _)| touched.iter().any(|name| name.eq_ignore_ascii_case(owner)))
-        .map(|(owner, cells)| format!("{owner} ({})", cells.join(", ")))
+        .filter(|gap| {
+            gap.owner.is_empty() || touched.iter().any(|name| name.eq_ignore_ascii_case(&gap.owner))
+        })
         .collect();
+    let open_cells: Vec<String> = gaps
+        .iter()
+        .map(|gap| format!("{} ({}) in row {}", gap.who(), gap.cells.join(", "), gap.row))
+        .collect();
+    let open = if open_cells.is_empty() {
+        String::new()
+    } else {
+        format!("the owner map leaves cells open: {}", open_cells.join("; "))
+    };
     if missing.is_empty() && !gaps.is_empty() {
         result(
             OWNERS_ITEM,
@@ -7123,8 +7141,7 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "generic",
             "fail",
             &format!(
-                "the owner map leaves cells open: {}. Fill them; what nobody knows yet is `unknown:` and how to find out",
-                gaps.join("; ")
+                "{open}. Fill them; what nobody knows yet is `unknown:` and how to find out"
             ),
             "",
         )
@@ -7138,13 +7155,14 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "",
         )
     } else {
+        let also = if open.is_empty() { String::new() } else { format!("; {open}") };
         result(
             OWNERS_ITEM,
             text,
             "generic",
             "fail",
             &format!(
-                "this change crosses {} and the handoff does not map {} — add a `{}` section to \
+                "this change crosses {} and the handoff does not map {}{also} — add a `{}` section to \
                  the handoff with one row per owner (behavior | owner | consumers | decider | \
                  evidence), then agree the contract between them before shipping",
                 touched.join(", "),

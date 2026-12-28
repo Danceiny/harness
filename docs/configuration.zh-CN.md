@@ -471,6 +471,7 @@ rev = ""                     # tag or commit on the org-packs repo
 
 改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
 
+`[[owners.area]]` 说明哪个团队拥有哪个目录树（`owner = "payments"`、`path = ["payments/**"]`，单个 glob 或列表）。当改动触及两个及以上 owner 时，任务的完成标准会增加 `owners` 项：交接记录需要 `## Owner map` 小节，每个被触及的 owner 一行（`behavior | owner | consumers | decider | evidence`——见 `business-architecture` 手册），每一格都要填：还不清楚的写 `unknown:` 加上怎么查清。只有表格才算对照表，标题下的列表不会被读取。空格、只写 `unknown`、写了 `unknown:` 后面没有内容、或负责人一格为空，都不通过并指出第几行哪一列；`unknown: ask finance` 算填了。没有区域覆盖的改动文件只列出，不拦截。没有声明区域的项目什么都不会被问，`[dod] disable = ["owners"]` 可关闭该项。`harness bootstrap --boundaries` 从 CODEOWNERS 起草区域，由你核对后写入；它自己不写任何文件。
 `[evidence] artifacts` 列出这样的路径：闸门或检查运行后，匹配的文件不用人点名就会随记录保留。每项是
 相对仓库根的 glob（`**` 跨目录，`*` 不跨目录，前面加 `!` 表示排除）。运行结束后，匹配且是在本次运行期间
 写入的文件（修改时间不早于运行开始）会被复制进记录的 `artifacts/`；运行前就存在的文件不算本次运行的产物。

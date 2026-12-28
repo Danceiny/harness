@@ -1,5 +1,7 @@
 # Examples
 
+[简体中文](README.zh-CN.md)
+
 Files to copy from. Every TOML file here is loaded by the test suite, so it stays valid.
 
 Model names in them are placeholders, not recommendations: `your-fast-model` stands for whatever the agent tool

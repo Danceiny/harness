@@ -42,6 +42,6 @@
 | [MoonBit 双栈](moonbit-dual-stack.zh-CN.md) · [English](moonbit-dual-stack.md) | 在权衡是否把 harness 的一部分用 MoonBit 重写：基线、范围、可观察契约、指标与第一个切片 |
 
 另见：[安全](../SECURITY.zh-CN.md) · [参与贡献](../CONTRIBUTING.zh-CN.md) · [更新记录](../CHANGELOG.zh-CN.md) ·
-[示例](../examples/README.md) · [English](../README.md)
+[示例](../examples/README.zh-CN.md) · [English](../README.md)
 
-**双语文档范围。** 根目录的 `README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`AGENTS.md`、`CHANGELOG.md` 以及 `docs/` 下的全部页面均提供英文版与简体中文版（`<name>.zh-CN.md`），由 `rust/tests/docs.rs` 的同步测试保证成对存在、互相有语言切换链接、标题结构与代码块数量一致。`experiments/` 下的实验记录与草稿是历史产物，不提供双语，翻译它们不会提升产品可信度，反而会与已冻结的记录产生漂移。`rust/` 下随二进制编译的文本（`rust/data/`）与 `examples/`、`rsi/` 等目录同样不在本范围内。
+**双语文档范围。** 仓库根目录以及 `docs/`、`examples/`、`integrations/` 和 `orca/` 下的 Markdown 页面均提供英文和简体中文。中文版与英文版放在同一目录，命名为 `<name>.zh-CN.md`，两版互加语言切换链接，在同一个拉取请求中更新。文档测试检查标题层级、代码块数量和语言链接，拉取请求还会检查单边修改和删除。评审时请核对两版含义，尤其是命令、限制和示例。供智能体执行的 `SKILL.md`、编译进二进制的 `rust/data/`、冻结的实验记录和 RSI 测试材料不在此范围内。

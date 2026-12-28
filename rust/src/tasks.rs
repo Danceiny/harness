@@ -509,6 +509,11 @@ pub struct Item {
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub waive_because: String,
+    /// Every time this item's waiver was given a later expiry, oldest first. A waiver renewed
+    /// without end is the requirement deleted without anyone saying so, so the renewals are
+    /// counted and from the second one the human decides. Omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waive_renewals: Vec<Renewal>,
     /// What the run that attests it must have been about, `hw` → `B` (#236): a run about anything
     /// else, or about nothing named, does not attest it. Omitted when empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -523,6 +528,25 @@ pub struct Item {
     pub signed: Option<Sign>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+}
+
+/// One renewal of a waiver that carried an expiry: the date it ran from, the date it was moved to,
+/// why, and whose word allowed it (`by`, empty for the first renewal, which needs nobody's).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Renewal {
+    /// The expiry that was in force, as ISO 8601 UTC.
+    pub from: String,
+    /// The expiry it was moved to, as ISO 8601 UTC.
+    pub to: String,
+    /// Why it was moved, in the words of whoever moved it.
+    pub why: String,
+    /// The human's message that allowed it (`M-…`), or `the human` when they typed it themselves.
+    /// Empty on the first renewal.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    /// When the renewal was recorded, as ISO 8601 UTC.
+    pub at: String,
 }
 
 /// One sign-off of an item that names a signer: who was taken for them, how they spoke, when, and
@@ -800,6 +824,7 @@ impl Default for Item {
             waived_until: String::new(),
             waive_compensate: String::new(),
             waive_because: String::new(),
+            waive_renewals: Vec::new(),
             on: BTreeMap::new(),
             signer: String::new(),
             signed: None,
@@ -3348,6 +3373,7 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         waived_until: String::new(),
         waive_compensate: String::new(),
         waive_because: String::new(),
+        waive_renewals: Vec::new(),
         on: BTreeMap::new(),
         signer: String::new(),
         signed: None,
@@ -3609,15 +3635,19 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
 }
 
 pub fn dod_waive(task: &mut Task, item_id: &str, why: &str) -> Result<Item> {
-    dod_waive_with(task, item_id, why, "", "", "")
+    dod_waive_with(task, item_id, why, "", "", "", "")
 }
 
 /// Waive one of the task's own items, on the record, with an optional expiry (`until`: the same
 /// durations, wall-clock times and ISO dates `--due` takes), a compensating control (`compensate`)
 /// and the ladder class it is recorded under (`because`). A plain waiver (`--why` only) is what it
-/// always was; an expiry in the past is refused, and an unknown class is refused listing the
-/// ladder's classes. When the expiry passes the item re-opens itself ([`waiver_expired`]) and
-/// [`record_expired_waivers`] leaves one follow-up task.
+/// always was for an item whose class is the ladder's lowest; an expiry in the past is refused, and
+/// an unknown class is refused listing the ladder's classes. Above the lowest class an expiry is
+/// required ([`waiver_needs_expiry`]), because a waiver that never comes back is the requirement
+/// deleted with nobody saying so. When the expiry passes the item re-opens itself
+/// ([`waiver_expired`]), the stop gate refuses while it stands open, and [`record_expired_waivers`]
+/// leaves one follow-up task. Moving an expiry later is a renewal: they are counted on the record
+/// and from the second one `said` must carry the human's word.
 pub fn dod_waive_with(
     task: &mut Task,
     item_id: &str,
@@ -3625,6 +3655,7 @@ pub fn dod_waive_with(
     until: &str,
     compensate: &str,
     because: &str,
+    said: &str,
 ) -> Result<Item> {
     if why.trim().is_empty() {
         bail!("a waiver needs --why: it is shown in the handoff and the final report");
@@ -3644,23 +3675,40 @@ pub fn dod_waive_with(
         util::iso(expiry)
     };
     let because = because.trim().to_lowercase();
-    if !because.is_empty() {
-        let ladder = ladder_of(task);
-        if !ladder.iter().any(|known| *known == because) {
+    let ladder = ladder_of(task);
+    if !because.is_empty() && !ladder.iter().any(|known| *known == because) {
+        bail!(
+            "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
+            because.trim(),
+            ladder.join(", ")
+        );
+    }
+    // The class the waiver answers to: what it is recorded under, or — when it names none — the
+    // task's own class, so leaving `--because` out does not buy a waiver without a date.
+    let class = if because.is_empty() {
+        task.severity.trim().to_lowercase()
+    } else {
+        because.clone()
+    };
+    if waived_until.is_empty() {
+        if let Some(lowest) = waiver_needs_expiry(&ladder, &class) {
             bail!(
-                "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
-                because.trim(),
-                ladder.join(", ")
+                "a `{class}` waiver needs --until \"<when the item comes back>\" (2h, 3d, 2026-01-31T18:00 ...): \
+                 a waiver with no date is this requirement deleted with nobody saying so. Only `{lowest}` may stand \
+                 without one — or take the item off the list for good: `harness dod rm {} --why \"<why the scope changed>\"`",
+                item_id.trim()
             );
         }
     }
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
     signer_speaking(&task.dod[at], &task.id, "waive it")?;
+    let renewal = renewal_of(&task.dod[at], &waived_until, why, said, moment)?;
     let item = &mut task.dod[at];
     if item.review.as_ref().is_some_and(|r| !r.producer.is_empty()) {
         bail!("an output review needs a separate reviewer; withdraw the file if it is no longer being delivered");
     }
+    item.waive_renewals.extend(renewal.clone());
     item.status = "waived".to_string();
     item.why = util::one_line(why, 240);
     item.at = util::iso(moment);
@@ -3687,6 +3735,9 @@ pub fn dod_waive_with(
     if !item.waived_until.is_empty() {
         line.push_str(&format!(" (until {})", item.waived_until));
     }
+    if renewal.is_some() {
+        line.push_str(&format!(" — renewed {}", times(item.waive_renewals.len())));
+    }
     note(task, &line);
     save(task)?;
     let mut fields = vec![
@@ -3703,8 +3754,69 @@ pub fn dod_waive_with(
     if !item.waive_because.is_empty() {
         fields.push(("because", Value::String(item.waive_because.clone())));
     }
+    if let Some(renewal) = &renewal {
+        fields.push(("renewals", Value::from(item.waive_renewals.len())));
+        fields.push(("renewed_from", Value::String(renewal.from.clone())));
+        if !renewal.by.is_empty() {
+            fields.push(("by", Value::String(renewal.by.clone())));
+        }
+    }
     journal::log("dod.waive", project_of(task).as_ref(), fields);
     Ok(item)
+}
+
+/// The ladder's lowest class when `class` sits above it, so a waiver recorded under it owes an
+/// expiry; `None` when the class is the lowest (`hygiene` by default), or is not stated at all.
+/// The boundary is the project's `[priority] ladder`, the same one [`normalize_severity`] holds a
+/// task's severity to: the lowest class is the one a fact is not demanded for, and it is the one a
+/// waiver may stand under without a date.
+pub fn waiver_needs_expiry(ladder: &[String], class: &str) -> Option<String> {
+    let class = class.trim().to_lowercase();
+    let lowest = ladder.last().cloned().unwrap_or_else(|| "hygiene".to_string());
+    (!class.is_empty() && class != lowest).then_some(lowest)
+}
+
+/// The renewal this waiver is, if it is one: the item already stands waived until a date, and the
+/// new expiry is later than that one. An earlier or equal date is free, as a debt's is. From the
+/// second renewal `said` must carry the human's word, and the refusal names the other road — taking
+/// the item off the list is a decision on the record, where renewing it forever is not.
+fn renewal_of(item: &Item, until: &str, why: &str, said: &str, moment: Moment) -> Result<Option<Renewal>> {
+    if item.status != "waived" || item.waived_until.is_empty() || until.is_empty() {
+        return Ok(None);
+    }
+    let (Ok(from), Ok(to)) = (util::parse_iso(&item.waived_until), util::parse_iso(until)) else {
+        return Ok(None);
+    };
+    if to <= from {
+        return Ok(None);
+    }
+    if !item.waive_renewals.is_empty() && said.trim().is_empty() {
+        bail!(
+            "this waiver on {} was first let stand until {} and has been renewed {} already: from the second time the \
+             human decides. Ask them and name their message, --said M-… — or say that this requirement does not apply \
+             here and take it off the list: `harness dod rm {} --why \"<why the scope changed>\"`",
+            item.id,
+            item.waive_renewals[0].from,
+            times(item.waive_renewals.len()),
+            item.id
+        );
+    }
+    Ok(Some(Renewal {
+        from: item.waived_until.clone(),
+        to: until.to_string(),
+        why: util::one_line(why, 240),
+        by: said.trim().to_string(),
+        at: util::iso(moment),
+    }))
+}
+
+/// `once`, `twice`, `<n> times`.
+fn times(count: usize) -> String {
+    match count {
+        1 => "once".to_string(),
+        2 => "twice".to_string(),
+        _ => format!("{count} times"),
+    }
 }
 
 /// Whether a waived item's expiry has passed at `moment`. A waiver without `waived_until` — and a
@@ -9918,6 +10030,114 @@ mod tests {
     }
 
     #[test]
+    fn a_waiver_above_the_ladders_lowest_class_needs_an_expiry() {
+        let (mut home, root) = sandbox("tasks-waive-expiry-owed-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed", "Rotated"]),
+                ..NewTask::default()
+            },
+        );
+        // The boundary is the ladder's lowest class, the one `normalize_severity` asks no fact for.
+        let ladder = ladder_of(&task);
+        assert_eq!(waiver_needs_expiry(&ladder, "hygiene"), None, "the lowest class may stand without a date");
+        assert_eq!(waiver_needs_expiry(&ladder, ""), None, "no class stated, nothing owed by the flag alone");
+        assert_eq!(waiver_needs_expiry(&ladder, "EXPOSURE"), Some("hygiene".to_string()));
+        // A class above it, with no --until: refused, and the refusal names both roads out.
+        let refused = dod_waive_with(&mut task, "D1", "the sandbox is down", "", "", "gate", "")
+            .unwrap_err()
+            .message;
+        for part in ["a `gate` waiver needs --until", "deleted with nobody saying so", "Only `hygiene` may stand", "harness dod rm D1 --why"] {
+            assert!(refused.contains(part), "no {part:?} in: {refused}");
+        }
+        assert_eq!(load(&task.id).unwrap().dod[0].status, "open", "a refused waiver leaves the item open");
+        // The lowest class still stands on --why alone, and so does a waiver that names no class.
+        dod_waive_with(&mut task, "D1", "cosmetic; the owner accepted it", "", "", "hygiene", "").unwrap();
+        dod_waive(&mut task, "D2", "not this week").unwrap();
+        // With a date, the same class goes through.
+        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn a_waiver_on_a_task_above_the_lowest_class_owes_a_date_even_with_no_because() {
+        let (mut home, root) = sandbox("tasks-waive-inherit-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        task.severity = "exposure".to_string();
+        task.severity_evidence = "the key is in a public commit".to_string();
+        save(&mut task).unwrap();
+        // Leaving --because out does not buy a waiver without a date: the task's own class answers.
+        let refused = dod_waive(&mut task, "D1", "the sandbox is down").unwrap_err().message;
+        assert!(refused.contains("a `exposure` waiver needs --until"), "{refused}");
+        // The class is only what decides: a waiver that names none still records none, so the
+        // handoff and the brief read for it exactly as they did before.
+        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "", "").unwrap();
+        assert_eq!(item.waive_because, "", "an inherited class is not written onto the item");
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn renewing_a_waiver_is_counted_and_the_second_one_is_the_humans_call() {
+        let (mut home, root) = sandbox("tasks-waive-renew-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        assert!(task.dod[0].waive_renewals.is_empty(), "the first waiver is no renewal");
+        // Pulling the date in is free, and is not a renewal.
+        let earlier = dod_waive_with(&mut task, "D1", "the sandbox is back tomorrow", "1h", "", "gate", "").unwrap();
+        assert!(earlier.waive_renewals.is_empty(), "an earlier date is free");
+        // The first renewal needs nobody's word and is recorded with the date it moved from.
+        let once = dod_waive_with(&mut task, "D1", "the sandbox is still down", "5h", "", "gate", "").unwrap();
+        assert_eq!(once.waive_renewals.len(), 1);
+        assert_eq!(once.waive_renewals[0].from, "2026-12-18T11:00:00Z");
+        assert_eq!(once.waive_renewals[0].to, "2026-12-18T15:00:00Z");
+        assert_eq!(once.waive_renewals[0].why, "the sandbox is still down");
+        assert_eq!(once.waive_renewals[0].by, "");
+        // The second is the human's call, and the refusal names the honest alternative.
+        let refused = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "")
+            .unwrap_err()
+            .message;
+        for part in ["renewed once already", "from the second time the human decides", "--said M-", "harness dod rm D1 --why"] {
+            assert!(refused.contains(part), "no {part:?} in: {refused}");
+        }
+        let stored = load(&task.id).unwrap();
+        assert_eq!(stored.dod[0].waived_until, "2026-12-18T15:00:00Z", "a refused renewal leaves the expiry alone");
+        assert_eq!(stored.dod[0].waive_renewals.len(), 1);
+        // Named, it goes through and is counted.
+        let twice = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "M-4").unwrap();
+        assert_eq!(twice.waive_renewals.len(), 2);
+        assert_eq!(twice.waive_renewals[1].by, "M-4");
+        assert_eq!(twice.waived_until, "2026-12-18T19:00:00Z");
+        let note = load(&task.id).unwrap().history.iter().map(|e| e.what.clone()).collect::<Vec<_>>().join(" | ");
+        assert!(note.contains("renewed twice"), "{note}");
+        let last = journal::tail(20, &["dod.waive"], "").last().cloned().expect("a dod.waive line");
+        assert_eq!(last["renewals"], 2);
+        assert_eq!(last["renewed_from"], "2026-12-18T15:00:00Z");
+        assert_eq!(last["by"], "M-4");
+        at(&mut home, "");
+    }
+
+    #[test]
     fn a_time_bounded_waiver_stores_its_expiry_control_and_class() {
         let (mut home, root) = sandbox("tasks-waive-bound-");
         at(&mut home, "2026-12-18T10:00:00Z");
@@ -9936,9 +10156,9 @@ mod tests {
         assert!(!raw.contains("waive_compensate"), "{raw}");
         assert!(!raw.contains("waive_because"), "{raw}");
         // A past expiry and an unknown class are refused.
-        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "");
+        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "", "");
         assert!(past.unwrap_err().message.contains("not in the future"));
-        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent");
+        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent", "");
         let message = unknown.unwrap_err().message;
         assert!(message.contains("unknown --because"), "{message}");
         assert!(message.contains("incident, exposure, gate, hygiene"), "{message}");
@@ -9950,6 +10170,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
@@ -10000,6 +10221,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         // Before the expiry the item is waived and the task may close.

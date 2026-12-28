@@ -163,6 +163,10 @@ loopx unbind
 loopx version-ok	
 memory	
 memory add	--everywhere --from --name --type
+memory auto	
+memory candidates	
+memory confirm	--from
+memory drop	
 memory list	--all --type -a
 memory rm	
 memory search	--limit

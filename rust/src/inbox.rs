@@ -439,6 +439,11 @@ pub fn triage_scoped(
     message.note = note.to_string();
     message.scope = scope.into();
     message.rules = rules.to_vec();
+    // A personal correction: the note is its point where one was written, the message itself where not.
+    if kind == "feedback" && scope == "personal" && !message.rule_candidate {
+        let said = if note.trim().is_empty() { message.text.clone() } else { note.to_string() };
+        crate::candidates::propose("memory", &said, &said, &project.id(), ident)?;
+    }
     Ok(message)
 }
 

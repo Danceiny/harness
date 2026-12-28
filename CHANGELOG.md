@@ -9,6 +9,9 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 - **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
 
+- **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.
+  A message triaged as personal feedback, and a check of the task or project that failed before it passed, become candidates
+  (`harness memory candidates`). A session is shown them as unconfirmed. One that comes back, or one you confirm, becomes a memory or a lesson.
 - **The organization's operations travel with its pack (H1).** A `tools.toml` at the root of the org pack the project pins is read from the
   synced copy and listed by `harness tools` as `organization pack`. `harness packs sync` reviews the contract: approvals a new revision
   adds hold at once, one it drops or rehearses another way is put to the human and holds until then. `harness packs check` checks the file.

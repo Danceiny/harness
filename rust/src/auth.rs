@@ -2140,6 +2140,9 @@ fn human_only(segment: &Segment) -> Option<String> {
     {
         return Some(ONLY_HUMAN.to_string());
     }
+    if first == "memory" && second == "auto" && verbs.len() > 2 {
+        return Some(ONLY_HUMAN.to_string());
+    }
     if first == "setup" && in_words(&words, "--force") {
         return Some("Rewriting this engineer's settings is the human's to do (`harness setup --force` in their terminal).".to_string());
     }

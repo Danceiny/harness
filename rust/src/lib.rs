@@ -5,6 +5,7 @@ mod testutil;
 
 pub mod adapter_wire;
 pub mod archive;
+pub mod candidates;
 pub mod asks;
 pub mod audit;
 pub mod auth;

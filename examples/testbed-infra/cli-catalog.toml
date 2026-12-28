@@ -1,0 +1,7 @@
+name = "cli-catalog"
+command = "cli-catalog.py"
+protocol = 1
+dimensions = ["client"]
+ops = ["identify", "health"]
+owner = "developer tools"
+timeout_s = 60

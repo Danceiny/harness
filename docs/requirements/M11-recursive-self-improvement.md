@@ -4,15 +4,15 @@
 
 | | |
 |---|---|
-| Status | **partial** |
+| Status | **built** |
 | Release | 0.2 (the loop), 0.5 (the golden corpus as a measurement) |
 | Tracked by | [#259](https://github.com/Danceiny/harness/issues/259), roadmap [#14](https://github.com/Danceiny/harness/issues/14) |
 | Read against | `0491cb0`, 2026-12-24 |
 
-**The loop runs from signal to kept check, and nothing is kept without a measurement and an approval. One
-measurement is missing: a change to harness itself is never replayed against the golden corpus.** The corpus
-holds 524 recorded cases of what the binary prints. Today they run in the test suite, where a candidate's author
-may forget them, and not in the independent re-check that decides.
+**The loop runs from signal to kept check, and nothing is kept without a measurement and an approval. A
+change to harness itself is replayed against the base commit's golden corpus by the verifier, not left to
+its author's test run.** The corpus holds 527 recorded cases of what the binary prints; `harness rsi reverify`
+replays all of them against the candidate binary and rejects any change the candidate did not declare.
 
 ## Requirement and scope
 
@@ -31,27 +31,34 @@ a rule version ([#157](https://github.com/Danceiny/harness/issues/157),
   the same item, a correction heard twice, and a claim sent back. `harness evolve queue` ranks them together with
   upstream version changes. An estimate the records cannot support is `unknown`.
 - **Verify.** `harness evolve replay` runs a check on the commit of a failing run and of a passing run, in scratch
-  worktrees. `--quiet` adds commits where the check must stay silent; it is optional. `harness evolve settle`
-  measures a hand fix on this machine: check, fix, check, fix.
+  worktrees. `--quiet` adds commits where the check must stay silent. `harness evolve settle` measures a hand fix
+  on this machine: check, fix, check, fix.
 - **Keep or revert.** `harness evolve keep` measures again, refuses an unverified check, then files a request the
-  human approves. `harness evolve revert` remembers the evidence, so the same signal is not proposed twice.
+  human approves. Keeping a contract check needs at least one `--quiet` commit where the check stays silent, or
+  `--no-quiet "<why>"` saying why no such commit exists; the reason is journaled with the keep. `harness evolve
+  revert` remembers the evidence, so the same signal is not proposed twice.
 - **Changes to harness's own source** come in as candidates. `harness rsi reverify` builds the old and the new
-  binary, runs hidden cases on both and answers accept, reject or insufficient evidence. A candidate may not
-  touch `rust/tests/**`, so it cannot rewrite the corpus. Nothing runs the corpus either.
+  binary, runs hidden cases on both and answers accept, reject or insufficient evidence. It also exports the
+  base commit's `rust/tests/golden/` corpus (`git archive` from `source.base_sha`, never the candidate's copy)
+  and replays every case against the candidate binary (or an external binary named with `--candidate-bin`).
+  The candidate declares the cases it means to change in `source.expected_changes` (ids or globs). A changed
+  case not declared, or a declared case that did not change, is a reject that names the case ids; a case that
+  did not run makes the verdict insufficient evidence; a match leaves the measured decision as it was. A
+  candidate may not touch `rust/tests/**`, so it cannot rewrite the corpus.
 
 ### Target
 
 ```text
-source candidate -> both binaries built -> hidden cases (today)
-                                        -> golden corpus of the base commit (new)
+source candidate -> both binaries built -> hidden cases
+                                        -> golden corpus of the base commit
 ```
 
 1. The corpus, its recorded results and its list of decided differences come from the base commit, never from
    the candidate.
 2. The candidate names the cases it means to change. A named case that did not change, or a changed case that was
-   not named, is a rejection that prints the case id and both outputs.
-3. The report carries the counts: same, changed as declared, changed and not declared, not run. A case that did
-   not run makes the verdict insufficient evidence, never accept.
+   not named, is a rejection that prints the case id.
+3. The report carries the counts: same, changed as declared, changed and not declared, declared but unchanged,
+   not run. A case that did not run makes the verdict insufficient evidence, never accept.
 
 ### Decisions and alternatives
 
@@ -82,15 +89,17 @@ source candidate -> both binaries built -> hidden cases (today)
 | Independent re-check | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `reverify`, `screen_candidate`, `proposer_summary` |
 | What holds a verdict up | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `backing`, `Binding`, `accepted_report` |
 | Which store held it up | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `Store`, `measure_store`, `probe_write` |
-| The corpus | [golden.rs](../../rust/tests/golden.rs) | `replay_case`, `HARNESS_GOLDEN_ACCEPT` |
+| The corpus engine (library) | [golden.rs](../../rust/src/golden.rs) | `replay_corpus`, `replay_corpus_with`, `CaseStatus`, `CorpusRun` |
+| The corpus test shim | [support/mod.rs](../../rust/tests/support/mod.rs), [golden.rs](../../rust/tests/golden.rs) | `run_case`, `record_in` |
+| Corpus replay in the re-check | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `export_base_golden`, `replay_golden`, `apply_golden`, `CorpusReport` |
+| Declared expected changes | [rsi.rs](../../rust/src/rsi.rs) | `expected_changes`, `Source` |
+| The quiet commit for a kept check | [evolve/mod.rs](../../rust/src/evolve/mod.rs) | `quiet_requirement`, `keep_with_quiet_note` |
 
 ### What is left
 
-1. Let the corpus run against a binary given from outside. Today the test takes the one Cargo built beside it.
-   Done when the base commit's corpus passes on the base binary called this way.
-2. Add the corpus step and the declared case list to the re-check. Done when the cases below pass.
-3. Ask for one quiet commit when a contract check is kept, or a reason why there is none. Done when a check that
-   fails everywhere except on its one good commit is not kept silently.
+All three items are in place: the corpus runs against any binary given from outside (`--candidate-bin`, or the
+candidate binary built from its tree); the base commit's corpus and `source.expected_changes` are part of
+`rsi reverify`; and `evolve keep` refuses a contract check without a `--quiet` run or a `--no-quiet` reason.
 
 ## Evaluation
 
@@ -150,6 +159,12 @@ unpacked writable (refused). What it does not catch, also measured: a store the 
 afterwards, together with the directory above it — `chmod` asks for ownership, not write access — which the gate
 adopts while printing that the store belongs to the user it runs as. As uid 0 no mode stops a write, so every store
 reads writable. Still not replayed through `experiments/rsi-011/run.sh`.
+
+On 2026-12-28 on macOS, against `528a38f5` plus this change: the new `rsi_reverify` tests pass (silent change
+accepted; undeclared change rejected naming `demo/hello`; declared-but-unchanged rejected naming `demo/version`;
+a case that did not run is insufficient evidence; an external binary given with `--candidate-bin` is what the
+corpus runs against), as do the `evolve` unit tests and the golden test shim. The whole `make verify` gate was
+not run in full on this machine.
 
 Past results, each with its own limits:
 

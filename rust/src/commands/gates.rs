@@ -3169,7 +3169,7 @@ pub fn cmd_rsi_compare(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_reverify(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi reverify <dir> --spec <holdout.json> [--repeats N] [--out DIR] [--json]");
+        bail!("usage: harness rsi reverify <dir> --spec <holdout.json> [--repeats N] [--out DIR] [--json] [--candidate-bin PATH]");
     }
     let spec = args.opt("spec").trim();
     if spec.is_empty() {
@@ -3182,6 +3182,7 @@ pub fn cmd_rsi_reverify(args: &Args) -> Result<i32> {
         force_fold: args.opt("fold").to_string(),
         rsi_dir: args.opt("rsi").to_string(),
         target_dir: args.opt("target_dir").to_string(),
+        candidate_binary: args.opt("candidate_bin").to_string(),
     };
     let report = crate::rsi_reverify::reverify(
         Path::new(&dir),

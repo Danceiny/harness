@@ -618,7 +618,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `task` | New work | `harness task new "<title>" --from M-7 …` (the message must name the task: `--from M-7` at creation, or `--task <id>`; without one, triage refuses and the message stays open) |
 | `change` | The definition of an existing task changed | Update its Definition of Done |
 | `question` | They want an answer | Answer it |
-| `decision` | They decided something that was open | Record it in the handoff |
+| `decision` | They decided something that was open | Record it in the handoff. With `--scope task` it holds for the whole task: it is shown first whenever the task is taken up, and in the brief |
 | `feedback` | How they want the work done | Choose `--scope personal`, `--scope task` or `--scope project` |
 | `stop` | Stop or switch | The task is paused and the agent may stop |
 | `other` | None of these | — |

@@ -90,7 +90,7 @@ evidence list	--all --json --limit --task -t
 evidence mirror	--flush --json --to --verify
 evidence show	--json --log
 evolve	
-evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
+evolve keep	--bad --baseline --check --domain --good --kind --no-quiet --quiet --run --scope --stack
 evolve list	--kind
 evolve order	
 evolve queue	--all --explore --json --manual --no-explore --note --slots --timing
@@ -205,7 +205,7 @@ rsi adopt	--baseline --json --manifest --require-independent-store --reverify --
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
-rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
+rsi reverify	--candidate-bin --fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify

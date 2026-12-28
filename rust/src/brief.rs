@@ -343,6 +343,22 @@ fn task_tag(task: &Task, moment: Moment) -> String {
 }
 
 /// The clock's view of a task record: the ISO strings a prompt line reads.
+/// What the human said holds for the whole task, in one line: a constraint given fifty messages ago is
+/// still in force, and a new session would not know it (A8).
+fn holds_line(messages: &[Message], task: &str) -> Option<String> {
+    let holds: Vec<&Message> = messages.iter().filter(|m| m.task == task && inbox::lasting(m)).collect();
+    if holds.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = holds
+        .iter()
+        .take(3)
+        .map(|m| format!("{} {}", m.id, util::one_line(if m.note.trim().is_empty() { &m.text } else { &m.note }, 90)))
+        .collect();
+    let more = if holds.len() > 3 { format!("; {} more: `harness task focus {task}`", holds.len() - 3) } else { String::new() };
+    Some(format!("Holds for this task, said by the human: {}{more}", shown.join("; ")))
+}
+
 pub fn times_of(task: &Task) -> clock::Times<'_> {
     clock::Times {
         started: task.started.as_deref(),
@@ -602,8 +618,12 @@ fn render_default_brief(
             ));
         }
         body.push(format!("  {}", dod_line(task)));
-        if let Some(hint) = crate::correction::reminder(&inbox::messages(project), &task.id) {
+        let messages = inbox::messages(project);
+        if let Some(hint) = crate::correction::reminder(&messages, &task.id) {
             body.push(format!("  {hint}"));
+        }
+        if let Some(line) = holds_line(&messages, &task.id) {
+            body.push(format!("  {line}"));
         }
         let waived = waiver_line(task);
         if !waived.is_empty() {
@@ -890,8 +910,12 @@ fn render_trimmed_brief(
             ));
         }
         must.push(format!("  {}", dod_line(task)));
-        if let Some(hint) = crate::correction::reminder(&inbox::messages(project), &task.id) {
+        let messages = inbox::messages(project);
+        if let Some(hint) = crate::correction::reminder(&messages, &task.id) {
             must.push(format!("  {hint}"));
+        }
+        if let Some(line) = holds_line(&messages, &task.id) {
+            must.push(format!("  {line}"));
         }
         let waived = waiver_line(task);
         if !waived.is_empty() {

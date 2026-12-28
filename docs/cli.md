@@ -273,7 +273,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness rsi rollback` | Demonstrate a source candidate's rollback in a detached scratch worktree and prove the base branch did not move |
 | `harness rsi seeds` | Replay seeds from history: validate the split, `--blind <dir>` writes the generator bundle, `--verify` checks base fails and fix passes, `--report` prints groups and gaps |
 | `harness rsi compare` | Run a baseline and a candidate harness on the same task (same fixture, model, budget, timeout) in isolated scratch homes; JSON item-by-item diff with A/A noise, failures and timeouts in the denominator, unstable results marked 待复验 and never adopted (`--plan`, `--out`, `--bins`, `--only`, `--dry-run`, `--json`) |
-| `harness rsi reverify` | Independent reverification: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, screens for hardcoding / skip-verification / human burden, accept/reject/insufficient-evidence with evidence ids, proposer summary, rotation |
+| `harness rsi reverify` | Independent reverification: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, golden corpus from the base commit replayed against the candidate binary (`--candidate-bin` for an external binary; `source.expected_changes` declares changes; undeclared or declared-unchanged cases reject, a case not run is insufficient evidence), screens for hardcoding / skip-verification / human burden, accept/reject/insufficient-evidence with evidence ids, proposer summary, rotation |
 
 ## Evolve
 
@@ -287,7 +287,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness evolve order` | The work order that has the agent phrase the check for a candidate |
 | `harness evolve replay` | Measure a check on the trees of two recorded runs; nothing is kept |
 | `harness evolve settle` | Measure a hand fix's step on this machine; nothing is kept |
-| `harness evolve keep` | Measure again, ask the human, and write what is verified where it lives — a tool step, a `[[toolchain]]` declaration (M14, declaration only), or a Definition-of-Done item |
+| `harness evolve keep` | Measure again, ask the human, and write what is verified where it lives — a tool step, a `[[toolchain]]` declaration (M14, declaration only), or a Definition-of-Done item. Keeping a contract check needs at least one `--quiet` commit where it stays silent, or `--no-quiet "<why>"` |
 | `harness evolve revert` | Put a check down for good: journaled, and not proposed again for that evidence |
 
 ### Tool manifest (M14)

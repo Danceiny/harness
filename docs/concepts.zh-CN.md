@@ -338,7 +338,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `task` | 新工作 | `harness task new "<title>" --from M-7 …`（消息必须指名任务：创建时用 `--from M-7`，或 `--task <id>`；没有时归类会被拒绝，消息保持未处理） |
 | `change` | 已有任务的定义变了 | 更新它的完成标准 |
 | `question` | 他们想要一个答案 | 回答它 |
-| `decision` | 他们对悬而未决的事做了决定 | 记入交接 |
+| `decision` | 他们对悬而未决的事做了决定 | 记入交接。加 `--scope task` 表示对整个任务有效：每次拿起这个任务都会先列出它，简报里也有 |
 | `feedback` | 他们希望工作怎么做 | 指定 `--scope personal`、`--scope task` 或 `--scope project` |
 | `stop` | 停止或切换 | 任务暂停，Agent 可以停止 |
 | `other` | 都不是 | — |

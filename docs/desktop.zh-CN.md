@@ -54,6 +54,7 @@ harness auth channel desktop
 - 发布、删除这类红线，要先输入目标名。
 - 答复只对 app 当时显示的那条请求有效。请求已经不是那一条时，需要你重新看过再答。
 - 批准只用一次，不会累计成长期授权。[凭据](authorization.zh-CN.md#按名字使用凭据)例外：批准在请求写明的范围内有效，按钮显示为**按上述范围批准**。
+- [几个工作树在等同一处项目契约改动](authorization.zh-CN.md#答复)时只占一条，答复一次对它们全部有效。请求里会写明这一点，但不写有几个工作树；`harness auth list` 会写。
 - 由 Agent 启动的 app 会被拒绝。
 
 用 `harness auth channel desktop --remove` 取消。

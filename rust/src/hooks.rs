@@ -1306,6 +1306,9 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                                 request_id
                             ));
                         }
+                        if !outcome.also.is_empty() {
+                            notes.push(outcome.also_text());
+                        }
                     }
                 }
             }
@@ -3109,9 +3112,9 @@ fn pre_compact(run: &mut Run) -> Result<()> {
             waiting.join(", ")
         ));
     }
-    let asked: Vec<String> = auth::unanswered(Some(project))?
+    let asked: Vec<String> = auth::questions(auth::unanswered(Some(project))?)
         .into_iter()
-        .filter_map(|request| request.get("id").and_then(Value::as_str).map(String::from))
+        .filter_map(|(request, _)| request.get("id").and_then(Value::as_str).map(String::from))
         .collect();
     if !asked.is_empty() {
         keep.push(format!("- pending approval requests: {}", asked.join(", ")));

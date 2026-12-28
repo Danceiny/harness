@@ -5,14 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-- **工具调用之前的 hook、简报和判定，同一个问题只问 git 一次。** 机器忙的时候，启动 git 花的时间远远超过它真正干活的时间，
-  而 harness 过去反复问它同一个问题：仓库顶层在哪里，一条命令里最多问了十次。按 git 自己的记录，在一个声明了核心路径、
-  风险等级和归属的项目里，`harness brief` 启动 git 的次数从 74 降到 19，`harness dod check --no-run` 从 75 降到 19，
-  `git push` 之前的 hook 从 26 降到 16，`ls -la` 之前的 hook 从 3 降到 1。在一台繁忙的 14 核 Mac 上，
-  改动前后的版本同一时刻启动：`ls -la` 之前的 hook 从 0.17 秒降到 0.09 秒，`git push` 之前的 hook 从 2.0 秒降到 1.5 秒，
-  `harness brief` 从 4.7 秒降到 2.1 秒，`harness dod check --no-run` 从 4.4 秒降到 2.5 秒。
-  各命令输出的内容没有变。`HEAD`、索引和文件只要可能被 harness 运行的命令改过，就会重新问；每条命令启动几次 git，
-  由测试锁住（→ [架构](docs/architecture.zh-CN.md#一个二进制没有解释器)）。
+- **`--cold-tests` 那条被合并弄丢的变更日志，补回来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `resource reclaim --cold-tests` 就在二进制的命令行上（`rust/command-line.txt:215`），并且随 0.2.16 发了出去——
+  而 0.2.16 的小节是 2026-12-28 20:01 UTC 才定的日期，远在这项工作落地之后。它的条目从来没到过那里：同一天
+  04:51 UTC 的合并 `ee706e2d` 在解两份变更日志时取了没有它的那一侧，**而没有任何检查发现**——现有的检查只问
+  条目是否重复、是否漏进了带日期的小节，**从不问有没有少掉一条**。原话按合并自己的父提交 `20438556` 原样补回：
+  *「单独预览旧 Cargo 测试程序。新增 `--cold-tests`，核对 Cargo 构建记录、已合入的关联工作区、进程占用和构建锁，
+  再回收 debug 测试程序。」*
+  它放在 `[Unreleased]` 下，而不是放进发出它的那个 0.2.16 小节，因为带日期的小节一旦定下就不再改动。所以下个版本
+  里新的是**记录**，不是功能。这不是在声称修好了那次合并，也没有加任何能抓住下一次的检查。
 
 - **把任务之前的运行摆到一边的那条拒绝会说出理由，这条规则也有了测试（见 [#435](https://github.com/Danceiny/harness/issues/435)）。**
   `claims::attestation` 在 `meta.started` 早于 `task.created` 时把被引用的运行摆到一边，理由写的是
@@ -252,6 +253,14 @@
   结果：在一台繁忙的 14 核 Mac 上，12 个任务排队、每次采样多加一秒，以前有 10 个失败，现在全部跑完；队列的锁被占用的时间
   从 11%～19% 降到 0。锁忙只意味着多等一会儿；连续 90 秒都拿不到，任务才停下，并指明是哪把锁
   （→ [架构](docs/architecture.zh-CN.md#排队等主机槽位的任务看队列时不加锁)）。
+- **工具调用之前的 hook、简报和判定，同一个问题只问 git 一次。** 机器忙的时候，启动 git 花的时间远远超过它真正干活的时间，
+  而 harness 过去反复问它同一个问题：仓库顶层在哪里，一条命令里最多问了十次。按 git 自己的记录，在一个声明了核心路径、
+  风险等级和归属的项目里，`harness brief` 启动 git 的次数从 74 降到 19，`harness dod check --no-run` 从 75 降到 19，
+  `git push` 之前的 hook 从 26 降到 16，`ls -la` 之前的 hook 从 3 降到 1。在一台繁忙的 14 核 Mac 上，
+  改动前后的版本同一时刻启动：`ls -la` 之前的 hook 从 0.17 秒降到 0.09 秒，`git push` 之前的 hook 从 2.0 秒降到 1.5 秒，
+  `harness brief` 从 4.7 秒降到 2.1 秒，`harness dod check --no-run` 从 4.4 秒降到 2.5 秒。
+  各命令输出的内容没有变。`HEAD`、索引和文件只要可能被 harness 运行的命令改过，就会重新问；每条命令启动几次 git，
+  由测试锁住（→ [架构](docs/architecture.zh-CN.md#一个二进制没有解释器)）。
 - **在 Mac 上，harness 等 git 的时间缩短到约四分之一。** 那里的 `/usr/bin/git` 只是苹果的转发程序：先查出真正的 git，
   再启动它，每次调用都要启动两个程序，而每个 hook 要调用两三次。现在 harness 直接启动 `xcrun --find git` 给出的那个
   git；如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，仍然用它。任务改动过的文件现在也由一个 git 进程一次读完，以前

@@ -7,16 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- **The hook before a tool call, the brief and a verdict ask git each question once.** On a busy machine starting git
-  takes far longer than what git then does, and harness put the same question to it again and again: where the top of
-  the repository is, up to ten times in one command. By git's own record, in a project that declares core paths, risk
-  levels and owners, `harness brief` starts git 19 times instead of 74, `harness dod check --no-run` 19 instead of 75,
-  the hook before `git push` 16 instead of 26, and the hook before `ls -la` once instead of 3 times. Before and after,
-  started at the same moment on a busy 14-core Mac: the hook before `ls -la` went from 0.17 s to 0.09 s, the hook before
-  `git push` from 2.0 s to 1.5 s, `harness brief` from 4.7 s to 2.1 s, and `harness dod check --no-run` from 4.4 s to
-  2.5 s. What each of them prints has not changed. `HEAD`, the index and the files are asked about again as soon as
-  harness has run anything that may have changed them, and a test holds how often each starts git
-  (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
+- **The changelog line for `--cold-tests`, lost by a merge, is back (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `resource reclaim --cold-tests` is on the binary's command line (`rust/command-line.txt:215`) and shipped in
+  0.2.16, which was dated at 20:01 UTC on 2026-12-28, long after the work landed. Its entry never got there:
+  the merge `ee706e2d`, at 04:51 UTC the same day, resolved both changelogs by taking the side that did not
+  have it, and no check noticed — the ones that exist ask whether an entry is duplicated or has leaked into a
+  dated section, never whether one went missing. The original words are restored here verbatim from the
+  merge's own parent `20438556`:
+  *“Preview old Cargo test executables separately. The opt-in `--cold-tests` mode checks Cargo fingerprints,
+  merged linked worktrees, process activity and build locks before reclaiming debug test programs.”*
+  It stands under `[Unreleased]` rather than in 0.2.16's section, where the release that shipped it would put
+  it, because a dated section is fixed once it is dated. So what is new in the next release is the record, not
+  the feature. This claims no fix to the merge that dropped it and adds no check that would catch the next one.
 
 - **The refusal that sets aside a run from before the task says why, and the rule has a test (Refs [#435](https://github.com/Danceiny/harness/issues/435)).**
   `claims::attestation` sets a cited run aside when `meta.started` is earlier than `task.created`, with the reason
@@ -327,6 +329,16 @@ All notable changes to this project are recorded here. The format follows
   added to every sample, all of them ran where ten used to fail. The queue's lock was taken 0% of the time instead of
   11% to 19%. A busy lock means waiting longer; after 90 seconds of it the job stops and names the lock
   (→ [architecture](docs/architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)).
+- **The hook before a tool call, the brief and a verdict ask git each question once.** On a busy machine starting git
+  takes far longer than what git then does, and harness put the same question to it again and again: where the top of
+  the repository is, up to ten times in one command. By git's own record, in a project that declares core paths, risk
+  levels and owners, `harness brief` starts git 19 times instead of 74, `harness dod check --no-run` 19 instead of 75,
+  the hook before `git push` 16 instead of 26, and the hook before `ls -la` once instead of 3 times. Before and after,
+  started at the same moment on a busy 14-core Mac: the hook before `ls -la` went from 0.17 s to 0.09 s, the hook before
+  `git push` from 2.0 s to 1.5 s, `harness brief` from 4.7 s to 2.1 s, and `harness dod check --no-run` from 4.4 s to
+  2.5 s. What each of them prints has not changed. `HEAD`, the index and the files are asked about again as soon as
+  harness has run anything that may have changed them, and a test holds how often each starts git
+  (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
 - **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
   the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
   now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed

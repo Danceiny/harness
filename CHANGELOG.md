@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The hook before a tool call, the brief and a verdict ask git each question once.** On a busy machine starting git
+  takes far longer than what git then does, and harness put the same question to it again and again: where the top of
+  the repository is, up to ten times in one command. By git's own record, in a project that declares core paths, risk
+  levels and owners, `harness brief` starts git 19 times instead of 74, `harness dod check --no-run` 19 instead of 75,
+  the hook before `git push` 16 instead of 26, and the hook before `ls -la` once instead of 3 times. Before and after,
+  started at the same moment on a busy 14-core Mac: the hook before `ls -la` went from 0.17 s to 0.09 s, the hook before
+  `git push` from 2.0 s to 1.5 s, `harness brief` from 4.7 s to 2.1 s, and `harness dod check --no-run` from 4.4 s to
+  2.5 s. What each of them prints has not changed. `HEAD`, the index and the files are asked about again as soon as
+  harness has run anything that may have changed them, and a test holds how often each starts git
+  (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
+
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer

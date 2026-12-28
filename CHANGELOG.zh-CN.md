@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **工具调用之前的 hook、简报和判定，同一个问题只问 git 一次。** 机器忙的时候，启动 git 花的时间远远超过它真正干活的时间，
+  而 harness 过去反复问它同一个问题：仓库顶层在哪里，一条命令里最多问了十次。按 git 自己的记录，在一个声明了核心路径、
+  风险等级和归属的项目里，`harness brief` 启动 git 的次数从 74 降到 19，`harness dod check --no-run` 从 75 降到 19，
+  `git push` 之前的 hook 从 26 降到 16，`ls -la` 之前的 hook 从 3 降到 1。在一台繁忙的 14 核 Mac 上，
+  改动前后的版本同一时刻启动：`ls -la` 之前的 hook 从 0.17 秒降到 0.09 秒，`git push` 之前的 hook 从 2.0 秒降到 1.5 秒，
+  `harness brief` 从 4.7 秒降到 2.1 秒，`harness dod check --no-run` 从 4.4 秒降到 2.5 秒。
+  各命令输出的内容没有变。`HEAD`、索引和文件只要可能被 harness 运行的命令改过，就会重新问；每条命令启动几次 git，
+  由测试锁住（→ [架构](docs/architecture.zh-CN.md#一个二进制没有解释器)）。
+
 - **会话简报按手头任务挑选要显示哪几条记忆（Refs [#14](https://github.com/Danceiny/harness/issues/14)、[#260](https://github.com/Danceiny/harness/issues/260)）。**
   简报给记忆留了四个位置，过去只按类型排——反馈最先，然后项目，然后日期——手头任务完全不参与。M12 自己的用例表早就写下了
   代价：五条反馈加一条写有任务名的线索，这条线索永远不会显示。到了该用的时候没有任何机制把它取回来的东西，是文件，不是记忆。

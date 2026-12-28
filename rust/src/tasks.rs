@@ -4691,8 +4691,8 @@ pub fn baselines(root: &Path) -> Vec<Baseline> {
         .collect()
 }
 
-/// The repositories [`baselines`] records, by their path below the root ("" is the root itself). For who asks nothing
-/// more of them: a baseline takes git three times.
+/// The repositories [`baselines`] records, by their path below the root ("" is the root itself). Enough where nothing
+/// more is asked of them: a baseline starts git three times.
 pub(crate) fn repo_paths(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if is_repo_root(root) {

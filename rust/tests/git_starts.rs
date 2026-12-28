@@ -84,6 +84,7 @@ impl Place {
             .env("HARNESS_HOME", self.0.join("home"))
             .env("HARNESS_SESSION", "s1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

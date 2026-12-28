@@ -1215,7 +1215,7 @@ fn in_git(dir: &Path) -> InGit {
     if let Some((_, found)) = known().get(&dir).filter(|(then, _)| *then == nearest) {
         return found.clone();
     }
-    // Git says back an option it does not know: `--then` keeps the answers apart, whatever a path has in it.
+    // Git says back an option it does not know: `--then` keeps the answers apart, also where a path has a line break.
     // Without a working tree git gives the two directories, and then fails.
     let words = ["rev-parse", "--git-common-dir", "--then", "--absolute-git-dir", "--then", "--show-toplevel"];
     let (code, out, _) = git_raw(&dir, &words, GIT_TIMEOUT, &[]).text();

@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Two machines of yours keep the same memory and lessons over the local network.** `harness peer pair` and `harness peer join`,
+  once, in your own terminals; then `harness peer serve`, or `harness peer sync`. No server, the link is encrypted, and an
+  unpaired machine is given nothing. Tested between two homes on one machine, not yet between two real ones.
 - **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
   memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
 

@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **你的两台机器可以在局域网内保持同样的记忆和教训。** 各在自己的终端运行一次 `harness peer pair` 和 `harness peer join`，之后用
+  `harness peer serve` 或 `harness peer sync`。不需要服务器，链路加密，未配对的机器什么都拿不到。目前在一台机器的两个主目录间测试过，还没有在两台真机之间跑过。
 - **没有 hook 的工具可以通过 MCP 读写记忆。** 内置在二进制里的 `harness mcp serve` 提供简报、记忆与教训的检索，以及添加候选。它不确认、不审批。
   还没有在真实的 agent 工具里运行过。
 

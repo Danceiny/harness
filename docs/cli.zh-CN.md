@@ -252,6 +252,9 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
 | `harness exchange list` | 仓库里有谁，各自上次同步是什么时候，在跑哪个版本 |
 | `harness exchange leave` | 离开：别人传来的从这里移除，你的从那边移除 |
+| `harness peer pair` · `join <配对码>` | 把你的两台机器配对，一次即可；由人类运行；`--at` 指定对方 → [你自己的几台机器](concepts.zh-CN.md#你自己的几台机器) |
+| `harness peer serve` | 监听，运行期间与配对机器保持记忆和教训一致；由人类运行 |
+| `harness peer sync` · `list` · `remove <编号>` | 同步一次（`--at` 指定一个地址）；列出配对机器；停止与某台同步（由人类运行） |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |

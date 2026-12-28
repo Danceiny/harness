@@ -5,6 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`--cold-tests` 那条被合并弄丢的变更日志，补回来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `resource reclaim --cold-tests` 就在二进制的命令行上（`rust/command-line.txt:215`），并且随 0.2.16 发了出去——
+  而 0.2.16 的小节是 2026-12-28 20:01 UTC 才定的日期，远在这项工作落地之后。它的条目从来没到过那里：同一天
+  04:51 UTC 的合并 `ee706e2d` 在解两份变更日志时取了没有它的那一侧，**而没有任何检查发现**——现有的检查只问
+  条目是否重复、是否漏进了带日期的小节，**从不问有没有少掉一条**。原话按合并自己的父提交 `20438556` 原样补回：
+  *「单独预览旧 Cargo 测试程序。新增 `--cold-tests`，核对 Cargo 构建记录、已合入的关联工作区、进程占用和构建锁，
+  再回收 debug 测试程序。」*
+  它放在 `[Unreleased]` 下，而不是放进发出它的那个 0.2.16 小节，因为带日期的小节一旦定下就不再改动。所以下个版本
+  里新的是**记录**，不是功能。这不是在声称修好了那次合并，也没有加任何能抓住下一次的检查。
+
 - **把任务之前的运行摆到一边的那条拒绝会说出理由，这条规则也有了测试（见 [#435](https://github.com/Danceiny/harness/issues/435)）。**
   `claims::attestation` 在 `meta.started` 早于 `task.created` 时把被引用的运行摆到一边，理由写的是
   `ran before this task existed`。这个理由读者在哪里都找不到：`docs/` 里没有，`rust/data/` 里没有，

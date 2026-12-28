@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
+  memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
 
 ## [0.2.16] - 2026-12-28
 - New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)

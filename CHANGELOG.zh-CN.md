@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **没有 hook 的工具可以通过 MCP 读写记忆。** 内置在二进制里的 `harness mcp serve` 提供简报、记忆与教训的检索，以及添加候选。它不确认、不审批。
+  还没有在真实的 agent 工具里运行过。
 
 ## [0.2.16] - 2026-12-28
 - 后台回执写入繁忙时，新的追问仍会独立保存。启动会话时自动重试，重复恢复只投递一次。 (Refs #528)

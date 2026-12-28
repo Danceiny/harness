@@ -241,6 +241,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory shared` | Who holds the memories you passed on, and whether they are still what you know |
 | `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
+| `harness mcp serve` | Serve the brief, memory search and candidate notes to a tool that speaks MCP |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |

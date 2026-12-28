@@ -561,3 +561,30 @@ are checked with lsof (including shells), then three existing Cargo locks must b
 without waiting. Missing evidence skips the checkout. These checks do not detect a dormant
 agent with no open handles or coordinate tools bypassing Cargo. Use only on idle checkouts.
 Reported bytes are logical file sizes, not physical space saved.
+
+### Old Cargo test executables
+
+Use `harness resource reclaim --path target --cold-tests` for a separate preview.
+Invoke the executable with its working directory set to an idle linked checkout from outside it.
+Apply only after confirming the checkout has been retired. Adding `--apply` rescans it.
+Do not combine this mode with `--cold-deps`.
+
+The checkout must be clean and unlocked with HEAD included in the local origin/main reference.
+A command referencing the checkout, an open handle, a working directory inside it, or
+missing process information prevents cleanup. All files in debug/deps must be at least
+24 hours old. The directory timestamp alone can change during library cleanup.
+Only single-link executables matching a test fingerprint, rustc output rule and native
+binary header qualify. Cargo locks are taken without waiting. Normal programs, release
+files and build scripts stay. Cargo rebuilds the tests when needed.
+Process checks are snapshots. An idle agent with no visible reference or a future direct
+invocation cannot be detected. Never schedule this for shared or active checkouts.
+
+### Older project libraries
+
+Preview with `harness resource reclaim --path target --cold-project` from outside a retired
+linked worktree, using that checkout as the child process working directory. Use one mode
+per invocation. Adding `--apply` repeats the checks. The same Git, process, age and Cargo
+lock guards as for test programs apply. A local src/lib.rs output rule and a matching
+library fingerprint must identify both the rlib and rmeta. Keep the newest complete
+generation of each crate, ties, hard links, and pairs matching a top-level library size.
+Keep fingerprints and sources. Rebuilding a previous configuration may recompile the library.

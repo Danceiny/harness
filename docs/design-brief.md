@@ -55,8 +55,7 @@ the work.
 
 | Block | Requirements | Built | Partial | Advice | To build | Fixed in |
 |---|---|---|---|---|---|---|
-| 1. Engineering method | 16 | 1 | 14 | 1 | 0 | 0.4 |
-| 1. Engineering method | 16 | 2 | 13 | 1 | 0 | 0.4 |
+| 1. Engineering method | 16 | 3 | 12 | 1 | 0 | 0.4 |
 | 2. Harness and authorization | 8 | 5 | 3 | 0 | 0 | 0.3 |
 | 3. How to express | 2 | 2 | 0 | 0 | 0 | 0.3 |
 | 4. What a model needs added | 11 | 6 | 5 | 0 | 0 | 0.3 |

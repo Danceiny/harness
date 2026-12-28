@@ -105,8 +105,9 @@ Company institution comes after the first site can finish work:
 4. On close, optionally publish the cold record (`harness archive publish`).
 5. Repeated lessons become checks (`harness lesson promote`) or kept artifacts (`harness evolve keep`).
 
-Until pack sync exists as a command, the pack is checked out by hand. The pin in `project.toml` is
-already the contract.
+`harness packs sync` materializes the pinned rev into the engineer home read-only; offline or
+unreachable, the cached copy is used and said so, and a failed sync never stops a task. The pin in
+`project.toml` is the contract, and `harness doctor` reports whether it is resolved.
 
 ## State
 
@@ -198,8 +199,8 @@ nobody counts a page as a mechanism.
 | Gap | Today | Mechanism to add | Acceptance |
 |---|---|---|---|
 | Founder narrative | README frames the company loop (Builder, Seller, independent verification, RSI), the attention principle, and the 0.2 engineering seat that ships today; CLI stays `harness` | Keep the six-step founder loop true on one seat and one site | A founder can start the six-step table without reading the kernel internals |
-| Pack materialize | Pin keys exist; checkout is manual | A sync command that checks out the pinned rev into the seat home | `doctor` fails when the pin cannot be resolved |
-| Pack create | Templates, filled by hand | A creator that writes kind, scope and path | A new pack has a valid manifest |
+| Pack materialize | `harness packs sync` checks out the pinned rev into the seat home, read-only; offline uses the cached copy | Keep the cached copy fresh and the manifest valid on every sync | `doctor` fails when the pin cannot be resolved or the manifest is invalid |
+| Pack create | `harness packs new <name>` writes kind, scope and path from the shipped templates and runs the check | Add more templates as new kinds appear | A new pack has a valid manifest |
 | Org operations catalogue | Sample federated three hotel-be make targets; each `harness x` waited for approval and did not deploy. hotel-be `project.toml` itself is still unfederated | Keep federation on the site contract | Three real operations run through `harness x` and leave evidence |
 | Multi-seat front desk | Inbox and one task in hand | Parallel lanes that dispatch without a second completion authority | Two seats, two worktrees, one leader conversation |
 | Role packs | `role` is identity text | Craft + site checks for a second knowledge role | One non-engineering site closes work on checks |

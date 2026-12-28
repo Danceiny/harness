@@ -39,7 +39,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness project current` | 当前项目，或说明未选择（`--json`） |
 | `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`；找到的测试级别写成注释草稿，缺失的列出来；并在项目注册表里登记它。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入。在仓库之外，user 作用域工具照常接入，仅 project 作用域的工具（`dsh`）被跳过并说明原因；没有项目时显式 `--scope project|local` 仍然报错 |
-| `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。失败时退出 1 |
+| `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。项目固定 `[packs]` 时，报告固定版本的副本是否已同步、manifest 是否有效（以及声明的 domain / stack id 能否解析）。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
@@ -117,7 +117,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。开发时用 `--part ID` 单独检查一个已声明的部分，这项结果不能抵扣门禁。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位 |
+| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。开发时用 `--part ID` 单独检查一个已声明的部分，这项结果不能抵扣门禁。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位。本次运行期间写入、匹配 `project.toml` 中 `[evidence] artifacts` 的文件会随记录保留 |
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
@@ -197,6 +197,11 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness playbook shared` | 你传出的 playbook 在谁手里，那边打开过几次 |
 | `harness playbook withdraw` | 把传出的 playbook 从所有接收方收回 |
 | `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
+| `harness packs sync` | 按 `[packs] remote` 与 `rev` 取到工程师主目录（`packs/org/<project-id>/<rev>/`），只读；离线或远程不可达时用已有副本并说明；同步失败不影响任务。`--rev`/`--remote` 一次性取另一个版本。→ [组织 pack 命令](data-organization.zh-CN.md#组织-pack-命令) |
+| `harness packs list` | 列出固定版本副本里的每个 pack——id、kind、scope、path、extends——标出 `[domains].ids` 与 `[stacks].ids` 声明的 id；`--dir` 指定目录，`--json` |
+| `harness packs show` | 按 id 显示一个 pack 的正文与 bindings；不带名字时显示 manifest（`--dir`、`--json`） |
+| `harness packs check` | 检查 `manifest.toml` 与每个正文：编号唯一、类型/范围/路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录、**不携带授权键或授权文件**；有错误则退出 1 |
+| `harness packs new` | 从随附模板创建最小 pack，或向已有组织 pack 追加一个（`--kind`、`--scope`、`--extends`、`--dir`），并用同一套检查验证 |
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |

@@ -324,6 +324,12 @@ pub fn run(project: Option<&Project>) -> Report {
                         format!("evidence kept {} days", engineer.retention.evidence_days),
                         "",
                     );
+                    if let Some(from) = engineer.retention.raised_from {
+                        report.note(&format!(
+                            "engineer.toml said evidence_days = {from}; raised to {} (three calendar months can last 92 days)",
+                            engineer.retention.evidence_days
+                        ));
+                    }
                 }
             }
         }
@@ -638,6 +644,12 @@ pub fn run(project: Option<&Project>) -> Report {
                     }
                     for line in crate::packs::recommendation_lines(&project.root) {
                         report.add(OK, line, "");
+                    }
+                    // The org pack pin: [packs] remote + rev, whether the pinned copy is synced
+                    // under the engineer home, and whether its manifest is valid. A project that
+                    // pins nothing gets no lines.
+                    for (level, text, fix) in crate::org_packs::doctor_lines(project) {
+                        report.add(level, text, fix);
                     }
                 }
                 Err(error) => report.add(FAIL, error.message, "fix .harness/project.toml"),
@@ -1208,7 +1220,7 @@ mod tests {
         assert!(
             lines(&report)
                 .iter()
-                .any(|line| line.contains("evidence kept 90 days")),
+                .any(|line| line.contains("evidence kept 100 days")),
             "{:?}",
             lines(&report)
         );

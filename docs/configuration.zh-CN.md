@@ -165,7 +165,7 @@ dry_run = false
 
 # --- evidence ----------------------------------------------------------------------------------
 [retention]
-evidence_days = 90           # 90 is the floor: a smaller number is raised to it
+evidence_days = 100          # 100 是下限（三个自然月最长 92 天）：写得更小会被提高到它
 
 # 可选：把每条写完的证据记录复制到本机之外（#181）。target 为空时不启用。
 # `dir:/路径` 写到本地目录；其他内容当作 shell 命令，负载从 stdin 传入。
@@ -277,6 +277,13 @@ commands = "one"             # or any: every command of the task
 on = true
 days = 30
 megabytes = 5
+
+# 闸门或检查运行后随记录保留的产物（#265）。每项是相对仓库根的 glob（`**` 跨目录，`*` 不跨目录；
+# 前面加 `!` 表示排除）。闸门或检查运行后，匹配且是在本次运行期间写入的文件会随记录保留；运行前就存在的
+# 文件不算。单个文件超过 64 MB 或单次运行合计超过 256 MB 的，连同原因记入 `artifacts_not_kept`。
+# 从列表里删掉路径会先询问人。
+[evidence]
+artifacts = ["dist/**", "reports/report.html", "!dist/tmp/**"]
 
 # 封网窗口：期间长期授权不生效，命中的操作重新询问或直接禁止，提示写明原因和结束时间。
 # 删除或放松已接受的窗口会向人提问。
@@ -446,6 +453,11 @@ remote = ""                  # git remote of the org-packs repo
 rev = ""                     # tag or commit on the org-packs repo
 ```
 
+`harness packs sync` 按 `remote` 与 `rev` 把组织 pack 只读地取到工程师主目录
+（`packs/org/<project-id>/<rev>/`）；`harness doctor` 报告固定版本的副本是否已同步、
+`manifest.toml` 是否有效，`harness brief` 在字符预算内加载 `[domains].ids` 与 `[stacks].ids`
+指定的 pack。组织 pack 只放内容：声明规则、工具或授权的 manifest 会被拒绝。→ [数据组织](data-organization.zh-CN.md#组织-pack-命令)
+
 
 `when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对分支离开默认分支的位置——已提交或未提交——不同的所有内容；在默认分支上那个位置正落在 `HEAD` 上、什么也显不出来，则指相对任务开始时。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样；而一个为了跟上默认分支而合入它的分支，不会被算上它带进来的那些上游文件。没有 `when` 时，条目适用于每个任务。
 
@@ -458,6 +470,13 @@ rev = ""                     # tag or commit on the org-packs repo
 `[core]` 指明依赖由人决定的路径：`path` 是相对仓库根的 glob，`dependency` 是逐行尝试的正则表达式。添加或移除匹配其中一行的编辑，会像不可撤销的操作一样被询问——每次编辑问一次；连续三次同意只为这一行生成长期授权，范围是 `core-path:<文件>#<摘要>`，所以三个不同的行不会累加成覆盖整个项目的授权。shell 写入的行在每次停止和 `harness done` 时判定，认可的范围与编辑时相同：批准、长期授权，或被人自己归类为该任务的决定的消息（`--kind decision`，点名文件）。`[[freeze]]` 窗口内，编辑不认长期授权，会重新询问；停止检查仍然认，这样封网前开始的工作可以收尾。只要还有依赖行没有被覆盖，完成标准里就有 `core-deps` 项，任务无法关闭。要回答某一行，用 `harness auth request owner-decision "<文件>: <行>" --scope core-path:<文件>`；也可以自己写更宽的授权：`harness auth grant owner-decision --scope core-path`（所有核心路径）或 `--scope core-path:<文件>`（一个文件）。旧版本靠计数得到的、范围写 `core-path@<项目>` 的项目级授权保留记录但不再生效，`harness doctor` 会点名。什么都没声明的仓库什么都不会被问。
 
 改动了 `[core]` 路径下的代码，交接里还要有**调用链**，与是否声明 `dependency` 无关。在 `## Call chain` 下写 `Entry: POST /orders, limit 3 s` 和一张表：`hop | from → to | group | strength | timeout | retries | on failure | basis`，每个离开本进程的调用占一行。同时发出的几跳用同一个 `group`。`basis` 是一次运行（`E-…`）或一个文件。有空格、调用可能超过时限、或多层都在重试时，`chain` 项不通过，并指出是哪一跳。`harness chain` 把表格画成依赖图。`[dod] disable = ["chain"]` 可关闭该项。→ [为什么，以及它说明不了什么](requirements/M6-call-chains.zh-CN.md)
+
+`[evidence] artifacts` 列出这样的路径：闸门或检查运行后，匹配的文件不用人点名就会随记录保留。每项是
+相对仓库根的 glob（`**` 跨目录，`*` 不跨目录，前面加 `!` 表示排除）。运行结束后，匹配且是在本次运行期间
+写入的文件（修改时间不早于运行开始）会被复制进记录的 `artifacts/`；运行前就存在的文件不算本次运行的产物。
+单个文件超过 64 MB，或单次运行的这些文件合计超过 256 MB 的，连同原因记入 `artifacts_not_kept`，不会悄悄丢掉。
+增加路径只会多保留，立即生效；从列表里删掉路径会放宽已接受的契约，会先询问人，在人同意之前已接受的路径继续生效。
+→ [证据](concepts.zh-CN.md#证据)
 
 `[[owners.area]]` 说明哪个团队拥有哪个目录树（`owner = "payments"`、`path = ["payments/**"]`，单个 glob 或列表）。当改动触及两个及以上 owner 时，任务的完成标准会增加 `owners` 项：交接记录需要 `## Owner map` 小节，每个被触及的 owner 一行（`behavior | owner | consumers | decider | evidence`——见 `business-architecture` 手册），每一格都要填：还不清楚的写 `unknown:` 加上怎么查清。没有区域覆盖的改动文件只列出，不拦截。没有声明区域的项目什么都不会被问，`[dod] disable = ["owners"]` 可关闭该项。`harness bootstrap --boundaries` 从 CODEOWNERS 起草区域，由你核对后写入；它自己不写任何文件。
 → [组织分层](org-layers.zh-CN.md)

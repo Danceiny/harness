@@ -669,7 +669,7 @@
           "step": 3,
           "exit": 3,
           "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
-          "err": ""
+          "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
           "step": 4,
@@ -873,7 +873,7 @@
           "step": 2,
           "exit": 0,
           "out": "Add retry (T-demo-20261218-add-retry)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
-          "err": ""
+          "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
           "step": 3,
@@ -984,7 +984,7 @@
           "step": 2,
           "exit": 0,
           "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
-          "err": ""
+          "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
           "step": 3,
@@ -1013,7 +1013,7 @@
       ],
       "after": {
         "$ROOT/notified.jsonl": "{\"kind\": \"stalled\", \"title\": \"Stalled: Add retry\", \"body\": \"The agent stopped 4 times against the same open items: D1, D2, handoff.\\nLook: harness board\", \"urgent\": true, \"engineer\": \"ada-test\", \"engineer_name\": \"Ada\", \"project\": \"demo\", \"task\": \"T-demo-20261218-add-retry\", \"request\": \"\", \"at\": \"2026-12-18T10:00:00Z\"}",
-        ".harness/tasks/T-demo-20261218-add-retry/task.json": "{\n  \"id\": \"T-demo-20261218-add-retry\",\n  \"title\": \"Add retry\",\n  \"goal\": \"Stop the double charge\",\n  \"state\": \"stalled\",\n  \"urgent\": null,\n  \"important\": true,\n  \"created\": \"2026-12-18T10:00:00Z\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"updated\": \"2026-12-18T10:00:00Z\",\n  \"closed\": null,\n  \"deadline\": \"2026-12-18T13:00:00Z\",\n  \"owner\": \"ada-test\",\n  \"branch\": \"main\",\n  \"base\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n  \"origin\": [],\n  \"dod\": [\n    {\n      \"id\": \"D1\",\n      \"text\": \"Retries proven\",\n      \"check\": \"\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    },\n    {\n      \"id\": \"D2\",\n      \"text\": \"Retry file\",\n      \"check\": \"test -f retry.txt\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    }\n  ],\n  \"blocked\": null,\n  \"summary\": \"\",\n  \"result\": null,\n  \"history\": [\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"created\"\n    },\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"active -> stalled: stopped 4 times against the same open items: D1, D2, handoff\"\n    }\n  ],\n  \"root\": \"<ROOT>/proj\",\n  \"baselines\": [\n    {\n      \"path\": \"\",\n      \"place\": \"287ac371\",\n      \"head\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n      \"tree\": \"2b1b14d2d85ea7fc08aac56607dcf8eed87a3f22\",\n      \"branch\": \"main\"\n    }\n  ]\n}\n"
+        ".harness/tasks/T-demo-20261218-add-retry/task.json": "{\n  \"id\": \"T-demo-20261218-add-retry\",\n  \"title\": \"Add retry\",\n  \"goal\": \"Stop the double charge\",\n  \"state\": \"stalled\",\n  \"urgent\": null,\n  \"important\": true,\n  \"created\": \"2026-12-18T10:00:00Z\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"updated\": \"2026-12-18T10:00:00Z\",\n  \"closed\": null,\n  \"deadline\": \"2026-12-18T13:00:00Z\",\n  \"owner\": \"ada-test\",\n  \"branch\": \"main\",\n  \"base\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n  \"origin\": [],\n  \"dod\": [\n    {\n      \"id\": \"D1\",\n      \"text\": \"Retries proven\",\n      \"check\": \"\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    },\n    {\n      \"id\": \"D2\",\n      \"text\": \"Retry file\",\n      \"check\": \"test -f retry.txt\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    }\n  ],\n  \"blocked\": null,\n  \"summary\": \"\",\n  \"result\": null,\n  \"history\": [\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"created\"\n    },\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"active -> stalled: stopped 4 times against the same open items: D1, D2, handoff\"\n    }\n  ],\n  \"root\": \"<ROOT>/proj\",\n  \"baselines\": [\n    {\n      \"path\": \"\",\n      \"place\": \"691a73c9\",\n      \"head\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n      \"tree\": \"2b1b14d2d85ea7fc08aac56607dcf8eed87a3f22\",\n      \"branch\": \"main\"\n    }\n  ]\n}\n"
       }
     },
     "hooks-v1/stop-enforce-off": {
@@ -1028,7 +1028,7 @@
           "step": 2,
           "exit": 0,
           "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
-          "err": ""
+          "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
           "step": 3,

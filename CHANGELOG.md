@@ -8,9 +8,21 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-- **Text quoted in a notice of the agent tool cannot keep your words out of the inbox.** It could close its `<system-reminder>` and open a
-  `<task-notification>`; when a real one followed, what you typed between them was taken for part of a notice and never filed. Your words are now
-  kept. A notice that itself quotes such a sequence of tags may be filed in part: that is the smaller loss.
+- **A gate or check run keeps the artifacts the project declares, and evidence is kept at least 100 days (Refs #265).** `[evidence] artifacts` in `.harness/project.toml` lists globs from the repository's root (`**` spans directories, `*` stays inside one, `!` in front leaves files out). After a recorded gate or check run, files matching one that were written during the run (mtime at or after the run began) are copied into the record's `artifacts/` without `--artifact`; a file already there before the run is not taken for this run's artifact and is not listed. A declared file over 64 MB, or declared files of one run over 256 MB in total, go to `artifacts_not_kept` with the reason. Adding a path takes effect at once; taking a path off the list is a weakening of the accepted contract and asks the human, and the accepted paths stay in force until they agree. The retention floor is now 100 days because three calendar months can last 92; an `engineer.toml` that writes `evidence_days = 90` (or any value below 100) is raised in place to 100 with every other line kept, journaled as `retention.raised`, noted on stderr and shown by `harness doctor` (→ [concepts](docs/concepts.md#evidence), [configuration](docs/configuration.md#projecttoml)).
+- **Organization packs at a pinned version: sync, check, create, and the brief and doctor use them (Refs #272).**
+  `harness packs sync` fetches `[packs] remote` at `[packs] rev` into the engineer home under
+  `packs/org/<project-id>/<rev>/`, drops `.git` and makes the tree read-only; a second sync or one run offline reuses
+  the cached copy and says so, and a failed sync fails only that command — `harness brief` still prints the task with
+  a one-line note and `harness doctor` reports the pin as not synced. `harness packs list` and `show` read the pinned
+  copy; `harness packs check` validates `manifest.toml` and every body (unique ids, kind, scope and path agree with the
+  content, front matter agrees, bindings 5–9 on custom domains, no orphans) and refuses any authority table, key or
+  file — an org pack is content only and can never loosen authorization. `harness packs new` creates a minimal pack
+  from the shipped templates that passes the same check. `harness doctor` reports whether the pinned copy is synced,
+  the manifest valid and the declared ids resolved; the brief loads the packs named by `[domains].ids` and
+  `[stacks].ids` (a custom domain with the shared domains it extends) as optional lines inside `[brief] max_chars`.
+  Both #28 drafts (`experiments/org-01/drafts/`) pass the check, sync from a local git remote and load in the brief
+  (`rust/tests/org_packs_272.rs`, offline). Docs: data-organization, meta-harness, org-layers, org, cli, configuration,
+  methodology, enterprise-stack (EN + zh-CN); `rust/command-line.txt` regenerated.
 - **Hooks take about 2 ms less on every tool call (Refs #81).** A `pre-tool` hook for `ls -la` goes from 7.2 ms to 5.0 ms, one for `git status` or
   `git push` from 8.1 and 11.1 ms to 5.0 and 8.0 ms, on a four-core Linux machine. A built-in rule whose pattern needs a word the command does not have is ruled out before the
   pattern is compiled, and a few small expressions every hook compiled are plain code now. 2,518 commands and 261 tool names got the same
@@ -28,6 +40,9 @@ All notable changes to this project are recorded here. The format follows
   toolchain (`learned_from`), or a note. This repository now has its own `.harness/tools.toml` and CI runs the
   generated `.harness/tools/check` script before `make verify` (→ [M14](docs/requirements/M14-learned-toolchain.md),
   [configuration](docs/configuration.md)).
+- **Text quoted in a notice of the agent tool cannot keep your words out of the inbox.** It could close its `<system-reminder>` and open a
+  `<task-notification>`; when a real one followed, what you typed between them was taken for part of a notice and never filed. Your words are now
+  kept. A notice that itself quotes such a sequence of tags may be filed in part: that is the smaller loss.
 
 ## [0.2.14] - 2026-12-28
 

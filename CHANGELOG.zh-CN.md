@@ -6,8 +6,19 @@
 
 ## [Unreleased]
 
-- **引用在 Agent 工具通知里的文字不能再让你的话进不了收件箱。** 之前它可以闭合所在的 `<system-reminder>`、再打开一个 `<task-notification>`；后面若还有一个真的通知，
-  你写在中间的话就被当成通知的一部分，从未入箱。现在你的话会保留。通知自己引用了这样一串标签时，可能有一部分被记下来：两害取其轻。
+- **闸门或检查运行会保留项目声明的产物，证据至少保留 100 天（Refs #265）。** `.harness/project.toml` 里的 `[evidence] artifacts` 列出相对仓库根的 glob（`**` 跨目录，`*` 不跨目录，前面加 `!` 表示排除）。闸门或检查运行结束后，匹配且是在本次运行期间写入的文件（修改时间不早于运行开始）不用 `--artifact` 就会复制进记录的 `artifacts/`；运行前就存在的文件不算本次运行的产物，也不会列出。单个声明文件超过 64 MB，或单次运行的声明文件合计超过 256 MB 的，连同原因记入 `artifacts_not_kept`。增加路径立即生效；从列表里删掉路径会放宽已接受的契约并询问人，在人同意之前已接受的路径继续生效。保留下限改为 100 天，因为三个自然月最长 92 天；`engineer.toml` 里写的 `evidence_days = 90`（或任何低于 100 的值）会在原处提高到 100，其余各行保持原样，以 `retention.raised` 记入日志，在 stderr 说明，并由 `harness doctor` 显示（→ [证据](docs/concepts.zh-CN.md#证据)、[配置](docs/configuration.zh-CN.md#projecttoml)）。
+- **组织 pack 按固定版本同步、检查、创建，简报和 doctor 使用它（Refs #272）。**
+  `harness packs sync` 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录的
+  `packs/org/<project-id>/<rev>/`，去掉 `.git` 并把整棵树设为只读；再次同步或离线运行会复用已有副本并说明，
+  同步失败只影响这一条命令——`harness brief` 仍打印任务并加一行说明，`harness doctor` 报告固定版本未同步。
+  `harness packs list` 与 `show` 读取固定版本副本；`harness packs check` 检查 `manifest.toml` 与每个正文
+  （编号唯一、类型、范围、路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录），
+  并拒绝任何授权表、授权键或授权文件——组织 pack 只放内容，永远不能放宽授权。`harness packs new` 从随附模板
+  创建最小 pack，并通过同一套检查。`harness doctor` 报告固定版本副本是否已同步、manifest 是否有效、声明的 id
+  能否解析；简报把 `[domains].ids` 与 `[stacks].ids` 指定的 pack（custom domain 连同它 extends 的 shared
+  domain）作为可选行放在 `[brief] max_chars` 预算内加载。#28 的两份草案（`experiments/org-01/drafts/`）都通过检查、
+  能从本地 git 远程同步并在简报中加载（`rust/tests/org_packs_272.rs`，离线）。文档：data-organization、meta-harness、
+  org-layers、org、cli、configuration、methodology、enterprise-stack（中英文同步）；重新生成 `rust/command-line.txt`。
 - **每次工具调用的钩子再省约 2 毫秒（Refs #81）。** 在四核 Linux 机器上，`ls -la` 的 `pre-tool` 钩子从 7.2 毫秒降到 5.0 毫秒，`git status` 从 8.1 降到 5.0，`git push` 从 11.1 降到 8.0。
   自带规则的正则如果必需某个词，而命令里没有，就在编译之前排除；每次钩子都要编译的几条小正则改成了普通代码。
   2,518 条命令和 261 个工具名，新旧两版的答复全部相同（[记录](experiments/81-moonbit-ceiling/skipped.txt)）。
@@ -22,6 +33,8 @@
   运行之后写过）、学进工具（`learned_from`），或一条说明。本仓库现在有自己的 `.harness/tools.toml`，CI 在
   `make verify` 之前运行生成的 `.harness/tools/check` 脚本（→ [M14](docs/requirements/M14-learned-toolchain.zh-CN.md)、
   [配置](docs/configuration.zh-CN.md)）。
+- **引用在 Agent 工具通知里的文字不能再让你的话进不了收件箱。** 之前它可以闭合所在的 `<system-reminder>`、再打开一个 `<task-notification>`；后面若还有一个真的通知，
+  你写在中间的话就被当成通知的一部分，从未入箱。现在你的话会保留。通知自己引用了这样一串标签时，可能有一部分被记下来：两害取其轻。
 
 ## [0.2.14] - 2026-12-28
 

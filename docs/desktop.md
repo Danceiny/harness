@@ -10,10 +10,23 @@ Sign in to GitHub to download the preview. These links expire March 28, 2027.
 2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
 3. Press ⌘ Space, type Harness and press Return. Choose **See an example** if you have no tasks yet.
 
-The preview includes its CLI. No terminal or developer tools are needed. It is not notarized by Apple.
-If macOS cannot verify the developer, confirm the download source and follow [Apple’s guidance](https://support.apple.com/en-us/102445).
+The preview includes its CLI. No terminal or developer tools are needed.
 
 After closing the window, reopen it from the Dock or menu bar. Quit with ⌘Q before dragging in a new version and choosing Replace. Moving the app to the Trash leaves your tasks intact.
+
+### What if macOS cannot verify the developer on first launch?
+
+Apple has not notarized this preview. If macOS cannot verify the developer or check Harness for malware, proceed only if you trust the download above and know the app has not been altered.
+
+1. Dismiss the alert. Open Apple menu  → **System Settings** → **Privacy & Security**.
+2. Scroll down to Security. Find the message naming **Harness** and click **Open Anyway**.
+3. Authenticate if prompted, then click **Open**. You can usually double-click Harness next time.
+
+**No Open Anyway button?** Try opening Harness from Applications again, then immediately return to Privacy & Security. On a managed Mac, your administrator may restrict this option.
+
+**Stop if macOS says the app will damage your computer, is damaged or contains malware.** These steps do not apply to those warnings. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+
+## Daily use
 
 The app is an acceptance desk. It answers three questions across all your projects:
 

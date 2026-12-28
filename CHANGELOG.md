@@ -7,6 +7,33 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The H2 page says what an evidence id is worth to somebody who cannot read the record.**
+  Several cloud sessions did their work in a scratch `HARNESS_HOME` under `/tmp`, ran `harness prove`, and cited the
+  ids it printed — `E-20261228-3aeae0`, `E-20261228-8871e7` and a dozen more — in pull request bodies and issue
+  comments on GitHub, as the support for their claims. Those homes go when the container is given back, so a reader
+  of those pull requests cannot resolve one of them: what is left is a serial number attached to a claim, which is
+  close to the opposite of what evidence is for. Carrying a record off the machine was already built
+  (`harness evidence mirror`, `[mirror] target` in `engineer.toml`, off by default and set by the human) and this
+  page already documented it. What nothing said anywhere was the rule for the writer. H2's failure modes now carry
+  it, in both languages: an id written into a pull request, an issue or a handoff another machine opens is only as
+  good as the record's reach, and the line from the run — the command, the counts, the exit code — goes in instead
+  of the id, or beside it. `both_editions_of_h2_say_an_evidence_id_cited_elsewhere_is_worth_the_records_reach`
+  (`rust/tests/docs.rs`) holds both pages to it; with the bullet taken out of either page the test names that page
+  and fails.
+  **No warning was added to the product, and this is not a claim that none can be.** The candidate — warn when a
+  record is written in a home that will not outlive the session and no `[mirror] target` is set — needs an honest
+  signal for "this home is temporary", and none was found. A path test is wrong in both directions, measured on
+  2026-12-28 in a Linux container: a record written at `/home/user/exp-nontmp/home` is as unreachable as one under
+  `/tmp` and no `/tmp` test would fire on it, while `std::env::temp_dir()` (`rust/src/util.rs:696`) is where all 458
+  `Home::new(` scratch homes of this repository's own suite live, so such a test would fire on the whole gate. The
+  filesystem says nothing either: `stat -f -c %T /tmp /home/user /root` printed `ext2/ext3` for all three. Where
+  harness already tests for a temp directory (`rust/src/leases.rs:533`) being wrong means declining to delete; a
+  warning inverts that, and being wrong means crying wolf in somebody's real setup. The one fact harness does own —
+  the record is on this machine and nowhere else — is already wired into the one place it composes text for an
+  outside reader: `harness report lint --pr` answers a bare `E-…` on the `Evidence:` line with "include the result
+  and source in the PR alongside any local references" and exits 2. Nothing here measured how often that lint is
+  run, or whether a warning elsewhere would have changed what those sessions wrote.
+
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
   task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer

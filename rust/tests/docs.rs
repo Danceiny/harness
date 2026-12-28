@@ -1969,3 +1969,34 @@ fn both_editions_of_m2_quote_the_share_the_code_caps_further_checks_with() {
         );
     }
 }
+
+/// An evidence id written where other people will read it — a pull request, an issue, a handoff
+/// another machine opens — is worth nothing to them unless the record itself left this machine.
+/// Both editions of H2 must say so, and must say what to write instead.
+#[test]
+fn both_editions_of_h2_say_an_evidence_id_cited_elsewhere_is_worth_the_records_reach() {
+    for (page, hazard, remedy) in [
+        (
+            "H2-evidence-retention.md",
+            "only as good as the record's reach",
+            "Quote the line from the run",
+        ),
+        (
+            "H2-evidence-retention.zh-CN.md",
+            "只值它那条记录能走多远",
+            "把运行里的那一行",
+        ),
+    ] {
+        let text = read(&requirements().join(page));
+        assert!(
+            text.contains(hazard),
+            "{page}: does not say that an evidence id cited off this machine is only as good as \
+             the record's reach"
+        );
+        assert!(
+            text.contains(remedy),
+            "{page}: does not say to quote the line from the run instead of, or as well as, \
+             naming the id"
+        );
+    }
+}

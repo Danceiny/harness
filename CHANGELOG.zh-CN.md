@@ -32,10 +32,17 @@
 
 - **工作树探针断言 git 记的那条路径，而不是它解析后的形式（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` 原本检查 `harness gc` 打印的是未登记
-  工作树解析后的路径。`gc` 打印的是 git 记下的那条——也正是 `git worktree remove` 接受的那条；而在 macOS 上临时树位于被
-  符号链接的 `/var` 下，两者并不相同，于是这个探针会在一个本来工作正常的产品上报红。现在它向 git 要每个工作树的那条路径，
-  并对它断言。验证方式:把这段写法的探针拿去对改动前的 main（`d77bcd57`）跑——在那边红，在这边绿；改测试也得保证它还是个探针。
-  基线按提交号指名，而不是写成 `origin/main`——后者此后已经前进。
+  工作树解析后的路径。`gc` 打印的是 git 记下的那条——也正是 `git worktree remove` 接受的那条。现在它向 git 要每个工作树的
+  那条路径并对它断言:探针读的是产品真正打印的那个字符串，而不是另一个碰巧相等的字符串。验证方式:把这段写法的探针拿去对
+  改动前的 main（`d77bcd57`）跑——在那边红，在这边绿；改测试也得保证它还是个探针。基线按提交号指名，而不是写成
+  `origin/main`——后者此后已经前进。
+  **这条记录此前的版本声称旧写法「会在 macOS 上报红，因为那里的临时树位于被符号链接的 `/var` 下」。那是错的，而且这次改动
+  不依赖它。** 两次运行说明了这一点。加入该探针的那个 PR 的 macOS job 是让它通过的——那一轮唯一失败的是
+  `retro::tests::hygiene_asks_for_a_decision_once_a_waiver_has_been_renewed_often`，与此无关；而探针没有任何 `target_os` 门，
+  那一轮的判据行又是 `N of N`，`scripts/rust-test.sh` 只有在被列出的测试全都真的跑了时才这么打印。随后机制本身也试过了:
+  把临时树经由符号链接访问时，`git worktree add` **记下的就是解析后的路径**，于是 git 的路径与解析形式一致，旧写法在那里
+  同样通过。**因此没有任何已知输入能让旧写法失败**，这次改动是把话说清楚，既不是修复也不是预防。它保留下来，是因为探针本就
+  该断言产品打印的东西；而「它救下了一次红」这句话，不该在没跑过之前就说出口。
 
 - **会话简报按手头任务挑选要显示哪几条记忆（Refs [#14](https://github.com/Danceiny/harness/issues/14)、[#260](https://github.com/Danceiny/harness/issues/260)）。**
   简报给记忆留了四个位置，过去只按类型排——反馈最先，然后项目，然后日期——手头任务完全不参与。M12 自己的用例表早就写下了

@@ -7,11 +7,11 @@
 | 状态 | **部分** |
 | 版本 | 0.3 |
 | 跟踪 | [#194](https://github.com/Danceiny/harness/issues/194)、[#103](https://github.com/Danceiny/harness/issues/103) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `3420c56e` 加本次改动，2026-12-28 |
 
 **消息不会丢，前台会话也能把任务派到后台通道。** 每条消息都会记录，回合结束前必须归类。`harness lane start` 为每个任务准备
-工作树和无头 Agent，超出上限的排队，并按检查结果汇报。重新拿起一个任务时，仍看不到人以前对它说过什么；
-也还没有真实的 Agent 或真实的 Orca 跑过通道。
+工作树和无头 Agent，超出上限的排队，并按检查结果汇报。重新拿起一个任务时，会列出人对它说过的话，对整个任务有效的放在最前面。
+还没有真实的 Agent 或真实的 Orca 跑过通道。
 
 ## 需求与范围
 
@@ -35,11 +35,13 @@
 - **通道数上限。** 由任务的时间模式决定；机器压力偏高时少一条，压力严重时不启动新的。
   项目的 `[lanes] limit` 可以调低，人可以在运行时调整（`harness lane limit`）。
 - **已有的限制。** 同一仓库默认最多同时跑两个闸门。`harness resource run` 按压力和优先级给重型命令排队。
-- **回忆的缺口。** `for_task_in` 能找出某个任务的消息，关闭检查和统计记录在用，简报、交接和切换任务时都没有用。
+- **回忆。** `harness task focus` 会列出任务的消息（`recall_lines`）：先列对整个任务有效的（用 `--scope task` 或 `--scope project`
+  归类的 `decision` 或 `feedback`），再列其他决定，最后是其余消息中最新的十条，每部分按时间先后。会话简报用一行列出仍然有效的约束
+  （`holds_line`）。交接文档里不列。
 
 ### 目标方案
 
-派发已按这里的描述建成，回忆还没有。
+派发和回忆都已按这里的描述建成。
 
 **派发。** 前台为每个独立任务准备一条通道，在里面启动现有的循环：
 
@@ -80,6 +82,7 @@
 | 部分 | 文件 | 符号 |
 |---|---|---|
 | 消息日志和归类 | [inbox.rs](../../rust/src/inbox.rs) | `add`、`triage_scoped`、`untriaged`、`for_task_in` |
+| 拿起任务时回忆 | [inbox.rs](../../rust/src/inbox.rs)、[work.rs](../../rust/src/commands/work.rs)、[brief.rs](../../rust/src/brief.rs) | `lasting`、`recall`、`recall_lines`、`cmd_task_focus`、`holds_line` |
 | 每个检出一个任务 | [tasks.rs](../../rust/src/tasks.rs) | `focus_in`、`focused_in`、`in_checkout` |
 | 任务属于哪个会话 | [hooks.rs](../../rust/src/hooks.rs) | `session_task`、`task_owned_by_session`、`background_waits` |
 | 通道 | [lanes.rs](../../rust/src/lanes.rs) | `start`、`run`、`turn`、`set_limit`、`standing`、`news` |
@@ -89,8 +92,7 @@
 
 ### 剩余工作
 
-1. 拿起任务时列出它的消息。改动小，单独就有用。完成标准：50 条消息之前给出的约束能显示出来。
-2. 用真实的 Agent 和真实的 Orca 各跑一次通道。完成标准：两次都有记录并写明版本。
+1. 用真实的 Agent 和真实的 Orca 各跑一次通道。完成标准：两次都有记录并写明版本。
 
 ## 评测
 
@@ -111,7 +113,7 @@
 | 后台说「完成」，但闸门是红的 | 汇报为未完成，并指出未完成项 |
 | 三个任务，上限为二 | 第三个排队并说明原因 |
 | 后台任务被杀，有未提交的改动 | 显示中断，工作树保留，可以接着做 |
-| 人隔了一天回到某个任务 | 先列出它的消息，约束在最上面 |
+| 人隔了一天回到某个任务 | 先列出它的消息，约束在最上面。已成立：50 条消息之前给的约束排在第一行 |
 | 反例：「导出做到哪了？」 | 根据记录回答，不开新通道，不建新任务 |
 
 ### 已经跑过什么
@@ -120,6 +122,9 @@
 `a_task_focused_in_one_worktree_is_not_in_hand_in_a_sibling` 通过。两个工作树各有一个进行中任务，也用编译好的二进制看到了。
 较早的一份结果说明并行检查有收益：2026-12-21，两个工作树同时跑完整闸门，用时 10.66–11.63 分钟；串行时第二个要先等约 10 分钟，
 两种情况各跑三次（[RSI-006](../../experiments/rsi-006/measurement.md)）。
+
+2026-12-28，`test_taking_a_task_up_again_shows_what_the_human_said_holds_first`：先有一条用 `--scope task` 归类的决定，再有 50 条变更；
+切到另一个任务再切回来时，`harness task focus` 第一条列出这条决定，然后是最新的十条变更，并说明还有四十条更早的；会话简报也写出了这条决定。
 
 上面的派发用例除最后两条外都是测试（[lanes.rs](../../rust/tests/lanes.rs)）：真实的二进制、工作树和进程，用脚本代替 Agent。
 

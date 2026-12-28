@@ -1830,6 +1830,10 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         "Read the handoff first: {}",
         project.relative(&handoff::path_for(&task))
     ));
+    // Coming back to a task brings back what the human said about it, however long ago (A8).
+    for line in crate::inbox::recall_lines(&crate::inbox::messages(&project), &task.id, 10) {
+        say(&line);
+    }
     Ok(EXIT_OK)
 }
 
@@ -6206,6 +6210,37 @@ mod tests {
             .join(" | ");
         assert!(history.contains("taken up again"), "{history}");
         assert_eq!(tasks::get_focus_in(&root), task);
+    }
+
+    #[test]
+    fn test_taking_a_task_up_again_shows_what_the_human_said_holds_first() {
+        let mut home = Home::new("work-task-recall-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Export");
+        let project = run_in(&root, cwd_project).0;
+        let say = |text: &str| crate::inbox::add(&project, text, "S1", "prompt").unwrap().unwrap().id;
+        let rule = say("never call the supplier twice");
+        crate::inbox::triage_scoped(&project, &rule, "decision", &task, "Never call the supplier twice", "task", &[]).unwrap();
+        for n in 0..50 {
+            let id = say(&format!("tweak the column order, take {n}"));
+            crate::inbox::triage(&project, &id, "change", &task, "").unwrap();
+        }
+        let other = new_task(&root, &[("dod", word("y"))], "Other");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&other]))).0.unwrap();
+        let (result, cell) = run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&task])));
+        assert_ok(&result);
+        let said = out_of(&cell);
+        let first = said.lines().position(|line| line.contains("What the human said about")).expect(&said);
+        let lines: Vec<&str> = said.lines().skip(first).collect();
+        assert!(lines[0].contains("(51)"), "{said}");
+        assert!(lines[1].contains(&format!("{rule} decision, holds")) && lines[1].contains("Never call the supplier twice"), "{said}");
+        assert!(said.contains("take 49") && !said.contains("take 39"), "{said}");
+        assert!(said.contains("40 older message(s)"), "{said}");
+        let brief = crate::brief::session_brief(&project, "startup").unwrap();
+        assert!(brief.contains("Holds for this task, said by the human") && brief.contains("Never call the supplier twice"), "{brief}");
     }
 
     #[test]

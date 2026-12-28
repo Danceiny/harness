@@ -838,6 +838,37 @@ fn brief_problems(
     (problems, pages)
 }
 
+/// How each edition of the brief states when its rows were last read against the code: the opening
+/// words of that sentence, which carries the dates and the issues behind them.
+const FRESHNESS: [(&str, &str); 2] = [
+    (
+        "docs/design-brief.md",
+        "**Every row was read against the code again",
+    ),
+    ("docs/design-brief.zh-CN.md", "对照代码重新核对了每一行"),
+];
+
+/// The brief says once, per edition, when it was last read against the code.
+///
+/// It said it three times before, with three different lists of what was re-read — one list the
+/// union of the other two. Nothing wrote them deliberately: branches that each edited that line
+/// merged without a conflict, which is the hazard `CONTRIBUTING.md` names, and no check looked. A
+/// document whose subject is the honest state of this project cannot contradict itself about its
+/// own freshness, so the sentence that says it is held to one occurrence.
+#[test]
+fn each_edition_of_the_brief_states_its_freshness_once() {
+    for (file, opening) in FRESHNESS {
+        let brief = read(&root().join(file));
+        let found = brief.matches(opening).count();
+        assert_eq!(
+            found, 1,
+            "{file} says {opening:?} {found} time(s): the brief states when it was last read \
+             against the code once, naming every re-read. Several of them disagree about which \
+             rows were read and when — keep the one that names them all."
+        );
+    }
+}
+
 #[test]
 fn every_requirement_of_the_brief_has_a_page_that_agrees_with_it() {
     for edition in &EDITIONS {

@@ -6,6 +6,10 @@
 
 ## [Unreleased]
 
+- `harness judge` 从第一次 Git 查询开始计算整页共用的半秒预算。查询前读取其他记录，不会再挤占查找文件和负责人的时间。
+
+- `harness doctor` 逐条核对 Codex 中负责聊天审批、工具检查和停止检查的 hook（#486）。同一事件下其他工具的信任记录不再掩盖 harness 未获信任或已停用的问题。
+
 - **形式化检查只有在改坏的版本确实违反性质时才通过，并且任意合法模型名都能解析（#264）。** `harness formal init <name>` 现在写出模块名与文件名一致的 TLA+ 模型（连字符换成下划线；以数字开头或是 TLA+ 关键字时加 `m_` 前缀）、一个必须违反性质的 `<module>_broken.tla` 改坏版本、写明 `INVARIANT Bound` 的 `<module>.cfg` 和一份 README。`harness formal check` 在 TLC 运行前就拒绝没有不变式或性质的配置，把解析错误（退出码 150/151 或解析/语义报错）算作失败而不是违反性质，只有模型成立且改坏的版本违反性质时才通过。接任务时的建议按整词匹配，所以 “trace view” 不再触发，“race condition” 仍然触发。授权申请的状态机建模在 `.harness/formal/authorization-request/`，由单独的 CI 作业（`formal`）用固定版本的 TLC 2.19 检查。另用一个故意停住的代理检验一秒期限，确认运行器会终止它，并把超时计入尝试次数。
 - **注释扫描按整条注释和下面整条语句判断，`comments apply` 变成一次评审（Refs #263）。** `harness comments scan` 把一条注释当作整体读（续行不论缩进都并入，空注释行不拆开），并和下面的整条语句比较（括号未闭合、续行符），不再删掉两行原因注释的第一行；跳过字符串、here-document、YAML 块标量、三引号和 Markdown 标题。`harness comments apply` 拒绝写这些注释的会话（退出码 4）——由另一个 Agent 会话或人执行——并把每条删掉的注释原文和摘要记进项目的注释台账。新增 `harness comments keep <file> <line> --because`、`harness comments replace <file> <line> --check "<带 {path} 的命令>" --bad <坏样例> --good <好样例>`（检查在坏样例上失败、在好样例上通过才记录）、`harness comments report` 和 `harness comments score <samples.json>`。在 55 条标注样本（`rust/tests/fixtures/comments/labelled.json`）上准确率 1.000、召回率 0.368（19 条中 7 条）。`rust/tests/poteto_smoke.sh` 现在通过 `rust/tests/poteto_smoke.rs` 在 `make verify` 里运行。
 - **长任务的分叉可以有先后依赖、绑定到接手它的检出，并在了结前扣住父任务（#261）。** `harness task fork --after <分叉 id>`（或对分叉执行 `harness task needs`）把一块排在兄弟分叉之后；会形成循环的依赖被拒绝并写出循环。依赖未完成的分叉不会拿到焦点，不会被队列或看板的下一个推荐，看板会打印 `waiting for: …`。只要有未了结的分叉，父任务就多出一项 `forks` 完成标准，不通过并指出每个未了结的分叉；分叉完成（`done`），或写明理由取消（`harness task cancel <分叉> --why "<理由>"`，理由写进父任务交接；没有理由的取消不算）才算了结。在同一仓库的另一个工作树里接手时，分叉绑定到那个检出（`root`、`branch`、`checkout`、基线），改动在那里计量和检查。`harness task export <父任务> --with-forks` 会带上未完成分叉的交接、请示和证据，`harness task import` 把它们放进接收方主目录并打印下一个就绪的块。没有分叉的任务行为不变（没有 `forks` 项，线上也没有 `forks` 字段）。

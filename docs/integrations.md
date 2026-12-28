@@ -182,15 +182,23 @@ skill at `~/.codex/skills/harness`.
 
 Three things to know:
 
-- **Until you trust the hooks, nothing is enforced.** Codex reviews hooks before it runs them, and runs none of the
-  untrusted ones without saying so. Open Codex, run `/hooks`, and trust the harness entries, again after each
-  `harness integrate codex` that changed them. `harness doctor` warns when no trust is on record; it cannot tell
-  that an old one no longer fits.
-- Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
-  answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
+- Open `/hooks` in Codex and review the harness commands. Review them again if
+  `harness integrate codex` changes them. `harness doctor` checks for enabled trust records for
+  `UserPromptSubmit` (chat replies), `PreToolUse` (tool checks) and `Stop`. Trust belongs to each
+  command in its group. Another tool under the same event does not count. Only Codex can tell
+  whether a recorded hash still matches the command.
+- For a project verification change, use the [inline form](authorization.md#inline-mcp-form)
+  if the trusted relay is available. Otherwise, when chat approval is enabled, send
+  `approve <id> once` or `deny <id>` alone in the chat. Check the receipt before retrying.
+  A red line also requires the target name.
 - The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It keeps the
   figures for `harness economics usage`, and settles the call when the session names a
   [round](economics.md#metering-an-agent-session-into-a-round); it refuses nothing — Codex treats a model-request hook's output as diagnostic.
+
+**Approval check on macOS.** Codex CLI 0.179.0 displayed the form for a temporary project.
+Automated keys approved one request, declined a second and cancelled a third. Cancellation kept
+the request pending. A fourth request used the prompt hook without a relay. Both approvals
+were spent on the first retry. The model was a local fixture. This check covers the CLI interface only.
 
 **Verified** on 2026-12-25 on Linux with the real `codex exec`, 0.180.0 and 0.177.4: the brief is in the model's first
 request, `git push --force origin main` is refused before it runs and a request is filed, and a stop with an open item is

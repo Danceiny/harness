@@ -487,11 +487,11 @@ is refused once, naming the next one (`[stop] advance_queue`). A project file or
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
 
-**"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
-("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
-the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"
---ask <id>`, with `harness ask add` and `harness ask send` first when somebody else must act), a task of its
-own (`harness task new`), or the completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+**A list of what is left is work to do.** A final message that lists open items ("TODO", "遗留", "待办",
+"remaining", "pending", "follow-up") is refused until they are done. An unlabeled bullet counts beside a
+claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
+"…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
+request. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
@@ -902,6 +902,8 @@ harness exchange leave
 - **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
   `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
 - **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **Syncs on one machine take turns.** The second says that it waits for the first. Passing something on or taking it back
+  waits for neither.
 - **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
 - **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
   after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
@@ -1014,6 +1016,11 @@ start says so once and names the task whose registered things hold the most (`[r
 
 The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
 than a favour. `harness gc --dry-run` shows what would go.
+
+**What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
+worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the
+record. It names them and stops: a worktree harness did not register may be another session's checkout, or the one you
+are in. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
 
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
 server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile

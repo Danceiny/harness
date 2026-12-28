@@ -112,12 +112,16 @@ fn sort_by<T: Borrow<Task>>(
 }
 
 fn open_tasks(moment: DateTime<Utc>) -> Result<Vec<Task>> {
-    let mut open: Vec<Task> = tasks::all_tasks()?
-        .into_iter()
-        .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
-        .collect();
+    let mut open = open_unsorted()?;
     sort(&mut open, moment);
     Ok(open)
+}
+
+fn open_unsorted() -> Result<Vec<Task>> {
+    Ok(tasks::all_tasks()?
+        .into_iter()
+        .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
+        .collect())
 }
 
 /// Record the order the human stated. Empty `ids` takes the last one back. Returns the open tasks as
@@ -165,7 +169,24 @@ fn look(open: &[Task], moment: DateTime<Utc>) -> Vec<Seen> {
 pub fn moved(in_hand: &str) -> Result<Vec<String>> {
     let moment = util::now();
     let before = book();
-    let open = open_tasks(moment)?;
+    let heard = inbox::last_heard();
+    let mut open = open_unsorted()?;
+    // The same tasks without the human's order: one the order really holds back stands higher here.
+    // Without the comparison, a task kept down by something else entirely — an outage ahead of it —
+    // was told the human's order was doing it (M1's "needless announcements" measure).
+    let held: Vec<String> = if before.stated.ids.is_empty() {
+        Vec::new()
+    } else {
+        let mut natural = open.clone();
+        sort_by(&mut natural, moment, &[], &heard);
+        natural.into_iter().map(|task| task.id).collect()
+    };
+    sort_by(&mut open, moment, &before.stated.ids, &heard);
+    let held_back = |id: &str| -> bool {
+        let at_with = open.iter().position(|task| task.id == id);
+        let at_without = held.iter().position(|other| other == id);
+        matches!((at_with, at_without), (Some(with), Some(without)) if without < with)
+    };
     let now = look(&open, moment);
     if now == before.seen {
         return Ok(Vec::new());
@@ -184,7 +205,7 @@ pub fn moved(in_hand: &str) -> Result<Vec<String>> {
         let place = format!("{} of {}", at + 1, open.len());
         if passed {
             lines.push(format!("{} moved up to {place}: {why}.", task.named()));
-        } else if at > 0 && is.priority < was.priority && before.stated.ids.contains(&task.id) {
+        } else if at > 0 && is.priority < was.priority && held_back(&task.id) {
             lines.push(format!(
                 "{} is more pressing ({why}); the human's order of {} keeps it at {place}. Say so if that order no \
                  longer fits.",
@@ -314,5 +335,123 @@ mod tests {
         assert!(tasks::normalize_harm("now", &["", ""]).is_err());
         assert!(tasks::normalize_harm("later", &["x"]).is_err());
         assert_eq!(tasks::normalize_harm("possible", &[]).unwrap(), "possible");
+    }
+
+    #[test]
+    fn the_order_is_named_only_when_it_actually_holds_a_task_back() {
+        let (_home, root) = world("order-blame-");
+        let (a, b) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""));
+        let outage = task(&root, "Outage", "");
+        set(&outage, &[("harm", "now"), ("why_urgent", "checkout is down")]);
+        // Stated against the board's own order: Alpha is held one place behind where its key puts it.
+        state(vec![b.clone(), a.clone()], "M-1").unwrap();
+        assert_eq!(titles(), ["Outage", "Bravo", "Alpha"]);
+        set(&a, &[("deadline", "2026-03-01T23:00:00Z")]);
+        let told = moved("").unwrap();
+        assert!(
+            told.iter().any(|line| line.contains("Alpha") && line.contains("keeps it at 3 of 3")),
+            "the order really does hold Alpha back: {told:?}"
+        );
+        // Stated along the board's own order: it holds nothing back, so it may not be blamed.
+        state(vec![a.clone(), b.clone()], "M-2").unwrap();
+        assert_eq!(titles(), ["Outage", "Alpha", "Bravo"]);
+        set(&b, &[("deadline", "2026-03-02T05:00:00Z")]);
+        let told = moved("").unwrap();
+        assert_eq!(titles(), ["Outage", "Alpha", "Bravo"], "Bravo stands where its own key puts it");
+        assert!(
+            !told.iter().any(|line| line.contains("keeps it at")),
+            "the outage is what is ahead of Bravo, not anything the human said: {told:?}"
+        );
+    }
+
+    // The cases of docs/requirements/M1-priority.md, run.
+
+    /// A deadline goes from 26 to 23 hours away: P1 becomes P0, the task moves up, and the next prompt
+    /// says so once. A quadrant that changes without moving the task is not announced: `moved` reports
+    /// what moved, and a task already at the top has not.
+    #[test]
+    fn a_deadline_that_comes_near_is_said_once() {
+        let (mut home, root) = world("order-near-");
+        let ship = task(&root, "Ship", "");
+        let ahead = task(&root, "Ahead", "");
+        set(&ship, &[("deadline", "2026-03-02T11:00:00Z")]); // 26 hours from 2026-03-01T09:00:00Z
+        // A task the human took off the clock (`--not-urgent`) with an earlier deadline sits ahead of it.
+        tasks::amend(
+            &mut tasks::load(&ahead).unwrap(),
+            "not urgent",
+            &[("deadline", json!("2026-03-02T10:00:00Z")), ("urgent", json!(false))],
+        )
+        .unwrap();
+        let priority = |id: &str| tasks::priority(&tasks::load(id).unwrap(), Some(util::now())).to_string();
+        assert_eq!(priority(&ship), "P1");
+        assert_eq!(titles(), ["Ahead", "Ship"]);
+        moved("").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-01T12:00:00Z"); // 23 hours away
+        assert_eq!(priority(&ship), "P0");
+        assert_eq!(titles(), ["Ship", "Ahead"]);
+        let told = moved("").unwrap();
+        assert!(
+            told.iter().any(|line| line.contains("Ship") && line.contains("1 of 2") && line.contains("P0 since")),
+            "{told:?}"
+        );
+        assert!(moved("").unwrap().is_empty(), "said once");
+    }
+
+    /// The same crossing, with nothing ahead to pass: the quadrant changes and nothing is said. This is
+    /// what `moved` means by moved; `harness board` shows the quadrant either way.
+    #[test]
+    fn a_quadrant_that_moves_no_task_is_not_announced() {
+        let (mut home, root) = world("order-quiet-");
+        let ship = task(&root, "Ship", "");
+        task(&root, "Other", "");
+        set(&ship, &[("deadline", "2026-03-02T11:00:00Z")]);
+        assert_eq!(titles(), ["Ship", "Other"]);
+        moved("").unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-01T12:00:00Z");
+        assert_eq!(tasks::priority(&tasks::load(&ship).unwrap(), Some(util::now())), "P0");
+        assert_eq!(titles(), ["Ship", "Other"]);
+        assert!(moved("").unwrap().is_empty(), "it was already first: nothing moved");
+    }
+
+    /// A higher class on a task the human did not name. The stated order holds between the tasks it
+    /// names, in the places they hold on the board (`docs/concepts.md`), so a class that outranks them
+    /// takes the place its own key gives it and the prompt says it moved up.
+    #[test]
+    fn a_higher_class_on_a_task_the_human_did_not_name_takes_its_own_place() {
+        let (_home, root) = world("order-class-");
+        let (a, b, c) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""), task(&root, "Charlie", ""));
+        state(vec![a.clone(), b.clone()], "M-1").unwrap();
+        assert_eq!(titles(), ["Alpha", "Bravo", "Charlie"]);
+        set(&c, &[("severity", "exposure"), ("severity_evidence", "anyone can read the export"), ("harm", "possible")]);
+        assert_eq!(titles(), ["Charlie", "Alpha", "Bravo"], "the class passes the quadrant; the named two keep their order");
+        let told = moved("").unwrap();
+        assert!(told.iter().any(|line| line.contains("Charlie") && line.contains("severity exposure")), "{told:?}");
+        assert!(!told.iter().any(|line| line.contains("keeps it at")), "nothing the human said was passed: {told:?}");
+    }
+
+    /// The same, but the harm is under way: it is first, and the prompt gives the fact.
+    #[test]
+    fn harm_under_way_is_first_and_the_prompt_gives_its_fact() {
+        let (_home, root) = world("order-harm-");
+        let (a, b, c) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""), task(&root, "Charlie", ""));
+        state(vec![a.clone(), b.clone()], "M-1").unwrap();
+        set(&c, &[("harm", "now"), ("why_urgent", "exports are empty")]);
+        assert_eq!(titles(), ["Charlie", "Alpha", "Bravo"]);
+        let told = moved("").unwrap();
+        assert!(told.iter().any(|line| line.contains("Charlie") && line.contains("harm is under way")), "{told:?}");
+    }
+
+    /// Negative: a message triaged as a question changes no key, so the order holds and nothing is said.
+    #[test]
+    fn a_question_moves_nothing_and_says_nothing() {
+        let (_home, root) = world("order-question-");
+        let (_a, _b, c) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""), task(&root, "Charlie", ""));
+        moved("").unwrap();
+        let before = titles();
+        let project = Project::new(&root);
+        let message = inbox::add(&project, "does the export still run nightly?", "s", "claude").unwrap().unwrap();
+        inbox::triage(&project, &message.id, "question", &c, "").unwrap();
+        assert_eq!(titles(), before, "a question reorders nothing");
+        assert!(moved("").unwrap().is_empty(), "and says nothing");
     }
 }

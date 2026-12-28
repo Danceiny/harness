@@ -158,7 +158,6 @@ rust/tests/architecture.rs
 rust/tests/att_01.rs
 rust/tests/att_02.rs
 rust/tests/bets.rs
-rust/tests/changelog.rs
 rust/tests/child_stdin.rs
 rust/tests/comments.rs
 rust/tests/debt.rs

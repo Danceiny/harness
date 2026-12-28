@@ -490,11 +490,12 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
     )
 }
 
-// --- leftovers: "done" and "what is left" in one message -------------------------------------------------
+// --- leftovers: what a final message lists as still to do ------------------------------------------------
 
 /// A label that announces a list of what is still left: "遗留", "**Remaining**", "TODO left:",
 /// "Follow-ups:", "Pending:". Matched at the start of a line (after a list or heading marker).
-const LEFTOVER_LABEL: &str = r"(?i)(?:^|(?P<lead>[.!?。！？;；—–]\s+|\s+[—–-]\s+))(?:[#>*+\-]+\s*)?(?:\*\*|__)?\s*(?P<label>遗留(?:事项|问题|任务|工作)?|remaining(?:\s+(?:work|items?|todo|tasks?))?|leftovers?|left\s+over|pending(?:\s+(?:items?|work|tasks?))?|follow[- ]?ups?|todo(?:\s+left)?|still\s+(?:to\s+do|open|left|remaining)|what(?:'s| is| remains)\s+(?:left|open|next)|open\s+items?|not\s+done(?:\s+yet)?|outstanding)\s*(?:\*\*|__)?\s*[:：]?\s*";
+/// A generic "next step" is no label: the contract asks every report for one.
+const LEFTOVER_LABEL: &str = r"(?i)(?:^|(?P<lead>[.!?。！？;；—–]\s+|\s+[—–-]\s+))(?:[#*+\-]+\s*)?(?:\*\*|__)?\s*(?P<label>遗留(?:事项|问题|任务|工作)?|待办(?:事项|列表|清单|任务)?|待处理(?:事项|问题|任务|工作)?|剩余(?:事项|工作|任务|问题)|未完成(?:事项|工作|任务|项)?|后续(?:事项|工作|任务)|remaining(?:\s+(?:work|items?|todos?|tasks?))?|leftovers?|left\s+over|pending(?:\s+(?:items?|work|tasks?))?|follow[- ]?ups?|to-?dos?(?:\s+(?:left|list|items?))?|still\s+(?:to\s+do|open|left|remaining)|what(?:'s| is| remains)\s+(?:left|open|next)|open\s+items?|not\s+done(?:\s+yet)?|outstanding)(?P<after>.*)$";
 
 /// A bullet that says something is still open even without a label above it.
 const LEFTOVER_WORDS: &str = r"(?i)\b(?:pending|follow[- ]?up|todo|tbd|not\s+done|still\s+(?:open|pending|left|to\s+be|needs?|has\s+to)|needs?\s+(?:to\s+be|another|a\s+release|a\s+deploy)|waiting\s+(?:on|for)|awaiting|blocked\s+(?:on|by|until)|until\s+[^.;!?]{0,40}\b(?:ships?|lands?|merges?|closes?|deploys?|happens?|releases?))\b|遗留|待(?:办|发布|部署|确认|合并|完成)|还需|尚未|还没|未完成|等(?:待|下一|发布|部署|确认|合并)|后再|才能";
@@ -505,13 +506,18 @@ const NO_LEFTOVER: &str = r"(?i)^\s*(?:no|zero|nothing|none|not\s+any|without)\b
 /// What sits in front of a label that means its opposite: "no remaining work", "无遗留".
 const NO_LEFTOVER_BEFORE: &str = r"(?i)(?:\b(?:no|zero|nothing|none|not\s+any|without)\s+$)|(?:无|没有|已无|零)\s*$";
 
+/// The label of an item that no heading announced.
+pub const UNLABELED: &str = "leftover";
+
 /// One leftover item as the stop gate quotes it, with the words that announced it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leftover {
     /// The line or clause naming what is left, as the gate quotes it.
     pub said: String,
-    /// The label of the list it is in, when it had one ("遗留", "Remaining", ...); "leftover" otherwise.
+    /// The label of the list it is in, when it had one ("遗留", "Remaining", ...); [`UNLABELED`] otherwise.
     pub label: String,
+    /// The whole item, untruncated, where the ids it cites are read.
+    pub text: String,
 }
 
 fn label_pattern() -> &'static Regex {
@@ -540,55 +546,107 @@ fn has_cjk(text: &str) -> bool {
 
 fn is_bullet(line: &str) -> bool {
     let trimmed = line.trim_start();
-    trimmed.starts_with(['-', '*', '+'])
+    trimmed.starts_with(['-', '*', '+', '•'])
         || trimmed
             .chars()
             .take_while(char::is_ascii_digit)
             .count()
             .gt(&0)
-            && (trimmed.contains(". ") || trimmed.contains(") "))
+            && (trimmed.contains(". ") || trimmed.contains(") ") || trimmed.contains('、'))
+}
+
+/// What follows a label when the label really opens a list: the end of the line, a colon, or a
+/// word for a list and then one of those. `None` for "Remaining balance is 10".
+fn after_label(after: &str) -> Option<&str> {
+    static OPENING: OnceLock<Regex> = OnceLock::new();
+    let opening = OPENING.get_or_init(|| {
+        Regex::new(
+            r"(?i)^(?:\*\*|__)?\s*(?:(?:items?|work|tasks?|todos?|things|list|事项|问题|任务|工作|列表|清单)(?:\*\*|__)?\s*)?(?:[（(][^)）]{0,12}[)）](?:\*\*|__)?\s*)?(?P<end>[:：]|$)",
+        )
+        .expect("the label opening pattern compiles")
+    });
+    let found = opening.captures(after)?;
+    let end = found.get(0)?.end();
+    Some(after[end..].trim().trim_start_matches(['*', '_']).trim())
+}
+
+/// The label that opens `line`, and what follows it on that line.
+fn opening_label(line: &str) -> Option<(String, &str)> {
+    let pattern = label_pattern();
+    let mut from = 0;
+    while from <= line.len() {
+        let found = pattern.captures_at(line, from)?;
+        let whole = found.get(0)?;
+        let label = found.name("label")?;
+        let after = found.name("after")?.as_str();
+        let negated = no_leftover_before().is_match(&line[..whole.start()])
+            || no_leftover_before().is_match(&line[..label.start()]);
+        if !negated {
+            if let Some(rest) = after_label(after) {
+                return Some((label.as_str().trim().to_string(), rest));
+            }
+        }
+        // The match ran to the end of the line: look again after this label.
+        from = label.end();
+    }
+    None
+}
+
+/// An item already ticked off: `- [x] …`, `~~…~~`, `✅ …`.
+fn ticked(item: &str) -> bool {
+    let item = item.trim_start();
+    let lower = item.get(..3).map(str::to_ascii_lowercase);
+    lower.as_deref() == Some("[x]")
+        || item.starts_with(['✅', '☑', '✔'])
+        || (item.starts_with("~~") && item.len() > 4 && item.trim_end_matches(['.', '。']).ends_with("~~"))
 }
 
 /// One item: a clause or a whole bullet, trimmed of markup.
-fn as_item(text: &str) -> Option<String> {
+fn as_item(text: &str, label: &str) -> Option<Leftover> {
     let cleaned = text
         .trim()
-        .trim_start_matches(['-', '*', '+', '|'])
+        .trim_start_matches(['-', '*', '+', '|', '•'])
         .trim()
         .trim_matches('*')
         .trim()
         .trim_end_matches(['.', '!'])
         .trim();
-    if cleaned.is_empty() || no_leftover().is_match(cleaned) {
+    if cleaned.is_empty() || ticked(bare(cleaned)) || no_leftover().is_match(bare(cleaned)) {
         return None;
     }
     // A lone word ("Remaining", "Pending") is the label itself, not an item.
     if !has_cjk(cleaned) && cleaned.split_whitespace().count() < 2 {
         return None;
     }
-    Some(util::truncate(cleaned, 160))
+    Some(Leftover {
+        said: util::truncate(cleaned, 160),
+        label: label.to_string(),
+        text: cleaned.to_string(),
+    })
 }
 
 /// The leftovers of `message`, in the order they are listed: what each label announces, and any
-/// bullet that says on its own that something is pending, waiting or not done.
-///
-/// A message that lists nothing open has none — and the stop gate only pairs this with a claim
-/// (`claims`), so an honest "only this is left" report is never refused.
+/// bullet that says on its own that something is pending, waiting or not done ([`UNLABELED`]).
+/// Code fences and quotations are not read.
 pub fn leftovers(message: &str) -> Vec<Leftover> {
-    let label = label_pattern();
     let words = leftover_words();
     let mut out: Vec<Leftover> = Vec::new();
-    let mut fenced = false;
+    let mut fence: Option<&str> = None;
     let mut section = String::new();
     let mut in_section = false;
     let mut last_was_label = false;
+    let mut bulleted = false;
     for raw in message.lines() {
         let line = raw.trim();
-        if line.starts_with("```") {
-            fenced = !fenced;
+        if let Some(marker) = ["```", "~~~"].into_iter().find(|m| line.starts_with(m)) {
+            if fence.is_none() {
+                fence = Some(marker);
+            } else if fence == Some(marker) {
+                fence = None;
+            }
             continue;
         }
-        if fenced {
+        if fence.is_some() || line.starts_with('>') {
             continue;
         }
         if line.is_empty() {
@@ -598,37 +656,11 @@ pub fn leftovers(message: &str) -> Vec<Leftover> {
             continue;
         }
         let is_heading = line.starts_with('#');
-        if let Some(found) = label.captures(line) {
-            if let Some(whole) = found.get(0) {
-                if no_leftover_before().is_match(&line[..whole.start()]) {
-                    continue;
-                }
-            }
-            let word = found
-                .name("label")
-                .map(|m| m.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
+        if let Some((word, rest)) = opening_label(line) {
             section = word;
-            let end = found.get(0).map(|m| m.end()).unwrap_or(line.len());
-            let rest = line[end..]
-                .trim()
-                .trim_start_matches([':', '：', '-', '—', '*'])
-                .trim();
-            let plain = rest.trim_matches(['*', ':', '：', ' ', '\t']).to_lowercase();
-            let rest_is_label_only = rest.is_empty()
-                || (rest.starts_with('*') && rest.trim_matches('*').trim().is_empty())
-                || matches!(
-                    plain.as_str(),
-                    "items" | "item" | "work" | "tasks" | "task" | "todo" | "things" | "list" | "事项" | "问题" | "任务"
-                );
-            if !rest_is_label_only {
-                for part in rest.split(['；', ';']) {
-                    if let Some(item) = as_item(part) {
-                        out.push(Leftover { said: item, label: section.clone() });
-                    }
-                }
+            bulleted = false;
+            if !rest.is_empty() {
+                out.extend(rest.split(['；', ';']).filter_map(|part| as_item(part, &section)));
                 in_section = false;
             } else {
                 in_section = true;
@@ -638,23 +670,23 @@ pub fn leftovers(message: &str) -> Vec<Leftover> {
         }
         let bullet = is_bullet(line);
         if in_section && !is_heading {
-            if let Some(item) = as_item(line) {
-                out.push(Leftover { said: item, label: section.clone() });
+            // A plain line after a bulleted list is the next paragraph, not one more item.
+            if bulleted && !bullet && !raw.starts_with([' ', '\t']) {
+                in_section = false;
+            } else {
+                bulleted |= bullet;
+                out.extend(as_item(line, &section));
+                last_was_label = false;
+                continue;
             }
-            last_was_label = false;
-            continue;
         }
         last_was_label = false;
         if is_heading {
             in_section = false;
             continue;
         }
-        if bullet && words.is_match(line) {
-            for part in line.split(['；', ';']) {
-                if let Some(item) = as_item(part) {
-                    out.push(Leftover { said: item, label: "leftover".to_string() });
-                }
-            }
+        if bullet && words.is_match(line) && !ticked(bare(line)) {
+            out.extend(line.split(['；', ';']).filter_map(|part| as_item(part, UNLABELED)));
         }
     }
     let mut seen: Vec<String> = Vec::new();
@@ -1165,6 +1197,47 @@ mod tests {
         let passing = "All remaining tests pass.";
         assert!(!claims(passing).is_empty());
         assert!(leftovers("- All remaining tests pass.").is_empty());
+    }
+
+    #[test]
+    fn a_todo_list_is_read_in_both_languages() {
+        let message = "已接手 4 个中断的主会话，涉及的 8 个 PR 均已合入主干。\n\nTODO\n\n1. 前端账单修复尚未部署至测试站。\n2. 两份前端 PR 的全量验证存在目录分页测试超时。\n3. 批量取消主实例专项验收、语言巡检仍未通过。\n4. 保留了涉及现有业务功能的删除草稿，未贸然合入。\n\n未改生产环境。";
+        let list = leftovers(message);
+        assert_eq!(list.len(), 4, "{list:#?}");
+        assert!(list.iter().all(|item| item.label == "TODO"));
+        for label in [
+            "To-do", "TODO list", "### Todos", "**TODO:**", "TODO (2)", "待办", "待办事项：", "待处理",
+            "剩余事项", "未完成", "后续事项",
+        ] {
+            let list = leftovers(&format!("{label}\n- Deploy the billing fix"));
+            assert_eq!(list.len(), 1, "{label}: {list:#?}");
+            assert_ne!(list[0].label, UNLABELED, "{label}");
+        }
+        let long = format!("TODO:\n- {} (R-20260101-abcdef)", "x ".repeat(100));
+        assert!(leftovers(&long)[0].text.contains("R-20260101-abcdef"));
+        let inline = leftovers("Remaining balance is fine. TODO: rerun the suite");
+        assert_eq!(inline.len(), 1, "{inline:#?}");
+    }
+
+    #[test]
+    fn what_is_no_open_todo_is_left_alone() {
+        for message in [
+            "Remaining balance is 10",
+            "Pending orders are retried nightly.",
+            "未完成的订单会自动重试。",
+            "Next step:\n- Watch the dashboard",
+            "下一步：\n- 观察监控",
+            "> TODO:\n> - Deploy the fix",
+            "~~~\nTODO:\n- Deploy the fix\n~~~",
+            "TODO:\n- [x] Deploy the fix\n- ~~Rerun the suite~~\n1. ✅ Merge the branch",
+            "TODO: none",
+            "待办：无",
+            "TODO:\n1. Nothing left",
+        ] {
+            assert!(leftovers(message).is_empty(), "{message:?}: {:?}", leftovers(message));
+        }
+        let list = leftovers("TODO:\n- [ ] Deploy the fix\n- [x] Rerun the suite");
+        assert_eq!(list.len(), 1, "{list:#?}");
     }
 
     #[test]

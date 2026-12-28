@@ -5,6 +5,80 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **会话简报按手头任务挑选要显示哪几条记忆（Refs [#14](https://github.com/Danceiny/harness/issues/14)、[#260](https://github.com/Danceiny/harness/issues/260)）。**
+  简报给记忆留了四个位置，过去只按类型排——反馈最先，然后项目，然后日期——手头任务完全不参与。M12 自己的用例表早就写下了
+  代价：五条反馈加一条写有任务名的线索，这条线索永远不会显示。到了该用的时候没有任何机制把它取回来的东西，是文件，不是记忆。
+  `memory::for_brief` 现在接收手头任务讲的是什么——标题和目标——任务提到的词命中了哪条，那条就排在没命中的前面，
+  命中的词越多越靠前；其余仍按原来的顺序。三个字母及以下的词，以及几乎每个任务都会出现的词（`make`、`work`、`should` 等）
+  一律不算。没有手头任务时，顺序与原来逐字节相同，这一点由 `for_brief_keeps_its_old_order_when_there_is_no_task` 守住。
+  **这不是在声称简报现在显示的就是工程师当时需要的那条记忆。** 测试证明的要窄得多：任务提到的那条会显示。M12 的两项指标——
+  需要的记忆多久会出现在简报里、显示出来的行里评审认为无用的占多少——改动前后都还没有数字。那张「不算数的词」的清单是判断，
+  不是测量；匹配按 `harness memory search` 的算法做包含判断，所以 `page` 会命中 `pagination`。这次也没有碰这一行的另一半：
+  为简报写的 OpenViking 召回仍然是一个没有任何地方调用的函数，而且就算接上，M12 也仍然是**部分**——按设计纲要自己的读法，
+  一个要等配置、或者要等 Agent 恰好选择去用的能力就是部分；再说一条事实写不写下来，本来就还是 Agent 的判断。
+
+- **发版小节检查会读尚未提交的合并的两边（见 [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `nothing_was_added_to_the_newest_release_after_it_was_dated`（`rust/tests/changelog.rs`）先找出给最新那个
+  带日期小节落款的提交，再把该小节和发版当时写下的内容相比。它此前只搜 `HEAD`。CONTRIBUTING.md 要求：分支
+  开着时若 `main` 上发了版，就把 `main` 合进来、手工解决两份 changelog 的冲突、然后跑门禁——而在那个状态下，
+  发版提交只能从 `MERGE_HEAD` 到达，从 `HEAD` 到不了，于是搜索一无所获，检查报出"这一节从未被提交，或者文件
+  被改过名"，两者都不是真的。更糟的是：正确的解决和错误的解决拿到的是同一片红。它要抓的那个条目最容易挪回
+  原位的那个时刻，恰恰是它分不出对错的那个时刻。现在它搜的是工作区所依据的那些提交，`MERGE_HEAD` 也在内；
+  仍然答不了时，它说出自己读了哪些提交，而不是猜原因。它不搜 `--all`：从本树到不了的分支上读来的 changelog，
+  说的是那条工作线发布了什么，不是这一条。
+  **这不是在声称这片红曾被当成真的发现**，不是在声称有哪份发版说明因此出错，也不是在声称门禁没有别的会答错的
+  状态。已经测到的，2026-12-28 在 Linux 上：把本仓停在正是那个状态——`main` 合进一个早于 v0.2.16 的分支，两份
+  changelog 按 CONTRIBUTING.md 说的方式解决，什么都不提交——然后跑门禁，113 个 part 里红了 1 个，就是它；
+  `git log -S'## [0.2.16] - 2026-12-28' HEAD` 什么也找不到，而 `HEAD MERGE_HEAD` 找得到发版提交。新增两个
+  临时仓库测试，把仓库停在那个状态并跑检查本身：只搜 `HEAD` 时两个都失败，其中第二个失败是因为条目确实在带日期
+  小节里，而检查却回答"读不到历史"。
+
+- **M1：只有当人定的顺序确实压住了某个任务时，提示才点这个顺序的名（Refs [#185](https://github.com/Danceiny/harness/issues/185)、[#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `order::moved` 原来只要「被点名的任务变得更急、且没有越过谁」就说「人定的顺序（某时）把它压在第 N / 共 M 位」——
+  不管顺序是不是原因。前面挡着一次故障时，一个其实正好待在自己排序键给的位置上的任务，也会被告知是人在压它：
+  这行话等于请 Agent 去让人撤回一个根本没起作用的顺序。现在会把当前看板和「只按排序规则得到的看板」相比，
+  只对确实因为那句话而排得更低的任务保留这行。任务只读一次、排两次，所以 hook 不会多读文件。
+  M1 页面六条用例里有三条从来没有真跑过，其中两条写的结果产品根本不会给：人定的顺序在那里被写成「把被点名的任务
+  提到所有任务之前」，而代码、`docs/concepts.md` 和 `order.rs` 都是「放在它们本来占着的位置上」；象限跨越被写成
+  「一定会提示」，而 `moved` 报告的是「移动了什么」，已经排第一的任务不出声。这两条按代码改了，分歧本身作为待决问题
+  写进页面交给所有者。那一页的每条用例现在都是 `order.rs` 的一个测试。
+  **这不是在声称 M1 离 built 更近了。** 目前仍然没有任何东西保证 Agent 会写下理由或损害；按纲要图例给的那个理由，
+  这一行仍然是 partial。也不是在声称「多余通知」这个指标现在是 0：只去掉了一个来源的一种假提示，也没有在真实会话里
+  数过提示行数。「被压住」的提示现在仍然只在象限变好时触发、严重等级上升时不触发，这个缺口两边都没有测试；
+  `hooks.rs` 仍然只保留三行移动提示，其余在看板已被记为「已看过」之后丢弃，所以第四个移动永远不会被报出来。
+  这些用例是作为测试在临时 home 中跑的，没有用编译好的二进制回放。
+
+- **`harness retro --hygiene` 按路径的写法匹配项目，于是 macOS 上丢掉了它自己的发现（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  `retro.rs` 里有两处用 `task.root != project.root.to_string_lossy()` 挑出某个项目的任务。而在 macOS 上，
+  `/var/folders` 下的目录同时也能以 `/private/var/folders` 到达，于是项目和它自己对不上，它的任务被跳过:
+  你问的那个项目既不会报「豁免被反复续期」，也不会报「人的注意力过载」。门禁的 macOS 作业抓到了它，而本地每一次
+  `make verify` 都是绿的。现在两处都按项目 id 比较——`debt.rs` 本来就是这么做的——测试则通过一个符号链接去问同一个
+  项目，没有这个修复它就失败。
+
+- **停止门禁让模型回去做完自己列出的待办（Refs [#494](https://github.com/Danceiny/harness/issues/494)）。**
+  最后一条回复以「TODO」「Remaining」或「待办」清单收尾时会被拒绝，直到这些工作做完，不论有没有声称成功。
+  留下的每一项都要在同一行引用阻塞任务或待批的授权请求。没有新结果就删掉清单，检查不会结束。
+
+- **`harness gc` 开始读它自己三本账以外的那本账:本检出的 git worktree（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
+  [#558](https://github.com/Danceiny/harness/pull/558) 让 `gc` 说出它回收的那三样——租约、过期证据、陈旧会话记录——因为
+  「Nothing to reclaim.」被当成了一句关于机器的话。措辞改好了，看不见这件事没有改。就在它合入那天，一个会话留下两个可 prune 的
+  worktree，另一个留下十五个、六个 GB，`gc` 对两边都打印了同一句话。`CLAUDE.md` 要求 agent 用 `harness lease add` 登记自己启动的
+  东西，而没有人给 worktree 登记，所以 `gc` 永远不可能知道它们。
+  现在 `gc` 会对自己所站的检出跑 `git worktree list --porcelain`，点名每一个没有租约覆盖的 worktree:它占了多少，
+  以及在目录已经不在时说明 `git worktree prune` 能清掉那条记录。它只点名，到此为止。一个 `gc` 没有登记过的 worktree，
+  拿不出「它不是另一个会话的检出、也不是某人正在工作的那一个」的证据；纲要里「只在有证据时登记」正是 harness 从不凭猜测
+  动手的理由。它打印的那行就是这么说的，并把 `harness lease add worktree <path>` 和 `git worktree remove <path>`
+  留给工程师决定，而不是替他决定。
+  **这不是在声称 `gc` 一安静机器就干净了。** `gc` 仍然看不见没有人登记的进程、容器、临时目录和其它任何东西，它也照直这么说。
+  这也不是在声称 worktree 被回收了:没有任何此前不会被删的东西被删，这里也没有任何测量说明那能腾出多少磁盘。
+  这份清点在 `harness gc` 里；由 hook 启动的后台 `harness gc --auto` 没有改动，所以 hook 仍然安静。
+  证据:两个反面探针，在改动前的产品上失败、在改动后的产品上通过——一个单测
+  （`gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none`，它同时断言事后那个 worktree 还在、
+  且带租约的那个没有被点名），和一个用真实二进制回放的 golden 用例（`leases/gc-names-a-worktree-no-lease-covers`）。
+  这份清点的第一版在那个 golden 世界里是**沉默的**:它要一个已 adopt 的 project，而语料库里没有；现在没有 project 时它从 git
+  读出检出，而发现这件事的正是那个 golden 用例。本机实测开销:一个两万零一个文件的 worktree 让一次 `gc` 多花约 37 毫秒。
+  几十万个小文件的 `node_modules/` 量级目录**没有**测过。
+
 - **RSI-012 的两个 pilot 复制构建目录时，改为持有 cargo 自己用的那把锁（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `experiments/rsi-012/pilot.py` 和 `round2/round2.py` 都会把仓库整个 `target/` 拷进临时树，再对这份拷贝跑
   `harness rsi reverify`。而这个目录是共享的:`scripts/rust-test.sh` 把门禁的 part 四个一起跑，其中 `rest` 跑
@@ -119,6 +193,23 @@
   `experiments/m2-checks-share/`。两份 M2 页面都写上了依据和它留下的两个待决问题，并且现在有一个文档测试把两版都钉在这个常量上。
 - **你的两台机器可以在局域网内保持同样的记忆和教训。** 各在自己的终端运行一次 `harness peer pair` 和 `harness peer join`，之后用
   `harness peer serve` 或 `harness peer sync`。不需要服务器，链路加密，未配对的机器什么都拿不到。目前在一台机器的两个主目录间测试过，还没有在两台真机之间跑过。
+- **排队中的门禁不再争抢队列的锁，也不再因为锁忙而失败。** 以前每个在等的 `make verify` 或 `harness verify` 每秒都要
+  加锁重写队列文件五次；谁连续 15 秒拿不到锁，就以 `another harness process holds …gate-slots.json.lock` 结束，一条
+  测试都没跑。现在排队时看队列不加锁，每 20 秒才写一次心跳：在一台繁忙的 14 核 Mac 上，3 个门禁排队时锁被占的时间从
+  85% 降到 1%，12 个时从 94% 降到 4%。锁忙只意味着多等一会儿；连续 90 秒都拿不到，门禁才停下，并指明是哪把锁
+  （→ [架构](docs/architecture.zh-CN.md#重门禁占用位置槽位)）。
+- **慢的 `harness exchange sync` 不再让下一个失败，也不再挡住要传出内容的人。** 以前同步从头到尾拿着 `exchange.json` 的锁，
+  等网络的那几次 git 调用也不例外。同一台机器上的第二个同步等满 15 秒就以
+  `another harness process holds …exchange.json.lock` 结束，`harness memory share` 也一样。现在 git 用自己的一把锁，
+  状态文件的锁只在改动它时才拿：在一台繁忙的 14 核 Mac 上，4 个同步一起运行、每次 git 调用多加半秒，它被占用的时间从
+  99% 降到 1.5%；以前 4 个里有 2 到 3 个失败，现在都能完成。发现另一个同步正在进行时，会说明自己在等；等满十分钟才停下，
+  并指明是哪把锁（→ [架构](docs/architecture.zh-CN.md#exchange-的检出目录和状态文件各有一把锁)）。
+- **在 Mac 上，harness 等 git 的时间缩短到约四分之一。** 那里的 `/usr/bin/git` 只是苹果的转发程序：先查出真正的 git，
+  再启动它，每次调用都要启动两个程序，而每个 hook 要调用两三次。现在 harness 直接启动 `xcrun --find git` 给出的那个
+  git；如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，仍然用它。任务改动过的文件现在也由一个 git 进程一次读完，以前
+  每个文件至少要启动一个。在一台正在跑完整测试的 14 核 Mac 上，同一时刻前后对比：`ls -la` 之前的 hook 从 3.3 秒降到
+  0.9 秒，`harness queue status` 从 2.9 秒降到 0.8 秒，改动 20 个测试文件时 `harness dod check --no-run` 从 101 秒降到
+  23 秒（→ [架构](docs/architecture.zh-CN.md#一个二进制没有解释器)）。
 
 ## [0.2.16] - 2026-12-28
 - 后台回执写入繁忙时，新的追问仍会独立保存。启动会话时自动重试，重复恢复只投递一次。 (Refs #528)
@@ -230,17 +321,6 @@
 
 - **引用在 Agent 工具通知里的文字不能再让你的话进不了收件箱。** 之前它可以闭合所在的 `<system-reminder>`、再打开一个 `<task-notification>`；后面若还有一个真的通知，
   你写在中间的话就被当成通知的一部分，从未入箱。现在你的话会保留。通知自己引用了这样一串标签时，可能有一部分被记下来：两害取其轻。
-- **排队中的门禁不再争抢队列的锁，也不再因为锁忙而失败。** 以前每个在等的 `make verify` 或 `harness verify` 每秒都要
-  加锁重写队列文件五次；谁连续 15 秒拿不到锁，就以 `another harness process holds …gate-slots.json.lock` 结束，一条
-  测试都没跑。现在排队时看队列不加锁，每 20 秒才写一次心跳：在一台繁忙的 14 核 Mac 上，3 个门禁排队时锁被占的时间从
-  85% 降到 1%，12 个时从 94% 降到 4%。锁忙只意味着多等一会儿；连续 90 秒都拿不到，门禁才停下，并指明是哪把锁
-  （→ [架构](docs/architecture.zh-CN.md#重门禁占用位置槽位)）。
-- **在 Mac 上，harness 等 git 的时间缩短到约四分之一。** 那里的 `/usr/bin/git` 只是苹果的转发程序：先查出真正的 git，
-  再启动它，每次调用都要启动两个程序，而每个 hook 要调用两三次。现在 harness 直接启动 `xcrun --find git` 给出的那个
-  git；如果 `PATH` 里有别的 git 排在 `/usr/bin` 之前，仍然用它。任务改动过的文件现在也由一个 git 进程一次读完，以前
-  每个文件至少要启动一个。在一台正在跑完整测试的 14 核 Mac 上，同一时刻前后对比：`ls -la` 之前的 hook 从 3.3 秒降到
-  0.9 秒，`harness queue status` 从 2.9 秒降到 0.8 秒，改动 20 个测试文件时 `harness dod check --no-run` 从 101 秒降到
-  23 秒（→ [架构](docs/architecture.zh-CN.md#一个二进制没有解释器)）。
 
 ## [0.2.14] - 2026-12-28
 

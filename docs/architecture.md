@@ -329,6 +329,21 @@ overwrite another's focus or verdicts.
 **Cost.** A writer waits up to the lock timeout when another process holds the same file. Readers stay
 lock-free because files are replaced atomically.
 
+### The exchange's checkout and its state file have a lock each
+
+**Decision.** Git works in `exchange/`, the checkout of the repository shared with other machines, under a lock of
+its own, one process at a time. `exchange.json` says what is passed on and what was taken in. Its lock is held only
+to read the file, change it and write it back, never while git runs. Whoever needs both takes the checkout's first.
+A second `harness exchange sync` says that it waits. After ten minutes it stops and names the lock.
+
+**Why.** One lock used to cover both through a whole sync: a dozen calls of git, some of which wait for the network.
+With four syncs at once and half a second added to every call, it was taken more than 99% of the time. Two or three
+of the four gave up after 15 seconds, and so did a `harness memory share` beside them. Now the state file's lock is
+taken 1.5% of the time, all four finish, and the share takes less than a second.
+
+**Cost.** The state can change while git runs, so a sync reads it again before it writes down what it took in and
+before every push. What is taken back after that last look still goes out, and the next sync removes it.
+
 ### A task is put down on the human's word
 
 **Decision.** Pausing, cancelling or switching away from the task in hand needs the human's terminal or the
@@ -358,6 +373,15 @@ for a taskless request). For a capability gap, link the sent ask, name the actua
 and explain `--why-human`. A failed probe can show a barrier. Only a passing check can support a result.
 Existing acceptance and approval rules still apply. Phrase matching cannot establish whether a command
 is appropriate. The hook never approves, spends a grant or runs that command.
+
+A final reply that lists what is still to do ("TODO", "Remaining", "待办", "遗留") is sent back to do
+that work, whether or not it claims success and whether or not a task is in hand (#494). An item may stay
+only when its own line cites a record of this checkout: a task blocked on a sent ask with `--why-human`,
+a pending or denied request of this task or session, a task the human holds, or one waiting on such a
+task. One record covers one item. A queued task that could start now covers none. The turn remembers
+only when the list was challenged and how long it was; a later reply without the list has to cite a
+passing run made since or follow a task closed since. A human's stop, a question with no task, a paused
+task, a detached session and a host's plan mode are left alone. The stall limit still ends the loop.
 
 ### Fail open
 

@@ -424,7 +424,7 @@ mod tests {
         assert!(of("bob")[0].text.contains("04:00") && of("cy").len() == 2);
 
         home.set_more("HARNESS_ENGINEER", "bob");
-        assert_eq!(memory::for_brief("shop", 4, 480), ["Staging resets at 04:00 UTC (staging, from ada)"]);
+        assert_eq!(memory::for_brief("shop", "", 4, 480), ["Staging resets at 04:00 UTC (staging, from ada)"]);
         assert!(refused("staging", "cy", "M-9").contains("came from ada"));
         assert!(withdraw_memory("staging").is_err(), "only whoever passed it on takes it back");
         // Rewritten by whoever got it, it is theirs, and stays when the other is taken back.

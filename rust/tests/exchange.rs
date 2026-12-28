@@ -1,9 +1,12 @@
 //! Two machines and the git repository between them, through the real binary: what one engineer knows reaches
 //! the other machine on the human's word, shows what came of it, and can be taken back.
-use std::io::Write;
+use std::fs::OpenOptions;
+use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
+use harness::util;
 use serde_json::{json, Value};
 
 struct World(PathBuf);
@@ -84,6 +87,47 @@ impl Machine {
     fn join(&self, world: &World) -> String {
         let name = self.0.file_name().unwrap().to_str().unwrap();
         self.run(&["exchange", "join", &world.between(), "--as", name, "--from", "M-1"])
+    }
+
+    /// Runs harness with a git that asks before every call in the exchange's checkout, and goes on when `look` has
+    /// returned. So a test sees each of these calls, takes as long over it as it likes, and needs no clock.
+    fn watched(&self, args: &[&str], mut look: impl FnMut(&str)) -> String {
+        let dir = self.0.join("watch");
+        let path = std::env::var("PATH").unwrap();
+        let git = std::env::split_paths(&path).map(|dir| dir.join("git")).find(|git| git.is_file()).unwrap();
+        let script = format!(
+            "#!/bin/sh\ncase $1 in --git-dir=*/exchange/.git) printf '%s\\n' \"$*\" >'{0}/ask'; read -r _ <'{0}/go' ;; esac\nexec '{1}' \"$@\"\n",
+            dir.display(),
+            git.display()
+        );
+        // Written by a process of its own: the system runs no file that this one, or a child of another test, has open.
+        let make = "rm -rf \"$1\" && mkdir \"$1\" && cd \"$1\" && mkfifo ask go && printf %s \"$2\" >git && chmod +x git";
+        assert!(Command::new("sh").args(["-c", make, "sh"]).arg(&dir).arg(script).status().unwrap().success());
+        // Open at both ends, or opening one would wait for the other side.
+        let open = |name: &str| OpenOptions::new().read(true).write(true).open(dir.join(name)).unwrap();
+        let (mut ask, mut go) = (open("ask"), open("go"));
+        let mut calls = BufReader::new(ask.try_clone().unwrap()).lines();
+        let child = self.command(args).env("PATH", format!("{}:{path}", dir.display())).spawn().unwrap();
+        let ended = std::thread::spawn(move || {
+            let out = child.wait_with_output();
+            writeln!(ask).unwrap();
+            out.unwrap()
+        });
+        while let Some(call) = calls.next().map(Result::unwrap).filter(|call| !call.is_empty()) {
+            look(call.rsplit_once("gpgsign=false ").map_or(&call, |(_, what)| what));
+            writeln!(go).unwrap();
+        }
+        let out = ended.join().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(out.status.success(), "{args:?}\n{said}");
+        said
+    }
+
+    /// Whether nobody has the lock of this file of the engineer's.
+    fn free(&self, name: &str) -> bool {
+        let home = self.0.join("home/engineers/default");
+        assert!(home.is_dir());
+        util::locked_within(&home.join(name), Duration::ZERO).unwrap().is_some()
     }
 }
 
@@ -365,4 +409,61 @@ fn a_skill_is_installed_on_another_machine_only_as_its_human_saw_it() {
     let said = bob.sync();
     assert!(said.matches("not taken in").count() == 2 && said.contains("note, here note"), "{said}");
     assert!(!bob.run(&["skill", "list"]).contains("evil"));
+}
+
+#[test]
+fn git_has_the_checkout_to_itself_and_keeps_nobody_from_the_state_file() {
+    let world = World::new("exchange-locks");
+    let ada = world.machine("ada");
+    let between = world.between();
+    let join = ["exchange", "join", &between, "--as", "ada", "--from", "M-1"];
+    for args in [&join[..], &["exchange", "sync"], &["exchange", "leave"]] {
+        let mut calls = 0;
+        ada.watched(args, |call| {
+            calls += 1;
+            assert!(ada.free("exchange.json"), "{args:?}: nobody can pass anything on during `git {call}`");
+            assert!(!ada.free("exchange"), "{args:?}: a second process may be in the checkout during `git {call}`");
+        });
+        assert!(calls > 5, "{args:?}: only {calls} call(s) of git were seen");
+    }
+}
+
+#[test]
+fn a_slow_git_fails_no_other_sync_and_holds_up_nobody_who_shares() {
+    let world = World::new("exchange-slow");
+    let (ada, bob) = (world.machine("ada"), world.machine("bob"));
+    ada.join(&world);
+    bob.join(&world);
+    for (name, text) in [("ports", "The API listens on 8081"), ("oops", "Not for others after all")] {
+        ada.run(&["memory", "add", "--type", "reference", "--name", name, text]);
+    }
+    ada.run(&["memory", "share", "oops", "--to", "@all", "--from", "M-1"]);
+
+    // Each of these calls of git goes on for as long as what is done here takes.
+    let (mut round, mut second) = (0, None);
+    ada.watched(&["exchange", "sync"], |call| {
+        round += i32::from(call.starts_with("clean"));
+        if round == 1 && second.is_none() {
+            // It fetches. What is said yes to now is not lost when it writes down what it took in.
+            ada.run(&["memory", "share", "ports", "--to", "@all", "--from", "M-1"]);
+            let mut sync = ada.command(&["exchange", "sync"]).spawn().unwrap();
+            let mut errors = BufReader::new(sync.stderr.take().unwrap()).lines();
+            let said = errors.next().unwrap().unwrap();
+            assert!(said.starts_with("waiting for another harness process"), "{said}");
+            second = Some((sync, errors));
+        } else if round == 2 && call.starts_with("clean") {
+            // It is about to hand over.
+            ada.run(&["memory", "withdraw", "oops"]);
+        }
+    });
+    let (sync, errors) = second.expect("the first sync called git");
+    let out = sync.wait_with_output().unwrap();
+    let said: String = errors.map(Result::unwrap).collect();
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains("Synced: 1 other(s) there"), "{said}");
+
+    let said = bob.sync();
+    assert!(said.contains("From @ada: ports,") && !said.contains("oops"), "{said}");
+    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).output().unwrap().stdout;
+    let history = String::from_utf8_lossy(&history);
+    assert!(history.contains("The API listens on 8081") && !history.contains("Not for others after all"), "{history}");
 }

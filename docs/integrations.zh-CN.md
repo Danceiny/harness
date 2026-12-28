@@ -66,7 +66,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 ## Claude Code — `enforced`
 
-**安装**（user 范围）：七个 hook 合并进 `~/.claude/settings.json`，约定写进 `~/.claude/CLAUDE.md` 的标记块，skill 放在 `~/.claude/skills/harness`。
+**安装**（user 范围）：八个 hook 合并进 `~/.claude/settings.json`（七个内核事件加上 `PostToolUseFailure`：工具调用失败时记录命令摘要，并可能追加一条路线检查点提示），约定写进 `~/.claude/CLAUDE.md` 的标记块，skill 放在 `~/.claude/skills/harness`。
 
 **或者作为插件**，带来同样的 hook 和 skill：
 

@@ -103,6 +103,17 @@ max_blocks_same_gaps = 10          # refusals against the same open items even w
 max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
 advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
 
+# --- the route checkpoint note (M3, #257) -------------------------------------------------------
+# A note, never a refusal: the post-tool-failure hook asks for a one-line `harness checkpoint -m`
+# when the same normalized command fails this many times in a row with no file edit in between,
+# or when the time since the last checkpoint exceeds this share of the time left at that checkpoint
+# (never less than min_minutes). A checkpoint resets both counters; one note per run, one per checkpoint.
+[route]
+enabled = true
+same_command_failures = 3    # consecutive failures of one command (whitespace-normalized, credentials redacted)
+checkpoint_fraction = 0.25   # share of the time left at the last checkpoint before the time note fires
+min_minutes = 30             # floor of that interval, in minutes
+
 # --- the human's messages --------------------------------------------------------------------
 [inbox]
 require_triage = true

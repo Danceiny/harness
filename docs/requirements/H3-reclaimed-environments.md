@@ -7,11 +7,12 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#182](https://github.com/Danceiny/harness/issues/182), [#104](https://github.com/Danceiny/harness/issues/104) |
-| Read against | `95fa09e`, 2026-12-24 |
+| Read against | `b32b4359`, 2026-12-28 |
 
 **In Claude Code, what a session provably started is registered by hooks and given back when it ends or crashes.** In
-other agent tools no process can be tied to its session, so an agent leases it by hand. No live session and no real
-container engine has been tried yet ([PR #253](https://github.com/Danceiny/harness/pull/253)).
+other agent tools no process can be tied to its session, so an agent leases it by hand. It holds with a real docker
+daemon, a real browser and real node processes, under a stand-in for the agent; no live agent tool session has
+been run ([h3-live](../../experiments/h3-live/README.md)).
 
 ## Requirement and scope
 
@@ -40,7 +41,7 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
 
 | When | What happens | Proof required |
 |---|---|---|
-| After a command | Background processes, containers and worktrees are registered for the task in hand | The process carries this session's id, `docker run -d` printed the container id, or this session made the worktree |
+| After a command | Background processes, containers and worktrees are registered for the task in hand | The process carries this session's id, `docker run -d` printed the container id, compose lists the container in the command's directory and it was made after the session began, or this session made the worktree |
 | The session ends | What the hooks registered is given back in the background | The lease names this session |
 | A crash | The next hook of any session does it | The agent's process is gone |
 | Expiry or a closed task | Leases made by hand are given back as well, except paths and those with a cleanup command | The lease itself |
@@ -85,9 +86,9 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 
 ### What is left
 
-1. A live session per agent tool. PR #253 used a stand-in for the agent. Done when the end of one real session leaves nothing.
-2. A real container engine. Done when a started container is gone after the session, and one from another session is not.
-3. Browsers, watchers and dev servers of frontend work (#104). The leases with an environment name exist; its issue is open.
+1. A live session per agent tool. Done when the end of one real session leaves nothing.
+   [`live-claude.sh`](../../experiments/h3-live/live-claude.sh) does it for Claude Code; it has not been run, because
+   it needs a session without permission prompts.
 
 ## Evaluation
 
@@ -111,6 +112,9 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | A worktree dirtied only by ignored content | Given back, the release naming how many ignored paths went. Measured, holds today |
 | Negative: a lease on process 1, run as root | Refused, no signal. Holds |
 | A process of a sibling session | Not registered, not touched |
+| `docker run -d`, then the session ends or the agent is killed | The container is gone; one started outside the session still runs. Holds, real docker, with a stand-in |
+| `docker compose up -d` where one service of the project was up before the session | The service it made is gone; the older one still runs. Holds, real docker compose v5.8.1, with a stand-in |
+| A headless browser, a watcher and a dev server that forks, then the session ends | Every process below them is gone, the browser's helpers included; a dev server started outside still runs. Holds, with a stand-in |
 | A disk passes the limit twice in an hour | One warning |
 
 ### What was run
@@ -121,6 +125,15 @@ and then ends or crashes the session. Containers were tested on command lines an
 of the process list has a test.
 A past run on local stand-ins went from 9 idle registered processes to 0 after three tasks closed and
 `harness gc` ran ([HOST-104](../../experiments/host-104/README.md), 2026-12-23).
+
+On 2026-12-28, with docker 29.10.2, Chromium 1243 and node 22 under a stand-in for the agent
+([h3-live](../../experiments/h3-live/README.md)): a container and a server a session started were gone after it
+ended, and after its agent was killed and another session's first hook ran, and so was the compose service
+`docker compose up -d` made, while the project's service started before the session ran on. That run first found a
+container made in the same second as the session's start, before it, taken as the session's: the start is written
+to the second, so a container now has to be a second younger; 14 processes of a headless browser, a
+watcher and a dev server were gone after the session ended. A container and a dev server started outside the
+session ran on. CI now runs these three on its Linux runner.
 
 ### What this cannot show
 

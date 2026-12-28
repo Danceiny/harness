@@ -124,3 +124,48 @@ fn the_switch_in_the_configuration_leaves_everything_to_the_human() {
     assert!(given_back(&dir), "{}", String::from_utf8_lossy(&out.stdout));
     clear(&dir);
 }
+
+/// `docker compose up -d` prints no ids: compose is asked which containers the project has, and the engine
+/// when and where each was made. Only the one made after the session began, in its directory, is taken.
+#[test]
+fn what_compose_started_in_a_session_is_given_back_and_what_was_there_before_stays() {
+    let dir = world("compose");
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let (new, old) = ("a".repeat(64), "b".repeat(64));
+    // A docker that knows one project of two containers, in the repository, and writes down what it removes.
+    let docker = format!(
+        "#!/bin/sh\n\
+         case \"$1 $2\" in\n\
+         'compose ps') printf '%s\\n%s\\n' {new} {old} ;;\n\
+         inspect*) printf '%s %s %s\\n' {new} \"$(date -u +%Y-%m-%dT%H:%M:%S.000000000Z)\" \"$PWD\"; \
+                   printf '%s %s %s\\n' {old} 2020-01-01T00:00:00.000000000Z \"$PWD\" ;;\n\
+         'rm -f') echo \"$3\" >> \"$(dirname \"$0\")/removed\" ;;\n\
+         esac\n"
+    );
+    std::fs::write(bin.join("docker"), docker).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(bin.join("docker"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let command = "docker compose up -d";
+    let script = format!("export PATH=\"{}:$PATH\"; ", bin.display())
+        + &hook("session-start", "S1", "")
+        + "sleep 1; "
+        + &hook(
+            "post-tool",
+            "S1",
+            &format!(",\"tool_name\":\"Bash\",\"tool_input\":{{\"command\":\"{command}\"}},\"tool_response\":{{\"stdout\":\"\"}}"),
+        )
+        + &hook("session-end", "S1", ",\"reason\":\"exit\"");
+    let out = agent(&dir, &script);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(said.contains(&format!("container {}", &new[..12])), "{said}");
+    assert!(said.contains("whether the 1 other container(s) of that compose project are this session's"), "{said}");
+    let until = Instant::now() + Duration::from_secs(20);
+    while !bin.join("removed").exists() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    let removed = std::fs::read_to_string(bin.join("removed")).unwrap_or_default();
+    assert_eq!(removed.trim(), new, "{said}");
+    clear(&dir);
+}

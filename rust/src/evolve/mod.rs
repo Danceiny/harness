@@ -1595,6 +1595,7 @@ mod tests {
                 "2026-01-01T00:00:00Z".to_string(),
                 "2026-01-01T00:05:00Z".to_string(),
             ],
+            toolchain: None,
         };
         let kept::What::ContractItem(_) = keep_with_quiet_note(
             &mut task,

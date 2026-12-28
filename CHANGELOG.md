@@ -27,6 +27,41 @@ All notable changes to this project are recorded here. The format follows
   The brief's three contradictory "every row was read against the code again" lines, left behind by a merge in both editions,
   are resolved to the one that is their union.
 
+- **A waiver above the ladder's lowest class must say when the item comes back (M10, Refs #14).** `harness dod waive` refused only an
+  expiry in the past; one left out was a waiver forever, which is the requirement deleted with nobody saying so. Above the project's
+  `[priority] ladder` lowest class (`hygiene` by default) `--until` is now required, and leaving `--because` out does not buy the date
+  off: the task's own severity answers for the waiver when the flag does not, without being written onto the item, so a plain waiver's
+  record and its lines in the brief and the handoff are byte for byte what they were. The refusal names both roads — a date, or
+  `harness dod rm` for a requirement that does not apply here at all. What happens at the expiry is unchanged and now stated: the item
+  re-opens as a failure, `harness done` is refused naming the expiry, and one follow-up task exists. Renewal is no longer free: moving
+  an expiry later is counted on the item (pulling it in stays free), the first renewal needs nobody's word, from the second the human
+  decides (`harness dod waive --said M-…`), and from the third `harness retro --hygiene` asks for the decision by name rather than
+  letting a waiver be renewed without end. All of it is covered through the real binary, the human's word included: a test can now
+  speak as the human by driving the agent tool's prompt hook, which logs the message under the source `prompt` — the source
+  `--said` accepts, where a summary an agent wrote (`manual`) is refused. The M10 page keeps its status, `partial`: no real
+  waiver of this repository has been renewed.
+
+- **A gate in parts is timed too (A9).** The warning that the least checks take longer than is left now counts a gate in parts by the
+  parts this tree leaves to run, chosen as the gate chooses them, where before no gate in parts was ever warned about.
+
+- Documentation checks now cover examples and integration guides and flag one-sided edits in pull requests.
+
+- **A tool without hooks can read and add memory over MCP.** `harness mcp serve`, built into the binary, offers the brief, a search of
+  memory and lessons, and adding a candidate. It confirms nothing and approves nothing. Not yet run in a live agent tool.
+- **The 30% that caps further checks was measured, and this repository cannot validate it (Refs #14).** `clock::CHECKS_SHARE`
+  is read only by `checks_cap` and changes behaviour in one place, `tasks::further_item`: the wall clock a `further = true`
+  check may take, `min(the mode's limit, 30% of the time left plus what is spent)`. It is a time budget, not a share of
+  tests, of code, or of the gate's parts. This repository declares no such check, no `[risk.*]` path, no `[time.*]` number
+  and no task record with a deadline, so the constant has never bound a run of this gate: the figure stays the time-sense
+  playbook's rather than being swapped for another with no basis. Measured instead: the share is the binding term on 83% of
+  blitz's range of time left, 50% of sprint's and about none of deep's, and never without a deadline; `make verify` costs
+  396 s of wall clock over 109 parts, whose longest alone is 261 s; and replayed through the product's own globs, 95.9% of
+  294 merged pull requests and 89.8% of the 498 commits since `03637275` make every part stale and run the whole gate, so
+  the parts spare 3.3-10.2% of changes. Method, scripts, sample and results: `experiments/m2-checks-share/`. Both M2 pages
+  carry the basis and the two open questions it leaves, and a documentation test now holds both editions to the constant.
+
+## [0.2.16] - 2026-12-28
+- New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)
 - **Follow up on an earlier answer ([#529](https://github.com/Danceiny/harness/pull/529)).** The [follow-up guide](docs/followup.md) shows how to expand the original item after a list changes. With a configured adapter, a current-status question can queue a fresh check. The [delivery guide](docs/followup-worker.md) distinguishes an accepted update from one the reader saw.
 
 - **harness can write down what you corrected, once you switch it on.** `harness memory auto on`, in your own terminal, is off by default.
@@ -2110,7 +2145,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.15...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14
 [0.2.13]: https://github.com/Danceiny/harness/compare/v0.2.12...v0.2.13

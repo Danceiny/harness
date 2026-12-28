@@ -1134,6 +1134,9 @@ fn session_start(run: &mut Run) -> Result<()> {
         ));
         return Ok(());
     }
+    if let Some(project) = run.project.as_ref() {
+        crate::followup::resume(project);
+    }
     let mut state = load_session(run);
     state.agent = run.agent.clone();
     if state.started.is_empty() {
@@ -5817,6 +5820,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         // Before the expiry the waiver stands: the stop is not refused for the item.

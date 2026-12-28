@@ -1239,15 +1239,16 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
+            "Waive one of the task's own items, on the record: expiry above the ladder's lowest class, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
             false,
             vec![
                 required("why", ""),
                 opt(
                     "until",
-                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...)",
+                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...); required above the ladder's lowest class",
                 )
                 .with_value_name("WHEN"),
+                opt("said", "the human's message that renews the waiver again (M-…)").with_value_name("MESSAGE"),
                 opt(
                     "compensate",
                     "the compensating control that holds while the item is waived",
@@ -2044,6 +2045,9 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("limit", "8", "")],
             vec![words_required("query", "")],
         );
+
+        entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
+        entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
 
         entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
         entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
@@ -3935,7 +3939,8 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
-  memory       add · list · show · rm · search
+  memory       add · list · show · rm · search · auto · candidates · confirm · drop
+  mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw

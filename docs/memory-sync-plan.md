@@ -2,7 +2,7 @@
 
 [简体中文](memory-sync-plan.zh-CN.md)
 
-**Status: a plan. Of the [phases](#phases), only the first is built.** It aims at three things: knowledge
+**Status: a plan. Of the [phases](#phases), the first two are built; the second has not met its check.** It aims at three things: knowledge
 accumulates by itself, every agent tool gets it, and machines on one local network pass it on directly.
 
 ## What exists today
@@ -93,7 +93,7 @@ Each is its own pull request or a few, and is done only when its check has been 
 | Phase | Builds | Done when |
 |---|---|---|
 | 1 | Candidates from corrections and from failed-then-passed checks | A correction made in Claude Code is in the next Codex session's brief, and the human typed no command after switching it on (built; tested through the hooks, no live session) |
-| 2 | The MCP server | Three named tools without hooks read and add in a live session |
+| 2 | The MCP server | Three named tools without hooks read and add in a live session (built and tested with a client library; no live tool yet) |
 | 3 | Pairing and sync between my devices | Two real machines on one network converge after one was offline; a withdrawal arrives; an unpaired machine gets nothing |
 | 4 | Sharing to teammates over the same link | What `harness memory shared` and `harness lesson shared` report is the same as through git |
 

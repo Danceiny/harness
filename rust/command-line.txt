@@ -64,7 +64,7 @@ dod check	--json --no-run --task -t
 dod list	--task -t
 dod review	--against --extract --file --task -t
 dod rm	--task --why -t
-dod waive	--because --compensate --task --until --why -t
+dod waive	--because --compensate --said --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
@@ -161,6 +161,8 @@ loopx show
 loopx status	--task -t
 loopx unbind	
 loopx version-ok	
+mcp	
+mcp serve	
 memory	
 memory add	--everywhere --from --name --type
 memory auto	
